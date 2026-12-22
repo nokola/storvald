@@ -1833,6 +1833,7 @@ Then, the same day, from the user:
 8. The older cards in plain words: GT80.
    - DONE 2026-12-22.
 9. The right-click menu in a text, with "Go to definition": GT79.
+   - PENDING - the user's hands on it. Built 2026-12-22.
 10. No "starts a line" in the docs: GT82.
     - DONE 2026-12-22.
 11. The line you come to is lit, not selected: GT81.

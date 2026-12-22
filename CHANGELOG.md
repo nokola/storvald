@@ -30,8 +30,8 @@ What changed in Storvald for the people who use it, newest first.
   text too, and Enter opens one; the arrows and Page Down scroll it.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
-  carets, the caret's line marked. Files save by themselves, and typing not saved yet survives a
-  restart.
+  carets, the caret's line marked, Cut, Copy and Paste on a right click. Files
+  save by themselves, and typing not saved yet survives a restart.
 - **Storvald's own pages** change at each save while its sources are open,
   boxes added or removed too.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
@@ -42,8 +42,9 @@ What changed in Storvald for the people who use it, newest first.
   **Docs** to turn them on and off.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
-- **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
-  to where a name is written. Alt+Left goes back to where you were.
+- **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click or
+  **Go to definition** goes to where a name is written. Alt+Left goes back to
+  where you were.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
   as you left it. A row of file tabs has its scroll bar at the top.
 - **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the

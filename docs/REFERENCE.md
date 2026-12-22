@@ -2310,6 +2310,12 @@ View page {
   page ends, and a press on the button closes it. A right click opens it
   too. `on:open=` is raised by a right click alone: fill the items before
   the call.
+- **In a text that is typed in** (a `Document` with `editable=true`) a
+  right click puts the caret there first, and selected words under the
+  mouse stay selected; the menu key opens the Menu under the caret. A
+  finger held still selects a word, as in any text.
+  `host.platform.clipboard(ClipboardAct::Cut)`, `Copy` or `Paste` does what
+  the keys do, for an item of the same name.
 - **Where it opens.** Its corner at the mouse; to the left of it or above
   it where the page ends before the menu does.
 - **What closes it.** An item that is picked, a press beside it, Escape,
@@ -2333,7 +2339,9 @@ View page {
   the keyboard, so on the picked row, and on each node around it: the
   innermost Menu that has them does it. Never while an `Input`, or a
   `Document` that can be changed, has the keyboard: Delete takes a
-  letter there. The words a key can have are in G7032's message.
+  letter there, and such a Menu shows its keys alone. `Ctrl+X`, `Ctrl+C`
+  and `Ctrl+V` are for the Menu of a text. The words a key can have are in
+  G7032's message.
 - **`selected=`** on an item puts a check mark before its words while it
   is on. The items that say it, on or off, have their words in one line
   down the menu. Code turns it: a pick changes nothing by itself.
@@ -2351,7 +2359,8 @@ View page {
   the same frame.
 - **The node it was opened on** is in the state `menu_opened`: gogo draws
   a line in the accent color around it, or leaves the look to the file
-  where it has a `when menu_opened`. The selected row stays selected, and
+  where it has a `when menu_opened`. A `Document` has no line: its caret
+  or its selected words show the place. The selected row stays selected, and
   the keyboard stays where it is.
 - **Its look**: a dark plate with a line around it. `background=`,
   `border_color=`, `corner_radius=`, `padding=`, `spacing=` (between the

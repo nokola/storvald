@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use gogo_ui::layout::{FixedAdvance, RectEpx, ShownRich, TextMeasure};
-use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
+use gogo_ui::page::{Color_Straight_Srgb_4xU8_RGBA, Kind};
 use gogo_ui::rich::RichStr;
 use gogo_ui::runtime::Runtime;
 use gogo_ui::{Buttons, Draw, EditError, Epx, EventKind, EventList, Input, KeptFrame, Key, Mods, NodeId, Page, Phase, PointEpx, SizeEpx, SourceByte, Touch, compile, has_errors, prop};
@@ -443,6 +443,50 @@ fn the_line_a_caret_is_on_is_marked() {
     fx.rt.set_prop(doc, prop::CARET_LINE_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 20]));
     fx.frame();
     assert_eq!(marked(&fx), [(0, 2)], "a line of two rows");
+}
+
+/// A right click in a text with a Menu puts the caret there and opens the
+/// Menu; on selected words it leaves them selected. The menu key opens it under
+/// the caret. Only such a Menu shows the keys of a copy.
+///
+/// Red when an item that pastes writes where the caret was before.
+#[test]
+fn a_right_click_puts_the_caret_there() {
+    let source = |holder: &str| format!("View v {{\n Column width=fill, height=fill {{\n  Input field width=100, height=20\n  {holder} {{\n   Menu {{ MenuItem text=\"Paste\", keys=\"Ctrl+V\", on:activate=PasteText }}\n  }}\n }}\n}}\n");
+    let mut fx: Fx = Fx::of(&source("Document doc width=fill, height=fill, font_size=20, font_color=#102030, editable=true"));
+    let doc: NodeId = fx.doc();
+    fx.rt.set_text(&mut fx.page, doc, "one\ntwo three\nfour");
+    fx.frame();
+    let top: Epx = fx.kept.rects()[doc.index()].y;
+    let right_click = |fx: &mut Fx, row: usize, letter: usize| {
+        fx.now += 1.0;
+        let at: PointEpx = Fx::point(row, letter) + PointEpx { x: Epx::ZERO, y: top };
+        for (phase, held) in [(Phase::Down, Buttons::SECONDARY), (Phase::Up, Buttons::NONE)] {
+            let events: EventList = fx.input.touch(&fx.page, &mut fx.rt, fx.kept.frame(), &fx.text, Touch::mouse(phase, at, fx.now, held));
+            fx.hear(&events);
+        }
+        fx.frame();
+    };
+    let selected = |fx: &Fx| (fx.rt.selection_start(doc), fx.rt.selected_places(doc));
+    right_click(&mut fx, 1, 4);
+    assert!(fx.rt.is_menu_open());
+    let whole: RectEpx = fx.kept.rects()[doc.index()];
+    assert!(!fx.draws.iter().any(|draw| matches!(draw, Draw::Quad { rect, .. } if *rect == whole)), "no line around the text: its caret shows the place");
+    assert_eq!((fx.input.focused(), selected(&fx)), (Some(doc), (Some(SourceByte(8)), None)));
+    fx.key(Key::Escape, Mods::NONE);
+    fx.rt.select_places(doc, SourceByte(4)..SourceByte(13));
+    fx.frame();
+    right_click(&mut fx, 1, 4);
+    assert_eq!(selected(&fx).1, Some(SourceByte(4)..SourceByte(13)));
+    right_click(&mut fx, 0, 1);
+    assert_eq!(selected(&fx), (Some(SourceByte(1)), None), "beside them");
+    fx.key(Key::Escape, Mods::NONE);
+    fx.key(Key::Menu, Mods::NONE);
+    let menu: NodeId = fx.page.node_ids().find(|node| fx.page.nodes[node.index()].kind == Kind::Menu).expect("the Menu");
+    assert_eq!(fx.kept.rects()[menu.index()].y, top + Epx(25.0), "under the caret's line");
+
+    let said: Vec<String> = compile(&source("Panel box width=fill"), &|_| None).diags.iter().map(|diag| diag.code.to_string()).collect();
+    assert_eq!(said, ["G7032"], "a Panel has no words to paste into");
 }
 
 /// Lines that go or come move the numbers of the lines under them, and the

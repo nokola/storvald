@@ -163,10 +163,14 @@ impl MenuKeys {
         if matches!(key, Key::Char(_)) && !(mods.ctrl || mods.alt) {
             return Err(format!("`keys={text}`: a letter alone is typed, and a list goes to the row that starts with it — hold a key with it (`Ctrl+{rest}`)"));
         }
-        if mods == Mods::CTRL && matches!(key, Key::Char('c' | 'C' | 'x' | 'X' | 'v' | 'V')) {
-            return Err(format!("`keys={text}` copies, cuts or pastes the words that are picked, everywhere: take other keys (`Ctrl+Shift+{rest}`)"));
-        }
         Ok(MenuKeys { key, mods })
+    }
+
+    /// Whether they copy, cut or paste the words that are picked, whichever
+    /// node has the keyboard: free for the Menu of a text alone, whose items
+    /// do the same.
+    pub(crate) fn are_the_clipboards(self) -> bool {
+        self.mods == Mods::CTRL && matches!(self.key, Key::Char('c' | 'C' | 'x' | 'X' | 'v' | 'V'))
     }
 
     /// The keys of `item`, if its line has any.

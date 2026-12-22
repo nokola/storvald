@@ -686,6 +686,14 @@ impl DocumentView {
                 }
                 SelectAsk::All => edit.run(EditCommand::SelectAll, rows),
                 SelectAsk::Drop => edit.run(EditCommand::OneCaret, rows),
+                SelectAsk::Menu { at } => {
+                    let (place, _): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
+                    let is_selected: bool = edit.carets().iter().map(Caret::range).any(|range| range.start < range.end && range.start <= place.at && place.at <= range.end);
+                    if !is_selected {
+                        editing.box_from = None;
+                        edit.press(place, SelectBy::Letter, false);
+                    }
+                }
                 SelectAsk::Places { start, end } => edit.set_carets([caret_of(start, end)]),
             }
         }

@@ -105,6 +105,13 @@ impl FilePage {
         }
     }
 
+    /// Has the text's menu offer "Go to definition" on a name alone: what the
+    /// project writes nowhere has none.
+    pub(super) fn show_definition_item(&self, host: &mut Host<AppState>) {
+        let has_definition: bool = self.name_at_caret(host).is_some();
+        host.ui.runtime.set_prop(NAMES.go_to_definition, prop::DISABLED, !has_definition);
+    }
+
     /// F12: goes to where the name at the caret is written.
     ///
     /// Returns whether the file has names at all: F12 is another's in a file

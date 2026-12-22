@@ -30,6 +30,14 @@ pub fn is_web_or_mail(address: &str) -> bool {
     ["https://", "http://", "mailto:"].iter().any(|start| address.get(..start.len()).is_some_and(|begins| begins.eq_ignore_ascii_case(start)))
 }
 
+/// What the keyboard's Ctrl+X, Ctrl+C and Ctrl+V do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardAct {
+    Cut,
+    Copy,
+    Paste,
+}
+
 /// One thing a page asked of the device, for the host to carry out:
 /// what `Program::take_platform_ask` returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +111,9 @@ pub enum PlatformAsk {
     /// Hand over the text on the device's clipboard. Answered by
     /// `Program::text_pasted`.
     PasteText,
+    /// Do what the keyboard's Ctrl+X, Ctrl+C or Ctrl+V does, for the text that
+    /// has the keyboard.
+    Clipboard(ClipboardAct),
     /// Open an app's page in the device's store: on Android, Google Play's
     /// page of the app whose id is `app_id`, in the store's app where
     /// there is one, else on the web.
@@ -348,6 +359,16 @@ impl Platform<'_> {
     pub fn paste_text(&mut self) {
         self.asks.ask(PlatformAsk::PasteText);
         self.asks.waiting_text = Some(self.caller);
+    }
+
+    /// Cuts, copies or pastes in the text that has the keyboard, as its keys
+    /// do: a paste brings pictures and files too (`Page::picture_pasted`,
+    /// `Page::files_given`).
+    ///
+    /// Needed by a right-click menu in a text (`Menu`), whose items say what
+    /// Ctrl+X, Ctrl+C and Ctrl+V do.
+    pub fn clipboard(&mut self, act: ClipboardAct) {
+        self.asks.ask(PlatformAsk::Clipboard(act));
     }
 
     /// Opens the store's page of the app whose id is `app_id`: where the

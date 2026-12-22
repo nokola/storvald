@@ -156,6 +156,10 @@ pub(crate) enum SelectAsk {
     All,
     /// Nothing selected (a tap on the text, the back key).
     Drop,
+    /// A Menu opened at `at`, a right click there: the caret goes there, and
+    /// words that are selected under it stay selected. Nothing in a Document
+    /// that has no caret.
+    Menu { at: PointEpx },
     /// The text between two places, as code asked (`Runtime::select_places`).
     Places { start: SourceByte, end: SourceByte },
 }
@@ -1768,6 +1772,7 @@ impl DocumentView {
                     *selection = Some(Selection { anchor: (start, start), focus: (end, end), unit: SelectUnit::Letter, has_handles });
                 }
                 SelectAsk::Drop => *selection = None,
+                SelectAsk::Menu { .. } => {}
                 SelectAsk::Places { start, end } => {
                     let has_handles: bool = selection.is_some_and(|kept| kept.has_handles);
                     *selection = Some(Selection { anchor: (start, start), focus: (end, end), unit: SelectUnit::Letter, has_handles });

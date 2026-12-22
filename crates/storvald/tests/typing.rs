@@ -17,7 +17,7 @@ use storvald::ui::{file_page, preview_page, project_page};
 use storvald::{AppState, UnsavedFile, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Buttons, Draw, Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, RectEpx, SizeEpx, SourceByte, Tap};
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
-use turbodot::{FileOnlyPage, PlatformAsk, Program};
+use turbodot::{ClipboardAct, FileOnlyPage, PlatformAsk, Program};
 
 /// Nodes of an open file's page.
 const FILE: file_page::Names = file_page::NAMES;
@@ -1203,6 +1203,66 @@ fn a_name_leads_to_where_it_is_written() {
     assert!(open.rect("look.gogo", FILE.code).h > Epx::ZERO);
 }
 
+/// A right click in a text opens its menu there, the caret on the word under
+/// the mouse: Cut, Copy and Paste do what their keys do, and in a `.gogo` file
+/// "Go to definition" and "Docs" are about that word. A click on selected words
+/// leaves them selected.
+///
+/// Red when the menu is about the word the caret was on before, or offers a
+/// definition of a word that has none.
+#[test]
+fn a_right_click_in_a_text_opens_its_menu() {
+    let mut open: Open = Open::with("typing_menu", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("a.txt", "one two\n")]);
+    open.show("menu.gogo");
+    frames_asked_for(&mut open.program);
+    let right_click = |open: &mut Open, at: PointEpx| {
+        open.program.mouse_button(Buttons::SECONDARY, true, at, 30.0, Mods::NONE);
+        open.program.mouse_button(Buttons::SECONDARY, false, at, 30.1, Mods::NONE);
+        frame(&mut open.program);
+        frame(&mut open.program);
+    };
+    let items = |open: &mut Open, path: &str| -> Vec<String> {
+        open.in_file(path, |_, host| {
+            let ui = &host.ui;
+            let shown = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.page.nodes[node.index()].kind == Kind::MenuItem && ui.runtime.is_menu_open() && ui.layout().expect("laid out").rect(*node).h > Epx::ZERO);
+            shown.map(|node| format!("{}{}", ui.text_of(node).unwrap_or_default(), if ui.runtime.disabled(&ui.page, node) { " (off)" } else { "" })).collect()
+        })
+    };
+    let card: PointEpx = open.point_of("menu.gogo", ".Card");
+    right_click(&mut open, card);
+    assert_eq!(items(&mut open, "menu.gogo"), ["Cut", "Copy", "Paste", "Go to definition", "Docs"]);
+    open.press("menu.gogo", FILE.go_to_definition);
+    open.read("look.gogo");
+    frames_asked_for(&mut open.program);
+    assert_eq!(open.selected("look.gogo"), "Card");
+
+    open.show("menu.gogo");
+    let thickness: PointEpx = open.point_of("menu.gogo", "thickness");
+    right_click(&mut open, thickness);
+    assert_eq!(items(&mut open, "menu.gogo"), ["Cut", "Copy", "Paste", "Go to definition (off)", "Docs"]);
+    open.press("menu.gogo", FILE.docs_of_word);
+    frame(&mut open.program);
+    assert_eq!(open.words("menu.gogo", FILE.docs_word), "thickness");
+
+    // Selected words stay selected under it.
+    open.program.take_platform_ask();
+    let two: usize = open.text("menu.gogo").find("thickness").expect("there");
+    open.in_file("menu.gogo", |_, host| host.ui.runtime.select_places(FILE.code, SourceByte(two)..SourceByte(two + 9)));
+    frame(&mut open.program);
+    right_click(&mut open, thickness);
+    assert_eq!(open.selected("menu.gogo"), "thickness");
+    for (item, act) in [(FILE.cut_item, ClipboardAct::Cut), (FILE.copy_item, ClipboardAct::Copy), (FILE.paste_item, ClipboardAct::Paste)] {
+        right_click(&mut open, thickness);
+        open.press("menu.gogo", item);
+        assert_eq!(open.program.take_platform_ask(), Some(PlatformAsk::Clipboard(act)));
+    }
+
+    open.show("a.txt");
+    let one: PointEpx = open.point_of("a.txt", "one");
+    right_click(&mut open, one);
+    assert_eq!(items(&mut open, "a.txt"), ["Cut", "Copy", "Paste"]);
+}
+
 /// Alt+Left goes back to the caret as it was before a jump: to a name's line in
 /// this file, to another file by a name in it, by its tab. Alt+Right goes
 /// forward again. The keyboard is where it goes.
@@ -1936,5 +1996,12 @@ fn docs_are_drawn() {
     }
     press_docs_link(&mut open, "menu.gogo", "copy:0");
     let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/docs_copied.png"));
+    gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    // The text's own menu.
+    let word: PointEpx = open.point_of("menu.gogo", "$accent");
+    open.program.mouse_button(Buttons::SECONDARY, true, word, 30.0, Mods::NONE);
+    frame(&mut open.program);
+    frame(&mut open.program);
+    let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/text_menu.png"));
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
 }

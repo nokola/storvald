@@ -1649,7 +1649,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     }
     // What the open Menu is about has a line around it, where the file says
     // no look of its own for it (`when menu_opened`).
-    if state & MENU_OPENED != 0 && !page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize].iter().any(|when| when.state == State::MenuOpened) {
+    if state & MENU_OPENED != 0 && node.kind != Kind::Document && !page.whens[node.whens.0 as usize..(node.whens.0 + node.whens.1) as usize].iter().any(|when| when.state == State::MenuOpened) {
         let accent: Color_Straight_Srgb_4xU8_RGBA = match page.kind_default(Kind::Menu, PropKey::Color, NO_STR) {
             Some(Value::VColor(accent)) => accent,
             _ => palette_color("accent").unwrap_or(DEFAULT_TEXT_COLOR),

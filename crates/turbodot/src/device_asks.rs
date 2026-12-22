@@ -8,7 +8,7 @@
 //! first needs the user's yes.
 
 use crate::app::App;
-use crate::{mime_type_of, PickedImage, PlatformAsk, SaveFailure, SavePlace, SavedImage};
+use crate::{mime_type_of, ClipboardAct, PickedImage, PlatformAsk, SaveFailure, SavePlace, SavedImage};
 
 use crate::android::{PlatformEvent, SaveResult};
 use crate::device::{Device, DialogHost};
@@ -92,6 +92,8 @@ pub(crate) struct DeviceAsks {
 pub(crate) enum WindowAsk {
     /// `PlatformAsk::Announce`: the window has the screen reader.
     Announce(String),
+    /// `PlatformAsk::Clipboard`: the loop writes the text that has the keyboard.
+    Clipboard(ClipboardAct),
     /// `PlatformAsk::CloseWindow`.
     Close,
     /// `PlatformAsk::AskToCloseWindow`.
@@ -169,6 +171,7 @@ impl DeviceAsks {
                 PlatformAsk::OpenUrl { url } => device.open_url(&url),
                 PlatformAsk::Announce { words } => self.window_asks.push(WindowAsk::Announce(words)),
                 PlatformAsk::CopyText { text } => device.clipboard_set(&text),
+                PlatformAsk::Clipboard(act) => self.window_asks.push(WindowAsk::Clipboard(act)),
                 PlatformAsk::PasteText => {
                     program.text_pasted(device.clipboard_get());
                 }

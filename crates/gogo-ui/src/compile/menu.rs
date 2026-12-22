@@ -289,17 +289,22 @@ impl Compiler<'_> {
     }
 
     /// Refuses a MenuItem that shows nothing (G7031), and two in one Menu with
-    /// the same keys (G7032).
+    /// the same keys, or one with the keys of a copy where there is no text to
+    /// copy from (G7032).
     fn check_menu_items(&mut self) {
         let menus: Vec<NodeId> = self.page.node_ids().filter(|node| self.page.nodes[*node].kind == Kind::Menu).collect();
         for menu in menus {
             let mut taken: Vec<(MenuKeys, u32)> = Vec::new();
+            let is_of_text: bool = matches!(self.page.nodes[self.page.written_in(menu)].kind, Kind::Document | Kind::Input);
             for item in self.page.menu_items(menu).collect::<Vec<NodeId>>() {
                 let line: u32 = self.page.nodes[item].line;
                 if self.page.prop(item, PropKey::Text).is_none() {
                     self.error_at(item.index(), "G7031", line, "a `MenuItem` with no words — say what it does: `MenuItem text=\"Rename\", on:activate=RenameFile`");
                 }
                 let Some(keys) = MenuKeys::of(&self.page, item) else { continue };
+                if keys.are_the_clipboards() && !is_of_text {
+                    self.error_at(item.index(), "G7032", line, "`Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste the words that are picked, everywhere: only the Menu of a `Document` or an `Input` shows them — take other keys (`Ctrl+Shift+C`)");
+                }
                 if let Some((_, other)) = taken.iter().find(|(other, _)| *other == keys) {
                     self.error_at(item.index(), "G7032", line, format!("`keys=` is the one of line {other} — two items of one Menu cannot hear the same keys"));
                 }

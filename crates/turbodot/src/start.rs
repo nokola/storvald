@@ -33,7 +33,7 @@ use crate::access_kit::WindowReader;
 use crate::app::App;
 use crate::pages::PagePlatform;
 use crate::pages::{PageUi, PageId, PageStack, UiAssets};
-use crate::{EditBarPage, Program, SavedPages};
+use crate::{ClipboardAct, EditBarPage, Program, SavedPages};
 use crate::alloc_count;
 use crate::android::{self, InsetsReading, PlatformEvent, PlatformTouch};
 use crate::device::{Device, DialogHost};
@@ -1832,6 +1832,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
                 }
             }
+            WindowAsk::Clipboard(act) => self.clipboard(act),
             WindowAsk::Close if !self.exit_requested => {
                 self.say_goodbye();
                 self.exit_after_next_frame();
@@ -1923,28 +1924,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.after_program_input();
     }
 
-    /// Ctrl+C/X/V (and the edit bar's taps) on the stack holding focus:
+    /// Ctrl+C/X/V (the edit bar's taps and a Menu's items too) on the stack
+    /// holding focus:
     /// gogo hands the selected text out and takes pasted text in — the
     /// clipboard IO is the device's (gogo stays clipboard-free).
-    fn clipboard(&mut self, ch: char) {
+    fn clipboard(&mut self, act: ClipboardAct) {
         let Some(owner) = self.focused_owner() else { return };
         let device = self.device.clone();
         self.ui.program.settle_presses();
         let Some(stack) = self.stack_of(owner) else {
             // A field of a page of the program: the program writes the
             // field and hands its page the change.
-            match ch {
-                'c' => {
+            match act {
+                ClipboardAct::Copy => {
                     if let Some(t) = self.ui.program.selected_text() {
                         device.clipboard_set(&t);
                     }
                 }
-                'x' => {
+                ClipboardAct::Cut => {
                     if let Some(t) = self.ui.program.cut_selected_text() {
                         device.clipboard_set(&t);
                     }
                 }
-                'v' => {
+                ClipboardAct::Paste => {
                     let files: Vec<PathBuf> = device.clipboard_files();
                     if !files.is_empty() && self.ui.program.give_files(&files, None) {
                     } else if let Some(t) = device.clipboard_get() {
@@ -1953,31 +1955,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                         self.ui.program.paste_picture(picture);
                     }
                 }
-                _ => {}
             }
             self.after_program_input();
             return;
         };
         let heard: Option<(PageId, EventList)> = {
-            match ch {
-                'c' => {
+            match act {
+                ClipboardAct::Copy => {
                     if let Some(t) = stack.selected_text() {
                         device.clipboard_set(&t);
                     }
                     None
                 }
-                'x' => match stack.selected_text() {
+                ClipboardAct::Cut => match stack.selected_text() {
                     Some(t) => {
                         device.clipboard_set(&t);
                         stack.delete_selection()
                     }
                     None => None,
                 },
-                'v' => match device.clipboard_get() {
+                ClipboardAct::Paste => match device.clipboard_get() {
                     Some(t) => stack.paste(&t),
                     None => None,
                 },
-                _ => None,
             }
         };
         if let Some((_, events)) = heard {
@@ -2025,9 +2025,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             W::Character(s) => {
                 for ch in s.chars() {
                     let ch: char = letter_of(ch, mods);
-                    if mods.ctrl && matches!(ch, 'c' | 'x' | 'v') {
+                    let act: Option<ClipboardAct> = match ch {
+                        'c' => Some(ClipboardAct::Copy),
+                        'x' => Some(ClipboardAct::Cut),
+                        'v' => Some(ClipboardAct::Paste),
+                        _ => None,
+                    };
+                    if let Some(act) = act.filter(|_| mods.ctrl) {
                         if !self.menu_key(gogo_ui::Key::Char(ch), mods) {
-                            self.clipboard(ch);
+                            self.clipboard(act);
                         }
                     } else {
                         self.key(gogo_ui::Key::Char(ch), mods);
@@ -2288,9 +2294,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 continue;
             }
             let names: EditBarPage = self.ui.edit_bar_page;
-            let ch = if ev.node == names.cut { Some('x') } else if ev.node == names.copy { Some('c') } else if ev.node == names.paste { Some('v') } else { None };
-            if let Some(ch) = ch {
-                self.clipboard(ch);
+            let act = [(names.cut, ClipboardAct::Cut), (names.copy, ClipboardAct::Copy), (names.paste, ClipboardAct::Paste)].into_iter().find(|(button, _)| *button == ev.node);
+            if let Some((_, act)) = act {
+                self.clipboard(act);
                 self.ui.dismiss_edit_bar();
             } else if ev.node == names.all {
                 self.ui.select_all_focused();

@@ -106,7 +106,19 @@ View filePage background=$back {
                             font_size=13, font_color=$ink, line_numbers=true, editable=true, scroll_past_end=true,
                             caret_line_color=$caretLine, accessibility_name="Text of the file",
                             visibility=gone, on:select=CodeSelected, on:edit=CodeTyped, on:change=CodeLeft,
-                            on:run_activate=NamePressed, on:zoom=TextZoomed
+                            on:run_activate=NamePressed, on:zoom=TextZoomed {
+                            // A right click puts the caret on the word that
+                            // the last two are about; only a `.gogo` file has
+                            // them (`src/file_page/names.rs`).
+                            Menu on:open=TextMenuOpened {
+                                MenuItem cutItem text="Cut", keys="Ctrl+X", on:activate=CutText
+                                MenuItem copyItem text="Copy", keys="Ctrl+C", on:activate=CopyText
+                                MenuItem pasteItem text="Paste", keys="Ctrl+V", on:activate=PasteText
+                                Divider wordLine visibility=gone
+                                MenuItem goToDefinition text="Go to definition", keys=F12, visibility=gone, on:activate=GoToDefinition
+                                MenuItem docsOfWord text="Docs", keys=F1, visibility=gone, on:activate=DocsOfWord
+                            }
+                        }
                         // Over a Markdown file, at its right: "Edit" shows it as
                         // it is written, "Done" as it reads. Ctrl+Shift+V too.
                         Button editToggle .QuietButton, text="Edit", font_size=12, padding=5, padding_left=12, padding_right=12,

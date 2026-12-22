@@ -409,7 +409,7 @@ pub use page_with_files::{PageFile, PageWithFiles};
 #[cfg(feature = "ui")]
 pub use page_ui::Layout;
 #[cfg(feature = "ui")]
-pub use platform::{is_web_or_mail, mime_type_of, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
+pub use platform::{is_web_or_mail, mime_type_of, ClipboardAct, PickedImage, Platform, PlatformAsk, SaveFailure, SavePlace, SavedImage, SharedImage};
 #[cfg(feature = "ui")]
 pub use files::{Files, FilesAsk};
 #[cfg(feature = "ui")]

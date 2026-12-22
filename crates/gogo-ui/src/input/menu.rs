@@ -4,6 +4,7 @@
 
 use super::{DeadZone, EventKind, EventList, Input, Key, LONG_PRESS_S, MOUSE_ID, Mods, Touch, event_action, hit, pointer_wire};
 use super::{Buttons, Phase, Press, Tool};
+use crate::document::SelectAsk;
 use crate::frame::Frame;
 use crate::layout::RectEpx;
 use crate::menu::{MenuKeys, MenuPlace};
@@ -16,6 +17,11 @@ use crate::units::PointEpx;
 pub(super) struct MenuHold {
     finger: u64,
     secs: f32,
+}
+
+/// Whether `node` is a Document that is typed in: it has a caret.
+fn is_typed_in_document(page: &Page, rt: &Runtime, node: NodeId) -> bool {
+    page.nodes[node].kind == Kind::Document && rt.is_editable(page, node)
 }
 
 /// Whether `node` is in the open Menu.
@@ -53,7 +59,9 @@ impl Input {
             let hears_it: bool = hit(page, f, t.at, false).is_some_and(|node| pointer_wire(page, node).is_some() && f.look().ident(page, node, PropKey::MouseButtons) == Some("any"));
             return !hears_it && self.open_menu_at(page, rt, f, t.at, events);
         }
-        if t.tool == Tool::Finger && hit(page, f, t.at, true).is_some_and(|node| rt.menu_over(page, node).is_some()) {
+        // A finger held still on a text that is typed in selects the word
+        // there, with the edit bar's Cut, Copy and Paste.
+        if t.tool == Tool::Finger && hit(page, f, t.at, true).is_some_and(|node| !is_typed_in_document(page, rt, node) && rt.menu_over(page, node).is_some()) {
             self.menu_hold = Some(MenuHold { finger: t.id, secs: 0.0 });
         }
         false
@@ -63,7 +71,14 @@ impl Input {
     ///
     /// Returns whether there was one.
     fn open_menu_at(&mut self, page: &Page, rt: &mut Runtime, f: Frame<'_>, at: PointEpx, events: &mut EventList) -> bool {
-        let Some((place, host)) = hit(page, f, at, true).and_then(|node| rt.menu_over(page, node)) else { return false };
+        let Some(node) = hit(page, f, at, true) else { return false };
+        let Some((place, host)) = rt.menu_over(page, node) else { return false };
+        // What its items do goes on from there: a paste, the word under the
+        // mouse.
+        if is_typed_in_document(page, rt, node) {
+            self.grant(page, rt, f.look(), f.rects(), Some(node), false, events);
+            rt.ask_select(node, SelectAsk::Menu { at: at - f.rects()[node].origin() });
+        }
         rt.open_menu_for(page, place, host, Some(MenuPlace::At(at)));
         self.say_menu_opened(page, rt, place, events);
         true
@@ -260,7 +275,8 @@ impl Input {
         let mut events: EventList = EventList::new();
         if k == Key::Menu || (k == Key::F(10) && mods == Mods::SHIFT) {
             let (place, host): (usize, NodeId) = rt.menu_over(page, focus)?;
-            let under: RectEpx = rects.get(focus.index()).copied().unwrap_or(RectEpx::ZERO);
+            // In a text that is typed in, under its caret.
+            let under: RectEpx = page.caret_box(focus, rects).filter(|_| is_typed_in_document(page, rt, focus)).or_else(|| rects.get(focus.index()).copied()).unwrap_or(RectEpx::ZERO);
             rt.open_menu_for(page, place, host, Some(MenuPlace::At(PointEpx { x: under.x, y: under.bottom() })));
             // The first item, once the frame knows which show: its fields are
             // the row's.
@@ -269,8 +285,7 @@ impl Input {
             self.say_menu_opened(page, rt, place, &mut events);
             return Some(events);
         }
-        let is_typed_in: bool = page.nodes[focus].kind == Kind::Input || (page.nodes[focus].kind == Kind::Document && rt.is_editable(page, focus));
-        if is_typed_in {
+        if page.nodes[focus].kind == Kind::Input || is_typed_in_document(page, rt, focus) {
             return None;
         }
         let keys: MenuKeys = MenuKeys::pressed(k, mods);

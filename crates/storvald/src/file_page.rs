@@ -23,6 +23,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
+use turbodot::ClipboardAct;
 use turbodot::prelude::*;
 
 use crate::{AppState, UnsavedFile};
@@ -546,12 +547,15 @@ pub struct FilePage {
     waits_until: Option<Instant>,
     /// The place to show once the text does (`at_place`).
     place_due: Option<PlaceLeft>,
+    /// The text's menu was opened in this frame: what it offers depends on
+    /// where the caret goes with it.
+    is_text_menu_due: bool,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(ZoomPart::Text), markdown_zoom: ZoomFollower::new(ZoomPart::MarkdownPreview), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: None, shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1291,6 +1295,9 @@ impl Page<AppState> for FilePage {
         if self.is_keyboard_due && self.shows_text {
             self.take_keyboard(host);
         }
+        if std::mem::take(&mut self.is_text_menu_due) {
+            self.show_definition_item(host);
+        }
         if std::mem::take(&mut self.is_text_focus_due) {
             host.focus(self.searched());
         }
@@ -1394,6 +1401,18 @@ impl Page<AppState> for FilePage {
             // this run.
             Handler::DocsSized(height) => self.docs_sized(host, height),
             Handler::NamePressed(_) => self.go_to_name_under_mouse(host),
+            Handler::TextMenuOpened => {
+                for item in [NAMES.word_line, NAMES.go_to_definition, NAMES.docs_of_word] {
+                    host.ui.set_visible(item, self.has_preview);
+                }
+                // The caret goes to the mouse with the next layout.
+                self.is_text_menu_due = self.has_preview;
+            }
+            Handler::CutText => host.platform.clipboard(ClipboardAct::Cut),
+            Handler::CopyText => host.platform.clipboard(ClipboardAct::Copy),
+            Handler::PasteText => host.platform.clipboard(ClipboardAct::Paste),
+            Handler::GoToDefinition => _ = self.go_to_name_at_caret(host),
+            Handler::DocsOfWord => self.ask_for_docs(host),
             Handler::TextZoomed => host.app.take_zoom(ZoomPart::Text, event.kind),
             Handler::MarkdownZoomed => host.app.take_zoom(ZoomPart::MarkdownPreview, event.kind),
             // A box was picked in the preview: its line, here or in the
