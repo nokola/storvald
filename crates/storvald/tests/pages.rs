@@ -192,6 +192,20 @@ fn the_pages_are_drawn_as_their_files_say() {
         assert!(ink > least, "`{name}` draws its letters: {ink} text-colored pixels in {r:?}");
     }
 
+    // A switch has the accent color on "On" only.
+    let accent_in_the_switch = |program: &mut Program<AppState>| -> usize {
+        const ACCENT: [u8; 4] = [0x5B, 0x8C, 0xFF, 0xFF];
+        let picture: Picture = gpu.draw_program(program).expect("the settings page is drawn");
+        picture.save_png(&Path::new(pictures).join("settings_switch.png")).expect("the picture is saved");
+        let r: RectEpx = program.ui().layout().expect("laid out").rect(SETTINGS.folder_names.root);
+        (r.y.0 as u32..r.bottom().0 as u32).flat_map(|y| (r.x.0 as u32..r.right().0 as u32).map(move |x| (x, y))).filter(|&(x, y)| picture.at(x, y) == ACCENT).count()
+    };
+    assert_eq!(accent_in_the_switch(&mut program), 0, "off");
+    program.tap(SETTINGS.folder_names.root, 1.0);
+    // Its plate slides for a quarter of a second.
+    (0..30).for_each(|_| _ = frame(&mut program, 0.016));
+    assert!(accent_in_the_switch(&mut program) > 300, "on");
+
     program.tap(SETTINGS.about_button, 1.0);
     let_the_slides_end(&mut program);
     let picture: Picture = gpu.draw_program(&mut program).expect("the about page is drawn");

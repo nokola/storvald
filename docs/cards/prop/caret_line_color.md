@@ -5,4 +5,4 @@ Document code width=fill, height=fill, editable=true, line_numbers=true,
     caret_line_color=#FFFFFF0D
 ```
 
-While words are selected no line is marked.
+With words selected, it is the line where the selection ends.

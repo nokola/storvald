@@ -757,7 +757,7 @@ impl DocumentView {
         let selected: Vec<(usize, usize)> = breaks.iter().map(|(start, end)| (self.sources.words_at(*start), self.sources.words_at(*end))).filter(|(start, end)| start < end).collect();
         self.mark(&selected, &breaks, editing.has_handles, at, rich_texts, text);
         self.caret_lines.clear();
-        for caret in carets.iter().filter(|caret| caret.is_empty()) {
+        for caret in carets {
             let whole: Range<usize> = self.sources.whole_line(self.block_of(caret.row_place()));
             // Two carets may be on one line.
             let first: usize = self.caret_lines.last().map_or(0, |last| *last as usize + 1).max(whole.start).max(lines.start);

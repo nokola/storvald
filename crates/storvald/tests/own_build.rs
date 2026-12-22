@@ -136,12 +136,13 @@ fn text(program: &Program<AppState>, node: NodeId) -> String {
     window.text_of(node).unwrap_or_default().to_string()
 }
 
-/// The text selected in the open file at `path`, when its page has one.
-fn selected_in(program: &Program<AppState>, path: &str) -> Option<String> {
+/// The line of the open file at `path` that its caret is on, when its page has a
+/// caret.
+fn caret_line_in(program: &Program<AppState>, path: &str) -> Option<String> {
     let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
     let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
-    let places = file.runtime.selected_places(FILE.code)?;
-    file.runtime.source_of(FILE.code).map(|text| text[places.start.0..places.end.0].to_string())
+    let (before, after): (&str, &str) = file.runtime.source_of(FILE.code)?.split_at(file.runtime.selection_start(FILE.code)?.0);
+    Some(format!("{}{}", before.rsplit('\n').next()?, after.lines().next()?))
 }
 
 fn press(program: &mut Program<AppState>, node: impl NodeName) {
@@ -426,7 +427,7 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     press(&mut program, SHELL.build_error);
     let path: String = format!("{}/shell_page.gogo", storvald::own_build::PAGE_FILES);
     until(&mut program, |program| page(program).open_files().contains(&path));
-    until(&mut program, |program| selected_in(program, &path).is_some_and(|text| text.contains("texxt=")));
+    until(&mut program, |program| caret_line_in(program, &path).is_some_and(|text| text.contains("texxt=")));
 
     // A change the window shows only once it is built, is: a box the code
     // holds, a new text key.

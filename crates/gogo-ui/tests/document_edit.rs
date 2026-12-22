@@ -427,7 +427,9 @@ fn the_line_a_caret_is_on_is_marked() {
     assert_eq!((marked(&fx), strong(&fx)), (vec![(2, 1), (3, 1)], vec!["3".to_string(), "4".to_string()]), "two carets");
     assert!(fx.input.drop_selection(&fx.page, &mut fx.rt), "one caret again");
     fx.key(Key::Right, Mods::SHIFT);
-    assert_eq!((marked(&fx).len(), strong(&fx).len()), (0, 0), "a letter is selected");
+    assert_eq!((marked(&fx).len(), strong(&fx).len()), (1, 1), "a letter is selected");
+    fx.key(Key::Char('a'), Mods::CTRL);
+    assert_eq!(marked(&fx), [(3, 1)], "of all that is selected, the line the caret is on");
     fx.key(Key::Left, Mods::NONE);
     let field: NodeId = fx.id("field");
     fx.input.focus_on(&fx.page, &mut fx.rt, fx.kept.frame(), Some(field));

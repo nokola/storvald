@@ -43,7 +43,7 @@ use completing::Completing;
 use docs::Docs;
 use editing::Trouble;
 use names::Names;
-use replace::{GoToLine, line_places};
+use replace::{GoToLine, first_letter, line_places};
 
 pub use editing::OnDisk;
 
@@ -414,12 +414,12 @@ pub struct PlaceLeft {
     top: Option<SourceByte>,
 }
 
-/// What of a file's text to select and bring into view.
+/// Where in a file's text to put the caret and bring into view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceToShow {
-    /// A line, from 1.
+    /// A line, from 1: its first letter.
     Line(u32),
-    /// A name on a line.
+    /// A name on a line, selected.
     Name { line: u32, name: String },
     /// The caret, with nothing selected.
     Caret(SourceByte),
@@ -432,18 +432,22 @@ impl From<u32> for PlaceToShow {
 }
 
 impl PlaceToShow {
-    /// Its place in `text`: the whole line when the name is not on it, as after
-    /// an edit the preview has not seen yet, and the text's end for a caret past
-    /// it.
+    /// What to select in `text`; nothing, for a caret alone. The caret goes to
+    /// its line when a name is not on it, as after an edit the preview has not
+    /// seen yet, and to the text's end when its place is past that.
+    ///
+    /// A line is not selected: the text lights the caret's line
+    /// (`caret_line_color=`), and a letter typed there would take the place of
+    /// the whole line.
     fn places(&self, text: &str) -> std::ops::Range<SourceByte> {
         let line_at = |line: u32| line_places(text, line as usize);
+        let caret_at = |line: u32| first_letter(text, line as usize)..first_letter(text, line as usize);
         match self {
-            PlaceToShow::Line(line) => line_at(*line),
+            PlaceToShow::Line(line) => caret_at(*line),
             PlaceToShow::Name { line, name } => {
-                let line: std::ops::Range<SourceByte> = line_at(*line);
-                let start: usize = line.start.0;
-                let name = turbodot::gogo::name_in_line(&text[start..line.end.0], name);
-                name.map_or(line, |name| SourceByte(start + name.start)..SourceByte(start + name.end))
+                let std::ops::Range { start: SourceByte(start), end } = line_at(*line);
+                let name = turbodot::gogo::name_in_line(&text[start..end.0], name);
+                name.map_or_else(|| caret_at(*line), |name| SourceByte(start + name.start)..SourceByte(start + name.end))
             }
             PlaceToShow::Caret(at) => {
                 let at: SourceByte = SourceByte(text.floor_char_boundary(at.0));
@@ -515,7 +519,7 @@ pub struct FilePage {
     /// The find bar's state while it shows (Ctrl+F); `None` while it does
     /// not.
     find: Option<Find>,
-    /// What to select once the text shows (`show_at`).
+    /// Where the caret goes once the text shows (`show_at`).
     shown_due: Option<PlaceToShow>,
     /// The names in a `.gogo` file.
     names: Names,
@@ -634,8 +638,8 @@ impl FilePage {
         self
     }
 
-    /// Selects a place in the file's text and scrolls it into view: now when the
-    /// text shows, else once it does.
+    /// Puts the caret at a place in the file's text and scrolls it into view: now
+    /// when the text shows, else once it does.
     ///
     /// Needed so a box picked in a `.gogo` file's page lands on the line
     /// that wrote it, in this file or in the widget's file it `uses`, and a

@@ -975,7 +975,8 @@ fn replace_and_go_to_line() {
     open.key(Key::Char('g'), Mods::CTRL);
     assert_eq!(open.words("a.txt", FILE.line_count), "of 4");
     open.type_words("3");
-    assert_eq!(selected(&mut open), Some((14, 23)), "the line shows");
+    let caret = |open: &mut Open| open.in_file("a.txt", |_, host| host.ui.runtime.selection_start(FILE.code).map(|at| at.0));
+    assert_eq!((selected(&mut open), caret(&mut open)), (None, Some(14)), "the line shows, with the caret at its start");
     assert!(open.program.back());
     frame(&mut open.program);
     frame(&mut open.program);

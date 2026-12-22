@@ -28,6 +28,14 @@ pub(super) fn line_places(text: &str, line: usize) -> Range<SourceByte> {
     SourceByte(start)..SourceByte(end)
 }
 
+/// Where the first letter of line `line` of `text` is, from 1; the line's end
+/// when it has none.
+pub(super) fn first_letter(text: &str, line: usize) -> SourceByte {
+    let Range { start: SourceByte(start), end: SourceByte(end) } = line_places(text, line);
+    let words: &str = &text[start..end];
+    SourceByte(start + words.len() - words.trim_start_matches([' ', '\t']).len())
+}
+
 impl FilePage {
     /// Shows the find bar with the field for what comes in the place of the
     /// words found. A Markdown file turns to its text as it is written.
@@ -102,7 +110,8 @@ impl FilePage {
     /// Shows the line as its number is typed.
     pub(super) fn show_line_typed(&mut self, host: &mut Host<AppState>) {
         if let Some(line) = FilePage::line_typed(host) {
-            host.ui.runtime.select_places(NAMES.code, line_places(host.ui.source_of(NAMES.code).unwrap_or_default(), line));
+            let start: SourceByte = line_places(host.ui.source_of(NAMES.code).unwrap_or_default(), line).start;
+            host.ui.runtime.select_places(NAMES.code, start..start);
         }
     }
 
@@ -143,5 +152,6 @@ mod tests {
         let text: &str = "ab\n\ncd";
         assert_eq!([0, 1, 2, 3, 4, 99].map(|line| at(text, line)), [(0, 2), (0, 2), (3, 3), (4, 6), (4, 6), (4, 6)]);
         assert_eq!((at("ab\n", 9), at("", 1)), ((3, 3), (0, 0)));
+        assert_eq!([1, 2, 3, 4].map(|line| first_letter("ab\n\t  cd\n  \n", line).0), [0, 6, 11, 12]);
     }
 }

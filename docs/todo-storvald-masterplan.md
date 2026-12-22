@@ -1832,9 +1832,14 @@ Then, the same day, from the user:
 
 8. The older cards in plain words: GT80.
    - DONE 2026-12-22.
-9. The right-click menu in a text: GT79. PENDING - the user's word on "Go to
-   definition".
+9. The right-click menu in a text, with "Go to definition": GT79.
 10. No "starts a line" in the docs: GT82.
+    - DONE 2026-12-22.
 11. The line you come to is lit, not selected: GT81.
+    - DONE 2026-12-22.
 12. The line under the message in a session at rest: CL71.
 13. That line as a toolbar: CL72.
+14. The On | Off switch: only "On" in the accent color ("For the on/off switch
+    controls - I want only the On state to be accent color, easier to scan"):
+    UP2's switch, in the title bar, Home, Settings and the chat.
+    - DONE 2026-12-22: on "Off" its plate is gray.

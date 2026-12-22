@@ -2356,14 +2356,13 @@ fn shown_at(program: &mut Program<AppState>, path: &str, node: &str) -> PointEpx
     .expect("the file has a preview")
 }
 
-/// The text the open file at `path` has selected, by its line: where the
-/// selection starts and ends.
-fn selected_lines(program: &mut Program<AppState>, path: &str) -> Option<(usize, usize)> {
+/// The line, from 1, that the caret of the open file at `path` is on: it is lit,
+/// and nothing on it is selected.
+fn caret_line(program: &mut Program<AppState>, path: &str) -> Option<usize> {
     in_file(program, path, |_, host| {
+        assert_eq!(host.ui.runtime.selected_places(FILE.code), None, "a line is lit, not selected");
         let text: &str = host.ui.runtime.source_of(FILE.code)?;
-        let places = host.ui.runtime.selected_places(FILE.code)?;
-        let line = |at: usize| text[..at].matches('\n').count() + 1;
-        Some((line(places.start.0), line(places.end.0)))
+        Some(text[..host.ui.runtime.selection_start(FILE.code)?.0].matches('\n').count() + 1)
     })
 }
 
@@ -2666,18 +2665,18 @@ fn a_click_again_reaches_the_line_that_places_a_widget() {
         program.mouse_button(Buttons::PRIMARY, true, tile, 3.0 + step as f64, Mods::NONE);
         program.mouse_button(Buttons::PRIMARY, false, tile, 3.05 + step as f64, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
-        assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((line, line)), "click {step}");
+        assert_eq!(caret_line(&mut program, "ui/menu.gogo"), Some(line), "click {step}");
     }
 }
 
-/// A line selected in a `.gogo` file's text outlines each box it makes in
+/// The caret's line in a `.gogo` file's text outlines each box it makes in
 /// the page beside it. With Pick on, the box under the mouse has an
-/// outline of its own, and a click selects the line that wrote it, here
+/// outline of its own, and a click goes to the line that wrote it, here
 /// or in the widget's file it comes from, which opens; Pick stays on until
 /// it is turned off, which takes every outline away until the selection in
 /// the text moves. A save with a mistake takes them away too.
 ///
-/// Red when a line outlines no box, a pick selects no line, a widget's
+/// Red when a line outlines no box, a pick goes to no line, a widget's
 /// box opens no file, Pick turns off by itself, or an outline stays after
 /// Pick is turned off, or over a page whose lines no longer match.
 #[test]
@@ -2705,7 +2704,7 @@ fn a_line_and_its_boxes_point_at_each_other() {
     program.mouse_button(Buttons::PRIMARY, true, bye, 3.0, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, false, bye, 3.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((5, 5)), "the line that wrote it");
+    assert_eq!(caret_line(&mut program, "ui/menu.gogo"), Some(5), "the line that wrote it");
     assert_eq!(marked(&mut program, "ui/menu.gogo"), vec![("bye".to_string(), true)], "the line's box is the box picked: marked once");
     let is_picking = |program: &mut Program<AppState>| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(PREVIEW.pick)).expect("the file has a preview");
     assert!(is_picking(&mut program), "Pick stays on after a pick");
@@ -2715,14 +2714,14 @@ fn a_line_and_its_boxes_point_at_each_other() {
     program.mouse_button(Buttons::PRIMARY, true, card, 4.5, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, false, card, 4.55, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!((shown_path(&program).as_deref(), selected_lines(&mut program, "ui/menu.gogo")), (Some("ui/menu.gogo"), Some((6, 6))), "`Card first`");
+    assert_eq!((shown_path(&program).as_deref(), caret_line(&mut program, "ui/menu.gogo")), (Some("ui/menu.gogo"), Some(6)), "`Card first`");
     program.mouse_button(Buttons::PRIMARY, true, card, 5.0, Mods::NONE);
     program.mouse_button(Buttons::PRIMARY, false, card, 5.05, Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
     frame(&mut program, 1.0 / 60.0);
     read_file_to_the_end(&mut program, "ui/card.gogo");
     assert_eq!(shown_path(&program).as_deref(), Some("ui/card.gogo"));
-    assert_eq!(selected_lines(&mut program, "ui/card.gogo"), Some((3, 3)), "the widget's line");
+    assert_eq!(caret_line(&mut program, "ui/card.gogo"), Some(3), "the widget's line");
     // A save with a mistake: the page from before shows, with no outline.
     tap_file(&mut program, "ui/menu.gogo", 6.0);
     frame(&mut program, 1.0 / 60.0);
@@ -2808,11 +2807,11 @@ fn the_first_click_picks_what_a_person_means() {
     let mut program: Program<AppState> = pointed_at("first_pick");
     let pick: PointEpx = in_preview(&mut program, "ui/menu.gogo", |_, host| rect(host.ui, PREVIEW.pick).center()).expect("the file has a preview");
     tap_at(&mut program, pick, 2.0);
-    let click = |program: &mut Program<AppState>, at: PointEpx, t: f64| -> Option<(usize, usize)> {
+    let click = |program: &mut Program<AppState>, at: PointEpx, t: f64| -> Option<usize> {
         program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
         program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
         frame(program, 1.0 / 60.0);
-        selected_lines(program, "ui/menu.gogo")
+        caret_line(program, "ui/menu.gogo")
     };
     let cases = [("heading", "heading", 15, "a text in a Scroll"), ("sculpt/inside", "sculpt", 16, "a widget in a widget"), ("saveText", "save", 17, "a Button's label"), ("first/caption", "first", 20, "a widget of another file"), ("held", "held", 21, "a box a widget holds"), ("over", "over", 25, "a text that lies over what takes the press")];
     for (step, (over, outlined, line, what)) in cases.into_iter().enumerate() {
@@ -2821,12 +2820,12 @@ fn the_first_click_picks_what_a_person_means() {
         program.mouse_moved(at, t, Mods::NONE);
         frame(&mut program, 1.0 / 60.0);
         assert!(marked(&mut program, "ui/menu.gogo").contains(&(outlined.to_string(), false)), "{what}: {:?}", marked(&mut program, "ui/menu.gogo"));
-        assert_eq!(click(&mut program, at, t + 0.5), Some((line, line)), "{what}");
+        assert_eq!(click(&mut program, at, t + 0.5), Some(line), "{what}");
     }
     let save: PointEpx = shown_at(&mut program, "ui/menu.gogo", "saveText");
-    let round: Vec<Option<usize>> = (0..6).map(|step| click(&mut program, save, 10.0 + f64::from(step)).map(|(line, _)| line)).collect();
+    let round: Vec<Option<usize>> = (0..6).map(|step| click(&mut program, save, 10.0 + f64::from(step))).collect();
     assert_eq!(round, [17, 29, 18, 14, 13, 12].map(Some), "the Button, then each box there from the top one down: the layer over the page, the Button's label, what holds it");
-    assert_eq!(click(&mut program, save, 17.0), Some((17, 17)), "the Button again");
+    assert_eq!(click(&mut program, save, 17.0), Some(17), "the Button again");
 }
 
 /// Ctrl held with the mouse over the page is Pick for that long: at once, but
@@ -2886,7 +2885,7 @@ fn ctrl_over_the_page_is_pick() {
     program.mouse_button(Buttons::PRIMARY, true, sculpt, 3.5, Mods::CTRL);
     program.mouse_button(Buttons::PRIMARY, false, sculpt, 3.55, Mods::CTRL);
     frame(&mut program, 1.0 / 60.0);
-    assert_eq!(selected_lines(&mut program, "ui/menu.gogo"), Some((16, 16)));
+    assert_eq!(caret_line(&mut program, "ui/menu.gogo"), Some(16));
     assert_eq!((marked(&mut program, "ui/menu.gogo"), why_shown(&mut program, "ui/menu.gogo")), (vec![("sculpt".to_string(), true)], None), "picked, and the page stays where it is");
     program.set_mods(Mods::NONE);
     frame(&mut program, 1.0 / 60.0);
@@ -3092,7 +3091,7 @@ fn the_wheel_scrolls_the_page_while_pick_is_on() {
     // and no box under it when it is the same tall one.
     for (t, line) in [(4.0, 5), (5.0, 6), (6.0, 7), (7.0, 7)] {
         tap_at(&mut program, first, t);
-        assert_eq!(selected_lines(&mut program, path), Some((line, line)));
+        assert_eq!(caret_line(&mut program, path), Some(line));
         turn(&mut program, first, -1.0, Mods::NONE);
     }
 }

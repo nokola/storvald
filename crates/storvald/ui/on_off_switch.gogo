@@ -1,6 +1,7 @@
 // A switch: "On" at the left, "Off" at the right, and a plate that slides
-// under the one it stands on. A tap flips it; a drag settles on the nearer
-// side; Enter and Space flip it too.
+// under the one it stands on, in the accent color on "On" only: a page of
+// switches shows at a glance which are on. A tap flips it; a drag settles on
+// the nearer side; Enter and Space flip it too.
 //
 // `value` is 0 for On and 1 for Off: write `value=1` where it is placed for a
 // setting that starts off, or it slides there as the page opens. `turned_off`
@@ -18,7 +19,7 @@ widget OnOffSwitch $value=0, $min=0, $max=1 {
         Rectangle plate color=#FFFFFF14, corner_radius=11, width=fill, height=fill
         slot track width=fill, height=fill {
             slot thumb automatic=position by $value in $min..$max, height=fill {
-                Rectangle width=36, height=fill, color=$accent, corner_radius=11
+                Rectangle knob width=36, height=fill, color=$accent, corner_radius=11
             }
         }
         Row width=fill, height=fill {
@@ -26,4 +27,6 @@ widget OnOffSwitch $value=0, $min=0, $max=1 {
             Label offWord text="Off", width=fill, valign=center, horizontal_alignment=center, font_size=12, font_color=$ink
         }
     }
+
+    when selected knob.color=#FFFFFF2B
 }

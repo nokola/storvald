@@ -107,10 +107,11 @@ fn word_in_code(code: &str) -> Option<GogoWord> {
     }
 }
 
-/// What the page says a word is, beside its name.
+/// What the page says a word is, beside its name. Nothing for a control and a
+/// keyword: their pages show it.
 pub fn sort_in_words(sort: WordSort) -> &'static str {
     match sort {
-        WordSort::Line => "starts a line",
+        WordSort::Line => "",
         WordSort::Property => "property",
         WordSort::Event => "event",
         WordSort::Step => "in an anim",

@@ -6019,8 +6019,8 @@ host.frame(0.0);
 - **`caret_line_color=`** marks the line the caret is on, in a text that is
   typed in (`editable=true`): this color behind it, from its words to the
   box's right edge, and its number in the text's own color. With many
-  carets, each one's line. A line with something selected is not marked.
-  Unwritten, none is.
+  carets, each one's line, and with words selected the line where the
+  selection ends. Unwritten, none is.
 - **`scroll_past_end=true`** lets the text scroll on past its end, as a
   code editor's does, until its last line is at the top of the view (of a
   Markdown text its last block): the line a person works in can be in the

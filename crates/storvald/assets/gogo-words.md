@@ -2800,7 +2800,7 @@ Document code width=fill, height=fill, editable=true, line_numbers=true,
     caret_line_color=#FFFFFF0D
 ```
 
-While words are selected no line is marked.
+With words selected, it is the line where the selection ends.
 
 <!-- property cells, step cells -->
 How wide the cells of a `Tiles` are. `lattice`, the default: all alike, in columns that line up. `natural`: each as wide as what is in it, and a row goes on in the next one where no more fits, as words do.
