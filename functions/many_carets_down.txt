@@ -1,4 +1,4 @@
-# `many_carets_down` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 2837080696 in all.
+# `many_carets_down` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 2837278700 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -35,7 +35,7 @@
 21429504 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 20554225 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 19954352 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
-18718308 <gogo_ui::document::edit::DocumentRows>::read_line
+18831901 <gogo_ui::document::edit::DocumentRows>::read_line
 16101564 <parley::layout::data::LayoutData<()>>::process_shaped_run
 15833440 <harfrust::buffer::Buffer>::set_glyph_flags
 12556751 <parley::builder::RangedBuilder<()>>::build_into::<&str>
@@ -43,7 +43,7 @@
 8239774 <gogo_text::parley_parts::ParleyParts>::is_settled
 7143168 core::slice::sort::unstable::ipnsort::<(usize, u32, f32), <[(usize, u32, f32)]>::sort_unstable_by_key<usize, <gogo_text::TextEngine>::caret_places::{closure#2}>::{closure#0}>
 6960284 <parley::layout::line_break::BreakLines<()>>::start_new_line
-6839771 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
+6924182 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 6250272 <harfrust::buffer::GlyphInfo>::init_unicode_props
 4756812 core::slice::memchr::memchr_aligned
 4457273 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::place_in_row

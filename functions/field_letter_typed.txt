@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 7229092 in all.
+# `field_letter_typed` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 7229094 in all.
 # A function's own code only: what it calls is counted at the called function.
 632198 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -235,7 +235,7 @@
 206 gogo_ui::runtime::shown_for_key
 204 <gogo_ui::input::Input>::tick
 200 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
-194 <gogo_ui::layout::Lay>::content_min
+196 <gogo_ui::layout::Lay>::content_min
 192 <gogo_ui::layout::LookCopy>::follow
 190 <turbodot::program::Program<storvald_perf::AppState>>::key
 188 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests

@@ -1,4 +1,4 @@
-# `letter_typed` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 823517 in all.
+# `letter_typed` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 823529 in all.
 # A function's own code only: what it calls is counted at the called function.
 129927 <gogo_ui::document::DocumentView>::put_lines
 107757 __memcpy_avx_unaligned_erms
@@ -53,7 +53,7 @@
 2487 <gogo_ui::rich::RichText>::format_id
 2408 <gogo_ui::runtime::Resolved>::override_of_by_id
 2374 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
-2152 <gogo_ui::document::edit::DocumentRows>::read_line
+2156 <gogo_ui::document::edit::DocumentRows>::read_line
 2127 <parley::layout::data::LayoutData<u16>>::calculate_content_widths
 2090 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 2028 <parley_engine::shape::atom::ShapedSlice>::atom_at_char
@@ -130,9 +130,9 @@
 486 <fontique::collection::Inner>::sync_shared
 471 <parley::resolve::ResolveContext>::resolve_font_family
 470 <smallvec::SmallVec<[parlance::tag::FontFeature; 8]> as core::iter::traits::collect::Extend<parlance::tag::FontFeature>>::extend::<core::iter::adapters::copied::Copied<core::slice::iter::Iter<parlance::tag::FontFeature>>>
+450 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 449 <harfrust::ot::lookup::CachedSubtable>::coverage_index_uncached
 448 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-441 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 429 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 423 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 416 parley::layout::line_break::hanging_whitespace::<()>
@@ -205,9 +205,9 @@
 187 <gogo_ui::draw::DrawCache>::emit
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 180 harfrust::ot::lookup::gsub::apply_ligature::<2>
-178 <gogo_ui::layout::Lay>::content_min
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
+176 <gogo_ui::layout::Lay>::content_min
 176 <read_fonts::model::font::Font>::metrics
 175 gogo_ui::runtime::deref
 174 <icu_segmenter::line::LineSegmenter>::as_borrowed
@@ -254,9 +254,9 @@
 117 gogo_text::parley_parts::rich_faces
 116 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::runtime::Runtime>::edit_document::<<gogo_ui::input::Input>::key_in_document::{closure#0}>
+114 gogo_ui::document::edit::read_lines
 114 gogo_ui::document::read_start_of_code_line
 114 parley_engine::shape::shaper::script_to_harfrust
-113 gogo_ui::document::edit::read_lines
 112 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::caret_places
 112 <gogo_ui::runtime::Runtime>::resolve_retained
 112 <parley::resolve::ResolveContext>::resolve_property::<u16>

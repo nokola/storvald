@@ -1,10 +1,10 @@
-# `dock_bar_step` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 8558881 in all.
+# `dock_bar_step` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 8547301 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
 1085768 <gogo_ui::page::Page>::prop_by_id
 935656 <gogo_ui::runtime::Resolved>::prop_as_written
-777199 gogo_ui::draw::walk'2
+779053 gogo_ui::draw::walk'2
 351996 <gogo_ui::runtime::Resolved>::written_from
 183125 <gogo_ui::runtime::Resolved>::gone_by_id
 179132 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -16,7 +16,7 @@
 80080 <gogo_ui::layout::Lay>::inner_inset
 70795 __memcpy_avx_unaligned_erms
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
-69396 <gogo_ui::layout::Lay>::content_min'2
+69294 <gogo_ui::layout::Lay>::content_min'2
 68724 <gogo_ui::tree::Children as core::iter::traits::iterator::Iterator>::next
 61615 <gogo_ui::layout::Lay>::size_at_flag
 61209 gogo_ui::layout::star_split
@@ -38,10 +38,10 @@
 27805 <gogo_ui::layout::Lay>::seat
 26062 gogo_ui::runtime::shown_for_key
 24723 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-22680 <gogo_ui::layout::Lay>::shown_text
 22103 gogo_ui::splitter::bar_of_pane
 17944 gogo_ui::layout::free_axis
 17822 <parley::layout::line_break::BreakLines<()>>::break_next
+17010 <gogo_ui::layout::Lay>::shown_text
 16929 <gogo_ui::layout::Lay>::across_row
 15514 <gogo_ui::layout::Lay>::narrow_panes
 15059 gogo_text::parley_parts::laid_key
@@ -60,14 +60,13 @@
 9810 gogo_ui::draw::shows_a_part
 9765 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 9341 <gogo_ui::layout::Lay>::content_min
-8862 <gogo_ui::layout::Lay>::aspect_ratio
 8800 <gogo_ui::layout::Lay>::gives_way
 8240 gogo_ui::draw::text_align
-8018 <gogo_ui::layout::Lay>::aspect_drive
+8018 <gogo_ui::layout::Lay>::aspect_ratio
+7174 <gogo_ui::layout::Lay>::aspect_drive
 6798 <gogo_ui::runtime::Resolved>::text_size
 6448 gogo_ui::draw::push_shown
 6177 gogo_ui::runtime::push_tail
-5974 <gogo_ui::runtime::Resolved>::prop_by_id
 5726 gogo_ui::font_style::split_style
 5698 floorf
 4700 <gogo_ui::layout::Lay>::place_alone'2

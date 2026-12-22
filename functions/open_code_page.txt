@@ -1,9 +1,9 @@
-# `open_code_page` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 121593596 in all.
+# `open_code_page` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 121406236 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 18875046 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13856786 __memcmp_avx2_movbe
+13669438 __memcmp_avx2_movbe
 5547679 __memcpy_avx_unaligned_erms
 3239829 core::slice::memchr::memchr_aligned
 2439893 gogo_ui::document::read_start_of_code_line
@@ -155,8 +155,8 @@
 505 <parley::layout::line_break::BreakLines<u16>>::start_new_line
 502 <gogo_ui::layout::Lay>::seat
 498 <gogo_ui::layout::Lay>::size_at_flag
-491 <gogo_ui::layout::Lay>::content_min
 489 <parley::layout::line_break::BreakLines<()>>::start_new_line
+488 <gogo_ui::layout::Lay>::content_min
 482 free
 474 __rustc::__rust_no_alloc_shim_is_unstable_v2
 471 <gogo_ui::layout::LayoutCache>::full
@@ -380,7 +380,7 @@
 92 <read_fonts::tables::layout::SelectedFeatureVariations>::new::<&read_fonts::model::font::tables::Tables>
 92 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 90 <harfrust::ot::LayoutTable>::language_features
-89 <gogo_ui::layout::Lay>::content_min'2
+88 <gogo_ui::layout::Lay>::content_min'2
 88 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 86 <alloc::vec::Vec<gogo_ui::units::RectEpx>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index>, <gogo_ui::layout::Lay>::show_all::{closure#0}>>
 86 <read_fonts::model::charmap::SfntUnicodeCharmap>::read::<&read_fonts::model::font::tables::Tables>
@@ -513,7 +513,6 @@
 42 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::vhea
 42 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::vhea_extended
 42 <fontique::source_cache::SourceCache>::prune
-42 <gogo_ui::layout::Lay>::aspect_ratio
 42 <harfrust::plan::ShapePlan>::new
 42 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 42 core::ptr::drop_glue::<gogo_ui::markdown::MarkdownFormats>
@@ -526,7 +525,7 @@
 39 <alloc::vec::Vec<gogo_ui::rich::RichText> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::rich::RichText, core::iter::adapters::map::Map<core::slice::iter::Iter<gogo_ui::page::Sentence>, <gogo_ui::page::Page>::from_static::{closure#1}>>>::from_iter
 39 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::charmap::SfntUnicodeCharmap>>>::get_or_init<<read_fonts::model::font::SharedFont>::unicode_charmap::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 38 <fontique::collection::Collection>::family_by_name
-38 <gogo_ui::layout::Lay>::aspect_drive
+38 <gogo_ui::layout::Lay>::aspect_ratio
 38 <gogo_ui::runtime::Runtime>::follow_layouts
 38 <gogo_ui::runtime::Runtime>::show_windows
 38 <read_fonts::tables::gdef::Gdef>::mark_attach_class_def
@@ -557,6 +556,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+34 <gogo_ui::layout::Lay>::aspect_drive
 34 <harfrust::direction::Direction>::from_script
 34 <parley::resolve::ResolvedDecoration<()> as core::cmp::PartialEq>::eq
 34 harfrust::ot::gpos::position_finish_offsets

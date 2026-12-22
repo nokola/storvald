@@ -1,4 +1,4 @@
-# `line_typed` at commit ad356db21379ab54680c07a73018eb85ac7515f7: instructions by function, 1464048 in all.
+# `line_typed` at commit 5d53d291642fb7511b80f83b9771076f198b2806: instructions by function, 1464061 in all.
 # A function's own code only: what it calls is counted at the called function.
 663551 <gogo_ui::document::DocumentView>::fix_tops
 228108 __memcpy_avx_unaligned_erms
@@ -53,7 +53,7 @@
 2150 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
-2080 <gogo_ui::document::edit::DocumentRows>::read_line
+2084 <gogo_ui::document::edit::DocumentRows>::read_line
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 1902 gogo_text::parley_parts::rich_keys
 1848 <parley::layout::data::LayoutData<()>>::process_shaped_run
@@ -107,8 +107,8 @@
 471 <parley::resolve::ResolveContext>::resolve_font_family
 462 gogo_ui::font_style::split_style
 453 <parley::layout::line_break::LineBoxMetrics>::add_style
+444 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 438 <fontique::collection::query::Query>::first_available_font
-435 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
 433 harfrust::shape::zero_mark_widths_by_gdef
 429 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 420 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
@@ -186,9 +186,9 @@
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
 186 core::slice::memchr::memrchr_aligned
 182 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
-178 <gogo_ui::layout::Lay>::content_min
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed
 177 gogo_ui::runtime::shown_for_key
+176 <gogo_ui::layout::Lay>::content_min
 175 gogo_ui::runtime::deref
 174 <icu_segmenter::line::LineSegmenter>::as_borrowed
 173 <[u32; 13]>::try_map::<core::ops::try_trait::NeverShortCircuit<gogo_ui::rich::TextFormat>, <core::ops::try_trait::NeverShortCircuit<gogo_ui::rich::TextFormat>>::wrap_mut_1<u32, <gogo_ui::syntax::CodeColors>::new::{closure#0}>::{closure#0}>
@@ -198,8 +198,8 @@
 171 <turbodot::pages::PageUi>::relayout
 170 <gogo_text::TextEngine>::measured_keyed
 170 <parley::layout::data::LayoutData<u16>>::calculate_content_widths
+170 gogo_ui::document::edit::read_lines
 168 <gogo_ui::runtime::Resolved>::font
-168 gogo_ui::document::edit::read_lines
 165 <gogo_text::TextEngine>::short_text
 165 <icu_segmenter::line::LineSegmenterBorrowed>::static_to_owned
 164 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
