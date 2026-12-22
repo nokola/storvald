@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::zoom_levels::ZoomLevels;
+use crate::zoom_levels::{WheelStep, ZoomLevels};
 
 /// How many recent projects are kept: opening one more forgets the one
 /// opened longest ago.
@@ -53,6 +53,8 @@ pub struct Settings {
     pub updates: Option<UpdatesFrom>,
     /// How large each part of Storvald shows.
     pub zoom: ZoomLevels,
+    /// How much larger a notch of the wheel with Ctrl makes one of them.
+    pub zoom_wheel_step: WheelStep,
 }
 
 /// Where Storvald's updates come from ("Updates" in Settings).
@@ -86,7 +88,7 @@ impl UpdatesFrom {
 /// names alone, and Storvald's own sources built at each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, why_panel_height: None, preview: PreviewLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default() }
+        Settings { recent_projects: Vec::new(), projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, why_panel_height: None, preview: PreviewLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -131,8 +133,11 @@ pub enum PreviewSize {
     #[default]
     Fill,
     Phone,
+    /// An older Storvald had a laptop's window too: a tablet on its side, as
+    /// that file says it is held. With no name for it here the whole file
+    /// would read as a first start.
+    #[serde(alias = "window")]
     Tablet,
-    Window,
 }
 
 /// How a preview's screen is held.
@@ -222,7 +227,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(ZoomPart::Text, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");
@@ -242,6 +247,10 @@ mod tests {
         let older: PathBuf = folder.join("older.json");
         std::fs::write(&older, "{ \"recent_projects\": [\"a\"] }").unwrap();
         assert_eq!(Settings::read(&older), Settings { recent_projects: vec![PathBuf::from("a")], ..Settings::default() });
+        // A laptop's window picked in an older one: a tablet on its side.
+        std::fs::write(&older, "{ \"recent_projects\": [\"a\"], \"preview\": { \"size\": \"window\", \"orientation\": \"landscape\" } }").unwrap();
+        let on_its_side: PreviewLook = PreviewLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, ..PreviewLook::default() };
+        assert_eq!(Settings::read(&older), Settings { recent_projects: vec![PathBuf::from("a")], preview: on_its_side, ..Settings::default() });
         let _ = std::fs::remove_dir_all(&folder);
     }
 

@@ -35,23 +35,21 @@ page {
                     Radio fill .ToolPick { Label text="Fill", font_size=12, font_color=$ink }
                     // 412 by 915: a phone held upright.
                     Radio phone .ToolPick { Label text="Phone", font_size=12, font_color=$ink }
-                    // 800 by 1280: a tablet held upright.
+                    // 800 by 1280: a tablet held upright. On its side, a
+                    // laptop's window.
                     Radio tablet .ToolPick { Label text="Tablet", font_size=12, font_color=$ink }
-                    // 1280 by 800: a laptop's window.
-                    Radio window .ToolPick { Label text="Window", font_size=12, font_color=$ink }
                 }
                 Divider height=16, color=$rule
-                // How the screen is held. A size picked shows its own way
-                // (a phone and a tablet upright, a window on its side), and
-                // these turn it. Greyed out under Fill: the pane's size does
-                // not turn.
+                // How the screen is held, upright at first: a size picked is
+                // held as the one before. Greyed out under Fill: the pane's
+                // size does not turn.
                 choice orientation value=portrait, on:change=OrientationPicked {
                     Radio portrait .ToolPick { Label text="Portrait", font_size=12, font_color=$ink }
                     Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
                 }
                 // The page in one of gogo's size classes: its `when
-                // screen.<class>` lines hold, whatever size is picked. Under
-                // Fill the page gets a size of that class too.
+                // screen.<class>` lines hold, whatever size is picked. It
+                // changes no size: under Fill the page fills the pane.
                 DropDown laidOutAs .ToolPick, value=itsSize, font_size=12, font_color=$ink, on:change=LayoutPicked {
                     Radio itsSize text="Layout: off"
                     Divider

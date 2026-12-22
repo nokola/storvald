@@ -3023,7 +3023,7 @@ impl<A: App> Program<A> {
     /// another comes first, and then that one.
     ///
     /// Called by `wheel` with Ctrl held and by `key` for Ctrl+0; a host calls it
-    /// for two fingers on a touchpad (`gogo::zoom::notches_of`).
+    /// for two fingers on a touchpad (`ZoomBy::Factor`).
     ///
     /// Returns false where nothing zooms.
     pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> bool {

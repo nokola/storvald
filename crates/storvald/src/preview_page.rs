@@ -163,18 +163,17 @@ pub struct ClassTried {
     row: LaidOutAs,
     /// The class the page is told it has.
     class: ScreenClass,
-    /// A screen of that class: the page's under Fill. The sizes are those
-    /// of gogo's Godot plugin.
-    screen: SizeEpx,
+    /// How a screen of that class is held.
+    orientation: Orientation,
 }
 
 /// Every class of "Layout", as the list has them.
 const CLASSES: [ClassTried; 5] = [
-    ClassTried { row: LaidOutAs::PortraitSmall, class: ScreenClass::PortraitSmall, screen: SizeEpx::new(320.0, 680.0) },
-    ClassTried { row: LaidOutAs::PortraitMedium, class: ScreenClass::PortraitMedium, screen: SizeEpx::new(360.0, 780.0) },
-    ClassTried { row: LaidOutAs::PortraitLarge, class: ScreenClass::PortraitLarge, screen: SizeEpx::new(600.0, 960.0) },
-    ClassTried { row: LaidOutAs::LandscapeSmall, class: ScreenClass::LandscapeSmall, screen: SizeEpx::new(780.0, 360.0) },
-    ClassTried { row: LaidOutAs::LotsOfSpace, class: ScreenClass::LotsOfSpace, screen: SizeEpx::new(1100.0, 800.0) },
+    ClassTried { row: LaidOutAs::PortraitSmall, class: ScreenClass::PortraitSmall, orientation: Orientation::Portrait },
+    ClassTried { row: LaidOutAs::PortraitMedium, class: ScreenClass::PortraitMedium, orientation: Orientation::Portrait },
+    ClassTried { row: LaidOutAs::PortraitLarge, class: ScreenClass::PortraitLarge, orientation: Orientation::Portrait },
+    ClassTried { row: LaidOutAs::LandscapeSmall, class: ScreenClass::LandscapeSmall, orientation: Orientation::Landscape },
+    ClassTried { row: LaidOutAs::LotsOfSpace, class: ScreenClass::LotsOfSpace, orientation: Orientation::Landscape },
 ];
 
 impl ClassTried {
@@ -188,39 +187,26 @@ impl ClassTried {
     fn of_word(word: &str) -> Option<&'static ClassTried> {
         CLASSES.iter().find(|tried| tried.class.word() == word)
     }
-
-    /// How its screen is held.
-    fn orientation(&self) -> Orientation {
-        if self.screen.w > self.screen.h { Orientation::Landscape } else { Orientation::Portrait }
-    }
 }
 
 /// The screen the page is laid out on for `size` held as `orientation`
-/// says, both picks of the preview's toolbar: a phone's, a tablet's, a
-/// laptop's window; under Fill that of `class`, a pick of "Layout". `None`:
-/// the pane.
+/// says, both picks of the preview's toolbar: a phone's or a tablet's, which
+/// on its side is a laptop's window. `None`: the pane (Fill), whatever class
+/// "Layout" tries the page in.
 ///
 /// Needed so a page is tried at the sizes it is written for: its `when
 /// screen` lines and its rows that wrap read the screen's size, and a pane
 /// beside a file's text is a size of no screen.
-fn screen_of(size: Size, orientation: Orientation, class: Option<&ClassTried>) -> Option<SizeEpx> {
-    let screen: SizeEpx = match size {
-        Size::Fill => return class.map(|tried| tried.screen),
+fn screen_of(size: Size, orientation: Orientation) -> Option<SizeEpx> {
+    let upright: SizeEpx = match size {
+        Size::Fill => return None,
         Size::Phone => SizeEpx::new(412.0, 915.0),
         Size::Tablet => SizeEpx::new(800.0, 1280.0),
-        Size::Window => SizeEpx::new(1280.0, 800.0),
     };
-    let is_turned: bool = (screen.w > screen.h) != (orientation == Orientation::Landscape);
-    Some(if is_turned { SizeEpx { w: screen.h, h: screen.w } } else { screen })
-}
-
-/// How the screen of `size` is held when it is picked: a phone and a
-/// tablet upright, a window on its side.
-fn own_orientation(size: Size) -> Orientation {
-    match size {
-        Size::Window => Orientation::Landscape,
-        Size::Fill | Size::Phone | Size::Tablet => Orientation::Portrait,
-    }
+    Some(match orientation {
+        Orientation::Portrait => upright,
+        Orientation::Landscape => SizeEpx { w: upright.h, h: upright.w },
+    })
 }
 
 /// How many made-up rows each repeat of the page shows for `rows`, a pick
@@ -249,7 +235,6 @@ impl From<PreviewSize> for Size {
             PreviewSize::Fill => Size::Fill,
             PreviewSize::Phone => Size::Phone,
             PreviewSize::Tablet => Size::Tablet,
-            PreviewSize::Window => Size::Window,
         }
     }
 }
@@ -260,7 +245,6 @@ impl From<Size> for PreviewSize {
             Size::Fill => PreviewSize::Fill,
             Size::Phone => PreviewSize::Phone,
             Size::Tablet => PreviewSize::Tablet,
-            Size::Window => PreviewSize::Window,
         }
     }
 }
@@ -950,7 +934,7 @@ impl PreviewPage {
     /// Called after each layout too: the pane may have another size, and a
     /// zoom that glides back to 100% is there.
     fn size_page(&self, host: &mut Host<AppState>) {
-        let screen: Option<SizeEpx> = screen_of(self.size, self.orientation, self.class_tried);
+        let screen: Option<SizeEpx> = screen_of(self.size, self.orientation);
         let is_zoomed: bool = host.ui.runtime.resolved().zoom_of(NAMES.page) != 1.0 || host.app.settings.zoom.of(ZoomPart::UiPreview) != 1.0;
         let pane: Option<RectEpx> = host.ui.layout().map(|layout| layout.rect(NAMES.pan)).filter(|pane| is_zoomed && pane.w > Epx::ZERO && pane.h > Epx::ZERO);
         let (laid_out, width, height): (Option<SizeEpx>, Sizing, Sizing) = match pane {
@@ -1503,23 +1487,25 @@ impl Page<AppState> for PreviewPage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
+            // Held as the one before was: a person who compares a phone with a
+            // tablet turns them once.
             Handler::SizePicked(size) => {
                 self.size = size;
-                self.orientation = self.class_tried.map_or_else(|| own_orientation(size), ClassTried::orientation);
                 self.show_screen(host);
-                let orientation: PreviewOrientation = PreviewOrientation::from(self.orientation);
-                Self::keep_look(host, |look| (look.size, look.orientation) = (PreviewSize::from(size), orientation));
+                Self::keep_look(host, |look| look.size = PreviewSize::from(size));
             }
             Handler::OrientationPicked(orientation) => {
                 self.orientation = orientation;
                 self.show_screen(host);
                 Self::keep_look(host, |look| look.orientation = PreviewOrientation::from(orientation));
             }
-            // A class is of a screen upright or on its side: the screen turns
-            // with it. "Layout: off" leaves the screen as it is held.
+            // A class is of a screen upright or on its side: a phone or a tablet
+            // turns with it. "Layout: off" leaves it as it is held, and so does
+            // a class under Fill, where nobody would see it turn: the next phone
+            // picked would lie on its side.
             Handler::LayoutPicked(row) => {
                 self.class_tried = ClassTried::of_row(row);
-                self.orientation = self.class_tried.map_or(self.orientation, ClassTried::orientation);
+                self.orientation = self.class_tried.filter(|_| self.size != Size::Fill).map_or(self.orientation, |tried| tried.orientation);
                 self.show_screen(host);
                 let (orientation, class): (PreviewOrientation, Option<String>) = (PreviewOrientation::from(self.orientation), self.class_tried.map(|tried| tried.class.word().to_string()));
                 Self::keep_look(host, |look| (look.orientation, look.screen_class) = (orientation, class));

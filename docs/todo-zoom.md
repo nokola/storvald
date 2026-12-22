@@ -45,6 +45,8 @@ sub-line.
 | ZM3 | Terminal zooms, and its program gets the new number of columns once | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
 | ZM4 | UI Preview zooms as a picture does: the page keeps its layout, and pans when it is larger than its pane | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
 | ZM5 | Settings: a "Zoom" part with the seven levels | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM6 | Settings: how far a notch of the wheel zooms, 4 % at first | <span style='color:lightgreen'>DONE</span> 2026-12-22 |
+| ZM7 | Windows: two fingers on a touchpad zoom as far as they move | <span style='color:orange'>LATER</span> |
 
 ## What exists today
 
@@ -153,6 +155,24 @@ sub-line.
   - SHIPPED 2026-12-22 (Claude): in the order of the user's list. "-" and "+"
     step by 10 %, by 50 % from 200 % on, and are greyed out at the ends: 50 %
     and 300 %, for UI Preview 25 % and 800 %. Check: `settings_sets_each_level`.
+- <span style='color:lightgreen'>DONE</span> **ZM6: How far a notch goes.**
+  The user, 2026-12-22, after they tried the zoom: "Let's add wheel step as a
+  setting. default 1%", and then: "4% is good default for wheel step - use
+  that".
+  - SHIPPED 2026-12-22 (Claude): "Wheel step" under the seven levels, with
+    "-", its percent and "+": 1, 2, 3, 4, 5, 10, 15, 20, 25 % of the size it
+    has. A press on the percent gives 4 %. One step for every part
+    (`WheelStep` in `zoom_levels.rs`). In gogo a notch stays a tenth: the event
+    says what the person did (`EventKind::Zoom { by, .. }`), and
+    `ZoomSteps::zoomed` works the zoom out with a page's own step and ends.
+    Two fingers on a Mac's touchpad (`ZoomBy::Factor`) zoom as far as they
+    move, whatever the step. Checks: `settings_sets_how_far_a_notch_goes`,
+    `a_page_has_steps_and_ends_of_its_own`.
+- <span style='color:orange'>LATER</span> **ZM7: Two fingers on a Windows
+  touchpad.** Windows says them as Ctrl and parts of a wheel's notch, and
+  Storvald can't tell them from a mouse: at 4 % they zoom less than half
+  as far as they did at 10 %. `GetCurrentInputMessageSource` says which device a message
+  comes from. It needs a laptop to try it on.
 
 ## Order
 

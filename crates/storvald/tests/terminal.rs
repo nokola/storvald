@@ -968,6 +968,7 @@ fn a_terminal_zooms_and_its_program_hears_it_once() {
     let before: Vec<(u16, u16)> = sizes(&shell);
     let (columns, rows): (u16, u16) = *before.last().expect("a size");
     let at: PointEpx = letter(&program, 3, 3);
+    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
     for _ in 0..4 {
         assert!(program.wheel(at, 1.0, Mods::CTRL));
         for _ in 0..8 {

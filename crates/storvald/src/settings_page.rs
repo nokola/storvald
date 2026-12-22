@@ -13,13 +13,15 @@ use crate::needed::{self, Needed};
 use crate::on_off_switch;
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
-use crate::zoom_levels::{ZoomLevels, ZoomPart, in_percent, next_level};
+use crate::zoom_levels::{WheelStep, ZoomLevels, ZoomPart, in_percent, next_level};
 
 /// Settings page. Each pick is written into `AppState::settings` at once.
 #[derive(Default)]
 pub struct SettingsPage {
     /// The zoom levels as the page says them. `None` before it does.
     zoom_shown: Option<ZoomLevels>,
+    /// The wheel's step as the page says it. `None` before it does.
+    wheel_step_shown: Option<WheelStep>,
 }
 
 impl SettingsPage {
@@ -70,6 +72,26 @@ impl SettingsPage {
         SettingsPage::say(host, kept);
     }
 
+    /// Says how much a notch of the wheel zooms, when it is another than the
+    /// page says.
+    fn show_wheel_step(&mut self, host: &mut Host<AppState>) {
+        let step: WheelStep = host.app.settings.zoom_wheel_step;
+        if self.wheel_step_shown.replace(step) == Some(step) {
+            return;
+        }
+        host.ui.set_text(NAMES.wheel_step, &format!("{}%", step.percent()));
+        host.ui.runtime.set_state(NAMES.smaller_step, turbodot::gogo::runtime::DISABLED, step.smaller().is_none());
+        host.ui.runtime.set_state(NAMES.larger_step, turbodot::gogo::runtime::DISABLED, step.larger().is_none());
+    }
+
+    /// Keeps `step` as the wheel's. `None`: there is none further that way.
+    fn set_wheel_step(&mut self, host: &mut Host<AppState>, step: Option<WheelStep>) {
+        let Some(step) = step else { return };
+        let kept: Result<(), String> = host.app.set_zoom_wheel_step(step);
+        self.show_wheel_step(host);
+        SettingsPage::say(host, kept);
+    }
+
     /// Says under "Updates" that the picked one needs Rust. The window's page
     /// calls it when a look for what Storvald needs ended.
     pub fn show_needed(host: &mut Host<AppState>) {
@@ -103,6 +125,7 @@ impl Page<AppState> for SettingsPage {
         let has_version_before: bool = host.app.own_program.as_ref().is_some_and(|own| own.has_version_before());
         host.ui.set_visible(NAMES.go_back, has_version_before);
         self.show_zoom(host);
+        self.show_wheel_step(host);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
@@ -139,6 +162,9 @@ impl Page<AppState> for SettingsPage {
             Handler::ZoomedOut(row) => self.zoom(host, row, |part, level| next_level(part, level, false)),
             Handler::ZoomReset(row) => self.zoom(host, row, |_, _| 1.0),
             Handler::ZoomedIn(row) => self.zoom(host, row, |part, level| next_level(part, level, true)),
+            Handler::WheelStepLowered => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.smaller()),
+            Handler::WheelStepReset => self.set_wheel_step(host, Some(WheelStep::default())),
+            Handler::WheelStepRaised => self.set_wheel_step(host, host.app.settings.zoom_wheel_step.larger()),
             Handler::OpenAbout => host.nav.go(AboutPage),
             Handler::GoBack => host.nav.back(),
         }

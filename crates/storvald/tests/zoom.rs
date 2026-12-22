@@ -7,10 +7,10 @@ use place::*;
 use storvald::settings_page::SettingsPage;
 use storvald::side_rows::RowKey;
 use storvald::ui::{file_page, settings_page};
-use storvald::zoom_levels::ZoomPart;
+use storvald::zoom_levels::{WheelStep, ZoomPart};
 use storvald::{AppState, WINDOW_SIZE_EPX};
 use turbodot::Program;
-use turbodot::gogo::{Kind, Mods, NodeId, PointEpx, RectEpx};
+use turbodot::gogo::{Kind, Mods, NodeId, PointEpx, RectEpx, ZoomBy};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
 const FILE: file_page::Names = file_page::NAMES;
@@ -32,6 +32,13 @@ fn file_ui<'a>(program: &'a Program<AppState>, path: &str) -> &'a PageUi {
 /// The zoom `node` of the page `ui` shows at.
 fn zoom_of(ui: &PageUi, node: NodeId) -> f32 {
     ui.runtime.resolved().zoom_of(node)
+}
+
+/// The program in `place`, a tenth for a notch of the wheel.
+fn started(place: &Place) -> Program<AppState> {
+    let mut program: Program<AppState> = place.start();
+    program.app_mut().set_zoom_wheel_step(WheelStep::of_percent(10)).expect("kept");
+    program
 }
 
 /// Turns the wheel by `notches` with Ctrl held, over `at`.
@@ -65,7 +72,7 @@ fn close(a: f32, b: f32) -> bool {
 fn a_text_zooms_with_every_other_text() {
     let place: Place = Place::new("zoom_text", &["one.rs", "two.rs"]);
     std::fs::write(place.folder.join("notes.md"), "# Notes\n\nSome words.\n").expect("the file can be written");
-    let mut program: Program<AppState> = place.start();
+    let mut program: Program<AppState> = started(&place);
     tap(&mut program, &RowKey::File("one.rs".to_string()));
     until(&mut program, |program| file_ui(program, "one.rs").layout().is_some_and(|layout| layout.rect(FILE.code).h > Epx::ZERO));
     let row: f32 = shows_row(&program, "one.rs");
@@ -113,7 +120,7 @@ fn a_text_zooms_with_every_other_text() {
 fn the_tree_zooms_with_the_projects_name() {
     let names: Vec<String> = (0..60).map(|at| format!("file_{at:02}.txt")).collect();
     let place: Place = Place::new("zoom_tree", &names.iter().map(String::as_str).collect::<Vec<_>>());
-    let mut program: Program<AppState> = place.start();
+    let mut program: Program<AppState> = started(&place);
     let (row, name): (f32, f32) = (shows_row(&program, "file_01.txt"), rect(&program, PROJECT.project_name).h.0);
     let tree: RectEpx = rect(&program, PROJECT.lists);
     program.wheel(tree.center(), -8.0, Mods::NONE);
@@ -137,7 +144,7 @@ fn the_tree_zooms_with_the_projects_name() {
 #[test]
 fn the_tabs_of_the_window_and_of_files_zoom_together() {
     let place: Place = Place::new("zoom_tabs", &["one.rs", "two.rs"]);
-    let mut program: Program<AppState> = place.start();
+    let mut program: Program<AppState> = started(&place);
     tap(&mut program, &RowKey::File("one.rs".to_string()));
     rest(&mut program);
     let bar = |program: &Program<AppState>| program.ui().layout().expect("laid out").rect(SHELL.title_bar);
@@ -206,6 +213,55 @@ fn settings_sets_each_level() {
     assert!(about(&program) <= view, "scrolled to its end");
 }
 
+/// A notch of the wheel zooms by 4% until Settings says another, which
+/// the next start has too. Two fingers on a touchpad zoom as far as they move.
+///
+/// Red when Settings keeps a step that no part goes by, or when two fingers
+/// zoom by it.
+#[test]
+fn settings_sets_how_far_a_notch_goes() {
+    let place: Place = Place::new("zoom_step", &["one.rs"]);
+    let mut program: Program<AppState> = place.start();
+    rest(&mut program);
+    let tree: PointEpx = rect(&program, PROJECT.lists).center();
+    let level = |program: &Program<AppState>| program.app().settings.zoom.of(ZoomPart::ProjectTree);
+    zoom_at(&mut program, tree, 1.0);
+    assert!((level(&program) - 1.04).abs() < 0.0001, "{}", level(&program));
+    assert!(program.zoom(tree, ZoomBy::Factor(1.5)));
+    assert!((level(&program) - 1.56).abs() < 0.0001, "{}", level(&program));
+
+    let start = storvald::Start { data_folder: Some(place.data.clone()), ..Default::default() };
+    let mut settings: Program<AppState> = storvald::program_on(SettingsPage::default(), start).expect("the pages can be shown");
+    rest(&mut settings);
+    let says = |program: &Program<AppState>| program.ui().text_of(SETTINGS.wheel_step).expect("a percent").to_string();
+    let press = |program: &mut Program<AppState>, node: NodeId| {
+        program.tap(node, program_clock());
+        rest(program);
+    };
+    assert_eq!(says(&settings), "4%");
+    for _ in 0..4 {
+        press(&mut settings, SETTINGS.smaller_step);
+    }
+    assert_eq!(says(&settings), "1%", "the least");
+    for _ in 0..5 {
+        press(&mut settings, SETTINGS.larger_step);
+    }
+    assert_eq!(says(&settings), "10%");
+    press(&mut settings, SETTINGS.wheel_step);
+    assert_eq!(says(&settings), "4%", "a press on the percent");
+    press(&mut settings, SETTINGS.smaller_step);
+    press(&mut settings, SETTINGS.smaller_step);
+    drop(settings);
+    drop(program);
+
+    let mut again: Program<AppState> = place.start();
+    rest(&mut again);
+    again.app_mut().set_zoom(ZoomPart::ProjectTree, 1.0);
+    rest(&mut again);
+    zoom_at(&mut again, tree, 1.0);
+    assert!((level(&again) - 1.02).abs() < 0.0001, "{}", level(&again));
+}
+
 /// The window drawn on a real GPU with its parts zoomed: a page larger than its
 /// pane stays in it. Leaves `target/pictures/zoom.png` and `zoom_settings.png`
 /// to look at.
@@ -218,7 +274,7 @@ fn zoomed_parts_are_drawn_in_their_places() {
     let place: Place = Place::new("zoom_drawn", &["main.rs"]);
     let page: &str = "View menu background=#C02020 {\n    Column padding=12, spacing=8 {\n        Label hello text=\"Moon Lander\", font_size=22, font_color=white\n        Button play text=\"Play\", width=160\n        Slider fuel width=160, min=0, max=10, value=6\n    }\n}\n";
     std::fs::write(place.folder.join("menu.gogo"), page).expect("the file can be written");
-    let mut program: Program<AppState> = place.start();
+    let mut program: Program<AppState> = started(&place);
     tap(&mut program, &RowKey::File("menu.gogo".to_string()));
     until(&mut program, |program| file_ui(program, "menu.gogo").layout().is_some_and(|layout| layout.rect(FILE.preview).h > Epx::ZERO));
     for (part, level) in [(ZoomPart::Text, 1.4), (ZoomPart::ProjectTree, 1.25), (ZoomPart::Tabs, 1.2), (ZoomPart::UiPreview, 2.0)] {

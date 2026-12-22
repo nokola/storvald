@@ -2064,8 +2064,8 @@ fn a_preview_tries_its_page_on_a_phone() {
     })
     .expect("the file has a preview");
     assert!(is_on, "the press reached the Button drawn under it");
-    // Turned: the phone on its side; a window shows on its side, and
-    // turns upright.
+    // Turned: the phone on its side; a tablet picked next is held as it was, a
+    // laptop's window, and so is a phone after it.
     let turn = |program: &mut Program<AppState>, radio: NodeId, t: f64| -> (Epx, Epx) {
         let at: PointEpx = tool(program, radio);
         tap_at(program, at, t);
@@ -2074,11 +2074,11 @@ fn a_preview_tries_its_page_on_a_phone() {
         (root.w, root.h)
     };
     assert_eq!(turn(&mut program, PREVIEW.landscape, 3.5), (Epx(915.0), Epx(412.0)), "a phone on its side");
-    assert_eq!(turn(&mut program, PREVIEW.tablet, 3.6), (Epx(800.0), Epx(1280.0)), "a tablet shows upright");
-    assert_eq!(turn(&mut program, PREVIEW.window, 3.7), (Epx(1280.0), Epx(800.0)), "a window shows on its side");
+    assert_eq!(turn(&mut program, PREVIEW.tablet, 3.6), (Epx(1280.0), Epx(800.0)), "a tablet on its side too");
     let is_lit = |program: &mut Program<AppState>, radio: NodeId| in_preview(program, "ui/menu.gogo", |_, host| host.ui.is_checked(radio)).expect("the file has a preview");
     assert!(is_lit(&mut program, PREVIEW.landscape) && !is_lit(&mut program, PREVIEW.portrait), "lit as it is held");
-    assert_eq!(turn(&mut program, PREVIEW.portrait, 3.9), (Epx(800.0), Epx(1280.0)), "a window upright");
+    assert_eq!(turn(&mut program, PREVIEW.portrait, 3.9), (Epx(800.0), Epx(1280.0)), "upright again");
+    assert_eq!(turn(&mut program, PREVIEW.phone, 3.95), (Epx(412.0), Epx(915.0)), "and a phone after it");
     // Fill: the pane's size again, and the way it is held greyed out.
     let fill: PointEpx = tool(&mut program, PREVIEW.fill);
     tap_at(&mut program, fill, 4.0);
@@ -2092,11 +2092,12 @@ fn a_preview_tries_its_page_on_a_phone() {
 
 /// "Layout" tries a page in one of gogo's size classes: its `when
 /// screen.<class>` lines hold, whatever size is picked. Under Fill the page
-/// gets a size of that class; a size picked stays, and turns the way a screen
-/// of the class is held. "Layout: off" gives the page the class its size has.
+/// fills its pane still; a phone or a tablet turns the way a screen of the
+/// class is held, once: a size picked after it is held as the person left it.
+/// "Layout: off" gives the page the class its size has.
 ///
 /// Red when a class picked holds no line of its own, changes a size that is
-/// picked, or stays after "off".
+/// picked (Fill's too), turns the next size, or stays after "off".
 #[test]
 fn layout_tries_a_page_in_a_size_class() {
     let folder: PathBuf = project("preview_layout");
@@ -2125,16 +2126,25 @@ fn layout_tries_a_page_in_a_size_class() {
     assert_eq!(previewed(&mut program, path, "hello"), (None, Some("Hello".to_string())));
     let (own, pane, _) = seen(&mut program);
     let rows = [PREVIEW.portrait_small, PREVIEW.portrait_medium, PREVIEW.portrait_large, PREVIEW.landscape_small, PREVIEW.lots_of_space];
-    let sizes: [(f32, f32); 5] = [(320.0, 680.0), (360.0, 780.0), (600.0, 960.0), (780.0, 360.0), (1100.0, 800.0)];
-    for (at, (row, size)) in rows.into_iter().zip(sizes).enumerate() {
+    for (at, row) in rows.into_iter().enumerate() {
         pick_tool(&mut program, path, PREVIEW.laid_out_as, row, 2.0 + at as f64);
-        assert_eq!(seen(&mut program), (classes[at], size, at > 2), "under Fill: a size of the class");
+        assert_eq!(seen(&mut program), (classes[at], pane, false), "under Fill: the pane's size, and nothing turns");
     }
     // A size picked stays; the screen is held as one of the class.
-    let phone: PointEpx = tool_at(&mut program, path, PREVIEW.phone);
-    tap_at(&mut program, phone, 8.0);
-    frame(&mut program, 1.0 / 60.0);
-    assert_eq!(seen(&mut program), ("lotsOfSpace", (915.0, 412.0), true), "a phone on its side, with the lines of another class");
+    let press = |program: &mut Program<AppState>, tool: NodeId, t: f64| {
+        let at: PointEpx = tool_at(program, path, tool);
+        tap_at(program, at, t);
+        frame(program, 1.0 / 60.0);
+    };
+    press(&mut program, PREVIEW.phone, 7.0);
+    assert_eq!(seen(&mut program), ("lotsOfSpace", (412.0, 915.0), false), "a phone upright, with the lines of another class");
+    pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.landscape_small, 7.5);
+    assert_eq!(seen(&mut program), ("landscapeSmall", (915.0, 412.0), true), "turned on its side");
+    press(&mut program, PREVIEW.portrait, 8.0);
+    press(&mut program, PREVIEW.tablet, 8.3);
+    assert_eq!(seen(&mut program), ("landscapeSmall", (800.0, 1280.0), false), "upright, as the phone was left");
+    press(&mut program, PREVIEW.phone, 8.6);
+    press(&mut program, PREVIEW.landscape, 8.8);
     pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.portrait_small, 9.0);
     assert_eq!(seen(&mut program), ("portraitSmall", (412.0, 915.0), false), "turned upright");
     pick_tool(&mut program, path, PREVIEW.laid_out_as, PREVIEW.its_size, 10.0);
@@ -2934,6 +2944,7 @@ fn a_page_zooms_as_a_picture() {
     let at: PointEpx = PointEpx { x: pane.x + pane.w * 0.75, y: pane.bottom() - Epx(40.0) };
     let (size, fit, on_page) = seen(&mut program, at);
     assert_eq!((size, fit), (SizeEpx { w: pane.w, h: pane.h }, None), "as large as its pane");
+    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
     for _ in 0..4 {
         assert!(program.wheel(at, 1.0, Mods::CTRL));
         rest(&mut program);

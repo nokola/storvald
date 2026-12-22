@@ -885,6 +885,7 @@ fn a_chat_zooms_whole() {
     let (mut program, session) = with_chat(&place, "Talk");
     let send: RectEpx = place_of(&program, &session, CHAT.send);
     let at: PointEpx = place_of(&program, &session, CHAT.talk).center();
+    program.app_mut().set_zoom_wheel_step(storvald::zoom_levels::WheelStep::of_percent(10)).expect("kept");
     assert!(program.wheel(at, 2.0, Mods::CTRL));
     for _ in 0..20 {
         frame(&mut program);

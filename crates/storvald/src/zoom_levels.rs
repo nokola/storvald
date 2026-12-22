@@ -8,7 +8,8 @@
 //! writes them on its boxes (`ZoomFollower`) as it draws its next frame.
 
 use serde::{Deserialize, Serialize};
-use turbodot::gogo::NodeId;
+use turbodot::gogo::zoom::ZoomSteps;
+use turbodot::gogo::{NodeId, ZoomBy};
 use turbodot::prelude::*;
 
 use crate::AppState;
@@ -111,6 +112,51 @@ impl ZoomLevels {
     }
 }
 
+/// How much larger one notch of the wheel makes a part ("Wheel step" in
+/// Settings), in whole percent of the size it has. Kept between runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WheelStep {
+    percent: u32,
+}
+
+impl Default for WheelStep {
+    fn default() -> WheelStep {
+        WheelStep { percent: 4 }
+    }
+}
+
+impl WheelStep {
+    /// The ones "+" and "−" in Settings go through.
+    const PERCENTS: [u32; 9] = [1, 2, 3, 4, 5, 10, 15, 20, 25];
+
+    /// `percent`, between the ends of the ones Settings has.
+    pub fn of_percent(percent: u32) -> WheelStep {
+        WheelStep { percent: percent.clamp(1, 25) }
+    }
+
+    /// Between its ends whatever the file of the settings says.
+    pub fn percent(self) -> u32 {
+        WheelStep::of_percent(self.percent).percent
+    }
+
+    /// The next larger one. `None`: it is the largest.
+    pub fn larger(self) -> Option<WheelStep> {
+        WheelStep::PERCENTS.into_iter().find(|percent| *percent > self.percent()).map(WheelStep::of_percent)
+    }
+
+    /// The next smaller one. `None`: it is the smallest.
+    pub fn smaller(self) -> Option<WheelStep> {
+        WheelStep::PERCENTS.into_iter().rev().find(|percent| *percent < self.percent()).map(WheelStep::of_percent)
+    }
+
+    /// The level of `part` once the person did `by` over it at `level`.
+    pub fn zoomed(self, part: ZoomPart, level: f32, by: ZoomBy) -> f32 {
+        let (least, most): (f32, f32) = part.ends();
+        ZoomSteps { notch: 1.0 + self.percent() as f32 / 100.0, least, most }.zoomed(level, by)
+    }
+}
+
 /// The next level of `part` that a press on "+" or "−" in Settings gives: tens
 /// of a percent up to 200 %, and fifties from there. The wheel stops anywhere
 /// between them.
@@ -184,6 +230,21 @@ mod tests {
         assert_eq!((up(2.2), down(2.2)), (2.5, 2.0));
         assert_eq!((up(8.0), down(0.3), down(0.25)), (8.0, 0.25, 0.25), "at the ends");
         assert_eq!((next_level(ZoomPart::Text, 3.0, true), next_level(ZoomPart::Text, 0.5, false)), (3.0, 0.5));
+    }
+
+    #[test]
+    fn a_wheel_step_goes_by_ones_then_fives() {
+        assert_eq!(WheelStep::default().percent(), 4);
+        let step: WheelStep = WheelStep::of_percent(1);
+        assert_eq!(step.smaller(), None);
+        let up: Vec<u32> = std::iter::successors(Some(step), |step| step.larger()).map(WheelStep::percent).collect();
+        assert_eq!(up, WheelStep::PERCENTS);
+        let odd: WheelStep = serde_json::from_str("7").expect("a step");
+        assert_eq!((odd.larger(), odd.smaller()), (Some(WheelStep::of_percent(10)), Some(WheelStep::of_percent(5))), "from between two");
+        let (none, huge): (WheelStep, WheelStep) = (serde_json::from_str("0").expect("a step"), serde_json::from_str("900").expect("a step"));
+        assert_eq!((none.percent(), huge.percent(), huge.larger()), (1, 25, None), "whatever the file says");
+        assert!((step.zoomed(ZoomPart::Text, 1.5, ZoomBy::Notches(2.0)) - 1.5 * 1.01 * 1.01).abs() < 1e-5);
+        assert_eq!(step.zoomed(ZoomPart::Text, 1.5, ZoomBy::Factor(1.2)), 1.5 * 1.2, "two fingers go as far as they move");
     }
 
     #[test]

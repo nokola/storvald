@@ -37,38 +37,56 @@ use crate::units::*;
 const LEAST: f32 = 0.1;
 const MOST: f32 = 10.0;
 
-/// The ends of what Ctrl + wheel zooms to (`stepped`).
+/// The ends of what the person zooms to, unless a page has its own
+/// (`ZoomSteps`).
 pub const WHEEL_LEAST: f32 = 0.5;
 pub const WHEEL_MOST: f32 = 3.0;
 
-/// How much larger one notch of the wheel makes a box.
-const NOTCH: f32 = 1.1;
+/// How many times as large one notch of the wheel makes a box, unless a page
+/// has its own (`ZoomSteps`).
+pub const NOTCH: f32 = 1.1;
 
 /// How long a box takes to its new zoom.
 const GLIDE_SEC: f32 = 0.1;
 
-/// The zoom Ctrl + wheel gives a box that is at `from`, after `notches`
-/// (more than 0: larger).
+/// How a box zooms as the person turns the wheel: how far for a notch, and
+/// where it ends. `EventKind::Zoom` says the zoom worked out with the default
+/// ones (a tenth, `WHEEL_LEAST` and `WHEEL_MOST`).
 ///
-/// 1 is hit exactly on the way past it, so a box gets back to the size its
-/// file writes. Ends at `WHEEL_LEAST` and `WHEEL_MOST`.
-pub fn stepped(from: f32, notches: f32) -> f32 {
-    stepped_between(from, notches, WHEEL_LEAST, WHEEL_MOST)
+/// Needed for a page with ones of its own: a picture that is looked at
+/// closely, a program whose person sets how far a notch goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZoomSteps {
+    /// How many times as large one notch of the wheel makes it: 1.1 for a
+    /// tenth.
+    pub notch: f32,
+    /// The ends.
+    pub least: f32,
+    pub most: f32,
 }
 
-/// `stepped` with ends of one's own: for a picture that is looked at closely.
-pub fn stepped_between(from: f32, notches: f32, least: f32, most: f32) -> f32 {
-    let to: f32 = from * NOTCH.powf(notches);
-    let is_past_one: bool = (from < 1.0) != (to < 1.0) && from != 1.0;
-    // Three notches up and three down end a hair beside 1.
-    let is_at_one: bool = (to - 1.0).abs() < 0.001 && (to - 1.0).abs() < (from - 1.0).abs();
-    if is_past_one || is_at_one { 1.0 } else { to.clamp(least, most) }
+impl Default for ZoomSteps {
+    fn default() -> ZoomSteps {
+        ZoomSteps { notch: NOTCH, least: WHEEL_LEAST, most: WHEEL_MOST }
+    }
 }
 
-/// The notches of the wheel that make a box `factor` times as large: for a host
-/// whose touchpad says how far two fingers moved apart.
-pub fn notches_of(factor: f32) -> f32 {
-    factor.max(0.01).ln() / NOTCH.ln()
+impl ZoomSteps {
+    /// The zoom of a box that is at `from`, once the person did `by`.
+    ///
+    /// 1 is hit exactly on the way past it, so a box gets back to the size its
+    /// file writes.
+    pub fn zoomed(self, from: f32, by: ZoomBy) -> f32 {
+        let to: f32 = match by {
+            ZoomBy::Notches(notches) => from * self.notch.powf(notches),
+            ZoomBy::Factor(factor) => from * factor.max(0.01),
+            ZoomBy::Reset => return 1.0,
+        };
+        let is_past_one: bool = (from < 1.0) != (to < 1.0) && from != 1.0;
+        // Three notches up and three down end a hair beside 1.
+        let is_at_one: bool = (to - 1.0).abs() < 0.001 && (to - 1.0).abs() < (from - 1.0).abs();
+        if is_past_one || is_at_one { 1.0 } else { to.clamp(self.least, self.most) }
+    }
 }
 
 /// How much larger than its file writes it each node of a page shows.
@@ -593,9 +611,12 @@ impl Runtime {
 /// What the person does to zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZoomBy {
-    /// Turns the wheel by so many notches with Ctrl held, or moves two fingers
-    /// on a touchpad. More than 0: larger.
+    /// Turns the wheel by so many notches with Ctrl held. More than 0: larger.
+    /// Windows says two fingers on a touchpad so too, in parts of a notch.
     Notches(f32),
+    /// Moves two fingers on a Mac's touchpad: so many times as far apart. What
+    /// they are on follows them, however far a notch of the wheel goes.
+    Factor(f32),
     /// Presses Ctrl+0: back to the size as written.
     Reset,
 }
@@ -622,12 +643,8 @@ impl Input {
             Some(Value::VNum(zoom)) => zoom,
             _ => zoom_written(page, f.look(), node),
         };
-        let (to, notches): (f32, f32) = match by {
-            ZoomBy::Notches(notches) => (stepped(written, notches), notches),
-            ZoomBy::Reset => (1.0, 0.0),
-        };
         rt.zooms.zoom_at(at);
-        let kind: EventKind = EventKind::Zoom { to, notches, at: at - f.rects()[node].origin() };
+        let kind: EventKind = EventKind::Zoom { to: ZoomSteps::default().zoomed(written, by), by, at: at - f.rects()[node].origin() };
         self.push_event(page, rt, &mut events, node, kind, event_action(page, node, "zoom"));
         events
     }
@@ -658,6 +675,10 @@ fn box_that_zooms(page: &Page, f: Frame<'_>, at: PointEpx) -> Option<NodeId> {
 mod tests {
     use super::*;
 
+    fn stepped(from: f32, notches: f32) -> f32 {
+        ZoomSteps::default().zoomed(from, ZoomBy::Notches(notches))
+    }
+
     #[test]
     fn a_notch_is_a_tenth_and_one_is_hit_exactly() {
         assert!((stepped(1.0, 1.0) - 1.1).abs() < 1e-6);
@@ -667,7 +688,18 @@ mod tests {
         assert_eq!(stepped(0.95, 1.0), 1.0, "past 1 stops at it");
         assert_eq!(stepped(1.05, -1.0), 1.0);
         assert_eq!((stepped(2.95, 1.0), stepped(0.51, -1.0)), (WHEEL_MOST, WHEEL_LEAST));
-        assert_eq!((stepped_between(7.9, 1.0, 0.25, 8.0), stepped_between(0.26, -1.0, 0.25, 8.0)), (8.0, 0.25));
+    }
+
+    /// Two fingers move what is under them as far as they go, whatever a notch
+    /// is worth.
+    #[test]
+    fn a_page_has_steps_and_ends_of_its_own() {
+        let steps: ZoomSteps = ZoomSteps { notch: 1.01, least: 0.25, most: 8.0 };
+        assert!((steps.zoomed(2.0, ZoomBy::Notches(1.0)) - 2.02).abs() < 1e-5);
+        assert_eq!((steps.zoomed(7.99, ZoomBy::Notches(1.0)), steps.zoomed(0.251, ZoomBy::Notches(-1.0))), (8.0, 0.25));
+        assert_eq!((steps.zoomed(2.0, ZoomBy::Factor(1.5)), steps.zoomed(2.0, ZoomBy::Factor(0.1)), steps.zoomed(2.0, ZoomBy::Reset)), (3.0, 1.0, 1.0));
+        let up: f32 = (0..30).fold(1.0, |zoom, _| steps.zoomed(zoom, ZoomBy::Notches(1.0)));
+        assert_eq!((0..30).fold(up, |zoom, _| steps.zoomed(zoom, ZoomBy::Notches(-1.0))), 1.0, "up and down again");
     }
 
     /// A touchpad sends many small parts of a notch: none may be lost at 1.

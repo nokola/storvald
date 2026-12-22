@@ -138,12 +138,11 @@ use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
 use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
-use turbodot::gogo::zoom::stepped_between;
 use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::TypedGogo;
 use update::OwnProgram;
 use update_check::UpdateCheck;
-use zoom_levels::ZoomPart;
+use zoom_levels::{WheelStep, ZoomPart};
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -563,11 +562,18 @@ impl AppState {
     /// Zooms `part` as the person did over one of its boxes: `heard` is what
     /// the `on:zoom=` line there heard.
     pub fn take_zoom(&mut self, part: ZoomPart, heard: EventKind) {
-        if let EventKind::Zoom { notches, .. } = heard {
-            let (least, most): (f32, f32) = part.ends();
-            // No notch: Ctrl+0.
-            self.set_zoom(part, if notches == 0.0 { 1.0 } else { stepped_between(self.settings.zoom.of(part), notches, least, most) });
+        if let EventKind::Zoom { by, .. } = heard {
+            self.set_zoom(part, self.settings.zoom_wheel_step.zoomed(part, self.settings.zoom.of(part), by));
         }
+    }
+
+    /// Keeps `step` as how much larger a notch of the wheel makes a part, for
+    /// the next runs too.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_zoom_wheel_step(&mut self, step: WheelStep) -> Result<(), String> {
+        self.settings.zoom_wheel_step = step;
+        self.write_settings()
     }
 
     /// Writes the zoom levels once none has changed for a moment. The window's

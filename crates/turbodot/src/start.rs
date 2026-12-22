@@ -3570,7 +3570,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             // wheel.
             WindowEvent::PinchGesture { delta, .. } if !consumed && delta.is_finite() => {
                 let at: PointEpx = self.cursor / self.px_per_epx();
-                let by: ZoomBy = ZoomBy::Notches(gogo_ui::zoom::notches_of(1.0 + delta as f32));
+                let by: ZoomBy = ZoomBy::Factor(1.0 + delta as f32);
                 if !self.ui.program.is_mouse_captured() && self.ui.program.zoom(at, by) {
                     self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
                     self.after_program_input();

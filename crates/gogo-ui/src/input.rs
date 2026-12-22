@@ -47,6 +47,7 @@ use crate::page::*;
 use crate::page::Behavior as Behavior_;
 use crate::runtime::{FOCUS_WITHIN, FOCUSED, HELD, HOVERED, ItemKey, OPENED, Resolved, RowAt, Runtime, SELECTED};
 use crate::units::*;
+use crate::zoom::ZoomBy;
 
 /// Release-velocity amplifier (spec `fling_boost=2`).
 pub const FLING_BOOST: f32 = 2.0;
@@ -559,12 +560,12 @@ pub enum EventKind {
     Wheel { at: PointEpx, notches: f32, mods: Mods },
     /// The person zooms over an `on:zoom=` node: Ctrl and the wheel, two
     /// fingers on a touchpad, or Ctrl+0. `to`: the zoom to give its `zoom=`,
-    /// worked out (`crate::zoom::stepped`); nothing is zoomed yet.
+    /// worked out: a notch of the wheel is a tenth. Nothing is zoomed yet.
     ///
-    /// For code that zooms in its own way (a picture, by its own steps):
-    /// `notches` of the wheel, above 0 for larger and 0 for Ctrl+0, and where
+    /// For code that zooms in its own way: what the person did (`by`), to work
+    /// out with steps of its own (`crate::zoom::ZoomSteps::zoomed`), and where
     /// the mouse is in the node's own space, epx.
-    Zoom { to: f32, notches: f32, at: PointEpx },
+    Zoom { to: f32, by: ZoomBy, at: PointEpx },
     /// A key the root of a focused widget with a `keys` line claimed
     /// (`on:key=`): its code steps its model — traversal never saw the
     /// key.

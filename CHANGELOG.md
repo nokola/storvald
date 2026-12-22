@@ -25,7 +25,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Storvald's own pages** change at each save while its sources are open,
   boxes added or removed too.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
-  go to its line, try the page on a phone, a tablet or a window.
+  go to its line, try the page on a phone or a tablet.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
@@ -35,6 +35,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the
   project tree, tabs, a preview, a terminal or a chat, and each of its kind
   zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for
-  each. A preview zooms as a picture: move it with the middle mouse button.
+  each, and how far a notch of the wheel goes. A preview zooms as a picture:
+  move it with the middle mouse button.
 - **Settings** opens in its tab, with the other tabs and the window's buttons
   in reach. Press the tab again to leave it.
