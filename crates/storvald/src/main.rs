@@ -30,19 +30,14 @@ const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in develop
 /// project's folder, Storvald would run a file of that name there. Windows
 /// also deletes no folder a program works in.
 ///
-/// A window opened on a data folder of its own, `beside`, tries a new build
-/// beside the Storvald in use: it never builds itself.
-///
 /// Returns why pages or window could not show.
-fn window(beside: Option<PathBuf>) -> Result<(), String> {
-    let is_beside: bool = beside.is_some();
-    let data_folder: PathBuf = beside.unwrap_or_else(storvald::settings::data_folder);
+fn window() -> Result<(), String> {
+    let data_folder: PathBuf = storvald::settings::data_folder();
     // An error: the folder cannot be made or used, which its first write
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
-    let own_program: Option<Arc<dyn storvald::update::OwnProgram>> = if is_beside { None } else { Some(Arc::new(RunningProgram::default())) };
     let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program, releases: Some(storvald::update_check::REPOSITORY.to_string()), is_beside };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update_check::REPOSITORY.to_string()) };
     let options: StartOptions = StartOptions { remembers_window: true, data_folder: Some(data_folder), ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, WindowHooks)
 }
@@ -85,7 +80,7 @@ fn main() -> ExitCode {
             eprintln!("storvald: `{asked}` is not a command yet");
             ExitCode::from(2)
         }
-        Call::Window(beside) => match window(beside) {
+        Call::Window => match window() {
             // A press on Update put a new program in this one's place.
             Ok(()) if storvald::update::is_restart_asked() => match storvald::update::start_again(&args) {
                 Ok(()) => ExitCode::SUCCESS,

@@ -14,7 +14,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::own_build::{Built, CargoBuild};
@@ -22,10 +21,6 @@ use crate::own_build::{Built, CargoBuild};
 /// The call (`storvald self-check`) with which a new program shows that it
 /// starts.
 pub const SELF_CHECK: &str = "self-check";
-
-/// The call with which a program opens its window on a folder of data of
-/// its own (`storvald --data-folder <folder>`).
-pub const DATA_FOLDER: &str = "--data-folder";
 
 /// How long a new program may take to say that it starts. Windows looks
 /// through a program file it has not seen before at its first start, a few
@@ -94,21 +89,10 @@ pub trait OwnProgram: Send + Sync {
     ///
     /// Returns why it stays as it was.
     fn go_back(&self) -> Result<(), String>;
-
-    /// Starts `program` in a window of its own, on a copy of Storvald's data
-    /// in `data`, which holds it until the next call. A program this call
-    /// started before is ended first.
-    ///
-    /// Returns why it did not start.
-    fn open_beside(&self, program: &Path, data: &Path) -> Result<(), String>;
 }
 
 /// The program that runs now, and the files beside it.
-#[derive(Default)]
-pub struct RunningProgram {
-    /// The program `open_beside` started last, while it may still run.
-    beside: Mutex<Option<Child>>,
-}
+pub struct RunningProgram;
 
 impl OwnProgram for RunningProgram {
     fn build(&self, folder: &Path, is_stopped: &dyn Fn() -> bool) -> Result<Built, String> {
@@ -142,30 +126,6 @@ impl OwnProgram for RunningProgram {
     fn go_back(&self) -> Result<(), String> {
         let running: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
         replace(&running, &beside(&running, "old"), &beside(&running, "new"))
-    }
-
-    fn open_beside(&self, program: &Path, data: &Path) -> Result<(), String> {
-        let mut beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(mut child) = beside.take() {
-            // An error: it has ended already.
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        // Its keeper runs from the same file, and ends with its programs.
-        crate::keeper_link::KeptPrograms::new(&data.join("data"), crate::keeper_link::KeeperStart::None).end_kept();
-        let file_name = program.file_name().ok_or("the build names no program")?;
-        let copy: PathBuf = data.join(file_name);
-        let began: Instant = Instant::now();
-        while let Err(why) = std::fs::copy(program, &copy) {
-            // The keeper's process ends a moment after it was told.
-            if began.elapsed() > Duration::from_secs(3) {
-                return Err(format!("{}: {why}", copy.display()));
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let child: Child = Command::new(&copy).arg(DATA_FOLDER).arg(data.join("data")).spawn().map_err(|e| format!("{}: {e}", copy.display()))?;
-        *beside = Some(child);
-        Ok(())
     }
 }
 

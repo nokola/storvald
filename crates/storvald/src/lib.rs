@@ -126,7 +126,7 @@ use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
-use own_build::{CargoBuild, OwnBuild};
+use own_build::OwnBuild;
 use programs::{Programs, shell_in};
 use session_watch::Wake;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
@@ -250,9 +250,6 @@ pub struct AppState {
     /// their project's folder and their session's: found on a thread
     /// (`go_on_with_kept_programs`), heard again at the next frame.
     kept_chats: KeptChats,
-    /// This window was opened beside another to try a new build
-    /// (`Start::is_beside`).
-    pub is_beside: bool,
 }
 
 impl turbodot::App for AppState {
@@ -706,25 +703,6 @@ impl AppState {
         self.write_settings()
     }
 
-    /// Opens the program Storvald built last in a window beside this one, on a
-    /// copy of the settings and the tabs: what it changes stays there. Its
-    /// terminals start anew, and none of the copied ones comes back.
-    ///
-    /// Returns why it did not open.
-    pub fn open_beside(&self) -> Result<(), String> {
-        let (Some(own), Some(build), Some(data)) = (&self.own_program, &self.own_build, &self.data_folder) else { return Err("nothing was built from Storvald's own sources".to_string()) };
-        let beside: PathBuf = data.join("beside");
-        let copy: PathBuf = beside.join("data");
-        std::fs::create_dir_all(&copy).map_err(|e| format!("{}: {e}", copy.display()))?;
-        let mut tabs: OpenTabs = self.tabs.clone();
-        tabs.projects.iter_mut().for_each(|project| project.terminals.clear());
-        write_whole(&copy.join(open_tabs::FILE_NAME), &tabs)?;
-        self.settings.write(&copy.join(settings::FILE_NAME))?;
-        // An error: it opens where a first start does.
-        let _ = std::fs::copy(data.join(WINDOW_FILE), copy.join(WINDOW_FILE));
-        own.open_beside(&CargoBuild::of(&build.folder).program(), &beside)
-    }
-
     /// Writes the settings into their file, when there is one.
     fn write_settings(&self) -> Result<(), String> {
         match &self.data_folder {
@@ -873,9 +851,6 @@ pub struct Start {
     /// (`update_check::REPOSITORY`). `None`: updates never come from there, so
     /// a test asks nothing of GitHub.
     pub releases: Option<String>,
-    /// The window was opened beside another, to try a new build: its title
-    /// bar says so.
-    pub is_beside: bool,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -897,7 +872,7 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), is_beside: start.is_beside };
+    let mut app: AppState = AppState { settings, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, wake: None, terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     for file in symbol_font_files() {
@@ -907,10 +882,6 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     }
     Ok(program)
 }
-
-/// The file TurboDot keeps the window's place in, in the data folder
-/// (`StartOptions::remembers_window`).
-const WINDOW_FILE: &str = "window.json";
 
 /// Makes the pages with no window and lays them out, as the window's first
 /// frame does, with no data: nothing is read or written.

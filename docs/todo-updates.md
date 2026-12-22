@@ -60,7 +60,7 @@ started again.
 | UP2: GitHub builds and publishes each green push | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, `edge` published, each program in a zip; PENDING `stable` | DESIGN | a new version is built by hand and copied by hand |
 | UP3: The new program takes the old one's place, and Storvald restarts as it was left | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a build fails while Storvald runs: its file is in use |
 | UP4: Look for an update after the first picture, a few times a day | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, its setting with UP14; PENDING the start's time with a real look | DESIGN | nobody hears of a new version |
-| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, a choice since UP14 | DESIGN | close Storvald, build in another program, start it again |
+| UP5: Storvald builds itself, and restarts or opens beside | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, a choice since UP14; "Open beside" removed 2026-12-21 (UP17) | DESIGN | close Storvald, build in another program, start it again |
 | UP6: Terminals and Claude's sessions outlive the window | P1 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, PENDING in the entry | DESIGN | a restart ends the very Claude that made the change |
 | UP7: Skills and rules update by themselves, while Storvald runs | P2 | <span style='color:red'>TODO</span> SHIPPED 2026-12-20, first set published; PENDING in the entry | DESIGN | a better skill waits for a new program |
 | UP8: Every `.gogo` change shows live, in the released program too | P2 | <span style='color:red'>TODO</span> boxes added and removed SHIPPED 2026-12-21; PENDING: a list's row, a new picture | DESIGN | a button added to a page needs a build |
@@ -1048,7 +1048,26 @@ started again.
     `turning_auto_build_off_ends_the_build`,
     `a_build_waits_for_the_end_of_claudes_turn`; ten red checks went red.
     Gotcha: Claude at work in another project holds a build back 30 s, whether
-    it changes these sources or not; Build is there meanwhile.
+    it changes these sources or not.
+  - After the user's first look (2026-12-21), SHIPPED the same day. "I see some
+    quick text flashing and it disappears": the program was older than its
+    sources, and showed their newer page files, which had lost its label and
+    left its "Building…" empty. A window whose Rust sources changed since it
+    was built now keeps its own pages (`BuildLook::was_behind`), but for those
+    saved while it is open. "Goal is to be a) clear storvald is on local code,
+    b) clear about what happens", then, of a first answer with more words and
+    buttons: "Too many buttons. Let's simplify". The title bar now has
+    **Local build: <project>**, **Auto-build: On | Off** (a small `SideSwitch`,
+    On first; the ones on Home and in Settings have Off first), and before them
+    ONE thing or nothing (`BuildStep` in `shell_page.rs`): "Building…" or
+    "Building (waiting for Claude)…", **Build error**, **Build 3 changes** (with
+    auto-build off, in the accent color), **Update: 3 changes built**. The newest
+    change wins: with auto-build off, a change after a build shows Build, not
+    the Update of before. A page file with a mistake is a Build error, and opens
+    at its line; "shows after Update" is gone, as such a page is built like any
+    other change. **Open beside** is removed altogether, with `--data-folder`,
+    at the user's word.
+    Check: `a_window_older_than_its_sources_keeps_its_own_pages`.
 ## Draft for the docs: how Storvald updates itself
 
 Written 2026-12-20 for the docs of the day it is built; nothing of it is

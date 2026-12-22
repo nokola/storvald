@@ -4,26 +4,30 @@
 //
 // `value` is 0 on its first side and 1 on its second. `changed` tells
 // the page that places it the new side.
+//
+// Its size is written where it is placed, for a bar with less room:
+// `width`, `height`, `side` (half the width), `round` (half the height) and
+// `font`.
 uses "look.gogo"
 
-widget SideSwitch $value=0, $min=0, $max=1, $first="Off", $second="On" {
+widget SideSwitch $value=0, $min=0, $max=1, $first="Off", $second="On", $width=128, $height=36, $side=64, $round=18, $font=13 {
     behavior toggle by $value in $min..$max
     state_builtin hovered, focused, disabled, selected, held
     signal changed(bool)
     transition duration=0.25, easing=cubic_out
 
-    Layers width=128, height=36, on:change=emit(changed) {
-        Rectangle plate color=#FFFFFF14, corner_radius=18, width=fill, height=fill
+    Layers width=$width, height=$height, on:change=emit(changed) {
+        Rectangle plate color=#FFFFFF14, corner_radius=$round, width=fill, height=fill
         slot track width=fill, height=fill {
             slot thumb automatic=position by $value in $min..$max, height=fill {
-                Rectangle width=64, height=fill, color=$accent, corner_radius=18
+                Rectangle width=$side, height=fill, color=$accent, corner_radius=$round
             }
         }
         Row width=fill, height=fill {
             Label firstWord text=$first, width=fill, valign=center, horizontal_alignment=center,
-                font_size=13, font_color=$ink
+                font_size=$font, font_color=$ink
             Label secondWord text=$second, width=fill, valign=center, horizontal_alignment=center,
-                font_size=13, font_color=$ink
+                font_size=$font, font_color=$ink
         }
     }
 }

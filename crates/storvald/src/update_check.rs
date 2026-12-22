@@ -619,10 +619,6 @@ mod tests {
         fn go_back(&self) -> Result<(), String> {
             Ok(())
         }
-
-        fn open_beside(&self, _program: &Path, _data: &Path) -> Result<(), String> {
-            Ok(())
-        }
     }
 
     /// A look downloads the newest numbers, the list, the zip of a newer

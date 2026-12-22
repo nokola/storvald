@@ -46,8 +46,6 @@ struct StandInBuild {
     sources: Mutex<Option<Vec<PathBuf>>>,
     swapped: AtomicUsize,
     went_back: AtomicUsize,
-    /// Where each window beside was opened, with what.
-    beside: Mutex<Vec<(PathBuf, PathBuf)>>,
 }
 
 impl OwnProgram for StandInBuild {
@@ -97,11 +95,6 @@ impl OwnProgram for StandInBuild {
 
     fn go_back(&self) -> Result<(), String> {
         self.went_back.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn open_beside(&self, program: &Path, data: &Path) -> Result<(), String> {
-        self.beside.lock().unwrap().push((program.to_path_buf(), data.to_path_buf()));
         Ok(())
     }
 }
@@ -178,39 +171,45 @@ fn asks(program: &mut Program<AppState>) -> Vec<PlatformAsk> {
 fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
     let (place, mut program) = sources_open("own_build", &build);
-    assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.building), "nothing was built before, so the first look builds nothing");
-    assert_eq!((shows(&program, SHELL.auto_build), text(&program, SHELL.auto_build).as_str()), (true, "Auto-build: on"));
+    assert_eq!(step(&program), "", "nothing was built before, so the first look builds nothing");
+    let says_local = |program: &Program<AppState>| shows(program, SHELL.local_build) && text(program, SHELL.local_build) == "Local build: Moon Lander" && shows(program, SHELL.auto_build_row);
+    assert!(says_local(&program));
+    assert!(is_auto(&program));
     // None of these is in the program, but for the page, which shows as it is
     // saved.
     program.files_changed(&["docs/notes.md", "crates/storvald/tests/home.rs", "crates/storvald/examples/a.rs", "crates/storvald/ui", "crates/storvald/ui/home_page.gogo"].map(|file| place.folder.join(file)));
     // Longer than the sources stay as they are before a build.
     std::thread::sleep(Duration::from_millis(2500));
     frame(&mut program);
-    assert!(build.built.lock().unwrap().is_empty() && !shows(&program, SHELL.building), "a change to the docs, a test or a page builds nothing");
+    assert!(build.built.lock().unwrap().is_empty() && step(&program).is_empty(), "a change to the docs, a test or a page builds nothing");
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
-    until(&mut program, |program| shows(program, SHELL.building));
-    assert_eq!(text(&program, SHELL.building), "Building…");
-    assert!(!shows(&program, SHELL.build), "it builds by itself");
+    until(&mut program, |program| step(program) == "Building…");
+    assert!(says_local(&program), "whatever else shows");
     until(&mut program, |program| shows(program, SHELL.update));
     assert_eq!(*build.built.lock().unwrap(), std::slice::from_ref(&place.folder), "one build");
     assert_eq!(text(&program, SHELL.update), "Update: 2 changes built");
-    assert!(shows(&program, SHELL.open_beside) && !shows(&program, SHELL.building) && !shows(&program, SHELL.build_failed));
+    assert_eq!(step(&program), "Update: 2 changes built", "that alone");
+    assert!(says_local(&program));
     let update: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.update).center();
     assert_eq!(program.title_bar_part_at(update), None, "a press on it is the page's, not the window's");
-
-    press(&mut program, SHELL.open_beside);
-    let beside: Vec<(PathBuf, PathBuf)> = build.beside.lock().unwrap().clone();
-    let built: String = format!("target/release-incremental/storvald{}", std::env::consts::EXE_SUFFIX);
-    assert_eq!(beside, [(place.folder.join(built), place.data.join("beside"))]);
-    let tabs: String = std::fs::read_to_string(place.data.join("beside/data/tabs.json")).expect("the window beside has the tabs");
-    assert!(tabs.contains("Moon Lander"), "{tabs}");
-    assert_eq!(build.swapped.load(Ordering::Relaxed), 0);
 
     press(&mut program, SHELL.update);
     assert_eq!(asks(&mut program), [PlatformAsk::AskToCloseWindow]);
     assert!(program.may_close(), "nothing is at work");
     assert_eq!(build.swapped.load(Ordering::Relaxed), 1, "the new program is in place before the window closes");
     assert!(storvald::update::is_restart_asked(), "and starts once it has closed");
+}
+
+/// What the title bar shows of a new version: one thing, or nothing (`""`).
+fn step(program: &Program<AppState>) -> String {
+    let shown: Vec<String> = [SHELL.building, SHELL.build_error, SHELL.build, SHELL.update].into_iter().filter(|node| shows(program, *node)).map(|node| text(program, node)).collect();
+    assert!(shown.len() <= 1, "one thing at a time: {shown:?}");
+    shown.into_iter().next().unwrap_or_default()
+}
+
+/// The side the "Auto-build" switch stands on, or slides to.
+fn is_auto(program: &Program<AppState>) -> bool {
+    !program.ui().is_checked(SHELL.auto_build.root)
 }
 
 /// Changes `names` in the crate's `src` folder, and has the window hear it.
@@ -231,28 +230,31 @@ fn change(program: &mut Program<AppState>, place: &Place, names: &[&str]) {
 fn with_auto_build_off_a_press_builds() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
     let (place, mut program) = sources_open("auto_off", &build);
-    press(&mut program, SHELL.auto_build);
-    assert_eq!(text(&program, SHELL.auto_build), "Auto-build: off");
-    assert!(!shows(&program, SHELL.build), "nothing changed");
+    press(&mut program, SHELL.auto_build.root);
+    assert!(!is_auto(&program));
+    assert_eq!(step(&program), "", "nothing changed");
     change(&mut program, &place, &["lib.rs"]);
-    until(&mut program, |program| text(program, SHELL.build) == "Build 1 change" && shows(program, SHELL.build));
+    until(&mut program, |program| step(program) == "Build 1 change");
     change(&mut program, &place, &["lib.rs", "call.rs"]);
-    until(&mut program, |program| text(program, SHELL.build) == "Build 2 changes");
+    until(&mut program, |program| step(program) == "Build 2 changes");
     std::thread::sleep(Duration::from_millis(2500));
     frame(&mut program);
-    assert!(build.built.lock().unwrap().is_empty() && !shows(&program, SHELL.building), "it waits for the press");
+    assert!(build.built.lock().unwrap().is_empty(), "it waits for the press");
+    assert_eq!(step(&program), "Build 2 changes");
     press(&mut program, SHELL.build);
-    until(&mut program, |program| shows(program, SHELL.update));
-    assert!(!shows(&program, SHELL.build) && !shows(&program, SHELL.building));
+    until(&mut program, |program| step(program) == "Building…");
+    until(&mut program, |program| step(program) == "Update: 3 changes built");
     assert_eq!(build.built.lock().unwrap().len(), 1);
 
-    // A build that failed can be tried again.
+    // The next change comes before the version that waits; a build of it that
+    // fails says so, until the change that mends it.
     *build.fails.lock().unwrap() = "lib.rs:3:5: error[E0425]".to_string();
     change(&mut program, &place, &["main.rs"]);
-    until(&mut program, |program| shows(program, SHELL.build));
+    until(&mut program, |program| step(program) == "Build 1 change");
     press(&mut program, SHELL.build);
-    until(&mut program, |program| shows(program, SHELL.build_failed));
-    assert_eq!((shows(&program, SHELL.build), text(&program, SHELL.build).as_str()), (true, "Build 1 change"));
+    until(&mut program, |program| step(program) == "Build error");
+    change(&mut program, &place, &["main.rs"]);
+    until(&mut program, |program| step(program) == "Build 1 change");
     build.fails.lock().unwrap().clear();
     drop(program);
 
@@ -261,12 +263,11 @@ fn with_auto_build_off_a_press_builds() {
     let mut program: Program<AppState> = place.start();
     find_sources(&mut program);
     program.files_changed(std::slice::from_ref(&place.folder));
-    until(&mut program, |program| text(program, SHELL.build) == "Build 2 changes" && shows(program, SHELL.build));
-    assert_eq!(text(&program, SHELL.auto_build), "Auto-build: off", "as it was left");
-    press(&mut program, SHELL.auto_build);
-    assert_eq!(text(&program, SHELL.auto_build), "Auto-build: on");
-    until(&mut program, |program| shows(program, SHELL.update));
-    assert!(!shows(&program, SHELL.build));
+    until(&mut program, |program| step(program) == "Build 2 changes");
+    assert!(!is_auto(&program), "as it was left");
+    press(&mut program, SHELL.auto_build.root);
+    assert!(is_auto(&program));
+    until(&mut program, |program| step(program) == "Update: 3 changes built");
 }
 
 /// Turned off while it builds, the build ends at once, and its changes wait
@@ -279,21 +280,22 @@ fn turning_auto_build_off_ends_the_build() {
     *build.takes.lock().unwrap() = Duration::from_secs(60);
     let (place, mut program) = sources_open("auto_ends", &build);
     change(&mut program, &place, &["lib.rs", "main.rs"]);
-    until(&mut program, |program| shows(program, SHELL.building));
-    press(&mut program, SHELL.auto_build);
-    until(&mut program, |program| !shows(program, SHELL.building));
+    until(&mut program, |_| build.built.lock().unwrap().len() == 1);
+    assert_eq!(step(&program), "Building…");
+    press(&mut program, SHELL.auto_build.root);
+    until(&mut program, |program| step(program) == "Build 2 changes");
     assert_eq!(build.stopped.load(Ordering::Relaxed), 1);
-    assert_eq!((shows(&program, SHELL.build), text(&program, SHELL.build).as_str()), (true, "Build 2 changes"));
-    assert!(!shows(&program, SHELL.build_failed), "nothing failed");
     *build.takes.lock().unwrap() = Duration::ZERO;
     press(&mut program, SHELL.build);
     until(&mut program, |program| shows(program, SHELL.update));
 }
 
 /// While Claude is in the middle of its turn in the sources, their build
-/// waits for its end, and the title bar says so; a press builds meanwhile.
+/// waits for its end, and the title bar says so. Who can't wait turns
+/// "Auto-build" off and presses Build.
 ///
-/// Red when Storvald builds beside Claude's own tests.
+/// Red when Storvald builds beside Claude's own tests, or offers a press where
+/// there is nothing to press.
 #[test]
 fn a_build_waits_for_the_end_of_claudes_turn() {
     let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
@@ -301,16 +303,18 @@ fn a_build_waits_for_the_end_of_claudes_turn() {
     let deep: PathBuf = place.folder.join("crates");
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "busy", &deep)]);
     change(&mut program, &place, &["lib.rs"]);
-    until(&mut program, |program| text(program, SHELL.building) == "Waiting for Claude…" && shows(program, SHELL.building));
-    assert_eq!((shows(&program, SHELL.build), text(&program, SHELL.build).as_str()), (true, "Build 1 change"));
+    until(&mut program, |program| step(program) == "Building (waiting for Claude)…");
     assert!(build.built.lock().unwrap().is_empty());
+    press(&mut program, SHELL.auto_build.root);
+    until(&mut program, |program| step(program) == "Build 1 change");
     press(&mut program, SHELL.build);
+    until(&mut program, |program| step(program) == "Building…");
     until(&mut program, |program| shows(program, SHELL.update));
-    assert!(!shows(&program, SHELL.building) && !shows(&program, SHELL.build));
+    press(&mut program, SHELL.auto_build.root);
 
     change(&mut program, &place, &["call.rs"]);
-    until(&mut program, |program| shows(program, SHELL.building));
-    assert_eq!((text(&program, SHELL.building).as_str(), build.built.lock().unwrap().len()), ("Waiting for Claude…", 1));
+    until(&mut program, |program| step(program) == "Building (waiting for Claude)…");
+    assert_eq!(build.built.lock().unwrap().len(), 1);
     place.programs.set_live(&[(7, "a", Some("Boss fight"), "idle", &deep)]);
     until(&mut program, |_| build.built.lock().unwrap().len() == 2);
 }
@@ -323,29 +327,19 @@ fn a_failed_build_opens_in_a_terminal() {
     *build.fails.lock().unwrap() = "lib.rs:3:5: error[E0425]".to_string();
     let (place, mut program) = sources_open("own_build_failed", &build);
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
-    until(&mut program, |program| shows(program, SHELL.build_failed));
-    assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.building));
-    press(&mut program, SHELL.build_failed);
+    until(&mut program, |program| step(program) == "Build error");
+    press(&mut program, SHELL.build_error);
     until(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
     let args: Vec<String> = place.programs.console(0).start.args;
     assert_eq!(args, ["build", "--profile", "release-incremental", "-p", "storvald", "--target-dir", "target"]);
 }
 
-/// With Storvald's sources open, the window shows its page files as they
-/// are there, and each save of one at once, before any build: in a release
-/// build too, which followed no page file at its start.
-///
-/// A box the build does not have shows as well; a file with an error, and one
-/// whose change needs the build, say so in the title bar.
-///
-/// Red when the window keeps the pages it was built with, or says nothing of
-/// a save it does not show.
-#[test]
-fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
-    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
-    let mut place: Place = Place::new("own_pages", &[]);
+/// A project with Storvald's own page files in it, and their folder.
+fn with_page_files(name: &str) -> (Place, PathBuf) {
+    let place: Place = Place::new(name, &[]);
     let pages: PathBuf = place.folder.join(storvald::own_build::PAGE_FILES);
     std::fs::create_dir_all(&pages).expect("the pages' folder can be made");
+    std::fs::create_dir_all(place.folder.join("crates/storvald/src")).expect("the crate's folder can be made");
     std::fs::write(place.folder.join("crates/storvald/Cargo.toml"), "[package]\nname = \"storvald\"\n").expect("the manifest can be written");
     for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/ui")).expect("Storvald's pages") {
         let path: PathBuf = entry.expect("a file").path();
@@ -353,20 +347,67 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
             std::fs::copy(&path, pages.join(path.file_name().expect("a name"))).expect("a page file is copied");
         }
     }
+    (place, pages)
+}
+
+/// A window older than the Rust code of its sources shows its own pages: the
+/// files there go with the new code. It says that it is in local mode, and
+/// builds; a page saved from then on shows.
+///
+/// Red when such a window loses the boxes the new code does without: "Local
+/// build" showed for a moment at the start, then nothing.
+#[test]
+fn a_window_older_than_its_sources_keeps_its_own_pages() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let (mut place, pages): (Place, PathBuf) = with_page_files("own_older");
+    let source: PathBuf = place.folder.join("crates/storvald/src/lib.rs");
+    std::fs::create_dir_all(source.parent().expect("a folder")).expect("it can be made");
+    std::fs::write(&source, "fn main() {}").expect("a source can be written");
+    *build.sources.lock().unwrap() = Some(vec![source]);
     let shell: PathBuf = pages.join("shell_page.gogo");
     let as_built: String = std::fs::read_to_string(&shell).expect("the window's page");
-    assert!(as_built.contains("text=\"Test window\""), "the test changes this text");
-    std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Changed before\"")).expect("a change");
+    let line: &str = as_built.lines().find(|line| line.contains("Label localBuild ")).expect("the label");
+    std::fs::write(&shell, as_built.replace(line, "")).expect("the new code has no such label");
+    place.own_program = Some(build.clone());
+    let mut program: Program<AppState> = place.start();
+    find_sources(&mut program);
+    program.files_changed(std::slice::from_ref(&place.folder));
+    until(&mut program, |program| shows(program, SHELL.building));
+    until(&mut program, |program| shows(program, SHELL.update));
+    assert_eq!((shows(&program, SHELL.local_build), text(&program, SHELL.local_build).as_str()), (true, "Local build: Moon Lander"));
+
+    // Saved while the window is open: what the person works on now.
+    std::fs::write(&shell, as_built.replace("text=\"Keep open\"", "text=\"Saved now\"")).expect("a save");
+    program.files_changed(std::slice::from_ref(&shell));
+    until(&mut program, |program| text(program, SHELL.keep_open) == "Saved now");
+}
+
+/// With Storvald's sources open, the window shows its page files as they
+/// are there, and each save of one at once, before any build: in a release
+/// build too, which followed no page file at its start.
+///
+/// A box the build does not have shows as well; a file with a mistake is a
+/// build error, and one whose change needs a build is built.
+///
+/// Red when the window keeps the pages it was built with, or says nothing of
+/// a save it does not show.
+#[test]
+fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
+    let build: Arc<StandInBuild> = Arc::new(StandInBuild::default());
+    let (mut place, pages): (Place, PathBuf) = with_page_files("own_pages");
+    let shell: PathBuf = pages.join("shell_page.gogo");
+    let as_built: String = std::fs::read_to_string(&shell).expect("the window's page");
+    assert!(as_built.contains("text=\"Keep open\""), "the test changes this text");
+    std::fs::write(&shell, as_built.replace("text=\"Keep open\"", "text=\"Changed before\"")).expect("a change");
     place.own_program = Some(build.clone());
     let mut program: Program<AppState> = place.start();
     frame(&mut program);
-    assert_eq!(text(&program, SHELL.beside_note), "Test window", "no page file is read before the sources are open");
+    assert_eq!(text(&program, SHELL.keep_open), "Keep open", "no page file is read before the sources are open");
 
     find_sources(&mut program);
-    frame(&mut program);
-    assert_eq!(text(&program, SHELL.beside_note), "Changed before", "the file as it is when the sources open");
-    std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Saved after\"")).expect("a save");
-    until(&mut program, |program| text(program, SHELL.beside_note) == "Saved after");
+    until(&mut program, |program| text(program, SHELL.keep_open) == "Changed before");
+    std::fs::write(&shell, as_built.replace("text=\"Keep open\"", "text=\"Saved after\"")).expect("a save");
+    until(&mut program, |program| text(program, SHELL.keep_open) == "Saved after");
 
     // A box that no build has shows too, and every box the code knows goes on.
     let label: &str = "                Label building text=";
@@ -375,33 +416,29 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     until(&mut program, |program| program.ui().page.find("added").is_some());
     frame(&mut program);
     let added: NodeId = program.ui().page.find("added").expect("the new box");
-    assert!(shows(&program, added) && !shows(&program, SHELL.page_error) && !shows(&program, SHELL.page_waits));
-    assert_eq!(text(&program, SHELL.beside_note), "Test window");
+    assert!(shows(&program, added) && step(&program).is_empty());
+    assert_eq!(text(&program, SHELL.keep_open), "Keep open");
 
-    // An error says where it is, and a press opens the file there.
+    // A mistake is an error of the build: a press opens the file at its line.
     std::fs::write(&shell, as_built.replace(label, "                Label building texxt=")).expect("a save");
-    until(&mut program, |program| shows(program, SHELL.page_error));
-    assert_eq!(text(&program, SHELL.page_error), "Error in shell_page.gogo");
+    until(&mut program, |program| step(program) == "Build error");
     assert!(shows(&program, added), "the window as it was before");
-    press(&mut program, SHELL.page_error);
+    press(&mut program, SHELL.build_error);
     let path: String = format!("{}/shell_page.gogo", storvald::own_build::PAGE_FILES);
     until(&mut program, |program| page(program).open_files().contains(&path));
     until(&mut program, |program| selected_in(program, &path).is_some_and(|text| text.contains("texxt=")));
 
-    // A change the program has to be built for says when it shows.
-    std::fs::write(&shell, as_built.replace("ChildPage content", "ChildPage another")).expect("a save");
-    until(&mut program, |program| shows(program, SHELL.page_waits));
-    assert_eq!((text(&program, SHELL.page_waits).as_str(), shows(&program, SHELL.page_error)), ("shell_page.gogo shows after Update", false));
-    std::fs::write(&shell, &as_built).expect("a save");
-    until(&mut program, |program| !shows(program, SHELL.page_waits));
-    assert!(program.ui().page.find("added").is_none());
-
-    // It is built by itself; a new text key too, which is no mistake.
+    // A change the window shows only once it is built, is: a box the code
+    // holds, a new text key.
     let built = || build.built.lock().unwrap().len();
-    let before: usize = built();
-    std::fs::write(&shell, as_built.replace("text=\"Test window\"", "text=\"Test window\"/brandNew")).expect("a save");
-    until(&mut program, |program| shows(program, SHELL.page_waits));
-    until(&mut program, |_| built() > before);
+    assert_eq!(built(), 0, "no page the window shows is built");
+    std::fs::write(&shell, as_built.replace("ChildPage content", "ChildPage another")).expect("a save");
+    until(&mut program, |program| step(program).starts_with("Update"));
+    assert_eq!(built(), 1);
+    std::fs::write(&shell, as_built.replace("text=\"Keep open\"", "text=\"Keep open\"/brandNew")).expect("a save");
+    until(&mut program, |_| built() == 2);
+    std::fs::write(&shell, &as_built).expect("a save");
+    until(&mut program, |program| program.ui().page.find("added").is_none());
 }
 
 /// Storvald's sources, open while updates come from another place, are not
@@ -421,7 +458,7 @@ fn a_local_build_is_picked_in_settings() {
     assert!(!is_shown(&program, PROJECT.own_sources), "before the sources are known");
     find_sources(&mut program);
     assert!(is_shown(&program, PROJECT.own_sources), "Storvald's sources, not built");
-    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.auto_build));
+    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.auto_build_row));
 
     let note: RectEpx = rect(&program, PROJECT.own_sources);
     let link = content(&program).kept.frame().look().tap_places.iter().find(|place| place.label == PROJECT.own_sources && place.tap.is_some()).expect("the link's words show").rect;
@@ -440,21 +477,21 @@ fn a_local_build_is_picked_in_settings() {
     assert!(program.back());
     let_the_slides_end(&mut program);
     assert!(!is_shown(&program, PROJECT.own_sources), "nothing more to say");
-    assert!(shows(&program, SHELL.auto_build));
+    assert!(shows(&program, SHELL.auto_build_row));
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     until(&mut program, |program| shows(program, SHELL.update));
 
     program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
     frame(&mut program);
     assert!(program.app().own_build.is_none());
-    assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.open_beside) && !shows(&program, SHELL.auto_build), "nothing waits");
+    assert!(step(&program).is_empty() && !shows(&program, SHELL.auto_build_row) && !shows(&program, SHELL.local_build), "nothing waits");
 
     program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
     frame(&mut program);
-    assert!(shows(&program, SHELL.auto_build));
+    assert!(shows(&program, SHELL.auto_build_row));
     program.app_mut().close_project(&place.folder);
     frame(&mut program);
-    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.auto_build), "no sources are open");
+    assert!(program.app().own_build.is_none() && !shows(&program, SHELL.auto_build_row), "no sources are open");
 }
 
 /// Storvald opened on Home, its own sources in a tab beside it that nobody
@@ -471,7 +508,7 @@ fn the_sources_are_followed_from_home() {
     assert_eq!(program.take_files_ask(), None, "a start reads and watches nothing");
     find_sources(&mut program);
     assert_eq!(program.take_files_ask(), Some(FilesAsk::Watch(place.folder.clone())));
-    assert!(shows(&program, SHELL.auto_build));
+    assert!(shows(&program, SHELL.auto_build_row));
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
     until(&mut program, |program| shows(program, SHELL.update));
     assert!(program.child_page::<HomePage>(SHELL.content).is_some());

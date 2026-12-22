@@ -74,8 +74,8 @@ style TitleButton background=$rule, font_color=$ink, font_size=12, padding=4, pa
     when hovered background=$hover
     when held background=$pick
 }
-// The one that puts a new version in place, in the accent color: the
-// person sees it among the tabs.
+// The ones that build a new version and put it in place, in the accent
+// color: the person sees them among the tabs.
 style UpdateButton background=$accent, font_color=#FFFFFF, font_size=12, padding=4, padding_left=12, padding_right=12, corner_radius=6 {
     when hovered background=#7AA2FF
     when held background=$pick

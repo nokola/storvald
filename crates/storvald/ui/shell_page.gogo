@@ -13,6 +13,7 @@
 // tab's page opens (Settings, from Home) opens in the box too, so the
 // title bar stays in reach.
 uses "look.gogo"
+uses "side_switch.gogo"
 
 View shellPage background=$space {
     Column width=fill, height=fill {
@@ -58,29 +59,27 @@ View shellPage background=$space {
             // Tabs that fill the strip leave this much to move the window by.
             gap 48
             // Storvald's own build, with its sources open as a project
-            // (`src/own_build.rs`), a new version from GitHub, and what this
-            // window is. Each shows only while it has something to say.
+            // (`src/own_build.rs`), and a new version from GitHub. Each shows
+            // only while it has something to say.
             Row ownBuild height=fill, spacing=6, padding_right=8 {
-                Label besideNote text="Test window", font_size=12, font_color=$dim, valign=center, visibility=gone
-                // A saved page file of Storvald's own that this window cannot
-                // show: an error in it, which a press opens, or a change that
-                // needs the build.
-                Button pageError .TitleButton, text="", valign=center, visibility=gone, on:activate=PageErrorOpened
-                Label pageWaits text="", font_size=12, font_color=$dim, valign=center, visibility=gone
-                // "Building…", or "Waiting for Claude…" with a build to come.
-                Label building text="", font_size=12, font_color=$dim, valign=center, visibility=gone
-                Button buildFailed .TitleButton, text="Build failed", valign=center, visibility=gone, on:activate=BuildFailedOpened
-                // Files changed that Storvald does not build by itself, or not
-                // yet.
-                Button build .TitleButton, text="", valign=center, visibility=gone, on:activate=BuildPressed
-                Button openBeside .TitleButton, text="Open beside", valign=center, visibility=gone, on:activate=OpenedBeside
                 Button whatChanged .TitleButton, text="What changed", valign=center, visibility=gone, on:activate=WhatChangedOpened
+                // One of these four at a time, or none: what Storvald's own
+                // build does, or what the person can press next.
+                Label building text="", font_size=12, font_color=$dim, valign=center, visibility=gone
+                Button buildError .TitleButton, text="", valign=center, visibility=gone, on:activate=BuildErrorOpened
+                Button build .UpdateButton, text="", valign=center, visibility=gone, on:activate=BuildPressed
                 // A new version waits beside this one: a press puts it in
                 // place, and the window opens again as it was.
                 Button update .UpdateButton, text="Update", valign=center, visibility=gone, on:activate=Updated
-                // Whether it builds itself at each change. Last, so what comes
-                // and goes before it never moves it.
-                Button autoBuild .TitleButton, text="", valign=center, visibility=gone, on:activate=AutoBuildFlipped
+                // Its updates come from its own sources, in the project named
+                // here, and whether it builds itself at each change. Last, so
+                // what comes and goes before them never moves them.
+                gap 8
+                Label localBuild text="", font_size=12, font_color=$ink, valign=center, visibility=gone
+                Row autoBuildRow spacing=6, padding_left=8, valign=center, visibility=gone {
+                    Label text="Auto-build:", font_size=12, font_color=$ink, valign=center
+                    SideSwitch autoBuild first="On", second="Off", width=72, height=22, side=36, round=11, font=12, valign=center, on:changed=AutoBuildSwitched
+                }
             }
             Row windowButtons height=fill {
                 Button minimize .WindowButton, on:activate=Minimized {

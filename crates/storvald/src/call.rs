@@ -8,9 +8,8 @@ pub const SESSION_NOTES: &str = "session-notes";
 /// What one call of the command asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
-    /// A bare `storvald`: open the window. With `--data-folder <folder>`:
-    /// on the data in that folder, not in Storvald's own (`update::DATA_FOLDER`).
-    Window(Option<PathBuf>),
+    /// A bare `storvald`: open the window.
+    Window,
     /// `self-check`: make the pages with no window, lay them out, and say
     /// that this program starts (`update::SELF_CHECK`).
     SelfCheck,
@@ -34,14 +33,13 @@ impl Call {
     /// did nothing.
     pub fn parse(args: &[String]) -> Call {
         if args.is_empty() {
-            return Call::Window(None);
+            return Call::Window;
         }
         if args.iter().all(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V")) {
             return Call::Note;
         }
         match args {
             [name, folder] if name == SESSION_NOTES => return Call::SessionNotes(PathBuf::from(folder)),
-            [name, folder] if name == crate::update::DATA_FOLDER => return Call::Window(Some(PathBuf::from(folder))),
             [name] if name == crate::update::SELF_CHECK => return Call::SelfCheck,
             [name, folder] if name == crate::keeper::KEEPER => return Call::Keeper(PathBuf::from(folder)),
             _ => {}
@@ -63,9 +61,7 @@ mod tests {
     /// here: a test machine may have no screen.
     #[test]
     fn a_bare_call_asks_for_the_window() {
-        assert_eq!(call(&[]), Call::Window(None));
-        assert_eq!(call(&["--data-folder", "C:/d"]), Call::Window(Some(PathBuf::from("C:/d"))));
-        assert_eq!(call(&["--data-folder"]), Call::Unknown("--data-folder".to_string()), "which folder?");
+        assert_eq!(call(&[]), Call::Window);
     }
 
     #[test]

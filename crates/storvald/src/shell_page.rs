@@ -57,14 +57,45 @@ pub struct ShellPage {
     /// The version of Storvald's rules and skills at the last frame
     /// (`Sets::version`). `None` before the first.
     set_version: Option<u64>,
-    /// The page file of Storvald's own that this window cannot show, as the
-    /// title bar says it.
+    /// The page file of Storvald's own that this window cannot show.
     not_shown: Option<Refused>,
 }
 
 /// What the Update button says for a new program with `changes` files changed.
 fn update_words(changes: usize) -> String {
     format!("Update: {} built", in_changes(changes))
+}
+
+/// The one thing the title bar shows of a new version of Storvald.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BuildStep {
+    Nothing,
+    /// One is built, or will be as soon as Claude has ended its turn.
+    Building,
+    /// The sources have an error: a press opens it.
+    Error,
+    /// Files changed, and nothing is built until the person presses Build.
+    Build,
+    /// One waits for a press on Update.
+    Update,
+}
+
+impl BuildStep {
+    /// The step of Storvald's own build. The first that holds, so the newest
+    /// change wins over the program that waits already.
+    fn of(look: &BuildLook, is_auto: bool, has_page_error: bool) -> BuildStep {
+        if look.is_building {
+            BuildStep::Building
+        } else if look.failed.is_some() || has_page_error {
+            BuildStep::Error
+        } else if look.changes > 0 && !is_auto {
+            BuildStep::Build
+        } else if look.ready.is_some() {
+            BuildStep::Update
+        } else {
+            BuildStep::Nothing
+        }
+    }
 }
 
 /// `count` changed files, as the person reads them: `3 changes`.
@@ -148,50 +179,49 @@ impl ShellPage {
 }
 
 impl ShellPage {
-    /// Shows in the title bar what Storvald's own build has to say: that it
-    /// builds or waits for Claude, that it failed, that changes wait for a
-    /// press on Build, that a new program waits, and whether it builds by
-    /// itself. Or that a new version from GitHub waits (`update_check`), and
-    /// that it says what changed.
-    fn show_updates(host: &mut Host<AppState>) {
+    /// Shows in the title bar one thing at a time (`BuildStep`) of Storvald's
+    /// own build, or that a new version from GitHub waits (`update_check`)
+    /// and that it says what changed. With its own build: the project it is
+    /// of, and whether it starts by itself.
+    fn show_updates(&self, host: &mut Host<AppState>) {
         let look: BuildLook = host.app.own_build.as_ref().map(|build| build.look()).unwrap_or_default();
         let from_github: Option<Ready> = host.app.update_check.as_ref().and_then(|check| check.ready());
         let is_auto: bool = host.app.settings.is_auto_build_on;
-        host.ui.set_visible(NAMES.auto_build, host.app.own_build.is_some());
-        host.ui.set_text(NAMES.auto_build, if is_auto { "Auto-build: on" } else { "Auto-build: off" });
-        host.ui.set_visible(NAMES.build, look.changes > 0 && !look.is_building && (!is_auto || look.is_waiting_for_claude));
+        let step: BuildStep = if from_github.is_some() { BuildStep::Update } else { BuildStep::of(&look, is_auto, self.page_with_error().is_some()) };
+        host.ui.set_visible(NAMES.building, step == BuildStep::Building);
+        host.ui.set_text(NAMES.building, if look.is_waiting_for_claude { "Building (waiting for Claude)…" } else { "Building…" });
+        host.ui.set_visible(NAMES.build_error, step == BuildStep::Error);
+        host.ui.set_text(NAMES.build_error, "Build error");
+        host.ui.set_visible(NAMES.build, step == BuildStep::Build);
         host.ui.set_text(NAMES.build, &format!("Build {}", in_changes(look.changes)));
-        host.ui.set_visible(NAMES.what_changed, from_github.as_ref().is_some_and(|ready| ready.changes.is_some()));
-        host.ui.set_visible(NAMES.building, look.is_building || look.is_waiting_for_claude);
-        host.ui.set_text(NAMES.building, if look.is_building { "Building…" } else { "Waiting for Claude…" });
-        host.ui.set_visible(NAMES.build_failed, look.failed.is_some() && !look.is_building);
-        host.ui.set_text(NAMES.build_failed, "Build failed");
-        host.ui.set_visible(NAMES.open_beside, look.ready.is_some());
-        host.ui.set_visible(NAMES.update, look.ready.is_some() || from_github.is_some());
+        host.ui.set_visible(NAMES.update, step == BuildStep::Update);
         host.ui.set_text(NAMES.update, &look.ready.map_or_else(|| "Update".to_string(), update_words));
+        host.ui.set_visible(NAMES.what_changed, from_github.as_ref().is_some_and(|ready| ready.changes.is_some()));
+        let local: Option<String> = host.app.own_build.as_ref().map(|build| format!("Local build: {}", project_name(&build.folder)));
+        host.ui.set_visible(NAMES.local_build, local.is_some());
+        host.ui.set_text(NAMES.local_build, local.as_deref().unwrap_or_default());
+        host.ui.set_visible(NAMES.auto_build_row, local.is_some());
+        // "On" is its first side.
+        host.ui.set_value(NAMES.auto_build.root, if is_auto { 0.0 } else { 1.0 });
+        host.ui.set_checked(NAMES.auto_build.root, !is_auto);
     }
 
-    /// Says in the title bar which saved page file of Storvald's own the
-    /// window cannot show.
-    fn show_page_file_not_shown(&mut self, host: &mut Host<AppState>) {
+    /// The page file of Storvald's own with a mistake in it, with its line.
+    /// `None`: there is none, or the window waits for a build to show it.
+    fn page_with_error(&self) -> Option<(&str, u32)> {
+        self.not_shown.as_ref().filter(|not_shown| !not_shown.needs_build()).map(file_with_error)
+    }
+
+    /// Takes what the window knows of a saved page file of Storvald's own it
+    /// cannot show: one with a mistake is an error of the build, any other
+    /// asks for a build.
+    fn follow_page_file_not_shown(&mut self, host: &mut Host<AppState>) {
         if host.files.page_file_not_shown() == self.not_shown.as_ref() {
             return;
         }
         self.not_shown = host.files.page_file_not_shown().cloned();
-        let has_error: bool = self.not_shown.as_ref().is_some_and(|not_shown| !not_shown.needs_build());
-        host.ui.set_visible(NAMES.page_error, has_error);
-        host.ui.set_visible(NAMES.page_waits, self.not_shown.is_some() && !has_error);
-        if let Some(not_shown) = &self.not_shown {
-            host.ui.set_text(NAMES.page_error, &format!("Error in {}", file_with_error(not_shown).0));
-        }
-        self.say_page_waits(host);
         self.have_page_built(host);
-    }
-
-    /// Says what the page file that waits for a build waits for.
-    fn say_page_waits(&self, host: &mut Host<AppState>) {
-        let step: &str = if host.app.settings.is_auto_build_on { "Update" } else { "a build" };
-        host.ui.set_text(NAMES.page_waits, &self.not_shown.as_ref().map(|not_shown| format!("{} shows after {step}", not_shown.file)).unwrap_or_default());
+        self.show_updates(host);
     }
 
     /// Has Storvald's own build count the page file the window shows only
@@ -202,14 +232,13 @@ impl ShellPage {
         }
     }
 
-    /// Opens the page file with an error in Storvald's own sources, at its
-    /// line.
-    fn open_page_error(&mut self, host: &mut Host<AppState>) {
-        let (Some(not_shown), Some(build)) = (&self.not_shown, &host.app.own_build) else { return };
-        let (file, line): (&str, u32) = file_with_error(not_shown);
-        let (folder, path): (PathBuf, String) = (build.folder.clone(), format!("{PAGE_FILES}/{file}"));
+    /// Shows the error the title bar tells of, in the project of Storvald's
+    /// own sources: the page file at its line, or a terminal that builds.
+    fn open_build_error(&mut self, host: &mut Host<AppState>) {
+        let Some((file, line)) = self.page_with_error().map(|(file, line)| (file.to_string(), line)) else { return self.open_own_build(host) };
+        let Some(folder) = host.app.own_build.as_ref().map(|build| build.folder.clone()) else { return };
         self.show_project(host, &folder);
-        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at_line(host, path, line));
+        host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.open_at_line(host, format!("{PAGE_FILES}/{file}"), line));
     }
 
     /// Puts the new program in this one's place, and has it start once the
@@ -227,8 +256,9 @@ impl ShellPage {
             }
             Err(why) => {
                 log::warn!("STORVALD_UPDATE the new version is not in place: {why}");
-                host.ui.set_text(NAMES.build_failed, "Update failed");
-                host.ui.set_visible(NAMES.build_failed, true);
+                host.ui.set_visible(NAMES.update, false);
+                host.ui.set_text(NAMES.build_error, "Update failed");
+                host.ui.set_visible(NAMES.build_error, true);
                 false
             }
         }
@@ -254,7 +284,6 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        host.ui.set_visible(NAMES.beside_note, host.app.is_beside);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -311,13 +340,10 @@ impl Page<AppState> for ShellPage {
         }
         let is_stale: bool = std::mem::take(&mut host.app.is_update_look_stale);
         if is_stale {
-            if let Some(build) = &host.app.own_build {
-                host.files.follow_page_files(build.page_files());
-            }
             self.have_page_built(host);
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_own_sources(host));
         }
-        self.show_page_file_not_shown(host);
+        self.follow_page_file_not_shown(host);
         // The page in view says what is missing now, the others when they show.
         if host.app.follow_needed() {
             host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
@@ -326,7 +352,10 @@ impl Page<AppState> for ShellPage {
         }
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
-            ShellPage::show_updates(host);
+            self.show_updates(host);
+            if let Some(build) = host.app.own_build.as_ref().filter(|build| build.look().was_behind == Some(false)) {
+                host.files.follow_page_files(build.page_files());
+            }
         }
         host.app.hear_kept_chats();
         // Rules taken from GitHub, or taken back: a session started in an
@@ -341,10 +370,14 @@ impl Page<AppState> for ShellPage {
     }
 
     /// Something changed in Storvald's own sources, whichever tab is picked:
-    /// they are built (`own_build`).
+    /// they are built (`own_build`), and a page saved shows.
     fn files_changed(&mut self, host: &mut Host<AppState>, changed: &[PathBuf]) {
         if let Some(build) = &host.app.own_build {
             build.changed(changed);
+            let pages: PathBuf = build.page_files();
+            if changed.iter().any(|path| path.starts_with(&pages)) {
+                host.files.follow_page_files(pages);
+            }
         }
     }
 
@@ -383,27 +416,17 @@ impl Page<AppState> for ShellPage {
                 self.is_update_asked = true;
                 host.platform.ask_to_close_window();
             }
-            Handler::OpenedBeside => {
-                if let Err(why) = host.app.open_beside() {
-                    log::warn!("STORVALD_UPDATE no window beside: {why}");
-                    host.ui.set_text(NAMES.build_failed, "Open beside failed");
-                    host.ui.set_visible(NAMES.build_failed, true);
-                }
-            }
-            Handler::BuildFailedOpened => self.open_own_build(host),
-            Handler::PageErrorOpened => self.open_page_error(host),
+            Handler::BuildErrorOpened => self.open_build_error(host),
             Handler::BuildPressed => {
                 if let Some(build) = &host.app.own_build {
                     build.build_now();
                 }
             }
-            Handler::AutoBuildFlipped => {
-                let is_on: bool = !host.app.settings.is_auto_build_on;
-                if let Err(why) = host.app.set_auto_build(is_on) {
+            Handler::AutoBuildSwitched(is_off) => {
+                if let Err(why) = host.app.set_auto_build(!is_off) {
                     log::warn!("STORVALD_SETTINGS not written: {why}");
                 }
-                ShellPage::show_updates(host);
-                self.say_page_waits(host);
+                self.show_updates(host);
             }
             // A second press finds it open.
             Handler::WhatChangedOpened if host.with_child_page(NAMES.content, |_: &mut WhatChangedPage, _| {}) => {}

@@ -317,16 +317,6 @@ impl KeptPrograms {
         Ok(connected)
     }
 
-    /// Ends the keeper there is, and every program in it, when there is one.
-    ///
-    /// Needed before a window beside is opened again: its keeper runs from the
-    /// program file the new one takes the place of.
-    pub fn end_kept(&self) {
-        if let Ok(link) = Link::connect(&self.data) {
-            link.send(&ToKeeper::Goodbye { ends_all: true }, &[]);
-        }
-    }
-
     /// Starts a keeper and connects to it.
     fn start_keeper(&self) -> Result<Arc<Link>, String> {
         if let KeeperStart::ThisProgram = self.starts_keeper {
