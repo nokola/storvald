@@ -9,17 +9,17 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-22T10:21:58Z, commit [f6f72d6](https://github.com/nokola/storvald/commit/f6f72d680a9801ba393cfec5aa1d0502862edeba), rustc 1.100.1, machine `github-ubuntu26`. 421 runs so far.
+2026-12-22T10:26:24Z, commit [ad356db](https://github.com/nokola/storvald/commit/ad356db21379ab54680c07a73018eb85ac7515f7), rustc 1.100.1, machine `github-ubuntu26`. 422 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,256,106 | -0.1 % | 3,323 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,256,009 | -0.0 % | 3,323 | 0 | 0 |
 | `start_program` | program is made and runs its first frame | 790,001 | +0.0 % | 248 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 183,022 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,132,707 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,807,670 | -0.1 % | 2,563 | 0 | 0 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,807,670 | +0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 17,110,062 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,797,490 | -0.1 % | 2,557 | 0 | 0 |
+| `open_list_page_again` | same tap, at page's second open | 1,797,490 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,305,868 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,712,944 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,215 | +0.0 % | 0 | 0 | 0 |
@@ -28,16 +28,16 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `slider_drag_step` | finger drags a slider one step, and the frame after | 62,790 | +0.0 % | 0 | 0 | 0 |
 | `splitter_drag_step` | mouse drags the bar between 100 rows and a text one step, and the frame after | 7,704,106 | +0.0 % | 2 | 413 | 708 |
 | `dock_bar_step` | mouse drags the bar between a Dock's 100 rows and its open texts one step, and the frame after | 8,558,881 | +0.0 % | 2 | 436 | 718 |
-| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 539,687 | -0.0 % | 0 | 0 | 0 |
-| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,218,397 | -0.0 % | 7 | 454 | 40 |
+| `dock_drag_step` | mouse drags a pane's tab one step over another group: the tint moves, and the frame after | 539,687 | +0.0 % | 0 | 0 | 0 |
+| `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,218,397 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 68,257 | +0.0 % | 3 | 0 | 2 |
-| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,593,596 | +0.2 % | 842 | 2 | 4 |
+| `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 121,593,596 | +0.0 % | 842 | 2 | 4 |
 | `letter_typed` | letter is typed into the middle of that code, and the frame after | 823,517 | +0.0 % | 53 | 0 | 2 |
 | `line_typed` | Enter is pressed there, and the frame after | 1,464,048 | +0.0 % | 50 | 0 | 2 |
-| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 196,409,133 | +0.2 % | 109 | 0 | 2 |
-| `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 2,837,080,696 | -0.0 % | 3,020 | 0 | 0 |
+| `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 196,409,133 | +0.0 % | 109 | 0 | 2 |
+| `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 2,837,080,696 | +0.0 % | 3,020 | 0 | 0 |
 | `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,229,092 | +0.0 % | 117 | 0 | 2 |
-| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 91,731,106 | +0.1 % | 0 | 0 | 0 |
+| `color_code` | a megabyte of code gets its words' colors, a quarter each of Rust, C#, JSON and Markdown | 91,731,106 | +0.0 % | 0 | 0 | 0 |
 | `slide_frame` | frame while the controls page slides in | 2,850 | +0.0 % | 0 | 0 | 0 |
 | `leave_and_come_back` | controls page leaves and first page comes back, to the end of both anims | 109,679 | +0.0 % | 0 | 0 | 0 |
 
