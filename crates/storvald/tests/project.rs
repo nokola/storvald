@@ -3725,6 +3725,31 @@ fn copy_puts_a_files_path_on_the_clipboard() {
     assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: "readme.md".to_string() }));
 }
 
+/// "Copy" right after the path under the project's name puts the project's
+/// whole path on the clipboard, also when the side pane is too narrow to
+/// show all of it.
+///
+/// Red when the button is not right after the path, a long path pushes it
+/// out of the pane, or it copies nothing or another path.
+#[test]
+fn copy_puts_the_projects_path_on_the_clipboard() {
+    let folder: PathBuf = project("copy_project_path").join("a folder with a long name/and one more in it/the project");
+    std::fs::create_dir_all(&folder).expect("the folder can be made");
+    let mut program: Program<AppState> = opened(&folder);
+    let copy: PointEpx = {
+        let ui: &PageUi = content(&program);
+        let (side, path, copy): (RectEpx, RectEpx, RectEpx) = (rect(ui, PROJECT.side_pane), rect(ui, PROJECT.project_path), rect(ui, PROJECT.copy_project_path));
+        assert!(path.w > Epx::ZERO && copy.w > Epx::ZERO, "both show: {path:?}, {copy:?}");
+        assert_eq!(copy.x, path.x + path.w + Epx(4.0), "right after the path");
+        assert!(copy.right() <= side.right(), "in the pane: {copy:?} in {side:?}");
+        assert!(ui.draws.iter().any(|draw| matches!(draw, Draw::Text { rect, clip: ClipText::Path, .. } if rect.x >= path.x && rect.right() <= path.right())), "the path is drawn to be cut as a path");
+        copy.center()
+    };
+    while program.take_platform_ask().is_some() {}
+    tap_at(&mut program, copy, 2.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: folder.display().to_string() }));
+}
+
 /// The file the picture `moon` of the page beside the open `.gogo` file at
 /// `path` was read from, with the hash of what it holds.
 fn read_from_in(program: &mut Program<AppState>, path: &str) -> String {

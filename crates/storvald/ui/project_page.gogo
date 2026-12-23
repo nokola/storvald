@@ -70,7 +70,14 @@ View projectPage background=$back {
                             // `.storvald/run.txt` (`src/run_command.rs`).
                             Button run .QuietButton, text="Run", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunPressed
                         }
-                        Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
+                        // As over a file: in a narrow pane the path loses folders
+                        // from its middle, so the project's own folder and "Copy"
+                        // stay in view.
+                        Row width=fill, spacing=4 {
+                            Label projectPath text="", clip_text=path, font_size=11, font_color=$dim, valign=baseline
+                            // Puts the path on the clipboard.
+                            Button copyProjectPath .QuietButton, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=baseline, on:activate=ProjectPathCopied
+                        }
                         // Asked once, until it is answered: where Claude Code
                         // keeps what it learns of this project.
                         Column memoryQuestion width=fill, spacing=8, visibility=gone {

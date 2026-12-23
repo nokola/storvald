@@ -12,6 +12,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Run** beside a project's name starts it in a terminal, which stays open when
   the program ends. The command is one line of `.storvald/run.txt`: write it, or
   have Claude do it.
+- **Copy** beside a project's folder puts its path on the clipboard.
 - **+ New session** starts at once, and Claude names it.
 - **In a chat**, paste a picture into your message or drop picture files on it;
   press one to see it large. What you say while Claude works is **Queued**, and

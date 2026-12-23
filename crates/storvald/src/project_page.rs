@@ -2258,6 +2258,7 @@ impl Page<AppState> for ProjectPage {
                     host.platform.copy_text(&path);
                 }
             }
+            Handler::ProjectPathCopied => host.platform.copy_text(&self.folder.display().to_string()),
             // For every open file, and those opened next.
             Handler::WrapToggled(_, wraps) => {
                 if let Err(why) = host.app.set_wraps_lines(wraps) {
