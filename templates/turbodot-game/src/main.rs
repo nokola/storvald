@@ -1,6 +1,8 @@
 //! Opens the program's window.
 
-// A release opens no console window beside its own on Windows.
+// A release opens no console window beside its own, on any Windows. A debug
+// build opens none from Windows 11 24H2 on (`build.rs`), and prints into the
+// terminal it was started in.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 /// Returns why the pages or the window could not show.

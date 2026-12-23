@@ -1,17 +1,11 @@
 //! Compiles the pages in `ui/`, lists the rules and the skills in
-//! `system/`, and puts `storvald.manifest`, Storvald's icon
-//! (`icon/storvald.ico`), its name and its version into the Windows program.
+//! `system/`, and puts Storvald's icon (`icon/storvald.ico`), its name, its
+//! version and that it opens no console window into the Windows program.
 //!
 //! Needed because Windows reads the last four from inside the program file,
-//! and Storvald is one file with nothing beside it. What the manifest
-//! says, and why, is in the manifest. The icon is drawn from
+//! and Storvald is one file with nothing beside it. The icon is drawn from
 //! `icon/storvald.svg` and the color in this crate's Cargo.toml
 //! (`[package.metadata.turbodot.icon]`, which says how).
-//!
-//! Only Microsoft's linker is told. A build for another system has none of
-//! them, and a Windows build with the GNU linker keeps the console window
-//! and has no icon, name or version: nothing here teaches that linker to
-//! take the files.
 
 use std::path::{Path, PathBuf};
 
@@ -53,15 +47,4 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // GitHub's build number goes into the program (`update::own_build`).
     println!("cargo:rerun-if-env-changed=STORVALD_BUILD");
-    println!("cargo:rerun-if-changed=storvald.manifest");
-    let target_os: String = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let target_env: String = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
-    if target_os != "windows" || target_env != "msvc" {
-        return;
-    }
-    let manifest: PathBuf = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo names the crate's folder")).join("storvald.manifest");
-    // For the `storvald` program only: the tests' own programs get no
-    // manifest.
-    println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
 }

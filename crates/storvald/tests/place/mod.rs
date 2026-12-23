@@ -111,6 +111,11 @@ impl ConsoleProgram {
         self.hear.lock().unwrap().is_some()
     }
 
+    /// Whether `words` are among what it heard and `take_heard` did not take.
+    pub fn has_heard(&self, words: &str) -> bool {
+        String::from_utf8_lossy(&self.heard.lock().unwrap()).contains(words)
+    }
+
     /// What it heard since the last call, as text.
     pub fn take_heard(&self) -> String {
         String::from_utf8(std::mem::take(&mut *self.heard.lock().unwrap())).expect("letters")

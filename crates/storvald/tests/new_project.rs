@@ -208,8 +208,11 @@ fn the_page_says_what_is_missing() {
     assert!(!is_shown(&program, NEW.needed.root) && can_create(&program));
 }
 
-/// "Run" shows once the project says what runs it, and starts that in a
-/// terminal; a second press ends the first run.
+/// "Run" shows once the project says what runs it, and types that into a shell,
+/// which stays when it is over; a second press ends the first run.
+///
+/// Red when the shell is told to run the command and end: what went wrong is
+/// gone with it.
 #[test]
 fn run_starts_what_the_project_says() {
     let place: Place = Place::new("runs", &["main.rs"]);
@@ -223,7 +226,9 @@ fn run_starts_what_the_project_says() {
     assert!(is_shown(&program, PROJECT.run));
     press(&mut program, PROJECT.run);
     wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
-    assert_eq!(place.programs.console(0).start.args.last().map(String::as_str), Some("cargo run"));
+    let shell: ConsoleProgram = place.programs.console(0);
+    assert_eq!(shell.start.args, Vec::<String>::new(), "the person's own shell");
+    wait(&mut program, |_| shell.has_heard("cargo run\r"));
     assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name());
     press(&mut program, PROJECT.run);
     wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);

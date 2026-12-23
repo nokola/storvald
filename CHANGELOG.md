@@ -9,8 +9,9 @@ What changed in Storvald for the people who use it, newest first.
   **Create**. Claude makes the first version from a template and asks only what
   you left open. A TurboDot project runs from the first minute and can update
   itself: **Settings**, **Signing keys** keeps the folder of the keys that takes.
-- **Run** beside a project's name starts it. The command is one line of
-  `.storvald/run.txt`: write it, or have Claude do it.
+- **Run** beside a project's name starts it in a terminal, which stays open when
+  the program ends. The command is one line of `.storvald/run.txt`: write it, or
+  have Claude do it.
 - **+ New session** starts at once, and Claude names it.
 - **In a chat**, paste a picture into your message or drop picture files on it;
   press one to see it large. What you say while Claude works is **Queued**, and

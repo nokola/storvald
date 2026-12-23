@@ -575,6 +575,16 @@ All rows PROPOSED.
       Windows without Claude: made in 10 s, no errors, its test passes, it
       builds.
     - The page has two columns in a wide window.
+  - The user, 2026-12-23: "run - I'd like it to open terminal, run the cargo
+    command visibly and when I close the app to keep terminal open. for the app
+    template - I don't want it to open console window".
+    - BUILT 2026-12-23: **Run** opens the PC's shell and types the command into
+      it, as the person would: it shows, Up brings it back, and the shell stays
+      when the program ends. Tried by the user the same day: "yes, new run
+      works". Run again closes that terminal and opens a new one.
+      The console window: `turbodot::build::windows_program` puts Storvald's
+      manifest line (AD30) into every program made with it, so its debug build
+      has none either, from Windows 11 24H2 on.
 
 ## Phase 5 — the engine
 
@@ -766,7 +776,7 @@ All rows PROPOSED.
 | AD27 | Storvald opens a folder and drives the Claude agent with its system skills | <span style='color:red'>TODO</span> not designed |
 | AD28 | Rules for agent work in this repository's `.claude` folder | <span style='color:red'>TODO</span> landed 2026-11-22; remaining: the commit (the user's) |
 | AD29 | What the first screen does not do yet | <span style='color:red'>TODO</span> |
-| AD30 | A double click on `storvald.exe` opens no console window | <span style='color:red'>TODO</span> landed 2026-11-22; remaining: the commit (the user's) |
+| AD30 | A double click on `storvald.exe` opens no console window | <span style='color:lightgreen'>DONE</span> landed 2026-11-22; every TurboDot app since 2026-12-23 |
 
 - <span style='color:deepskyblue'>DECIDED</span> AD22: Storvald is one program, `storvald.exe`, that
   carries its system skills inside it. The skills can be updated later
@@ -891,7 +901,7 @@ All rows PROPOSED.
   - Started by a double click, the program has nowhere to print. A page
     that cannot be reloaded, and a crash, say their reason to nobody: no
     log file, no message in the window (found with AD30).
-- <span style='color:red'>TODO</span> AD30: a double click on `storvald.exe` opens no console
+- <span style='color:lightgreen'>DONE</span> AD30: a double click on `storvald.exe` opens no console
   window. USER SEES, before: a black console window opened beside the
   app's window and stayed as long as the app did.
   - Why it opened: `storvald.exe` is a console program, so that a terminal
@@ -918,3 +928,6 @@ All rows PROPOSED.
     63 ignored; the packaged crates 88 suites, 1249 passed, 0 failed, 54
     ignored. The new test ran in both.
   - Remaining: the commit (the user's).
+    - DONE 2026-12-23: it was committed long ago. The line is TurboDot's now
+      (`turbodot::build::windows_program`, `PROGRAM_MANIFEST`), so an app has it
+      with no file of its own; `storvald.manifest` is deleted.

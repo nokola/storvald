@@ -1075,15 +1075,19 @@ impl ProjectPage {
         host.ui.set_visible(NAMES.run, self.run_command.is_some());
     }
 
-    /// Runs the project in a terminal, which shows what goes wrong. One that
-    /// still runs from the last press ends first: the person changed something
-    /// and wants to see it.
+    /// Runs the project: opens a terminal and types the command into its shell,
+    /// as the person would. So the command shows, Up brings it back, and what
+    /// went wrong stays to be read when the program is over.
+    ///
+    /// The terminal of the last press closes first, with what runs in it: the
+    /// person changed something and wants to see it.
     fn run(&mut self, host: &mut Host<AppState>) {
         let Some(command) = self.run_command.clone() else { return };
         if let Some(before) = self.terminals.iter().find(|terminal| Some(terminal.id) == self.run_terminal && !terminal.has_ended()) {
             before.close();
         }
-        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, run_command::start(&self.folder, &command), &command, None);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, shell_in(&self.folder), &command, None);
+        terminal.type_line(&command);
         self.run_terminal = Some(terminal.id);
         self.show_terminal(host, terminal.id);
     }

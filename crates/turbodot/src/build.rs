@@ -153,6 +153,30 @@ pub const ICON_GROUP: u16 = 1;
 /// larger picture for it, which blurs.
 const WINDOWS_ICON_SIZES: [u32; 6] = [16, 20, 24, 32, 48, 256];
 
+/// File `windows_program` writes the manifest into, in the build's output
+/// folder.
+const PROGRAM_MANIFEST_FILE: &str = "turbodot_program.manifest";
+
+/// Tells Windows to give the program no console of its own.
+///
+/// Needed for a console program, as each debug build is: Windows opens a
+/// console window beside the program's own when nothing with a console started
+/// it, as a double click does. With `detached` a start from a terminal still
+/// uses that terminal, which waits for it and shows what it prints.
+///
+/// Gotcha: Windows 11 24H2 (build 26100) and later read it. An older Windows
+/// opens the console as before: a release says
+/// `#![windows_subsystem = "windows"]` too.
+const PROGRAM_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application>
+    <windowsSettings>
+      <consoleAllocationPolicy xmlns="http://schemas.microsoft.com/SMI/2024/WindowsSettings">detached</consoleAllocationPolicy>
+    </windowsSettings>
+  </application>
+</assembly>
+"#;
+
 /// What `windows_program` puts into a Windows program beside its code.
 pub struct WindowsProgram {
     /// The program's name as people read it, e.g. "Storvald": Task Manager
@@ -164,8 +188,8 @@ pub struct WindowsProgram {
     pub icon: &'static str,
 }
 
-/// Puts a Windows program's icon, name and version into its file. One
-/// call in `build.rs`, beside `pages`:
+/// Puts a Windows program's icon, name and version into its file, and that it
+/// opens no console window. One call in `build.rs`, beside `pages`:
 ///
 /// ```text
 /// fn main() {
@@ -174,12 +198,12 @@ pub struct WindowsProgram {
 /// }
 /// ```
 ///
-/// Needed because Windows reads all three from inside a program's file:
+/// Needed because Windows reads all of it from inside a program's file:
 /// Explorer, Start, a shortcut and a pinned taskbar button its icon, Task
 /// Manager its name (the file's name, "notes", without one), the file's
 /// Properties its version. TurboDot shows the same icon on the program's
 /// window: its title bar and Alt+Tab. The version is the crate's, from
-/// its Cargo.toml.
+/// its Cargo.toml. The console window: `PROGRAM_MANIFEST`.
 ///
 /// Only Microsoft's linker (a `windows-msvc` target) is told; for every
 /// other target this does nothing. Each program of the crate gets them,
@@ -199,11 +223,11 @@ pub fn windows_program(program: WindowsProgram) {
     }
 }
 
-/// Writes the resource file for a `windows-msvc` target and names it to
-/// the linker.
+/// Writes the resource file and the manifest for a `windows-msvc` target and
+/// names them to the linker.
 ///
 /// Returns a message naming the file when it cannot be read, is not an
-/// `.ico`, or the resource file cannot be written.
+/// `.ico`, or cannot be written.
 fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     let target_os: String = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env: String = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
@@ -212,7 +236,8 @@ fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     }
     let cargo = |name: &str| std::env::var(name).map_err(|_| format!("`turbodot::build::windows_program` is called from a build script: cargo sets no {name} here"));
     let crate_dir: PathBuf = PathBuf::from(cargo("CARGO_MANIFEST_DIR")?);
-    let out: PathBuf = PathBuf::from(cargo("OUT_DIR")?).join(PROGRAM_RESOURCE_FILE);
+    let out_dir: PathBuf = PathBuf::from(cargo("OUT_DIR")?);
+    let out: PathBuf = out_dir.join(PROGRAM_RESOURCE_FILE);
     let ico_path: PathBuf = crate_dir.join(program.icon);
     println!("cargo:rerun-if-changed={}", ico_path.display());
     let ico: Vec<u8> = std::fs::read(&ico_path).map_err(|e| format!("{}: {e}", ico_path.display()))?;
@@ -225,6 +250,10 @@ fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     }
     std::fs::write(&out, resources).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("cargo:rustc-link-arg-bins={}", out.display());
+    let manifest: PathBuf = out_dir.join(PROGRAM_MANIFEST_FILE);
+    std::fs::write(&manifest, PROGRAM_MANIFEST).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
     Ok(())
 }
 

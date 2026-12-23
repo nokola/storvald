@@ -1,5 +1,5 @@
 //! Compiles the pages in `ui/`, and gives the Windows program its icon, name
-//! and version.
+//! and version, and no console window.
 
 fn main() {
     turbodot::build::pages("ui");

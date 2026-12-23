@@ -440,6 +440,12 @@ impl Terminal {
         state.type_in(bytes);
     }
 
+    /// Types `line` and Enter, for the person. Before the program has started it
+    /// is its first words.
+    pub fn type_line(&self, line: &str) {
+        self.state().type_in(format!("{line}\r").into_bytes());
+    }
+
     /// The person pasted `text`. `None`: there was no text to paste; the
     /// program hears the key itself, with which Claude Code takes a picture.
     pub fn paste(&self, text: Option<&str>) {
