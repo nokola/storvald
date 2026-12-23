@@ -72,7 +72,7 @@ Storvald you are working in.
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
 |---|---|---|---|---|
 | RK1: The numbers behind this design | P1 | <span style='color:lightgreen'>DONE</span> | MEASURED | - |
-| RK2: Which way to build it | P1 | <span style='color:red'>TODO</span> your choice | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
+| RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
 | RK3: rust-analyzer reads the code | P1 | <span style='color:red'>TODO</span> | DESIGN | As RK2 |
 | RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span> | DESIGN | A game too slow to judge while it runs live |
 | RK5: The player and the bridge | P1 | <span style='color:red'>TODO</span> | DESIGN | Live code that can't call TurboDot shows nothing |
@@ -82,11 +82,14 @@ Storvald you are working in.
 | RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span> | DESIGN | You switch windows for each look |
 | RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span> | DESIGN | You write `log::info!`, build, and play back to the same place |
 | RK11: What Claude gets | P2 | <span style='color:red'>TODO</span> | DESIGN | Claude waits for cargo too |
-| RK16: A change runs at the save, or as you type | P2 | <span style='color:red'>TODO</span> your choice | DESIGN | Half a line of Rust runs before you finish it |
+| RK16: A change runs at the save, or as you type | P2 | <span style='color:deepskyblue'>DECIDED</span> Rust at the save | DESIGN | Half a line of Rust runs before you finish it |
 | RK12: Phones and the browser | P3 | <span style='color:orange'>LATER</span> | DESIGN | A phone needs a build and an install for each change |
 | RK13: What it does not do | P2 | <span style='color:red'>TODO</span> | DESIGN | - |
 | RK14: What could still sink it | P1 | <span style='color:red'>TODO</span> | DESIGN | We learn it late |
 | RK15: The order to build it in | P1 | <span style='color:red'>TODO</span> | DESIGN | - |
+| RK17: Rinko is a crate for any Rust project | P1 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Rinko works for TurboDot apps alone |
+| RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span> waits for the user's "go" | DESIGN | It stops at the first question |
+| RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
 
 ## P1 — the design
 
@@ -137,7 +140,7 @@ Storvald you are working in.
   tests ran to its end (missing `Rc`, sorting, `HashMap`, derived traits),
   and that one took 1.3 s for 30 seconds of the star game.
 
-- P1 · <span style='color:red'>TODO</span> · **RK2: Which way to build it.**
+- P1 · <span style='color:deepskyblue'>DECIDED</span> · **RK2: Which way to build it.**
 
   | | A. rust-analyzer reads, Cranelift runs | B. rustc reads, Cranelift runs | C. All our own | D. Faster rustc builds |
   |---|---|---|---|---|
@@ -161,6 +164,7 @@ Storvald you are working in.
   wrong too often, rustc takes its place and we lose speed, not the work.
   DESIGN, confidence high on A over C and D, medium on A over B until RK14's
   first two points are tried.
+  - DECIDED 2026-12-23 (the user): "start with your proposal". Way A.
 
 - P1 · <span style='color:red'>TODO</span> · **RK3: rust-analyzer reads the code.**
   - It stays loaded while the project is open, so the 10 s are paid once,
@@ -252,6 +256,12 @@ Storvald you are working in.
   - *Borrow errors*: Rinko runs the code anyway. rustc checks each save
     behind (1.5 to 2.6 s today) and Storvald then marks the line. So you
     see the change first and the objection after.
+    - DECIDED 2026-12-23: no check by rustc. The user: "do we even need
+      this? since whoever is writing the code will run the checks etc
+      anyway". We don't: rust-analyzer already marks what does not
+      compile, a save stays free of cargo's work, and Claude, the tests on
+      GitHub and a release all run rustc. The check for a value that was
+      moved and used again stays: that one crashes.
   - *Panic*: the page shows the message, the line and the calls that led
     there. Save a fix and it goes on.
   - *Crash*: only the player ends. It starts again on the same page.
@@ -312,6 +322,63 @@ Storvald you are working in.
   (the bridge's writer, the swap). TurboDot gets a feature `live`: the page
   and app that pass calls on.
 
+- P1 · <span style='color:deepskyblue'>DECIDED</span> · **RK17: Rinko is a crate for any Rust project.**
+  The user: "implement Rinko as separate crate, reusable", with the goals
+  "easy to write/read/understand/maintain, high performance".
+  - `crates/rinko` names nothing of TurboDot, gogo or Storvald. It takes a
+    project's folder, and texts that stand in for files: what an editor
+    has unsaved, what a build script would write. gogo's pages (RK8) reach
+    it that way.
+    ```rust
+    let mut project = rinko::Project::open(folder)?;
+    project.set_text(file, text);     // the editor's, or a generated one
+    let change = project.update();    // new code, and what did not compile
+    player.apply(change);
+    ```
+  - `crates/rinko-player` is the small half inside the running program: it
+    takes the new code and swaps it. What TurboDot adds is in TurboDot,
+    behind its feature `live`.
+  - It has a command too: `rinko run`, `rinko test`. A plain console program
+    runs live with it, which is also the test that it needs no TurboDot.
+  - The heavy half is a workspace of its own with its own `Cargo.lock`, so
+    the rest of this repository builds and tests as fast as today, and a
+    new rust-analyzer changes one file.
+
+- P1 · <span style='color:red'>TODO</span> · **RK18: Built and tested with nobody there.**
+  The user: "I'd like this done and tested end-to-end without my
+  intervention ideally. keep decisions in tracker for when I return to
+  review them".
+
+  It counts as working when all of this passes, with no hand on the mouse.
+  The player takes input as calls and draws into a picture, as TurboDot's
+  tests do.
+
+  | Check | Passes when |
+  |---|---|
+  | rustc's own run-and-compare programs | each prints in Rinko what it prints when rustc builds it, or is on a list of what Rinko refuses, with the reason |
+  | The app template, the game template and the examples, live | each picture equals the compiled one, pixel by pixel |
+  | A row of edits in the running game: a text, a rule, a new field, a new button with its code, a mistake and its fix, a panic, an endless loop | the score is kept, and the picture is what a build of the same source shows |
+  | Save to new picture, timed | 30 ms in the templates, 50 ms in Storvald |
+  | The game's rules, timed | at most 3 times a release |
+  | 1,000 edits in a row, picked at random | no crash, and memory stops growing |
+  | Storvald's own tests, in Rinko | same results as with `cargo test` |
+
+  What to do with no one to ask:
+  - A trial of RK14 fails: take its "If it fails" column.
+  - Any other choice: take what is easier to read and maintain, unless it
+    is slower where a person feels it. Write it into RK19 at once.
+  - A part goes in when its checks pass. Storvald keeps today's **Run** as
+    it is; **Run live** comes beside it once the game template passes.
+  - Nothing is published on crates.io.
+
+  Left for the user: how it feels by hand, and how **Run live** looks.
+
+- P1 · <span style='color:red'>TODO</span> · **RK19: Decisions made while the user was away.**
+
+  | # | Decision | Why | Undo by |
+  |---|---|---|---|
+  | 1 | The heavy half of Rinko is a workspace of its own (RK17) | rust-analyzer's crates take minutes to build | one line in the root `Cargo.toml` |
+
 ## P2 — what makes it better than HTML and JavaScript
 
 - P2 · <span style='color:red'>TODO</span> · **RK10: Tests, values beside the line, Play again.**
@@ -331,16 +398,18 @@ Storvald you are working in.
     build.
   - Claude's save shows in your window at once. You see the work happen.
 
-- P2 · <span style='color:red'>TODO</span> · **RK16: A change runs at the save, or as you type.**
+- P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust
   at the save. A half-typed page only looks odd. Half-typed Rust *runs*:
   `volume = 1` on the way to `10`, or a delete with half its path. Claude's
   edits are saves, so they show at once either way. A setting can turn
   typing on for a project.
   DESIGN, the user's call.
+  - DECIDED 2026-12-23 (the user): "yes run on save".
 
 - P2 · <span style='color:red'>TODO</span> · **RK13: What it does not do.**
-  - It is no judge of Rust. rustc is, behind each save and at a release.
+  - It is no judge of Rust. rustc is: when you, Claude or GitHub check, and
+    at a release.
   - `async` functions and inline assembly don't run live. Storvald, the
     examples and the templates have neither today.
   - A changed `Cargo.toml` or build script needs cargo, once.
