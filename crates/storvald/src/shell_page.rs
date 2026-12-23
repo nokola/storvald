@@ -21,6 +21,9 @@
 //! Update puts the new program in place (`update`) and closes the window as
 //! the X does, asking the same question; the new program then opens it again
 //! as it was left.
+//!
+//! At the first start after a crash a line under the title bar says so, and
+//! opens the note the crash left (`crash_page`).
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +33,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
+use crate::crash_page::CrashPage;
 use crate::home_page::{HomePage, MUSIC, project_name};
 use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
@@ -282,8 +286,8 @@ impl Page<AppState> for ShellPage {
     type Handler = Handler;
     const TITLE_BAR: Option<TitleBar> = Some(TitleBar { bar: NAMES.title_bar, buttons: NAMES.window_buttons, maximize: NAMES.maximize });
 
-    /// Shows the tabs of the last run, the same one picked, and starts the
-    /// music when its switch was left on.
+    /// Shows the tabs of the last run, the same one picked, starts the music
+    /// when its switch was left on, and says so when Storvald crashed.
     ///
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
@@ -292,6 +296,7 @@ impl Page<AppState> for ShellPage {
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
+        host.ui.set_visible(NAMES.crashed, host.app.crash_note.is_some());
         match host.app.tabs.picked.clone() {
             Some(folder) if host.app.tabs.project(&folder).is_some() => self.show_project(host, &folder),
             _ => self.show_tabs(host),
@@ -447,6 +452,10 @@ impl Page<AppState> for ShellPage {
                     host.nav.open_inside(NAMES.content, WhatChangedPage::new(changes));
                 }
             }
+            // A second press finds it open.
+            Handler::CrashShown if host.with_child_page(NAMES.content, |_: &mut CrashPage, _| {}) => {}
+            Handler::CrashShown => host.nav.open_inside(NAMES.content, CrashPage),
+            Handler::CrashLineClosed => host.ui.set_visible(NAMES.crashed, false),
             Handler::KeptOpen => self.keep_open(host),
             // A tap on a tab, Ctrl+Tab: the tab is picked already. Who goes to
             // another project goes on working.

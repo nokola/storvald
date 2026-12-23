@@ -99,6 +99,15 @@ View shellPage background=$space {
                 }
             }
         }
+        // At the first start after a crash, until its cross is pressed.
+        Row crashed width=fill, spacing=12, padding=6, padding_left=14, padding_right=10, background=$side, visibility=gone {
+            Label text="Storvald crashed last time", font_size=13, font_color=$ink, valign=center
+            Button showWhy .TitleButton, text="Show why", valign=center, on:activate=CrashShown
+            gap fill
+            Button closeCrashed .TabClose, valign=center, accessibility_name="Close", on:activate=CrashLineClosed {
+                Image source="res://assets/icons/close.svg", width=16, height=16
+            }
+        }
         Layers width=fill, height=fill {
             ChildPage content width=fill, height=fill, open_pages_inside=true
             // Over the page, when the person closes the window while Claude or

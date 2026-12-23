@@ -85,7 +85,8 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
         crate::panic::note_panics(data_dir.join(crate::notes_on_disk::CRASH_FILE));
         crate::notes_on_disk::log_to_folder(&data_dir);
         program.add_symbol_font();
-        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir)), options, program, hooks).run(event_loop);
+        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir.clone())), options, program, hooks).run(event_loop);
+        crate::panic::forget_panics(&data_dir);
         // An update put a new program in this one's place.
         #[cfg(feature = "updates")]
         if crate::updates::is_restart_asked() {

@@ -454,6 +454,21 @@ All rows PROPOSED.
   - Raw material, 2026-11-22: this repository's `.claude` folder (AD28)
     holds the rules with Fantasia's names taken out. Remaining: the
     template.
+  - PROPOSED 2026-12-22 (Claude, three times that day; the user asked to hear
+    it again and has not said yes): "New Game" and "New App" make a program
+    that already runs.
+    1. The person types a name and picks a place, on a page of Storvald's
+       own in place of the folder dialog.
+    2. Storvald writes a window, one `.gogo` page and a button that works; a
+       game also gets something that moves on the screen.
+    3. With it come the instructions Claude needs to build, test and look at
+       the pages (`storvald check-pages`, `storvald draw-page`), and Git.
+    4. A **Run** button in the project builds and starts it; from then on a
+       page changes at its save.
+    Open, for the user: where a new project gets TurboDot from. Recommended: a
+    fixed commit of this repository on GitHub, as FanRust does: nothing to
+    publish, and a project never changes by itself; its first build downloads
+    it. Needs Rust on the PC (`needed.rs` asks for it).
 
 ## Phase 5 — the engine
 

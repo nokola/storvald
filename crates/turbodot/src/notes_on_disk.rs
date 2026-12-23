@@ -25,7 +25,8 @@ const MOST_LOG_BYTES: usize = 1024 * 1024;
 /// Needed so a program can say at its next start that it ended by itself, and
 /// send or show why.
 ///
-/// Returns `None` when there is none.
+/// Returns `None` when there is none: a program that only lost a thread and was
+/// then closed did not crash.
 pub fn take_crash_note(data_folder: &Path) -> Option<String> {
     let file: PathBuf = data_folder.join(CRASH_FILE);
     let note: String = std::fs::read_to_string(&file).ok()?;

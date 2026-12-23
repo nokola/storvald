@@ -56,6 +56,8 @@ What changed in Storvald for the people who use it, newest first.
   Press **F1** or **Docs** to turn them on and off.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
+- **After a crash** Storvald says so at its next start. **Show why** opens what
+  went wrong, to read or copy.
 - **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it (F3 for the next
   place), Ctrl+click or
   **Go to definition** goes to where a name is written, from a handler to its

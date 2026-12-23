@@ -13,6 +13,7 @@
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills Storvald carries, read from the `SKILL.md`
 //!   files under `system/skills/` when the program is built.
+//! - [`crash_page`]: why Storvald crashed last time (`ui/crash_page.gogo`).
 //! - [`settings_page`]: the page of the settings (`ui/settings_page.gogo`).
 //! - [`about_page`]: the page that says what this version is
 //!   (`ui/about_page.gogo`).
@@ -79,6 +80,7 @@ pub mod chat_pictures;
 pub mod chat_text;
 pub mod claude_code;
 pub mod conversations;
+pub mod crash_page;
 pub mod file_names;
 pub mod file_page;
 pub mod docs_search;
@@ -264,6 +266,9 @@ pub struct AppState {
     /// their project's folder and their session's: found on a thread
     /// (`go_on_with_kept_programs`), heard again at the next frame.
     kept_chats: KeptChats,
+    /// What the crash that ended the last run left (`turbodot::take_crash_note`).
+    /// `None`: it did not crash.
+    pub crash_note: Option<String>,
 }
 
 impl turbodot::App for AppState {
@@ -929,7 +934,7 @@ pub struct Start {
 /// Makes Storvald's pages, open on the window's page with the tabs of the
 /// last run, with no window. A first start has Home alone.
 ///
-/// Gotcha: reads two small files here, before the first page is made. Of
+/// Gotcha: reads its few small files here, before the first page is made. Of
 /// the projects only the picked one is read from the disk, on a thread
 /// that works while the window is made.
 ///
@@ -945,7 +950,8 @@ pub fn program(start: Start) -> Result<Program<AppState>, String> {
 pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> Result<Program<AppState>, String> {
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default() };
+    let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();

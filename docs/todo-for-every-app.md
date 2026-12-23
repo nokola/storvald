@@ -46,7 +46,7 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 | EA13: A page's own thread wakes the window | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | News shows once the mouse moves, until the app's maker finds `Hooks` |
 | EA14: A terminal box | P3 | <span style='color:orange'>LATER</span> | large | No terminal in another app: a crate of its own |
 | EA15: `host.settings`: the app's own type, written a moment after its last change | P3 | <span style='color:red'>TODO</span> | medium | Each app reads, writes and times its settings file by hand |
-| EA16: Storvald says at its next start that it crashed | P3 | <span style='color:red'>TODO</span>, PROPOSED | small | Storvald is gone, and opens as if nothing was: `crash.txt` is found by who knows of it |
+| EA16: Storvald says at its next start that it crashed | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | small | Storvald is gone, and opens as if nothing was: `crash.txt` is found by who knows of it |
 
 ## P1 — first
 
@@ -183,10 +183,18 @@ gogo not in storvald": "yes, no uses like Tree, and go on with my picks".
 - P3 · <span style='color:red'>TODO</span> · **EA15: `host.settings`.** Out of
   EA3: a type of the app's own, read before the first page and written a moment
   after the last change, so no page thinks of the file.
-- P3 · <span style='color:red'>TODO</span> · **EA16: Storvald says at its next
+- P3 · <span style='color:lightgreen'>DONE</span> 2026-12-22 · **EA16: Storvald says at its next
   start that it crashed.** `take_crash_note` has what to show. PROPOSED (Claude):
   one line under the title bar, "Storvald crashed last time" with **Show why**
   (the note, to copy) and a cross. For the user to say.
+  - DECIDED 2026-12-22 (the user): "1 yes".
+  - DONE 2026-12-22: the line (`shell_page.gogo`) and the note's page
+    (`crash_page.gogo`), with **Copy**. Test
+    `a_start_after_a_crash_says_so`; pictures `shell_crashed.png`,
+    `shell_crash_note.png`. In TurboDot: a program that lost a thread and was
+    then closed did not crash and says nothing; the panics of one run follow
+    each other in the note, the first on top (they overwrote each other). Test
+    `a_crash_leaves_its_note`.
 
 ## In neither, for Storvald or anyone
 

@@ -2568,6 +2568,8 @@ turbodot::take_crash_note(&turbodot::app_data_dir("TurboDot tour"))
 - **The name** is your window's title.
 - **You get the note once**, `None` after that. It is kept as
   `crash.before.txt`.
+- **A thread of yours that panics** ends alone. Your program goes on, and once
+  it is closed as usual that is no crash: its note is in `crash.before.txt`.
 - **A logger of your own** set before `turbodot::start` gets the lines, and
   there is no `log.txt`.
 - **On Android** both go to the phone's log, and a crash into the store's

@@ -1900,3 +1900,8 @@ Then, the same day, from the user:
 32. "I think this gogo should compile but does not": a `Run` in a widget's text:
     todo-gogo-tools.md GT90.
     - DONE 2026-12-22.
+33. Storvald says at its next start that it crashed ("1 yes"): EA16.
+    - DONE 2026-12-22.
+34. "Repeat the new game new app discussion so far": todo-ai-dev.md AD13, the
+    proposal of 2026-12-22.
+    - PENDING - the user's go.

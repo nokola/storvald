@@ -3,6 +3,13 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "android"))]
+use std::{
+    fs::File,
+    io::Write,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 /// Set by wgpu's device-lost callback when the driver loses the device
 /// (reason `Unknown`: a GPU hang recovery, a driver reset), never by our
@@ -75,15 +82,28 @@ pub fn install_panic_hook(crash_file: PathBuf) {
     }));
 }
 
+/// Whether a panic of this run left its note (`note_panics`).
+#[cfg(not(target_os = "android"))]
+static HAS_NOTE: Mutex<bool> = Mutex::new(false);
+
+/// The notes of one run take no more than about this: a thread that panics
+/// each time it is started again fills no disk.
+#[cfg(not(target_os = "android"))]
+const MOST_NOTE_BYTES: u64 = 256 * 1024;
+
 /// Has every panic of this program leave its note in `crash_file`: when, the
 /// message, its place in the code and the way there. The panic then goes on as
 /// it would: one of the main thread ends the program, one of another thread
-/// that thread alone.
+/// that thread alone (`forget_panics`).
 ///
 /// Needed on a PC, where a window's program has no console to print it on: the
 /// window was gone, and nothing said why. `turbodot::start` calls it with
 /// `crash.txt` in the program's data folder; `turbodot::take_crash_note` reads
 /// it at the next start.
+///
+/// The notes of one run follow each other, the first on top: a thread that
+/// panics with a lock in its hand has the main thread panic after it, and the
+/// first says why.
 ///
 /// A panic that is caught (`catch_panic`) leaves none.
 #[cfg(not(target_os = "android"))]
@@ -94,10 +114,35 @@ pub(crate) fn note_panics(crash_file: PathBuf) {
             let thread = std::thread::current();
             let lost: &str = if GPU_DEVICE_LOST.load(Ordering::SeqCst) { "The GPU's driver had lost the device.\n" } else { "" };
             let report: String = format!("{}, thread '{}'\n{lost}{info}\n\n{}", crate::notes_on_disk::now_in_words(), thread.name().unwrap_or("unnamed"), std::backtrace::Backtrace::force_capture());
-            let _ = std::fs::write(&crash_file, report);
+            let _ = add_note(&crash_file, &report);
         }
         default_hook(info);
     }));
+}
+
+/// Writes `report` under the notes this run left in `crash_file`, or in place
+/// of those of an earlier run.
+#[cfg(not(target_os = "android"))]
+fn add_note(crash_file: &Path, report: &str) -> std::io::Result<()> {
+    let mut has_note = HAS_NOTE.lock().unwrap_or_else(PoisonError::into_inner);
+    if !std::mem::replace(&mut *has_note, true) {
+        return std::fs::write(crash_file, report);
+    }
+    let mut file: File = File::options().append(true).create(true).open(crash_file)?;
+    if file.metadata()?.len() < MOST_NOTE_BYTES { write!(file, "\n{report}") } else { Ok(()) }
+}
+
+/// Takes away the notes that threads of this run left in `data_folder`
+/// (`notes_on_disk::take_crash_note`), as the program ends in the way the
+/// person asked for.
+///
+/// Needed so a program says that it crashed ONLY when it did: a thread that
+/// panics leaves a note too, and the program goes on without it.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn forget_panics(data_folder: &Path) {
+    if *HAS_NOTE.lock().unwrap_or_else(PoisonError::into_inner) {
+        let _ = crate::notes_on_disk::take_crash_note(data_folder);
+    }
 }
 
 /// Hands `message` to the tombstone the coming abort writes (bionic's
@@ -130,33 +175,44 @@ fn set_abort_message(message: &str) {
 #[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     /// The variable that has this test, started again as a program of its own,
-    /// panic: a hook is the whole program's, and would hear the other tests.
+    /// panic, and that names its data folder: a hook is the whole program's,
+    /// and would hear the other tests.
     const PANICS_INTO: &str = "TURBODOT_TEST_PANICS_INTO";
 
     /// Red when a crash leaves no note, or one that does not say what and
-    /// where; and when a panic that is caught leaves one.
+    /// where; when a second panic takes the first one's place; when a panic
+    /// that is caught leaves a note; and when a program that only lost a thread
+    /// says at its next start that it crashed.
     #[test]
     fn a_crash_leaves_its_note() {
-        if let Some(file) = std::env::var_os(PANICS_INTO).map(PathBuf::from) {
+        if let Some(folder) = std::env::var_os(PANICS_INTO).map(PathBuf::from) {
+            let file: PathBuf = folder.join("crash.txt");
+            std::fs::write(&file, "an earlier run").unwrap();
+            forget_panics(&folder);
+            assert!(file.exists(), "not of this run");
+            std::fs::remove_file(&file).unwrap();
             note_panics(file.clone());
             assert!(catch_panic(|| panic!("a driver said no")).is_err());
             assert!(!file.exists(), "nothing ended");
-            let fell = std::thread::Builder::new().name("boss".to_string()).spawn(|| panic!("the boss fell off the map")).expect("a thread");
-            assert!(fell.join().is_err());
+            for (name, why) in [("boss", "the boss fell off the map"), ("music", "nobody to play for")] {
+                let fell = std::thread::Builder::new().name(name.to_string()).spawn(move || panic!("{why}")).expect("a thread");
+                assert!(fell.join().is_err());
+            }
+            let note: String = std::fs::read_to_string(&file).expect("its note");
+            let place: &str = if cfg!(windows) { "src\\panic.rs:" } else { "src/panic.rs:" };
+            assert!(["thread 'boss'", "the boss fell off the map", place].iter().all(|part| note.contains(part)), "{note}");
+            assert!(note.find("the boss fell") < note.find("nobody to play for"), "the first on top: {note}");
+            forget_panics(&folder);
+            assert_eq!(crate::take_crash_note(&folder), None, "the program went on, and ended well");
             return;
         }
         let folder: PathBuf = std::env::temp_dir().join(format!("turbodot_panic_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let file: PathBuf = folder.join("crash.txt");
-        let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "panic::tests::a_crash_leaves_its_note"]).env(PANICS_INTO, &file).output().expect("the test starts again");
+        let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "panic::tests::a_crash_leaves_its_note"]).env(PANICS_INTO, &folder).output().expect("the test starts again");
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
-        let note: String = std::fs::read_to_string(&file).expect("its note");
-        let place: &str = if cfg!(windows) { "src\\panic.rs:" } else { "src/panic.rs:" };
-        assert!(["thread 'boss'", "the boss fell off the map", place].iter().all(|part| note.contains(part)), "{note}");
-        let _ = std::fs::remove_dir_all::<&Path>(&folder);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

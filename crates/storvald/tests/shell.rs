@@ -4,13 +4,14 @@
 use std::path::{Path, PathBuf};
 
 use storvald::about_page::AboutPage;
+use storvald::crash_page::CrashPage;
 use storvald::home_page::HomePage;
 use storvald::project_page::ProjectPage;
 use storvald::settings_page::SettingsPage;
 use storvald::shell_page::ShellPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::ui::shell_page::Tab;
-use storvald::ui::{home_page, project_page, settings_page, shell_page};
+use storvald::ui::{crash_page, home_page, project_page, settings_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
@@ -18,6 +19,8 @@ use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart};
 
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
+/// Nodes of the page that says why Storvald crashed.
+const CRASH: crash_page::Names = crash_page::NAMES;
 /// Nodes of Home.
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of a project's page.
@@ -400,6 +403,53 @@ fn settings_opens_under_the_title_bar() {
     assert!(!program.back(), "nothing is left to go back from");
 }
 
+/// The start after a crash says so in a line under the title bar. "Show why"
+/// opens the note the crash left, with a button that copies it; the cross takes
+/// the line away. The start after that says nothing.
+///
+/// Red when Storvald opens after a crash as if nothing was, or tells of one
+/// twice.
+#[test]
+fn a_start_after_a_crash_says_so() {
+    let folder: PathBuf = test_folder("crashed");
+    let start = || -> Program<AppState> {
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.clone()), ..Start::default() }).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        frame(&mut program, 1.0 / 60.0);
+        program
+    };
+    let of_window = |program: &Program<AppState>, node: NodeId| -> RectEpx { program.ui().layout().expect("laid out").rect(node) };
+    assert_eq!(of_window(&start(), SHELL.crashed).h, Epx(0.0), "it did not crash");
+
+    let note: &str = "2026-12-22 18:00:00, thread 'main'\npanicked at src/chat.rs:12:5:\nno such *message*";
+    std::fs::write(folder.join("crash.txt"), note).expect("the note can be written");
+    let mut program: Program<AppState> = start();
+    let line: RectEpx = of_window(&program, SHELL.crashed);
+    assert_eq!(line.y, of_window(&program, SHELL.title_bar).bottom());
+    assert!(line.h > Epx(20.0), "{line:?}");
+    // A second press finds it open: one Back is enough.
+    for t in [2.0, 4.0] {
+        let show_why: PointEpx = of_window(&program, SHELL.show_why).center();
+        tap_at(&mut program, show_why, t);
+        for _ in 0..60 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+    }
+    assert!(program.child_page::<CrashPage>(SHELL.content).is_some());
+    assert_eq!(content(&program).source_of(CRASH.note), Some(note), "as it is written, no Markdown");
+    press_in_page(&mut program, CRASH.copy, 6.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::CopyText { text: note.to_string() }));
+    press_in_page(&mut program, CRASH.back_button, 8.0);
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    let cross: PointEpx = of_window(&program, SHELL.close_crashed).center();
+    tap_at(&mut program, cross, 10.0);
+    frame(&mut program, 1.0 / 60.0);
+    assert_eq!(of_window(&program, SHELL.crashed).h, Epx(0.0));
+
+    assert_eq!(of_window(&start(), SHELL.crashed).h, Epx(0.0), "it is told once");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Settings open in two tabs show the same: what is kept now.
 ///
 /// Red when the settings of a tab picked again show what was kept when they
@@ -492,8 +542,9 @@ fn the_windows_buttons_ask_for_what_they_show() {
 /// The window drawn on a real GPU with two projects open: the strip of
 /// tabs over a project's page, the picked tab in the page's color.
 /// Settings opens under it. Leaves pictures at
-/// `target/pictures/shell_project.png`, `shell_home.png` and
-/// `shell_settings.png` to look at.
+/// `target/pictures/shell_project.png`, `shell_home.png`,
+/// `shell_settings.png`, `shell_crashed.png` and `shell_crash_note.png` to look
+/// at.
 ///
 /// Ignored unless asked for: it needs a GPU adapter. On a machine with
 /// one:
@@ -530,6 +581,19 @@ fn the_window_is_drawn_with_its_tabs() {
     let picture: Picture = gpu.draw_program(&mut program).expect("the window is drawn");
     picture.save_png(&pictures.join("shell_settings.png")).expect("the picture is saved");
     assert_eq!(picture.at(other_tab.x.0 as u32 + 3, other_tab.y.0 as u32 + 3), [0x17, 0x18, 0x1C, 0xFF], "the strip shows");
+    // The start after a crash.
+    std::fs::write(folder.join("crash.txt"), format!("2026-12-22 18:00:00, thread 'main'\n{}", std::backtrace::Backtrace::force_capture())).expect("the note can be written");
+    let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder), ..Start::default() }).expect("the pages can be shown");
+    for _ in 0..90 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    gpu.draw_program(&mut program).expect("the window is drawn").save_png(&pictures.join("shell_crashed.png")).expect("the picture is saved");
+    let show_why: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.show_why).center();
+    tap_at(&mut program, show_why, 9.0);
+    for _ in 0..60 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    gpu.draw_program(&mut program).expect("the window is drawn").save_png(&pictures.join("shell_crash_note.png")).expect("the picture is saved");
 }
 
 /// Closed and started again, the window shows what it showed, in its first

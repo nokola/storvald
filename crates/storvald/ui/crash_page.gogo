@@ -1,0 +1,15 @@
+// Why Storvald crashed last time: the note the crash left. Opened from the line
+// under the title bar; Back and Esc return to the picked tab's page.
+uses "look.gogo"
+uses "sliding_page.gogo"
+
+View crashPage .SlidingPage background=$back {
+    Column spacing=12, padding=24, width=fill, height=fill {
+        Button backButton .QuietButton text="Back", width=hug, on:activate=GoBack
+        Row width=fill, spacing=16 {
+            Label crashTitle text="Why Storvald crashed", font_size=26, font_color=$ink, valign=center
+            Button copy .QuietButton text="Copy", valign=center, on:activate=NoteCopied
+        }
+        Document note width=fill, height=fill, wrap=true, font="res://assets/Roboto Mono Regular.ttf", font_size=13, font_color=$ink
+    }
+}
