@@ -9,17 +9,17 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-23T10:42:39Z, commit [3a973e2](https://github.com/nokola/storvald/commit/3a973e2597cdeb18c9287537c4aff3ccec14ec56), rustc 1.100.1, machine `github-ubuntu26`. 456 runs so far.
+2026-12-23T10:51:51Z, commit [5070113](https://github.com/nokola/storvald/commit/50701135b460e7387adb2a31a50f87015d3cf5b2), rustc 1.100.1, machine `github-ubuntu26`. 457 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,270,955 | +0.0 % | 3,323 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 792,581 | -0.0 % | 249 | 6 | 8 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,270,960 | +0.0 % | 3,323 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 792,581 | +0.0 % | 249 | 6 | 8 |
 | `open_controls_page` | tap that opens the controls page: page is made | 184,347 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,142,186 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,809,636 | -0.0 % | 2,563 | 0 | 0 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,809,636 | +0.0 % | 2,563 | 0 | 0 |
 | `first_frame_of_list_page` | first frame of the list page: its first layout | 17,169,711 | +0.0 % | 1,009 | 413 | 710 |
-| `open_list_page_again` | same tap, at page's second open | 1,798,417 | -0.0 % | 2,557 | 0 | 0 |
+| `open_list_page_again` | same tap, at page's second open | 1,798,417 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,370,436 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,711,356 | +0.0 % | 7 | 0 | 0 |
 | `still_frame` | frame of the controls page while nothing changes | 2,223 | +0.0 % | 0 | 0 | 0 |
