@@ -817,6 +817,8 @@ no folder dialog, no sound, no setting it saves.
   (a matter of the operating system, Windows first).
   - PROPOSED 2026-12-20: Rinko beside the other ways to change Rust code
     with no restart: [todo-updates.md](todo-updates.md) UP10.
+  - PROPOSED 2026-12-23: Rinko's whole design, with what was measured for
+    it: [todo-rinko.md](todo-rinko.md).
 
 - <span style='color:orange'>LATER</span> **MP15: "Gogo by example" in a browser.**
   The user: "WASM 'Gogo by example' eventually, similar to

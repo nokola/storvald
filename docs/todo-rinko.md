@@ -1,0 +1,368 @@
+# Rinko — Rust that runs as you save it, in the open app (2026-12-23)
+
+**Why this file exists.** The user, 2026-12-23: "a rust interpreter for the
+sake of hot reload speed. It does not have to be exact re: borrow/ownership
+etc and do rule checks etc etc, but it has to be fast - instant hot reload,
+and relatively quick execution. Goal is to test app in embedded window or
+its own windows similar or better experience than html and Javascript", and:
+"design for ideal end goal, not intermediate". So this file describes the
+finished thing. The order to build it in is one table at the end. Every
+point is PROPOSED by Claude until a line says the user decided it.
+
+**How it was produced.** On 2026-12-23, by timing today's loop on the app
+template and on Storvald, and by three trial programs: rust-analyzer's
+crates loading both projects, a comparison of memory layouts, and one
+function run as bytecode, through Cranelift and compiled by rustc. By
+reading the docs of `run-rs`, `rusterpret` and `subsecond`. NOT tried: the
+bridge (RK5), a swap in a running app (RK6), an app's picture inside
+Storvald's window (RK9), any phone. The trials were made outside the
+repository and are not kept.
+
+**Sources of truth.** [todo-storvald-masterplan.md](todo-storvald-masterplan.md)
+MP14 (a project runs live) and MP15 ("Gogo by example" in a browser);
+[todo-updates.md](todo-updates.md) UP10 (the ways to change Rust with no
+restart).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## Words
+
+- **Live code**: the project's own Rust, run by Rinko.
+- **Compiled crates**: everything else the app uses (TurboDot, gogo, `std`,
+  `serde_json`), built by rustc once.
+- **Player**: the program the app runs in. It holds the compiled crates and
+  the window, and takes live code from Rinko.
+- **Bridge**: the small functions in the player through which live code and
+  compiled code call each other.
+- **MIR**: a function as Rust's compilers see it after the types are known:
+  plain steps and jumps. rustc and rust-analyzer both make it.
+- **Cranelift**: a library that turns such steps into machine code, much
+  faster than LLVM does.
+
+## What you get
+
+1. You open a project and press **Run**. The app opens inside Storvald or
+   in a window of its own. A button moves it from one to the other.
+2. You save a Rust file, or Claude does. The open app changes within two
+   frames: same page, same scroll place, same game in progress.
+3. You add a button in a `.gogo` file and its code in Rust. Both work at
+   once. Today a new handler name needs a build.
+4. You add a field to a struct. The values in the running app get it too.
+5. You make a mistake. The app goes on with the last good version of that
+   function, and the editor marks the line. Everything else you change
+   still arrives.
+6. Your tests run after each save, with no build. A red one shows beside
+   its name.
+7. You stop at a line, and see each value beside it.
+8. You press **Play again**: the last seconds you played run again, with the
+   new code.
+9. A release is built by rustc, as today. Rinko is never in it.
+
+Storvald is such a project too: you change Storvald's own Rust in the
+Storvald you are working in.
+
+## Overview
+
+| Title | Pri | Status | Class | If left as-is (what the user hits) |
+|---|---|---|---|---|
+| RK1: The numbers behind this design | P1 | <span style='color:lightgreen'>DONE</span> | MEASURED | - |
+| RK2: Which way to build it | P1 | <span style='color:red'>TODO</span> your choice | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
+| RK3: rust-analyzer reads the code | P1 | <span style='color:red'>TODO</span> | DESIGN | As RK2 |
+| RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span> | DESIGN | A game too slow to judge while it runs live |
+| RK5: The player and the bridge | P1 | <span style='color:red'>TODO</span> | DESIGN | Live code that can't call TurboDot shows nothing |
+| RK6: The swap keeps the app's state | P1 | <span style='color:red'>TODO</span> | DESIGN | Each change sends you back to the first page |
+| RK7: Mistakes | P1 | <span style='color:red'>TODO</span> | DESIGN | One typo stops the whole loop, as it does with cargo |
+| RK8: Pages and Rust change together | P1 | <span style='color:red'>TODO</span> | DESIGN | A new button does nothing until a build |
+| RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span> | DESIGN | You switch windows for each look |
+| RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span> | DESIGN | You write `log::info!`, build, and play back to the same place |
+| RK11: What Claude gets | P2 | <span style='color:red'>TODO</span> | DESIGN | Claude waits for cargo too |
+| RK16: A change runs at the save, or as you type | P2 | <span style='color:red'>TODO</span> your choice | DESIGN | Half a line of Rust runs before you finish it |
+| RK12: Phones and the browser | P3 | <span style='color:orange'>LATER</span> | DESIGN | A phone needs a build and an install for each change |
+| RK13: What it does not do | P2 | <span style='color:red'>TODO</span> | DESIGN | - |
+| RK14: What could still sink it | P1 | <span style='color:red'>TODO</span> | DESIGN | We learn it late |
+| RK15: The order to build it in | P1 | <span style='color:red'>TODO</span> | DESIGN | - |
+
+## P1 — the design
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK1: The numbers behind this design.**
+  A PC with 16 threads, Windows, rustc 1.100.1, 2026-12-23.
+
+  Today, after one changed line:
+
+  | | App template (about 200 lines) | Storvald (27,000 lines) |
+  |---|---|---|
+  | `cargo build`, debug | 4.8 s | not timed today; 8 s in UP5 |
+  | `cargo check` | 1.5 s | 2.6 s |
+  | cargo alone, nothing changed | 0.9 s | 1.1 s |
+  | rustc understanding the code | 0.28 s | about 1.5 s |
+
+  So most of the wait is cargo, LLVM and the linker, not Rust.
+
+  rust-analyzer's crates (0.0.373), after a changed line:
+
+  | | App template | Storvald |
+  |---|---|---|
+  | The changed function's MIR | 1.2 to 2.8 ms | 10 ms |
+  | Every function's MIR brought up to date | 1.7 to 3.8 ms | 47 to 58 ms |
+  | Functions it could make MIR of | 33 of 33 | 1,486 of 1,486 |
+  | First load of the project | 10 s | 12 s, and 2 s for every function's MIR |
+  | Memory after it | 1.3 to 1.8 GB, 2.8 GB for a moment | not measured |
+
+  The first load on one thread: 25 s. Most of it is crates the app never
+  names itself, such as `windows`.
+
+  The same function run three ways (a loop over 1,000 falling stars; and
+  Fibonacci, which is nothing but calls):
+
+  | | A star | A call | To prepare a function |
+  |---|---|---|---|
+  | Compiled by rustc, release | 1.06 ns | 1.12 ns | seconds |
+  | Cranelift, best code | 1.25 ns | 1.24 ns | 0.17 ms |
+  | Cranelift, fastest to make | 2.7 ns | 1.6 ns | 0.07 ms |
+  | JavaScript in Node 26 | 1.47 ns | 2.17 ns | - |
+  | Bytecode in a loop, the usual interpreter | 20.7 ns | 8.4 ns | about 0 |
+  | JavaScript with machine code off | 79 ns | 25 ns | - |
+
+  Memory: 356 types are in both rustc's list and rust-analyzer's (TurboDot,
+  `std`, winit, the text engine). Size, alignment and the place of each
+  field were equal in all 356.
+
+  rust-analyzer's own way of running code is no use here: 1 of 13 small
+  tests ran to its end (missing `Rc`, sorting, `HashMap`, derived traits),
+  and that one took 1.3 s for 30 seconds of the star game.
+
+- P1 · <span style='color:red'>TODO</span> · **RK2: Which way to build it.**
+
+  | | A. rust-analyzer reads, Cranelift runs | B. rustc reads, Cranelift runs | C. All our own | D. Faster rustc builds |
+  |---|---|---|---|---|
+  | How | Its crates give types and MIR; we make machine code | rustc as a library gives MIR; the rest as in A | Our parser, our types, our own values | Cranelift inside rustc, and `subsecond` to patch the running program |
+  | Save to screen (added up from RK1, no whole loop was run) | 10 to 30 ms, most of it waiting for the next frame | 0.3 s in a small app, 1.5 s in Storvald | about as A | about 1 s (UP10) |
+  | A run takes, against release | 1.1 to 2.6 times as long | same | 7 to 20 times as long, or more | from the same to debug's |
+  | How much of Rust | MIR for all of Storvald today; gaps: RK13 | all | what we write; each new thing is a gap | all |
+  | With a mistake in one function | the rest runs on | nothing runs | the rest runs on | nothing runs |
+  | A changed struct | kept (RK6) | kept (RK6) | kept | not supported by `subsecond` |
+  | Also gives Storvald | names, types, errors and "Go to definition" while you type Rust | - | - | - |
+  | What it costs | 1 to 2 GB of memory; its crates change every week, so we pin a version | a nightly compiler with its `rustc-dev` part on each user's PC | the longest to build, and never finished | Cranelift inside rustc needs nightly; `subsecond` patches one crate, through Dioxus' own tool |
+  | Who did it | nobody that I found | `rusterpret`: a web server's pages, no Windows, no threads | `run-rs`: scripts, not apps | Dioxus |
+
+  Proposed: **A**. It is the only one that is both instant and close to
+  Rust, and the two things that could have ruled it out were measured
+  today: it makes MIR of every function in Storvald, and its memory layouts
+  are rustc's. Whether that MIR is always right is RK14's first point.
+
+  B stays the way out. Everything after the MIR is the same in both, so the
+  part that reads the code sits behind one interface. If rust-analyzer is
+  wrong too often, rustc takes its place and we lose speed, not the work.
+  DESIGN, confidence high on A over C and D, medium on A over B until RK14's
+  first two points are tried.
+
+- P1 · <span style='color:red'>TODO</span> · **RK3: rust-analyzer reads the code.**
+  - It stays loaded while the project is open, so the 10 s are paid once,
+    behind. The app does not wait for them: it opens with the machine code
+    kept from last time. A change you make in those seconds shows when
+    they are over.
+  - It loads only what live code can name: the public side of the crates in
+    `Cargo.toml`, not `windows` or the inside of wgpu. Aim: 2 s and under
+    500 MB. Not tried.
+  - It runs in a program of its own, `rinko`. A crash or its memory never
+    touches Storvald, and `storvald.exe` stays small and quick to start:
+    the trial with these crates is 18 MB. Storvald fetches it when a
+    project first runs live, and updates it with itself.
+  - Storvald's editor asks the same program for names to complete, types,
+    errors while you type and "Go to definition".
+  - It expands macros itself, and runs derives such as `serde`'s as rustc
+    would. For `#[derive(Clone, Debug, PartialEq)]` and the like it knows
+    the types but gives no MIR: Rinko writes those functions.
+
+- P1 · <span style='color:red'>TODO</span> · **RK4: Cranelift runs it, on real memory.**
+  - Rinko turns MIR into its own plain steps, with one copy of a generic
+    function for each type it is used with, as rustc does. Cranelift makes
+    machine code of them.
+  - A struct lies in memory exactly as rustc lays it out. So
+    `&mut Host<AppState>` or a `Vec<String>` goes from compiled code to live
+    code and back as it is, with nothing to convert.
+  - Each live function is called through a slot. A swap writes one address.
+  - Twice for each function: first the fastest code to make (0.07 ms), so a
+    save shows at once. Then, behind, the best code (0.17 ms), with small
+    functions copied into their callers. Without that second step long
+    `iter().map().filter()` chains would be as slow as in a debug build.
+  - Machine code is kept on disk by what it was made from. The second start
+    of a project makes almost none.
+  - A panic does not end the app: the call returns up to TurboDot, which
+    keeps the last picture and shows where it happened (RK7).
+  - Every loop can be stopped. A page that hangs is ended with **Stop**, and
+    says which line it was in.
+  - Array bounds and number overflow are checked as in a debug build.
+
+- P1 · <span style='color:red'>TODO</span> · **RK5: The player and the bridge.**
+  The hard part of the whole design: rustc promises nothing about how one
+  Rust function calls another, so machine code of ours can't call compiled
+  Rust directly.
+
+  | A call from | to | goes |
+  |---|---|---|
+  | live code | live code | through its slot |
+  | live code | generic code of a compiled crate (`Vec<Star>::push`, `with_page`) | Rinko makes it from that crate's source, for your type |
+  | live code | any other function of a compiled crate (`host.ui.set_text`) | through the bridge |
+  | live code | the operating system (`extern "C"`) | directly |
+  | TurboDot | live code (`Page::handle`, `App::frame`) | through one page and one app type of TurboDot's own, that pass each call on |
+  | a compiled crate | a live closure or trait object | through the bridge |
+
+  - The player is built by cargo once for each `Cargo.toml`: the compiled
+    crates, and a crate Rinko writes: one small `extern "C"` function for
+    each public function of the crates the project names. When only your
+    code changes, cargo never runs.
+  - That crate also lists the size and field places of each type that
+    crosses. Rinko compares them with its own at the start. Where they
+    differ, rustc's count.
+  - A compiled crate's own statics (a cache, a counter) must exist once.
+    Rinko finds the player's copy by name in its symbols.
+  - TurboDot's `Host<'_, AppState>` needs no second engine: `AppState` is
+    behind a reference there, so its size does not matter to TurboDot.
+  - A crate of yours that you change often is live too: every crate of the
+    workspace, and each `path` dependency. One you want at full speed is
+    compiled, with a line in `Cargo.toml`.
+
+- P1 · <span style='color:red'>TODO</span> · **RK6: The swap keeps the app's state.**
+  - It happens between two frames, when no live code runs on the window's
+    thread. TurboDot has the control then, always.
+  - Rinko knows the type of each value in the app's state and in each open
+    page. When a struct changed, it makes each value anew, field by field,
+    by name. A new field gets its `Default`. A field that is gone is
+    dropped.
+  - Where there is no `Default` to take, that page alone is made again.
+  - When code that `Page::show` uses changed, TurboDot calls `show` again,
+    so what it writes into the page is new too.
+  - What only runs at the start (`main`, the window's options) can't change
+    live. Storvald then shows **Restart**, which takes 0.1 s.
+  - A thread goes on with the code it began with. When a type it shares
+    changed, the app restarts with its state kept.
+
+- P1 · <span style='color:red'>TODO</span> · **RK7: Mistakes.**
+  - *Does not compile*: that function keeps its last good version. A new one
+    that never compiled panics when it is called, and says why.
+  - *Moved and used again*: Rinko checks this itself. It is the one slip
+    that would crash, and the check is one walk through the function.
+  - *Borrow errors*: Rinko runs the code anyway. rustc checks each save
+    behind (1.5 to 2.6 s today) and Storvald then marks the line. So you
+    see the change first and the objection after.
+  - *Panic*: the page shows the message, the line and the calls that led
+    there. Save a fix and it goes on.
+  - *Crash*: only the player ends. It starts again on the same page.
+  - *Rinko itself can't run something*: it names the line and offers
+    **Build instead**, today's way. It never runs it wrong in silence.
+
+- P1 · <span style='color:red'>TODO</span> · **RK8: Pages and Rust change together.**
+  Rinko calls gogo's compiler itself, on the text in the editor, and hands
+  its result (`NAMES`, `Handler`, the page) to rust-analyzer in place of
+  the build script's file. A new `on:press=` is a new `Handler` a moment
+  later. A `match` that lacks it still compiles: that one press says "no
+  code for `Handler::Saved` yet", with a button that writes the arm.
+
+- P1 · <span style='color:red'>TODO</span> · **RK9: Inside Storvald, or in its own window.**
+  Always a program of its own, the player. So a hang or crash of the app
+  never takes Storvald along, and moving it between the two places keeps
+  the app running.
+
+  | Inside Storvald by | You get | It can't |
+  |---|---|---|
+  | a picture the two programs share on the graphics card (proposed) | the app as one of Storvald's boxes: phone and tablet sizes, zoom, a menu over it, the Pick tool on it | needs a piece of code for each system: Windows, Mac, Linux |
+  | the player's window placed into Storvald's | less to build | nothing of Storvald's can be drawn over it; no zoom; not on every Linux |
+  | the app run by Storvald's own TurboDot | nothing to share | a crash takes Storvald along; other crate versions than the app's |
+
+  Storvald sends it the mouse, the keys and the size. The preview's sizes
+  (Fill, Phone, Tablet) and Pick work on the running app: a click on a box
+  opens its line, in the page or in the Rust that filled it.
+
+- P1 · <span style='color:red'>TODO</span> · **RK14: What could still sink it.**
+  Each gets its own short trial before anything is built on it.
+
+  | Not known | Trial | If it fails |
+  |---|---|---|
+  | Whether rust-analyzer's MIR is right, not only there | the run-and-compare tests of rustc's own suite, a few thousand small programs, in Rinko and in rustc | way B |
+  | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
+  | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
+  | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
+  | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
+
+- P1 · <span style='color:red'>TODO</span> · **RK15: The order to build it in.**
+  Each part is a piece of the finished design; none is thrown away later.
+
+  | Part | Done when | Can run beside |
+  |---|---|---|
+  | 1. Read and run: MIR to machine code (RK3, RK4), with RK14's first two trials | rustc's run-and-compare tests give the same output in both | - |
+  | 2. The player and the bridge (RK5) | the app and the game template open live | 3, 4 |
+  | 3. The swap (RK6, RK8) | a field, a button and its code added in the running game, with the score kept | 2, 4 |
+  | 4. In Storvald (RK7, RK9) | the game plays inside Storvald | 2, 3 |
+  | 5. Storvald runs live | its own tests pass in Rinko; a change to Storvald shows in Storvald | - |
+  | 6. Tests, values, Play again, Claude (RK10, RK11) | each as described | 5 |
+  | 7. Phones and the browser (RK12) | | |
+
+  Part 1 comes alone because it fixes what the others build on: the plain
+  steps, and how a function is called. After it, 2, 3 and 4 fit three
+  sessions at once.
+
+  Two new crates: `crates/rinko` (reads and runs), and `crates/rinko-player`
+  (the bridge's writer, the swap). TurboDot gets a feature `live`: the page
+  and app that pass calls on.
+
+## P2 — what makes it better than HTML and JavaScript
+
+- P2 · <span style='color:red'>TODO</span> · **RK10: Tests, values beside the line, Play again.**
+  - **Tests**: after a save, the tests that reach the changed function run.
+    No linking, so the wait is the test itself.
+  - **Values beside the line**: turn it on for a function, and the editor
+    shows what each `let` held the last time, and each branch taken. A
+    breakpoint is the same thing that stops.
+  - **Play again**: TurboDot already takes input and time as calls, as its
+    tests do. Storvald keeps the last 30 seconds of them and the state
+    they began with, and plays them into the new code. A jump that is a
+    little too short is fixed without playing up to it again.
+
+- P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
+  - `storvald live test`, `storvald live picture` and `storvald live press
+    <name>` answer in ms on the running app, in place of `cargo test` and a
+    build.
+  - Claude's save shows in your window at once. You see the work happen.
+
+- P2 · <span style='color:red'>TODO</span> · **RK16: A change runs at the save, or as you type.**
+  Proposed: pages (`.gogo`) as you type, as their preview does today; Rust
+  at the save. A half-typed page only looks odd. Half-typed Rust *runs*:
+  `volume = 1` on the way to `10`, or a delete with half its path. Claude's
+  edits are saves, so they show at once either way. A setting can turn
+  typing on for a project.
+  DESIGN, the user's call.
+
+- P2 · <span style='color:red'>TODO</span> · **RK13: What it does not do.**
+  - It is no judge of Rust. rustc is, behind each save and at a release.
+  - `async` functions and inline assembly don't run live. Storvald, the
+    examples and the templates have neither today.
+  - A changed `Cargo.toml` or build script needs cargo, once.
+  - It is not for timing: a release is faster than it by 1.1 to 2.6 times,
+    and by more where rustc combines many small functions.
+
+## P3 — later
+
+- P3 · <span style='color:orange'>LATER</span> · **RK12: Phones and the browser.**
+  - *Android*: the player is an app on the phone. Rinko makes the machine
+    code on the PC and sends it over the cable. Save, and the phone in your
+    hand changes. To check: that an app may run code it was sent.
+  - *iPhone*: Apple lets no app make machine code. The same plain steps run
+    as bytecode there: 7 to 20 times slower than release, enough for pages
+    and most 2D games.
+  - *Browser*: "Gogo by example" (MP15) with real Rust in it, as bytecode in
+    WebAssembly.
+
+## Verified clean
+
+- rust-analyzer's crates build with stable Rust. Its loading crate says in
+  its source that outside tools use it as a library.
+- All of `cranelift-jit` needed for RK1 works on Windows.
+- Rinko, Cranelift and rust-analyzer are all MIT or Apache-2.0, or Apache-2.0
+  with an exception that only loosens it.
