@@ -36,6 +36,9 @@ What changed in Storvald for the people who use it, newest first.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets, the caret's line marked, Cut, Copy and Paste on a right click. Files
   save by themselves, and typing not saved yet survives a restart.
+- **Long lines** of a file go on past the edge, and you scroll sideways. Press
+  **Wrap** over the file, or Alt+Z, to fold them in every file. Storvald keeps
+  what you pick.
 - **Select a column**: hold Alt and drag down over the lines. In one line it
   adds a word to what is selected.
 - **gogo** has a progress bar, an On/Off switch and a find bar of its own:

@@ -137,7 +137,12 @@ impl FilePage {
     }
 
     /// Shows what fits at `caret`, or no list when nothing does, or when too
-    /// little is typed for it and nobody asked.
+    /// little is typed for it and nobody asked. `follow_caret` puts it in its
+    /// place after the next layout, before it is drawn.
+    ///
+    /// Needed because a word picked at the pane's right edge has its caret past
+    /// the edge until that layout scrolls to it: placed here, the list of what
+    /// comes next would find it out of view and close.
     fn offer_words(&mut self, host: &mut Host<AppState>, caret: usize, is_asked: bool) {
         let text: String = host.ui.source_of(NAMES.code).unwrap_or_default().to_string();
         self.completing.length = text.len();
@@ -157,7 +162,6 @@ impl FilePage {
         host.ui.set_visible(NAMES.word_box, true);
         host.ui.hear_first(&KEYS);
         self.show_picked(host);
-        self.place_words(host);
     }
 
     /// Lights the row that Tab writes, brings it into view, and says what it

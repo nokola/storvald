@@ -549,6 +549,16 @@ impl AppState {
         self.write_settings()
     }
 
+    /// Keeps whether the lines of files fold at the width of their pane, for
+    /// every file, and writes the settings. The pages that show take it up at
+    /// the next frame.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_wraps_lines(&mut self, wraps: bool) -> Result<(), String> {
+        self.settings.wraps_lines = wraps;
+        self.write_settings()
+    }
+
     /// Keeps `level` as how large `part` shows, everywhere and in the next
     /// runs. The settings are written a moment after the last one
     /// (`write_zoom_in_time`).

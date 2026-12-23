@@ -5175,7 +5175,8 @@ fn loaded(&mut self, host: &mut Host<AppState>) {
 
 - **It scrolls itself**, with the wheel, a finger and its bar. Never put
   it in a `Scroll`.
-- `set_text` shows plain text, a block a line: a log, a file of code.
+- `set_text` shows plain text, a block a line: a log, a file of code. A long
+  line goes on past the edge; `wrap=true` on the Document folds it.
 - **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
   &text, folder)` reads `![Our lake](lake.jpg)` from that folder.
 - **A long file**: read it into blocks on the thread that reads it from
@@ -5311,6 +5312,9 @@ let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
   `edit_text`: Ctrl+Z still takes it out.
 - Ctrl+Tab still goes to the next tab; Tab indents.
 - **`caret_line_color=#FFFFFF0C`** marks the line the caret is on.
+- **Long lines go on past the edge**, and the text scrolls sideways. `wrap=true`
+  folds them. To let the person choose, turn it from code, and keep their pick:
+  `host.ui.runtime.set_prop(NAMES.file, prop::WRAP, wraps)`.
 - **`scroll_past_end=true`** lets the last line come up to the top of the
   view, as VS Code does. Leave it out for a log or a chat, whose newest
   words belong at the bottom.

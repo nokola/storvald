@@ -352,6 +352,11 @@ pub struct ProjectPage {
     /// The open files whose tabs show a dot: what was typed in them is not on
     /// the disk (`AppState::unsaved_files`).
     unsaved_shown: Vec<String>,
+    /// The open files that show as lines, which "Wrap" folds: it stands over
+    /// these (`note_lines`).
+    files_of_lines: Vec<String>,
+    /// "Wrap" is lit, as `Settings::wraps_lines` said last.
+    is_wrap_lit: bool,
     /// A file to open ready to type in, until its page is made
     /// (`open_own_file`).
     typing_due: Option<String>,
@@ -431,6 +436,8 @@ impl ProjectPage {
             made_for_a_look: Vec::new(),
             files_with_page: HashSet::new(),
             unsaved_shown: Vec::new(),
+            files_of_lines: Vec::new(),
+            is_wrap_lit: false,
             typing_due: None,
             file_in_use: None,
             jumps: Jumps::default(),
@@ -1231,9 +1238,10 @@ impl ProjectPage {
                 // A file Storvald carries lies nowhere the person could go.
                 let carried: Option<String> = carried_words(path, self.ai_files.beside.iter().any(|(file, _)| file == path));
                 let copy_shows: &str = if carried.is_some() { "gone" } else { "visible" };
+                let wrap_shows: &str = if self.files_of_lines.contains(path) { "visible" } else { "gone" };
                 // A dot, until what was typed is on the disk.
                 let (saved, not_saved): (&str, &str) = if self.unsaved_shown.contains(path) { ("gone", "visible") } else { ("visible", "gone") };
-                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
+                Item::Record(vec![("path".to_string(), ItemValue::Str(path.clone())), ("name".to_string(), ItemValue::Str(title.unwrap_or_else(|| name.to_string()))), ("folder".to_string(), ItemValue::Str(folder.to_string())), ("folder_shows".to_string(), ItemValue::Str(folder_shows.to_string())), ("path_line".to_string(), ItemValue::Str(path_line.to_string())), ("place".to_string(), ItemValue::Str(carried.unwrap_or_else(|| path.clone()))), ("copy_shows".to_string(), ItemValue::Str(copy_shows.to_string())), ("wrap_shows".to_string(), ItemValue::Str(wrap_shows.to_string())), ("is_wrapped".to_string(), ItemValue::Bool(self.is_wrap_lit)), ("icon".to_string(), ItemValue::Picture(icon)), ("saved".to_string(), ItemValue::Str(saved.to_string())), ("not_saved".to_string(), ItemValue::Str(not_saved.to_string())), ("items".to_string(), ItemValue::Str(tracked)), ("is_temporary".to_string(), ItemValue::Bool(self.temporary_files.contains(path)))])
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
@@ -1345,6 +1353,25 @@ impl ProjectPage {
         self.show_open_files(host);
     }
 
+    /// The page of the open file at `path` shows its lines now, or does not any
+    /// more (`shows`): "Wrap" comes over them, or goes.
+    pub fn note_lines(&mut self, host: &mut Host<AppState>, path: String, shows: bool) {
+        self.files_of_lines.retain(|of_lines| *of_lines != path);
+        if shows {
+            self.files_of_lines.push(path);
+        }
+        self.show_open_files(host);
+    }
+
+    /// Lights "Wrap" as the settings say now: Alt+Z in a file, or "Wrap" over
+    /// one of another project, may have turned it.
+    fn follow_wrap(&mut self, host: &mut Host<AppState>) {
+        let wraps: bool = host.app.settings.wraps_lines;
+        if std::mem::replace(&mut self.is_wrap_lit, wraps) != wraps {
+            self.show_open_files(host);
+        }
+    }
+
     /// The pane of the open file at `path`, and the box in it that the
     /// file's page shows in.
     fn box_of(host: &Host<AppState>, path: &str) -> Option<(NodeId, NodeId)> {
@@ -1358,6 +1385,7 @@ impl ProjectPage {
         {
             host.nav.close_child_page(content, path);
         }
+        self.files_of_lines.retain(|of_lines| of_lines != path);
         if let Some(id) = terminal_of_path(path) {
             self.leave_terminal(host, id);
             return;
@@ -1819,6 +1847,7 @@ impl Page<AppState> for ProjectPage {
     /// left out, unless typing in it was kept.
     fn loaded(&mut self, host: &mut Host<AppState>) {
         self.shows_folder_names = host.app.settings.shows_folder_names_in_tabs;
+        self.is_wrap_lit = host.app.settings.wraps_lines;
         host.ui.set_text(NAMES.project_name, &project_name(&self.folder));
         host.ui.set_text(NAMES.project_path, &self.folder.display().to_string());
         self.ai_folders.system = host.app.claude_folder.clone();
@@ -1904,6 +1933,7 @@ impl Page<AppState> for ProjectPage {
         self.follow_question(host);
         self.follow_deletes(host);
         self.follow_unsaved(host);
+        self.follow_wrap(host);
         self.show_file_pages(host, false);
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let is_first_wait: bool = !self.has_waited;
@@ -1938,7 +1968,7 @@ impl Page<AppState> for ProjectPage {
     }
 
     fn needs_frames(&self, app: &AppState) -> bool {
-        self.is_reading() || self.are_dots_stale(app)
+        self.is_reading() || self.are_dots_stale(app) || self.is_wrap_lit != app.settings.wraps_lines
     }
 
     /// Ctrl+P: a file of the project by letters of its name. Alt+Left goes back
@@ -2168,6 +2198,12 @@ impl Page<AppState> for ProjectPage {
                 if let Some(ItemKey::Str(path)) = host.ui.runtime.item_key(&host.ui.page, event.node) {
                     let path: String = path.clone();
                     host.platform.copy_text(&path);
+                }
+            }
+            // For every open file, and those opened next.
+            Handler::WrapToggled(_, wraps) => {
+                if let Err(why) = host.app.set_wraps_lines(wraps) {
+                    self.say(host, &why);
                 }
             }
             // A tap or Enter on a row: a file opens. A row that holds others

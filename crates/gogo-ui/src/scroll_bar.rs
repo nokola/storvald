@@ -121,7 +121,7 @@ pub(crate) fn bars_of(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId
     if page.nodes[id].kind == Kind::Document
         && let Some(view) = page.documents.iter().find(|view| view.node == id)
     {
-        offset.y = view.scroll;
+        offset = PointEpx { x: view.sideways, y: view.scroll };
     }
     let has_bar = |is_on: bool, range: Epx, length: Epx| is_on && length > Epx::ZERO && (range > LEAST_RANGE_EPX || is_always);
     let zoom: f32 = res.zoom_of(id);

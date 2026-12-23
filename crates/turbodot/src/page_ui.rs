@@ -975,8 +975,8 @@ impl PageUi {
     }
 
     /// What the mouse's middle button does as it goes down at `at`: it drags
-    /// the nearest `Scroll allow=both` there with more than it shows, as a hand
-    /// moves a map. Not over a box that takes every button
+    /// the nearest `Scroll allow=both`, or `Document` whose lines do not fold,
+    /// with more than it shows, as a hand moves a map. Not over a box that takes every button
     /// (`mouse_buttons=any`), nor over a tab, which it closes.
     pub(crate) fn middle_button_at(&self, at: PointEpx) -> MiddleButton {
         if !self.kept.is_laid_out() {
@@ -1042,8 +1042,8 @@ impl PageUi {
     /// wheel, and steps no control there: the nearest `Scroll`, `List`,
     /// `Tree`, `Tabs` or `Document` with more than it shows moves along the
     /// way it pans, up or down, and sideways for a strip (a `List` or a `Tabs`
-    /// laid as a row, a `Scroll allow=horizontal`). A box that pans both ways
-    /// moves sideways with `mods.shift`. An `Input` of many lines with more
+    /// laid as a row, a `Scroll allow=horizontal`). A box that pans both ways (a
+    /// `Document` whose lines do not fold too) moves sideways with `mods.shift`. An `Input` of many lines with more
     /// words than it shows moves them.
     ///
     /// Needed apart from `wheel` by a page that lies over another and takes
@@ -1057,6 +1057,29 @@ impl PageUi {
     ///
     /// Returns whether one was there to scroll.
     pub fn scroll_by_wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
+        // A strip (a `List` or a `Tabs` laid as a row, a `Scroll
+        // allow=horizontal`) pans sideways under a plain turn; a box that pans
+        // both ways does with Shift held.
+        self.scroll_under(at, notches, |pans_sideways, pans_down| Some(pans_sideways && (!pans_down || mods.shift)))
+    }
+
+    /// Scrolls what is under `at`, a point of the window, sideways by `notches`:
+    /// two fingers that go left or right on a touchpad, a wheel that tilts. Above
+    /// 0 what is at the left comes into view. A box that pans up and down only
+    /// is passed over.
+    ///
+    /// Needed apart from `scroll_by_wheel`: a hand on a touchpad goes a little
+    /// sideways as it scrolls down, and a list stays still under that.
+    ///
+    /// Returns whether one was there to scroll.
+    pub fn scroll_sideways(&mut self, at: PointEpx, notches: f32) -> bool {
+        self.scroll_under(at, notches, |pans_sideways, _| pans_sideways.then_some(true))
+    }
+
+    /// Scrolls the nearest box under `at` that has more than it shows.
+    /// `goes_sideways`: whether one that pans sideways and one that pans down
+    /// (each true or false) is to go sideways; `None` passes over it.
+    fn scroll_under(&mut self, at: PointEpx, notches: f32, goes_sideways: impl Fn(bool, bool) -> Option<bool>) -> bool {
         if !self.kept.is_laid_out() {
             return false;
         }
@@ -1064,16 +1087,14 @@ impl PageUi {
         let look: &Resolved = self.kept.look();
         while node != NO_NODE {
             // An `Input` of many lines with more words than it shows.
-            if self.page.nodes[node.index()].kind == gogo_ui::Kind::Input && self.runtime.scroll_input(&mut self.page, node, -notches * WHEEL_NOTCH_EPX) {
+            if self.page.nodes[node.index()].kind == gogo_ui::Kind::Input && goes_sideways(false, true) == Some(false) && self.runtime.scroll_input(&mut self.page, node, -notches * WHEEL_NOTCH_EPX) {
                 return true;
             }
-            if self.page.nodes[node.index()].kind.is_scroller() {
+            let (pans_sideways, pans_down): (bool, bool) = gogo_ui::layout::scroll_axes_of(&self.page, look, node);
+            if self.page.nodes[node.index()].kind.is_scroller()
+                && let Some(is_sideways) = goes_sideways(pans_sideways, pans_down)
+            {
                 let offset: PointEpx = self.runtime.scroll_of(node);
-                let (pans_sideways, pans_down): (bool, bool) = gogo_ui::layout::scroll_axes_of(&self.page, look, node);
-                // A strip (a `List` or a `Tabs` laid as a row, a `Scroll
-                // allow=horizontal`) pans sideways under a plain turn; a
-                // box that pans both ways does with Shift held.
-                let is_sideways: bool = pans_sideways && (!pans_down || mods.shift);
                 let range: PointEpx = self.kept.scroll_range(&self.page, node);
                 if if is_sideways { range.x } else { range.y } > Epx::ZERO {
                     let step: Epx = notches * WHEEL_NOTCH_EPX;

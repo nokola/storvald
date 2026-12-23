@@ -3046,6 +3046,28 @@ impl<A: App> Program<A> {
         if mods == Mods::CTRL && self.zoom(at, ZoomBy::Notches(notches)) {
             return true;
         }
+        self.turn_pages(at, |page_ui| page_ui.turn(at, notches, mods))
+    }
+
+    /// Two fingers on a touchpad go left or right with the mouse at `at`, or a
+    /// wheel tilts: the nearest box there that pans sideways goes `notches`
+    /// along, above 0 to what is at its left. A box with `on:wheel=` hears
+    /// nothing of it.
+    ///
+    /// Returns whether a page took it, as `wheel` does.
+    pub fn scroll_sideways(&mut self, at: PointEpx, notches: f32) -> bool {
+        self.facts.last_input_secs = self.facts.now_secs;
+        if self.captured.is_some() || self.page_with_menu().is_some() {
+            return true;
+        }
+        self.turn_pages(at, |page_ui| page_ui.scroll_sideways(at, notches).then(EventList::new))
+    }
+
+    /// Hands a turn at `at` to the pages under it, the topmost first, until one
+    /// has something for it: `turn` returns its events then.
+    ///
+    /// Returns whether a page took it (`wheel`).
+    fn turn_pages(&mut self, at: PointEpx, mut turn: impl FnMut(&mut PageUi) -> Option<EventList>) -> bool {
         let mut around: Option<PageId> = None;
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
@@ -3053,7 +3075,7 @@ impl<A: App> Program<A> {
                 continue;
             }
             let page_ui: &mut PageUi = self.stack.get_mut(id);
-            if let Some(events) = page_ui.turn(at, notches, mods) {
+            if let Some(events) = turn(page_ui) {
                 self.hand_events(id, &events);
                 return true;
             }

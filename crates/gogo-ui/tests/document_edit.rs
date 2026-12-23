@@ -23,6 +23,8 @@ View v {
 }
 "#;
 
+mod wrap;
+
 const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, ..Mods::NONE };
 const ALT_SHIFT: Mods = Mods { alt: true, shift: true, ..Mods::NONE };
 const CTRL_ALT: Mods = Mods { ctrl: true, alt: true, ..Mods::NONE };
@@ -82,6 +84,16 @@ impl Fx {
         fx.click(0, 0, Mods::NONE);
         let doc: NodeId = fx.doc();
         fx.rt.select_places(doc, SourceByte(at)..SourceByte(at));
+        fx.frame();
+        (fx.edits, fx.selects) = (0, 0);
+        fx
+    }
+
+    /// `at`, in a Document whose lines fold (`wrap=true`).
+    fn folded_at(text: &str, at: usize) -> Fx {
+        let mut fx: Fx = Fx::at(text, at);
+        let doc: NodeId = fx.doc();
+        fx.rt.set_prop(doc, prop::WRAP, true);
         fx.frame();
         (fx.edits, fx.selects) = (0, 0);
         fx
@@ -335,7 +347,7 @@ fn a_key_lays_out_its_own_line() {
 #[test]
 fn a_very_long_line_is_typed_in_by_pieces() {
     let text: String = (0..150_000).map(|word| format!("{:05} ", word * 7919 % 100_003)).collect();
-    let mut fx: Fx = Fx::at(&text, 13);
+    let mut fx: Fx = Fx::folded_at(&text, 13);
     fx.text.asks.set(0);
     fx.key(Key::Char('x'), Mods::NONE);
     assert!(fx.text.asks.get() <= 6, "{} texts laid out for one letter", fx.text.asks.get());
@@ -439,7 +451,7 @@ fn the_line_a_caret_is_on_is_marked() {
     fx.frame();
     assert_eq!(marked(&fx), [], "a text to read");
 
-    let mut fx: Fx = Fx::at(&"one two ".repeat(8), 50);
+    let mut fx: Fx = Fx::folded_at(&"one two ".repeat(8), 50);
     fx.rt.set_prop(doc, prop::CARET_LINE_COLOR, Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 20]));
     fx.frame();
     assert_eq!(marked(&fx), [(0, 2)], "a line of two rows");
@@ -602,7 +614,7 @@ fn alt_and_a_drag_add_a_word_or_make_a_box() {
 #[test]
 fn up_and_down_go_by_rows() {
     let long: &str = "one two three four five six seven eight nine ten";
-    let mut fx: Fx = Fx::at(&format!("{long}\nab\nlast line"), 10);
+    let mut fx: Fx = Fx::folded_at(&format!("{long}\nab\nlast line"), 10);
     assert_eq!(fx.caret_cells(), [(0, 10)]);
     fx.key(Key::Down, Mods::NONE);
     assert_eq!(fx.caret_cells(), [(1, 10)], "the line's second row");

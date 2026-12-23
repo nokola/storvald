@@ -74,7 +74,8 @@ impl Reader<'_> {
     /// Where a block of a Document shows, in the page's space.
     fn rect_of_block(&self, view: &DocumentView, shown: &ShownBlock) -> RectEpx {
         let document: RectEpx = self.rects[view.node.index()];
-        RectEpx { x: document.x + view.text_origin.x + shown.words.x, y: document.y + view.text_origin.y - view.scroll + shown.words.y, ..shown.words }
+        let origin: PointEpx = document.origin() + view.text_place();
+        RectEpx { x: origin.x + shown.words.x, y: origin.y + shown.words.y, ..shown.words }
     }
 
     /// Reads what shows of the Document `node`, the node at `parent`.

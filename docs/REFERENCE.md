@@ -1915,7 +1915,9 @@ with **no input tuning**:
   nearest `Scroll`, `List`, `Tabs`, `Tree` or `Document` under the
   mouse along the way it pans: up and down, and sideways for a strip (a `List` or a
   `Tabs` laid as a row, a `Scroll allow=horizontal`). A box that pans
-  both ways moves sideways with Shift held. The wheel finds its box as a
+  both ways, and a `Document` whose lines do not fold, moves sideways with
+  Shift held. Two fingers that go left or right on a touchpad move the nearest
+  box that pans sideways. The wheel finds its box as a
   finger does, so a box that takes no input (an empty `Layers` over the
   page) does not stop it. A list that shows all it has leaves the turn to
   the one around it; one at its end keeps it. So does a page in a
@@ -1923,7 +1925,8 @@ with **no input tuning**:
   `host.ui.scroll_by_wheel(at, notches, mods)`, for a page that lies over
   another and takes its mouse.
 - The mouse's middle button, in a TurboDot program, drags a
-  `Scroll allow=both` that has more than it shows, as a hand moves a map. Not
+  `Scroll allow=both`, or a `Document` whose lines do not fold, that has more
+  than it shows, as a hand moves a map. Not
   over a box with `mouse_buttons=any`, which hears that button, nor over a tab,
   which it closes.
 - **Content takes the viewport** (D94): an unkeyed axis on the Scroll's child
@@ -6040,7 +6043,7 @@ host.frame(0.0);
   A double click selects a word, a triple click its block (in a table,
   its cell), a shift click moves the selection's end there. Two quick
   clicks on two places are two clicks (`DeadZone::SecondPress`). A drag
-  past the Document's top or bottom scrolls it, and the selection
+  past an edge of the text scrolls it, and the selection
   follows. The mouse's drag selects; the wheel and the bar scroll.
 - **With a finger, a drag scrolls.** A finger held still on a word for
   half a second selects it, shows a handle under each end of the
@@ -6058,6 +6061,17 @@ host.frame(0.0);
   caret.
 - **`selection_color=`** paints the highlight; unwritten, the text's
   color at a quarter, which shows on a light page and on a dark one.
+- **A long line of plain text or code goes on past the right edge**, and the
+  text scrolls sideways: with the bar at the bottom, the wheel with Shift, a
+  finger, Left and Right. The lines' numbers and the statics stay in place.
+  **`wrap=true`** folds such a line at the Document's width. Code can turn it
+  while the text shows, and what is at the top stays there
+  (`host.ui.runtime.set_prop(NAMES.file, prop::WRAP, true)`). Markdown always
+  folds, whatever the word says.
+- **A line of more than 6,000 letters** (a file made small, a picture written as
+  letters) is shown in rows of about 4,000, so it opens and is typed in as fast
+  as any other. Only the first row has the line's number. The text and a copy
+  have no line end there.
 - **`line_numbers=true`** shows each line of a plain text (`set_text`,
   `TextReader::read_plain`) with its number at its left, dimmed, on the
   line's first row, in a margin as wide as the largest number: the words
@@ -6221,11 +6235,9 @@ View filePage {
 - **Lines that move** (Alt+Up, Alt+Down) into a pair of brackets go a level
   deeper, and out of one a level back. Plain text and Markdown keep their
   spaces.
-- **A very long line** (6,000 letters or more: a file made small) is laid out
-  a piece at a time, so a file that is one line opens and is typed in like any
-  other. Each piece starts on a row of its own, where a word ends; only the
-  first has the line's number. The text, the carets and a copy know nothing of
-  it.
+- **A key brings its caret into view** sideways too, with two letters or so
+  beyond it. In a line of more than 6,000 letters, End goes to the end of the
+  row, and a box of carets counts each row.
 - **Tab stays in the text.** The keyboard leaves by the mouse or by code
   (`Input::focus_on`). A page's own shortcut comes first
   (`Page::shortcut` in TurboDot): Ctrl+F is the page's to take.
@@ -6267,9 +6279,8 @@ assert!(!host.rt.is_changed(readme));
   it or at the last **`mark_saved`**: typed and taken back, it is not.
 - **`set_text` and `set_read_text` start over**: another text, one caret
   at its start, no undo.
-- **Not built yet**: typing in Markdown as it reads, lines that go on past
-  the edge and do not fold, folding away a part of a file, and a phone's
-  on-screen keyboard (a keyboard with keys types).
+- **Not built yet**: typing in Markdown as it reads, folding away a part of a
+  file, and a phone's on-screen keyboard (a keyboard with keys types).
 
 The tour's text page (`examples/tour/ui/text_page.gogo`, opened from the
 list of `cargo run -p turbodot-example-tour`) shows all of this at work:

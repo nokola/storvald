@@ -35,10 +35,12 @@ const MOST_SPLICES: usize = 64;
 const MOST_WITH_BRACKETS: usize = 64;
 
 /// The row a caret stands in, for a lay-out that brings it into view: its
-/// block, and where the row is below the block's top.
+/// block, how far across the row the caret is, and where the row is below the
+/// block's top.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CaretRow {
     pub(crate) block: usize,
+    pub(crate) x: Epx,
     pub(crate) y: Epx,
     pub(crate) h: Epx,
 }
@@ -77,11 +79,11 @@ pub(crate) struct Editing {
 #[derive(Clone, Debug)]
 enum CaretDrag {
     /// The caret pressed last goes on.
-    OfOne,
+    LastCaret,
     /// A box of carets from this place, which is so far across its row.
-    OfBox(RowPlace, f32),
+    BoxFrom(RowPlace, f32),
     /// A selection more in the row of this press, a box in another.
-    OfAdded(AddedPress),
+    AddedOrBox(AddedPress),
 }
 
 impl Editing {
@@ -92,7 +94,7 @@ impl Editing {
             text.set_carets([caret_of(start, end)]);
         }
         let was_selected: (SourceByte, SourceByte) = selected.unwrap_or_default();
-        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, drag: CaretDrag::OfOne, version_at_focus: 0, was_selected, are_carets_shown: false }
+        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, drag: CaretDrag::LastCaret, version_at_focus: 0, was_selected, are_carets_shown: false }
     }
 
     /// Does `command`. Page Up and Page Down move the view as far as the
@@ -395,11 +397,10 @@ impl<'a> DocumentRows<'a> {
         RectEpx { x: Epx(x).min((self.width - self.caret_width).max(Epx::ZERO)), y: self.places.pitch * row as f32, w: self.caret_width, h: self.places.line_height }
     }
 
-    /// The row of a caret at `place`: how far below its line's top it is,
-    /// and how tall.
-    fn row_rect(&mut self, text: &str, place: RowPlace) -> (Epx, Epx) {
+    /// The row of a caret at `place`, whose line is block `block`.
+    fn caret_row(&mut self, text: &str, place: RowPlace, block: usize) -> CaretRow {
         let rect: RectEpx = self.caret_rect(text, place);
-        (rect.y, self.pitch())
+        CaretRow { block, x: rect.x, y: rect.y, h: self.pitch() }
     }
 
     /// How tall `rows` rows are; below 0 for rows up.
@@ -618,6 +619,15 @@ impl DocumentView {
                 self.is_laid_out.drain(kept..old.end);
                 self.heights.drain(kept..old.end);
             }
+            if !self.widths.is_empty() {
+                if count != old.len() {
+                    self.widths.splice(kept..old.end, (kept..old.start + count).map(|_| Epx::ZERO));
+                    self.is_widest_owed = true;
+                }
+                for line in old.start..old.start + count {
+                    self.note_width(line, self.guess_width(line));
+                }
+            }
             if count != old.len() {
                 self.tops.resize(self.blocks.len() + 1, Epx::ZERO);
                 self.tops_from = self.tops_from.min(kept);
@@ -649,6 +659,9 @@ impl DocumentView {
     /// Line `line`'s height guessed from its letters, for the last lay-out's
     /// measures (`guess`).
     fn guess_line(&self, line: usize) -> Epx {
+        if !self.widths.is_empty() {
+            return self.letter.h;
+        }
         let size: Epx = self.measure.font_size;
         let per_line: usize = (self.measure.words_width(BlockKind::Line) / (size * super::GUESS_LETTER_EM).max(Epx(0.1))).floor().max(1.0) as usize;
         let letters: usize = self.blocks.letters_end(line) - self.blocks.letters_start(line);
@@ -670,15 +683,15 @@ impl DocumentView {
                         SelectUnit::Block => SelectBy::Line,
                     };
                     editing.has_handles = has_handles;
-                    editing.drag = CaretDrag::OfOne;
+                    editing.drag = CaretDrag::LastCaret;
                     match carets {
                         PressCarets::Box => {
                             let from: RowPlace = RowPlace::new(edit.newest_caret().anchor());
                             let from_x: f32 = rows.x_of(edit.text(), from);
-                            editing.drag = CaretDrag::OfBox(from, from_x);
+                            editing.drag = CaretDrag::BoxFrom(from, from_x);
                             edit.select_box(from, from_x, place, x, rows);
                         }
-                        PressCarets::AnotherOrBox if unit == SelectUnit::Letter => editing.drag = CaretDrag::OfAdded(edit.press_added(place, x)),
+                        PressCarets::AnotherOrBox if unit == SelectUnit::Letter => editing.drag = CaretDrag::AddedOrBox(edit.press_added(place, x)),
                         // A double click's drag goes by words, a box by
                         // letters: words are added over every row.
                         PressCarets::AnotherOrBox | PressCarets::Another => edit.press(place, by, true),
@@ -689,9 +702,9 @@ impl DocumentView {
                 SelectAsk::Drag { at } => {
                     let (place, x): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
                     match &editing.drag {
-                        CaretDrag::OfOne => edit.drag_to(place),
-                        CaretDrag::OfBox(from, from_x) => edit.select_box(*from, *from_x, place, x, rows),
-                        CaretDrag::OfAdded(press) => edit.drag_added(press, place, x, rows),
+                        CaretDrag::LastCaret => edit.drag_to(place),
+                        CaretDrag::BoxFrom(from, from_x) => edit.select_box(*from, *from_x, place, x, rows),
+                        CaretDrag::AddedOrBox(press) => edit.drag_added(press, place, x, rows),
                     }
                 }
                 SelectAsk::Grab { is_end } => {
@@ -704,7 +717,7 @@ impl DocumentView {
                     let (place, _): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
                     let is_selected: bool = edit.carets().iter().map(Caret::range).any(|range| range.start < range.end && range.start <= place.at && place.at <= range.end);
                     if !is_selected {
-                        editing.drag = CaretDrag::OfOne;
+                        editing.drag = CaretDrag::LastCaret;
                         edit.press(place, SelectBy::Letter, false);
                     }
                 }
@@ -736,8 +749,17 @@ impl DocumentView {
     /// bring into view.
     pub(crate) fn caret_row(&self, edit: &TextEdit, rows: &mut DocumentRows<'_>) -> CaretRow {
         let caret: Caret = edit.newest_caret();
-        let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), caret.row_place());
-        CaretRow { block: self.block_of(caret.row_place()), y, h }
+        rows.caret_row(edit.text(), caret.row_place(), self.block_of(caret.row_place()))
+    }
+
+    /// How far across line `line`, which does not fold, the letters from one to
+    /// another start and end; `letters` as the blocks' letters are counted.
+    pub(super) fn letters_across(&self, line: usize, letters: (usize, usize), at: &ViewPlace<'_>, text: &dyn TextMeasure) -> (Epx, Epx) {
+        let (start, end): (usize, usize) = (self.blocks.letters_start(line), self.blocks.letters_end(line));
+        let words: &str = &self.blocks.letters()[start..end];
+        let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height);
+        let mut across = |letter: usize| Epx(rows.x_of(words, RowPlace::new(SourceByte(letter.clamp(start, end) - start))));
+        (across(letters.0), across(letters.1))
     }
 
     /// Where a caret at `place` of `text`, the Document's, shows, in the
@@ -749,7 +771,8 @@ impl DocumentView {
         let words: RectEpx = self.shown.iter().find(|shown| shown.index as usize == line)?.words;
         let mut rows: DocumentRows<'_> = DocumentRows::new(measure, font, self.measure.font_size, self.measure.words_width(BlockKind::Line), Epx::ZERO).zoomed(self.measure.zoom);
         let rect: RectEpx = rows.caret_rect(text, place);
-        Some(RectEpx { x: self.text_origin.x + words.x + rect.x, y: self.text_origin.y - self.scroll + words.y + rect.y, ..rect })
+        let origin: PointEpx = self.text_place();
+        Some(RectEpx { x: origin.x + words.x + rect.x, y: origin.y + words.y + rect.y, ..rect })
     }
 
     /// Marks what the carets of `editing` select in the lines shown, and
@@ -796,8 +819,7 @@ impl DocumentView {
                 self.carets.push(rect);
                 if caret.is_same_place(&newest) {
                     self.newest_caret = Some(rect);
-                    let (y, h): (Epx, Epx) = rows.row_rect(edit.text(), caret.row_place());
-                    self.newest_caret_row = Some(CaretRow { block: line, y, h });
+                    self.newest_caret_row = Some(rows.caret_row(edit.text(), caret.row_place(), line));
                 }
             }
         }
@@ -927,9 +949,10 @@ mod tests {
                 caret: None,
                 moves_by: Epx::ZERO,
                 folder: None,
+                view_width: Epx(300.0),
                 view_height: Epx(120.0),
-                keeps_at: Epx::ZERO,
-                scroll,
+                keeps_at: PointEpx::ZERO,
+                scroll: PointEpx { x: Epx::ZERO, y: scroll },
                 scrolls_past_end: false,
                 text_top: Epx::ZERO,
                 is_numbered: true,

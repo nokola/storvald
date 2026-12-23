@@ -1954,7 +1954,7 @@ fn scroll_range_now(page: &Page, rt: &Runtime, res: &Resolved, rects: &[RectEpx]
 fn scroll_range_grown(page: &Page, res: &Resolved, rects: &[RectEpx], scroll: NodeId, growth: Epx) -> [Epx; 2] {
     // A Document's text is no node: its lay-out knows how far it goes.
     if page.nodes[scroll].kind == Kind::Document {
-        return [Epx::ZERO, page.documents.iter().find(|view| view.node == scroll).map_or(Epx::ZERO, |view| view.scroll_range)];
+        return page.documents.iter().find(|view| view.node == scroll).map_or([Epx::ZERO; 2], |view| [view.sideways_range, view.scroll_range]);
     }
     let viewport = rects[scroll];
     let (mut lo, mut hi): ([Epx; 2], [Epx; 2]) = ([Epx(f32::MAX); 2], [Epx(f32::MIN); 2]);
@@ -5765,8 +5765,8 @@ impl Input {
 
     /// A press on a Document as time goes by: a finger held still for
     /// `LONG_PRESS_S` selects the word under it, with two handles, and
-    /// raises the edit bar; a drag that selects, past the Document's top
-    /// or bottom, scrolls it, and the selection's end follows.
+    /// raises the edit bar; a drag that selects, past an edge of the
+    /// Document's text, scrolls it, and the selection's end follows.
     ///
     /// Returns whether it scrolled: the host keeps the frames coming.
     #[cold]
@@ -5795,21 +5795,21 @@ impl Input {
             return false;
         }
         let rect: RectEpx = rects[node];
-        let past: Epx = if p.last.y < rect.y {
-            p.last.y - rect.y
-        } else if p.last.y > rect.bottom() {
-            p.last.y - rect.bottom()
-        } else {
-            return false;
-        };
-        let speed: f32 = (past.0 * EDGE_SCROLL_PER_SEC).clamp(-EDGE_SCROLL_MAX_EPX_PER_SEC, EDGE_SCROLL_MAX_EPX_PER_SEC);
-        let range: Epx = scroll_range(page, res, rects, node)[1];
-        let was: Epx = rt.scroll[node].y;
-        let now: Epx = (was + Epx(speed * dt)).clamp(Epx::ZERO, range);
+        let past = |at: Epx, from: Epx, to: Epx| if at < from { at - from } else { (at - to).max(Epx::ZERO) };
+        // Sideways past the text's own edges, not the Document's: a mouse
+        // cannot go past a Document at the side of the screen.
+        let across: Epx = page.documents.iter().find(|view| view.node == node).map_or(Epx::ZERO, |view| {
+            let left: Epx = rect.x + view.text_origin.x;
+            past(p.last.x, left, left + view.view_width())
+        });
+        let step = |past: Epx| Epx((past.0 * EDGE_SCROLL_PER_SEC).clamp(-EDGE_SCROLL_MAX_EPX_PER_SEC, EDGE_SCROLL_MAX_EPX_PER_SEC) * dt);
+        let range: [Epx; 2] = scroll_range(page, res, rects, node);
+        let was: PointEpx = rt.scroll[node];
+        let now: PointEpx = PointEpx { x: (was.x + step(across)).clamp(Epx::ZERO, range[0]), y: (was.y + step(past(p.last.y, rect.y, rect.bottom()))).clamp(Epx::ZERO, range[1]) };
         if now == was {
             return false;
         }
-        rt.scroll[node].y = now;
+        rt.scroll[node] = now;
         rt.dirty = true;
         rt.ask_select(node, SelectAsk::Drag { at: p.last - rect.origin() });
         true

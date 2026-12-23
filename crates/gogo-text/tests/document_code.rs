@@ -18,7 +18,7 @@ use gogo_ui::{Buttons, ColorInLine, ColorsInLine, Epx, Event, EventKind, EventLi
 const ROBOTO_MONO: &str = "assets/Fonts/Roboto Mono Regular.ttf";
 const PX_PER_EPX: PxPerEpx = PxPerEpx(1.5);
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 600.0, 300.0);
-const PAGE: &str = "View v {\n    Document doc font_size=20, editable=true, width=fill, height=fill, on:run_activate=pressed, on:select=moved\n}\n";
+const PAGE: &str = "View v {\n    Document doc font_size=20, editable=true, wrap=true, width=fill, height=fill, on:run_activate=pressed, on:select=moved\n}\n";
 const RED: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
 const BLUE: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF);
 

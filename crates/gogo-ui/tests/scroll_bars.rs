@@ -389,7 +389,7 @@ fn a_press_on_a_strips_bar_is_for_the_tab_under_it() {
 }
 
 /// A side the box never has a bar at does not build. A List's `layout` says
-/// which way it goes, so it takes any.
+/// which way it goes, and a Document's `wrap=`, so they take any.
 #[test]
 fn a_side_with_no_bar_does_not_build() {
     let error = |kind: &str, words: &str| -> Vec<String> {
@@ -405,12 +405,11 @@ fn a_side_with_no_bar_does_not_build() {
         ("Scroll", "allow=vertical, scrollbar_side=bottom", "scrolls down only"),
         ("Scroll", "allow=horizontal, scrollbar_side=left", "scrolls sideways only"),
         ("Tree", "scrollbar_side=top", "this Tree scrolls down only"),
-        ("Document", "scrollbar_side=bottom", "`left` or `right`"),
     ] {
         let found: Vec<String> = error(kind, words);
         assert!(found.len() == 1 && found[0].starts_with("G1023") && found[0].contains(says), "{kind} {words}: {found:?}");
     }
-    for (kind, words) in [("Scroll", "scrollbar_side=left"), ("Scroll", "allow=both, scrollbar_side=top"), ("Scroll", "allow=horizontal, scrollbar_side=bottom"), ("Tree", "scrollbar_side=right"), ("Document", "scrollbar_side=left")] {
+    for (kind, words) in [("Scroll", "scrollbar_side=left"), ("Scroll", "allow=both, scrollbar_side=top"), ("Scroll", "allow=horizontal, scrollbar_side=bottom"), ("Tree", "scrollbar_side=right"), ("Document", "scrollbar_side=left"), ("Document", "scrollbar_side=top")] {
         assert_eq!(error(kind, words), [""; 0], "{kind} {words}");
     }
     assert!(!gogo_ui::has_errors(&compile(&list(", scrollbar_side=top", ""), &|_| None).diags));

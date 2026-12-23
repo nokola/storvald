@@ -34,7 +34,7 @@ use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId, Page, PropKey, 
 use crate::rich::{FormatId, LINE_BOX_LETTER, LineBox, LinkId, NO_RICH, RichStr, RichText};
 use crate::runtime::{Resolved, TapPlace};
 use crate::syntax::LineState;
-use crate::units::{Epx, PointEpx, RectEpx};
+use crate::units::{Epx, PointEpx, RectEpx, SizeEpx};
 
 /// How far an item of a list moves in for each list it is in, in ems of
 /// the Document's font size, when its text theme writes no `indent=`: its
@@ -84,6 +84,31 @@ pub(crate) const BULLET: &str = "•";
 /// A letter's width, in ems, for the height of a block not laid out yet,
 /// guessed from its letters.
 const GUESS_LETTER_EM: f32 = 0.5;
+
+/// The width that lines which do not fold are laid out in: wider than any.
+pub(crate) const UNFOLDED_WIDTH: Epx = Epx(1.0e7);
+
+/// How many letters wide a tab is taken for in a line not laid out yet.
+const GUESS_TAB_LETTERS: usize = 4;
+
+/// How many lines out of view one frame lays out to find the widest one
+/// (`settle_widest`).
+///
+/// Needed as a limit: in a text whose guesses are all too wide, each line laid
+/// out makes room for the next guess.
+const WIDEST_ROUNDS: usize = 8;
+
+/// No further line is laid out for that once those hold this many letters.
+///
+/// Needed for a megabyte in one line, whose rows hold 4,000 letters each:
+/// eight of them a typed letter made each letter 8 ms late.
+const WIDEST_LETTERS: usize = 2_000;
+
+/// The room that stays in view beside a caret, or beside a place code selects,
+/// in ems.
+///
+/// Needed so a person sees the letters they type towards.
+const ROOM_BESIDE_EM: f32 = 2.0;
 
 /// A line's height, in ems, for a guessed height.
 const GUESS_LINE_EM: f32 = 1.25;
@@ -211,7 +236,8 @@ impl Selection {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Measure {
     /// The width of the text: the Document's inside, less a scroll bar's
-    /// lane.
+    /// lane; `UNFOLDED_WIDTH` for lines that do not fold, so another width of
+    /// the Document lays none of them out again.
     pub(crate) width: Epx,
     pub(crate) font_size: Epx,
     pub(crate) font: StrId,
@@ -270,12 +296,22 @@ impl Measure {
         TABLE_BORDER * self.zoom
     }
 
-    /// The width a block of `kind`'s words take.
+    /// Whether a line too long for the text's width goes on in the next row.
+    pub(crate) fn is_folded(&self) -> bool {
+        self.width < UNFOLDED_WIDTH
+    }
+
+    /// The width a block of `kind`'s words fold at; `None` when they do not.
+    fn fold_width(&self, kind: BlockKind) -> Option<Epx> {
+        self.is_folded().then(|| self.words_width(kind))
+    }
+
+    /// The width a block of `kind`'s words have.
     ///
     /// Needed on the measures, not on a view: a layout asks a Document
     /// that hugs its words how tall they are at the width it offers
     /// (`hug_height`), before its view laid them out at any width.
-    fn words_width(&self, kind: BlockKind) -> Epx {
+    pub(crate) fn words_width(&self, kind: BlockKind) -> Epx {
         let right: Epx = if kind == BlockKind::Code { self.code_pad } else { Epx::ZERO };
         (self.width - self.indent(kind) - right).max(Epx(1.0))
     }
@@ -376,13 +412,16 @@ pub(crate) struct ViewPlace<'a> {
     /// The folder its pictures' relative paths are read against
     /// (`Runtime::set_markdown_in`).
     pub(crate) folder: Option<&'a Path>,
-    /// The height of the Document's inside: how much of the text shows.
+    /// The room for the text in the Document's inside, right of its lines'
+    /// numbers: how much of it shows.
+    pub(crate) view_width: Epx,
     pub(crate) view_height: Epx,
-    /// How far down the view what shows stays where it is when the text folds
-    /// anew: under the mouse while the Document zooms, else 0, its top.
-    pub(crate) keeps_at: Epx,
-    /// How far the Document's content moved up.
-    pub(crate) scroll: Epx,
+    /// How far across and down the view what shows stays where it is when the
+    /// text is laid out anew: under the mouse while the Document zooms, else 0,
+    /// its top left.
+    pub(crate) keeps_at: PointEpx,
+    /// How far the Document's content moved left and up.
+    pub(crate) scroll: PointEpx,
     /// The text scrolls on past its end (`scroll_past_end=true`).
     pub(crate) scrolls_past_end: bool,
     /// Where the text starts below the top of the content: under the
@@ -395,8 +434,9 @@ pub(crate) struct ViewPlace<'a> {
 /// What `DocumentView::lay_out` did.
 pub(crate) struct LaidOut {
     /// The offset that keeps what shows at the top of the view where it
-    /// was, after guessed heights above it were corrected.
-    pub(crate) scroll: Epx,
+    /// was, after guessed heights above it were corrected, and that shows the
+    /// caret a key moved.
+    pub(crate) scroll: PointEpx,
     /// The blocks shown, or where they sit, changed: the Document is
     /// drawn again.
     pub(crate) is_changed: bool,
@@ -456,6 +496,16 @@ pub(crate) struct DocumentView {
     /// Whether each block's height was laid out for `measure`, not
     /// guessed.
     is_laid_out: Vec<bool>,
+    /// How wide each line is, laid out or guessed; empty for a text that folds.
+    widths: Vec<Epx>,
+    /// The widest of `widths`, and which line it is.
+    widest: (usize, Epx),
+    /// `widest` is to be looked for among all of `widths`: it got narrower, or
+    /// lines came or went.
+    is_widest_owed: bool,
+    /// How high a row is and how wide a digit, in a text that does not fold:
+    /// what lines not laid out are guessed from.
+    letter: SizeEpx,
     /// Where each block's top sits below the text's top, and last, where
     /// the text ends.
     tops: Vec<Epx>,
@@ -480,9 +530,10 @@ pub(crate) struct DocumentView {
     text_top: Epx,
     /// `ViewPlace::view_height` of the last lay-out.
     view_height: Epx,
-    /// A letter the next lay-out brings into view, a third down from the
-    /// view's top when it is not in view already (`Runtime::select_places`).
-    pub(crate) reveal: Option<usize>,
+    /// The places of the text, from one to another, that the next lay-out brings
+    /// into view, a third down from the view's top when they are not in view
+    /// already (`Runtime::select_places`).
+    pub(crate) reveal: Option<(SourceByte, SourceByte)>,
     /// The block the next lay-out puts at the view's top, and how much of it
     /// is over that edge, 0 to 1 (`Runtime::set_place_at_top`).
     pub(crate) top_block: Option<(usize, f32)>,
@@ -536,6 +587,14 @@ pub(crate) struct DocumentView {
     /// The offset the shown blocks were placed for: the draw reads this,
     /// not the look's offset, which learns of a correction a frame later.
     pub(crate) scroll: Epx,
+    /// How far left the lines moved, as `scroll` is how far up; 0 for a text
+    /// that folds. The lines' numbers and the Document's statics do not move.
+    pub(crate) sideways: Epx,
+    /// How far left the lines can move: until the end of the widest one is at
+    /// the right of the view.
+    pub(crate) sideways_range: Epx,
+    /// `ViewPlace::view_width` of the last lay-out.
+    view_width: Epx,
     /// How far the content can move up: to `words_end`, and on with
     /// `scroll_past_end=true` (`range_for`).
     pub(crate) scroll_range: Epx,
@@ -633,6 +692,10 @@ impl DocumentView {
             before: Blocks::new(),
             heights: Vec::new(),
             is_laid_out: Vec::new(),
+            widths: Vec::new(),
+            widest: (0, Epx::ZERO),
+            is_widest_owed: false,
+            letter: SizeEpx::ZERO,
             tops: vec![Epx::ZERO],
             tops_from: 0,
             measure: Measure::NONE,
@@ -662,6 +725,9 @@ impl DocumentView {
             gutter_for: (0, Epx::ZERO),
             is_numbered: false,
             scroll: Epx::ZERO,
+            sideways: Epx::ZERO,
+            sideways_range: Epx::ZERO,
+            view_width: Epx::ZERO,
             scroll_range: Epx::ZERO,
             words_end: Epx::ZERO,
             content_height: Epx::ZERO,
@@ -747,6 +813,11 @@ impl DocumentView {
         self.heights.copy_within(was - same_end..was, n - same_end);
         self.is_laid_out.truncate(n);
         self.heights.truncate(n);
+        if !self.widths.is_empty() {
+            self.widths.resize(room, Epx::ZERO);
+            self.widths.copy_within(was - same_end..was, n - same_end);
+            self.widths.truncate(n);
+        }
         // Where the block at `index` was before the read.
         let place_before = |index: usize| if index < n - same_end { index } else { index + was - n };
         self.keep_same_tables(place_before);
@@ -803,7 +874,33 @@ impl DocumentView {
     /// view, as last laid out: where a text's rows are (`edit::DocumentRows`).
     pub(crate) fn rows_look(&self) -> (StrId, Epx, Epx, Epx) {
         // Before the first lay-out nothing folds.
-        if self.measure == Measure::NONE { (NO_STR, crate::layout::DEFAULT_FONT_SIZE, Epx(1.0e7), Epx(1.0e7)) } else { (self.measure.font, self.measure.font_size, self.measure.words_width(BlockKind::Line), self.view_height) }
+        if self.measure == Measure::NONE { (NO_STR, crate::layout::DEFAULT_FONT_SIZE, UNFOLDED_WIDTH, UNFOLDED_WIDTH) } else { (self.measure.font, self.measure.font_size, self.measure.words_width(BlockKind::Line), self.view_height) }
+    }
+
+    /// Whether its lines fold at its width: with `wrap=true`, and in a Markdown
+    /// text whatever the word says.
+    ///
+    /// Needed apart from `Measure::is_folded`: a layout asks before the text is
+    /// laid out.
+    pub(crate) fn is_folded(&self, page: &Page, res: &Resolved) -> bool {
+        self.blocks.is_empty() || self.blocks.kind(0) != BlockKind::Line || res.bool(page, self.node, PropKey::Wrap).unwrap_or(false)
+    }
+
+    /// Where the text's top-left is now in the Document's own space: moved left
+    /// and up by the offset.
+    pub(crate) fn text_place(&self) -> PointEpx {
+        PointEpx { x: self.text_origin.x - self.sideways, y: self.text_origin.y - self.scroll }
+    }
+
+    /// How much of the width of its text shows, by the last lay-out.
+    pub(crate) fn view_width(&self) -> Epx {
+        self.view_width
+    }
+
+    /// Whether `rect`, in the Document's own space, is under its lines' numbers
+    /// or past its right side, whole.
+    pub(crate) fn is_beside_view(&self, rect: RectEpx) -> bool {
+        self.sideways_range > Epx::ZERO && (rect.right() <= self.text_origin.x || rect.x > self.text_origin.x + self.view_width)
     }
 
     /// Whether carets are placed, or letters composed.
@@ -902,9 +999,11 @@ impl DocumentView {
         let mut is_changed: bool = self.is_read | std::mem::take(&mut self.is_spliced);
         self.view_height = at.view_height;
         let is_measure_new: bool = at.measure != self.measure;
+        // The letters are so many times as large as before.
+        let grown: f32 = if self.measure == Measure::NONE { 1.0 } else { at.measure.font_size / self.measure.font_size };
         // Read before the heights change. After an edit `moved` says what stays
         // where it was, and a new text has no place yet.
-        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll - self.text_top + at.keeps_at) } else { None };
+        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll.y - self.text_top + at.keeps_at.y) } else { None };
         if is_measure_new {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
@@ -927,25 +1026,25 @@ impl DocumentView {
         // the last words below the view. Only for a text that scrolled:
         // one that fit its view keeps its start in view as it grows.
         let (range_before, end_before): (Epx, Epx) = (self.scroll_range, self.words_end);
-        let is_at_end: bool = n > 0 && end_before > Epx::ZERO && at.scroll >= end_before - END_SLACK;
+        let is_at_end: bool = n > 0 && end_before > Epx::ZERO && at.scroll.y >= end_before - END_SLACK;
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
         // it that is corrected moves nothing the reader sees. A text that
         // fit its view keeps its start in view here too: an empty file that
         // gets its first lines shows them, not the blank line at its end.
-        let moved: Epx = self.moved.take().filter(|_| end_before > Epx::ZERO || at.scroll > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
+        let moved: Epx = self.moved.take().filter(|_| end_before > Epx::ZERO || at.scroll.y > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
         self.text_top = at.text_top;
-        let mut view_top: Epx = at.scroll - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        let mut view_top: Epx = at.scroll.y - at.text_top + if is_at_end { Epx::ZERO } else { moved };
         let mut is_at_end: bool = is_at_end && at.caret.is_none();
         // In another width, or letters of another size, every block has other
         // rows: what was at the view's top stays there, as far into its block.
-        if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end || at.keeps_at > Epx::ZERO) {
+        if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end || at.keeps_at.y > Epx::ZERO) {
             self.heights[block] = self.measure_block(block, at, text, scratch);
             self.is_laid_out[block] = true;
             self.tops_from = self.tops_from.min(block + 1);
             self.fix_tops();
-            view_top = self.tops[block] + self.heights[block] * over - at.keeps_at;
-            if at.keeps_at > Epx::ZERO {
+            view_top = self.tops[block] + self.heights[block] * over - at.keeps_at.y;
+            if at.keeps_at.y > Epx::ZERO {
                 // Its start and its end stay where they are when nothing is past
                 // them.
                 is_at_end = false;
@@ -961,9 +1060,12 @@ impl DocumentView {
         let last_top: Epx = self.range_for(at) - at.text_top;
         // A part code selected: its block in view, where it shows now if
         // it shows whole, else a third down from the view's top.
-        let is_at_end: bool = match self.reveal.take().filter(|_| n > 0) {
-            Some(letter) => {
-                let block: usize = self.blocks.block_of_letter(letter).min(n - 1);
+        let revealed: Option<(usize, (usize, usize))> = self.reveal.take().filter(|_| n > 0).map(|(start, end)| {
+            let (block, letter): (usize, usize) = self.block_and_letter(start);
+            (block.min(n - 1), (letter, self.block_and_letter(end).1))
+        });
+        let is_at_end: bool = match revealed {
+            Some((block, _)) => {
                 let (top, bottom): (Epx, Epx) = (self.tops[block], self.tops[block] + self.heights[block]);
                 if top < view_top || bottom > view_top + at.view_height {
                     view_top = (top - at.view_height / 3.0).min(last_top).max(Epx::ZERO);
@@ -1032,7 +1134,7 @@ impl DocumentView {
             // A text that got shorter than where it was scrolled to. A finger
             // that pulls it past its end is further than it goes already.
             let range: Epx = view.range_for(at);
-            if range < range_before && at.scroll <= range_before + END_SLACK { top.min(range - at.text_top) } else { top }
+            if range < range_before && at.scroll.y <= range_before + END_SLACK { top.min(range - at.text_top) } else { top }
         };
         for _ in 0..LAY_OUT_ROUNDS {
             self.fix_tops();
@@ -1066,8 +1168,10 @@ impl DocumentView {
         self.content_height = at.text_top + self.tops[n];
         self.words_end = self.words_end_for(at);
         self.scroll_range = self.range_for(at);
-        is_changed |= scroll != self.scroll;
+        let was_at: (Epx, Epx) = (self.scroll, self.sideways);
         self.scroll = scroll;
+        self.settle_sideways(at, grown, revealed, text, scratch);
+        is_changed |= was_at != (self.scroll, self.sideways);
         let task_checks_key: (NodeId, usize) = (at.task_checks.first().copied().unwrap_or(crate::page::NO_NODE), at.task_checks.len());
         if task_checks_key != self.task_checks_key {
             self.task_checks_key = task_checks_key;
@@ -1088,7 +1192,98 @@ impl DocumentView {
         if is_shown_changed || is_measure_new {
             self.place_bars(at, rich_texts, text);
         }
-        LaidOut { scroll, is_changed }
+        LaidOut { scroll: PointEpx { x: self.sideways, y: scroll }, is_changed }
+    }
+
+    /// Settles how far left the lines are (`sideways`): where the Document's
+    /// offset says, but what a key or code asks for is in view, and no line's
+    /// end is further from the right side than it has to be.
+    ///
+    /// `grown`: how many times as large as before the letters are, for a
+    /// Document that zooms. `revealed`: a block, and the letters of it that code
+    /// selected.
+    fn settle_sideways(&mut self, at: &ViewPlace<'_>, grown: f32, revealed: Option<(usize, (usize, usize))>, text: &dyn TextMeasure, scratch: &mut RichText) {
+        self.view_width = at.view_width;
+        if !at.measure.is_folded() {
+            self.settle_widest(at, text, scratch);
+        }
+        if at.measure.is_folded() || self.blocks.is_empty() {
+            (self.sideways, self.sideways_range) = (Epx::ZERO, Epx::ZERO);
+            return;
+        }
+        let caret_width: Epx = crate::field::CARET_WIDTH * at.measure.zoom;
+        // A caret after the spaces a line ends with is past the line's width.
+        let caret: Option<Epx> = at.caret.map(|caret| caret.x).or(self.newest_caret.filter(|_| grown == 1.0).map(|caret| caret.x));
+        let end: Epx = caret.map_or(self.widest.1, |caret| caret.max(self.widest.1)) + caret_width;
+        let range: Epx = (end - at.view_width).max(Epx::ZERO);
+        let mut x: Epx = at.scroll.x;
+        if grown != 1.0 && x + at.keeps_at.x > Epx::ZERO {
+            x = ((x + at.keeps_at.x) * grown - at.keeps_at.x).clamp(Epx::ZERO, range);
+        }
+        // A finger that pulls the lines past their end is further than they go
+        // already.
+        if range < self.sideways_range && x <= self.sideways_range + END_SLACK {
+            x = x.min(range);
+        }
+        let wanted: Option<(Epx, Epx)> = match (at.caret, revealed) {
+            (Some(caret), _) => Some((caret.x, caret.x + caret_width)),
+            (None, Some((line, letters))) => Some(self.letters_across(line, letters, at, text)),
+            (None, None) => None,
+        };
+        if let Some((left, right)) = wanted {
+            let room: Epx = (at.measure.font_size * ROOM_BESIDE_EM).min(at.view_width / 4.0);
+            x = x.max(right + room - at.view_width);
+            // What is wider than the view shows its start.
+            x = x.min(left - room).clamp(Epx::ZERO, range);
+        }
+        (self.sideways, self.sideways_range) = (x, range);
+    }
+
+    /// Finds the widest line. One that is the widest by a guess alone is laid
+    /// out, so the scroll bar is as long as the text is wide; the guess stands
+    /// when that would take many (`WIDEST_ROUNDS`, `WIDEST_LETTERS`).
+    fn settle_widest(&mut self, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) {
+        let mut letters: usize = 0;
+        for _ in 0..WIDEST_ROUNDS {
+            if std::mem::take(&mut self.is_widest_owed) {
+                self.widest = self.widths.iter().copied().enumerate().fold((0, Epx::ZERO), |widest, line| if line.1 > widest.1 { line } else { widest });
+            }
+            let line: usize = self.widest.0;
+            if self.is_laid_out.get(line) != Some(&false) || letters >= WIDEST_LETTERS {
+                return;
+            }
+            letters += self.blocks.letters_end(line) - self.blocks.letters_start(line);
+            self.measure_block(line, at, text, scratch);
+            self.is_laid_out[line] = true;
+        }
+    }
+
+    /// Notes that line `line` is `width` wide.
+    fn note_width(&mut self, line: usize, width: Epx) {
+        let was: Epx = std::mem::replace(&mut self.widths[line], width);
+        if width >= self.widest.1 {
+            self.widest = (line, width);
+        } else if line == self.widest.0 && width < was {
+            self.is_widest_owed = true;
+        }
+    }
+
+    /// How wide line `line` is by its letters: right in a font whose letters are
+    /// all as wide.
+    fn guess_width(&self, line: usize) -> Epx {
+        let letters: &[u8] = &self.blocks.letters().as_bytes()[self.blocks.letters_start(line)..self.blocks.letters_end(line)];
+        // Of a letter of many bytes the first one counts, and twice in the
+        // scripts whose letters are as wide as they are high.
+        let count: usize = letters
+            .iter()
+            .map(|byte| match byte {
+                b'\t' => GUESS_TAB_LETTERS,
+                0x80..=0xBF => 0,
+                0xE3..=0xED | 0xF0.. => 2,
+                _ => 1,
+            })
+            .sum();
+        self.letter.w * count as f32
     }
 
     /// How far the content moves up until its last words are at the bottom of
@@ -1279,7 +1474,7 @@ impl DocumentView {
                 continue;
             }
             found.clear();
-            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, found);
+            text.rich_places(ShownRich { rich, font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: at.measure.is_folded(), font: at.font }, found);
             for &(format, place) in found.iter() {
                 self.taps.push(TapPlace { tap: rich.format(format).tap, label: self.node, rect: place });
             }
@@ -1308,7 +1503,7 @@ impl DocumentView {
             if count == 0 {
                 continue;
             }
-            text.rich_boxes(ShownRich { rich, font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font }, &mut self.task_places);
+            text.rich_boxes(ShownRich { rich, font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: at.measure.is_folded(), font: at.font }, &mut self.task_places);
             self.task_blocks.resize(self.task_places.len(), PointEpx { x: shown.words.x, y: shown.words.y });
             let first: u32 = self.blocks.first_task_of(shown.index as usize);
             range = Some(range.map_or((first, first + count), |(start, end)| (start.min(first), end.max(first + count))));
@@ -1363,7 +1558,20 @@ impl DocumentView {
         if self.blocks.is_empty() {
             return (0, 0.0);
         }
-        let (block, letter): (usize, usize) = if self.blocks.kind(0) == BlockKind::Line {
+        let (block, letter): (usize, usize) = self.block_and_letter(place);
+        let (start, end): (usize, usize) = self.block_letters(block);
+        (block, if end == start { 0.0 } else { ((letter - start) as f32 / (end - start) as f32).min(1.0) })
+    }
+
+    /// The block that shows `place` of the text, or what comes first after it,
+    /// and which of all blocks' letters is there. The end of a line of plain
+    /// text is that line's own, though the next one's letters start at the same
+    /// place among the letters.
+    ///
+    /// Needed because the end of a long line was taken for the start of the
+    /// next one: a caret that code put there stayed past the pane's edge.
+    fn block_and_letter(&self, place: SourceByte) -> (usize, usize) {
+        if self.blocks.kind(0) == BlockKind::Line {
             let line: usize = self.sources.line_of(place);
             (line, self.blocks.letters_start(line) + (place.0 - self.sources.line_start(line).0))
         } else {
@@ -1371,9 +1579,7 @@ impl DocumentView {
             // the heading's start, as blocks' letters follow each other.
             let letter: usize = self.sources.words_at(place);
             (self.blocks.block_of_letter(letter), letter)
-        };
-        let (start, end): (usize, usize) = self.block_letters(block);
-        (block, if end == start { 0.0 } else { ((letter - start) as f32 / (end - start) as f32).min(1.0) })
+        }
     }
 
     /// Brings `tops` up to date from `tops_from` on.
@@ -1392,7 +1598,25 @@ impl DocumentView {
 
     /// Guesses the height of each block not laid out, from its letters,
     /// its kind and the width; a picture's from its size, once known.
+    ///
+    /// A line that does not fold is a row high, known with no lay-out; its
+    /// width is guessed then.
     fn guess_heights(&mut self, at: &ViewPlace<'_>, text: &dyn TextMeasure) {
+        if at.measure.is_folded() || self.blocks.is_empty() || self.blocks.kind(0) != BlockKind::Line {
+            self.widths.clear();
+        } else {
+            let size: Epx = at.measure.font_size;
+            self.letter = SizeEpx { w: text.measure("0", size, None, at.font).w, h: text.measure(" ", size, None, at.font).h };
+            self.widths.resize(self.blocks.len(), Epx::ZERO);
+            for line in 0..self.blocks.len() {
+                if !self.is_laid_out[line] {
+                    self.heights[line] = self.letter.h;
+                    self.widths[line] = self.guess_width(line);
+                }
+            }
+            self.is_widest_owed = true;
+            return;
+        }
         for index in 0..self.blocks.len() {
             if !self.is_laid_out[index] {
                 self.heights[index] = self.guess(index, at, text);
@@ -1411,7 +1635,7 @@ impl DocumentView {
             && let Some(shown) = self.looks.picture.picture_box(text.find_picture(self.blocks.picture_address(picture), at.folder))
         {
             let line_box: crate::rich::LineBox = crate::rich::LineBox { at: 0, node: crate::page::NO_NODE, size: shown.size * at.measure.zoom, is_centered: false, image: shown.image, corner: shown.corner, task: None };
-            return crate::rich::picture_box_size(&line_box, Some(at.measure.words_width(kind))).h;
+            return crate::rich::picture_box_size(&line_box, at.measure.fold_width(kind)).h;
         }
         if let BlockKind::TableRow { .. } = kind {
             return at.measure.font_size * GUESS_LINE_EM + self.row_frame(index, &at.measure);
@@ -1431,30 +1655,34 @@ impl DocumentView {
     }
 
     /// Block `index`'s height laid out by the text engine: its words in the
-    /// width they take.
+    /// width they take. The width of a line that does not fold is noted.
     fn measure_block(&mut self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
         if let BlockKind::TableRow { .. } = self.blocks.kind(index) {
             return self.measure_row(index, at, text, scratch);
         }
-        self.words_height(index, at, text, scratch)
+        let size: SizeEpx = self.words_size(index, at, text, scratch);
+        if !self.widths.is_empty() {
+            self.note_width(index, size.w);
+        }
+        size.h
     }
 
-    /// Block `index`'s height laid out by the text engine, for a block
-    /// that is no table row: a rule's, or its words' in the width they
-    /// take, a block of code's with the room around its lines.
-    fn words_height(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> Epx {
+    /// Block `index`'s size laid out by the text engine, for a block
+    /// that is no table row: a rule's height, or its words' size in the width
+    /// they take, a block of code's height with the room around its lines.
+    fn words_size(&self, index: usize, at: &ViewPlace<'_>, text: &dyn TextMeasure, scratch: &mut RichText) -> SizeEpx {
         let kind: BlockKind = self.blocks.kind(index);
         if kind == BlockKind::Rule {
-            return at.measure.rule_height;
+            return SizeEpx { w: Epx::ZERO, h: at.measure.rule_height };
         }
         self.write_words(index, at, text, scratch);
-        let height: Epx = if scratch.text().is_empty() {
+        let size: SizeEpx = if scratch.text().is_empty() {
             // An empty line is one line tall.
-            text.measure(" ", at.measure.font_size, None, at.font).h
+            SizeEpx { w: Epx::ZERO, h: text.measure(" ", at.measure.font_size, None, at.font).h }
         } else {
-            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, Some(at.measure.words_width(kind)), at.font).h
+            text.measure_rich(scratch.as_rich_str().zoomed(at.measure.zoom), at.measure.font_size, at.measure.fold_width(kind), at.font)
         };
-        if kind == BlockKind::Code { height + at.measure.code_pad * 2.0 } else { height }
+        if kind == BlockKind::Code { SizeEpx { h: size.h + at.measure.code_pad * 2.0, ..size } } else { size }
     }
 
     /// How tall this view's text is laid out in `at`, its blocks one by one
@@ -1472,7 +1700,7 @@ impl DocumentView {
             }
             height += match self.blocks.kind(index) {
                 BlockKind::TableRow { .. } => self.guess(index, at, text),
-                _ => self.words_height(index, at, text, &mut scratch),
+                _ => self.words_size(index, at, text, &mut scratch).h,
             };
             if height >= cap {
                 return cap;
@@ -1726,7 +1954,8 @@ impl DocumentView {
         }
         let plate: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.measure.width, h: height };
         let pad: Epx = if kind == BlockKind::Code { self.measure.code_pad } else { Epx::ZERO };
-        let words: RectEpx = RectEpx { x: self.measure.indent(kind), y: top + pad, w: self.measure.words_width(kind), h: (height - pad * 2.0).max(Epx::ZERO) };
+        let width: Epx = self.widths.get(index).copied().unwrap_or_else(|| self.measure.words_width(kind));
+        let words: RectEpx = RectEpx { x: self.measure.indent(kind), y: top + pad, w: width, h: (height - pad * 2.0).max(Epx::ZERO) };
         (words, plate)
     }
 
@@ -1785,9 +2014,16 @@ impl DocumentView {
         }
     }
 
-    /// `point`, in the Document's own space, from the text's top-left.
+    /// `point`, in the Document's own space, from the text's top-left. Beside
+    /// the view of lines that go on past it, it is at the view's edge: a drag
+    /// there scrolls, and a press on a line's number is at the first letter that
+    /// shows.
     fn text_point(&self, point: PointEpx) -> PointEpx {
-        PointEpx { x: point.x - self.text_origin.x, y: point.y - self.text_origin.y + self.scroll }
+        let mut x: Epx = point.x - self.text_origin.x;
+        if self.sideways_range > Epx::ZERO {
+            x = x.max(Epx::ZERO).min(self.view_width);
+        }
+        PointEpx { x: x + self.sideways, y: point.y - self.text_origin.y + self.scroll }
     }
 
     /// The bytes of the blocks' letters that `unit` selects at `point`,
@@ -1811,7 +2047,7 @@ impl DocumentView {
             return Some((if unit == SelectUnit::Block { start } else { end }, end));
         }
         let written: &RichText = &rich_texts[shown.rich.index()];
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: shown.words, halign: shown.halign, valign: TextAlign::Start, is_wrapped: at.measure.is_folded(), font: at.font };
         // Above the first block shown, the start of its first line.
         let point: PointEpx = if point.y < shown.words.y { PointEpx { x: shown.words.x, y: shown.words.y } } else { point };
         if unit == SelectUnit::Word {
@@ -1951,7 +2187,7 @@ impl DocumentView {
     /// order. The rectangles are from the words' top-left.
     fn range_rects(&self, shown: &ShownBlock, places: impl Iterator<Item = (usize, usize)>, at: &ViewPlace<'_>, rich_texts: &[RichText], text: &dyn TextMeasure, out: &mut Vec<RectEpx>) {
         let written: &RichText = &rich_texts[shown.rich.index()];
-        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: true, font: at.font };
+        let rich: ShownRich<'_> = ShownRich { rich: written.as_rich_str().zoomed(at.measure.zoom), font_size: at.measure.font_size, rect: RectEpx { x: Epx::ZERO, y: Epx::ZERO, ..shown.words }, halign: shown.halign, valign: TextAlign::Start, is_wrapped: at.measure.is_folded(), font: at.font };
         let ranges: Vec<std::ops::Range<usize>> = places.map(|(from, to)| self.written_at(shown, from, written)..self.written_at(shown, to, written)).collect();
         if !ranges.is_empty() {
             text.rich_range_rects(rich, &ranges, out);
@@ -1962,7 +2198,7 @@ impl DocumentView {
     /// space: the bottom of its first letter and of its last, each `None`
     /// when its end is not in view or the selection has none.
     pub(crate) fn handle_points(&self) -> [Option<PointEpx>; 2] {
-        self.handles.map(|handle| handle.map(|point| PointEpx { x: point.x + self.text_origin.x, y: point.y + self.text_origin.y - self.scroll }))
+        self.handles.map(|handle| handle.map(|point| point + self.text_place()))
     }
 
     /// Every place whose words show `words` (`Runtime::find_words`), each in
@@ -2023,8 +2259,10 @@ impl crate::page::Page {
     pub fn caret_box(&self, node: NodeId, rects: &[RectEpx]) -> Option<RectEpx> {
         let view: &DocumentView = self.documents.iter().find(|view| view.node == node)?;
         let (rect, caret): (RectEpx, RectEpx) = (*rects.get(node.index())?, view.newest_caret?);
-        let shown: RectEpx = RectEpx { x: rect.x + view.text_origin.x + caret.x, y: rect.y + view.text_origin.y - view.scroll + caret.y, ..caret };
-        (shown.bottom() > rect.y && shown.y < rect.bottom()).then_some(shown)
+        let place: PointEpx = view.text_place();
+        let own: RectEpx = RectEpx { x: place.x + caret.x, y: place.y + caret.y, ..caret };
+        let shown: RectEpx = RectEpx { x: rect.x + own.x, y: rect.y + own.y, ..own };
+        (shown.bottom() > rect.y && shown.y < rect.bottom() && !view.is_beside_view(own)).then_some(shown)
     }
 
     /// Where the selected words of the Document `node` show, in the
@@ -2037,7 +2275,7 @@ impl crate::page::Page {
     pub fn selection_box(&self, node: NodeId, rects: &[RectEpx]) -> Option<RectEpx> {
         let view: &DocumentView = self.documents.iter().find(|view| view.node == node)?;
         let rect: RectEpx = *rects.get(node.index())?;
-        let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - view.scroll };
+        let origin: PointEpx = rect.origin() + view.text_place();
         let (mut left, mut top, mut right, mut bottom): (Epx, Epx, Epx, Epx) = (Epx(f32::MAX), Epx(f32::MAX), Epx(f32::MIN), Epx(f32::MIN));
         for shown in &view.shown {
             for mark in &view.marks[shown.marks.0 as usize..shown.marks.1 as usize] {
@@ -2144,21 +2382,22 @@ pub(crate) fn hug_height(page: &Page, res: &Resolved, node: NodeId, width: Optio
     let text_top: Epx = if statics > Epx::ZERO { statics + res.length(page, node, PropKey::Spacing).unwrap_or(font_size * SPACING_EM) } else { Epx::ZERO };
     let font_key: StrId = res.font(page, node).unwrap_or(NO_STR);
     let font: Option<&str> = (font_key != NO_STR).then(|| &*page.strings[font_key]);
-    // The width of words that never wrap: a Document asked for its widest.
-    let width: Epx = width.unwrap_or(Epx(1.0e7));
+    // A Document asked for its widest: nothing folds.
+    let width: Epx = if view.is_folded(page, res) { width.unwrap_or(UNFOLDED_WIDTH) } else { UNFOLDED_WIDTH };
     let is_numbered: bool = res.bool(page, node, PropKey::LineNumbers).unwrap_or(false) && view.blocks.kind(0) == BlockKind::Line;
     let gutter: Epx = if is_numbered { line_number_width(line_number_digits(view.blocks.len()), font_size, font, text) } else { Epx::ZERO };
     let at: ViewPlace<'_> = ViewPlace {
-        measure: Measure::of(page, res, node, &view.looks, (width - gutter).max(Epx::ZERO)),
+        measure: Measure::of(page, res, node, &view.looks, if width < UNFOLDED_WIDTH { (width - gutter).max(Epx::ZERO) } else { width }),
         task_checks: &[],
         font,
         bullet: if view.looks.bullet == NO_STR { BULLET } else { &page.strings[view.looks.bullet] },
         caret: None,
         moves_by: Epx::ZERO,
         folder: None,
+        view_width: width,
         view_height: cap,
-        keeps_at: Epx::ZERO,
-        scroll: Epx::ZERO,
+        keeps_at: PointEpx::ZERO,
+        scroll: PointEpx::ZERO,
         scrolls_past_end: false,
         text_top,
         is_numbered,
@@ -2484,14 +2723,16 @@ pub(crate) struct DocumentLook {
     pub(crate) highlight: Color_Straight_Srgb_4xU8_RGBA,
     /// The color behind the lines the carets are on (`caret_line_color=`).
     pub(crate) caret_line: Option<Color_Straight_Srgb_4xU8_RGBA>,
-    /// The right edge of the Document's box, inside its border.
-    pub(crate) right: Epx,
+    /// The Document's box, inside its border.
+    pub(crate) inside: RectEpx,
 }
 
 /// Pushes the draws of `view`'s shown blocks onto `out`, the text's
 /// top-left at `origin` on screen: a block of code's plate, a quote's
 /// bars, a rule, an item's bullet or number, a table's lines and its head
 /// row's plate, and each block's words.
+///
+/// Lines that moved left are cut where their numbers end, which stay in place.
 pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentLook, out: &mut Vec<Draw>) {
     let moved = |rect: RectEpx| RectEpx { x: rect.x + origin.x, y: rect.y + origin.y, ..rect };
     let [red, green, blue, alpha]: [u8; 4] = look.color.0;
@@ -2504,12 +2745,37 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     let em: Epx = look.font_size;
     let list_indent: Epx = view.measure.list_indent;
     let table_border: Epx = view.measure.table_border();
+    // What of a line does not move left with it: what is behind the caret's
+    // line, and its number, at the right of the room left of the text, on the
+    // line's first row.
+    let push_still = |shown: &ShownBlock, out: &mut Vec<Draw>| {
+        let (x, plate): (Epx, RectEpx) = (origin.x + view.sideways, moved(shown.plate));
+        let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = look.caret_line.filter(|_| view.caret_lines.contains(&shown.index));
+        if let Some(color) = caret_line {
+            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x, w: (look.inside.right() - x).max(Epx::ZERO), ..plate }, color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+        }
+        if shown.kind == BlockKind::Line && shown.marker != NO_RICH {
+            let room: Epx = (view.gutter - em * LINE_NUMBER_GAP_EM).max(Epx::ZERO);
+            let marker: RectEpx = RectEpx { x: x - view.gutter, w: room, ..plate };
+            let dim: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
+            let color: Color_Straight_Srgb_4xU8_RGBA = if caret_line.is_some() { look.color } else { dim };
+            crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
+        }
+    };
+    // With no numbers, the Document's own edge cuts its lines.
+    let is_cut: bool = view.sideways > Epx::ZERO && view.gutter > Epx::ZERO;
+    if is_cut {
+        for shown in &view.shown {
+            push_still(shown, out);
+        }
+        let left: Epx = origin.x + view.sideways;
+        out.push(Draw::ClipPush(RectEpx { x: left, w: (look.inside.right() - left).max(Epx::ZERO), ..look.inside }));
+    }
     for shown in &view.shown {
         let plate: RectEpx = moved(shown.plate);
         let words: RectEpx = moved(shown.words);
-        let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = look.caret_line.filter(|_| view.caret_lines.contains(&shown.index));
-        if let Some(color) = caret_line {
-            crate::draw::push_shown(out, Draw::Quad { rect: RectEpx { x: words.x, w: (look.right - words.x).max(Epx::ZERO), ..plate }, color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+        if !is_cut {
+            push_still(shown, out);
         }
         match shown.kind {
             BlockKind::Code => {
@@ -2531,15 +2797,6 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
                 let room: Epx = (list_indent - em * MARKER_GAP_EM).max(Epx::ZERO);
                 let marker: RectEpx = RectEpx { x: words.x - list_indent, y: words.y, w: room, h: words.h };
                 crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color: look.color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
-            }
-            // A line's number, at the right of the room left of the text,
-            // on the line's first row.
-            BlockKind::Line if shown.marker != NO_RICH => {
-                let room: Epx = (view.gutter - em * LINE_NUMBER_GAP_EM).max(Epx::ZERO);
-                let marker: RectEpx = RectEpx { x: words.x - view.gutter, y: words.y, w: room, h: words.h };
-                let dim: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * LINE_NUMBER_SHARE + 127) / 255) as u8]);
-                let color: Color_Straight_Srgb_4xU8_RGBA = if caret_line.is_some() { look.color } else { dim };
-                crate::draw::push_shown(out, Draw::RichText { rect: marker, rich: shown.marker, font_size: look.font_size, scale: look.zoom, color, halign: TextAlign::End, valign: TextAlign::Start, wrap: false, font: look.font });
             }
             BlockKind::TableRow { is_head } => {
                 // Each line names the side of the row or cell it lies on,
@@ -2574,7 +2831,7 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
         for (bar, color) in &view.bars[shown.bars.0 as usize..shown.bars.1 as usize] {
             crate::draw::push_shown(out, Draw::Line { rect: RectEpx { x: words.x + bar.x, y: words.y + bar.y, ..*bar }, color: crate::draw::mul_alpha(*color, look.opacity), side: Side::Bottom });
         }
-        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: look.zoom, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: true, font: look.font });
+        crate::draw::push_shown(out, Draw::RichText { rect: words, rich: shown.rich, font_size: look.font_size, scale: look.zoom, color: look.color, halign: shown.halign, valign: TextAlign::Start, wrap: view.measure.is_folded(), font: look.font });
     }
     // Over the words: the line under the letters that are a link now, a frame
     // around each bracket of a pair a caret is at, the line under the letters
@@ -2590,6 +2847,9 @@ pub(crate) fn push_draws(view: &DocumentView, origin: PointEpx, look: &DocumentL
     }
     for bar in view.composed.iter().chain(&view.carets) {
         crate::draw::push_shown(out, Draw::Quad { rect: moved(*bar), color: look.color, corner: Epx::ZERO, border: Epx::ZERO, border_color: no_border });
+    }
+    if is_cut {
+        out.push(Draw::ClipPop);
     }
     // A finger's selection: a handle hangs under each end, in the
     // highlight's color made solid, as an Input's.
@@ -2649,9 +2909,10 @@ mod tests {
             caret: None,
             moves_by: Epx::ZERO,
             folder: None,
+            view_width: Epx(300.0),
             view_height: Epx(300.0),
-            keeps_at: Epx::ZERO,
-            scroll: Epx::ZERO,
+            keeps_at: PointEpx::ZERO,
+            scroll: PointEpx::ZERO,
             scrolls_past_end: false,
             text_top: Epx::ZERO,
         };
@@ -2696,9 +2957,10 @@ mod tests {
                 caret: None,
                 moves_by: Epx::ZERO,
                 folder: None,
+                view_width: Epx(300.0),
                 view_height: Epx(600.0),
-                keeps_at: Epx::ZERO,
-                scroll: Epx::ZERO,
+                keeps_at: PointEpx::ZERO,
+                scroll: PointEpx::ZERO,
                 scrolls_past_end: false,
                 text_top: Epx::ZERO,
             }
@@ -2981,7 +3243,7 @@ mod tests {
         let (line, plate): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00));
         laid.view.set_looks(BlockLooks { table: TableLooks { border: Some(line), header_background: Some(plate), padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, inside: RectEpx::new(0.0, 0.0, 400.0, 800.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(10.0), y: Epx(20.0) }, &look, &mut draws);
         let quads_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<RectEpx> { draws.iter().filter_map(|draw| match draw { Draw::Quad { rect, color: drawn, .. } if *drawn == color => Some(*rect), _ => None }).collect() };
@@ -3012,7 +3274,7 @@ mod tests {
         let (line, rule): (Color_Straight_Srgb_4xU8_RGBA, Color_Straight_Srgb_4xU8_RGBA) = (Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000), Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF));
         laid.view.set_looks(BlockLooks { rule: Some(rule), table: TableLooks { border: Some(line), header_background: None, padding: None }, ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(20.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, inside: RectEpx::new(0.0, 0.0, 400.0, 800.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let lines_in = |color: Color_Straight_Srgb_4xU8_RGBA| -> Vec<(RectEpx, Side)> { draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color: drawn, side } if *drawn == color => Some((*rect, *side)), _ => None }).collect() };
@@ -3047,7 +3309,7 @@ mod tests {
         let bar: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA::opaque(0xFF0000);
         laid.view.set_looks(BlockLooks { quote_bar: Some(bar), ..BlockLooks::GOGO });
         laid.lay_out(&crate::layout::FixedAdvance);
-        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, right: Epx(400.0) };
+        let look: DocumentLook = DocumentLook { font_size: Epx(21.0), zoom: 1.0, font: NO_STR, color: Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020), opacity: 1.0, selection: Color_Straight_Srgb_4xU8_RGBA::opaque(0x0000FF), highlight: Color_Straight_Srgb_4xU8_RGBA::opaque(0x00FF00), caret_line: None, inside: RectEpx::new(0.0, 0.0, 400.0, 800.0) };
         let mut draws: Vec<Draw> = Vec::new();
         push_draws(&laid.view, PointEpx { x: Epx(11.0), y: Epx(17.0) }, &look, &mut draws);
         let bars: Vec<RectEpx> = draws.iter().filter_map(|draw| match draw { Draw::Line { rect, color, side: Side::Left } if *color == bar => Some(*rect), _ => None }).collect();

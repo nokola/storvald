@@ -269,6 +269,10 @@ View projectPage background=$back {
                                 Label filePath text=$item.place, clip_text=path, font_size=11, font_color=$dim, valign=baseline
                                 // Puts the path on the clipboard.
                                 Button copyPath .QuietButton, visibility=$item.copy_shows, text="Copy", font_size=11, padding=2, padding_left=8, padding_right=8, corner_radius=4, valign=baseline, on:activate=PathCopied
+                                // Lit: long lines go on in the next row. Alt+Z
+                                // too. Not over Markdown as it reads, which
+                                // always does, nor over a picture.
+                                Button wrapLines .ToolPick, visibility=$item.wrap_shows, text="Wrap", font_size=11, font_color=$ink, padding=2, padding_left=8, padding_right=8, toggle=true, selected=$item.is_wrapped, valign=baseline, on:change=WrapToggled
                                 gap fill
                                 // What a tracker's items say, every status
                                 // of them.

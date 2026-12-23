@@ -1996,9 +1996,10 @@ impl<'a> Lay<'a> {
                 let p = self.placement(id);
                 match (p.height, p.max_height) {
                     (Len::Hug(_), Some(cap)) => {
-                        let width: Option<Epx> = inner_w.map(|w| (w - document_lane(self.page, self.res, id)).max(Epx::ZERO));
-                        let cap: Epx = (cap - inset[1] - inset[3]).max(Epx::ZERO);
-                        (w, crate::document::hug_height(self.page, self.res, id, width, statics, cap, self.text))
+                        let (across, beside): (Epx, Epx) = self.scroll_bars(id);
+                        let width: Option<Epx> = inner_w.map(|w| (w - beside).max(Epx::ZERO));
+                        let cap: Epx = (cap - inset[1] - inset[3] - across).max(Epx::ZERO);
+                        (w, crate::document::hug_height(self.page, self.res, id, width, statics, cap, self.text) + across)
                     }
                     _ => (w, statics),
                 }
@@ -3084,7 +3085,7 @@ impl<'a> Lay<'a> {
     /// Its text is no node: its blocks are laid out after the layout, under
     /// the statics (`Runtime::lay_out_documents`).
     fn place_document(&mut self, id: NodeId, inner: RectEpx) {
-        let inner: RectEpx = document_view(self.page, self.res, id, inner);
+        let inner: RectEpx = document_view(self.page, self.res, id, inner, self.scroll_axes(id).0);
         let h: Epx = self.stack_min(id, Axis::Y, Some(inner.w)).1;
         self.place_stack(id, RectEpx { h, ..inner }, Axis::Y);
     }
@@ -3469,9 +3470,10 @@ fn shown_from(align: Align, hidden: Epx) -> Epx {
 /// down only when its height is no bare hug (a hug height is as tall as
 /// its content, nothing to scroll). The one rule for layout and input.
 pub fn scroll_axes_of(page: &Page, res: &Resolved, id: NodeId) -> (bool, bool) {
-        // A Document scrolls down its text, its statics with it.
+        // A Document scrolls down its text, its statics with it, and sideways
+        // along lines that do not fold.
         if page.nodes[id].kind == Kind::Document {
-            return (false, true);
+            return (page.documents.iter().find(|view| view.node == id).is_some_and(|view| !view.is_folded(page, res)), true);
         }
         if page.nodes[id].kind.holds_rows() {
             // A List self-scrolls on its layout's axis (D121/D128): a
@@ -3537,17 +3539,14 @@ pub(crate) fn lanes_of_both_ways(page: &Page, res: &Resolved, id: NodeId) -> (Ep
     (thick, thick)
 }
 
-/// The room a Document holds beside its text for its scroll bar.
-fn document_lane(page: &Page, res: &Resolved, id: NodeId) -> Epx {
-    if holds_lane(res, page, id) { res.zoomed(id, SCROLL_BAR_EPX) } else { Epx::ZERO }
-}
-
 /// `inner`, a Document's box inside its border and padding, less the room its
-/// scroll bar holds.
+/// scroll bars hold: with `goes_sideways`, for lines that do not fold, under
+/// its text too.
 ///
 /// Needed the same in the layout and in the Document's lay-out.
-pub(crate) fn document_view(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx) -> RectEpx {
-    beside_lanes(page, res, id, inner, Epx::ZERO, document_lane(page, res, id))
+pub(crate) fn document_view(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx, goes_sideways: bool) -> RectEpx {
+    let lane: Epx = if holds_lane(res, page, id) { res.zoomed(id, SCROLL_BAR_EPX) } else { Epx::ZERO };
+    beside_lanes(page, res, id, inner, if goes_sideways { lane } else { Epx::ZERO }, lane)
 }
 
 /// `inner` less the room its box `id` holds for its bars: `across` high for
@@ -3567,13 +3566,16 @@ fn beside_lanes(page: &Page, res: &Resolved, id: NodeId, inner: RectEpx, across:
 /// How far a Scroll, a List or a Document moves what it holds, left and up: its
 /// offset (`Resolved::scroll`) on each axis it pans, zero on the other.
 /// Zero for a box of any other kind.
+///
+/// A Document's lines go left by themselves (`DocumentView::sideways`): the
+/// nodes written in it stay in view.
 fn pan_of(page: &Page, res: &Resolved, id: NodeId) -> PointEpx {
     if !page.nodes[id].kind.is_scroller() {
         return PointEpx::ZERO;
     }
     let offset: PointEpx = res.scroll.get(id.index()).copied().unwrap_or(PointEpx::ZERO);
     let (pans_x, pans_y): (bool, bool) = scroll_axes_of(page, res, id);
-    PointEpx { x: if pans_x { offset.x } else { Epx::ZERO }, y: if pans_y { offset.y } else { Epx::ZERO } }
+    PointEpx { x: if pans_x && page.nodes[id].kind != Kind::Document { offset.x } else { Epx::ZERO }, y: if pans_y { offset.y } else { Epx::ZERO } }
 }
 
 fn content_free(page: &Page, res: &Resolved, id: NodeId) -> bool {

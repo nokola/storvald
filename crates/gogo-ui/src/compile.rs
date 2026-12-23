@@ -1102,7 +1102,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         _ if kind == Kind::Run => format!("`{word}=` on a Run — a Run is a format on its Label's words, and takes `font=`, `font_size=`, `font_color=`, `background=`, `bold=`, `italic=`, `underline=` and `url=`; the Label takes the box's words"),
         // Its text is code's, as long as a file: `text=` would be a
         // Label's text, laid out whole.
-        PropKey::Text | PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), and its lines wrap at its width; a short text a file writes is a Label's"),
+        PropKey::Text | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::Document => format!("`{word}=` on a Document — code writes a Document's text (`set_markdown`, `set_text`), its lines start at its left edge, and they fold at its width with `wrap=true`; a short text a file writes is a Label's"),
         PropKey::Text if kind == Kind::DropDown => "`text=` on a DropDown — it shows the words of the row that is picked (`Radio small text=\"Small\"`), so it has none of its own".to_string(),
         PropKey::Wrap | PropKey::ClipText | PropKey::TextHalign | PropKey::TextValign if kind == Kind::DropDown => format!("`{word}=` on a DropDown — it shows the row picked on one line, from its left edge, cut where the box ends"),
         PropKey::Url => format!("`url=` is a Run's word: the address a press on the words a Label's `text=rich\"…\"` marks with `[words](name)` opens — a {name} opens an address from code, with its `on:activate=`"),
@@ -9415,13 +9415,14 @@ impl<'a> Compiler<'a> {
     /// say why.
     ///
     /// Gotcha: a List and a Tabs lay their rows out one way or the other by
-    /// their `layout`, which a `when` may change: any side is taken there.
+    /// their `layout`, which a `when` may change: any side is taken there. In a
+    /// Document too, whose `wrap=` and whose text say whether it goes sideways.
     fn scrollbar_side_guard(&mut self, n: &AstNode, kind: Kind) {
         let Some(written) = n.props.iter().find(|q| q.key == "scrollbar_side") else { return };
         let Some(side) = written.value.as_ident() else { return };
         let goes_sideways: bool = matches!(side.to_ascii_lowercase().as_str(), "top" | "bottom");
         let (pans_sideways, pans_down): (bool, bool) = match kind {
-            Kind::Tree | Kind::Document => (false, true),
+            Kind::Tree => (false, true),
             Kind::Scroll => match n.props.iter().find(|q| q.key == "allow").and_then(|q| q.value.as_ident()) {
                 Some("horizontal") => (true, false),
                 Some("both") => (true, true),

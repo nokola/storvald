@@ -16,7 +16,7 @@ const ARROW_SCROLL_EPX: Epx = Epx(48.0);
 impl Input {
     /// Scrolls the Document that has the keyboard: Up and Down by a little, Page
     /// Up and Page Down by a view, with a few lines of the last one kept, Home
-    /// and End to its ends.
+    /// and End to its ends; Left and Right along lines that do not fold.
     ///
     /// Not in one that is typed in, whose caret has these keys, nor in one that
     /// shows whole: there the arrows go to the next box.
@@ -25,11 +25,24 @@ impl Input {
     /// a person who holds Down to read on stays in the text.
     pub(super) fn scroll_text_by_key(&mut self, page: &Page, rt: &mut Runtime, res: &Resolved, rects: &[RectEpx], k: Key, mods: Mods) -> bool {
         let Some(document) = self.focus.filter(|focus: &NodeId| page.nodes[*focus].kind == Kind::Document && !rt.is_editable(page, *focus)) else { return false };
-        let range: Epx = scroll_range_now(page, rt, res, rects, document)[1];
-        if range <= Epx::ZERO || mods.alt {
+        let [across, range]: [Epx; 2] = scroll_range_now(page, rt, res, rects, document);
+        if mods.alt {
             return false;
         }
         let now: PointEpx = rt.scroll_of(document);
+        let sideways: Option<Epx> = match k {
+            Key::Left => Some(now.x - ARROW_SCROLL_EPX),
+            Key::Right => Some(now.x + ARROW_SCROLL_EPX),
+            _ => None,
+        };
+        if let Some(to) = sideways.filter(|_| across > Epx::ZERO) {
+            self.flings.take(|fling| fling.scroll == document);
+            rt.set_scroll(document, PointEpx { x: to.clamp(Epx::ZERO, across), ..now });
+            return true;
+        }
+        if range <= Epx::ZERO {
+            return false;
+        }
         let height: Epx = rects[document].h;
         let a_view: Epx = (height - ARROW_SCROLL_EPX).max(height / 2.0);
         let to: Epx = match k {

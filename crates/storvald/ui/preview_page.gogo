@@ -121,7 +121,7 @@ page {
             // reader selects and copies (a press and a drag, Ctrl+A,
             // Ctrl+C), as tall as they are, to a cap, then it scrolls.
             Document problem width=fill, height=hug, max_height=96, padding=6, padding_left=16, padding_right=16,
-                font_size=12, font_color=$warn, visibility=gone
+                font_size=12, font_color=$warn, wrap=true, visibility=gone
             // What the mistake's code means, from gogo's error catalog,
             // selected and copied as the mistake is. It shares the room
             // under the mistake with the last page the file made with

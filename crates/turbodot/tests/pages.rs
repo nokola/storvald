@@ -855,6 +855,43 @@ fn the_wheel_scrolls_what_a_finger_would() {
     assert_eq!(turned(380.0, 280.0, -1.0), (Epx::ZERO, Epx(700.0)), "over a Button");
 }
 
+/// Two fingers that go sideways on a touchpad move what pans sideways, and pass
+/// over a list that goes down only. In a text whose lines do not fold they and
+/// the wheel with Shift go along the lines, the wheel alone down.
+///
+/// Red when the end of a long line cannot be reached with a touchpad, or a list
+/// goes down as the hand goes sideways.
+#[test]
+fn a_touchpad_goes_sideways() {
+    let assets: UiAssets = assets();
+    let mut stack: PageStack = PageStack::new();
+    let id: PageId = stack.add(PageUi::new(page(UNDER_AN_OVERLAY)));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let mut swiped = |x: f32, y: f32| -> (bool, Epx, Epx) {
+        let is_taken: bool = stack.get_mut(id).scroll_sideways(PointEpx::new(x, y), -1.0);
+        stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+        let of = |name: &str| stack.get(id).scroll_of(node(&stack, id, name));
+        (is_taken, of("all").y, of("strip").x)
+    };
+    let notch: Epx = Epx(48.0);
+    assert_eq!(swiped(300.0, 200.0), (false, Epx::ZERO, Epx::ZERO), "over a list that goes down only");
+    assert_eq!(swiped(100.0, 75.0), (true, Epx::ZERO, notch), "over a strip");
+
+    let text: PageId = stack.add(PageUi::new(page("View page { Document doc width=fill, height=fill }")));
+    let doc: NodeId = node(&stack, text, "doc");
+    stack.get_mut(text).set_text(doc, &format!("{}\n", "a long line of code ".repeat(20)).repeat(100));
+    stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+    let at: PointEpx = PointEpx::new(100.0, 75.0);
+    let mut turned = |turn: &dyn Fn(&mut PageUi) -> bool| -> PointEpx {
+        assert!(turn(stack.get_mut(text)));
+        stack.frame(0.0, SIZE, EPX, &platform(), &assets);
+        stack.get(text).scroll_of(doc)
+    };
+    assert_eq!(turned(&|page| page.scroll_sideways(at, -1.0)), PointEpx { x: notch, y: Epx::ZERO });
+    assert_eq!(turned(&|page| page.scroll_by_wheel(at, -1.0, Mods::SHIFT)), PointEpx { x: notch * 2.0, y: Epx::ZERO });
+    assert_eq!(turned(&|page| page.scroll_by_wheel(at, -1.0, Mods::NONE)), PointEpx { x: notch * 2.0, y: notch });
+}
+
 /// A drop-down of forty rows over a page that scrolls.
 fn long_drop_down() -> String {
     let rows: String = (0..40).map(|at| format!("Radio row{at} text=\"Row {at}\"\n")).collect();

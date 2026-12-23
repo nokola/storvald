@@ -6065,7 +6065,7 @@ impl Runtime {
         let Some(kept) = self.document_sources.iter_mut().find(|kept| kept.node == node) else { return };
         let len: usize = kept.text().len();
         let (start, end): (SourceByte, SourceByte) = (SourceByte(places.start.0.min(len)), SourceByte(places.end.0.min(len)));
-        kept.reveal = Some(start);
+        kept.reveal = Some((start, end.max(start)));
         kept.top = None;
         self.ask_select(node, SelectAsk::Places { start, end: end.max(start) });
     }
@@ -6228,9 +6228,9 @@ impl Runtime {
         let view = page.documents.iter().find(|view| view.node == node)?;
         let rect: RectEpx = *rects.get(node.index())?;
         let (font, _, _, _): (StrId, Epx, Epx, Epx) = view.rows_look();
-        let shown: RectEpx = view.place_rect(editing.text.text(), place, (font != NO_STR).then(|| &*page.strings[font]), text)?;
-        let shown: RectEpx = RectEpx { x: rect.x + shown.x, y: rect.y + shown.y, ..shown };
-        (shown.bottom() > rect.y && shown.y < rect.bottom()).then_some(shown)
+        let own: RectEpx = view.place_rect(editing.text.text(), place, (font != NO_STR).then(|| &*page.strings[font]), text)?;
+        let shown: RectEpx = RectEpx { x: rect.x + own.x, y: rect.y + own.y, ..own };
+        (shown.bottom() > rect.y && shown.y < rect.bottom() && !view.is_beside_view(own)).then_some(shown)
     }
 
     /// The `on:select` events of the Documents whose selection the last
@@ -6745,7 +6745,8 @@ impl Runtime {
                 w: rect.w - pad[0] - pad[2] - border * 2.0,
                 h: (rect.h - pad[1] - pad[3] - border * 2.0).max(Epx::ZERO),
             };
-            let inner: RectEpx = crate::layout::document_view(page, res, node, inner);
+            let is_folded: bool = view.is_folded(page, res);
+            let inner: RectEpx = crate::layout::document_view(page, res, node, inner, !is_folded);
             let font_size: Epx = res.text_size(page, node);
             // The Document's `spacing=` is the room under its statics, as a
             // Column's is between its children; the room between blocks is
@@ -6766,12 +6767,12 @@ impl Runtime {
             }
             let text_top: Epx = statics_bottom.map_or(Epx::ZERO, |bottom| bottom + spacing);
             let font: StrId = res.font(page, node).unwrap_or(NO_STR);
-            let scroll: Epx = self.scroll.get(node.index()).map_or(Epx::ZERO, |offset| offset.y);
+            let scroll: PointEpx = self.scroll_of(node);
             // Moved out while the view lays out, and back after: the view
             // reads it, and the selection below writes its source.
             let folder: Option<PathBuf> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.folder.take());
             if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node) {
-                view.reveal = kept.reveal.take().map(|place| view.sources.words_at(place));
+                view.reveal = kept.reveal.take();
                 view.top_block = kept.top.take().map(|place| view.block_with(place));
             }
             // The Checks of its tasks, by its text theme's template: Check
@@ -6785,24 +6786,27 @@ impl Runtime {
             let gutter: Epx = if is_numbered { crate::document::line_number_room(view, view.blocks.len(), font_size, font_name, text) } else { Epx::ZERO };
             view.gutter = gutter;
             let inner: RectEpx = RectEpx { x: inner.x + gutter, w: (inner.w - gutter).max(Epx::ZERO), ..inner };
+            let measure: crate::document::Measure = crate::document::Measure::of(page, res, node, &looks, if is_folded { inner.w } else { crate::document::UNFOLDED_WIDTH });
+            let rows_width: Epx = measure.words_width(crate::blocks::BlockKind::Line);
             // Out while the view lays out, as the folder is.
             let mut editing: Option<Box<Editing>> = sources.iter_mut().find(|kept| kept.node == node).and_then(|kept| kept.edit.take());
             let (mut caret, mut moves_by): (Option<crate::document::edit::CaretRow>, Epx) = (None, Epx::ZERO);
             if let Some(editing) = editing.as_deref_mut().filter(|editing| editing.is_reveal_owed) {
-                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).zoomed(zoom);
+                let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, rows_width, inner.h).zoomed(zoom);
                 caret = Some(view.caret_row(&editing.text, &mut rows));
                 moves_by = rows.rows_height(editing.text.text(), std::mem::take(&mut editing.rows_to_move));
                 editing.is_reveal_owed = false;
             }
             let at: crate::document::ViewPlace<'_> = crate::document::ViewPlace {
-                measure: crate::document::Measure::of(page, res, node, &looks, inner.w),
+                measure,
                 font: font_name,
                 caret,
                 moves_by,
                 bullet: if looks.bullet == NO_STR { crate::document::BULLET } else { &page.strings[looks.bullet] },
                 folder: folder.as_deref(),
+                view_width: inner.w,
                 view_height: inner.h,
-                keeps_at: self.zooms.held_at().filter(|at| rect.contains(*at)).map_or(Epx::ZERO, |at| (at.y - inner.y).max(Epx::ZERO)),
+                keeps_at: self.zooms.held_at().filter(|at| rect.contains(*at)).map_or(PointEpx::ZERO, |at| PointEpx { x: (at.x - inner.x).max(Epx::ZERO), y: (at.y - inner.y).max(Epx::ZERO) }),
                 scroll,
                 scrolls_past_end: res.bool(page, node, PropKey::ScrollPastEnd).unwrap_or(false),
                 text_top,
@@ -6814,7 +6818,7 @@ impl Runtime {
             // Each shown task's Check where its box is, as the Document's
             // blocks are drawn (`document::push_draws`): from its block's
             // top left, which a renderer rounds to a whole pixel.
-            let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - laid.scroll };
+            let origin: PointEpx = rect.origin() + view.text_place();
             for (&(check, place), block) in view.task_places.iter().zip(&view.task_blocks) {
                 if let Some(at) = rects.get_mut(check.index()) {
                     *at = RectEpx { x: text.on_pixel(block.x + origin.x) + place.x, y: text.on_pixel(block.y + origin.y) + place.y, w: place.w, h: place.h };
@@ -6826,7 +6830,7 @@ impl Runtime {
             // the blocks shown now, then the marks of its words.
             if let Some(editing) = editing.as_deref_mut() {
                 if let Some(kept) = sources.iter_mut().find(|kept| kept.node == node && !kept.asks.is_empty()) {
-                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, inner.w.max(Epx(1.0)), inner.h).zoomed(zoom);
+                    let mut rows: DocumentRows<'_> = DocumentRows::new(text, font_name, font_size, rows_width, inner.h).zoomed(zoom);
                     view.press_carets(&kept.asks, editing, &mut rows);
                     kept.asks.clear();
                 }
@@ -6875,13 +6879,14 @@ impl Runtime {
                 view.set_link(kept.link);
             }
             is_changed |= view.place_link(laid.is_changed, &at, &page.rich_texts, text);
-            if laid.scroll != scroll {
-                self.scroll[node].y = laid.scroll;
+            self.scroll[node].x = laid.scroll.x;
+            if laid.scroll.y != scroll.y {
+                self.scroll[node].y = laid.scroll.y;
                 // One sum a Document: a drag or a glide that hears of the
                 // moves late hears all of them, and the list stays short.
                 match self.scroll_shifts.iter_mut().find(|(shifted, _)| *shifted == node) {
-                    Some((_, shift)) => *shift += laid.scroll - scroll,
-                    None => self.scroll_shifts.push((node, laid.scroll - scroll)),
+                    Some((_, shift)) => *shift += laid.scroll.y - scroll.y,
+                    None => self.scroll_shifts.push((node, laid.scroll.y - scroll.y)),
                 }
             }
             if is_changed {
@@ -8454,6 +8459,7 @@ impl Runtime {
             view.node.hash(&mut hasher);
             view.taps_serial.hash(&mut hasher);
             view.scroll.0.to_bits().hash(&mut hasher);
+            view.sideways.0.to_bits().hash(&mut hasher);
             view.text_origin.x.0.to_bits().hash(&mut hasher);
             view.text_origin.y.0.to_bits().hash(&mut hasher);
         }
@@ -8485,8 +8491,8 @@ impl Runtime {
         // A Document's, kept from the text's top-left: moved to where the
         // text sits in the Document at its offset.
         for view in &page.documents {
-            let (dx, dy): (Epx, Epx) = (view.text_origin.x, view.text_origin.y - view.scroll);
-            places.extend(view.taps.iter().map(|place| TapPlace { rect: RectEpx { x: place.rect.x + dx, y: place.rect.y + dy, ..place.rect }, ..*place }));
+            let origin: PointEpx = view.text_place();
+            places.extend(view.taps.iter().map(|place| TapPlace { rect: RectEpx { x: place.rect.x + origin.x, y: place.rect.y + origin.y, ..place.rect }, ..*place }).filter(|place| !view.is_beside_view(place.rect)));
         }
         self.tap_scratch = found;
         self.resolved.tap_places = places;
@@ -10022,7 +10028,7 @@ fn rows_of<'a>(page: &'a Page, view: &crate::document::DocumentView, measure: &'
 fn document_rows<'a>(page: &'a Page, node: NodeId, measure: &'a dyn TextMeasure) -> DocumentRows<'a> {
     match page.documents.iter().find(|view| view.node == node) {
         Some(view) => rows_of(page, view, measure),
-        None => DocumentRows::new(measure, None, crate::layout::DEFAULT_FONT_SIZE, Epx(1.0e7), Epx(1.0e7)),
+        None => DocumentRows::new(measure, None, crate::layout::DEFAULT_FONT_SIZE, crate::document::UNFOLDED_WIDTH, crate::document::UNFOLDED_WIDTH),
     }
 }
 
@@ -10069,7 +10075,7 @@ struct DocumentSource {
     /// frame (`Runtime::ask_select`).
     asks: Vec<SelectAsk>,
     /// A place the next frame brings into view (`Runtime::select_places`).
-    reveal: Option<SourceByte>,
+    reveal: Option<(SourceByte, SourceByte)>,
     /// A place the next frame puts at the view's top
     /// (`Runtime::set_place_at_top`).
     top: Option<SourceByte>,

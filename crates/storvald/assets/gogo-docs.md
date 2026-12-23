@@ -231,6 +231,7 @@ Document notes width=fill, height=fill, padding=12, on:run_activate=linkPressed 
 - **Its text** comes from code: `set_markdown`, `set_text` for plain text, `append_markdown` for words at the end. `text_reader` and `set_read_text` read a long file on another thread.
 - **The person** selects its words with the mouse or a held finger, and copies them. The arrows, Page Up, Page Down, Home and End scroll it. A press on a link of its own text goes to `on:run_activate=`, then a web address opens in the browser. A link in a Label that stands in it is the Label's: its `Run` hears the press, `on:activate=`. With `on:task_toggle=` a task (`- [ ] buy milk`) can be ticked, and `TaskToggle::write_into` writes the tick into the text.
 - **Code** reads what is selected with `selected_source` or `selected_words`, and hears of it with `on:select=`. `select_places` selects a place and scrolls to it, `highlight_places` marks many. `find_words` gives them every place that shows some words: a find bar.
+- **A long line** of plain text or code goes on past the edge, and the text scrolls sideways. `wrap=true` folds it. Markdown always folds.
 - **Its look**: `text_theme=` for the parts of a Markdown text, `selection_color=`, `highlight_color=`, `bars=`.
 - **As a code editor**: `editable=true`, to type in it with many carets and undo, `line_numbers=true`, `caret_line_color=`, `scroll_past_end=true`. `on:edit=` hears each change, `on:change=` that the keyboard left a changed text. `source_of` reads the text; `edit_text`, `undo` and `redo` change it from code.
 
@@ -4917,7 +4918,9 @@ Label help text="Hold Ctrl and turn the wheel to zoom the page.", width=160,
     wrap=true
 ```
 
-It needs a width to fold at: `width=`, `max_width=`, or `width=fill` in a box that has one. To cut a long text in place of folding it, write `clip_text=end`.
+In a `Document` it folds the lines of plain text and code, which go on past its edge without it. Its Markdown always folds.
+
+A Label needs a width to fold at: `width=`, `max_width=`, or `width=fill` in a box that has one. To cut a long text in place of folding it, write `clip_text=end`.
 
 <!-- property zoom, step zoom -->
 Makes a box and all in it larger, and lays it out again: letters, room, rows. 1 is the size as written, 0.1 the least, 10 the most. In a box that is zoomed too, the two multiply.
@@ -9806,7 +9809,8 @@ fn loaded(&mut self, host: &mut Host<AppState>) {
 
 - **It scrolls itself**, with the wheel, a finger and its bar. Never put
   it in a `Scroll`.
-- `set_text` shows plain text, a block a line: a log, a file of code.
+- `set_text` shows plain text, a block a line: a log, a file of code. A long
+  line goes on past the edge; `wrap=true` on the Document folds it.
 - **A file with pictures beside it**: `set_markdown_in(NAMES.sample,
   &text, folder)` reads `![Our lake](lake.jpg)` from that folder.
 - **A long file**: read it into blocks on the thread that reads it from
@@ -9933,6 +9937,9 @@ let is_unsaved: bool = host.ui.runtime.is_changed(NAMES.file);
   `edit_text`: Ctrl+Z still takes it out.
 - Ctrl+Tab still goes to the next tab; Tab indents.
 - **`caret_line_color=#FFFFFF0C`** marks the line the caret is on.
+- **Long lines go on past the edge**, and the text scrolls sideways. `wrap=true`
+  folds them. To let the person choose, turn it from code, and keep their pick:
+  `host.ui.runtime.set_prop(NAMES.file, prop::WRAP, wraps)`.
 - **`scroll_past_end=true`** lets the last line come up to the top of the
   view, as VS Code does. Leave it out for a log or a chat, whose newest
   words belong at the bottom.

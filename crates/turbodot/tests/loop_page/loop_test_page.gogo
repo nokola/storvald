@@ -28,7 +28,7 @@ View loopTestPage {
         // Below everything else: no place above it changes.
         Input secondField width=320, height=40
         Surface grid draw=commands, width=320, height=40, interactive=true, on:pointer=GridPressed, on:key=GridKey
-        Document notes width=320, height=100, editable=true
+        Document notes width=320, height=100, editable=true, wrap=true
         Label words text="Words"
     }
 }

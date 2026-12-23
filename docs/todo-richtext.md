@@ -101,8 +101,9 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT28: A tap on a task's words does not tick it | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): a tap on a task's words ticks it (`Tap::Task`); was TODO; the user 2026-12-13: "Clicking 'a task done' should check/uncheck its task. Right now only clicking the small checkbox does it"; "fix all" | DESIGN | in a Markdown task list, only a tap on the small box ticks a task; a tap on the task's words does nothing |
 | RT29: The mouse shows no hand over a link, and the tour's Markdown links have no underline | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-13 (Claude): the hand over a link's words (`MouseCursor`), the tour's links underlined; the cursor in a real window is for the user's eyes; was TODO; the user 2026-12-13: "undeline hyperlinks, change mouse cursor to 'hand' (appropriate for the OS)"; "fix all" | DESIGN | over a link the mouse stays an arrow; in the tour's Text page the Document's links are colored and not underlined |
 | RT30: A page cannot say which cursor the mouse shows over a box, and the mouse shows no text cursor over words it can select | P3 | <span style='color:red'>TODO</span> PROPOSED by Claude 2026-12-13, not agreed: a `cursor=` word (`cursor=hand`, `text`, `arrow`), and the text cursor by itself over an Input and a Document's words | DESIGN | over a field or a text the reader can select the mouse stays an arrow; a page cannot give a custom button the hand |
-| RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user), waits for their go; asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
-| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:red'>TODO</span> DECIDED 2026-12-22 (the user), waits for their go; asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
+| RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 (Claude); DECIDED 2026-12-22 (the user); asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
+| RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 (Claude); DECIDED 2026-12-22 (the user); asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
+| RT33: A row of thousands of letters is laid out and walked whole | P3 | <span style='color:red'>TODO</span> found 2026-12-22 (Claude), measured with RT32 | DESIGN | a file of 1 MB in one line opens in 0.1 s, and its scroll costs 4 ms a frame |
 
 ## The points
 
@@ -3757,6 +3758,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     words (`TextReader::read_code`, colors that only paint, as above);
     Storvald finds words in a file (Ctrl+F). PENDING - the rest above:
     tab stops, lines that do not wrap, editing.
+  - Lines that do not wrap: since RT32.
 
 - P3 · <span style='color:red'>TODO</span> · **RT13: Pictures and previews inside code.**
   The user, 2026-12-11: "another idea I have - code with embedded
@@ -4805,7 +4807,7 @@ For goal 5, PROPOSED by Claude, not agreed:
   with `cursor=hand`, for the hand.
   DESIGN, confidence medium.
 
-- P2 · <span style='color:red'>TODO</span> · **RT31: Alt and a drag makes a box of carets from the press.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT31: Alt and a drag makes a box of carets from the press.**
   Asked 2026-12-22 by another project, which has a patch on `333a02fc`
   (not read here): "could it make a box of carets from where you press, like
   Notepad++? […] For everybody, or as a setting on the Document?"
@@ -4826,8 +4828,14 @@ For goal 5, PROPOSED by Claude, not agreed:
   DESIGN.
   - DECIDED 2026-12-22 (the user): as proposed. "don't write any code until I
     say go since other session is working".
+  - SHIPPED 2026-12-22 (Claude), after the user's "write from scratch":
+    `TextEdit::press_added` and `drag_added` (`crates/gogo-edit`), which keep the
+    carets of before the press and give them back in its row. A shake of the hand
+    over one letter is a click still. A Document that is only read has one
+    selection, so no box. Checks: `alt_and_a_drag_add_a_word_or_make_a_box`
+    (`tests/document_edit.rs`), and random presses and drags (`tests/random.rs`).
 
-- P2 · <span style='color:red'>TODO</span> · **RT32: A Document whose lines do not fold (`wrap=false`).**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT32: A Document whose lines do not fold (`wrap=false`).**
   Asked 2026-12-22 by another project, which has a patch on `333a02fc`
   (not read here): "so long lines run on and scroll sideways […] Is `wrap=`
   the right word?"
@@ -4866,6 +4874,46 @@ For goal 5, PROPOSED by Claude, not agreed:
     rows; Storvald's editor starts with wrap off; `problem` gets `wrap=true`;
     the toggle as proposed: "just "Wrap" that lights up is good". Nothing is
     open; the code waits for the user's go.
+  - SHIPPED 2026-12-22 (Claude), after the user's "write from scratch". Lines go
+    on past the edge, the numbers stay, and the bar at the bottom is as long as
+    the widest line, in view or not: a line not laid out yet counts by its
+    letters. Beyond what was agreed: a touchpad's swipe sideways, a pan with the
+    middle button, and Left and Right in a text that is only read. Checks:
+    `tests/document_edit/wrap.rs` (gogo-ui), `a_touchpad_goes_sideways`
+    (turbodot), `wrap_folds_the_lines_of_every_file` and, on a GPU,
+    `long_lines_are_drawn` (Storvald).
+  - Found by the full test run and fixed: a caret that code puts at a line's end
+    was read as the start of the next line, so the view did not go to it, and
+    Storvald's list of words closed after a word picked near the pane's edge
+    (`DocumentView::block_and_letter`, `FilePage::offer_words`; check:
+    `what_comes_next_is_offered_at_the_edge_of_the_pane`).
+  - Timed 2026-12-22 (Claude; release, one PC, a view of 1,200 by 900), before and
+    after, with no `wrap` word:
+
+    | A file of 1 MB | Opens | A letter typed | The renderer, a frame |
+    |---|---|---|---|
+    | lines of 75 letters | 16 to 18 ms | 0.17 to 0.20 ms | 0.17 to 0.18 ms |
+    | lines of 3,000 letters | 1.8 to 3.4 ms | 2.0 to 2.0 ms | 0.23 to 1.0 ms |
+    | one line | 22 to 98 ms | 20 to 22 ms | 0.46 to 3.8 ms |
+
+    With `wrap=true` each is as before. The rest of the last two rows is RT33.
+  - NOT CHECKED: a phone.
+
+- P3 · <span style='color:red'>TODO</span> · **RT33: A row of thousands of letters is laid out and walked whole.**
+  Found 2026-12-22 with RT32. A line that does not fold is one row, and a very
+  long one is rows of 4,000 letters (`document/pieces.rs`). A view of 45 such rows
+  lays out 180,000 letters to show 6,000 of them, and the renderer looks at each
+  to leave out those beside the view (`quad_is_outside`, `crates/gogo-wgpu`).
+  USER SEES: a file of 1 MB in one line (JSON, a minified script) opens in 0.1 s
+  instead of 0.02 s; each frame of its scroll costs 4 ms of the CPU; one typed
+  letter in about 60 takes 0.09 s. Code with lines of a usual length costs what
+  it did.
+  PROPOSED by Claude 2026-12-22, not agreed: the renderer starts at the first
+  letter in view and stops at the last, which a row's letters, sorted from left
+  to right, allow. Later, if a person notices the open: shorter pieces, laid out
+  only where they show.
+  Check: the three rows of RT32's table again.
+  DESIGN, confidence medium.
 
 ## What is out there
 

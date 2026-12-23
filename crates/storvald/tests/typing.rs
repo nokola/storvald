@@ -206,7 +206,7 @@ impl Open {
         let code: RectEpx = self.rect(path, FILE.code);
         self.in_file(path, |_, host| {
             let lines = host.ui.draws.iter().filter_map(|draw| match draw {
-                Draw::Line { rect, color, .. } if rect.h == thickness && code.contains(rect.center()) => Some(color.0.iter().map(|part| format!("{part:02X}")).collect::<String>()),
+                Draw::Line { rect, color, .. } if rect.h == thickness && code.contains(rect.origin()) => Some(color.0.iter().map(|part| format!("{part:02X}")).collect::<String>()),
                 _ => None,
             });
             lines.collect()
@@ -1395,7 +1395,7 @@ fn a_pictures_name_leads_to_the_picture() {
 /// theme has no more.
 #[test]
 fn colors_show_under_their_words() {
-    let mut open: Open = Open::with("typing_bars", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("notes.md", "Blue is #5B8CFF.\n"), ("own.gogo", "\ntheme {\n  $own = #112233\n}\nView v {\n  Panel p background=$own\n}\n")]);
+    let mut open: Open = Open::with("typing_bars", &[("look.gogo", LOOK_FILE), ("menu.gogo", MENU_FILE), ("notes.md", "Blue is #5B8CFF.\n"), ("own.gogo", "\ntheme {\n  $own = #112233\n}\nView v background=$own {\n}\n")]);
     open.show("look.gogo");
     open.type_at_start("look.gogo", " ");
     open.key(Key::Char('z'), Mods::CTRL);
@@ -1515,6 +1515,25 @@ fn a_word_is_picked_from_the_list() {
     open.program.back();
     open.key(Key::Char('z'), Mods::CTRL);
     assert_eq!((open.line(WORDS), open.offered(WORDS)), ("        Label ok halign=center|".to_string(), vec![]), "taking back opens none");
+}
+
+/// A word picked at the pane's right edge has its caret past the edge until the
+/// text scrolls to it. The list of what comes next opens there all the same.
+///
+/// Red when that list is gone in a file with a line past the edge.
+#[test]
+fn what_comes_next_is_offered_at_the_edge_of_the_pane() {
+    let mut open: Open = words_open("typing_words_edge");
+    let long: String = format!("// {}\n", "far ".repeat(60));
+    open.in_file(WORDS, |_, host| host.ui.edit_text(FILE.code, [(SourceByte(0)..SourceByte(0), long.as_str())])).expect("a place of the text");
+    open.caret_after(WORDS, WORDS_LINE);
+    open.type_words("Label text=\"Some words here\", font_c");
+    assert_eq!(open.offered(WORDS), ["> font_color a color"]);
+    open.key(Key::Enter, Mods::NONE);
+    assert_eq!(open.line(WORDS), "        Label text=\"Some words here\", font_color=|");
+    assert_eq!(open.offered(WORDS).first().map(String::as_str), Some("> $accent look.gogo"));
+    let (code, list): (RectEpx, RectEpx) = (open.rect(WORDS, FILE.code), open.rect(WORDS, FILE.word_rows));
+    assert!(code.contains(open.place_box(WORDS, "font_color=").origin()) && list.right() <= code.right(), "{list:?} in {code:?}");
 }
 
 /// The list goes away by Esc, by an arrow to the side, by a click, at a whole
@@ -2285,4 +2304,97 @@ fn docs_are_drawn() {
     frame(&mut open.program);
     let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures/text_menu.png"));
     gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+}
+
+/// Long lines of a file go on past the edge of its pane, and "Wrap" over it
+/// folds them, in every open file and at the next start; Alt+Z turns it too. It
+/// does not stand over a Markdown file as it reads, whose words always fold, nor
+/// over a picture.
+///
+/// Red when one file folds and the next does not, or "Wrap" is lit and the lines
+/// go on.
+#[test]
+fn wrap_folds_the_lines_of_every_file() {
+    let long: String = format!("{}end\nlast", "word ".repeat(100));
+    let mut open: Open = Open::with("wrap", &[("a.txt", &long), ("b.txt", &long), ("a.md", &long), ("a.png", "no picture")]);
+    let wrap = |open: &Open, path: &str| -> Option<bool> {
+        let button: NodeId = PROJECT.open_files.at(open.pane(path).expect("an open file")).wrap_lines.node();
+        let page: &PageUi = content(&open.program);
+        (!page.runtime.resolved().gone(&page.page, button)).then(|| page.is_checked(button))
+    };
+    // How far the lines go sideways, and down.
+    let range = |open: &mut Open, path: &str| -> (Epx, Epx) { open.in_file(path, |_, host| host.ui.scroll_range(FILE.code)).to_array().into() };
+    open.show("a.txt");
+    frames_asked_for(&mut open.program);
+    let before: (Epx, Epx) = range(&mut open, "a.txt");
+    // Its tab stays as the next file opens.
+    open.program.with_child_page(SHELL.content, |project: &mut storvald::project_page::ProjectPage, host| project.keep_file(host, "a.txt"));
+    assert_eq!(wrap(&open, "a.txt"), Some(false));
+    assert!(before.0 > Epx(1000.0), "{before:?}");
+    // The caret brings the end of a long line into view.
+    open.press("a.txt", FILE.code);
+    open.key(Key::Home, Mods::CTRL);
+    open.key(Key::End, Mods::NONE);
+    assert_eq!(open.in_file("a.txt", |_, host| host.ui.scroll_of(FILE.code).x), before.0);
+
+    let button: NodeId = PROJECT.open_files.at(open.pane("a.txt").expect("open")).wrap_lines.node();
+    let at: PointEpx = content(&open.program).layout().expect("laid out").rect(button).center();
+    tap_at(&mut open.program, at);
+    frames_asked_for(&mut open.program);
+    assert_eq!((wrap(&open, "a.txt"), range(&mut open, "a.txt").0), (Some(true), Epx::ZERO));
+    assert_eq!(open.in_file("a.txt", |_, host| host.ui.scroll_of(FILE.code).x), Epx::ZERO);
+    assert!(open.program.app().settings.wraps_lines && storvald::settings::Settings::read(&open.place.data.join("settings.json")).wraps_lines, "kept");
+    // The next file folds from its first frame on, and Alt+Z turns both.
+    open.show("b.txt");
+    frames_asked_for(&mut open.program);
+    assert_eq!((wrap(&open, "b.txt"), range(&mut open, "b.txt").0), (Some(true), Epx::ZERO));
+    open.press("b.txt", FILE.code);
+    open.key(Key::Char('z'), Mods { alt: true, ..Mods::NONE });
+    frames_asked_for(&mut open.program);
+    assert_eq!((wrap(&open, "b.txt"), wrap(&open, "a.txt"), range(&mut open, "b.txt").0), (Some(false), Some(false), before.0));
+    assert_eq!(open.text("b.txt"), long, "no letter is typed");
+
+    open.show("a.md");
+    frames_asked_for(&mut open.program);
+    assert_eq!(wrap(&open, "a.md"), None, "as it reads");
+    open.key(Key::Char('z'), Mods { alt: true, ..Mods::NONE });
+    assert!(!open.program.app().settings.wraps_lines, "nothing to turn");
+    open.press("a.md", FILE.edit_toggle);
+    frames_asked_for(&mut open.program);
+    assert_eq!(wrap(&open, "a.md"), Some(false), "as it is written");
+    open.press("a.md", FILE.edit_toggle);
+    frames_asked_for(&mut open.program);
+    assert_eq!(wrap(&open, "a.md"), None);
+    open.show("a.png");
+    frames_asked_for(&mut open.program);
+    assert_eq!(wrap(&open, "a.png"), None);
+}
+
+/// Draws a file with long lines, gone sideways, with a box of carets and folded,
+/// for a person to look at (`target/pictures/wrap_*.png`).
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn long_lines_are_drawn() {
+    let long: String = (0..30).map(|at| format!("part_{at}: usize, ")).collect();
+    let code: String = (0..40).map(|line| if line % 7 == 3 { format!("fn line_{line}({long}) {{}}\n") } else { format!("    let value_{line}: usize = {line} + 1; // short\n") }).collect();
+    let mut open: Open = Open::with("wrap_drawn", &[("main.rs", &code)]);
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let draw = |open: &mut Open, name: &str| {
+        frames_asked_for(&mut open.program);
+        let file: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures")).join(format!("wrap_{name}.png"));
+        gpu.draw_program(&mut open.program).expect("the window is drawn").save_png(&file).expect("the picture is saved");
+    };
+    open.show("main.rs");
+    let from: PointEpx = open.point_of("main.rs", "value_4:");
+    open.program.mouse_button(Buttons::PRIMARY, true, from, 20.0, Mods { alt: true, ..Mods::NONE });
+    open.program.mouse_moved(from + PointEpx::new(60.0, 80.0), 20.1, Mods { alt: true, ..Mods::NONE });
+    open.program.mouse_button(Buttons::PRIMARY, false, from + PointEpx::new(60.0, 80.0), 20.2, Mods { alt: true, ..Mods::NONE });
+    draw(&mut open, "box");
+    open.caret_after("main.rs", "fn line_3(");
+    open.key(Key::End, Mods::NONE);
+    let code: PointEpx = open.rect("main.rs", FILE.code).center();
+    open.hover(code, Mods::NONE);
+    draw(&mut open, "sideways");
+    open.key(Key::Char('z'), Mods { alt: true, ..Mods::NONE });
+    draw(&mut open, "folded");
 }

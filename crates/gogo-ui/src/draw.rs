@@ -1555,7 +1555,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         // settled on.
         Kind::Document => {
             if let Some(view) = page.documents.iter().find(|view| view.node == id) {
-                let origin: PointEpx = PointEpx { x: rect.x + view.text_origin.x, y: rect.y + view.text_origin.y - view.scroll };
+                let origin: PointEpx = rect.origin() + view.text_place();
                 let color: Color_Straight_Srgb_4xU8_RGBA = text_color();
                 // `selection_color=`; unwritten, the text's color at a
                 // quarter, which shows on a light page and a dark one.
@@ -1567,7 +1567,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 half.0[3] /= 2;
                 let highlight: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::HighlightColor, opacity).unwrap_or(half);
                 let caret_line: Option<Color_Straight_Srgb_4xU8_RGBA> = tinted(page, res, id, PropKey::CaretLineColor, opacity).filter(|_| res.bool(page, id, PropKey::Editable).unwrap_or(false));
-                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight, caret_line, right: rect.right() - border };
+                let look: crate::document::DocumentLook = crate::document::DocumentLook { font_size: res.text_size(page, id), zoom: res.zoom_of(id), font: res.font(page, id).unwrap_or(NO_STR), color, opacity, selection, highlight, caret_line, inside: RectEpx { x: rect.x + border, y: rect.y + border, w: (rect.w - border * 2.0).max(Epx::ZERO), h: (rect.h - border * 2.0).max(Epx::ZERO) } };
                 crate::document::push_draws(view, origin, &look, out);
                 push_link_ring(res, id, rect, text_color, out);
             }

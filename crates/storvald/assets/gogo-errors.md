@@ -1093,8 +1093,8 @@ View page {
 ## G1023 — `scrollbar_side=` names the side of a scroll bar the box never has
 
 `top` and `bottom` place the bar that goes sideways, `left` and `right` the
-one that goes down. A Tree and a Document scroll down only, and so does a
-Scroll with no `allow=`: a bar at their top would never show.
+one that goes down. A Tree scrolls down only, and so does a Scroll with no
+`allow=`: a bar at their top would never show.
 
 Wrong:
 

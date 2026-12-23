@@ -477,6 +477,12 @@ pub struct FilePage {
     /// The file shows as text, Markdown or not: Ctrl+F has something to
     /// look in.
     shows_text: bool,
+    /// Its lines fold at the pane's width, as `Settings::wraps_lines` said
+    /// last.
+    wraps_lines: bool,
+    /// The project's page knows that lines show here that can fold: it has
+    /// "Wrap" over them (`ProjectPage::note_lines`).
+    is_wrap_offered: bool,
     /// Ctrl+F over the text, and over the docs.
     find: FindBar,
     docs_find: FindBar,
@@ -515,7 +521,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(zoom_parts::TEXT), markdown_zoom: ZoomFollower::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
+        FilePage { folder, path, text_zoom: ZoomFollower::new(zoom_parts::TEXT), markdown_zoom: ZoomFollower::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1035,6 +1041,29 @@ impl FilePage {
         self.find.look_in(host, self.searched());
     }
 
+    /// Whether the file shows as its lines, which can fold or not: not one that
+    /// reads as Markdown, whose words always fold, and no picture.
+    fn shows_lines(&self) -> bool {
+        self.shows_text && !self.is_markdown
+    }
+
+    /// Folds the lines or not as the settings say now, which another file's page
+    /// may have changed, and tells the project's page whether "Wrap" has
+    /// anything to do here.
+    fn follow_wrap(&mut self, host: &mut Host<AppState>) {
+        let wraps: bool = host.app.settings.wraps_lines;
+        if std::mem::replace(&mut self.wraps_lines, wraps) != wraps {
+            host.ui.runtime.set_prop(NAMES.code, prop::WRAP, wraps);
+        }
+        let shows_lines: bool = self.shows_lines();
+        if shows_lines != self.is_wrap_offered {
+            let path: String = self.path.clone();
+            if host.with_parent_page(|project: &mut ProjectPage, host| project.note_lines(host, path, shows_lines)) {
+                self.is_wrap_offered = shows_lines;
+            }
+        }
+    }
+
     /// Shows `read`, the file's text read as Markdown. Its pictures lie beside
     /// it.
     fn show_formatted(&self, host: &mut Host<AppState>, read: ReadText) {
@@ -1077,6 +1106,7 @@ impl Page<AppState> for FilePage {
         self.text_zoom.follow(host.ui, &host.app.settings.zoom, &text_boxes());
         self.markdown_zoom.follow(host.ui, &host.app.settings.zoom, &markdown_boxes());
         self.follow_docs(host, dt_sec);
+        self.follow_wrap(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
@@ -1138,6 +1168,11 @@ impl Page<AppState> for FilePage {
             return bar.is_open();
         }
         let Key::Char(letter) = key else { return false };
+        // On a Mac, Option with Z is the letter Ω.
+        if mods == Mods::ALT && matches!(letter, 'z' | 'Z' | 'Ω') && self.shows_lines() {
+            let _ = host.app.set_wraps_lines(!host.app.settings.wraps_lines);
+            return true;
+        }
         if !mods.ctrl || mods.alt || !self.shows_text {
             return false;
         }

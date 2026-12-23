@@ -56,14 +56,21 @@ use gogo_ui::{Epx, PointEpx, Px, PxPerDp, PxPerEpx, SizePx, WholeSizePx, ZoomBy}
 /// wheel's notch moves it as far as that notch.
 const TOUCHPAD_EPX_PER_NOTCH: Epx = Epx(48.0);
 
-/// The notches of one turn of the wheel: a wheel's lines as they are, a
-/// touchpad's pixels at `px_per_epx` divided into notches.
-/// Above 0: away from the user.
-fn wheel_notches(delta: MouseScrollDelta, px_per_epx: PxPerEpx) -> f32 {
-    match delta {
-        MouseScrollDelta::LineDelta(_, lines) => lines,
-        MouseScrollDelta::PixelDelta(by) => Px(by.y as f32) / (TOUCHPAD_EPX_PER_NOTCH * px_per_epx),
-    }
+/// The notches of one turn of the wheel, sideways and up: a wheel's lines as
+/// they are, a touchpad's pixels at `px_per_epx` divided into notches.
+/// Above 0: to what is at the left, and away from the user.
+///
+/// One of them is 0, the shorter: fingers that go down a page go a little
+/// sideways too, and its lines stay still.
+fn wheel_notches(delta: MouseScrollDelta, px_per_epx: PxPerEpx) -> (f32, f32) {
+    let (sideways, up): (f32, f32) = match delta {
+        MouseScrollDelta::LineDelta(sideways, lines) => (sideways, lines),
+        MouseScrollDelta::PixelDelta(by) => {
+            let notches = |by: f64| Px(by as f32) / (TOUCHPAD_EPX_PER_NOTCH * px_per_epx);
+            (notches(by.x), notches(by.y))
+        }
+    };
+    if sideways.abs() > up.abs() { (sideways, 0.0) } else { (0.0, up) }
 }
 
 /// When the next try at a window the app cannot draw to is due: no
@@ -3669,7 +3676,11 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             WindowEvent::MouseWheel { delta, .. } if !consumed => {
                 let px_per_epx = self.px_per_epx();
-                let notches: f32 = wheel_notches(delta, px_per_epx);
+                let (sideways, notches): (f32, f32) = wheel_notches(delta, px_per_epx);
+                if sideways != 0.0 && self.ui.stack.top_under(self.cursor / px_per_epx).is_none() && self.ui.program.scroll_sideways(self.cursor / px_per_epx, sideways) {
+                    self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+                    self.after_program_input();
+                }
                 if notches != 0.0 {
                     let at: PointEpx = self.cursor / px_per_epx;
                     if !self.ui.program.is_mouse_captured() && self.ui.stack.top_under(at).is_some() {
@@ -5095,9 +5106,9 @@ pub(crate) mod tests {
     /// quarter of one.
     #[test]
     fn a_touchpad_turns_by_parts_of_a_notch() {
-        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(0.0, -2.0), PxPerEpx(2.0)), -2.0);
-        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 24.0)), PxPerEpx(2.0)), 0.25);
-        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 48.0)), PxPerEpx(1.0)), 1.0);
+        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(1.0, -2.0), PxPerEpx(2.0)), (0.0, -2.0), "down, and a little sideways");
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(-48.0, 24.0)), PxPerEpx(2.0)), (-0.5, 0.0));
+        assert_eq!(wheel_notches(MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 48.0)), PxPerEpx(1.0)), (0.0, 1.0));
     }
 
     /// A frame that could not draw sleeps to its next try on every road,
