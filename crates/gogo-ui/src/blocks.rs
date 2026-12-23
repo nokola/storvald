@@ -1207,12 +1207,13 @@ impl Blocks {
     /// Adds `text` in `format` to the last block: to its last run when
     /// that run is in `format` and `may_grow`, else as a run of its own.
     fn push_run(&mut self, text: &str, format: FormatId, may_grow: bool) {
-        let block_runs: u32 = self.blocks.last().expect("a block started with `push_block`").runs_start;
+        let block_runs: u32 = self.blocks.last_mut().expect("a block started with `push_block`").runs_start;
         let len: u32 = u32::try_from(text.len()).expect("a run of 4 GB or less");
-        let has_run: bool = self.runs.len() as u32 > block_runs;
-        match self.runs.last_mut() {
+        let runs: &mut Vec<TextRun> = self.runs.in_one_piece();
+        let has_run: bool = runs.len() as u32 > block_runs;
+        match runs.last_mut() {
             Some(last) if has_run && may_grow && last.format == format => last.len = last.len.checked_add(len).expect("a run of 4 GB or less"),
-            _ => self.runs.push(TextRun { len, format }),
+            _ => runs.push(TextRun { len, format }),
         }
         self.text.push_str(text);
     }

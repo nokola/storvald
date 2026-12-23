@@ -48,18 +48,8 @@ impl LetterWidths {
 
     /// How wide a line of the letters `line`, in UTF-8, is. As good as laid out for
     /// ASCII: off by what the font moves two letters towards each other.
-    ///
-    /// Four sums, as one would wait at each letter for the letter before it. Needed
-    /// because opening a text asks for all its lines.
     pub(super) fn of(&self, line: &[u8]) -> Epx {
-        let (fours, rest): (&[[u8; 4]], &[u8]) = line.as_chunks();
-        let mut sums: [Epx; 4] = [Epx::ZERO; 4];
-        for four in fours {
-            for (sum, byte) in sums.iter_mut().zip(four) {
-                *sum += self.of_byte[*byte as usize];
-            }
-        }
-        sums.into_iter().chain(rest.iter().map(|byte| self.of_byte[*byte as usize])).fold(Epx::ZERO, |sum, width| sum + width)
+        Epx(line.iter().map(|byte| self.of_byte[*byte as usize].0).sum())
     }
 
     /// How wide a digit is.

@@ -5,7 +5,7 @@
 //! letters, and count up where 700,000 lines start.
 //!
 //! `#[inline]` is on what a read calls for each line: 1.4 million times for such
-//! a text.
+//! a text. What takes a gap out is `#[cold]`, so that it is not compiled into them.
 
 use std::ops::{Add, Neg, Range};
 
@@ -53,18 +53,6 @@ impl<T: Copy> GapList<T> {
         self.len().checked_sub(1).and_then(|last| self.get(last))
     }
 
-    #[inline]
-    pub(crate) fn last_mut(&mut self) -> Option<&mut T> {
-        self.close_gap();
-        self.items.last_mut()
-    }
-
-    #[inline]
-    pub(crate) fn push(&mut self, item: T) {
-        self.close_gap();
-        self.items.push(item);
-    }
-
     /// Empties the list, keeping its room.
     pub(crate) fn clear(&mut self) {
         self.items.clear();
@@ -110,12 +98,16 @@ impl<T: Copy> GapList<T> {
         &mut self.items[into..into + from.len()]
     }
 
-    /// Leaves no gap: the items are in one piece.
+    /// The items with no gap, to add to at their end.
+    ///
+    /// Needed by a read, which looks at the last item and adds one for each colored
+    /// word of a text: the gap is looked for once.
     #[inline]
-    fn close_gap(&mut self) {
+    pub(crate) fn in_one_piece(&mut self) -> &mut Vec<T> {
         if !self.gap.is_empty() {
             self.take_gap_out();
         }
+        &mut self.items
     }
 
     #[cold]
@@ -191,14 +183,12 @@ impl<T: Moves> PlaceList<T> {
 
     #[inline]
     pub(crate) fn last_mut(&mut self) -> Option<&mut T> {
-        self.settle();
-        self.list.last_mut()
+        self.in_one_piece().last_mut()
     }
 
     #[inline]
     pub(crate) fn push(&mut self, item: T) {
-        self.settle();
-        self.list.push(item);
+        self.in_one_piece().push(item);
     }
 
     /// Empties the list, keeping its room.
@@ -232,13 +222,20 @@ impl<T: Moves> PlaceList<T> {
         before.len() + self.list.items[gap.end..].partition_point(|item| is_before(&item.moved(self.by)))
     }
 
-    /// Leaves nothing to be added to any item.
+    /// `GapList::in_one_piece`, with nothing left to be added to any item.
     #[inline]
-    fn settle(&mut self) {
-        if self.by != T::By::default() {
-            self.move_gap(self.len());
-            self.by = T::By::default();
+    pub(crate) fn in_one_piece(&mut self) -> &mut Vec<T> {
+        if self.by != T::By::default() || !self.list.gap.is_empty() {
+            self.take_gap_out();
         }
+        &mut self.list.items
+    }
+
+    #[cold]
+    fn take_gap_out(&mut self) {
+        self.move_gap(self.len());
+        self.by = T::By::default();
+        self.list.take_gap_out();
     }
 
     fn move_gap(&mut self, to: usize) {
@@ -284,8 +281,7 @@ impl GapText {
 
     #[inline]
     pub(crate) fn push_str(&mut self, text: &str) {
-        self.bytes.close_gap();
-        self.bytes.items.extend_from_slice(text.as_bytes());
+        self.bytes.in_one_piece().extend_from_slice(text.as_bytes());
     }
 
     /// Empties the text, keeping its room.
