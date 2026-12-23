@@ -237,21 +237,24 @@ pub(crate) struct DocumentRows<'a> {
     places: CaretPlaces,
     /// The byte of the text each of `places` is before.
     bytes: Vec<usize>,
+    /// Each of `places` is at least as far right as the one before it in its
+    /// row, as in every text that reads from left to right.
+    is_rising: bool,
     /// The line of the text it is a part of, and where its pieces end; none
     /// when it is not cut.
     whole: (usize, usize),
     ends: Vec<usize>,
-    /// The piece of that line read before, as `line`, `places` and `bytes` have
-    /// this one.
+    /// The piece of that line read before, as `line`, `places`, `bytes` and
+    /// `is_rising` have this one.
     ///
     /// Needed for Down at many places of one line: where a piece ends, they
     /// ask for it and the next one by turns.
-    before: (Option<(usize, usize)>, CaretPlaces, Vec<usize>),
+    before: (Option<(usize, usize)>, CaretPlaces, Vec<usize>, bool),
 }
 
 impl<'a> DocumentRows<'a> {
     pub(crate) fn new(measure: &'a dyn TextMeasure, font: Option<&'a str>, font_size: Epx, width: Epx, view_height: Epx) -> DocumentRows<'a> {
-        DocumentRows { measure, font, font_size, width, view_height, caret_width: CARET_WIDTH, line: None, places: CaretPlaces::default(), bytes: Vec::new(), whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new()) }
+        DocumentRows { measure, font, font_size, width, view_height, caret_width: CARET_WIDTH, line: None, places: CaretPlaces::default(), bytes: Vec::new(), is_rising: true, whole: (0, 0), ends: Vec::new(), before: (None, CaretPlaces::default(), Vec::new(), true) }
     }
 
     /// These rows in a Document at `zoom`: their carets are as much wider. The
@@ -310,6 +313,7 @@ impl<'a> DocumentRows<'a> {
             std::mem::swap(&mut self.line, &mut self.before.0);
             std::mem::swap(&mut self.places, &mut self.before.1);
             std::mem::swap(&mut self.bytes, &mut self.before.2);
+            std::mem::swap(&mut self.is_rising, &mut self.before.3);
             if self.line == Some((start, end)) {
                 return;
             }
@@ -321,6 +325,7 @@ impl<'a> DocumentRows<'a> {
         self.bytes.clear();
         self.bytes.extend(line.char_indices().map(|(byte, _)| start + byte));
         self.bytes.push(start + line.len());
+        self.is_rising = self.places.places.is_sorted_by(|place, next| (place.line, place.x) <= (next.line, next.x));
     }
 
     /// The place of byte `at` in the line read.
@@ -357,13 +362,24 @@ impl<'a> DocumentRows<'a> {
     }
 
     /// The place in row `row` of the line read that is nearest to `x`.
+    ///
+    /// In a row that reads from left to right it looks at the places around `x`
+    /// alone. Needed for Down with thousands of carets in rows of 4,000
+    /// letters, which do not fold.
     fn nearest(&self, row: u32, x: Epx) -> RowPlace {
-        let first: usize = self.places.places.partition_point(|place| place.line < row).min(self.bytes.len() - 1);
+        let places: &[CaretPlace] = &self.places.places;
+        let mut first: usize = places.partition_point(|place| place.line < row).min(self.bytes.len() - 1);
+        if self.is_rising {
+            let before: Option<&CaretPlace> = places.partition_point(|place| (place.line, place.x) < (row, x)).checked_sub(1).map(|before| &places[before]).filter(|before| before.line == row);
+            first = before.map_or(first, |before| places.partition_point(|place| (place.line, place.x) < (row, before.x)));
+        }
         let mut best: (f32, RowPlace) = (f32::INFINITY, RowPlace::new(SourceByte(self.bytes[first])));
-        for (place, byte) in self.places.places[first..].iter().zip(&self.bytes[first..]).take_while(|(place, _)| place.line == row) {
+        for (place, byte) in places[first..].iter().zip(&self.bytes[first..]).take_while(|(place, _)| place.line == row) {
             let far: f32 = (place.x - x).abs().0;
             if far < best.0 {
                 best = (far, RowPlace::new(SourceByte(*byte)));
+            } else if self.is_rising && far > best.0 {
+                break;
             }
         }
         if best.1.at == self.last_place().at {
@@ -622,7 +638,11 @@ impl DocumentView {
             if !self.widths.is_empty() {
                 if count != old.len() {
                     self.widths.splice(kept..old.end, (kept..old.start + count).map(|_| Epx::ZERO));
-                    self.is_widest_owed = true;
+                    if self.widest.0 >= old.end {
+                        self.widest.0 = self.widest.0 + count - old.len();
+                    } else if self.widest.0 >= kept {
+                        self.is_widest_owed = true;
+                    }
                 }
                 for line in old.start..old.start + count {
                     self.note_width(line, self.guess_width(line));
@@ -660,7 +680,7 @@ impl DocumentView {
     /// measures (`guess`).
     fn guess_line(&self, line: usize) -> Epx {
         if !self.widths.is_empty() {
-            return self.letter.h;
+            return self.row_height;
         }
         let size: Epx = self.measure.font_size;
         let per_line: usize = (self.measure.words_width(BlockKind::Line) / (size * super::GUESS_LETTER_EM).max(Epx(0.1))).floor().max(1.0) as usize;
@@ -907,6 +927,32 @@ mod tests {
     use crate::layout::FixedAdvance;
     use crate::page::{Color_Straight_Srgb_4xU8_RGBA, NO_STR, NodeId};
     use crate::rich::FormatId;
+
+    /// The place nearest to an `x` is the one a look at each place of the row
+    /// finds: in one row, in rows that fold, with places one over another, and
+    /// left of, between and right of them.
+    ///
+    /// Red when a click or Down goes to another letter than the one under it.
+    #[test]
+    fn the_nearest_place_is_the_one_a_look_at_each_finds() {
+        for (text, width) in [("", 300.0), ("a", 300.0), ("some words of one row", 1.0e7), ("some words that go on in more rows than one", 90.0)] {
+            let mut rows: DocumentRows<'_> = DocumentRows::new(&FixedAdvance, None, Epx(20.0), Epx(width), Epx(120.0));
+            rows.read_line(text, RowPlace::new(SourceByte(0)));
+            // As a mark over a letter has: no room of its own.
+            if let [.., before, last] = &mut rows.places.places[..] {
+                last.x = if last.line == before.line { before.x } else { last.x };
+            }
+            for row in 0..rows.row_count() {
+                for tenth in -30..3_000 {
+                    let x: Epx = Epx(tenth as f32 / 10.0);
+                    rows.is_rising = true;
+                    let found: RowPlace = rows.nearest(row, x);
+                    rows.is_rising = false;
+                    assert_eq!(found, rows.nearest(row, x), "{x:?} in row {row} of {text:?}");
+                }
+            }
+        }
+    }
 
     /// Numbers that look random and are the same in every run.
     struct Numbers(u64);

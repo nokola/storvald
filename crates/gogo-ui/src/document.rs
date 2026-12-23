@@ -19,6 +19,7 @@
 
 pub(crate) mod edit;
 pub(crate) mod color_bars;
+mod letter_widths;
 mod link;
 mod pieces;
 
@@ -27,6 +28,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
+use crate::document::letter_widths::LetterWidths;
 use crate::draw::{Draw, Side, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
@@ -88,14 +90,12 @@ const GUESS_LETTER_EM: f32 = 0.5;
 /// The width that lines which do not fold are laid out in: wider than any.
 pub(crate) const UNFOLDED_WIDTH: Epx = Epx(1.0e7);
 
-/// How many letters wide a tab is taken for in a line not laid out yet.
-const GUESS_TAB_LETTERS: usize = 4;
-
 /// How many lines out of view one frame lays out to find the widest one
 /// (`settle_widest`).
 ///
-/// Needed as a limit: in a text whose guesses are all too wide, each line laid
-/// out makes room for the next guess.
+/// Needed as a limit: in a text whose guesses are all too wide (letters of a
+/// script that `LetterWidths` does not know), each line laid out makes room for
+/// the next guess.
 const WIDEST_ROUNDS: usize = 8;
 
 /// No further line is laid out for that once those hold this many letters.
@@ -498,14 +498,16 @@ pub(crate) struct DocumentView {
     is_laid_out: Vec<bool>,
     /// How wide each line is, laid out or guessed; empty for a text that folds.
     widths: Vec<Epx>,
-    /// The widest of `widths`, and which line it is.
+    /// The widest line, and how wide the text is by it: no line is wider, and
+    /// that one is narrower by a digit at most.
     widest: (usize, Epx),
-    /// `widest` is to be looked for among all of `widths`: it got narrower, or
-    /// lines came or went.
+    /// `widest` is to be looked for among all of `widths`: its line got
+    /// narrower than that, or went.
     is_widest_owed: bool,
-    /// How high a row is and how wide a digit, in a text that does not fold:
-    /// what lines not laid out are guessed from.
-    letter: SizeEpx,
+    /// How high a row is, and how wide each letter, in a text that does not
+    /// fold: what lines not laid out are guessed from.
+    row_height: Epx,
+    letters: Option<LetterWidths>,
     /// Where each block's top sits below the text's top, and last, where
     /// the text ends.
     tops: Vec<Epx>,
@@ -695,7 +697,8 @@ impl DocumentView {
             widths: Vec::new(),
             widest: (0, Epx::ZERO),
             is_widest_owed: false,
-            letter: SizeEpx::ZERO,
+            row_height: Epx::ZERO,
+            letters: None,
             tops: vec![Epx::ZERO],
             tops_from: 0,
             measure: Measure::NONE,
@@ -1259,31 +1262,26 @@ impl DocumentView {
     }
 
     /// Notes that line `line` is `width` wide.
+    ///
+    /// The widest line may get a digit narrower before another one is looked
+    /// for.
+    ///
+    /// Needed because a guess is off by a little: without that room, each letter
+    /// typed in code of 20,000 lines looked through all of them, eight times.
     fn note_width(&mut self, line: usize, width: Epx) {
-        let was: Epx = std::mem::replace(&mut self.widths[line], width);
+        self.widths[line] = width;
         if width >= self.widest.1 {
             self.widest = (line, width);
-        } else if line == self.widest.0 && width < was {
-            self.is_widest_owed = true;
+        } else if line == self.widest.0 {
+            let room: Epx = self.letters.as_ref().map_or(Epx::ZERO, LetterWidths::digit);
+            self.is_widest_owed |= width + room < self.widest.1;
         }
     }
 
-    /// How wide line `line` is by its letters: right in a font whose letters are
-    /// all as wide.
+    /// How wide line `line` is by its letters.
     fn guess_width(&self, line: usize) -> Epx {
-        let letters: &[u8] = &self.blocks.letters().as_bytes()[self.blocks.letters_start(line)..self.blocks.letters_end(line)];
-        // Of a letter of many bytes the first one counts, and twice in the
-        // scripts whose letters are as wide as they are high.
-        let count: usize = letters
-            .iter()
-            .map(|byte| match byte {
-                b'\t' => GUESS_TAB_LETTERS,
-                0x80..=0xBF => 0,
-                0xE3..=0xED | 0xF0.. => 2,
-                _ => 1,
-            })
-            .sum();
-        self.letter.w * count as f32
+        let letters: &str = &self.blocks.letters()[self.blocks.letters_start(line)..self.blocks.letters_end(line)];
+        self.letters.as_ref().map_or(Epx::ZERO, |widths| widths.of(letters))
     }
 
     /// How far the content moves up until its last words are at the bottom of
@@ -1606,11 +1604,12 @@ impl DocumentView {
             self.widths.clear();
         } else {
             let size: Epx = at.measure.font_size;
-            self.letter = SizeEpx { w: text.measure("0", size, None, at.font).w, h: text.measure(" ", size, None, at.font).h };
+            self.row_height = text.measure(" ", size, None, at.font).h;
+            self.letters = Some(LetterWidths::measured(text, size, at.font));
             self.widths.resize(self.blocks.len(), Epx::ZERO);
             for line in 0..self.blocks.len() {
                 if !self.is_laid_out[line] {
-                    self.heights[line] = self.letter.h;
+                    self.heights[line] = self.row_height;
                     self.widths[line] = self.guess_width(line);
                 }
             }

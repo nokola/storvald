@@ -4897,6 +4897,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     | one line | 22 to 98 ms | 20 to 22 ms | 0.46 to 3.8 ms |
 
     With `wrap=true` each is as before. The rest of the last two rows is RT33.
+  - The perf job on GitHub, red at `f10282e6`: a letter typed in a megabyte of
+    code took 2.5 times the instructions (0.8 to 2.1 million), and opening it 12 %
+    more. A line not laid out was guessed as wide as that many digits, too wide
+    in most fonts, so each letter looked for the widest line up to eight times
+    among 21,000. FIXED the same day: a guess adds up the font's own letters
+    (`document/letter_widths.rs`), and the widest line may be a digit narrower
+    before another is looked for. Down with 28,000 carets took 63 % more, as it
+    looked at each letter of a long row: it halves its way there now
+    (`DocumentRows::nearest`).
   - NOT CHECKED: a phone.
 
 - P3 · <span style='color:red'>TODO</span> · **RT33: A row of thousands of letters is laid out and walked whole.**
