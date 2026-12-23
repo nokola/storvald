@@ -2,6 +2,57 @@
 
 What changed in Storvald for the people who use it, newest first.
 
+## 0.7.0
+
+- **New Game** and **New App**: say what it is and what matters most, pick what
+  it is made with (TurboDot, HTML, Godot, Unreal or another), and press
+  **Create**. Claude makes the first version from a template and asks only what
+  you left open. A TurboDot project runs from the first minute and can update
+  itself.
+- **Run** beside a project's name starts it. The command is one line of
+  `.storvald/run.txt`: write it, or have Claude do it.
+- **+ New session** starts at once, and Claude names it.
+- **In a chat**, paste a picture into your message or drop picture files on it;
+  press one to see it large. What you say while Claude works is **Queued**, and
+  **Remove** takes it back. The bar under the message says which Claude
+  answers, how full its memory of the chat is and how many agents work in the
+  background. Press the model to pick another one or how hard it thinks,
+  **Context** to compact the conversation, **Agents** to see what each does and
+  to stop one. It turns **Remote Control** on too.
+- **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
+  your files and Claude's replies, and presses what is on them. It says each
+  reply and each question of Claude's as it comes. Tab goes to the links in a
+  text too, and Enter opens one; the arrows and Page Down scroll it.
+- **Claude sees your `.gogo` pages**: ask it to look at one, and it draws the
+  page and reads the picture. Ask it to check them, and it lists each mistake.
+  It does neither by itself.
+- **Files**: the caret's line is marked, and a right click has Cut, Copy, Paste
+  and **Go to definition**, which goes from a handler to its Rust code.
+  Alt+Left goes back to where you were. F3 finds the next place.
+- **Long lines** of a file go on past the edge, and you scroll sideways. Press
+  **Wrap** over the file, or Alt+Z, to fold them in every file. Storvald keeps
+  what you pick.
+- **Select a column**: hold Alt and drag down over the lines. In one line it
+  adds a word to what is selected.
+- **Docs under a `.gogo` page**: what the word at the caret does, with an
+  example to copy, or the lines that write a name of yours. **Home** has every
+  word, whole pages to copy and answers to "How do I…?". **Back** goes to
+  where you were, **Pin** keeps a page while you type, and Ctrl+F after a
+  click in them finds in the page and lists the others that have the words.
+  Press **F1** or **Docs** to turn them on and off.
+- **gogo** has a progress bar, an On/Off switch and a find bar of its own:
+  write `ProgressBar`, `OnOffSwitch` or `FindBar`, with no `uses`. A file of
+  menus shows them open in its preview.
+- **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the
+  project tree, tabs, a preview, a terminal or a chat, and each of its kind
+  zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for
+  each, and how far a notch of the wheel goes. A preview zooms as a picture:
+  move it with the middle mouse button.
+- **A row of file tabs** has its scroll bar at the top.
+- **After a crash** Storvald says so at its next start. **Show why** opens what
+  went wrong, to read or copy. A power cut leaves your settings and open tabs
+  whole.
+
 ## 0.6.0
 
 - **Updates in place**: Storvald finds new versions and downloads them while
@@ -17,60 +68,20 @@ What changed in Storvald for the people who use it, newest first.
   done. Turn **Auto-build** off in the title bar to build only when you press
   **Build**.
 - **Claude Code** in a chat or a terminal: sessions by project under
-  **Working on**, Claude's questions as buttons. **+ New session** starts at
-  once, and Claude names it. In a chat, paste a picture into your message or
-  drop picture files on it; press one to see it large. What you say while Claude
-  works is **Queued**, and **Remove** takes it back. The bar under the
-  message says which Claude answers, how full its memory of the chat is and
-  how many agents work in the background. Press the model to pick another one
-  or how hard it thinks, **Context** to compact the conversation, **Agents**
-  to see what each does and to stop one. It turns **Remote Control** on too.
-- **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
-  your files and Claude's replies, and presses what is on them. It says each
-  reply and each question of Claude's as it comes. Tab goes to the links in a
-  text too, and Enter opens one; the arrows and Page Down scroll it.
-- **Claude sees your `.gogo` pages**: ask it to look at one, and it draws the
-  page and reads the picture. Ask it to check them, and it lists each mistake.
-  It does neither by itself.
+  **Working on**, Claude's questions as buttons.
 - **Terminals** beside your files. They come back at the next start.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
-  carets, the caret's line marked, Cut, Copy and Paste on a right click. Files
-  save by themselves, and typing not saved yet survives a restart.
-- **Long lines** of a file go on past the edge, and you scroll sideways. Press
-  **Wrap** over the file, or Alt+Z, to fold them in every file. Storvald keeps
-  what you pick.
-- **Select a column**: hold Alt and drag down over the lines. In one line it
-  adds a word to what is selected.
-- **gogo** has a progress bar, an On/Off switch and a find bar of its own:
-  write `ProgressBar`, `OnOffSwitch` or `FindBar`, with no `uses`.
+  carets. Files save by themselves, and typing not saved yet survives a
+  restart.
 - **Storvald's own pages** change at each save while its sources are open,
   boxes added or removed too.
 - **`.gogo` pages** beside their text, changing as you type. Click a box to
-  go to its line, try the page on a phone or a tablet. A file of menus shows
-  them open.
-- **Docs under a `.gogo` page**: what the word at the caret does, with an
-  example to copy, or the lines that write a name of yours. **Home** has every
-  word, whole pages to copy and answers to "How do I…?". **Back** goes to
-  where you were, **Pin** keeps a page while you type, and Ctrl+F after a
-  click in them finds in the page and lists the others that have the words.
-  Press **F1** or **Docs** to turn them on and off.
+  go to its line, try the page on a phone, a tablet or a window.
 - **A program Storvald needs and can't find** (Git, Claude Code, Rust): it says
   so where you need it, with a button to get it.
-- **After a crash** Storvald says so at its next start. **Show why** opens what
-  went wrong, to read or copy.
-- **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it (F3 for the next
-  place), Ctrl+click or
-  **Go to definition** goes to where a name is written, from a handler to its
-  Rust code. Alt+Left goes back to where you were.
+- **Go anywhere**: Ctrl+P opens a file, Ctrl+F finds in it, Ctrl+click goes
+  to where a name is written.
 - **Your layout**: drag tabs and panes where you want them. Storvald opens
-  as you left it. A row of file tabs has its scroll bar at the top.
-- **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the
-  project tree, tabs, a preview, a terminal or a chat, and each of its kind
-  zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for
-  each, and how far a notch of the wheel goes. A preview zooms as a picture:
-  move it with the middle mouse button.
-- **If Storvald crashes**, `crash.txt` in its data folder
-  (`%LOCALAPPDATA%\Storvald` on Windows) says why: send it with your report. A
-  power cut leaves your settings and open tabs whole.
+  as you left it.
 - **Settings** opens in its tab, with the other tabs and the window's buttons
   in reach. Press the tab again to leave it.

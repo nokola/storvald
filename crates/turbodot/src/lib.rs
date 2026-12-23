@@ -427,7 +427,7 @@ pub use waker::Waker;
 #[cfg(feature = "ui")]
 pub use whole_file::{flush_soon, write_whole};
 #[cfg(feature = "ui")]
-pub use zoom_levels::{WheelStep, ZoomFollower, ZoomLevels, ZoomPart};
+pub use zoom_levels::{PageZoom, WheelStep, ZoomLevels, ZoomPart};
 #[cfg(feature = "ui")]
 pub use page::{AsCachedPage, AsFileOnlyPage, AsPage, Back, BuiltPage, CachedPage, FileOnlyPage, Fonts, Host, IntoPage, Nav, OffScreenPage, Page, PageBox, PageEvent, PageGpu, PageKind};
 #[cfg(feature = "ui")]
@@ -441,7 +441,7 @@ pub use platform::{is_web_or_mail, mime_type_of, ClipboardAct, PickedImage, Plat
 #[cfg(feature = "ui")]
 pub use files::{Files, FilesAsk};
 #[cfg(feature = "ui")]
-pub use find_bar::{FindBar, FindCount, FindHeard};
+pub use find_bar::{FindBar, FindBarEvent, FindCount};
 #[cfg(feature = "ui")]
 pub use new_version::{NewVersion, Release, Updates, UpdatesAsk};
 #[cfg(feature = "ui")]
@@ -470,7 +470,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomFollower, ZoomLevels, ZoomPart};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, Music, OffScreenPage, Os, Page, PageEvent, PageGpu, PageKind, PageZoom, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomLevels, ZoomPart};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};

@@ -40,7 +40,7 @@ pub struct TerminalPage {
     /// The letter the mouse was over last.
     letter: (usize, usize),
     has_keyboard: bool,
-    zoom: ZoomFollower,
+    zoom: PageZoom,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
 }
@@ -49,7 +49,7 @@ impl TerminalPage {
     /// The page of `terminal`. `is_keyboard_due`: the person opened it, and
     /// types next.
     pub fn new(terminal: Arc<Terminal>, is_keyboard_due: bool) -> TerminalPage {
-        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, zoom: ZoomFollower::new(zoom_parts::TERMINAL), is_keyboard_due }
+        TerminalPage { terminal, press: None, presses: (0, 0.0, (0, 0)), letter: (0, 0), has_keyboard: false, zoom: PageZoom::new(zoom_parts::TERMINAL), is_keyboard_due }
     }
 
     /// Takes the keyboard: the terminal's pane was picked.
@@ -159,11 +159,11 @@ impl Page<AppState> for TerminalPage {
     type Handler = Handler;
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.terminal]);
+        self.zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.terminal]);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.terminal]);
+        self.zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.terminal]);
         let has_keyboard: bool = host.ui.input.focused() == Some(NAMES.grid.node());
         let is_changed: bool = std::mem::replace(&mut self.has_keyboard, has_keyboard) != has_keyboard;
         if is_changed {

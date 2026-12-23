@@ -35,6 +35,7 @@ use crate::AppState;
 use crate::at_work::{AtWork, unsaved_in_words};
 use crate::crash_page::CrashPage;
 use crate::home_page::{HomePage, MUSIC, project_name};
+use crate::new_project_page::NewProjectPage;
 use crate::open_tabs::OpenProject;
 use crate::own_build::{BuildLook, PAGE_FILES};
 use crate::project_page::ProjectPage;
@@ -62,12 +63,12 @@ pub struct ShellPage {
     set_version: Option<u64>,
     /// The page file of Storvald's own that this window cannot show.
     not_shown: Option<Refused>,
-    tabs_zoom: ZoomFollower,
+    tabs_zoom: PageZoom,
 }
 
 impl Default for ShellPage {
     fn default() -> ShellPage {
-        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: ZoomFollower::new(zoom_parts::TABS) }
+        ShellPage { question: None, is_update_asked: false, set_version: None, not_shown: None, tabs_zoom: PageZoom::new(zoom_parts::TABS) }
     }
 }
 
@@ -292,7 +293,7 @@ impl Page<AppState> for ShellPage {
     /// Needed here for the music: Home, which has the switch, is not made
     /// when the window opens on a project.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.tabs_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+        self.tabs_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
         if host.app.settings.is_music_on {
             host.sound.play_music(MUSIC);
         }
@@ -345,7 +346,7 @@ impl Page<AppState> for ShellPage {
     /// Storvald restarted, writes the rules again when another set is in
     /// use, and the zoom levels once the wheel rests.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        self.tabs_zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
+        self.tabs_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
         host.app.write_zoom_in_time(dt_sec);
         if let Some(sources) = host.app.follow_found_sources() {
             host.files.watch(&sources);
@@ -361,6 +362,7 @@ impl Page<AppState> for ShellPage {
             host.with_child_page(NAMES.content, |_: &mut HomePage, host| HomePage::show_needed(host));
             host.with_child_page(NAMES.content, |project: &mut ProjectPage, host| project.show_needed(host));
             host.with_child_page(NAMES.content, |_: &mut SettingsPage, host| SettingsPage::show_needed(host));
+            host.with_child_page(NAMES.content, |new: &mut NewProjectPage, host| new.show_needed(host));
         }
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {

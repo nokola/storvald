@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, NEW_APP_TITLE, NEW_GAME_TITLE, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
+use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{home_page, settings_page};
@@ -248,7 +248,7 @@ fn no_look_blends_under_the_mouse_or_a_press() {
     let lander: PathBuf = project_in(&folder, "Moon Lander");
     let mut program: Program<AppState> = shown_with(Some(folder.join("settings.json")));
     run(&mut program, 1.0);
-    pick(&mut program, HOME.new_game, Some(&lander), 2.0);
+    pick(&mut program, HOME.open_existing, Some(&lander), 2.0);
     run(&mut program, 0.5);
     let row: NodeId = program.ui().rows(HOME.projects)[0];
     let away: PointEpx = PointEpx { x: rect(&program, HOME.recent).x + turbodot::gogo::Epx(200.0), y: turbodot::gogo::Epx(600.0) };
@@ -305,23 +305,21 @@ fn the_stars_fly_in_view_and_stand_still_under_another_page() {
     assert_eq!(places_under(&mut program), covered, "the stars stand still");
 }
 
-/// Each folder button asks the device for a folder, with a title that
-/// says what the folder is for. Nothing else happens until the answer.
+/// "Open Existing" asks the device for a folder, with a title that says what
+/// the folder is for. Nothing else happens until the answer.
 ///
-/// Red when a button's handler asks for nothing.
+/// Red when the button's handler asks for nothing.
 #[test]
-fn each_folder_button_asks_the_device_for_a_folder() {
+fn open_existing_asks_the_device_for_a_folder() {
     let mut program: Program<AppState> = shown();
     run(&mut program, 1.0);
-    for (at, (button, title)) in [(HOME.new_game, NEW_GAME_TITLE), (HOME.new_app, NEW_APP_TITLE), (HOME.open_existing, OPEN_EXISTING_TITLE)].into_iter().enumerate() {
-        program.tap(button, 2.0 + at as f64);
-        assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: title.to_string() }));
-        assert_eq!(program.take_platform_ask(), None, "one ask a press");
-        assert!(program.is_waiting_for_path(), "Home waits for the answer");
-        assert!(program.folder_picked(None), "the dialog closed with no folder");
-        assert_eq!(recent_rows(&program), Vec::<String>::new(), "nothing changes");
-        assert_eq!(program.ui().text_of(HOME.note), Some(""));
-    }
+    program.tap(HOME.open_existing, 2.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: OPEN_EXISTING_TITLE.to_string() }));
+    assert_eq!(program.take_platform_ask(), None, "one ask a press");
+    assert!(program.is_waiting_for_path(), "Home waits for the answer");
+    assert!(program.folder_picked(None), "the dialog closed with no folder");
+    assert_eq!(recent_rows(&program), Vec::<String>::new(), "nothing changes");
+    assert_eq!(program.ui().text_of(HOME.note), Some(""));
 }
 
 /// A folder picked is first among the recent projects, each project
@@ -337,13 +335,13 @@ fn a_picked_folder_is_first_among_the_recent_projects_at_this_start_and_the_next
     let mut program: Program<AppState> = shown_with(Some(folder.clone()));
     run(&mut program, 1.0);
 
-    pick(&mut program, HOME.new_game, Some(&lander), 2.0);
+    pick(&mut program, HOME.open_existing, Some(&lander), 2.0);
     assert_eq!(recent_rows(&program), [lander.display().to_string()]);
     assert_eq!(rect(&program, HOME.no_recent).w.0, 0.0, "the list no longer says it is empty");
     assert_eq!(program.ui().text_of(HOME.note), Some(format!("Moon Lander {OPENED_NOTE}").as_str()));
     pick(&mut program, HOME.open_existing, Some(&notes), 3.0);
     assert_eq!(recent_rows(&program), [notes.display().to_string(), lander.display().to_string()], "the last one opened is first");
-    pick(&mut program, HOME.new_app, Some(&lander), 4.0);
+    pick(&mut program, HOME.open_existing, Some(&lander), 4.0);
     assert_eq!(recent_rows(&program), [lander.display().to_string(), notes.display().to_string()], "each project once");
     assert_eq!(Settings::read(&settings_file).recent_projects, [lander.clone(), notes.clone()]);
 

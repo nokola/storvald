@@ -1,0 +1,219 @@
+//! A new game or app: its page (`storvald::new_project_page`), the folder that
+//! Create makes, the session that is told what to make, and the button that
+//! runs it. With no window, no `claude` and no `git` (`place`).
+
+mod place;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use place::*;
+use storvald::home_page::HomePage;
+use storvald::needed::Needed;
+use storvald::new_project_page::{NewProjectPage, PLACE_TITLE};
+use storvald::settings::Settings;
+use storvald::ui::{home_page, new_project_page};
+use storvald::{AppState, run_command};
+use turbodot::gogo::{Key, Mods, NodeId, NodeName};
+use turbodot::gogo::runtime::DISABLED;
+use turbodot::{PlatformAsk, Program};
+
+const HOME: home_page::Names = home_page::NAMES;
+const NEW: new_project_page::Names = new_project_page::NAMES;
+
+/// Storvald open on Home, with the project of `place` as the last one opened.
+fn at_home(place: &Place) -> Program<AppState> {
+    std::fs::write(place.data.join("tabs.json"), r#"{"picked":null,"projects":[]}"#).expect("the file can be written");
+    let settings: Settings = Settings { recent_projects: vec![place.folder.clone()], ..Settings::default() };
+    settings.write(&place.data.join("settings.json")).expect("the file can be written");
+    let program: Program<AppState> = place.window();
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some());
+    program
+}
+
+/// Presses `node` of the page under the tabs, and lets the pages slide.
+fn press(program: &mut Program<AppState>, node: impl NodeName) {
+    let at = rect(program, node).center();
+    tap_at(program, at);
+    settle(program);
+}
+
+fn settle(program: &mut Program<AppState>) {
+    frame(program);
+    while program.is_page_arriving_or_leaving() {
+        frame(program);
+    }
+    frame(program);
+}
+
+/// Types `text` into the field that has the keyboard.
+fn type_in(program: &mut Program<AppState>, text: &str) {
+    for letter in text.chars() {
+        program.key(Key::Char(letter), Mods::NONE);
+    }
+    frame(program);
+}
+
+/// Frames until `is_it`, whichever page shows.
+fn wait(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
+    let started: Instant = Instant::now();
+    while !is_it(program) {
+        assert!(started.elapsed() < Duration::from_secs(20), "it never came");
+        std::thread::sleep(Duration::from_millis(2));
+        frame(program);
+    }
+}
+
+fn words(program: &Program<AppState>, node: NodeId) -> String {
+    content(program).text_of(node).unwrap_or_default().to_string()
+}
+
+fn can_create(program: &Program<AppState>) -> bool {
+    !content(program).runtime.has(NEW.create, DISABLED)
+}
+
+/// Create makes the folder with a repository in it, opens it in a tab, and its
+/// first session is told what was typed; Claude's memory is kept inside with no
+/// question. The next new project goes into the same place.
+///
+/// Red when the message waits for the person to press something, or is lost
+/// because the page read its sessions after the session was made.
+#[test]
+fn create_makes_the_project_and_tells_claude_what_it_is() {
+    let place: Place = Place::new("new_game", &["main.rs"]);
+    let games: PathBuf = place.folder.parent().expect("a place").to_path_buf();
+    let mut program: Program<AppState> = at_home(&place);
+    press(&mut program, HOME.new_game);
+    assert!(program.child_page::<NewProjectPage>(SHELL.content).is_some());
+    assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New Game".to_string(), games.display().to_string()), "beside the last project");
+    assert!(is_shown(&program, NEW.unreal) && !can_create(&program), "it has no name yet");
+
+    type_in(&mut program, "Moon Lander");
+    let folder: PathBuf = games.join("moon-lander");
+    assert_eq!(words(&program, NEW.folder), folder.display().to_string());
+    assert!(can_create(&program));
+    press(&mut program, NEW.goals);
+    type_in(&mut program, "Playable in a minute");
+    press(&mut program, NEW.create);
+
+    wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
+    assert_eq!(place.programs.chat(0).messages(), ["Make a new game in this folder: Moon Lander\n\nGoals:\nPlayable in a minute\n\nMade with: TurboDot + Gogo UI\n\nUse the `new-project` skill with the template `turbodot-game`."]);
+    assert_eq!(program.app().tabs.picked.as_ref(), Some(&folder));
+    assert_eq!(page(&program).open_files().len(), 1, "its chat shows");
+    assert!(folder.join(".git").is_dir());
+    assert!(!is_shown(&program, PROJECT.memory_question));
+    assert!(std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there").contains("settings.local.json"));
+
+    let home = program.ui().layout().expect("laid out").rect(SHELL.home).center();
+    tap_at(&mut program, home);
+    settle(&mut program);
+    assert!(program.child_page::<HomePage>(SHELL.content).is_some(), "the page of the new project is gone");
+    let recent = content(&program).rows(HOME.projects).len();
+    assert_eq!(recent, 2, "Home lists it");
+    press(&mut program, HOME.new_app);
+    assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New App".to_string(), games.display().to_string()));
+    assert!(!is_shown(&program, NEW.unreal), "Unreal makes games");
+}
+
+/// A folder with files in it stays as it is, and the page says why; another
+/// name clears it. "Other" needs to be told what.
+#[test]
+fn a_folder_in_use_is_left_alone() {
+    let place: Place = Place::new("taken", &["main.rs"]);
+    let name: String = place.folder.file_name().expect("a name").to_string_lossy().into_owned();
+    std::fs::create_dir_all(place.folder.with_file_name("taken")).expect("a folder can be made");
+    std::fs::write(place.folder.with_file_name("taken").join("a.txt"), "mine").expect("a file can be written");
+    let mut program: Program<AppState> = at_home(&place);
+    press(&mut program, HOME.new_app);
+    type_in(&mut program, "Taken");
+    press(&mut program, NEW.other);
+    assert!(is_shown(&program, NEW.other_name) && !can_create(&program));
+    type_in(&mut program, "Tauri");
+    assert!(can_create(&program), "{name}");
+    press(&mut program, NEW.create);
+    assert!(is_shown(&program, NEW.trouble) && words(&program, NEW.trouble).contains("has files in it"), "{}", words(&program, NEW.trouble));
+    assert_eq!(place.programs.chats.lock().unwrap().len(), 0);
+    press(&mut program, NEW.name);
+    type_in(&mut program, " 2");
+    assert!(!is_shown(&program, NEW.trouble) && can_create(&program));
+
+    press(&mut program, NEW.pick_folder);
+    let asked = std::iter::from_fn(|| program.take_platform_ask()).find(|ask| matches!(ask, PlatformAsk::PickFolder { .. }));
+    assert_eq!(asked, Some(PlatformAsk::PickFolder { title: PLACE_TITLE.to_string() }));
+    let elsewhere: PathBuf = place.data.join("apps");
+    assert!(program.folder_picked(Some(elsewhere.clone())));
+    frame(&mut program);
+    assert_eq!(PathBuf::from(words(&program, NEW.folder)).parent(), Some(elsewhere.as_path()));
+}
+
+/// Without Claude Code nothing can be made, and the page says so; without Rust
+/// it can, and it says that only for what Rust builds.
+#[test]
+fn the_page_says_what_is_missing() {
+    let place: Place = Place::new("new_needs", &["main.rs"]);
+    place.programs.missing.lock().unwrap().extend([Needed::ClaudeCode, Needed::Rust]);
+    let mut program: Program<AppState> = at_home(&place);
+    press(&mut program, HOME.new_app);
+    type_in(&mut program, "Notes");
+    program.app().look_for_needed(false);
+    wait(&mut program, |program| is_shown(program, NEW.needed.root));
+    assert_eq!(words(&program, NEW.needed.says), "Sessions need Claude Code.");
+    assert!(!can_create(&program));
+    place.programs.missing.lock().unwrap().retain(|needed| *needed != Needed::ClaudeCode);
+    press(&mut program, NEW.needed.check);
+    wait(&mut program, |program| words(program, NEW.needed.says).contains("Rust"));
+    assert!(can_create(&program));
+    press(&mut program, NEW.html);
+    assert!(!is_shown(&program, NEW.needed.root) && can_create(&program));
+}
+
+/// "Run" shows once the project says what runs it, and starts that in a
+/// terminal; a second press ends the first run.
+#[test]
+fn run_starts_what_the_project_says() {
+    let place: Place = Place::new("runs", &["main.rs"]);
+    let mut program: Program<AppState> = place.start_and_look();
+    assert!(!is_shown(&program, PROJECT.run));
+    let file: PathBuf = place.folder.join(run_command::FILE);
+    std::fs::create_dir_all(file.parent().expect("its folder")).expect("a folder can be made");
+    std::fs::write(&file, "# What Run starts\n\n  cargo run  \n").expect("a file can be written");
+    program.files_changed(&[file]);
+    frame(&mut program);
+    assert!(is_shown(&program, PROJECT.run));
+    press(&mut program, PROJECT.run);
+    wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 1);
+    assert_eq!(place.programs.console(0).start.args.last().map(String::as_str), Some("cargo run"));
+    assert_eq!(place.programs.console(0).start.folder.file_name(), place.folder.file_name());
+    press(&mut program, PROJECT.run);
+    wait(&mut program, |_| place.programs.started.lock().unwrap().len() == 2);
+    assert_eq!(program.app().terminals_of(&place.folder).count(), 1, "the first run is over");
+    wait(&mut program, |program| page(program).open_files().len() == 1);
+
+    let mut again: Program<AppState> = place.start_and_look();
+    wait(&mut again, |program| is_shown(program, PROJECT.run));
+}
+
+/// The page, for a look by eye: `target/pictures/new_project_*.png`.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn pictures_of_the_page() {
+    let place: Place = Place::new("new_pictures", &["main.rs"]);
+    let mut program: Program<AppState> = at_home(&place);
+    press(&mut program, HOME.new_game);
+    type_in(&mut program, "Moon Lander");
+    let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+    let folder = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    let draw = |program: &mut Program<AppState>, name: &str| gpu.draw_program(program).expect("the window is drawn").save_png(&folder.join(name)).expect("the picture is saved");
+    draw(&mut program, "new_project_game.png");
+    press(&mut program, NEW.back_button);
+    press(&mut program, HOME.new_app);
+    draw(&mut program, "new_project_app.png");
+    let mut program: Program<AppState> = {
+        std::fs::remove_file(place.data.join("tabs.json")).expect("it is there");
+        let file: PathBuf = place.folder.join(run_command::FILE);
+        std::fs::create_dir_all(file.parent().expect("its folder")).expect("a folder can be made");
+        std::fs::write(&file, "cargo run").expect("a file can be written");
+        place.start_and_look()
+    };
+    draw(&mut program, "new_project_run.png");
+}

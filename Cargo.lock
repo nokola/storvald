@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-turbodot"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -1135,14 +1135,14 @@ dependencies = [
 
 [[package]]
 name = "gogo-edit"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "gogo-example-window"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gogo-text",
  "gogo-ui",
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-text"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "fontique",
  "gogo-ui",
@@ -1168,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-ui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gogo-edit",
  "pulldown-cmark",
@@ -1177,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-wgpu"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "gogo-text",
@@ -3363,7 +3363,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storvald"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "storvald-perf"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "turbodot",
 ]
@@ -3797,7 +3797,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "turbodot"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -3836,21 +3836,21 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-ads"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-backdrop"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-notes"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gogo-text",
  "gogo-wgpu",
@@ -3861,7 +3861,7 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-tour"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3870,14 +3870,14 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-widgets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-world"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "turbodot",
 ]

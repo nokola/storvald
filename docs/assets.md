@@ -49,7 +49,7 @@ needs the cargo feature `import`, which reads the folder and its SVGs:
 
 ```toml
 [build-dependencies]
-turbodot = { version = "0.6", default-features = false, features = ["import"] }
+turbodot = { version = "0.7", default-features = false, features = ["import"] }
 ```
 
 Without an `assets.toml`, `assets/` is a folder like any other: only the

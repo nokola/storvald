@@ -1,0 +1,109 @@
+// A new game or app: what it is and what to make it with. Create makes its
+// folder, opens it as a project, and starts a session that makes the project
+// (`src/new_project_page.rs`). Back and Esc return to Home.
+uses "look.gogo"
+uses "needed_line.gogo"
+uses "sliding_page.gogo"
+
+style FieldTitle font_size=13, font_color=$dim
+style Field for=Input, width=fill, font_size=14, background=$side, border_color=$rule, border_thickness=1, corner_radius=6
+style CreateButton background=$accent, font_color=#FFFFFF, font_size=15, padding=10, padding_left=28, padding_right=28, corner_radius=6 {
+    when hovered background=#7AA2FF
+    when held background=$pick
+    when disabled opacity=0.4
+}
+
+// A choice of "Made with": a press anywhere on its plate picks it. `about`
+// stands beside its title, `more` under it.
+//
+// The plate is the widget's, not a style of the Radio: a style's own `when
+// selected` would replace this one, and the mark would not show.
+widget MadeWithLook for=Radio, $title="", $about="", $more="", $more_shows=gone {
+    Row plate width=fill, spacing=10, padding=8, padding_left=10, padding_right=10, background=$side, corner_radius=6 {
+        Layers mark width=16, height=18, valign=top, padding_top=2 {
+            Circle ring width=16, height=16, border_color=$dim, border_thickness=1.5, color=#00000000
+            Circle dot width=8, height=8, margin_left=4, margin_top=4, color=$accent, visibility=gone
+        }
+        Column width=fill, spacing=2 {
+            Row width=fill, spacing=10 {
+                Label title text=$title, font_size=15, font_color=$ink, valign=baseline
+                Label about text=$about, width=fill, clip_text=end, font_size=13, font_color=$dim, valign=baseline
+            }
+            Label more text=$more, width=fill, wrap=true, font_size=13, font_color=$dim, visibility=$more_shows
+        }
+    }
+    when hovered plate.background=$hover
+    when selected {
+        plate.background = $rule
+        ring.border_color = $accent
+        dot.visibility = visible
+    }
+}
+
+View newProjectPage .SlidingPage background=$back {
+    Column width=fill, height=fill {
+        Scroll width=fill, height=fill {
+            Column spacing=12, padding=24, padding_top=16, padding_bottom=8, width=fill, max_width=688, halign=left {
+                Row spacing=16 {
+                    Button backButton .QuietButton text="Back", valign=center, on:activate=GoBack
+                    Label newTitle text="", font_size=26, font_color=$ink, valign=center
+                }
+                Column width=fill, spacing=6 {
+                    Label nameTitle .FieldTitle, text="Name"
+                    Input name .Field, on:edit=NameTyped
+                }
+                Column width=fill, spacing=6 {
+                    Label folderTitle .FieldTitle, text="Folder"
+                    Row width=fill, spacing=10 {
+                        // The project's own, inside the folder that was
+                        // picked.
+                        Label folder text="", clip_text=path, font_size=13, font_color=$ink, valign=center
+                        Button pickFolder .QuietButton, text="Change", valign=center, on:activate=PlaceAsked
+                    }
+                }
+                Column width=fill, spacing=6 {
+                    Label descriptionTitle .FieldTitle, text="Description"
+                    Input description .Field, multiline=true, max_height=160, on:edit=DescriptionTyped
+                }
+                Column width=fill, spacing=6 {
+                    Label goalsTitle .FieldTitle, text="Goals"
+                    Input goals .Field, multiline=true, max_height=160, on:edit=GoalsTyped,
+                        placeholder_text="What matters most: fast, playable in a minute, runs on phones"
+                }
+                Column width=fill, spacing=6 {
+                    Label madeWithTitle .FieldTitle, text="Made with"
+                    choice madeWith value=turboDot {
+                        Radio turboDot width=fill, height=hug {
+                            MadeWithLook title="TurboDot + Gogo UI", more_shows=visible,
+                                more="Recommended. High-performance, Rust-native, cross-platform. Storvald is built with it."
+                        }
+                        Radio html width=fill, height=hug {
+                            MadeWithLook title="HTML + JavaScript", about="Runs in any browser"
+                        }
+                        Radio godot width=fill, height=hug {
+                            MadeWithLook title="Godot", about="Needs Godot on this PC"
+                        }
+                        // Not for an app (`src/new_project_page.rs`).
+                        Radio unreal width=fill, height=hug {
+                            MadeWithLook title="Unreal", about="Needs Unreal Engine on this PC"
+                        }
+                        Radio other width=fill, height=hug {
+                            MadeWithLook title="Other"
+                        }
+                    }
+                    // While "Other" is picked.
+                    Input otherName .Field, visibility=gone, on:edit=OtherTyped, placeholder_text="An engine, a language or a framework"
+                }
+            }
+        }
+        // Under what scrolls: Create is in view in the smallest window.
+        Column width=fill, max_width=688, halign=left, spacing=12, padding=24, padding_top=8, padding_bottom=16 {
+            // Git and Claude Code, without which nothing starts, and Rust for
+            // TurboDot (`src/needed.rs`).
+            NeededLine needed visibility=gone, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
+            // Why Create made nothing. Gone with the next letter.
+            Label trouble text="", width=fill, wrap=true, font_size=13, font_color=$warn, visibility=gone
+            Button create .CreateButton, text="Create", width=hug, halign=left, on:activate=Create
+        }
+    }
+}

@@ -375,6 +375,10 @@ impl Programs for KeptPrograms {
         self.os.follow_path_of_pc();
     }
 
+    fn make_repository(&self, folder: &Path) -> Result<(), String> {
+        self.os.make_repository(folder)
+    }
+
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {
         self.os.sessions()
     }

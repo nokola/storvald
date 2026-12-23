@@ -1,0 +1,64 @@
+# Builds the program for Windows, Linux and macOS and publishes it as the
+# release `stable`, where the copies people have find their new version.
+#
+# Started by hand: Actions, "release", "Run workflow". Before the first one, do
+# the steps of "How do I make a release?" in TurboDot's docs/COOKBOOK.md. Before
+# each next one, raise the version in Cargo.toml and say in CHANGELOG.md what
+# changed.
+name: release
+
+on:
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, system: windows-x64, program: my-project.exe }
+          - { os: ubuntu-latest, system: linux-x64, program: my-project }
+          - { os: macos-latest, system: macos-arm64, program: my-project }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      # TurboDot's feature `sound` needs it to build.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - run: cargo test
+      # A later run has a larger number: that is what makes it a new version.
+      - run: cargo build --release
+        env:
+          MY_PROJECT_BUILD: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: target/release/${{ matrix.program }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - run: rustup update stable --no-self-update
+      - run: cargo install cargo-turbodot --version "^0.7"
+      - run: |
+          chmod +x built/linux-x64/my-project built/macos-arm64/my-project
+          cargo turbodot release --build ${{ github.run_number }} --out dist \
+            windows-x64=built/windows-x64/my-project.exe \
+            linux-x64=built/linux-x64/my-project \
+            macos-arm64=built/macos-arm64/my-project
+        env:
+          TURBODOT_RELEASE_KEY: ${{ secrets.TURBODOT_RELEASE_KEY }}
+      - run: |
+          gh release delete stable --yes --cleanup-tag || true
+          gh release create stable dist/* --target ${{ github.sha }} --title "Build ${{ github.run_number }}" --notes-file CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}

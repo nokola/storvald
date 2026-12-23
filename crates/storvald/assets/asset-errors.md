@@ -95,7 +95,7 @@ TurboDot's `import` feature, which turns an SVG into outlines. Add the
 feature to the program's TurboDot line:
 
 ```toml
-turbodot = { version = "0.6.0", features = ["import"] }
+turbodot = { version = "0.7.0", features = ["import"] }
 ```
 
 A program you ship does not need it: its build imports its pages' SVGs.

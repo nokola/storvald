@@ -139,7 +139,7 @@ pub fn session_of_chat(path: &str) -> Option<&str> {
 
 /// `name` as a part of a folder's name: small letters and numbers, a dash
 /// between words, `NAME_LETTERS` at most. "" when it has no letter.
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let mut out: String = String::new();
     for letter in name.chars().flat_map(char::to_lowercase) {
         if letter.is_alphanumeric() {

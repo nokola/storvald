@@ -1905,3 +1905,11 @@ Then, the same day, from the user:
 34. "Repeat the new game new app discussion so far": todo-ai-dev.md AD13, the
     proposal of 2026-12-22.
     - PENDING - the user's go.
+    - 2026-12-23: "1. yes", with a page for each, five choices and a recipe;
+      and app updates "Part of new apps by default". AD13 has the words and the
+      new proposal.
+35. "FindHeard , ZoomFollower-> what is it? other names look OK".
+    - Asked: the user's go on `FindBarEvent` (its `Went` becomes `Moved`)
+      and `PageZoom` (its `follow` becomes `apply`). Proposed 2026-12-23.
+    - The user, 2026-12-23: "rename the two names as you suggest".
+    - DONE 2026-12-23.

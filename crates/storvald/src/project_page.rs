@@ -53,6 +53,7 @@ use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
 use crate::programs::shell_in;
+use crate::run_command;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
 use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
@@ -257,8 +258,8 @@ fn beside_row(row: RectEpx, zoom: f32, size: SizeEpx, page: SizeEpx) -> PointEpx
 /// they were last read, and how much of its todo files is done.
 pub struct ProjectPage {
     folder: PathBuf,
-    tree_zoom: ZoomFollower,
-    tabs_zoom: ZoomFollower,
+    tree_zoom: PageZoom,
+    tabs_zoom: PageZoom,
     /// How the page was left, until its first rows show.
     left: Option<OpenProject>,
     /// What Files shows, in its order. Read again from the disk each time
@@ -295,6 +296,10 @@ pub struct ProjectPage {
     shows_folder_names: bool,
     /// The first answer of `claude` had the project set up.
     is_set_up: bool,
+    /// The command that runs the project (`run_command`), and the terminal it
+    /// was started in last.
+    run_command: Option<String>,
+    run_terminal: Option<u32>,
     /// The rows the side pane has, in its order: every list's, whether it
     /// is open or not.
     side_rows: Vec<SideRow>,
@@ -398,8 +403,8 @@ impl ProjectPage {
     pub fn new(left: OpenProject) -> ProjectPage {
         ProjectPage {
             folder: left.folder.clone(),
-            tree_zoom: ZoomFollower::new(zoom_parts::PROJECT_TREE),
-            tabs_zoom: ZoomFollower::new(zoom_parts::TABS),
+            tree_zoom: PageZoom::new(zoom_parts::PROJECT_TREE),
+            tabs_zoom: PageZoom::new(zoom_parts::TABS),
             ai_folders: AiFolders { project: left.folder.clone(), system: None },
             todos_before: left.todo_files.clone(),
             done_todos: left.done_todo_files.iter().cloned().collect(),
@@ -420,6 +425,8 @@ impl ProjectPage {
             is_in_view: false,
             shows_folder_names: false,
             is_set_up: false,
+            run_command: None,
+            run_terminal: None,
             side_rows: Vec::new(),
             reads_of_rows: 0,
             counted: HashMap::new(),
@@ -935,13 +942,16 @@ impl ProjectPage {
     ///
     /// One in which nothing was said yet shows in its place: a second press on
     /// "+ New session" makes no second one.
-    fn start_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) {
+    ///
+    /// Returns the folder's name of the new one, once its program starts.
+    fn start_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
         if let Some(unused) = self.show_unused(host, shown_in) {
             // Not "+ New session", which was pressed.
             self.show_session_in_tree(host, &unused);
-            return;
+            return None;
         }
         let id: String = new_session_id();
+        let mut started_in: Option<String> = None;
         match make_session(&self.folder, &stamp_now(), "", &id) {
             Ok(session) => {
                 self.sessions.insert(0, session.clone());
@@ -949,16 +959,36 @@ impl ProjectPage {
                     ShownIn::Chat => self.start_in_chat(host, &session),
                     ShownIn::Terminal => self.open_session(host, &session, Conversation::New(&id)),
                 };
-                if let Err(why) = started {
-                    // Nothing ran in it.
-                    self.sessions.retain(|kept| kept.folder != session.folder);
-                    let _ = std::fs::remove_dir_all(session.path(&self.folder));
-                    self.say(host, &why);
+                match started {
+                    Ok(()) => started_in = Some(session.folder),
+                    Err(why) => {
+                        // Nothing ran in it.
+                        self.sessions.retain(|kept| kept.folder != session.folder);
+                        let _ = std::fs::remove_dir_all(session.path(&self.folder));
+                        self.say(host, &why);
+                    }
                 }
             }
             Err(why) => self.say(host, &why),
         }
         self.show_rows(host);
+        started_in
+    }
+
+    /// In a new project, starts the session that makes it, in a chat
+    /// (`AppState::first_message`). The project is set up for Claude first,
+    /// while it is empty: its memory is then kept inside with no question.
+    ///
+    /// Gotcha: only once the page's first rows are read. The sessions come with
+    /// them, and one started before would not be among them.
+    fn say_first_message(&mut self, host: &mut Host<AppState>) {
+        let Some((_, message)) = host.app.first_message.take_if(|(project, _)| *project == self.folder) else { return };
+        if !std::mem::replace(&mut self.is_set_up, true) {
+            self.set_up_for_claude(host);
+        }
+        if let Some(session) = self.start_session(host, ShownIn::Chat) {
+            host.app.chat(&self.folder, &session).say(message.as_str());
+        }
     }
 
     /// Shows the open session in `shown_in` in which nothing was said, and no
@@ -1036,6 +1066,25 @@ impl ProjectPage {
         let start: ProgramStart = shell_in(&self.folder);
         let title: String = start.program.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, &title, None);
+        self.show_terminal(host, terminal.id);
+    }
+
+    /// Shows "Run" while the project says what runs it (`run_command`).
+    fn show_run(&mut self, host: &mut Host<AppState>, command: Option<String>) {
+        self.run_command = command;
+        host.ui.set_visible(NAMES.run, self.run_command.is_some());
+    }
+
+    /// Runs the project in a terminal, which shows what goes wrong. One that
+    /// still runs from the last press ends first: the person changed something
+    /// and wants to see it.
+    fn run(&mut self, host: &mut Host<AppState>) {
+        let Some(command) = self.run_command.clone() else { return };
+        if let Some(before) = self.terminals.iter().find(|terminal| Some(terminal.id) == self.run_terminal && !terminal.has_ended()) {
+            before.close();
+        }
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, run_command::start(&self.folder, &command), &command, None);
+        self.run_terminal = Some(terminal.id);
         self.show_terminal(host, terminal.id);
     }
 
@@ -1746,6 +1795,7 @@ impl ProjectPage {
         }
         let counted: &HashMap<String, Option<Progress>> = &self.counted;
         self.to_count.retain(|path| !counted.contains_key(path) || saved_since.contains(path));
+        self.show_run(host, read.run_command);
         if let Some(todo_files) = read.todo_files {
             self.todo_files = Some(todo_files);
             self.sum_folders();
@@ -1900,7 +1950,7 @@ impl Page<AppState> for ProjectPage {
     /// and the page says what the settings now ask for.
     fn show(&mut self, host: &mut Host<AppState>) {
         self.is_in_view = true;
-        self.tree_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.side]);
+        self.tree_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.side]);
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips_instant(NAMES.panes, prop::ZOOM, level);
         }
@@ -1925,7 +1975,7 @@ impl Page<AppState> for ProjectPage {
             self.show_rows(host);
             self.show_open_files(host);
         }
-        self.tree_zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.side]);
+        self.tree_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.side]);
         if let Some(level) = self.tabs_zoom.due(&host.app.settings.zoom) {
             host.ui.set_dock_strips(NAMES.panes, prop::ZOOM, level);
         }
@@ -1961,6 +2011,7 @@ impl Page<AppState> for ProjectPage {
         // The first rows come first: what Storvald kept shows while the first
         // look at the sessions runs.
         if self.left.is_none() {
+            self.say_first_message(host);
             self.follow_sessions(host);
             self.follow_terminals(host);
             self.follow_chats(host);
@@ -2032,6 +2083,9 @@ impl Page<AppState> for ProjectPage {
                 continue;
             }
             self.tell_open_files(host, &key);
+            if key == run_command::FILE {
+                self.show_run(host, run_command::of(&self.folder));
+            }
             are_ai_files_changed |= AiFiles::is_one(&key);
             are_sessions_changed |= is_in(&key, ".storvald/sessions") && (key.ends_with("/session.json") || !path.exists());
             // The project's own folder: the watch has begun, or the OS lost
@@ -2212,8 +2266,8 @@ impl Page<AppState> for ProjectPage {
                 self.say(host, "");
                 match RowKey::of(&key) {
                     Some(RowKey::PrivateNote) => self.show_private_files(host),
-                    Some(RowKey::NewSession) => self.start_session(host, ShownIn::Chat),
-                    Some(RowKey::NewSessionInTerminal) => self.start_session(host, ShownIn::Terminal),
+                    Some(RowKey::NewSession) => drop(self.start_session(host, ShownIn::Chat)),
+                    Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
                     Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
@@ -2238,6 +2292,7 @@ impl Page<AppState> for ProjectPage {
                 self.drop_question(host);
             }
             Handler::SettingsOpened => host.nav.go(SettingsPage::default()),
+            Handler::RunPressed => self.run(host),
             Handler::NeededGot => needed::get(host, self.needed(host.app)),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MemoryKeptInside => self.keep_memory(host),

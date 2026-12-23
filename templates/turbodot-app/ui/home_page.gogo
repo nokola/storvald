@@ -1,0 +1,16 @@
+// The first page. Its code is `src/home_page.rs`.
+uses "look.gogo"
+uses "update_line.gogo"
+
+View homePage background=surface {
+    Column width=fill, height=fill {
+        UpdateLine updateLine visibility=gone, on:update_pressed=UpdatePressed, on:changes_toggled=ChangesToggled
+        Column width=fill, height=fill, padding=24, spacing=16 {
+            gap fill
+            Label title text="My Project", font_size=32, halign=center
+            Label presses text="", font_color=text_muted, halign=center
+            Button press .Main, text="Press", halign=center, on:activate=Pressed
+            gap fill
+        }
+    }
+}

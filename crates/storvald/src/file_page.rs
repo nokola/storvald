@@ -23,7 +23,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
-use turbodot::{ClipboardAct, FindBar, FindHeard};
+use turbodot::{ClipboardAct, FindBar, FindBarEvent};
 use turbodot::prelude::*;
 
 use crate::{AppState, UnsavedFile};
@@ -435,8 +435,8 @@ pub struct FilePage {
     folder: PathBuf,
     /// The file, from there.
     path: String,
-    text_zoom: ZoomFollower,
-    markdown_zoom: ZoomFollower,
+    text_zoom: PageZoom,
+    markdown_zoom: PageZoom,
     /// The file is to be read (again): it never was, or it changed.
     is_read_due: bool,
     /// The read that runs.
@@ -521,7 +521,7 @@ pub struct FilePage {
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: ZoomFollower::new(zoom_parts::TEXT), markdown_zoom: ZoomFollower::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
+        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1103,15 +1103,15 @@ impl Page<AppState> for FilePage {
         self.follow_ctrl(host);
         self.follow_handler(host);
         self.keep_in_time(host, dt_sec);
-        self.text_zoom.follow(host.ui, &host.app.settings.zoom, &text_boxes());
-        self.markdown_zoom.follow(host.ui, &host.app.settings.zoom, &markdown_boxes());
+        self.text_zoom.apply(host.ui, &host.app.settings.zoom, &text_boxes());
+        self.markdown_zoom.apply(host.ui, &host.app.settings.zoom, &markdown_boxes());
         self.follow_docs(host, dt_sec);
         self.follow_wrap(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.text_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &text_boxes());
-        self.markdown_zoom.follow_at_once(host.ui, &host.app.settings.zoom, &markdown_boxes());
+        self.text_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &text_boxes());
+        self.markdown_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &markdown_boxes());
     }
 
     /// Another tab or another page shows in its place.
@@ -1247,9 +1247,9 @@ impl Page<AppState> for FilePage {
                 let is_in_docs: bool = FilePage::is_docs(host, event.node);
                 let (bar, doc) = self.find_bar(is_in_docs);
                 match bar.handle(host, doc, &event) {
-                    FindHeard::Typed if is_in_docs => self.count_docs_elsewhere(host),
-                    FindHeard::MorePressed => self.list_docs_found(host),
-                    FindHeard::Closed if !is_in_docs => host.ui.set_visible(NAMES.replace_bar, false),
+                    FindBarEvent::Typed if is_in_docs => self.count_docs_elsewhere(host),
+                    FindBarEvent::MorePressed => self.list_docs_found(host),
+                    FindBarEvent::Closed if !is_in_docs => host.ui.set_visible(NAMES.replace_bar, false),
                     _ => {}
                 }
             }

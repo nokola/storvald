@@ -4,11 +4,11 @@ description = "Storvald: an AI-first creative environment for unslop games and a
 keywords = ["gamedev", "ai", "agent", "ide", "tooling"]
 categories = ["development-tools", "game-development"]
 readme = "../../README.md"
-# These tests read `.claude/skills` and `docs/` at the top of the
+# These tests read `.claude/skills`, `docs/` and `templates/` at the top of the
 # repository, which a crates.io package does not carry, so they stay out
 # of the package (`scripts/test-packages.sh` checks that `cargo test`
 # passes on it).
-exclude = ["tests/agent_copies.rs", "tests/changelog.rs", "tests/error_catalog_copy.rs", "tests/gogo_docs_copy.rs"]
+exclude = ["tests/agent_copies.rs", "tests/changelog.rs", "tests/error_catalog_copy.rs", "tests/gogo_docs_copy.rs", "tests/templates.rs"]
 version.workspace = true
 edition.workspace = true
 # The workspace's license, and the SIL Open Font License of Roboto Mono,
@@ -46,13 +46,13 @@ similar = { version = "3.3.0", default-features = false, features = ["std"] }
 # as a build would.
 # `updates`: finds Storvald's new versions and puts them in its place
 # (`update`).
-turbodot = { path = "../turbodot", version = "0.6.0", features = ["hot-reload", "import", "updates"] }
+turbodot = { path = "../turbodot", version = "0.7.0", features = ["hot-reload", "import", "updates"] }
 
 # The build script compiles the pages in `ui/` (`turbodot::build::pages`).
 # With no feature on, TurboDot builds gogo's language alone; `import`
 # turns the SVG icons the pages name into outlines.
 [build-dependencies]
-turbodot = { path = "../turbodot", version = "0.6.0", default-features = false, features = ["import"] }
+turbodot = { path = "../turbodot", version = "0.7.0", default-features = false, features = ["import"] }
 
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of

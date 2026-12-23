@@ -1,0 +1,27 @@
+[package]
+name = "my-project"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# `hot-reload`: `cargo run` shows a page's file as it is saved.
+# `updates`: the program finds its new versions (`src/updates.rs`).
+[dependencies]
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+turbodot = { version = "0.7", features = ["hot-reload", "updates"] }
+
+# Compiles the pages in `ui/`. `import` reads SVG icons.
+[build-dependencies]
+turbodot = { version = "0.7", default-features = false, features = ["import"] }
+
+# Other people's crates are fast in a debug build too.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# `cargo turbodot icons` draws `icon/my-project.ico` from it.
+[package.metadata.turbodot.icon]
+picture = "icon/my-project.svg"
+background = "#17181C"

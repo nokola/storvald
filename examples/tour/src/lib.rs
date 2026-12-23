@@ -751,12 +751,12 @@ pub mod zoom {
     const FILES: ZoomPart = ZoomPart::new("files");
 
     pub struct ZoomPage {
-        zoom: ZoomFollower,
+        zoom: PageZoom,
     }
 
     impl Default for ZoomPage {
         fn default() -> ZoomPage {
-            ZoomPage { zoom: ZoomFollower::new(FILES) }
+            ZoomPage { zoom: PageZoom::new(FILES) }
         }
     }
 
@@ -766,7 +766,7 @@ pub mod zoom {
 
         fn show(&mut self, host: &mut Host<AppState>) {
             host.ui.set_items(NAMES.names, &(1..=100).map(|at| Item::Value(ItemValue::Str(format!("notes_{at}.md")))).collect::<Vec<Item>>()).expect("each name once");
-            self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
+            self.zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
         }
 
         fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
@@ -776,7 +776,7 @@ pub mod zoom {
         }
 
         fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-            self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.files]);
+            self.zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.files]);
         }
     }
 }

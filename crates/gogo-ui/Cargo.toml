@@ -93,6 +93,6 @@ name = "static_mask_equivalence"
 path = "tests/static_mask_equivalence.rs"
 
 [dependencies]
-gogo-edit = { version = "0.6.0", path = "../gogo-edit" }
+gogo-edit = { version = "0.7.0", path = "../gogo-edit" }
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }
 serde = { version = "1.0.230", features = ["derive"], optional = true }

@@ -90,6 +90,11 @@ pub trait Programs: Send + Sync {
     /// (`needed::follow_path_of_pc`).
     fn follow_path_of_pc(&self) {}
 
+    /// Makes `folder` a Git repository.
+    ///
+    /// Returns why it is none, in words for the person.
+    fn make_repository(&self, folder: &Path) -> Result<(), String>;
+
     /// Every session of Claude Code that runs on this PC, the last one
     /// started first.
     ///
@@ -252,7 +257,7 @@ impl Programs for OsPrograms {
 
     fn has(&self, needed: Needed) -> bool {
         match needed {
-            Needed::Git => needed::has_git(),
+            Needed::Git => needed::find_git().is_some(),
             Needed::ClaudeCode => self.claude().is_some(),
             Needed::Rust => own_build::find_cargo().is_some(),
         }
@@ -260,6 +265,15 @@ impl Programs for OsPrograms {
 
     fn follow_path_of_pc(&self) {
         needed::follow_path_of_pc();
+    }
+
+    fn make_repository(&self, folder: &Path) -> Result<(), String> {
+        let git: PathBuf = needed::find_git().ok_or("Storvald needs Git.")?;
+        let mut command: std::process::Command = std::process::Command::new(git);
+        command.args(["init", "--quiet"]).current_dir(folder).stdin(std::process::Stdio::null());
+        without_window(&mut command);
+        let output: std::process::Output = command.output().map_err(|why| format!("Git didn't start: {why}"))?;
+        if output.status.success() { Ok(()) } else { Err(format!("Git: {}", String::from_utf8_lossy(&output.stderr).trim())) }
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {

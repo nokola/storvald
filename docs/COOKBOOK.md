@@ -2255,7 +2255,7 @@ It is made with `FindBar::new(NAMES.find)`.
   writes "2 of 5", from a `FindCount`. The buttons' words are the keys
   `findUp`, `findDown` and `findClose`.
 - **Words that are elsewhere too**: `find.say_more(host, "3 other pages")` shows
-  a button, and `handle` returns `FindHeard::MorePressed`.
+  a button, and `handle` returns `FindBarEvent::MorePressed`.
 - **A bar of your own** asks `host.ui.find_words(NAMES.notes, words)` for the
   places, hands them to `highlight_places`, and one of them to
   `select_places`, which scrolls to it. In a Markdown text it finds only what
@@ -2469,7 +2469,7 @@ own.
 Turn on TurboDot's feature, and say where the new versions are:
 
 ```toml
-turbodot = { version = "0.6", features = ["updates"] }
+turbodot = { version = "0.7", features = ["updates"] }
 ```
 
 ```rust
@@ -2521,31 +2521,71 @@ Handler::WhatChanged(is_open) => {
 
 ### How do I make a release?
 
-Once, make the key:
+Your program is `moon-lander` here. One made with **New Game** or **New App** in
+Storvald has its files already (`src/updates.rs`,
+`.github/workflows/release.yml`): fill in what steps 2 and 3 give you.
 
-```sh
-cargo turbodot release-key moon-lander-key.pem
-```
+**Once**
 
-Paste what it prints into your program. Keep the file out of the repository,
-with a copy somewhere safe: without it no program out there takes your next
-version.
+1. `cargo install cargo-turbodot`.
+2. Make the key your releases are signed with:
 
-For each release, build with the next number, then make the folder:
+   ```sh
+   cargo turbodot release-key moon-lander-key.pem
+   ```
+
+   Paste what it prints into your program. Keep the file out of the repository,
+   in a folder that survives reinstalling your PC: another drive, a USB stick, a
+   synced folder. An AI agent asks you which. Nobody needs to read the file, and
+   what is in it goes into no chat and no log.
+3. Write the address in your program:
+   `https://github.com/<you>/moon-lander/releases/download/stable`. The
+   repository must be public, or nobody can download from it.
+4. Give GitHub the key: in the repository, **Settings**, **Secrets and
+   variables**, **Actions**, **New repository secret**, named
+   `TURBODOT_RELEASE_KEY`, with all of the file's text. Or, with GitHub's `gh`:
+
+   ```sh
+   gh secret set TURBODOT_RELEASE_KEY < moon-lander-key.pem
+   ```
+
+   GitHub signs with it from then on, even if you lose the file, but never shows
+   it again. With both gone, no program out there takes your next version.
+5. Put
+   [release.yml](https://github.com/nokola/storvald/blob/main/templates/turbodot-app/.github/workflows/release.yml) into
+   `.github/workflows`, with your program's name in place of `my-project`. It
+   builds for Windows, Linux and macOS.
+
+**Each time**
+
+1. Raise `version` in `Cargo.toml`.
+2. Say in `CHANGELOG.md`, under `## <version>`, what changed: **What changed**
+   shows that.
+3. Push, then on GitHub: **Actions**, **release**, **Run workflow**.
+
+**With no GitHub**: build with the next number, make the folder, and upload what
+is in `dist` to the address in your program.
 
 ```sh
 MOON_LANDER_BUILD=12 cargo build --release
 cargo turbodot release --key moon-lander-key.pem --build 12 --out dist target/release/moon-lander
 ```
 
-Upload what is in `dist` to the address in your program, or make it the files of
-a release on GitHub:
-`https://github.com/<you>/moon-lander/releases/download/stable`.
+Built on each system, name each program with its own:
+`windows-x64=moon-lander.exe linux-x64=moon-lander macos-arm64=moon-lander-mac`.
 
-- **What changed** is your `CHANGELOG.md` from `## <version>` on, the version of
-  your `Cargo.toml`.
-- **More systems**: build on each, then name each program with its system:
-  `windows-x64=moon-lander.exe linux-x64=moon-lander macos-arm64=moon-lander-mac`.
+**Try it on your PC** before the first release, with `http://127.0.0.1:8000` as
+the address in your program:
+
+```sh
+MOON_LANDER_BUILD=1 cargo build --release
+mkdir -p try && cp target/release/moon-lander* try/
+MOON_LANDER_BUILD=2 cargo build --release
+cargo turbodot release --key moon-lander-key.pem --build 2 --out dist target/release/moon-lander
+python -m http.server --directory dist 8000
+```
+
+Start the one in `try`: it offers build 2 within seconds.
 
 ---
 
@@ -4121,8 +4161,8 @@ const FILES: ZoomPart = ZoomPart::new("files");
 ```
 
 The levels are in your settings, as `zoom: ZoomLevels` ("How do I keep settings
-for the next start?"). The page has a `zoom: ZoomFollower`, made with
-`ZoomFollower::new(FILES)`. It takes the wheel into the levels, and writes them
+for the next start?"). The page has a `zoom: PageZoom`, made with
+`PageZoom::new(FILES)`. It takes the wheel into the levels, and writes them
 on its list:
 
 ```rust
@@ -4133,14 +4173,14 @@ fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
 }
 
 fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-    self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.files]);
+    self.zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.files]);
 }
 ```
 
-In `show`, `follow_at_once` writes them with no glide:
+In `show`, `apply_at_once` writes them with no glide:
 
 ```rust
-self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
+self.zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.files]);
 ```
 
 The rows get taller, the letters and the padding larger, and the row under

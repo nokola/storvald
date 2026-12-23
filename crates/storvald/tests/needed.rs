@@ -98,7 +98,7 @@ fn settings_says_that_local_build_needs_rust() {
     frame(&mut program);
     program.app().look_for_needed(false);
     until(&mut program, |program| said(program, SETTINGS.needed).is_some());
-    assert_eq!(said(&program, SETTINGS.needed), missing("Local build needs Rust.", "Get Rust"));
+    assert_eq!(said(&program, SETTINGS.needed), missing("Building needs Rust.", "Get Rust"));
     while program.is_page_arriving_or_leaving() {
         frame(&mut program);
     }

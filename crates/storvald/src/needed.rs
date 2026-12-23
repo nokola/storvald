@@ -21,7 +21,7 @@ pub enum Needed {
     Git,
     /// For a session.
     ClaudeCode,
-    /// For "Local build" (`own_build`).
+    /// For "Local build" (`own_build`), and for a project made with TurboDot.
     Rust,
 }
 
@@ -45,7 +45,7 @@ impl Needed {
             (Needed::Git, true) => "Storvald still can't find Git.",
             (Needed::ClaudeCode, false) => "Sessions need Claude Code.",
             (Needed::ClaudeCode, true) => "Storvald still can't find Claude Code.",
-            (Needed::Rust, false) => "Local build needs Rust.",
+            (Needed::Rust, false) => "Building needs Rust.",
             (Needed::Rust, true) => "Storvald still can't find Rust.",
         }
     }
@@ -109,15 +109,16 @@ pub fn program_on_pc(names: &[&str], others: impl IntoIterator<Item = PathBuf>) 
     on_path.into_iter().chain(others).flat_map(|folder| names.iter().map(move |name| folder.join(name))).find(|program| program.is_file())
 }
 
-/// Whether Git is on this PC.
-pub fn has_git() -> bool {
+/// Where Git is on this PC. `None`: it is not there.
+pub fn find_git() -> Option<PathBuf> {
     let of_installer = |variable: &str, folder: &str| std::env::var_os(variable).map(|parent| Path::new(&parent).join(folder));
     let others: Vec<PathBuf> = if cfg!(windows) { [of_installer("ProgramFiles", r"Git\cmd"), of_installer("LOCALAPPDATA", r"Programs\Git\cmd")].into_iter().flatten().collect() } else { Vec::new() };
-    let Some(git) = program_on_pc(&[if cfg!(windows) { "git.exe" } else { "git" }], others) else { return false };
+    let git: PathBuf = program_on_pc(&[if cfg!(windows) { "git.exe" } else { "git" }], others)?;
     // Every Mac has a file of that name, which offers to install Git until
     // Apple's tools are there.
     let is_macs_stand_in: bool = cfg!(target_os = "macos") && git == Path::new("/usr/bin/git");
-    !is_macs_stand_in || ["/Library/Developer/CommandLineTools", "/Applications/Xcode.app"].iter().any(|tools| Path::new(tools).exists())
+    let has_tools = || ["/Library/Developer/CommandLineTools", "/Applications/Xcode.app"].iter().any(|tools| Path::new(tools).exists());
+    (!is_macs_stand_in || has_tools()).then_some(git)
 }
 
 /// Puts the folders that installers added to the PC's `PATH` since Storvald

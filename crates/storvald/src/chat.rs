@@ -1037,6 +1037,10 @@ mod tests {
             None
         }
 
+        fn make_repository(&self, _folder: &Path) -> Result<(), String> {
+            Ok(())
+        }
+
         fn sessions(&self) -> Result<Vec<LiveSession>, String> {
             Ok(Vec::new())
         }

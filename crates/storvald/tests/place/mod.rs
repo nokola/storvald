@@ -261,6 +261,11 @@ impl Programs for StandIn {
         if self.has_claude { Ok(self.live.lock().unwrap().clone()) } else { Err("not installed".to_string()) }
     }
 
+    /// No `git` runs: a folder of the name is what makes a repository.
+    fn make_repository(&self, folder: &Path) -> Result<(), String> {
+        std::fs::create_dir(folder.join(".git")).map_err(|why| why.to_string())
+    }
+
     fn has(&self, needed: Needed) -> bool {
         !self.missing.lock().unwrap().contains(&needed)
     }

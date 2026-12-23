@@ -34,11 +34,11 @@ pub struct FindCount {
 /// What a press or a key in the bar did (`FindBar::handle`), for a page that
 /// has something to add.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FindHeard {
+pub enum FindBarEvent {
     /// Other words were typed, and looked for.
     Typed,
     /// It went to another place.
-    Went,
+    Moved,
     /// The button for more was pressed (`FindBar::say_more`). The bar did
     /// nothing.
     MorePressed,
@@ -88,21 +88,21 @@ impl FindBar {
     /// bar and gives `doc` the keyboard.
     ///
     /// Returns what it was.
-    pub fn handle<A: 'static, H>(&mut self, host: &mut Host<'_, A>, doc: NodeId, event: &PageEvent<'_, H>) -> FindHeard {
+    pub fn handle<A: 'static, H>(&mut self, host: &mut Host<'_, A>, doc: NodeId, event: &PageEvent<'_, H>) -> FindBarEvent {
         match event.kind {
             EventKind::Key { key, mods } => self.key(host, doc, key, mods),
-            EventKind::Activate if event.node == self.names.more => return FindHeard::MorePressed,
+            EventKind::Activate if event.node == self.names.more => return FindBarEvent::MorePressed,
             EventKind::Activate if event.node == self.names.close => {
                 self.leave(host, doc);
-                return FindHeard::Closed;
+                return FindBarEvent::Closed;
             }
             EventKind::Activate => self.step(host, doc, event.node == self.names.back),
             _ => {
                 self.typed(host, doc);
-                return FindHeard::Typed;
+                return FindBarEvent::Typed;
             }
         }
-        FindHeard::Went
+        FindBarEvent::Moved
     }
 
     /// Ctrl+F opens the bar over `doc`. F3 goes to the next place while it is

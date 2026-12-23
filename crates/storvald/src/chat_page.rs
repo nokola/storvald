@@ -135,7 +135,7 @@ pub struct ChatPage {
     session: String,
     /// `None` before the page is loaded.
     chat: Option<Arc<Chat>>,
-    zoom: ZoomFollower,
+    zoom: PageZoom,
     reading: Option<Receiver<ReadChat>>,
     /// How much of the chat's Markdown the Document has.
     shown: usize,
@@ -202,7 +202,7 @@ impl ChatPage {
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: ZoomFollower::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -600,11 +600,11 @@ impl Page<AppState> for ChatPage {
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        self.zoom.follow_at_once(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
+        self.zoom.apply_at_once(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
-        self.zoom.follow(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
+        self.zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.chat]);
         self.take_read(host, Duration::ZERO);
         self.take_pasted(host);
         self.follow(host);

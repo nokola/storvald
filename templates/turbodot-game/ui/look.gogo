@@ -1,0 +1,25 @@
+// What every page shares: its font, its colors, its buttons.
+theme {
+    font = "res://assets/Roboto Regular.ttf"
+    font_size = 15
+    // gogo's own widgets are in these too: a field, a switch, a menu.
+    surface = #17181C
+    panel = #22242B
+    border = #363A45
+    text = #E8E8EC
+    text_muted = #9A9CA8
+    accent = #5B8CFF
+    on_accent = #FFFFFF
+}
+
+// The button a page is for, and every other one.
+style Main background=accent, font_color=on_accent, padding=8, padding_left=16, padding_right=16, corner_radius=6 {
+    when hovered background=#7AA2FF
+    when held background=#3F6BD6
+    when disabled opacity=0.4
+}
+style Quiet background=border, font_color=text, padding=8, padding_left=12, padding_right=12, corner_radius=6 {
+    when hovered background=#434856
+    when held background=#2B2E37
+    when disabled opacity=0.4
+}

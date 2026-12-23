@@ -66,6 +66,9 @@ View projectPage background=$back {
                             Label projectName text="", width=fill, clip_text=end, font_size=16, font_color=$ink, valign=baseline
                             // How much of every todo file in the project is done.
                             Label projectPercent text="", font_size=12, font_color=$ink, valign=baseline
+                            // While the project says what runs it, in
+                            // `.storvald/run.txt` (`src/run_command.rs`).
+                            Button run .QuietButton, text="Run", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunPressed
                         }
                         Label projectPath text="", font_size=11, font_color=$dim, width=fill, clip_text=end
                         // Asked once, until it is answered: where Claude Code

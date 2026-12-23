@@ -439,7 +439,7 @@ All rows PROPOSED.
 | id | scope | status |
 |---|---|---|
 | AD12 | Before and after pictures of every page a change touched | <span style='color:red'>TODO</span> PROPOSED |
-| AD13 | A project template that carries the agent's instructions | <span style='color:red'>TODO</span> PROPOSED |
+| AD13 | A project template that carries the agent's instructions | <span style='color:orange'>PENDING</span> - the crates on crates.io, then the user's try. Built 2026-12-23 |
 
 - <span style='color:red'>TODO</span> AD12: for one change, each page it
   touched, before and after, side by side. Needed because in this project's
@@ -469,6 +469,89 @@ All rows PROPOSED.
     fixed commit of this repository on GitHub, as FanRust does: nothing to
     publish, and a project never changes by itself; its first build downloads
     it. Needs Rust on the PC (`needed.rs` asks for it).
+  - The user, 2026-12-23: "1. yes", and "New app and new game open a dedicated
+    page for each with selections: a) TurboDot+Gogo UI (subtitle: Recommended.
+    High-performance Rust-native cross-platform. Storvald is built with it. b)
+    HTML + javascript c) Godot d) Unreal e) other: [ type here...] have
+    description and goals and folder pick. When pressing Create, start an AI
+    session that helps bootstrap based on a recipe.md that ships with storvald".
+    And: "Explain in docs how to setup app update, so AIs can do it
+    automatically. Part of new apps by default". "reply before continuing and
+    wait for my go".
+  - DECIDED 2026-12-23 (the user): TurboDot from a fixed commit on GitHub. The
+    `turbodot` 0.6.0 on crates.io has no `updates` feature, so the COOKBOOK's
+    `version = "0.6", features = ["updates"]` builds for nobody yet: to fix
+    with this.
+  - PROPOSED 2026-12-23 (Claude), waiting for the user's go:
+    1. One page file for both, `new_project_page.gogo`: name, folder,
+       description, goals, "Made with". Create is off until there is a name and
+       Git and Claude Code are on the PC. A folder with files in it is refused.
+    2. TurboDot alone gets a starter that Storvald writes itself at Create: a
+       window, a page, a button (a game: something that moves). A test builds
+       it. Claude starts from a program that runs, and spends nothing on it.
+    3. A recipe for each choice, in `crates/storvald/system/recipes/`, given
+       out as the system rules and skills are. The session's first message has
+       the name, the description, the goals and which recipe.
+    4. Claude asks only what the goals leave open, makes the first version that
+       runs, and writes the goals in the project's `CLAUDE.md`, for each later
+       session.
+    5. **Run**: the recipe has Claude write the project's run command in a file
+       of the project; Storvald shows Run once it is there, and runs it in a
+       terminal tab. One way for all five.
+    6. Updates: the starter has the button and "What changed" from the first
+       day, and looks nowhere until the first release. The COOKBOOK gets the
+       steps for Claude: the key, the address, the GitHub workflow, a trial
+       from build 1 to build 2 on the PC. Only the person puts the key into
+       GitHub's secrets.
+    Open, for the user: Unreal in New App (recommended: in New Game only);
+    where an app's key is kept (recommended: a folder in the home folder,
+    outside every project); 8 real `claude` runs to try the recipes. No Unreal
+    was found on the PC it is built on: that recipe would ship untried.
+  - The user, 2026-12-23, to that: "1 yes" (Unreal in New Game only). "2 not
+    sure yet, since home folder does not survive OS reinstall. Maybe have a
+    special place/prompt for it?" "3. don't use claude runs yet, I'll try."
+    "build as described. for turbodot starter, let's make it in the storvald
+    repo with the AI cloning from there rather than embed in storvald.exe. That
+    way everything gets latest." "for turbodot starter - it will use official
+    published crates. so we'll republish turbodot/gogo with new version. every
+    update to crates.io we'll also update the storvald template. Maybe let's
+    put all templates in template/ folder? e.g. template/turbodot-app and
+    template/turbodot-game? thoughts? pros/cons and options?"
+  - DECIDED 2026-12-23 (the user): the starters are folders of this repository
+    and use the published crates, not a commit. This replaces the fixed commit
+    above.
+  - PROPOSED 2026-12-23 (Claude), waiting for the user:
+    - `templates/`: `turbodot-app`, `turbodot-game`, `html`, `godot`, `unreal`,
+      `other`, each with its `recipe.md`, so a recipe and its starter always
+      match, whatever Storvald asks for them. The last four are a recipe alone.
+    - Storvald fetches the one folder itself, then starts Claude: 1.6 s and
+      350 KB in a trial (`git clone --depth 1 --filter=blob:none --sparse`), no
+      tokens, and a failure shows on the page. Claude could clone it instead.
+    - GitHub builds both starters with the published crates at every push. A
+      release publishes the crates first, then moves the starters.
+    - An app's signing key: asked for at the first release, "Pick a folder that
+      survives reinstalling your PC", and remembered for the next app.
+    - The crates' next version is 0.7.0. `gogo-edit` was never published and
+      goes first. The user runs `cargo publish`.
+  - BUILT 2026-12-23, not committed: the page (`new_project_page`), what its
+    first session is told (`new_project.rs`), **Run** (`run_command.rs`,
+    `.storvald/run.txt`), tests `tests/new_project.rs`; the skill
+    `new-project`, with which Claude clones the template, as the user said;
+    `templates/` with the six, `scripts/test-templates.sh`, GitHub's
+    `templates.yml`; COOKBOOK "How do I make a release?" step by step; every
+    crate at 0.7.0, CHANGELOG 0.7.0.
+  - Open, for the user: who fetches the template (Storvald in 1.6 s, or Claude
+    as built); where an app's key is kept (the docs and the recipe have Claude
+    ask at the first release; Storvald remembers no folder yet); the crates on
+    crates.io, before which the TurboDot templates build for nobody; real
+    `claude` runs of each recipe.
+  - Tried 2026-12-23 on Windows with the app template and the steps of the
+    COOKBOOK: build 1 found build 2 on a web server of the PC, checked its
+    signature, and had it ready beside itself within a second.
+  - To do once the crates are on crates.io: add
+    `.github/workflows/templates.yml` (written, not committed: red until then).
+  - Not done: a new project's typed text is lost when its page is left with
+    Back. The first build of a TurboDot project takes 4 minutes.
 
 ## Phase 5 — the engine
 

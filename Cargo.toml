@@ -3,11 +3,12 @@ resolver = "3"
 members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui", "crates/gogo-text", "crates/gogo-wgpu", "crates/storvald", "crates/turbodot", "examples/ads", "examples/backdrop", "examples/notes", "examples/tour", "examples/widgets", "examples/window", "examples/world", "perf"]
 # `scripts/test-packages.sh` unpacks the crates.io packages under target/ and
 # runs their tests there; without this line cargo would take them for
-# members that the list above forgot.
-exclude = ["target"]
+# members that the list above forgot. A template is a project of its own
+# (`templates/README.md`).
+exclude = ["target", "templates"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nokola/storvald"

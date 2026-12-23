@@ -1,0 +1,10 @@
+/target/
+/dist/
+
+# Claude Code's settings for this PC, and Claude's private memory.
+.claude/settings.local.json
+.claude/memory/ai/private/
+# Storvald's copy of its sessions.
+.storvald/sessions/
+# A release's signing key never goes into the repository.
+*.pem

@@ -4,7 +4,7 @@
 //! The person zooms a part with Ctrl and the wheel over it, or in the program's
 //! settings. A level is every box's of its part, on every page. So the levels
 //! are the program's, in its state, and each page writes them on its boxes
-//! (`ZoomFollower`) as it draws its next frame.
+//! (`PageZoom`) as it draws its next frame.
 
 use std::collections::BTreeMap;
 
@@ -156,21 +156,21 @@ impl WheelStep {
     }
 }
 
-/// Writes the level of one part on a page's boxes when it is another than they
-/// show. A page has one for each part it shows.
+/// The zoom of one part of the program on one page: writes its level on the
+/// page's boxes when they show another. A page has one for each part it shows.
 ///
 /// Needed because the levels are the whole program's: a wheel over one file
 /// zooms every open file, and each page finds out in its own next frame.
 #[derive(Clone, Copy, Debug)]
-pub struct ZoomFollower {
+pub struct PageZoom {
     part: ZoomPart,
     shown: f32,
 }
 
-impl ZoomFollower {
+impl PageZoom {
     /// For boxes whose file writes no `zoom=`.
-    pub const fn new(part: ZoomPart) -> ZoomFollower {
-        ZoomFollower { part, shown: 1.0 }
+    pub const fn new(part: ZoomPart) -> PageZoom {
+        PageZoom { part, shown: 1.0 }
     }
 
     /// The level to write when the page writes it in its own way. `None`: the
@@ -182,7 +182,7 @@ impl ZoomFollower {
 
     /// Writes the level on `boxes`: they glide to it. For a page's `frame`,
     /// with `host.ui`.
-    pub fn follow(&mut self, ui: &mut PageUi, levels: &ZoomLevels, boxes: &[NodeId]) {
+    pub fn apply(&mut self, ui: &mut PageUi, levels: &ZoomLevels, boxes: &[NodeId]) {
         if let Some(level) = self.due(levels) {
             for node in boxes {
                 ui.runtime.set_prop(*node, prop::ZOOM, level);
@@ -190,9 +190,9 @@ impl ZoomFollower {
         }
     }
 
-    /// As `follow`, with no glide. For a page's `show`: nobody saw it at the
+    /// As `apply`, with no glide. For a page's `show`: nobody saw it at the
     /// level before.
-    pub fn follow_at_once(&mut self, ui: &mut PageUi, levels: &ZoomLevels, boxes: &[NodeId]) {
+    pub fn apply_at_once(&mut self, ui: &mut PageUi, levels: &ZoomLevels, boxes: &[NodeId]) {
         if let Some(level) = self.due(levels) {
             for node in boxes {
                 ui.runtime.set_prop_instant(*node, prop::ZOOM, level);

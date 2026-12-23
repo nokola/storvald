@@ -12,6 +12,9 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::needed::{self, Needed};
+use crate::new_project::ProjectKind;
+use crate::new_project_page::NewProjectPage;
+use crate::settings::Settings;
 use crate::shell_page::ShellPage;
 use crate::settings_page::SettingsPage;
 use crate::ui::home_page::{Handler, NAMES, PAGE};
@@ -25,12 +28,6 @@ const APPROACH_PER_SEC: f32 = 0.16;
 
 /// Depth at which a star has passed the reader and starts again far off.
 const NEAREST_DEPTH: f32 = 0.05;
-
-/// Title of the folder dialog "New Game" opens.
-pub const NEW_GAME_TITLE: &str = "New game: pick its folder, or make one";
-
-/// Title of the folder dialog "New App" opens.
-pub const NEW_APP_TITLE: &str = "New app: pick its folder, or make one";
 
 /// Title of the folder dialog "Open Existing" opens.
 pub const OPEN_EXISTING_TITLE: &str = "Open a project's folder";
@@ -150,6 +147,15 @@ impl HomePage {
         host.ui.set_text(NAMES.note, &note);
     }
 
+    /// Opens the page of a new game or app. It goes where the last one did,
+    /// else beside the project opened last.
+    fn open_new_project(host: &mut Host<AppState>, kind: ProjectKind) {
+        let settings: &Settings = &host.app.settings;
+        let beside_last = || settings.recent_projects.first().and_then(|last| last.parent()).map(Path::to_path_buf);
+        let place: Option<PathBuf> = settings.new_projects_in.clone().or_else(beside_last);
+        host.nav.go(NewProjectPage::new(kind, place));
+    }
+
     /// Says under the menu that Git is missing. The window's page calls it when
     /// a look ended.
     pub fn show_needed(host: &mut Host<AppState>) {
@@ -172,14 +178,12 @@ impl Page<AppState> for HomePage {
     const PAGE: &'static BuiltPage = &PAGE;
     type Handler = Handler;
 
-    /// Writes what the settings keep, once: the recent projects, and
-    /// the music switch on the side it was left on. Starts the music
-    /// when that side is on.
+    /// Puts the music switch on the side it was left on, and starts the
+    /// music when that side is on.
     ///
     /// Gotcha: a switch left on slides to that side as the page opens:
     /// gogo glides a value code writes, also before the first frame.
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        self.show_recent_projects(host);
         self.is_music_on = host.app.settings.is_music_on;
         host.ui.set_checked(NAMES.music.root, self.is_music_on);
         if self.is_music_on {
@@ -187,16 +191,19 @@ impl Page<AppState> for HomePage {
         }
     }
 
+    /// The recent projects too: a new one may have been made in a page over
+    /// this one.
     fn show(&mut self, host: &mut Host<AppState>) {
+        self.show_recent_projects(host);
         host.ui.set_text(NAMES.note, "");
         HomePage::show_needed(host);
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
+            Handler::NewGame => HomePage::open_new_project(host, ProjectKind::Game),
+            Handler::NewApp => HomePage::open_new_project(host, ProjectKind::App),
             // The answer comes to `folder_picked`, in a later frame.
-            Handler::NewGame => host.platform.pick_folder(NEW_GAME_TITLE),
-            Handler::NewApp => host.platform.pick_folder(NEW_APP_TITLE),
             Handler::OpenExisting => host.platform.pick_folder(OPEN_EXISTING_TITLE),
             Handler::Settings => host.nav.go(SettingsPage::default()),
             Handler::NeededGot => needed::get(host, &[Needed::Git]),
@@ -220,12 +227,9 @@ impl Page<AppState> for HomePage {
         }
     }
 
-    /// The folder a folder button's dialog was closed with: a project to
+    /// The folder the dialog of "Open Existing" was closed with: a project to
     /// open. `None`: the dialog was closed with no folder, and nothing
     /// changes.
-    ///
-    /// Gotcha: the three buttons do the same with the folder. "New Game"
-    /// and "New App" put nothing into it yet.
     fn folder_picked(&mut self, host: &mut Host<AppState>, folder: Option<PathBuf>) {
         if let Some(folder) = folder {
             self.open_project(host, folder);
