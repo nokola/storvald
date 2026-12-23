@@ -3,16 +3,21 @@
 //! Picture: `ui/settings_page.gogo`.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::about_page::AboutPage;
 use crate::home_page::project_name;
+use crate::key_folder;
 use crate::needed::{self, Needed};
 use crate::settings::UpdatesFrom;
 use crate::ui::settings_page::{Handler, NAMES, PAGE, Updates};
 use crate::zoom_parts;
+
+/// Title of the folder dialog "Signing keys" opens.
+pub const KEY_FOLDER_TITLE: &str = "Select folder for signing keys";
 
 /// Settings page. Each pick is written into `AppState::settings` at once.
 #[derive(Default)]
@@ -92,6 +97,18 @@ impl SettingsPage {
         SettingsPage::say(host, kept);
     }
 
+    /// Says where the person keeps their signing keys, or what such a folder is
+    /// for. Read each time: Claude keeps one too (`storvald key-folder`).
+    fn show_key_folder(host: &mut Host<AppState>) {
+        let folder: Option<PathBuf> = host.app.data_folder.as_deref().and_then(key_folder::read);
+        let about: Cow<'static, str> = match &folder {
+            Some(folder) => folder.display().to_string().into(),
+            None => "The updates of your apps are signed with a key. Keep it where reinstalling this PC doesn't delete it".into(),
+        };
+        host.ui.set_text(NAMES.keys_about, &about);
+        host.ui.set_text(NAMES.pick_key_folder, if folder.is_some() { "Change" } else { "Select folder" });
+    }
+
     /// Says under "Updates" that the picked one needs Rust. The window's page
     /// calls it when a look for what Storvald needs ended.
     pub fn show_needed(host: &mut Host<AppState>) {
@@ -124,8 +141,18 @@ impl Page<AppState> for SettingsPage {
         SettingsPage::show_updates(host);
         let has_version_before: bool = host.app.own_program.as_ref().is_some_and(|own| own.has_version_before());
         host.ui.set_visible(NAMES.go_back, has_version_before);
+        SettingsPage::show_key_folder(host);
         self.show_zoom(host);
         self.show_wheel_step(host);
+    }
+
+    /// The folder the person picked for their signing keys. Closed with none,
+    /// nothing changes.
+    fn folder_picked(&mut self, host: &mut Host<AppState>, folder: Option<PathBuf>) {
+        let Some((folder, data_folder)) = folder.zip(host.app.data_folder.clone()) else { return };
+        let kept: Result<(), String> = key_folder::keep(&data_folder, &folder);
+        SettingsPage::show_key_folder(host);
+        SettingsPage::say(host, kept);
     }
 
     fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
@@ -138,6 +165,7 @@ impl Page<AppState> for SettingsPage {
                 let kept: Result<(), String> = host.app.set_folder_names_in_tabs(is_on);
                 SettingsPage::say(host, kept);
             }
+            Handler::KeyFolderAsked => host.platform.pick_folder(KEY_FOLDER_TITLE),
             Handler::UpdatesPicked(picked) => {
                 let from: UpdatesFrom = match picked {
                     Updates::Stable => UpdatesFrom::Stable,

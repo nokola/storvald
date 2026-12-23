@@ -66,6 +66,8 @@ pub struct StandIn {
     pub deleted: Mutex<Vec<(String, bool)>>,
     /// Why nothing can be deleted. Empty: it can.
     pub no_delete: Mutex<String>,
+    /// Why no template can be fetched. Empty: it can.
+    pub no_template: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
     pub missing: Mutex<Vec<Needed>>,
 }
@@ -264,6 +266,20 @@ impl Programs for StandIn {
     /// No `git` runs: a folder of the name is what makes a repository.
     fn make_repository(&self, folder: &Path) -> Result<(), String> {
         std::fs::create_dir(folder.join(".git")).map_err(|why| why.to_string())
+    }
+
+    /// No network: a template of three files.
+    fn fetch_folder(&self, _repository: &str, folder: &str, into: &Path) -> Result<(), String> {
+        let why_not: String = self.no_template.lock().unwrap().clone();
+        if !why_not.is_empty() {
+            return Err(why_not);
+        }
+        for (file, text) in [("recipe.md", folder), (".gitignore", "/target/\n"), (".storvald/run.txt", "cargo run\n")] {
+            let file: PathBuf = into.join(folder).join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).map_err(|why| why.to_string())?;
+            std::fs::write(file, text).map_err(|why| why.to_string())?;
+        }
+        Ok(())
     }
 
     fn has(&self, needed: Needed) -> bool {

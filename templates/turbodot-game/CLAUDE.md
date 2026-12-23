@@ -34,5 +34,12 @@ them, and say so when a request goes against one.
 ## Releases
 
 A person's copy updates itself: "How do I make a release?" in `COOKBOOK.md`,
-`src/updates.rs`, `.github/workflows/release.yml`. The signing key never goes
-into the repository, and nobody reads it out: not into a chat, not into a log.
+`src/updates.rs`, `.github/workflows/release.yml`.
+
+- **The key's folder**: `"$STORVALD" key-folder` says where the person keeps
+  theirs (PowerShell: `& $env:STORVALD key-folder`). None yet: ask them for one
+  that survives reinstalling the PC: another drive, a USB stick, a synced folder.
+  Offer those you find. `"$STORVALD" key-folder "<folder>"` keeps the answer for
+  their next program.
+- **The key** never goes into the repository, and nobody reads it out: not into a
+  chat, not into a log. Remind the person once to keep a copy.

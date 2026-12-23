@@ -5,10 +5,10 @@ What changed in Storvald for the people who use it, newest first.
 ## 0.7.0
 
 - **New Game** and **New App**: say what it is and what matters most, pick what
-  it is made with (TurboDot, HTML, Godot, Unreal or another), and press
+  it is made with (TurboDot, HTML, Svelte, Godot, Unreal or another), and press
   **Create**. Claude makes the first version from a template and asks only what
   you left open. A TurboDot project runs from the first minute and can update
-  itself.
+  itself: **Settings**, **Signing keys** keeps the folder of the keys that takes.
 - **Run** beside a project's name starts it. The command is one line of
   `.storvald/run.txt`: write it, or have Claude do it.
 - **+ New session** starts at once, and Claude names it.

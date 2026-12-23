@@ -1,6 +1,7 @@
 //! A new game or app: its page (`storvald::new_project_page`), the folder that
-//! Create makes, the session that is told what to make, and the button that
-//! runs it. With no window, no `claude` and no `git` (`place`).
+//! Create makes from a template, the session that is told what to make, and the
+//! button that runs it. With no window, no `claude`, no `git` and no network
+//! (`place`).
 
 mod place;
 
@@ -10,11 +11,13 @@ use std::time::{Duration, Instant};
 use place::*;
 use storvald::home_page::HomePage;
 use storvald::needed::Needed;
+use storvald::new_project::ProjectKind;
 use storvald::new_project_page::{NewProjectPage, PLACE_TITLE};
 use storvald::settings::Settings;
+use storvald::template::RECIPE;
 use storvald::ui::{home_page, new_project_page};
 use storvald::{AppState, run_command};
-use turbodot::gogo::{Key, Mods, NodeId, NodeName};
+use turbodot::gogo::{AccessValue, Key, Mods, NodeId, NodeName};
 use turbodot::gogo::runtime::DISABLED;
 use turbodot::{PlatformAsk, Program};
 
@@ -72,6 +75,11 @@ fn can_create(program: &Program<AppState>) -> bool {
     !content(program).runtime.has(NEW.create, DISABLED)
 }
 
+/// The words the page's empty fields say.
+fn hints(program: &Program<AppState>) -> Vec<String> {
+    program.access_nodes().into_iter().filter_map(|(_, node)| if let AccessValue::Text { placeholder, .. } = node.value { Some(placeholder) } else { None }).filter(|hint| !hint.is_empty()).collect()
+}
+
 /// Create makes the folder with a repository in it, opens it in a tab, and its
 /// first session is told what was typed; Claude's memory is kept inside with no
 /// question. The next new project goes into the same place.
@@ -87,6 +95,8 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     assert!(program.child_page::<NewProjectPage>(SHELL.content).is_some());
     assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New Game".to_string(), games.display().to_string()), "beside the last project");
     assert!(is_shown(&program, NEW.unreal) && !can_create(&program), "it has no name yet");
+    assert_eq!(hints(&program), [ProjectKind::Game.description_hint(), ProjectKind::Game.goals_hint()]);
+    assert!(program.access_outline().contains(ProjectKind::Game.turbodot_title()), "{}", program.access_outline());
 
     type_in(&mut program, "Moon Lander");
     let folder: PathBuf = games.join("moon-lander");
@@ -97,12 +107,15 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     press(&mut program, NEW.create);
 
     wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
-    assert_eq!(place.programs.chat(0).messages(), ["Make a new game in this folder: Moon Lander\n\nGoals:\nPlayable in a minute\n\nMade with: TurboDot + Gogo UI\n\nUse the `new-project` skill with the template `turbodot-game`."]);
+    assert_eq!(place.programs.chat(0).messages(), ["Make a new game in this folder: Moon Lander\n\nGoals:\nPlayable in a minute\n\nMade with: TurboDot + Gogo UI\n\nThe template is here already: use the `new-project` skill."]);
+    assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/turbodot-game");
+    assert!(!folder.join("recipe.md").exists() && is_shown(&program, PROJECT.run), "the template says what runs it");
     assert_eq!(program.app().tabs.picked.as_ref(), Some(&folder));
     assert_eq!(page(&program).open_files().len(), 1, "its chat shows");
     assert!(folder.join(".git").is_dir());
     assert!(!is_shown(&program, PROJECT.memory_question));
-    assert!(std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there").contains("settings.local.json"));
+    let ignored: String = std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there");
+    assert!(ignored.contains("/target/") && ignored.contains("settings.local.json"), "{ignored}");
 
     let home = program.ui().layout().expect("laid out").rect(SHELL.home).center();
     tap_at(&mut program, home);
@@ -113,6 +126,8 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     press(&mut program, HOME.new_app);
     assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New App".to_string(), games.display().to_string()));
     assert!(!is_shown(&program, NEW.unreal), "Unreal makes games");
+    assert_eq!(hints(&program), [ProjectKind::App.description_hint(), ProjectKind::App.goals_hint()]);
+    assert!(program.access_outline().contains(ProjectKind::App.turbodot_title()));
 }
 
 /// A folder with files in it stays as it is, and the page says why; another
@@ -144,6 +159,32 @@ fn a_folder_in_use_is_left_alone() {
     assert!(program.folder_picked(Some(elsewhere.clone())));
     frame(&mut program);
     assert_eq!(PathBuf::from(words(&program, NEW.folder)).parent(), Some(elsewhere.as_path()));
+}
+
+/// A template that doesn't come makes nothing: the page says why, and Create
+/// works again. A page that was left makes nothing either.
+///
+/// Red when the folder is made before the template is there: the next press
+/// then says that it has files in it.
+#[test]
+fn without_the_template_nothing_is_made() {
+    let place: Place = Place::new("no_template", &["main.rs"]);
+    *place.programs.no_template.lock().unwrap() = "Could not resolve host: github.com".to_string();
+    let folder: PathBuf = place.folder.with_file_name("offline");
+    let mut program: Program<AppState> = at_home(&place);
+    press(&mut program, HOME.new_app);
+    type_in(&mut program, "Offline");
+    press(&mut program, NEW.svelte);
+    press(&mut program, NEW.create);
+    wait(&mut program, |program| is_shown(program, NEW.trouble));
+    assert_eq!(words(&program, NEW.trouble), "Couldn't get the template: Could not resolve host: github.com");
+    assert_eq!((words(&program, NEW.create), can_create(&program), folder.exists()), ("Create".to_string(), true, false));
+
+    place.programs.no_template.lock().unwrap().clear();
+    press(&mut program, NEW.create);
+    wait(&mut program, |_| place.programs.chats.lock().unwrap().first().is_some_and(|chat| !chat.messages().is_empty()));
+    assert!(place.programs.chat(0).messages()[0].contains("Made with: Svelte + TypeScript"));
+    assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/svelte");
 }
 
 /// Without Claude Code nothing can be made, and the page says so; without Rust

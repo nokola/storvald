@@ -3,6 +3,9 @@
 You have a program that runs: a window, a page in `ui/`, its code in `src/`,
 tests that press its buttons, and updates. Make the person's own out of it.
 
+TurboDot draws in 2D only. The description asks for 3D: before you build, ask
+whether a 2D game does, or whether to make it with Godot.
+
 ## Steps
 
 1. **Rust**: `cargo --version`. Not there: ask the person to install it from

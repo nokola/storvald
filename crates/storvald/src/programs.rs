@@ -95,6 +95,14 @@ pub trait Programs: Send + Sync {
     /// Returns why it is none, in words for the person.
     fn make_repository(&self, folder: &Path) -> Result<(), String>;
 
+    /// Fetches the folder `folder` of the Git repository at the address
+    /// `repository`, as it is now, to `into/<folder>`. `into` is a new folder.
+    ///
+    /// Returns why not, in words for the person.
+    ///
+    /// WARNING: waits for the network: call it on a thread.
+    fn fetch_folder(&self, repository: &str, folder: &str, into: &Path) -> Result<(), String>;
+
     /// Every session of Claude Code that runs on this PC, the last one
     /// started first.
     ///
@@ -218,6 +226,23 @@ pub fn shell_in(folder: &Path) -> ProgramStart {
     ProgramStart { program, args: Vec::new(), folder: crate::claude_code::as_on_disk(folder), left_out: left_out_of(own_variables()) }
 }
 
+/// Runs `git` with `args` in `folder`, and waits for its end. It asks for no
+/// password: nobody would see the question.
+///
+/// Returns the last line it said when it failed.
+fn git(folder: &Path, args: &[&str]) -> Result<(), String> {
+    let git: PathBuf = needed::find_git().ok_or("Storvald needs Git.")?;
+    let mut command: std::process::Command = std::process::Command::new(git);
+    command.args(args).current_dir(folder).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
+    without_window(&mut command);
+    let output: std::process::Output = command.output().map_err(|why| format!("Git didn't start: {why}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said: String = String::from_utf8_lossy(&output.stderr).into_owned();
+    Err(said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("Git failed.").trim_start_matches("fatal: ").to_string())
+}
+
 /// The programs of this PC.
 #[derive(Default)]
 pub struct OsPrograms {
@@ -268,12 +293,16 @@ impl Programs for OsPrograms {
     }
 
     fn make_repository(&self, folder: &Path) -> Result<(), String> {
-        let git: PathBuf = needed::find_git().ok_or("Storvald needs Git.")?;
-        let mut command: std::process::Command = std::process::Command::new(git);
-        command.args(["init", "--quiet"]).current_dir(folder).stdin(std::process::Stdio::null());
-        without_window(&mut command);
-        let output: std::process::Output = command.output().map_err(|why| format!("Git didn't start: {why}"))?;
-        if output.status.success() { Ok(()) } else { Err(format!("Git: {}", String::from_utf8_lossy(&output.stderr).trim())) }
+        git(folder, &["init", "--quiet"])
+    }
+
+    /// Of a repository of any size, the names of its files and what is in that
+    /// folder alone come over the network.
+    fn fetch_folder(&self, repository: &str, folder: &str, into: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(into).map_err(|why| format!("{}: {why}", into.display()))?;
+        git(into, &["clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", repository, "."])?;
+        git(into, &["sparse-checkout", "set", "--no-cone", &format!("/{folder}/")])?;
+        if into.join(folder).is_dir() { Ok(()) } else { Err(format!("{repository} has no {folder}")) }
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {
@@ -801,6 +830,36 @@ mod tests {
         assert!(running.has_started_any(30, one_after_another) && !running.has_started_any(31, one_after_another));
         let helper = RunningPrograms(HashMap::from([(8, (7, "conhost.exe".to_string()))]));
         assert!(!helper.has_started_any(7, one_after_another), "Windows' own helper is no work");
+    }
+
+    /// One folder of a repository comes, dot files and folders in it too, and
+    /// nothing of the others; a repository that isn't there says so.
+    ///
+    /// Red when the steps `git` is asked for no longer fit together: a new
+    /// project then gets no template.
+    #[test]
+    fn one_folder_of_a_repository_is_fetched() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_fetch_{}", std::process::id()));
+        let _ = crate::file_names::delete_for_good(&folder);
+        let from: PathBuf = folder.join("from");
+        for file in ["templates/html/recipe.md", "templates/html/.storvald/run.txt", "templates/other/recipe.md", "src/main.rs"] {
+            let file: PathBuf = from.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "text").unwrap();
+        }
+        for args in [&["init", "--quiet"][..], &["add", "."], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Start"]] {
+            git(&from, args).expect("git works");
+        }
+        let address = |of: &Path| format!("file:///{}", of.display().to_string().replace('\\', "/").trim_start_matches('/'));
+        let into: PathBuf = folder.join("into");
+        OsPrograms::default().fetch_folder(&address(&from), "templates/html", &into).expect("it is there");
+        let is_there = |file: &str| into.join(file).is_file();
+        assert!(is_there("templates/html/recipe.md") && is_there("templates/html/.storvald/run.txt"));
+        assert!(!is_there("templates/other/recipe.md") && !is_there("src/main.rs"));
+        let wrong = |repository: &str, of: &str, into: &str| OsPrograms::default().fetch_folder(repository, of, &folder.join(into)).expect_err("nothing is there");
+        assert!(wrong(&address(&from), "templates/none", "a").contains("has no templates/none"));
+        assert!(!wrong(&address(&folder.join("nowhere")), "templates/html", "b").is_empty());
+        crate::file_names::delete_for_good(&folder).expect("Git's read-only files can be deleted too");
     }
 
     /// A shell with the id of a program that ended long ago has started none

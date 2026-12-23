@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::key_folder::{self, KEY_FOLDER};
 use crate::page_commands::{CHECK_PAGES, DRAW_PAGE, DRAW_USAGE, DrawPage};
 
 /// The command Claude Code runs at a session's start (`sessions`).
@@ -28,6 +29,9 @@ pub enum Call {
     CheckPages(Vec<PathBuf>),
     /// `draw-page <file.gogo> …`: draw a page into a picture file.
     DrawPage(DrawPage),
+    /// `key-folder [<folder>]`: say where the person keeps their signing keys,
+    /// or keep that folder for them (`key_folder`).
+    KeyFolder(Option<PathBuf>),
     /// A command written wrong: what is wrong, and how it is written.
     Misused(String),
     /// Anything else: a command this version does not have, as written.
@@ -50,6 +54,9 @@ impl Call {
         match args {
             [name, places @ ..] if name == CHECK_PAGES => return Call::CheckPages(places.iter().map(PathBuf::from).collect()),
             [name, words @ ..] if name == DRAW_PAGE => return DrawPage::parse(words).map_or_else(|why| Call::Misused(format!("{why}\n{DRAW_USAGE}")), Call::DrawPage),
+            [name] if name == KEY_FOLDER => return Call::KeyFolder(None),
+            [name, folder] if name == KEY_FOLDER => return Call::KeyFolder(Some(PathBuf::from(folder))),
+            [name, ..] if name == KEY_FOLDER => return Call::Misused(format!("put quotes around the folder\n{}", key_folder::USAGE)),
             [name, folder] if name == SESSION_NOTES => return Call::SessionNotes(PathBuf::from(folder)),
             [name] if name == turbodot::updates::SELF_CHECK => return Call::SelfCheck,
             [name, folder] if name == crate::keeper::KEEPER => return Call::Keeper(PathBuf::from(folder)),
@@ -91,6 +98,12 @@ mod tests {
         for arg in ["--help", "-h", "--version", "-V"] {
             assert_eq!(call(&[arg]), Call::Note, "{arg}");
         }
+    }
+
+    #[test]
+    fn the_folder_of_the_keys_is_asked_for_or_kept() {
+        assert_eq!((call(&["key-folder"]), call(&["key-folder", "E:/keys"])), (Call::KeyFolder(None), Call::KeyFolder(Some(PathBuf::from("E:/keys")))));
+        assert!(matches!(call(&["key-folder", "E:/my", "keys"]), Call::Misused(_)), "a space with no quotes");
     }
 
     #[test]

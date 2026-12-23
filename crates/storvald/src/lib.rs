@@ -10,7 +10,8 @@
 //! - [`home_page`]: the first tab's page, a menu over stars
 //!   (`ui/home_page.gogo`).
 //! - [`new_project`]: a new game or app, which Claude makes from a template;
-//!   [`new_project_page`]: its page (`ui/new_project_page.gogo`).
+//!   [`new_project_page`]: its page (`ui/new_project_page.gogo`);
+//!   [`template`]: the template, from GitHub.
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`run_command`]: the command that runs a project, for its button "Run".
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
@@ -48,6 +49,7 @@
 //!   [`terminal_keys`]: what the program hears of the keys and the mouse;
 //!   [`terminal_page`]: its page (`ui/terminal_page.gogo`).
 //! - [`at_work`]: what ends when the window closes now.
+//! - [`key_folder`]: where the person keeps the signing keys of their programs.
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
 //! - [`zoom_parts`]: the parts with a zoom of their own: text, the tree, tabs.
@@ -93,6 +95,7 @@ pub mod home_page;
 pub mod keeper;
 pub mod keeper_link;
 pub mod kept_terminals;
+pub mod key_folder;
 pub mod kept_typing;
 pub mod known_models;
 pub mod merge;
@@ -119,6 +122,7 @@ pub mod shell_page;
 pub mod side_rows;
 pub mod skills;
 pub mod system_set;
+pub mod template;
 pub mod terminal;
 mod terminal_draw;
 pub mod terminal_keys;

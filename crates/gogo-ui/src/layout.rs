@@ -2481,10 +2481,24 @@ impl<'a> Lay<'a> {
         free_axis(inner.y, inner.h, p.height, p.valign, None, None, min_h, p.min_height, p.max_height, p.max_height_fill, self.written[id][1])
     }
 
+    /// The size of `c`, a child of a Flow, before the Flow packs it into a line.
+    /// One with a written width is as tall as its content is in that width.
+    ///
+    /// Needed because a wrapping Label asked with no width counts a line for
+    /// each word: a `Column width=500` with one in it stood far too tall, with
+    /// empty space under it.
+    ///
+    /// Gotcha: a child with `width=fill` still answers with no width: what it
+    /// gets is known only once the lines are packed.
+    fn size_in_flow(&self, c: NodeId) -> (Epx, Epx) {
+        let written: Option<Epx> = if let Len::Exact(width) = self.placement(c).width { Some(width) } else { None };
+        self.size_at(c, written)
+    }
+
     fn flow_min(&self, id: NodeId, inner_w: Option<Epx>) -> (Epx, Epx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_at(*c, None)).collect();
+        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
         let widest = sizes.iter().map(|s| s.0).fold(Epx::ZERO, Epx::max);
         match inner_w {
             None => {
@@ -2849,7 +2863,7 @@ impl<'a> Lay<'a> {
     fn place_flow(&mut self, id: NodeId, inner: RectEpx) {
         let spacing = self.spacing(id);
         let children: Vec<NodeId> = self.visible_children(id).collect();
-        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_at(*c, None)).collect();
+        let sizes: Vec<(Epx, Epx)> = children.iter().map(|c| self.size_in_flow(*c)).collect();
         if prop::Axis::read(self.res, self.page, id, PropKey::Orientation) == Some(prop::Axis::Vertical) {
             // `orientation=vertical` (GPAR97, WrapPanel's other axis):
             // items run DOWN and wrap into columns — the same packing,
@@ -4929,6 +4943,16 @@ mod tests {
         assert_eq!(rect(&p, &r, "c"), RectEpx::ZERO);
         assert_eq!(rect(&p, &r, "d"), RectEpx::new(0.0, 30.0, 40.0, 20.0));
         assert_eq!(rect(&p, &r, "f").h, Epx(50.0));
+    }
+
+    /// Red when a Flow asks how tall a child is without its width: the text then
+    /// counts a line for each word.
+    #[test]
+    fn a_flow_s_child_is_as_tall_as_its_text_at_the_width_it_has() {
+        let (p, r) = lay("View v {\n Column width=fill, height=hug, valign=top {\n  Flow f width=fill, spacing=10 {\n   Column a width=120 { Row width=fill { Column width=fill { Label words text=\"aa bb cc dd\", width=fill, wrap=true } } }\n   Rectangle b 120x5\n  }\n  Rectangle under 10x10\n }\n}\n", 400.0, 400.0);
+        let words: RectEpx = rect(&p, &r, "words");
+        assert_eq!(rect(&p, &r, "b").x, Epx(130.0), "on one line");
+        assert_eq!((rect(&p, &r, "f").h, rect(&p, &r, "under").y), (words.h, words.bottom()));
     }
 
     #[test]

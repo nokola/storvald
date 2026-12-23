@@ -16,7 +16,7 @@ fn every_pick_has_its_template() {
     let skill: String = bundled().into_iter().find(|skill| skill.name == "new-project").expect("the skill is carried").text;
     let templates: PathBuf = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates"));
     for kind in [ProjectKind::Game, ProjectKind::App] {
-        for made_with in [MadeWith::TurboDot, MadeWith::Html, MadeWith::Godot, MadeWith::Unreal, MadeWith::Other] {
+        for made_with in [MadeWith::TurboDot, MadeWith::Html, MadeWith::Svelte, MadeWith::Godot, MadeWith::Unreal, MadeWith::Other] {
             let template: &str = NewProject { made_with, ..NewProject::new(kind, None) }.template();
             assert!(templates.join(template).join("recipe.md").is_file(), "templates/{template}/recipe.md");
             assert!(skill.contains(&format!("`{template}`")), "the skill names {template}");

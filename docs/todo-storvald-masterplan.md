@@ -116,7 +116,7 @@ no folder dialog, no sound, no setting it saves.
 | MP2 | Home: a game's look, a menu at the left whose buttons come in one after another, recent projects at the right | <span style='color:orange'>PENDING</span> - the three folder buttons do nothing but say so (MP5), the list has no row (MP6), the icon is a stand-in (Q11); the page built 2026-12-14 (Claude) |
 | MP3 | Home's backdrop: stars flying at the camera | <span style='color:orange'>PENDING</span> - a shader node as its own design, and stars that stop when the window is not in front; way A (`Surface draw=commands`) built 2026-12-14 (Claude) |
 | MP4 | A music switch, and sound in TurboDot | <span style='color:orange'>PENDING</span> - the user's ears on the real music; sounds that play once (a click) are not built; no sound on Android. Music built 2026-12-14: TurboDot's `host.sound` and its cargo feature `sound`, Storvald's switch plays and stops it |
-| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets nothing yet ([todo-ai-dev.md](todo-ai-dev.md) AD13). A project opened gets its tab since 2026-12-15 (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
+| MP5 | "New Game", "New App" make a folder; "Open Existing" opens one | <span style='color:orange'>PENDING</span> - the user's eyes on the real dialog; a new project's folder gets its template since 2026-12-23 ([todo-ai-dev.md](todo-ai-dev.md) AD13). A project opened gets its tab since 2026-12-15 (MP7). Built 2026-12-14: TurboDot's `host.platform.pick_folder` and `pick_file`, its cargo feature `dialogs`, Home's three buttons |
 | MP6 | Recent projects are kept between runs | <span style='color:orange'>PENDING</span> - a row cannot be taken off the list, and a folder that is gone is not dimmed (it says so when pressed). Built 2026-12-14: `settings.json`, read before the first frame |
 | MP7 | An open project is a tab at the top; Home is the leftmost tab | <span style='color:orange'>PENDING</span> - the user's eyes on the real window; Q10 answered the small way by Claude (one tab a project, tabs do not come back at the next start), for the user to confirm. Built 2026-12-15, Storvald `ba70d1b` ([todo-tabcontrol.md](todo-tabcontrol.md) TB13 to TB17): gogo's `Tabs` kind, a box that keeps a page a tab, Storvald's window page. Was TODO, design there |
 | MP8 | A project tab lists the folder's files; a click previews one at the right | <span style='color:orange'>PENDING</span> - the user's eyes on the real window. First step built 2026-12-16 |
@@ -1904,7 +1904,8 @@ Then, the same day, from the user:
     - DONE 2026-12-22.
 34. "Repeat the new game new app discussion so far": todo-ai-dev.md AD13, the
     proposal of 2026-12-22.
-    - PENDING - the user's go.
+    - DONE 2026-12-23: the user's go ("build as described"). What is left is in
+      AD13.
     - 2026-12-23: "1. yes", with a page for each, five choices and a recipe;
       and app updates "Part of new apps by default". AD13 has the words and the
       new proposal.
@@ -1913,3 +1914,7 @@ Then, the same day, from the user:
       and `PageZoom` (its `follow` becomes `apply`). Proposed 2026-12-23.
     - The user, 2026-12-23: "rename the two names as you suggest".
     - DONE 2026-12-23.
+36. New Game and New App after the user's first try: Storvald gets the template,
+    the signing keys' folder is remembered, Escape in the folder dialog,
+    its title, larger fields, Svelte + TypeScript: todo-ai-dev.md AD13.
+    - PENDING - the user's hands on it. Built 2026-12-23.

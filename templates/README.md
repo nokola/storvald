@@ -1,13 +1,14 @@
 # Templates
 
-What **New Game** and **New App** in Storvald start a project from. Claude gets a
-folder of this one from GitHub (`crates/storvald/system/skills/new-project`), so
-a change here is in the next project of everyone, with no new Storvald.
+What **New Game** and **New App** in Storvald start a project from. Storvald gets
+a folder of this one from GitHub (`crates/storvald/src/template.rs`), so a change
+here is in the next project of everyone, with no new Storvald. Claude then makes
+the project (`crates/storvald/system/skills/new-project`).
 
 | Folder | What is in it |
 |---|---|
 | `turbodot-app`, `turbodot-game` | a program that runs, and `recipe.md` |
-| `html`, `godot`, `unreal`, `other` | `recipe.md` |
+| `html`, `svelte`, `godot`, `unreal`, `other` | `recipe.md` |
 
 `recipe.md` tells Claude how to make the person's project. What holds for each of
 them is in the skill.

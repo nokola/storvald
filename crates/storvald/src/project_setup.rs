@@ -105,6 +105,8 @@ fn memory_until_now(project: &Path, claude_folder: &Path) -> Option<PathBuf> {
 
 /// Copies the files in `from`, and in its folders, into `to`; one that is
 /// there already stays as it is.
+///
+/// Returns why it could not, in words for the person.
 pub(crate) fn copy_missing(from: &Path, to: &Path) -> Result<(), String> {
     let said = |path: &Path| { let path: String = path.display().to_string(); move |e: std::io::Error| format!("{path}: {e}") };
     std::fs::create_dir_all(to).map_err(said(to))?;

@@ -782,6 +782,7 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// the clipboard's shortcuts read them at the key, a pointer's sample
     /// and a wheel's turn carry them.
     mods: Mods,
+    keys_from_elsewhere: KeysFromElsewhere,
     /// The cursor is held for a Surface that has the mouse
     /// (`hold_or_free_the_cursor`).
     is_cursor_held: bool,
@@ -956,6 +957,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             touch_samples: 0,
             mouse_buttons: Buttons::NONE,
             mods: Mods::NONE,
+            keys_from_elsewhere: KeysFromElsewhere::default(),
             is_cursor_held: false,
             cursor_shown: gogo_ui::MouseCursor::Arrow,
             caret_told: None,
@@ -3635,8 +3637,10 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 }
                 event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), self.idle_wait, self.wake_at()));
             }
-            WindowEvent::KeyboardInput { event, .. } if !consumed && event.state == ElementState::Pressed => {
-                self.key_raw(event.logical_key.clone());
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } if !consumed => {
+                if self.keys_from_elsewhere.is_press_here(event.physical_key, event.state, is_synthetic, event.repeat) {
+                    self.key_raw(event.logical_key.clone());
+                }
             }
             WindowEvent::ModifiersChanged(m) => {
                 self.mods = Mods { shift: m.state().shift_key(), ctrl: m.state().control_key(), alt: m.state().alt_key() };
@@ -3738,6 +3742,37 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
                 window.request_redraw();
             }
         }
+    }
+}
+
+/// The keys that went down in another window and are held still as this one
+/// gets the keyboard: the Esc that closed a dialog of the OS.
+///
+/// Needed because such a key is not for this window, and it hears it all the
+/// same: winit reports each held key as pressed when the keyboard comes, and
+/// Windows repeats it while it stays down. The Esc that closed a folder dialog
+/// went back a page too.
+#[derive(Default)]
+struct KeysFromElsewhere(Vec<winit::keyboard::PhysicalKey>);
+
+impl KeysFromElsewhere {
+    /// Takes in one key event of the window. `is_synthetic`: winit made it up
+    /// from what is held; `is_repeat`: the OS says a held key again.
+    ///
+    /// Returns whether it is a press for this window.
+    fn is_press_here(&mut self, key: winit::keyboard::PhysicalKey, state: ElementState, is_synthetic: bool, is_repeat: bool) -> bool {
+        let held: Option<usize> = self.0.iter().position(|held| *held == key);
+        if state == ElementState::Pressed && (is_synthetic || (is_repeat && held.is_some())) {
+            if held.is_none() {
+                self.0.push(key);
+            }
+            return false;
+        }
+        // Released, or pressed anew with its release unheard.
+        if let Some(at) = held {
+            self.0.swap_remove(at);
+        }
+        state == ElementState::Pressed
     }
 }
 
@@ -4235,6 +4270,27 @@ pub(crate) mod tests {
         assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), [r#"files ["a.png", "b.png"]"#]);
         assert!(!program.give_files(&files, Some(PointEpx { x: Epx(-20.0), y: Epx(20.0) })), "beside the window");
         assert!(!program.give_files(&files, None), "no field has the keyboard");
+    }
+
+    /// The Esc that closed a dialog is held a moment longer: the window hears it
+    /// as it gets the keyboard back, then as a repeat, and goes back no page.
+    /// Once released, Esc is this window's again.
+    ///
+    /// Red when a folder dialog closed with Esc closes the page under it too.
+    #[test]
+    fn a_key_held_since_another_window_is_not_pressed_here() {
+        use winit::keyboard::{KeyCode, PhysicalKey};
+        let (esc, letter): (PhysicalKey, PhysicalKey) = (PhysicalKey::Code(KeyCode::Escape), PhysicalKey::Code(KeyCode::KeyA));
+        let (down, up): (ElementState, ElementState) = (ElementState::Pressed, ElementState::Released);
+        let mut keys: KeysFromElsewhere = KeysFromElsewhere::default();
+        assert!(!keys.is_press_here(esc, down, true, false), "held as the keyboard came");
+        assert!(!keys.is_press_here(esc, down, false, true) && !keys.is_press_here(esc, down, false, true), "still held");
+        assert!(keys.is_press_here(letter, down, false, false) && keys.is_press_here(letter, down, false, true), "another key types, and repeats");
+        assert!(!keys.is_press_here(esc, up, false, false));
+        assert!(keys.is_press_here(esc, down, false, false) && keys.is_press_here(esc, down, false, true), "pressed here");
+        // The dialog took its release.
+        keys.is_press_here(esc, down, true, false);
+        assert!(keys.is_press_here(esc, down, false, false));
     }
 
     /// While a Surface with `on:key=` has the keyboard, the loop hands its

@@ -379,6 +379,10 @@ impl Programs for KeptPrograms {
         self.os.make_repository(folder)
     }
 
+    fn fetch_folder(&self, repository: &str, folder: &str, into: &Path) -> Result<(), String> {
+        self.os.fetch_folder(repository, folder, into)
+    }
+
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {
         self.os.sessions()
     }

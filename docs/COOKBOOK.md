@@ -2536,8 +2536,9 @@ Storvald has its files already (`src/updates.rs`,
 
    Paste what it prints into your program. Keep the file out of the repository,
    in a folder that survives reinstalling your PC: another drive, a USB stick, a
-   synced folder. An AI agent asks you which. Nobody needs to read the file, and
-   what is in it goes into no chat and no log.
+   synced folder. In Storvald, **Settings**, **Signing keys** keeps that folder
+   for all your programs. Nobody needs to read the file, and what is in it goes
+   into no chat and no log.
 3. Write the address in your program:
    `https://github.com/<you>/moon-lander/releases/download/stable`. The
    repository must be public, or nobody can download from it.

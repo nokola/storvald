@@ -882,7 +882,7 @@ impl ProjectPage {
         self.show_rows(host);
         if !self.is_set_up {
             self.is_set_up = true;
-            self.set_up_for_claude(host);
+            self.set_up_for_claude(host, self.rows.is_empty());
         }
         if let Some(why) = why_not {
             self.say(host, &why);
@@ -891,9 +891,9 @@ impl ProjectPage {
 
     /// Sets the project up for Claude Code, once ever: Git leaves out the
     /// settings of this PC. Then asks, until it is answered, whether Claude's
-    /// memory of it is kept inside; in a project with nothing in it yet it
-    /// is, with no question.
-    fn set_up_for_claude(&mut self, host: &mut Host<AppState>) {
+    /// memory of it is kept inside; in a new project (`is_new`) it is, with no
+    /// question.
+    fn set_up_for_claude(&mut self, host: &mut Host<AppState>, is_new: bool) {
         let is_first: bool = !host.app.settings.projects_set_up.contains(&self.folder);
         if is_first {
             let done: Result<(), String> = leave_out_local_settings(&self.folder).and_then(|()| host.app.note_set_up(&self.folder, false));
@@ -904,7 +904,7 @@ impl ProjectPage {
         if says_where_memory_is(&self.folder) || host.app.settings.memory_stays_outside.contains(&self.folder) {
             return;
         }
-        if is_first && self.rows.is_empty() {
+        if is_first && is_new {
             self.keep_memory(host);
         } else {
             host.ui.set_visible(NAMES.memory_question, true);
@@ -976,15 +976,15 @@ impl ProjectPage {
     }
 
     /// In a new project, starts the session that makes it, in a chat
-    /// (`AppState::first_message`). The project is set up for Claude first,
-    /// while it is empty: its memory is then kept inside with no question.
+    /// (`AppState::first_message`). The project is set up for Claude first, as
+    /// the new one it is: only its template is in it.
     ///
     /// Gotcha: only once the page's first rows are read. The sessions come with
     /// them, and one started before would not be among them.
     fn say_first_message(&mut self, host: &mut Host<AppState>) {
         let Some((_, message)) = host.app.first_message.take_if(|(project, _)| *project == self.folder) else { return };
         if !std::mem::replace(&mut self.is_set_up, true) {
-            self.set_up_for_claude(host);
+            self.set_up_for_claude(host, true);
         }
         if let Some(session) = self.start_session(host, ShownIn::Chat) {
             host.app.chat(&self.folder, &session).say(message.as_str());

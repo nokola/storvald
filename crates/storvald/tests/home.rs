@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use storvald::home_page::{GONE_NOTE, HomePage, MUSIC, OPEN_EXISTING_TITLE, OPENED_NOTE, STAR_COUNT};
 use storvald::settings::Settings;
-use storvald::settings_page::SettingsPage;
+use storvald::settings_page::{KEY_FOLDER_TITLE, SettingsPage};
 use storvald::ui::{home_page, settings_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, RectEpx, prop};
@@ -279,6 +279,28 @@ fn settings_opens_the_settings_page_and_back_returns_home() {
     program.tap(SETTINGS.back_button, 3.0);
     assert_eq!(program.depth(), 1);
     assert!(program.page::<HomePage>().is_some());
+}
+
+/// "Signing keys" keeps the folder the person picks, and says it. Closed with
+/// no folder, the dialog changes nothing.
+#[test]
+fn the_folder_of_the_signing_keys_is_kept() {
+    let data: PathBuf = std::env::temp_dir().join(format!("storvald_home_keys_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let mut program: Program<AppState> = storvald::program_on(SettingsPage::default(), storvald::Start { data_folder: Some(data.clone()), ..storvald::Start::default() }).expect("the pages can be shown");
+    run(&mut program, 1.0);
+    assert_eq!(program.ui().text_of(SETTINGS.pick_key_folder), Some("Select folder"));
+    program.tap(SETTINGS.pick_key_folder, 2.0);
+    assert_eq!(program.take_platform_ask(), Some(PlatformAsk::PickFolder { title: KEY_FOLDER_TITLE.to_string() }));
+    let keys: PathBuf = data.join("keys");
+    assert!(program.folder_picked(Some(keys.clone())));
+    let shown = |program: &Program<AppState>| [SETTINGS.keys_about, SETTINGS.pick_key_folder].map(|node| program.ui().text_of(node).unwrap_or_default().to_string());
+    let kept: [String; 2] = [keys.display().to_string(), "Change".to_string()];
+    assert_eq!((shown(&program), storvald::key_folder::read(&data)), (kept.clone(), Some(keys)));
+    program.tap(SETTINGS.pick_key_folder, 3.0);
+    assert!(program.folder_picked(None));
+    assert_eq!(shown(&program), kept);
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// The stars fly while Home is in view, and the program asks for frames

@@ -1041,6 +1041,10 @@ mod tests {
             Ok(())
         }
 
+        fn fetch_folder(&self, _repository: &str, _folder: &str, _into: &Path) -> Result<(), String> {
+            Err("no network here".to_string())
+        }
+
         fn sessions(&self) -> Result<Vec<LiveSession>, String> {
             Ok(Vec::new())
         }

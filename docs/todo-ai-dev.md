@@ -552,6 +552,29 @@ All rows PROPOSED.
     `.github/workflows/templates.yml` (written, not committed: red until then).
   - Not done: a new project's typed text is lost when its page is left with
     Back. The first build of a TurboDot project takes 4 minutes.
+  - The user, 2026-12-23: "Should Storvald fetch the template itself instead of
+    Claude? … yes"; the key's folder asked for at the first release and
+    remembered for the next app: "yes"; "bug: escape on teh "pick the folder"
+    dialog for new app goes back as well to the main menu"; ""Pick the folder to
+    maek the project in" -> Select folder for new project"; "description and
+    goals - make them larger, e.g. 4 rows-ish, to show that they are multiline";
+    "for app/game - add Svelte + TypeScript as well"; "For New game, put
+    placeholder in description about what type of game e.g. 2d, 3d, pixel
+    perfect etc."; "TurboDot + Gogo UI (Recommended) - > put it on first line";
+    "TurboDot + Gogo UI (Recommended; 2D games only) for the New Game view".
+  - BUILT 2026-12-23, all nine (a new app's fields have words of their own):
+    - `template.rs` gets the template, then makes the folder: without the
+      network nothing is made, and the page says why. Its recipe lies in
+      `.storvald/recipe.md` until Claude is done with it.
+    - `key_folder.rs`: `storvald key-folder [<folder>]` for Claude, "Signing
+      keys" in Settings for the person.
+    - Escape: Windows hands a window the keys that are held as it comes to the
+      front, as presses. TurboDot passes none of them on until they are let go
+      (`KeysFromElsewhere`), in every program.
+    - `templates/svelte`: SvelteKit into plain files. Its steps were tried on
+      Windows without Claude: made in 10 s, no errors, its test passes, it
+      builds.
+    - The page has two columns in a wide window.
 
 ## Phase 5 — the engine
 

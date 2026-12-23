@@ -1,12 +1,9 @@
 //! A new game or app as the person describes it (`new_project_page`): the
 //! folder it gets, and what its first session is told.
 //!
-//! Claude makes the project itself (docs/todo-ai-dev.md/AD13). Its skill
-//! `new-project` (`system/skills/new-project`) gets a template, a folder of
-//! `templates/` in Storvald's repository, and follows the `recipe.md` in it.
-//!
-//! Needed there and not in this program: a better template is every Storvald's
-//! at once, with no new version of it.
+//! Claude makes the project itself (docs/todo-ai-dev.md/AD13), from a template
+//! that Storvald puts into the folder (`template`), with its skill
+//! `new-project` (`system/skills/new-project`).
 
 use std::path::{Path, PathBuf};
 
@@ -30,6 +27,30 @@ impl ProjectKind {
         match self {
             ProjectKind::Game => "New Game",
             ProjectKind::App => "New App",
+        }
+    }
+
+    /// What the choice of TurboDot says.
+    pub fn turbodot_title(self) -> &'static str {
+        match self {
+            ProjectKind::Game => "TurboDot + Gogo UI (Recommended; 2D games only)",
+            ProjectKind::App => "TurboDot + Gogo UI (Recommended)",
+        }
+    }
+
+    /// What the empty field "Description" says.
+    pub fn description_hint(self) -> &'static str {
+        match self {
+            ProjectKind::Game => "What kind of game: 2D or 3D, pixel perfect, a puzzle, a platformer, for one player or more",
+            ProjectKind::App => "What it does, and for whom",
+        }
+    }
+
+    /// What the empty field "Goals" says.
+    pub fn goals_hint(self) -> &'static str {
+        match self {
+            ProjectKind::Game => "What matters most: fast, playable in a minute, runs on phones",
+            ProjectKind::App => "What matters most: opens at once, works offline, runs on phones",
         }
     }
 
@@ -79,6 +100,7 @@ impl NewProject {
             (MadeWith::TurboDot, ProjectKind::Game) => "turbodot-game",
             (MadeWith::TurboDot, ProjectKind::App) => "turbodot-app",
             (MadeWith::Html, _) => "html",
+            (MadeWith::Svelte, _) => "svelte",
             (MadeWith::Godot, _) => "godot",
             (MadeWith::Unreal, _) => "unreal",
             (MadeWith::Other, _) => "other",
@@ -89,10 +111,22 @@ impl NewProject {
         match self.made_with {
             MadeWith::TurboDot => "TurboDot + Gogo UI",
             MadeWith::Html => "HTML + JavaScript",
+            MadeWith::Svelte => "Svelte + TypeScript",
             MadeWith::Godot => "Godot",
             MadeWith::Unreal => "Unreal",
             MadeWith::Other => self.other.trim(),
         }
+    }
+
+    /// Whether the project's folder can be made. Returns why not, in words for
+    /// the person.
+    pub fn check_folder(&self) -> Result<PathBuf, String> {
+        let folder: PathBuf = self.folder().ok_or("Type a name.")?;
+        path_named("", &slug(&self.name))?;
+        if has_files(&folder) {
+            return Err(format!("{} has files in it. Pick another name, or open it with Open Existing.", folder.display()));
+        }
+        Ok(folder)
     }
 
     /// Makes the project's folder, a Git repository of its own unless it lies
@@ -103,11 +137,7 @@ impl NewProject {
     ///
     /// Returns the folder, or why there is none, in words for the person.
     pub fn make_folder(&self, programs: &dyn Programs) -> Result<PathBuf, String> {
-        let folder: PathBuf = self.folder().ok_or("Type a name.")?;
-        path_named("", &slug(&self.name))?;
-        if has_files(&folder) {
-            return Err(format!("{} has files in it. Pick another name, or open it with Open Existing.", folder.display()));
-        }
+        let folder: PathBuf = self.check_folder()?;
         std::fs::create_dir_all(&folder).map_err(|why| format!("Couldn't make {}: {why}", folder.display()))?;
         if !is_in_git(&folder) {
             programs.make_repository(&folder)?;
@@ -124,7 +154,7 @@ impl NewProject {
                 out.push_str(&format!("\n\n{title}{}", text.trim()));
             }
         }
-        out.push_str(&format!("\n\nMade with: {}\n\nUse the `new-project` skill with the template `{}`.", self.made_with_words(), self.template()));
+        out.push_str(&format!("\n\nMade with: {}\n\nThe template is here already: use the `new-project` skill.", self.made_with_words()));
         out
     }
 }
@@ -159,8 +189,8 @@ mod tests {
 
     #[test]
     fn the_first_message_says_what_was_typed_and_no_more() {
-        assert_eq!(lander().first_message(), "Make a new game in this folder: Moon Lander\n\nMade with: TurboDot + Gogo UI\n\nUse the `new-project` skill with the template `turbodot-game`.");
+        assert_eq!(lander().first_message(), "Make a new game in this folder: Moon Lander\n\nMade with: TurboDot + Gogo UI\n\nThe template is here already: use the `new-project` skill.");
         let notes: NewProject = NewProject { name: "Notes".to_string(), description: "Notes that find themselves.\n".to_string(), goals: "Opens at once.\nWorks offline.".to_string(), made_with: MadeWith::Other, other: "Tauri".to_string(), ..NewProject::new(ProjectKind::App, None) };
-        assert_eq!(notes.first_message(), "Make a new app in this folder: Notes\n\nNotes that find themselves.\n\nGoals:\nOpens at once.\nWorks offline.\n\nMade with: Tauri\n\nUse the `new-project` skill with the template `other`.");
+        assert_eq!(notes.first_message(), "Make a new app in this folder: Notes\n\nNotes that find themselves.\n\nGoals:\nOpens at once.\nWorks offline.\n\nMade with: Tauri\n\nThe template is here already: use the `new-project` skill.");
     }
 }

@@ -1962,6 +1962,11 @@ ideas, and what the code says:
     while a page slides in is +7 of 2,913, all `memcmp`, by where things lie.
     TODO, small: one walk for the three names. It would keep the cost the same
     as more widgets come.
+  - RED 2026-12-23, GitHub's run of `f46124ae` (New Game and New App), against
+    `1b63ee94`: one count, a dock drop +0.25 % (2,221,603 to 2,227,245), all of
+    it in `memcmp` (+5,642), by where things lie: that push changed no code a
+    drop runs. Coloring a megabyte of code fell by 0.54 %, in `memcmp` too.
+    Nothing to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was
