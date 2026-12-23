@@ -1,7 +1,7 @@
-# `start_program` at commit 1b63ee946969457bf008554f81ee1b953add8eb2: instructions by function, 792517 in all.
+# `start_program` at commit f46124ae6938384874e678e67edae9cd639ef542: instructions by function, 792541 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-89950 __memcpy_avx_unaligned_erms
+89948 __memcpy_avx_unaligned_erms
 28208 _int_malloc
 26596 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -127,6 +127,7 @@
 588 <harfrust::buffer::GlyphInfo>::init_unicode_props
 584 <fontique::collection::query::Query>::first_available_font
 582 unlink_chunk.isra.0
+570 core::slice::memchr::memchr_aligned
 570 harfrust::ot::lookup::build::build_lookup
 567 <gogo_ui::layout::Lay>::text_extent
 566 <read_fonts::model::font::Font>::new::<alloc::sync::Arc<dyn core::convert::AsRef<[u8]> + core::marker::Send + core::marker::Sync>>
@@ -135,7 +136,6 @@
 559 <harfrust::shaper_font::ShaperFont>::new
 550 core::unicode::unicode_data::conversions::to_lower
 544 <fontique::collection::query::QueryFont>::load
-544 core::slice::memchr::memchr_aligned
 536 <parley::context::LayoutContext<()>>::ranged_builder
 527 <swash::strike::BitmapStrikesProxy>::from_font
 525 <harfrust::ot::lookup::coverage::Coverage>::new

@@ -1,4 +1,4 @@
-# `open_list_page_again` at commit 1b63ee946969457bf008554f81ee1b953add8eb2: instructions by function, 1798124 in all.
+# `open_list_page_again` at commit f46124ae6938384874e678e67edae9cd639ef542: instructions by function, 1798485 in all.
 # A function's own code only: what it calls is counted at the called function.
 251309 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
@@ -14,9 +14,9 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33040 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
+32789 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
-32422 __memcmp_avx2_movbe
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
 27084 <gogo_ui::runtime::Runtime>::set_items_by_id
 27000 <alloc::string::String as core::fmt::Write>::write_str
@@ -108,8 +108,8 @@
 214 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 214 <gogo_ui::tree::PlacedTree>::write_paint_order
 214 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
-212 core::slice::memchr::memchr_aligned
 208 <gogo_ui::runtime::Runtime>::play_id
+206 core::slice::memchr::memchr_aligned
 194 <gogo_ui::input::Input>::grant
 194 <gogo_ui::zoom::ZoomGlides>::find
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
