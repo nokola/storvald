@@ -1,4 +1,4 @@
-# `open_controls_page` at commit f10282e61ec871a22c6e78ad9484966d94af54e5: instructions by function, 184064 in all.
+# `open_controls_page` at commit eaddff66449ac6b17e4b1e1c4278d17fc49072d4: instructions by function, 184032 in all.
 # A function's own code only: what it calls is counted at the called function.
 68017 __memcpy_avx_unaligned_erms
 10485 <gogo_ui::tree::PlacedTree>::build
@@ -26,7 +26,7 @@
 1319 malloc
 1286 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 1284 <gogo_ui::zoom::ZoomGlides>::find
-938 __memcmp_avx2_movbe
+906 __memcmp_avx2_movbe
 896 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 648 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 616 <gogo_ui::runtime::Resolved>::gone_by_id
