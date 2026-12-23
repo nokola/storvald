@@ -1,4 +1,4 @@
-# `line_typed` at commit 5dec34083dc4960bcfe355f03a489491d39e33ee: instructions by function, 520692 in all.
+# `line_typed` at commit 3a973e2597cdeb18c9287537c4aff3ccec14ec56: instructions by function, 520706 in all.
 # A function's own code only: what it calls is counted at the called function.
 67728 __memcpy_avx_unaligned_erms
 26820 parley::shape::shape_text::<()>
@@ -51,7 +51,7 @@
 2403 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2161 __memcmp_avx2_movbe
+2175 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range

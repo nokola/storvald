@@ -1,4 +1,4 @@
-# `start_program` at commit 5dec34083dc4960bcfe355f03a489491d39e33ee: instructions by function, 792603 in all.
+# `start_program` at commit 3a973e2597cdeb18c9287537c4aff3ccec14ec56: instructions by function, 792581 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 89948 __memcpy_avx_unaligned_erms
@@ -82,7 +82,7 @@
 1085 <alloc::vec::Vec<harfrust::ot::lookup::coverage::Coverage> as alloc::vec::spec_from_iter::SpecFromIter<harfrust::ot::lookup::coverage::Coverage, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>>::from_iter
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1061 harfrust::tag::tags_from_language
-1031 __memcmp_avx2_movbe
+1009 __memcmp_avx2_movbe
 994 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::seq_lookup_records
 993 <gogo_ui::runtime::Runtime>::set_screen
 987 <gogo_ui::layout::Lay>::size_at_flag'2
