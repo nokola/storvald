@@ -67,6 +67,20 @@ sub-line.
 Storvald is such a project too: you change Storvald's own Rust in the
 Storvald you are working in.
 
+## Where the work is (2026-12-23, the user said "go")
+
+Read this first after a break. Four pieces are written side by side, each in
+a copy of the repository under `target/w<n>/repo`, and joined here by hand:
+the steps a function is made of (`crates/rinko/src/build`, w1), machine code
+(`crates/rinko/src/code`, w2), the player and its symbols
+(`crates/rinko-player`, `player_build.rs`, w3), TurboDot's feature `live`
+(w4), one program's picture inside another (`turbodot::inside`, w5). The
+contracts between them: `crates/rinko/src/steps.rs`, `world.rs`,
+`crates/rinko-player/src/message.rs`.
+
+More numbers, measured before the start: rust-analyzer types about 40,000
+functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
+
 ## Overview
 
 | Title | Pri | Status | Class | If left as-is (what the user hits) |
@@ -378,6 +392,11 @@ Storvald you are working in.
   | # | Decision | Why | Undo by |
   |---|---|---|---|
   | 1 | The heavy half of Rinko is a workspace of its own (RK17) | rust-analyzer's crates take minutes to build | one line in the root `Cargo.toml` |
+  | 2 | Rinko writes its own steps from rust-analyzer's types. It does not use rust-analyzer's MIR | That MIR never says when a value is moved, and drops temporaries at the end of the block: `if a.borrow().is_empty() { a.borrow_mut() }` would panic | not advised |
+  | 3 | No bridge crate (RK5). Live code calls rustc's functions by their symbols, with rustc's own calling convention, and makes generic ones from their source | A bridge would be thousands of small functions to build and keep in step; rustc already exports every function that generic code needs | a wrapper crate, as RK5 describes |
+  | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
+  | 5 | A panic in live code does not drop the values of the functions it passes | Cleanup code doubles the machine code, and the page starts again at the next save anyway | later, if a lock left behind hurts |
+  | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
 
 ## P2 — what makes it better than HTML and JavaScript
 
