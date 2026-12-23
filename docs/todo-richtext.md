@@ -5017,6 +5017,15 @@ For goal 5, PROPOSED by Claude, not agreed:
     | Page Down, one line of 10,000 letters in the file | 8.8 | 0.7 |
     | a letter by turns at the text's start and end | 21.5 | 20 |
 
+    Taken at `56bf2a0f`; the open was not timed again after the fix below.
+  - Counted on GitHub, instructions against before (`26202ad5`), for a megabyte: a
+    letter typed 21 % less, Enter 54 % less. Opening code was 13 % more, as the
+    path that moves a gap was compiled into what runs for each colored word. FIXED
+    in `5593e0df` (`#[cold]`): 6 % more, and a letter in a megabyte of one line
+    2.7 % more. The rest is the look for a gap at each word (`Blocks::push_run`),
+    0.3 ms or less on one PC. Left for the next pass over speed.
+  - The perf job is red at `5593e0df` for `color_code`, 0.7 % more: all of it in the
+    system's `memcmp`, in code this did not change.
   The rest of a letter's time is RT38.
   Checks: the tests of `gap.rs` against plain lists, at random; the counts of
   `perf/expected_counts.txt`.
