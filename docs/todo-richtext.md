@@ -4906,6 +4906,10 @@ For goal 5, PROPOSED by Claude, not agreed:
     before another is looked for. Down with 28,000 carets took 63 % more, as it
     looked at each letter of a long row: it halves its way there now
     (`DocumentRows::nearest`).
+    Counted on GitHub at `eaddff66`, against before RT32: a letter typed 0.2 %
+    more, Enter 22 % less, opening 0.6 % less, a letter in a megabyte of one line
+    the same. Down with 28,000 carets stays 18 % more: more of that line's rows
+    are in view.
   - NOT CHECKED: a phone.
 
 - P3 · <span style='color:red'>TODO</span> · **RT33: A row of thousands of letters is laid out and walked whole.**
