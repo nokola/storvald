@@ -5023,7 +5023,7 @@ For goal 5, PROPOSED by Claude, not agreed:
     path that moves a gap was compiled into what runs for each colored word. FIXED
     in `5593e0df` (`#[cold]`): 6 % more, and a letter in a megabyte of one line
     2.7 % more. The rest is the look for a gap at each word (`Blocks::push_run`),
-    0.3 ms or less on one PC. Left for the next pass over speed.
+    0 to 0.4 ms of 10 on one PC. Left for the next pass over speed.
   - The perf job is red at `5593e0df` for `color_code`, 0.7 % more: all of it in the
     system's `memcmp`, in code this did not change.
   The rest of a letter's time is RT38.
