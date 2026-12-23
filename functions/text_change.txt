@@ -1,4 +1,4 @@
-# `text_change` at commit 56bf2a0f235159272b7d9908d154c90b14bb5f47: instructions by function, 67207 in all.
+# `text_change` at commit 5593e0df8def2142825ea827e775ee6bfdf08d0a: instructions by function, 67147 in all.
 # A function's own code only: what it calls is counted at the called function.
 14281 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -27,8 +27,8 @@
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 256 gogo_text::parley_parts::layout_key
 230 <gogo_ui::runtime::Runtime>::frame_retained
-211 <gogo_ui::input::Input>::tell_kept
-204 <gogo_ui::input::Input>::tick
+213 <gogo_ui::input::Input>::tell_kept
+206 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
 187 <gogo_ui::draw::DrawCache>::emit
@@ -73,7 +73,6 @@
 69 __memcmp_avx2_movbe
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 malloc
-64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements

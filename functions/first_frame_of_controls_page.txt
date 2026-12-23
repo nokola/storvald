@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit 56bf2a0f235159272b7d9908d154c90b14bb5f47: instructions by function, 4142524 in all.
+# `first_frame_of_controls_page` at commit 5593e0df8def2142825ea827e775ee6bfdf08d0a: instructions by function, 4142268 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -31,7 +31,7 @@
 30318 <parley::layout::line_break::BreakLines<()>>::start_new_line
 29513 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
 26879 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
-26588 <gogo_ui::layout::Lay>::stack_min'2
+26442 <gogo_ui::layout::Lay>::stack_min'2
 25246 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 23296 fontique::collection::query::load_bucket
 22676 gogo_text::parley_parts::place_line::<()>
@@ -154,8 +154,8 @@
 3596 <icu_segmenter::line::LineSegmenter>::as_borrowed
 3534 <parley::layout::data::LayoutData<u16>>::clear
 3534 <parley_engine::analysis::analyze_text::DenseLineBreaks as core::iter::traits::iterator::Iterator>::next
-3507 <gogo_ui::layout::Lay>::stack_min
 3505 gogo_ui::runtime::deref
+3427 <gogo_ui::layout::Lay>::stack_min
 3410 <icu_segmenter::line::LineSegmenterBorrowed>::static_to_owned
 3348 <fontique::font::FontInfo>::synthesis
 3316 harfrust::shape::zero_mark_widths_by_gdef
@@ -323,11 +323,11 @@
 115 <gogo_ui::draw::DrawCache>::run
 112 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 109 <gogo_ui::layout::Lay>::placing_parent_kind
+108 <gogo_ui::input::Input>::tell_kept
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::frame::KeptFrame>::frame_retained
-107 <gogo_ui::input::Input>::tell_kept
 105 gogo_ui::draw::walk::{closure#2}
-102 <gogo_ui::input::Input>::tick
+103 <gogo_ui::input::Input>::tick
 96 <gogo_ui::runtime::Runtime>::root_pose
 90 harfrust::ot::lookup::gsub::apply_ligature::<2>
 88 <turbodot::pages::PageStack>::one_and_other_slots
@@ -338,7 +338,7 @@
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
 71 gogo_ui::zoom::settle
-70 0x00000000051fa680
+70 0x00000000051fc680
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
 67 <gogo_ui::layout::LookCopy>::take
@@ -366,7 +366,6 @@
 38 <gogo_ui::runtime::Runtime>::show_windows
 36 <gogo_ui::input::Input>::follow_runtime
 34 gogo_ui::anim::ease_in
-32 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 32 <gogo_ui::anim::Player>::resolve_pending_percent
 30 <harfrust::buffer::Buffer>::unsafe_to_concat
 28 gogo_ui::runtime::copy_repeat_rows
