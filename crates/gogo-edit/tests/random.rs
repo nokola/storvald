@@ -132,7 +132,7 @@ fn press(random: &mut Random, edit: &mut TextEdit, rows: &mut MonospaceRows, cop
             edit.press(from, by, is_adding);
             if random.below(2) == 0 {
                 let to = at(random, edit);
-                edit.drag_to(to);
+                edit.drag(to, 0.0, rows);
                 return format!("press {from:?} {by:?} {is_adding}, drag to {to:?}");
             }
             format!("press {from:?} {by:?} {is_adding}")
@@ -149,10 +149,21 @@ fn press(random: &mut Random, edit: &mut TextEdit, rows: &mut MonospaceRows, cop
         }
         20 => {
             let (from, to, back) = (at(random, edit), at(random, edit), at(random, edit));
-            let press = edit.press_added(from, random.below(9) as f32);
-            edit.drag_added(&press, to, random.below(9) as f32, rows);
             if random.below(2) == 0 {
-                edit.drag_added(&press, back, random.below(9) as f32, rows);
+                edit.press_added(from, random.below(9) as f32);
+            } else {
+                edit.press_box(from, random.below(9) as f32, rows);
+            }
+            edit.drag(to, random.below(9) as f32, rows);
+            if random.below(3) == 0 {
+                let carets_before: Vec<Caret> = {
+                    edit.type_text("é");
+                    edit.carets().to_vec()
+                };
+                edit.drag(at(random, edit), random.below(9) as f32, rows);
+                assert_eq!(edit.carets(), carets_before, "an edit ends the drag");
+            } else {
+                edit.drag(back, random.below(9) as f32, rows);
             }
             format!("Alt from {from:?} to {to:?}, {back:?}")
         }

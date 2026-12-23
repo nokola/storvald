@@ -25,6 +25,6 @@ pub use indent::Indent;
 pub use matches::find_any_case;
 pub use letters::{letter_start, letters, word_around};
 pub use language::{Annotation, Language, Pair, Quote, Scan};
-pub use moves::{AddedPress, Move, SelectBy};
+pub use moves::{Move, SelectBy};
 pub use rows::{MonospaceRows, RowPlace, TextRows};
 pub use typing::Copied;

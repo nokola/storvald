@@ -93,7 +93,7 @@ impl DocumentView {
             if shown.kind != BlockKind::Line {
                 return true;
             }
-            let line: &str = &blocks.letters()[blocks.letters_start(index)..blocks.letters_end(index)];
+            let line: &str = blocks.letters_of(index);
             let (was, is): (Vec<ColorInLine>, Vec<ColorInLine>) = (of(&before, line), of(now, line));
             let is_kept: bool = was == is && (is.is_empty() || is_behind_same);
             if !is_kept {
@@ -124,7 +124,7 @@ impl DocumentView {
                 bars.extend_from_slice(&self.bars_before[shown.bars.0 as usize..shown.bars.1 as usize]);
             } else if shown.kind == BlockKind::Line {
                 let (start, end): (usize, usize) = self.letters_of(&shown);
-                for said in colors.of(&self.blocks.letters()[start..end]) {
+                for said in colors.of(self.blocks.letters(start..end)) {
                     rects.clear();
                     self.range_rects(&shown, std::iter::once((said.bytes.start, said.bytes.end)), at, rich_texts, text, &mut rects);
                     // The letters are a pixel taller than their line at some sizes.

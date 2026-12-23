@@ -64,9 +64,26 @@ pub(crate) fn word_right(text: &str, at: usize) -> usize {
     word.range.end
 }
 
-/// A press with Alt while its button is down (`TextEdit::press_added`).
+/// What a drag goes on from: the last press.
+///
+/// Needed inside `TextEdit`, which ends it at every edit: whoever shows the
+/// text would keep a place of the text as it was, and a place past the end of a
+/// text that got shorter stops the program.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Drag {
+    /// No press since the last edit.
+    #[default]
+    None,
+    /// The caret pressed last goes along.
+    Caret,
+    /// A box of carets from `from`, which is `from_x` across its row.
+    Box { from: RowPlace, from_x: f32 },
+    Added(AddedPress),
+}
+
+/// A press with Alt (`TextEdit::press_added`).
 #[derive(Clone, Debug)]
-pub struct AddedPress {
+pub(crate) struct AddedPress {
     from: RowPlace,
     from_x: f32,
     /// The carets a drag adds a selection to: those before the press, but for
@@ -139,6 +156,7 @@ impl TextEdit {
     /// triple click selects. `is_adding` (Alt) keeps the carets there are;
     /// pressed on one of them, it goes away.
     pub fn press(&mut self, place: RowPlace, by: SelectBy, is_adding: bool) {
+        self.drag = Drag::Caret;
         let caret: Caret = self.caret_by(place, by);
         if !is_adding {
             self.put_carets(Carets::one(caret));
@@ -161,26 +179,58 @@ impl TextEdit {
     /// A press with Alt at `place`, which is `x` across its row: a caret more,
     /// or one less, as `press` with `is_adding`.
     ///
-    /// Returns what its drag goes on from (`drag_added`).
-    pub fn press_added(&mut self, place: RowPlace, x: f32) -> AddedPress {
-        let before: Carets = self.carets.clone();
-        let place: RowPlace = self.at_a_letter(place);
-        self.press(place, SelectBy::Letter, true);
-        let is_one_less: bool = self.carets.len() < before.len();
-        AddedPress { from: place, from_x: x, others: if is_one_less { self.carets.clone() } else { before }, pressed: self.carets.clone() }
-    }
-
-    /// The drag of `press` is at `to`, `to_x` across its row. In the row of the
-    /// press it selects from there, beside the carets there were; in another
-    /// row it is a box from the press, alone.
+    /// Its drag selects from there in the row of the press, beside the carets
+    /// there were; in another row it is a box from the press, alone.
     ///
     /// Needed as one drag for both: people add a word from a row, or take a
     /// column from many.
     ///
     /// Gotcha: the box drops the other carets, so what is typed in it goes to
     /// no caret out of view. Back in the row of the press they are there again.
-    pub fn drag_added(&mut self, press: &AddedPress, to: RowPlace, to_x: f32, rows: &mut dyn TextRows) {
+    pub fn press_added(&mut self, place: RowPlace, x: f32) {
+        let before: Carets = self.carets.clone();
+        let place: RowPlace = self.at_a_letter(place);
+        self.press(place, SelectBy::Letter, true);
+        let is_one_less: bool = self.carets.len() < before.len();
+        self.drag = Drag::Added(AddedPress { from: place, from_x: x, others: if is_one_less { self.carets.clone() } else { before }, pressed: self.carets.clone() });
+    }
+
+    /// A press with Shift+Alt at `place`, which is `x` across its row: a box
+    /// from where the caret added last selects from, and its drag.
+    pub fn press_box(&mut self, place: RowPlace, x: f32, rows: &mut dyn TextRows) {
+        let from: RowPlace = RowPlace::new(self.newest_caret().anchor());
+        self.drag = Drag::Box { from, from_x: rows.x_of(&self.text, from) };
+        self.drag(place, x, rows);
+    }
+
+    /// A press on the start or the end (`is_end`) of what the main caret
+    /// selects, as on a phone's handles: its drag moves that end.
+    pub fn press_handle(&mut self, is_end: bool) {
+        let selected: Range<SourceByte> = self.main_caret().range();
+        let (anchor, head): (SourceByte, SourceByte) = if is_end { (selected.start, selected.end) } else { (selected.end, selected.start) };
+        self.set_carets([Caret::selecting(anchor, head)]);
+        self.drag = Drag::Caret;
+    }
+
+    /// The mouse, its button still down, is at `to`, `to_x` across its row: the
+    /// last press goes on to there.
+    ///
+    /// An edit ends the drag: nothing moves until the next press. Needed so a
+    /// hand that shakes after Backspace selects no letters, which the next key
+    /// would delete.
+    pub fn drag(&mut self, to: RowPlace, to_x: f32, rows: &mut dyn TextRows) {
         let to: RowPlace = self.at_a_letter(to);
+        let drag: Drag = std::mem::take(&mut self.drag);
+        match &drag {
+            Drag::None => {}
+            Drag::Caret => self.go_on_to(to),
+            Drag::Box { from, from_x } => self.select_box(*from, *from_x, to, to_x, rows),
+            Drag::Added(press) => self.drag_added(press, to, to_x, rows),
+        }
+        self.drag = drag;
+    }
+
+    fn drag_added(&mut self, press: &AddedPress, to: RowPlace, to_x: f32, rows: &mut dyn TextRows) {
         if rows.row_of(&self.text, press.from).0 != rows.row_of(&self.text, to).0 {
             self.select_box(press.from, press.from_x, to, to_x, rows);
             return;
@@ -195,10 +245,16 @@ impl TextEdit {
         RowPlace { at: SourceByte(letters::snap(&self.text, place.at.0)), ..place }
     }
 
-    /// The caret pressed last goes on to `place`: a drag, or a click with
-    /// Shift. After a double click whole words are selected, after a triple
-    /// one whole lines.
-    pub fn drag_to(&mut self, place: RowPlace) {
+    /// A press with Shift at `place`: the caret pressed last goes on to there.
+    /// After a double click whole words are selected, after a triple one whole
+    /// lines.
+    pub fn press_extending(&mut self, place: RowPlace) {
+        self.go_on_to(place);
+        self.drag = Drag::Caret;
+    }
+
+    /// The caret pressed last goes on to `place`, by what it was pressed by.
+    fn go_on_to(&mut self, place: RowPlace) {
         let by: SelectBy = self.pressed_by;
         let newest: Caret = self.newest_caret();
         let at: usize = letters::snap(&self.text, place.at.0);
@@ -230,24 +286,29 @@ impl TextEdit {
     }
 
     /// A box of carets, one a row: from the row of `from` to the row of `to`,
-    /// each selecting what is between `from_x` and `to_x` across it. A row
-    /// too short for the box gets none.
+    /// each selecting what is between `from_x` and `to_x` across it.
+    ///
+    /// A row that ends before the box gets none, unless the box selects no
+    /// letter at all: a column straight down has a caret in each row, at the end
+    /// of the short ones.
+    ///
+    /// Gotcha: a row ends before the box when over half a column is between
+    /// them. The mouse is never right on a letter's edge, so a row as long as the
+    /// box is wide would be too short by a hair.
     pub fn select_box(&mut self, from: RowPlace, from_x: f32, to: RowPlace, to_x: f32, rows: &mut dyn TextRows) {
         let text: &str = &self.text;
         let step: isize = if to.at < from.at { -1 } else { 1 };
-        let last_row: (RowPlace, RowPlace) = rows.row_of(text, to);
-        let mut list: Vec<Caret> = Vec::new();
-        let mut ends: Vec<Caret> = Vec::new();
+        let last_row: RowPlace = rows.row_of(text, to).0;
+        let least_end: f32 = from_x.min(to_x) - rows.column_width() / 2.0;
+        // Each row's caret, and whether the row ends before the box.
+        let mut list: Vec<(Caret, bool)> = Vec::new();
         let mut row: RowPlace = rows.row_of(text, from).0;
         loop {
             let (start, end) = rows.row_of(text, row);
             let anchor: RowPlace = rows.place_in_row(text, start, 0, from_x).unwrap_or(end);
             let head: RowPlace = rows.place_in_row(text, start, 0, to_x).unwrap_or(end);
-            let (anchor_x, head_x) = (rows.x_of(text, anchor), rows.x_of(text, head));
-            let is_too_short: bool = if from_x < to_x { anchor_x > to_x || head_x < from_x } else if from_x > to_x { head_x > from_x || anchor_x < to_x } else { false };
-            let caret = |head: RowPlace| Caret::selecting(anchor.at, head.at).at_row_end(head.is_row_end);
-            if is_too_short { ends.push(Caret::at(end.at).at_row_end(end.is_row_end)) } else { list.push(caret(head)) }
-            if start == last_row.0 {
+            list.push((Caret::selecting(anchor.at, head.at).at_row_end(head.is_row_end), rows.x_of(text, end) < least_end));
+            if start == last_row {
                 break;
             }
             match rows.place_in_row(text, start, step, 0.0) {
@@ -255,10 +316,11 @@ impl TextEdit {
                 None => break,
             }
         }
-        // Every row is too short: a caret at the end of each.
-        let list: Vec<Caret> = if list.is_empty() { ends } else { list };
+        if list.iter().any(|(caret, _)| !caret.is_empty()) {
+            list.retain(|(_, is_too_short)| !is_too_short);
+        }
         let newest: usize = list.len() - 1;
-        self.put_carets(Carets::new(list, 0, newest));
+        self.put_carets(Carets::new(list.into_iter().map(|(caret, _)| caret).collect(), 0, newest));
     }
 }
 

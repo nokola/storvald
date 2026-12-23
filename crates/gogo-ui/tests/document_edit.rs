@@ -23,6 +23,8 @@ View v {
 }
 "#;
 
+mod drags;
+mod long_texts;
 mod wrap;
 
 const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, ..Mods::NONE };
@@ -46,6 +48,9 @@ impl TextMeasure for Counting {
     fn rich_range_rects(&self, shown: ShownRich<'_>, ranges: &[std::ops::Range<usize>], rects: &mut Vec<RectEpx>) {
         self.asks.set(self.asks.get() + 1);
         FixedAdvance.rich_range_rects(shown, ranges, rects);
+    }
+    fn rich_places(&self, shown: ShownRich<'_>, places: &mut Vec<(gogo_ui::rich::FormatId, RectEpx)>) {
+        FixedAdvance.rich_places(shown, places);
     }
     fn caret_places(&self, text: &str, font_size: Epx, width: Epx, font: Option<&str>, places: &mut gogo_ui::field::CaretPlaces) {
         self.asks.set(self.asks.get() + 1);

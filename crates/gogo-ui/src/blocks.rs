@@ -11,6 +11,7 @@
 //! a block would be thousands. The blocks share one table of formats.
 
 use crate::draw::TextAlign;
+use crate::gap::{GapList, GapText, Moves, PlaceList, Two};
 use crate::layout::FoundPicture;
 use crate::page::{ImageKey, NodeId, NodeName};
 use crate::rich::{FormatId, LINE_BOX_LETTER, LinkId, RichStr, RichText, Tap, TaskMark, TextFormat, TextRun};
@@ -210,10 +211,14 @@ const TASK_SIDE_EM: f32 = 0.8;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SourceMap {
     /// The pieces in the order of the words, and so of the text.
-    pieces: Vec<SourcePiece>,
-    /// How many of them go on the one before (`SourcePiece::goes_on`): none,
-    /// and a line's number is its place.
-    going_on: usize,
+    pieces: PlaceList<SourcePiece>,
+    /// The lines that go on the one before, in order: a very long line is cut
+    /// (`document::pieces`). The `starts_in` of each is its whole line's.
+    ///
+    /// Needed as a list of its own, short in every text: a line's number is its
+    /// place less those before it, and a flag on each line would be counted from
+    /// the text's start for each number shown.
+    cut_parts: Vec<u32>,
     /// The words' length when the map was ended (`end`).
     words_len: usize,
     /// The text's length when the map was ended.
@@ -236,15 +241,21 @@ struct SourcePiece {
     /// Needed so an edit colors its line alone: the lines before it are not
     /// read to learn whether a string is open there.
     starts_in: LineState,
-    /// It goes on the line of the piece before: a very long line is cut
-    /// (`document::pieces`). Its `starts_in` is then its whole line's.
-    goes_on: bool,
+}
+
+impl Moves for SourcePiece {
+    /// Its words, and its place in the text.
+    type By = Two;
+
+    fn moved(self, by: Two) -> SourcePiece {
+        SourcePiece { words_at: (i64::from(self.words_at) + by.0) as u32, source_at: (i64::from(self.source_at) + by.1) as u32, ..self }
+    }
 }
 
 impl SourceMap {
     pub(crate) fn clear(&mut self) {
         self.pieces.clear();
-        self.going_on = 0;
+        self.cut_parts.clear();
         self.words_len = 0;
         self.source_len = 0;
     }
@@ -267,7 +278,7 @@ impl SourceMap {
         {
             return;
         }
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: LineState::default(), goes_on: false });
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact, starts_in: LineState::default() });
     }
 
     /// Notes a line of the text: its words from `words_at` on come from
@@ -280,8 +291,10 @@ impl SourceMap {
     pub(crate) fn note_line(&mut self, words_at: usize, source_at: usize, starts_in: LineState, goes_on: bool) {
         let words_at: u32 = u32::try_from(words_at).expect("words of 4 GB or less");
         let source_at: u32 = u32::try_from(source_at).expect("a text of 4 GB or less");
-        self.going_on += usize::from(goes_on);
-        self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in, goes_on });
+        if goes_on {
+            self.cut_parts.push(self.pieces.len() as u32);
+        }
+        self.pieces.push(SourcePiece { words_at, source_at, is_exact: true, starts_in });
     }
 
     /// Ends the map: the words are `words_len` bytes long, the text
@@ -303,9 +316,9 @@ impl SourceMap {
     pub(crate) fn source_at(&self, words_at: usize, is_end: bool) -> SourceByte {
         let index: usize = if is_end { self.pieces.partition_point(|piece| (piece.words_at as usize) < words_at) } else { self.pieces.partition_point(|piece| piece.words_at as usize <= words_at) };
         let Some(at) = index.checked_sub(1) else {
-            return SourceByte(self.pieces.first().map_or(words_at.min(self.source_len), |first| first.source_at as usize));
+            return SourceByte(self.pieces.get(0).map_or(words_at.min(self.source_len), |first| first.source_at as usize));
         };
-        let piece: SourcePiece = self.pieces[at];
+        let piece: SourcePiece = self.pieces.at(at);
         if piece.is_exact {
             SourceByte((piece.source_at as usize + (words_at - piece.words_at as usize)).min(self.source_len))
         } else if is_end && words_at > piece.words_at as usize {
@@ -321,7 +334,7 @@ impl SourceMap {
     /// letters), the end of the words before.
     pub(crate) fn words_at(&self, place: SourceByte) -> usize {
         let index: usize = self.pieces.partition_point(|piece| piece.source_at as usize <= place.0);
-        let Some(piece) = index.checked_sub(1).map(|index| self.pieces[index]) else { return 0 };
+        let Some(piece) = index.checked_sub(1).map(|index| self.pieces.at(index)) else { return 0 };
         let next: usize = self.pieces.get(index).map_or(self.words_len, |next| next.words_at as usize);
         let into: usize = place.0 - piece.source_at as usize;
         if piece.is_exact && into <= next - piece.words_at as usize {
@@ -358,29 +371,33 @@ impl SourceMap {
 
     /// What line `line` of code starts inside of (`note_line`).
     pub(crate) fn starts_in(&self, line: usize) -> LineState {
-        self.pieces[line].starts_in
+        self.pieces.at(line).starts_in
     }
 
     /// Whether line `line` is the next part of the one before it
     /// (`note_line`).
     pub(crate) fn goes_on(&self, line: usize) -> bool {
-        self.pieces.get(line).is_some_and(|piece| piece.goes_on)
+        self.cut_parts.binary_search(&(line as u32)).is_ok()
     }
 
     /// The parts of the line of the text that `line` is a part of: itself
     /// alone, when that line is not cut.
     pub(crate) fn whole_line(&self, line: usize) -> std::ops::Range<usize> {
-        let first: usize = (0..line + 1).rev().find(|line| !self.goes_on(*line)).unwrap_or(0);
-        first..(line + 1..self.pieces.len()).find(|line| !self.goes_on(*line)).unwrap_or(self.pieces.len())
+        let after: usize = self.parts_before(line + 1);
+        let up: usize = self.cut_parts[..after].iter().rev().zip(0..).take_while(|(part, up)| **part as usize == line - up).count();
+        let down: usize = self.cut_parts[after..].iter().zip(line + 1..).take_while(|(part, next)| **part as usize == *next).count();
+        line - up..line + 1 + down
     }
 
     /// The number of line `line` in the text, from 1; `None` for a part that
     /// goes on the one before.
     pub(crate) fn number_of(&self, line: usize) -> Option<usize> {
-        if self.going_on == 0 {
-            return Some(line + 1);
-        }
-        (!self.goes_on(line)).then(|| self.pieces[..=line].iter().filter(|piece| !piece.goes_on).count())
+        (!self.goes_on(line)).then(|| line + 1 - self.parts_before(line))
+    }
+
+    /// How many of the lines before line `line` go on the one before them.
+    fn parts_before(&self, line: usize) -> usize {
+        self.cut_parts.partition_point(|part| (*part as usize) < line)
     }
 
     /// Puts the lines `lines` of `new` in the place of the lines `old`:
@@ -391,26 +408,30 @@ impl SourceMap {
     /// file.
     pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &SourceMap, lines: std::ops::Range<usize>) {
         let words_end = |map: &SourceMap, line: usize| map.pieces.get(line).map_or(map.words_len, |piece| piece.words_at as usize);
+        self.splice_cut_parts(old.clone(), new, lines.clone());
         let (words_from, words_to): (usize, usize) = (words_end(self, old.start), words_end(self, old.end));
         let (from, to): (usize, usize) = (self.line_start(old.start).0, self.line_start(old.end).0);
         let (new_words, new_from): (usize, usize) = (words_end(new, lines.start), new.line_start(lines.start).0);
         let (new_words_len, new_len): (usize, usize) = (words_end(new, lines.end) - new_words, new.line_start(lines.end).0 - new_from);
-        let count: usize = lines.len();
-        let first: usize = old.start;
-        if self.going_on + new.going_on > 0 {
-            let count_in = |pieces: &[SourcePiece]| pieces.iter().filter(|piece| piece.goes_on).count();
-            self.going_on = self.going_on - count_in(&self.pieces[old.clone()]) + count_in(&new.pieces[lines.clone()]);
-        }
-        self.pieces.splice(old, new.pieces[lines].iter().map(|piece| SourcePiece { words_at: piece.words_at - new_words as u32 + words_from as u32, source_at: piece.source_at - new_from as u32 + from as u32, ..*piece }));
-        let words_by: u32 = (new_words_len as u32).wrapping_sub((words_to - words_from) as u32);
-        let source_by: u32 = (new_len as u32).wrapping_sub((to - from) as u32);
-        for piece in &mut self.pieces[first + count..] {
-            piece.words_at = piece.words_at.wrapping_add(words_by);
-            piece.source_at = piece.source_at.wrapping_add(source_by);
-        }
+        let moved: Two = Two(words_from as i64 - new_words as i64, from as i64 - new_from as i64);
+        let by: Two = Two(new_words_len as i64 - (words_to - words_from) as i64, new_len as i64 - (to - from) as i64);
+        self.pieces.splice(old, lines.map(|line| new.pieces.at(line).moved(moved)), by);
         let grown = |len: usize, new: usize, old: usize| u32::try_from(len - old + new).expect("a text of 4 GB or less") as usize;
         self.words_len = grown(self.words_len, new_words_len, words_to - words_from);
         self.source_len = grown(self.source_len, new_len, to - from);
+    }
+
+    /// `splice_lines`, of `cut_parts`.
+    fn splice_cut_parts(&mut self, old: std::ops::Range<usize>, new: &SourceMap, lines: std::ops::Range<usize>) {
+        if self.cut_parts.is_empty() && new.cut_parts.is_empty() {
+            return;
+        }
+        let (from, to): (usize, usize) = (self.parts_before(old.start), self.parts_before(old.end));
+        for part in &mut self.cut_parts[to..] {
+            *part = (*part as usize - old.len() + lines.len()) as u32;
+        }
+        let parts: &[u32] = &new.cut_parts[new.parts_before(lines.start)..new.parts_before(lines.end)];
+        self.cut_parts.splice(from..to, parts.iter().map(|part| (*part as usize - lines.start + old.start) as u32));
     }
 }
 
@@ -431,6 +452,15 @@ struct Block {
     runs_start: u32,
 }
 
+impl Moves for Block {
+    /// Its letters, and its runs.
+    type By = Two;
+
+    fn moved(self, by: Two) -> Block {
+        Block { text_start: (i64::from(self.text_start) + by.0) as u32, runs_start: (i64::from(self.runs_start) + by.1) as u32, ..self }
+    }
+}
+
 /// A long text as blocks, each a rich text (`Blocks::block`).
 ///
 /// ```
@@ -448,10 +478,10 @@ struct Block {
 /// many letters, runs and formats allocate nothing.
 #[derive(Clone, Debug, Default)]
 pub struct Blocks {
-    text: String,
-    runs: Vec<TextRun>,
+    text: GapText,
+    runs: GapList<TextRun>,
     formats: Vec<TextFormat>,
-    blocks: Vec<Block>,
+    blocks: PlaceList<Block>,
     /// Each link's address (`set_link_url`), its bytes in `urls`.
     links: Vec<(LinkId, u32, u32)>,
     urls: String,
@@ -541,7 +571,7 @@ impl Blocks {
     pub(crate) fn table_rows(&self, table: usize) -> std::ops::Range<usize> {
         let first: usize = self.tables[table].first_block as usize;
         let mut end: usize = first + 1;
-        while end < self.blocks.len() && self.blocks[end].kind == (BlockKind::TableRow { is_head: false }) {
+        while end < self.blocks.len() && self.blocks.at(end).kind == (BlockKind::TableRow { is_head: false }) {
             end += 1;
         }
         first..end.min(self.blocks.len())
@@ -551,7 +581,7 @@ impl Blocks {
     /// block's start: the words between two tabs.
     pub(crate) fn cells_of(&self, index: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
         let start: usize = self.letters_start(index);
-        let letters: &str = &self.text[start..self.letters_end(index)];
+        let letters: &str = self.text.slice(start..self.letters_end(index));
         let mut from: usize = 0;
         letters.split('\t').map(move |cell| {
             let at: (usize, usize) = (from, from + cell.len());
@@ -565,7 +595,7 @@ impl Blocks {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
+        self.len() == 0
     }
 
     /// Starts a block of `kind`: the words pushed next go into it.
@@ -724,7 +754,7 @@ impl Blocks {
     /// Needed by a Document: it writes a few blocks at a time, and the
     /// box of task `i` holds the Document's Check `i`.
     pub(crate) fn first_task_of(&self, index: usize) -> u32 {
-        let start: u32 = self.blocks[index].text_start;
+        let start: u32 = self.blocks.at(index).text_start;
         let at: usize = self.pictures.partition_point(|picture| picture.start < start);
         self.pictures[at..].iter().find_map(|picture| picture.task).map_or_else(|| self.pictures.iter().rev().find_map(|picture| picture.task).map_or(0, |task| task.index + 1), |task| task.index)
     }
@@ -804,9 +834,9 @@ impl Blocks {
     ///
     /// WARNING: stops the program for an index past the last block.
     pub fn block(&self, index: usize) -> (BlockKind, RichStr<'_>) {
-        let block: Block = self.blocks[index];
+        let block: Block = self.blocks.at(index);
         let (text_end, runs_end): (usize, usize) = self.ends(index);
-        let rich: RichStr<'_> = RichStr::from_parts(&self.text[block.text_start as usize..text_end], &self.runs[block.runs_start as usize..runs_end], &self.formats);
+        let rich: RichStr<'_> = RichStr::from_parts(self.text.slice(block.text_start as usize..text_end), self.runs.slice(block.runs_start as usize..runs_end), &self.formats);
         (block.kind, rich)
     }
 
@@ -814,21 +844,41 @@ impl Blocks {
     ///
     /// WARNING: stops the program for an index past the last block.
     pub fn kind(&self, index: usize) -> BlockKind {
-        self.blocks[index].kind
+        self.blocks.at(index).kind
     }
 
-    /// Every block's letters, one after the other, with nothing between
-    /// two blocks: where the letters of block `index` start is
-    /// `letters_start(index)`.
-    pub(crate) fn letters(&self) -> &str {
-        &self.text
+    /// Letters `range` of one block or a part of one, as all blocks' letters are
+    /// counted: one after the other, with nothing between two blocks.
+    ///
+    /// WARNING: stops the program for a range over two blocks
+    /// (`GapText::slice`).
+    pub(crate) fn letters(&self, range: std::ops::Range<usize>) -> &str {
+        self.text.slice(range)
     }
 
-    /// Where block `index`'s letters start in `letters`.
+    /// Block `index`'s letters.
+    pub(crate) fn letters_of(&self, index: usize) -> &str {
+        self.text.slice(self.letters_start(index)..self.letters_end(index))
+    }
+
+    /// Block `index`'s letters as the bytes they are.
+    ///
+    /// Needed for what looks at every line of a text: `letters_of` checks that
+    /// they are whole letters.
+    pub(crate) fn letter_bytes_of(&self, index: usize) -> &[u8] {
+        self.text.bytes(self.letters_start(index)..self.letters_end(index))
+    }
+
+    /// How long all blocks' letters are.
+    pub(crate) fn letters_len(&self) -> usize {
+        self.text.len()
+    }
+
+    /// Where block `index`'s letters start, as all blocks' letters are counted.
     ///
     /// WARNING: stops the program for an index past the last block.
     pub(crate) fn letters_start(&self, index: usize) -> usize {
-        self.blocks[index].text_start as usize
+        self.blocks.at(index).text_start as usize
     }
 
     /// Whether block `index` starts with a task's box (`- [ ] a task`).
@@ -839,7 +889,7 @@ impl Blocks {
     ///
     /// WARNING: stops the program for an index past the last block.
     pub(crate) fn is_task(&self, index: usize) -> bool {
-        let start: u32 = self.blocks[index].text_start;
+        let start: u32 = self.blocks.at(index).text_start;
         let at: usize = self.pictures.partition_point(|picture| picture.start < start);
         self.pictures.get(at).is_some_and(|picture| picture.start == start && picture.task.is_some())
     }
@@ -898,7 +948,7 @@ impl Blocks {
     /// their blocks.
     fn are_same_pictures(&self, index: usize, other: &Blocks, other_index: usize) -> bool {
         let (pictures, other_pictures): (&[BlockPicture], &[BlockPicture]) = (self.pictures_of(index), other.pictures_of(other_index));
-        let (start, other_start): (u32, u32) = (self.blocks[index].text_start, other.blocks[other_index].text_start);
+        let (start, other_start): (u32, u32) = (self.blocks.at(index).text_start, other.blocks.at(other_index).text_start);
         pictures.len() == other_pictures.len()
             && pictures.iter().zip(other_pictures).all(|(picture, other_picture)| picture.start - start == other_picture.start - other_start && picture.end - start == other_picture.end - other_start && picture.task == other_picture.task && self.picture_address(picture) == other.picture_address(other_picture))
     }
@@ -921,7 +971,7 @@ impl Blocks {
     /// in its words' place (`PictureBox`); one it does not, by its words.
     pub fn write_block_with(&self, index: usize, out: &mut RichText, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
         out.clear();
-        let block: Block = self.blocks[index];
+        let block: Block = self.blocks.at(index);
         let mut next_box: usize = self.boxes.partition_point(|(at, _)| *at < block.text_start);
         let mut next_picture: usize = self.pictures.partition_point(|picture| picture.start < block.text_start);
         let first_link: usize = self.link_runs.partition_point(|(run, _)| *run < block.runs_start);
@@ -947,7 +997,7 @@ impl Blocks {
     /// column.
     pub(crate) fn write_cell_with(&self, index: usize, from: usize, to: usize, out: &mut RichText, pictures: &dyn Fn(&str) -> Option<PictureBox>) {
         out.clear();
-        let block: Block = self.blocks[index];
+        let block: Block = self.blocks.at(index);
         let (lo, hi): (usize, usize) = (block.text_start as usize + from, block.text_start as usize + to);
         let mut next_box: usize = self.boxes.partition_point(|(at, _)| (*at as usize) < lo);
         let mut next_picture: usize = self.pictures.partition_point(|picture| (picture.start as usize) < lo);
@@ -984,7 +1034,7 @@ impl Blocks {
     /// where `boxes`, `pictures` and `link_runs` are read from, at or
     /// before the range's first; each is left past its last.
     fn push_words(&self, index: usize, range: (usize, usize), out: &mut RichText, next: &mut Nexts<'_>, pictures: &dyn Fn(&str) -> Option<PictureBox>, tab: Option<&str>) {
-        let block: Block = self.blocks[index];
+        let block: Block = self.blocks.at(index);
         // A task's words tick it (`Tap::Task`); a link among them keeps
         // its own press.
         let task: Option<Tap> = self.is_task(index).then(|| Tap::Task(self.first_task_of(index)));
@@ -992,7 +1042,7 @@ impl Blocks {
         let (lo, hi): (usize, usize) = range;
         let mut start: usize = block.text_start as usize;
         for run_index in block.runs_start as usize..runs_end {
-            let run: TextRun = self.runs[run_index];
+            let run: TextRun = self.runs.get(run_index).expect("a run of the block");
             let run_end: usize = start + run.len as usize;
             if start >= hi {
                 break;
@@ -1027,7 +1077,7 @@ impl Blocks {
                 let next_picture: Option<BlockPicture> = self.pictures.get(*next.next_picture).copied().filter(|picture| (picture.start as usize) < end);
                 match (next_box, next_picture) {
                     (Some((at, node)), picture) if picture.is_none_or(|picture| at < picture.start) => {
-                        out.push_with(&self.text[from..at as usize], format);
+                        out.push_with(self.text.slice(from..at as usize), format);
                         out.push_box_with(node, format);
                         from = at as usize + LINE_BOX_LETTER.len();
                         *next.next_box += 1;
@@ -1039,12 +1089,12 @@ impl Blocks {
                         if picture.end as usize > end {
                             continue;
                         }
-                        out.push_with(&self.text[from..picture.start as usize], format);
+                        out.push_with(self.text.slice(from..picture.start as usize), format);
                         match picture.task {
                             Some(task) => out.push_task(task.mark, task.side, task.corner, format),
                             None => match pictures(self.picture_address(&picture)) {
                                 Some(shown) => out.push_picture(shown.image, shown.size, shown.corner, format),
-                                None => out.push_with(&self.text[picture.start as usize..picture.end as usize], format),
+                                None => out.push_with(self.text.slice(picture.start as usize..picture.end as usize), format),
                             },
                         }
                         from = picture.end as usize;
@@ -1052,7 +1102,7 @@ impl Blocks {
                     _ => break,
                 }
             }
-            push_text(out, &self.text[from..end], format, tab);
+            push_text(out, self.text.slice(from..end), format, tab);
             start = run_end;
         }
     }
@@ -1093,7 +1143,7 @@ impl Blocks {
         let mut next_picture: usize = 0;
         let mut next_link: usize = 0;
         for index in 0..self.blocks.len() {
-            let kind: BlockKind = self.blocks[index].kind;
+            let kind: BlockKind = self.blocks.at(index).kind;
             if let Some(before) = previous {
                 let is_tight: bool = matches!((before, kind), (BlockKind::ListItem { .. }, BlockKind::ListItem { .. }) | (BlockKind::Line, BlockKind::Line) | (BlockKind::TableRow { .. }, BlockKind::TableRow { is_head: false }));
                 out.push(if is_tight { "\n" } else { "\n\n" });
@@ -1129,7 +1179,7 @@ impl Blocks {
             // A Label lays its text out as one: a row's cells on one line,
             // apart.
             let tab: Option<&str> = matches!(kind, BlockKind::TableRow { .. }).then_some(TABLE_CELL_GAP);
-            self.push_words(index, (self.blocks[index].text_start as usize, usize::MAX), out, &mut next, pictures, tab);
+            self.push_words(index, (self.blocks.at(index).text_start as usize, usize::MAX), out, &mut next, pictures, tab);
         }
         for &(link, start, len) in &self.links {
             out.set_link_url(link, &self.urls[start as usize..(start + len) as usize]);
@@ -1139,8 +1189,8 @@ impl Blocks {
     /// The format of the last block's last run: `None` when that block
     /// has no words yet.
     fn last_run(&self) -> Option<FormatId> {
-        let block: &Block = self.blocks.last().expect("a block started with `push_block`");
-        (self.runs.len() as u32 > block.runs_start).then(|| self.runs[self.runs.len() - 1].format)
+        let block: Block = self.blocks.last().expect("a block started with `push_block`");
+        self.runs.last().filter(|_| self.runs.len() as u32 > block.runs_start).map(|run| run.format)
     }
 
     /// `format`'s place in the shared table, added at its end when the
@@ -1172,8 +1222,8 @@ impl Blocks {
     /// picture and no table in either.
     ///
     /// Needed so a letter typed into a long file reads its line again, and
-    /// not the file: the letters and the places after it move, which takes
-    /// microseconds.
+    /// not the file. The letters and the places between two edits move, those
+    /// after them do not (`gap`).
     ///
     /// WARNING: stops the program past 4 GB of letters or of runs.
     pub(crate) fn splice_lines(&mut self, old: std::ops::Range<usize>, new: &Blocks, lines: std::ops::Range<usize>) {
@@ -1183,18 +1233,13 @@ impl Blocks {
         let ((new_text, new_runs), (new_text_end, new_runs_end)): ((usize, usize), (usize, usize)) = (start(new, lines.start), start(new, lines.end));
         // A run names its format by its place in its own blocks' list.
         let formats: Vec<FormatId> = new.formats.iter().map(|format| self.format_id(format)).collect();
-        self.text.replace_range(text_from..text_to, &new.text[new_text..new_text_end]);
-        self.runs.splice(runs_from..runs_to, new.runs[new_runs..new_runs_end].iter().map(|run| TextRun { len: run.len, format: formats[run.format.index()] }));
-        let (count, first): (usize, usize) = (lines.len(), old.start);
-        self.blocks.splice(old, new.blocks[lines].iter().map(|block| Block { kind: block.kind, text_start: block.text_start - new_text as u32 + text_from as u32, runs_start: block.runs_start - new_runs as u32 + runs_from as u32 }));
+        self.text.splice(text_from..text_to, new.text.slice(new_text..new_text_end));
+        self.runs.splice(runs_from..runs_to, new.runs.slice(new_runs..new_runs_end).iter().map(|run| TextRun { len: run.len, format: formats[run.format.index()] }));
+        let moved: Two = Two(text_from as i64 - new_text as i64, runs_from as i64 - new_runs as i64);
+        let by: Two = Two((new_text_end - new_text) as i64 - (text_to - text_from) as i64, (new_runs_end - new_runs) as i64 - (runs_to - runs_from) as i64);
+        self.blocks.splice(old, lines.map(|line| new.blocks.at(line).moved(moved)), by);
         u32::try_from(self.text.len()).expect("blocks of 4 GB of letters or less");
         u32::try_from(self.runs.len()).expect("blocks of 4 G runs or less");
-        let text_by: u32 = ((new_text_end - new_text) as u32).wrapping_sub((text_to - text_from) as u32);
-        let runs_by: u32 = ((new_runs_end - new_runs) as u32).wrapping_sub((runs_to - runs_from) as u32);
-        for block in &mut self.blocks[first + count..] {
-            block.text_start = block.text_start.wrapping_add(text_by);
-            block.runs_start = block.runs_start.wrapping_add(runs_by);
-        }
     }
 }
 

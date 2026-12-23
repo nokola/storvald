@@ -104,6 +104,11 @@ For goal 5, PROPOSED by Claude, not agreed:
 | RT31: Alt and a drag makes a box of carets from the press | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 (Claude); DECIDED 2026-12-22 (the user); asked for by another project: "like Notepad++" | DESIGN | Alt and a drag over four lines selects running text, not a column; a box needs a click first, then Shift+Alt and a drag |
 | RT32: A Document whose lines do not fold (`wrap=false`) | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-22 (Claude); DECIDED 2026-12-22 (the user); asked for by another project; part of RT12 | DESIGN | a long line of code goes on in the next row, and nothing turns that off |
 | RT33: A row of thousands of letters is laid out and walked whole | P3 | <span style='color:red'>TODO</span> found 2026-12-22 (Claude), measured with RT32 | DESIGN | a file of 1 MB in one line opens in 0.1 s, and its scroll costs 4 ms a frame |
+| RT34: A box of carets puts some of them at the ends of their lines | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-23 (Claude); found by another project, a note-taking app | BUG | Alt and a drag straight down three lines: some carets jump to the line ends, and what is typed goes there |
+| RT35: A text that changes while the mouse drags stops the program | P1 | <span style='color:lightgreen'>DONE</span> 2026-12-23 (Claude); one found by another project, one by Claude while looking | BUG | Backspace while the button is down, then a move of the mouse: the program is gone |
+| RT36: Far down a long text the rows lie too close or too far apart, and each costs a count of all lines | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-23 (Claude), found while looking into RT34 | BUG | after about 880,000 lines, rows of 19 points are 20 apart; with one very long line in the file, a page down costs 9 ms |
+| RT37: A letter in a text of 100 MB costs 11 ms | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-23 (Claude); the user: "Do all 1 2 and 3 now" | PERF | typing in a very large file lags |
+| RT38: The text itself is one string, and the scroll offset counts to 16 million exactly | P3 | <span style='color:red'>TODO</span> found 2026-12-23 (Claude), the rest of RT36 and RT37 | DESIGN | a letter in 100 MB still costs 4 ms, the first one after a jump 30 ms; past 880,000 lines the view scrolls in steps of 2 points |
 
 ## The points
 
@@ -4926,6 +4931,107 @@ For goal 5, PROPOSED by Claude, not agreed:
   to right, allow. Later, if a person notices the open: shorter pieces, laid out
   only where they show.
   Check: the three rows of RT32's table again.
+  DESIGN, confidence medium.
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **RT34: A box of carets puts some of them at the ends of their lines.**
+  Found 2026-12-22 by another project, a note-taking app on this engine.
+  USER SEES: Alt and a drag straight down three lines puts carets under each
+  other, or, two points further right, at the ends of the lines. What is typed
+  goes there.
+  Why: `TextEdit::select_box` had VS Code's rule, which leaves out a line that
+  ends before the box. VS Code counts in whole columns. Here the box's edges are
+  where the mouse is, which is never right on a letter's edge.
+  - SHIPPED 2026-12-23 (Claude): a row ends before the box when more than half a
+    digit is between them (`TextRows::column_width`). A box that selects no letter
+    has a caret in each row, in a short one at its end; else short rows have none.
+  - The other project's cure moved the box's edges to the nearest letter. With
+    tabs, short rows or letters of many widths it leaves rows without a caret.
+    Counted over 200 straight drags, as rows without a caret / carets far from the
+    mouse:
+
+    | Text | Before | Their cure | Now |
+    |---|---|---|---|
+    | code, letters of one width | 0 / 121 | 0 / 0 | 0 / 0 |
+    | with tabs | 29 / 121 | 132 / 0 | 0 / 0 |
+    | letters of many widths | 123 / 37 | 167 / 0 | 0 / 0 |
+    | with tabs too | 115 / 27 | 98 / 10 | 20 / 10 |
+
+    The 20 and the 10 are drags right of where a line ends.
+
+  Checks: `a_box_straight_down_is_a_column`,
+  `a_box_leaves_out_the_rows_that_end_before_it` (`tests/document_edit/drags.rs`),
+  `a_box_straight_down_over_letters_of_many_widths` (gogo-text).
+
+- P1 · <span style='color:lightgreen'>DONE</span> · **RT35: A text that changes while the mouse drags stops the program.**
+  Found 2026-12-22: the first by the project of RT34, the second by Claude.
+  USER SEES: the program is gone.
+  1. A box or an Alt drag, a key (Backspace) or code that changes the text while
+     the button is down, and the mouse moves on. The drag kept places of the text
+     as it was.
+  2. Code selects a place (`select_places`), and the text becomes another one
+     before the next frame, in a Document whose lines do not fold (since RT32).
+  DECIDED 2026-12-22 (the user, "do drag while text edited per your suggestion"):
+  an edit ends the drag. The carets stay where the edit left them until the next
+  press.
+  - SHIPPED 2026-12-23 (Claude): `TextEdit` keeps the drag itself and drops it at
+    every edit, so no caller can hold an old place. Its presses are `press`,
+    `press_added`, `press_box`, `press_extending` and `press_handle`, and one `drag`
+    goes on from each. A place inside a letter shows at that letter's start.
+  - Breaks for who calls `gogo-edit`: `AddedPress`, `drag_added` and `drag_to` are
+    gone, `press_added` returns nothing, and `TextRows` needs `column_width`.
+  Checks: `an_edit_ends_the_drag`, `a_place_code_selects_may_be_gone_at_the_next_frame`,
+  `the_mouse_the_keys_and_code_in_any_order` (`tests/document_edit/drags.rs`).
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT36: Far down a long text the rows lie too close or too far apart, and each costs a count of all lines.**
+  Found 2026-12-22 (Claude), while looking into a slow Page Down in 100 MB.
+  USER SEES: rows of 19 points are 20 apart after about 880,000 lines, rows of 17
+  are 16. With one line of more than 6,000 letters anywhere in the file, a page down
+  costs 9 ms instead of 0.7.
+  Why: an `Epx` is an `f32`, exact to 16.7 million. A line's number was counted from
+  the text's first line for each row shown, as soon as one line was cut into
+  pieces.
+  - SHIPPED 2026-12-23 (Claude): places from the text's top are `FarEpx`, an `f64`
+    (`document/tops.rs`). What is shown counts from the last whole million, so the
+    renderer and the mouse have small numbers. The map of the text lists which lines
+    are cut (`SourceMap::cut_parts`), and a number is a look into that list.
+  Checks: `tests/document_edit/long_texts.rs`,
+  `rows_are_as_far_apart_at_the_end_of_a_long_text` (`document/tops.rs`).
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RT37: A letter in a text of 100 MB costs 11 ms.**
+  Found 2026-12-22 (Claude).
+  USER SEES: typing in a very large file lags, most on a slow PC.
+  Why: each letter moved the second half of the text twice (in `TextEdit`, and in
+  the letters the view keeps) and counted up where 700,000 lines start.
+  - SHIPPED 2026-12-23 (Claude): the view's letters and lists have a gap where the
+    last change was (`gap.rs`). A letter beside it moves nothing. What is after the
+    gap moves by one number.
+  - Timed (release, one PC, 1.4 million lines, letters of one width; ms):
+
+    | | Before | After |
+    |---|---|---|
+    | open | 175 | 177 |
+    | a letter | 11.1 | 4.2 |
+    | Enter | 10.6 | 5 |
+    | Page Down, `wrap=true` | 3.3 | 0.7 |
+    | the wheel, `wrap=true` | 2.7 | 0.1 |
+    | Page Down, one line of 10,000 letters in the file | 8.8 | 0.7 |
+    | a letter by turns at the text's start and end | 21.5 | 20 |
+
+  The rest of a letter's time is RT38.
+  Checks: the tests of `gap.rs` against plain lists, at random; the counts of
+  `perf/expected_counts.txt`.
+
+- P3 · <span style='color:red'>TODO</span> · **RT38: The text itself is one string, and the scroll offset counts to 16 million exactly.**
+  Found 2026-12-23 (Claude), what RT36 and RT37 leave.
+  USER SEES: a letter typed in 100 MB costs 4 ms, the first one after a jump
+  30 ms. Past 880,000 lines the view scrolls in steps of 2 points; the rows are in
+  place.
+  Why: `TextEdit::text` hands out the whole text as one `&str`, so the text cannot
+  have a gap. `Runtime::scroll_of` is an `Epx`.
+  PROPOSED by Claude 2026-12-23, not agreed: leave both until a program shows such
+  files. Storvald opens text of 8 MB at most, where a letter costs a tenth of that.
+  Then: `text()` by range, as RT7 has it, and with it every caller of `source_of`.
+  Check: RT37's table again.
   DESIGN, confidence medium.
 
 ## What is out there

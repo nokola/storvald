@@ -6,7 +6,7 @@ use crate::indent::Indent;
 use crate::language::Language;
 use crate::letters;
 use crate::matches::SameWords;
-use crate::moves::SelectBy;
+use crate::moves::{Drag, SelectBy};
 use crate::typing::Composed;
 use std::ops::Range;
 
@@ -64,6 +64,8 @@ pub struct TextEdit {
     pub(crate) composed: Option<Composed>,
     /// What the last press selected by: a drag after it goes on so.
     pub(crate) pressed_by: SelectBy,
+    /// What a drag goes on from.
+    pub(crate) drag: Drag,
 }
 
 /// How many moves of the carets `UndoCaret` can take back.
@@ -221,6 +223,7 @@ impl TextEdit {
             carets_before: Vec::new(),
             composed: None,
             pressed_by: SelectBy::Letter,
+            drag: Drag::None,
         }
     }
 
@@ -370,6 +373,8 @@ impl TextEdit {
     /// The one way the text changes: applies `changes`, puts the carets at
     /// `carets`, and keeps what brings both back.
     pub(crate) fn change(&mut self, changes: Changes, kind: EditKind, carets: Carets) {
+        // Also when a letter is typed over the same one: it was typed.
+        self.drag = Drag::None;
         if changes.is_empty() {
             self.put_carets(carets);
             return;
@@ -447,6 +452,7 @@ impl TextEdit {
 
     fn restore(&mut self, changes: &Changes, carets: Carets, version: u64) {
         changes.apply(&mut self.text);
+        self.drag = Drag::None;
         self.since = self.since.then(changes);
         self.carets = carets;
         self.version = version;

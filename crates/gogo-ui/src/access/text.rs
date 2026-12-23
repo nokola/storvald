@@ -51,7 +51,7 @@ impl Reader<'_> {
         let lines: Vec<AccessLine> = view.shown.iter().map(|shown| {
             let index: usize = shown.index as usize;
             let is_ended: bool = index + 1 < view.blocks.len() && !view.sources.goes_on(index + 1);
-            let mut text: String = view.blocks.letters()[view.blocks.letters_start(index)..view.blocks.letters_end(index)].trim_end_matches(['\r', '\n']).to_string();
+            let mut text: String = view.blocks.letters_of(index).trim_end_matches(['\r', '\n']).to_string();
             if is_ended {
                 text.push('\n');
             }

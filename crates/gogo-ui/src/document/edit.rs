@@ -10,11 +10,12 @@ use std::cell::RefCell;
 use std::iter;
 use std::ops::Range;
 
-use gogo_edit::{AddedPress, Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
+use gogo_edit::{Caret, Changes, Copied, EditCommand, LineState, Move, RowPlace, SelectBy, TextEdit, TextRows};
 
 use super::pieces::{MOST_WHOLE, piece_end};
 use super::{CodeFormats, DocumentView, PressCarets, SelectAsk, SelectUnit, ViewPlace, read_code_line, read_plain_line};
 use crate::blocks::{BlockKind, Blocks, SourceByte, SourceMap, number_text};
+use crate::document::tops::FarEpx;
 use crate::field::{CARET_WIDTH, COMPOSED_LINE, CaretPlace, CaretPlaces};
 use crate::input::{Key, Mods};
 use crate::layout::TextMeasure;
@@ -61,8 +62,6 @@ pub(crate) struct Editing {
     pub(crate) is_stale: bool,
     /// A finger selected: two handles show at the selection's ends.
     pub(crate) has_handles: bool,
-    /// What the drag of the last press does.
-    drag: CaretDrag,
     /// The text's `TextEdit::version` when the Document took the keyboard: at
     /// another one the keyboard leaves a text that changed
     /// (`Runtime::keyboard_left`).
@@ -75,17 +74,6 @@ pub(crate) struct Editing {
     pub(crate) are_carets_shown: bool,
 }
 
-/// What a drag does with the carets of a text that is typed in.
-#[derive(Clone, Debug)]
-enum CaretDrag {
-    /// The caret pressed last goes on.
-    LastCaret,
-    /// A box of carets from this place, which is so far across its row.
-    BoxFrom(RowPlace, f32),
-    /// A selection more in the row of this press, a box in another.
-    AddedOrBox(AddedPress),
-}
-
 impl Editing {
     /// `text` to type in, `selected` in it, or its caret at its start.
     pub(crate) fn new(text: String, selected: Option<(SourceByte, SourceByte)>) -> Editing {
@@ -94,7 +82,7 @@ impl Editing {
             text.set_carets([caret_of(start, end)]);
         }
         let was_selected: (SourceByte, SourceByte) = selected.unwrap_or_default();
-        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, drag: CaretDrag::LastCaret, version_at_focus: 0, was_selected, are_carets_shown: false }
+        Editing { text, unread: Changes::default(), is_reveal_owed: false, rows_to_move: 0, is_stale: true, has_handles: false, version_at_focus: 0, was_selected, are_carets_shown: false }
     }
 
     /// Does `command`. Page Up and Page Down move the view as far as the
@@ -466,6 +454,10 @@ impl TextRows for DocumentRows<'_> {
         // One row of the page before stays in view.
         ((self.view_height / row) as usize).saturating_sub(1).max(1)
     }
+
+    fn column_width(&mut self) -> f32 {
+        self.measure.measure("0", self.font_size, None, self.font).w.0
+    }
 }
 
 /// Lines an edit changed: the ones that were, and the bytes of the text as
@@ -524,7 +516,7 @@ impl DocumentView {
                 }
             }
         }
-        let top: Option<(usize, Epx)> = self.top_of_view();
+        let top: Option<(usize, FarEpx)> = self.line_at_top();
         // From the last one, so the numbers of the lines before it stay.
         for changed in lines.iter_mut().rev() {
             let starts_in: LineState = self.sources.starts_in(changed.old.start);
@@ -596,21 +588,22 @@ impl DocumentView {
             end = next;
         }
         if end > line {
-            self.fresh_sources.end(self.before.letters().len(), self.sources.line_start(end).0 - start);
+            self.fresh_sources.end(self.before.letters_len(), self.sources.line_start(end).0 - start);
             self.put_lines(line..end, 0..end - line, false, rich_texts);
         }
         end
     }
 
-    /// The line at the top of the view, and where it was: when a change
-    /// above moves it, the view goes with it (`moved`). `None` for a text
-    /// not laid out since it was read, or at its start.
-    fn top_of_view(&self) -> Option<(usize, Epx)> {
-        if self.is_read || self.tops_from <= self.blocks.len() || self.scroll <= self.text_top {
+    /// The line at the top of the view, and where it was at the last lay-out:
+    /// when a change above moves it, the view goes with it (`moved`). `None` for
+    /// a text not laid out since it was read, or at its start.
+    fn line_at_top(&self) -> Option<(usize, FarEpx)> {
+        // Moved since that lay-out already.
+        if self.moved.is_some() || self.is_read || self.scroll <= self.text_top {
             return self.moved;
         }
-        let top: usize = self.block_at(self.scroll - self.text_top);
-        Some((top, self.tops[top]))
+        let top: usize = self.tops.block_at(self.top_of_view());
+        Some((top, self.tops.top(top)))
     }
 
     /// Puts the lines `new` of those read into `before` and `fresh_sources` in
@@ -630,10 +623,10 @@ impl DocumentView {
                 let more: Range<usize> = kept..old.start + count;
                 self.is_laid_out.splice(kept..kept, more.clone().map(|_| false));
                 let guesses: Vec<Epx> = more.map(|line| self.guess_line(line)).collect();
-                self.heights.splice(kept..kept, guesses);
+                self.tops.splice_lines(kept..kept, guesses.into_iter());
             } else if count < old.len() {
                 self.is_laid_out.drain(kept..old.end);
-                self.heights.drain(kept..old.end);
+                self.tops.splice_lines(kept..old.end, std::iter::empty());
             }
             if !self.widths.is_empty() {
                 if count != old.len() {
@@ -647,10 +640,6 @@ impl DocumentView {
                 for line in old.start..old.start + count {
                     self.note_width(line, self.guess_width(line));
                 }
-            }
-            if count != old.len() {
-                self.tops.resize(self.blocks.len() + 1, Epx::ZERO);
-                self.tops_from = self.tops_from.min(kept);
             }
         }
         // The lines shown: theirs are written again, and those after them
@@ -691,7 +680,6 @@ impl DocumentView {
     /// Carries out what presses and drags asked of the carets of `editing`,
     /// in their order, on the lines as they were shown.
     pub(crate) fn press_carets(&mut self, asks: &[SelectAsk], editing: &mut Editing, rows: &mut DocumentRows<'_>) {
-        self.fix_tops();
         let edit: &mut TextEdit = &mut editing.text;
         for ask in asks {
             match *ask {
@@ -703,41 +691,27 @@ impl DocumentView {
                         SelectUnit::Block => SelectBy::Line,
                     };
                     editing.has_handles = has_handles;
-                    editing.drag = CaretDrag::LastCaret;
                     match carets {
-                        PressCarets::Box => {
-                            let from: RowPlace = RowPlace::new(edit.newest_caret().anchor());
-                            let from_x: f32 = rows.x_of(edit.text(), from);
-                            editing.drag = CaretDrag::BoxFrom(from, from_x);
-                            edit.select_box(from, from_x, place, x, rows);
-                        }
-                        PressCarets::AnotherOrBox if unit == SelectUnit::Letter => editing.drag = CaretDrag::AddedOrBox(edit.press_added(place, x)),
+                        PressCarets::Box => edit.press_box(place, x, rows),
+                        PressCarets::AnotherOrBox if unit == SelectUnit::Letter => edit.press_added(place, x),
                         // A double click's drag goes by words, a box by
                         // letters: words are added over every row.
                         PressCarets::AnotherOrBox | PressCarets::Another => edit.press(place, by, true),
-                        PressCarets::One if is_extending => edit.drag_to(place),
+                        PressCarets::One if is_extending => edit.press_extending(place),
                         PressCarets::One => edit.press(place, by, false),
                     }
                 }
                 SelectAsk::Drag { at } => {
                     let (place, x): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
-                    match &editing.drag {
-                        CaretDrag::LastCaret => edit.drag_to(place),
-                        CaretDrag::BoxFrom(from, from_x) => edit.select_box(*from, *from_x, place, x, rows),
-                        CaretDrag::AddedOrBox(press) => edit.drag_added(press, place, x, rows),
-                    }
+                    edit.drag(place, x, rows);
                 }
-                SelectAsk::Grab { is_end } => {
-                    let range: Range<SourceByte> = edit.main_caret().range();
-                    edit.set_carets([if is_end { caret_of(range.start, range.end) } else { caret_of(range.end, range.start) }]);
-                }
+                SelectAsk::Grab { is_end } => edit.press_handle(is_end),
                 SelectAsk::All => edit.run(EditCommand::SelectAll, rows),
                 SelectAsk::Drop => edit.run(EditCommand::OneCaret, rows),
                 SelectAsk::Menu { at } => {
                     let (place, _): (RowPlace, f32) = self.caret_under(at, edit.text(), rows);
                     let is_selected: bool = edit.carets().iter().map(Caret::range).any(|range| range.start < range.end && range.start <= place.at && place.at <= range.end);
                     if !is_selected {
-                        editing.drag = CaretDrag::LastCaret;
                         edit.press(place, SelectBy::Letter, false);
                     }
                 }
@@ -752,10 +726,10 @@ impl DocumentView {
     /// view is at its edge: a drag past it scrolls.
     fn caret_under(&self, point: PointEpx, text: &str, rows: &mut DocumentRows<'_>) -> (RowPlace, f32) {
         let point: PointEpx = self.text_point(point);
-        let top: Epx = self.scroll - self.text_top;
-        let y: Epx = point.y.min(top + self.view_height - Epx(1.0)).max(top).max(Epx::ZERO);
-        let line: usize = self.block_at(y);
-        (rows.place_at(text, self.sources.line_start(line), PointEpx { x: point.x, y: y - self.tops[line] }), point.x.0)
+        let top: FarEpx = self.top_of_view();
+        let y: FarEpx = (self.shown_from + point.y).min(top + self.view_height - Epx(1.0)).max(top).max(FarEpx::ZERO);
+        let line: usize = self.tops.block_at(y);
+        (rows.place_at(text, self.sources.line_start(line), PointEpx { x: point.x, y: y - self.tops.top(line) }), point.x.0)
     }
 
     /// The block that `place` is in. Where two pieces of a very long line meet,
@@ -774,11 +748,14 @@ impl DocumentView {
 
     /// How far across line `line`, which does not fold, the letters from one to
     /// another start and end; `letters` as the blocks' letters are counted.
+    ///
+    /// Gotcha: one inside a letter of many bytes counts as that letter's start.
+    /// Needed for a place that code selected before the text became another.
     pub(super) fn letters_across(&self, line: usize, letters: (usize, usize), at: &ViewPlace<'_>, text: &dyn TextMeasure) -> (Epx, Epx) {
         let (start, end): (usize, usize) = (self.blocks.letters_start(line), self.blocks.letters_end(line));
-        let words: &str = &self.blocks.letters()[start..end];
+        let words: &str = self.blocks.letters_of(line);
         let mut rows: DocumentRows<'_> = DocumentRows::new(text, at.font, at.measure.font_size, at.measure.words_width(BlockKind::Line), at.view_height);
-        let mut across = |letter: usize| Epx(rows.x_of(words, RowPlace::new(SourceByte(letter.clamp(start, end) - start))));
+        let mut across = |letter: usize| Epx(rows.x_of(words, RowPlace::new(SourceByte(words.floor_char_boundary(letter.clamp(start, end) - start)))));
         (across(letters.0), across(letters.1))
     }
 
@@ -916,7 +893,7 @@ fn read_lines(words: &str, len: usize, mut starts_in: LineState, look: LineLook<
         }
         at += raw.len() + 1;
     }
-    sources.end(out.letters().len(), len);
+    sources.end(out.letters_len(), len);
     starts_in
 }
 
@@ -1083,7 +1060,7 @@ mod tests {
                 }
                 assert_eq!(laid.lines().len(), whole.lines().len(), "{about}");
                 assert_eq!(laid.view.sources.source_len(), edit.text().len(), "{about}");
-                assert_eq!((laid.view.heights.len(), laid.view.is_laid_out.len(), laid.view.tops.len()), (whole.view.heights.len(), whole.view.is_laid_out.len(), whole.view.tops.len()), "{about}");
+                assert_eq!((laid.view.is_laid_out.len(), laid.view.tops.len()), (whole.view.is_laid_out.len(), whole.view.tops.len()), "{about}");
                 let words = |laid: &Laid| laid.shown().into_iter().map(|(number, words, _)| (number, words)).collect::<Vec<_>>();
                 let (mine, others) = (words(&laid), words(&whole));
                 // The guessed heights above differ: the same lines, but for
@@ -1115,14 +1092,16 @@ mod tests {
         let mut laid: Laid = Laid::new(edit.text(), Syntax::Gogo);
         let laid_out: usize = laid.view.is_laid_out.iter().filter(|is_laid_out| **is_laid_out).count();
         let riches: Vec<RichId> = laid.view.shown.iter().map(|shown| shown.rich).collect();
+        let tops = |laid: &Laid| (0..=laid.view.tops.len()).map(|line| laid.view.tops.top(line)).collect::<Vec<FarEpx>>();
+        let were: Vec<FarEpx> = tops(&laid);
         edit.set_carets([Caret::at(SourceByte(19))]);
         edit.type_text("x");
         let changes: Changes = edit.take_changes();
         let look: LineLook<'_> = LineLook { syntax: Syntax::Gogo, colors: Some(&laid.colors) };
         assert!(laid.view.splice(edit.text(), &changes, look, &mut laid.rich_texts));
         assert_eq!(laid.view.is_laid_out.iter().filter(|is_laid_out| **is_laid_out).count(), laid_out - 1, "the line typed in is owed a lay-out");
-        assert!(laid.view.tops_from > laid.view.blocks.len(), "nothing under it moved");
         laid.lay_out(Epx::ZERO);
+        assert_eq!(tops(&laid), were, "nothing under it moved");
         assert_eq!(laid.view.is_laid_out.iter().filter(|is_laid_out| **is_laid_out).count(), laid_out);
         let written: Vec<usize> = laid.view.shown.iter().zip(&riches).filter(|(shown, rich)| shown.rich != **rich).map(|(shown, _)| shown.index as usize).collect();
         assert!(written.iter().all(|line| *line == 1), "each other line shown keeps its rich text: {written:?}");

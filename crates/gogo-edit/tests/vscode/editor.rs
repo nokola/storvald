@@ -186,7 +186,7 @@ impl Editor {
     }
 
     pub fn drag(&mut self, line: usize, column: usize) {
-        self.edit.drag_to(RowPlace::new(self.byte(line, column)));
+        self.edit.press_extending(RowPlace::new(self.byte(line, column)));
     }
 
     /// A box from the caret to `(line, x)`: the column may be past the line.

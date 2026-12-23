@@ -43,6 +43,10 @@ pub trait TextRows {
 
     /// How many rows Page Up and Page Down go.
     fn rows_in_view(&mut self) -> usize;
+
+    /// How wide a column is: a digit, in a text whose letters are not all as
+    /// wide.
+    fn column_width(&mut self) -> f32;
 }
 
 /// Rows of letters of one width, as in a terminal: a tab goes to the next
@@ -139,6 +143,10 @@ impl TextRows for MonospaceRows {
 
     fn rows_in_view(&mut self) -> usize {
         self.rows_in_view
+    }
+
+    fn column_width(&mut self) -> f32 {
+        1.0
     }
 }
 

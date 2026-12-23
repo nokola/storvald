@@ -46,10 +46,20 @@ impl LetterWidths {
         LetterWidths { of_byte }
     }
 
-    /// How wide `line` is, as good as laid out for ASCII: off by what the font
-    /// moves two letters towards each other.
-    pub(super) fn of(&self, line: &str) -> Epx {
-        Epx(line.bytes().map(|byte| self.of_byte[byte as usize].0).sum())
+    /// How wide a line of the letters `line`, in UTF-8, is. As good as laid out for
+    /// ASCII: off by what the font moves two letters towards each other.
+    ///
+    /// Four sums, as one would wait at each letter for the letter before it. Needed
+    /// because opening a text asks for all its lines.
+    pub(super) fn of(&self, line: &[u8]) -> Epx {
+        let (fours, rest): (&[[u8; 4]], &[u8]) = line.as_chunks();
+        let mut sums: [Epx; 4] = [Epx::ZERO; 4];
+        for four in fours {
+            for (sum, byte) in sums.iter_mut().zip(four) {
+                *sum += self.of_byte[*byte as usize];
+            }
+        }
+        sums.into_iter().chain(rest.iter().map(|byte| self.of_byte[*byte as usize])).fold(Epx::ZERO, |sum, width| sum + width)
     }
 
     /// How wide a digit is.
@@ -70,7 +80,7 @@ mod tests {
         let digit: Epx = widths.digit();
         assert!(digit > Epx::ZERO);
         for (line, digits) in [("", 0.0), ("a line", 6.0), ("\tx", 5.0), ("é", 1.0), ("漢字", 4.0), ("🙂", 2.0)] {
-            assert!((widths.of(line) - digit * digits).0.abs() < 0.01, "{line:?}: {:?} of {digit:?}", widths.of(line));
+            assert!((widths.of(line.as_bytes()) - digit * digits).0.abs() < 0.01, "{line:?}: {:?} of {digit:?}", widths.of(line.as_bytes()));
         }
     }
 }

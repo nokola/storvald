@@ -16,6 +16,8 @@ use gogo_ui::syntax::Syntax;
 use gogo_ui::{Buttons, ColorInLine, ColorsInLine, Epx, Event, EventKind, EventList, Input, KeptFrame, Key, LinkId, Mods, MouseCursor, NodeId, Page, Phase, PointEpx, PxPerEpx, RectEpx, SourceByte, Touch, compile, has_errors};
 
 const ROBOTO_MONO: &str = "assets/Fonts/Roboto Mono Regular.ttf";
+/// Letters of many widths.
+const ROBOTO: &str = "assets/Fonts/Roboto Regular.ttf";
 const PX_PER_EPX: PxPerEpx = PxPerEpx(1.5);
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 600.0, 300.0);
 const PAGE: &str = "View v {\n    Document doc font_size=20, editable=true, wrap=true, width=fill, height=fill, on:run_activate=pressed, on:select=moved\n}\n";
@@ -51,17 +53,22 @@ struct Fx {
     engine: RefCell<TextEngine>,
     now: f64,
     view: RectEpx,
+    font: &'static str,
 }
 
 impl Fx {
     fn new(text: &str) -> Fx {
-        let path: String = format!("{}/../../{ROBOTO_MONO}", env!("CARGO_MANIFEST_DIR"));
+        Fx::in_font(text, ROBOTO_MONO)
+    }
+
+    fn in_font(text: &str, font: &'static str) -> Fx {
+        let path: String = format!("{}/../../{font}", env!("CARGO_MANIFEST_DIR"));
         let bytes: Vec<u8> = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let built = compile(PAGE, &|_| None);
         assert!(!has_errors(&built.diags), "{:#?}", built.diags);
         let runtime: Runtime = Runtime::new(&built.page);
-        let engine: RefCell<TextEngine> = RefCell::new(TextEngine::new([(ROBOTO_MONO, bytes)]));
-        let mut fx: Fx = Fx { page: built.page, runtime, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), engine, now: 0.0, view: VIEW };
+        let engine: RefCell<TextEngine> = RefCell::new(TextEngine::new([(font, bytes)]));
+        let mut fx: Fx = Fx { page: built.page, runtime, input: Input::new(), kept: KeptFrame::default(), draws: Vec::new(), engine, now: 0.0, view: VIEW, font };
         let doc: NodeId = fx.doc();
         let reader = fx.runtime.text_reader(&fx.page, doc);
         fx.runtime.set_read_text(&mut fx.page, doc, reader.read_code(text.to_string(), Syntax::None));
@@ -74,13 +81,13 @@ impl Fx {
     }
 
     fn measure(&self) -> EpxMeasure<'_> {
-        EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] }
+        EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(self.font.to_string()), images: &[] }
     }
 
     fn frame(&mut self) {
         self.input.tick(&self.page, &mut self.runtime, self.kept.frame(), 0.016);
         self.runtime.tick(&mut self.page, 0.016);
-        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] };
+        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(self.font.to_string()), images: &[] };
         self.kept.frame_retained(&mut self.runtime, &mut self.page, self.view, &measure, &mut self.draws, None);
     }
 
@@ -97,6 +104,13 @@ impl Fx {
     /// Where each shown line is drawn.
     fn rows(&self) -> Vec<RectEpx> {
         self.draws.iter().filter_map(|draw| if let Draw::RichText { rect, .. } = draw { Some(*rect) } else { None }).collect()
+    }
+
+    /// The carets drawn, from the top one.
+    fn carets(&self) -> Vec<RectEpx> {
+        let mut carets: Vec<RectEpx> = self.draws.iter().filter_map(|draw| if let Draw::Quad { rect, .. } = draw { (rect.w == Epx(1.5)).then_some(*rect) } else { None }).collect();
+        carets.sort_by(|a, b| a.y.0.total_cmp(&b.y.0));
+        carets
     }
 
     /// The line drawn under a link.
@@ -124,7 +138,7 @@ impl Fx {
 
     /// A key, and a frame after it.
     fn key(&mut self, key: Key, mods: Mods) {
-        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] };
+        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(self.font.to_string()), images: &[] };
         let _ = self.input.key(&mut self.page, &mut self.runtime, self.kept.frame(), &measure, key, mods);
         self.frame();
     }
@@ -134,10 +148,15 @@ impl Fx {
         self.input.mouse_cursor()
     }
 
+    /// The mouse with Ctrl held.
     fn mouse(&mut self, phase: Phase, x: f32, y: f32) -> Vec<EventKind> {
+        self.mouse_with(Mods { ctrl: true, ..Mods::NONE }, phase, x, y)
+    }
+
+    fn mouse_with(&mut self, mods: Mods, phase: Phase, x: f32, y: f32) -> Vec<EventKind> {
         self.now += 1.0;
-        let touch: Touch = Touch { mods: Mods { ctrl: true, ..Mods::NONE }, ..Touch::mouse(phase, PointEpx::new(x, y), self.now, Buttons::PRIMARY) };
-        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(ROBOTO_MONO.to_string()), images: &[] };
+        let touch: Touch = Touch { mods, ..Touch::mouse(phase, PointEpx::new(x, y), self.now, Buttons::PRIMARY) };
+        let measure: EpxMeasure<'_> = EpxMeasure { engine: &self.engine, px_per_epx: PX_PER_EPX, font: Some(self.font.to_string()), images: &[] };
         let mut events: EventList = self.input.touch(&self.page, &mut self.runtime, self.kept.frame(), &measure, touch);
         self.frame();
         events.extend(self.runtime.take_selects(&self.page));
@@ -282,4 +301,31 @@ fn a_link_for_a_while() {
     fx.frame();
     assert!(fx.underlines().is_empty());
     assert_eq!(fx.cursor_at(54.0, 12.0), MouseCursor::Text);
+}
+
+/// Alt and a drag straight down, over letters of many widths and a tab, put a
+/// caret in each row, at the letter's edge nearest to the mouse.
+///
+/// Red when a caret jumps to its row's end, or a row has none: no letters of two
+/// rows are under each other here.
+#[test]
+fn a_box_straight_down_over_letters_of_many_widths() {
+    let mut fx: Fx = Fx::in_font("William will fill it with ill lilies\n\tWWW mmm iii WWW mmm iii\nmilliwatts, WWW; iiiiiiiiiii mmmm", ROBOTO);
+    let ys: Vec<f32> = fx.rows().iter().map(|row| row.y.0 + row.h.0 / 2.0).collect();
+    assert_eq!(ys.len(), 3);
+    let alt: Mods = Mods { alt: true, ..Mods::NONE };
+    for press in 0..60 {
+        for moved in [-2.0, 0.0, 1.0] {
+            let press: f32 = 3.0 + press as f32 * 3.0;
+            let _ = fx.mouse_with(Mods::NONE, Phase::Down, 1.0, ys[0]);
+            let _ = fx.mouse_with(Mods::NONE, Phase::Up, 1.0, ys[0]);
+            let _ = fx.mouse_with(alt, Phase::Down, press, ys[0]);
+            let _ = fx.mouse_with(alt, Phase::Move, press + moved, ys[2]);
+            let carets: Vec<RectEpx> = fx.carets();
+            assert_eq!(carets.len(), 3, "from {press} to {}: {carets:?}", press + moved);
+            // Half a tab, 4 spaces of 5 wide, is the widest step.
+            assert!(carets.iter().all(|caret| (caret.x.0 - press - moved).abs() <= 11.0), "from {press} to {}: {carets:?}", press + moved);
+            let _ = fx.mouse_with(alt, Phase::Up, press + moved, ys[2]);
+        }
+    }
 }

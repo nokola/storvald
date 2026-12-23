@@ -22,6 +22,7 @@ pub(crate) mod color_bars;
 mod letter_widths;
 mod link;
 mod pieces;
+mod tops;
 
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -29,6 +30,7 @@ use std::path::Path;
 
 use crate::blocks::{BlockKind, Blocks, PictureLooks, SourceByte, SourceMap, number_text};
 use crate::document::letter_widths::LetterWidths;
+use crate::document::tops::{BlockTops, FarEpx};
 use crate::draw::{Draw, Side, TextAlign};
 use crate::input::SEL_HANDLE_EPX;
 use crate::layout::{FoundPicture, ShownRich, TextMeasure};
@@ -491,8 +493,9 @@ pub(crate) struct DocumentView {
     /// The blocks the read before made: a block the new read left as it
     /// was keeps its laid-out height.
     before: Blocks,
-    /// Each block's height, laid out or guessed.
-    heights: Vec<Epx>,
+    /// Each block's height, laid out or guessed, and where it starts. Stale
+    /// after a read, until the next lay-out (`is_guess_owed`).
+    tops: BlockTops,
     /// Whether each block's height was laid out for `measure`, not
     /// guessed.
     is_laid_out: Vec<bool>,
@@ -508,11 +511,6 @@ pub(crate) struct DocumentView {
     /// fold: what lines not laid out are guessed from.
     row_height: Epx,
     letters: Option<LetterWidths>,
-    /// Where each block's top sits below the text's top, and last, where
-    /// the text ends.
-    tops: Vec<Epx>,
-    /// The first of `tops` that may be stale.
-    tops_from: usize,
     /// What the laid-out heights were laid out for.
     measure: Measure,
     /// The heights not laid out are owed a guess: after a read, or for
@@ -527,7 +525,7 @@ pub(crate) struct DocumentView {
     /// The block at the top of the view when the text was read again, where
     /// it is among the new blocks, and its top among the old ones; `None`
     /// when the read moved it nowhere, or it is gone.
-    moved: Option<(usize, Epx)>,
+    moved: Option<(usize, FarEpx)>,
     /// `ViewPlace::text_top` of the last lay-out.
     text_top: Epx,
     /// `ViewPlace::view_height` of the last lay-out.
@@ -589,6 +587,9 @@ pub(crate) struct DocumentView {
     /// The offset the shown blocks were placed for: the draw reads this,
     /// not the look's offset, which learns of a correction a frame later.
     pub(crate) scroll: Epx,
+    /// Where the places of the shown blocks are counted from, below the text's
+    /// top (`FarEpx::part_start`): their words, marks, carets and links.
+    shown_from: FarEpx,
     /// How far left the lines moved, as `scroll` is how far up; 0 for a text
     /// that folds. The lines' numbers and the Document's statics do not move.
     pub(crate) sideways: Epx,
@@ -602,7 +603,7 @@ pub(crate) struct DocumentView {
     pub(crate) scroll_range: Epx,
     /// The offset that has the text's last words at the bottom of the view; 0
     /// for a text that fits its view.
-    words_end: Epx,
+    words_end: FarEpx,
     /// The height of the content: the statics, the room after them, the
     /// text.
     pub(crate) content_height: Epx,
@@ -692,15 +693,13 @@ impl DocumentView {
             node,
             blocks: Blocks::new(),
             before: Blocks::new(),
-            heights: Vec::new(),
+            tops: BlockTops::default(),
             is_laid_out: Vec::new(),
             widths: Vec::new(),
             widest: (0, Epx::ZERO),
             is_widest_owed: false,
             row_height: Epx::ZERO,
             letters: None,
-            tops: vec![Epx::ZERO],
-            tops_from: 0,
             measure: Measure::NONE,
             is_guess_owed: true,
             is_read: true,
@@ -732,7 +731,8 @@ impl DocumentView {
             sideways_range: Epx::ZERO,
             view_width: Epx::ZERO,
             scroll_range: Epx::ZERO,
-            words_end: Epx::ZERO,
+            words_end: FarEpx::ZERO,
+            shown_from: FarEpx::ZERO,
             content_height: Epx::ZERO,
             sources: SourceMap::default(),
             marks: Vec::new(),
@@ -804,18 +804,16 @@ impl DocumentView {
         self.moved = None;
         // `tops` are of the blocks before when those were laid out.
         if same_end > 0 && !self.is_read {
-            let top: usize = self.tops[..was].partition_point(|top| *top <= self.scroll - self.text_top).saturating_sub(1);
+            let top: usize = self.tops.block_at(self.top_of_view());
             if top >= was - same_end {
-                self.moved = Some((top + n - was, self.tops[top]));
+                self.moved = Some((top + n - was, self.tops.top(top)));
             }
         }
         let room: usize = n.max(was);
         self.is_laid_out.resize(room, false);
-        self.heights.resize(room, Epx::ZERO);
         self.is_laid_out.copy_within(was - same_end..was, n - same_end);
-        self.heights.copy_within(was - same_end..was, n - same_end);
         self.is_laid_out.truncate(n);
-        self.heights.truncate(n);
+        self.tops.resize(n, same_end);
         if !self.widths.is_empty() {
             self.widths.resize(room, Epx::ZERO);
             self.widths.copy_within(was - same_end..was, n - same_end);
@@ -824,7 +822,6 @@ impl DocumentView {
         // Where the block at `index` was before the read.
         let place_before = |index: usize| if index < n - same_end { index } else { index + was - n };
         self.keep_same_tables(place_before);
-        let mut first_new: usize = n;
         for index in 0..n {
             let is_kept: bool = self.is_laid_out[index]
                 && place_before(index) < was
@@ -834,13 +831,8 @@ impl DocumentView {
                     Some(table) => self.columns.get(table).is_some_and(|kept| *kept != NO_COLUMNS),
                     None => self.blocks.is_same_block(index, &self.before, place_before(index)),
                 };
-            if !is_kept {
-                self.is_laid_out[index] = false;
-                first_new = first_new.min(index);
-            }
+            self.is_laid_out[index] = is_kept;
         }
-        self.tops.resize(n + 1, Epx::ZERO);
-        self.tops_from = self.tops_from.min(first_new).min(if same_end > 0 { n - same_end } else { n });
         self.is_guess_owed = true;
         self.is_read = true;
     }
@@ -889,10 +881,16 @@ impl DocumentView {
         self.blocks.is_empty() || self.blocks.kind(0) != BlockKind::Line || res.bool(page, self.node, PropKey::Wrap).unwrap_or(false)
     }
 
-    /// Where the text's top-left is now in the Document's own space: moved left
-    /// and up by the offset.
+    /// Where the places of what is shown are counted from (`shown_from`), in the
+    /// Document's own space: moved left and up by the offset.
     pub(crate) fn text_place(&self) -> PointEpx {
-        PointEpx { x: self.text_origin.x - self.sideways, y: self.text_origin.y - self.scroll }
+        PointEpx { x: self.text_origin.x - self.sideways, y: self.text_origin.y - (FarEpx::from(self.scroll) - self.shown_from) }
+    }
+
+    /// Where the view starts, below the text's top: above it while the
+    /// Document's statics show.
+    fn top_of_view(&self) -> FarEpx {
+        FarEpx::from(self.scroll) - self.text_top
     }
 
     /// How much of the width of its text shows, by the last lay-out.
@@ -1006,7 +1004,7 @@ impl DocumentView {
         let grown: f32 = if self.measure == Measure::NONE { 1.0 } else { at.measure.font_size / self.measure.font_size };
         // Read before the heights change. After an edit `moved` says what stays
         // where it was, and a new text has no place yet.
-        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(at.scroll.y - self.text_top + at.keeps_at.y) } else { None };
+        let part_at_top: Option<(usize, f32)> = if is_measure_new && self.moved.is_none() && !self.is_guess_owed { self.part_at(FarEpx::from(at.scroll.y) - self.text_top + at.keeps_at.y) } else { None };
         if is_measure_new {
             self.is_laid_out.iter_mut().for_each(|is_laid_out| *is_laid_out = false);
             self.columns.clear();
@@ -1021,46 +1019,44 @@ impl DocumentView {
         if self.is_guess_owed {
             self.guess_heights(at, text);
             self.is_guess_owed = false;
-            self.tops_from = 0;
         }
-        self.fix_tops();
         // Scrolled to its end, the Document stays at its end: a guess
         // corrected near the end, or a reply that grew, does not leave
         // the last words below the view. Only for a text that scrolled:
         // one that fit its view keeps its start in view as it grows.
-        let (range_before, end_before): (Epx, Epx) = (self.scroll_range, self.words_end);
-        let is_at_end: bool = n > 0 && end_before > Epx::ZERO && at.scroll.y >= end_before - END_SLACK;
+        let (range_before, end_before): (Epx, FarEpx) = (self.scroll_range, self.words_end);
+        let is_at_end: bool = n > 0 && end_before > FarEpx::ZERO && at.scroll.y >= end_before.to_epx() - END_SLACK;
         // Else what shows at the top of the view stays where it is: the
         // first block in view whose height was laid out, so a guess above
         // it that is corrected moves nothing the reader sees. A text that
         // fit its view keeps its start in view here too: an empty file that
         // gets its first lines shows them, not the blank line at its end.
-        let moved: Epx = self.moved.take().filter(|_| end_before > Epx::ZERO || at.scroll.y > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops[index] - was_at);
+        let moved: Epx = self.moved.take().filter(|_| end_before > FarEpx::ZERO || at.scroll.y > at.text_top).map_or(Epx::ZERO, |(index, was_at)| self.tops.top(index) - was_at);
         self.text_top = at.text_top;
-        let mut view_top: Epx = at.scroll.y - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        let mut view_top: FarEpx = FarEpx::from(at.scroll.y) - at.text_top + if is_at_end { Epx::ZERO } else { moved };
+        let text_start: FarEpx = FarEpx::ZERO - at.text_top;
         let mut is_at_end: bool = is_at_end && at.caret.is_none();
         // In another width, or letters of another size, every block has other
         // rows: what was at the view's top stays there, as far into its block.
         if let Some((block, over)) = part_at_top.filter(|_| !is_at_end || at.scrolls_past_end || at.keeps_at.y > Epx::ZERO) {
-            self.heights[block] = self.measure_block(block, at, text, scratch);
+            let height: Epx = self.measure_block(block, at, text, scratch);
+            self.tops.set_height(block, height);
             self.is_laid_out[block] = true;
-            self.tops_from = self.tops_from.min(block + 1);
-            self.fix_tops();
-            view_top = self.tops[block] + self.heights[block] * over - at.keeps_at.y;
+            view_top = self.tops.top(block) + height * over - at.keeps_at.y;
             if at.keeps_at.y > Epx::ZERO {
                 // Its start and its end stay where they are when nothing is past
                 // them.
                 is_at_end = false;
-                view_top = view_top.min(self.range_for(at) - at.text_top).max(-at.text_top);
+                view_top = view_top.min(self.range_for(at) - at.text_top).max(text_start);
             }
         }
         if at.moves_by != Epx::ZERO {
             // No further than the last words, unless the view is past them.
-            let furthest: Epx = (self.tops[n] - at.view_height).max(view_top);
-            view_top = (view_top + at.moves_by).min(furthest).max(Epx::ZERO);
+            let furthest: FarEpx = (self.tops.end() - at.view_height).max(view_top);
+            view_top = (view_top + at.moves_by).min(furthest).max(FarEpx::ZERO);
         }
         // As far as the view goes down.
-        let last_top: Epx = self.range_for(at) - at.text_top;
+        let last_top: FarEpx = self.range_for(at) - at.text_top;
         // A part code selected: its block in view, where it shows now if
         // it shows whole, else a third down from the view's top.
         let revealed: Option<(usize, (usize, usize))> = self.reveal.take().filter(|_| n > 0).map(|(start, end)| {
@@ -1069,9 +1065,9 @@ impl DocumentView {
         });
         let is_at_end: bool = match revealed {
             Some((block, _)) => {
-                let (top, bottom): (Epx, Epx) = (self.tops[block], self.tops[block] + self.heights[block]);
+                let (top, bottom): (FarEpx, FarEpx) = (self.tops.top(block), self.tops.top(block) + self.tops.height(block));
                 if top < view_top || bottom > view_top + at.view_height {
-                    view_top = (top - at.view_height / 3.0).min(last_top).max(Epx::ZERO);
+                    view_top = (top - at.view_height / 3.0).min(last_top).max(FarEpx::ZERO);
                 }
                 false
             }
@@ -1079,7 +1075,7 @@ impl DocumentView {
         };
         // A place code put at the view's top.
         let top_block: Option<usize> = self.top_block.take().filter(|(block, _)| *block < n).map(|(block, over)| {
-            view_top = if (block, over) == (0, 0.0) { -at.text_top } else { (self.tops[block] + self.heights[block] * over).min(last_top).max(Epx::ZERO) };
+            view_top = if (block, over) == (0, 0.0) { text_start } else { (self.tops.top(block) + self.tops.height(block) * over).min(last_top).max(FarEpx::ZERO) };
             block
         });
         let is_at_end: bool = is_at_end && top_block.is_none();
@@ -1088,10 +1084,10 @@ impl DocumentView {
         // is far.
         let caret: Option<edit::CaretRow> = at.caret.filter(|caret| caret.block < n);
         if let Some(row) = caret {
-            let (top, bottom): (Epx, Epx) = (self.tops[row.block] + row.y, self.tops[row.block] + row.y + row.h);
+            let (top, bottom): (FarEpx, FarEpx) = (self.tops.top(row.block) + row.y, self.tops.top(row.block) + row.y + row.h);
             let (above, below): (Epx, Epx) = self.room_beyond(row, at.view_height);
-            let wanted: Epx = if top - above < view_top {
-                (top - above).max(-at.text_top).min(view_top)
+            let wanted: FarEpx = if top - above < view_top {
+                (top - above).max(text_start).min(view_top)
             } else if bottom + below > view_top + at.view_height {
                 (bottom + below - at.view_height).min(last_top).max(view_top)
             } else {
@@ -1101,31 +1097,31 @@ impl DocumentView {
                 let is_far: bool = (wanted - view_top).abs() > at.view_height;
                 // Near the text's end no further than it must: the last words
                 // and not half a view of nothing.
-                let furthest: Epx = (self.tops[n] - at.view_height).max(wanted);
-                view_top = if is_far { (top - (at.view_height - row.h) / 2.0).min(furthest).max(Epx::ZERO) } else { wanted };
+                let furthest: FarEpx = (self.tops.end() - at.view_height).max(wanted);
+                view_top = if is_far { (top - (at.view_height - row.h) / 2.0).min(furthest).max(FarEpx::ZERO) } else { wanted };
             }
         }
-        let anchor: Option<(usize, Epx)> = if let Some(row) = caret
-            && view_top > Epx::ZERO
+        let anchor: Option<(usize, FarEpx)> = if let Some(row) = caret
+            && view_top > FarEpx::ZERO
         {
             // The caret's line stays where it is now, whatever is corrected
             // above it.
-            Some((row.block, self.tops[row.block]))
-        } else if let Some(block) = top_block.filter(|_| view_top > Epx::ZERO) {
-            Some((block, self.tops[block]))
-        } else if (!is_at_end || at.scrolls_past_end) && n > 0 && view_top > Epx::ZERO {
-            let first: usize = self.block_at(view_top);
-            let laid_out: Option<usize> = (first..n).take_while(|index| self.tops[*index] < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
+            Some((row.block, self.tops.top(row.block)))
+        } else if let Some(block) = top_block.filter(|_| view_top > FarEpx::ZERO) {
+            Some((block, self.tops.top(block)))
+        } else if (!is_at_end || at.scrolls_past_end) && n > 0 && view_top > FarEpx::ZERO {
+            let first: usize = self.tops.block_at(view_top);
+            let laid_out: Option<usize> = (first..n).take_while(|index| self.tops.top(*index) < view_top + at.view_height).find(|index| self.is_laid_out[*index]);
             let anchor: usize = laid_out.unwrap_or(first);
-            Some((anchor, self.tops[anchor]))
+            Some((anchor, self.tops.top(anchor)))
         } else {
             None
         };
         // The view's top with the heights as they stand.
-        let top_now = |view: &DocumentView| -> Epx {
-            let end: Epx = view.words_end_for(at);
-            let mut top: Epx = match anchor {
-                Some((anchor, was_at)) => view_top + (view.tops[anchor] - was_at),
+        let top_now = |view: &DocumentView| -> FarEpx {
+            let end: FarEpx = view.words_end_for(at);
+            let mut top: FarEpx = match anchor {
+                Some((anchor, was_at)) => view_top + (view.tops.top(anchor) - was_at),
                 None if is_at_end => view_top + (end - end_before),
                 None => view_top,
             };
@@ -1136,43 +1132,36 @@ impl DocumentView {
             }
             // A text that got shorter than where it was scrolled to. A finger
             // that pulls it past its end is further than it goes already.
-            let range: Epx = view.range_for(at);
-            if range < range_before && at.scroll.y <= range_before + END_SLACK { top.min(range - at.text_top) } else { top }
+            let range: FarEpx = view.range_for(at);
+            if range.to_epx() < range_before && at.scroll.y <= range_before + END_SLACK { top.min(range - at.text_top) } else { top }
         };
         for _ in 0..LAY_OUT_ROUNDS {
-            self.fix_tops();
-            let top: Epx = top_now(self);
-            let from: Epx = (top - at.view_height * AROUND_VIEW).max(Epx::ZERO);
-            let to: Epx = top + at.view_height * (1.0 + AROUND_VIEW);
+            let top: FarEpx = top_now(self);
+            let from: FarEpx = (top - at.view_height * AROUND_VIEW).max(FarEpx::ZERO);
+            let to: FarEpx = top + at.view_height * (1.0 + AROUND_VIEW);
             let mut has_laid_out: bool = false;
-            let mut index: usize = if n == 0 { 0 } else { self.block_at(from) };
-            while index < n && self.tops[index] < to {
+            // Found before a height is corrected, which moves the blocks after it.
+            for index in self.tops.block_at(from)..self.tops.count_above(to) {
                 if !self.is_laid_out[index] {
                     let height: Epx = self.measure_block(index, at, text, scratch);
                     self.is_laid_out[index] = true;
-                    // A line typed in is as tall as before, and nothing under
-                    // it moves.
-                    if self.heights[index] != height {
-                        self.heights[index] = height;
-                        self.tops_from = self.tops_from.min(index + 1);
-                    }
+                    self.tops.set_height(index, height);
                     has_laid_out = true;
                 }
-                index += 1;
             }
             if !has_laid_out {
                 break;
             }
             is_changed = true;
         }
-        self.fix_tops();
-        let top: Epx = top_now(self);
-        let scroll: Epx = top + at.text_top;
-        self.content_height = at.text_top + self.tops[n];
+        let top: FarEpx = top_now(self);
+        let scroll: Epx = (top + at.text_top).to_epx();
+        self.content_height = (self.tops.end() + at.text_top).to_epx();
         self.words_end = self.words_end_for(at);
-        self.scroll_range = self.range_for(at);
+        self.scroll_range = self.range_for(at).to_epx();
         let was_at: (Epx, Epx) = (self.scroll, self.sideways);
         self.scroll = scroll;
+        self.shown_from = top.part_start();
         self.settle_sideways(at, grown, revealed, text, scratch);
         is_changed |= was_at != (self.scroll, self.sideways);
         let task_checks_key: (NodeId, usize) = (at.task_checks.first().copied().unwrap_or(crate::page::NO_NODE), at.task_checks.len());
@@ -1280,27 +1269,26 @@ impl DocumentView {
 
     /// How wide line `line` is by its letters.
     fn guess_width(&self, line: usize) -> Epx {
-        let letters: &str = &self.blocks.letters()[self.blocks.letters_start(line)..self.blocks.letters_end(line)];
-        self.letters.as_ref().map_or(Epx::ZERO, |widths| widths.of(letters))
+        self.letters.as_ref().map_or(Epx::ZERO, |widths| widths.of(self.blocks.letter_bytes_of(line)))
     }
 
     /// How far the content moves up until its last words are at the bottom of
     /// the view, with the heights as they stand: its height less the view's.
-    fn words_end_for(&self, at: &ViewPlace<'_>) -> Epx {
-        (at.text_top + self.tops[self.blocks.len()] - at.view_height).max(Epx::ZERO)
+    fn words_end_for(&self, at: &ViewPlace<'_>) -> FarEpx {
+        (self.tops.end() + at.text_top - at.view_height).max(FarEpx::ZERO)
     }
 
     /// How far the content can move up with the heights as they stand: until
     /// its last words are at the bottom of the view, and with
     /// `scroll_past_end=true` on until the last row of plain text, or the last
     /// block of Markdown, is at the top of it.
-    fn range_for(&self, at: &ViewPlace<'_>) -> Epx {
-        let end: Epx = self.words_end_for(at);
+    fn range_for(&self, at: &ViewPlace<'_>) -> FarEpx {
+        let end: FarEpx = self.words_end_for(at);
         match self.blocks.len().checked_sub(1) {
             Some(last) if at.scrolls_past_end => {
-                let height: Epx = self.heights[last];
+                let height: Epx = self.tops.height(last);
                 let rows: f32 = if self.blocks.kind(last) == BlockKind::Line { (height / (at.measure.font_size * GUESS_LINE_EM)).round().max(1.0) } else { 1.0 };
-                (at.text_top + self.tops[last] + height - height / rows).max(end)
+                (self.tops.top(last) + at.text_top + height - height / rows).max(end)
             }
             _ => end,
         }
@@ -1329,17 +1317,13 @@ impl DocumentView {
     /// one this Document no longer uses or a new one of the page's.
     ///
     /// Returns whether the list changed.
-    fn show(&mut self, top: Epx, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, is_read: bool) -> bool {
+    fn show(&mut self, top: FarEpx, at: &ViewPlace<'_>, text: &dyn TextMeasure, rich_texts: &mut Vec<RichText>, is_read: bool) -> bool {
         std::mem::swap(&mut self.shown, &mut self.shown_before);
         self.shown.clear();
-        let n: usize = self.blocks.len();
-        let bottom: Epx = top + at.view_height;
+        let bottom: FarEpx = top + at.view_height;
         // The blocks in view, `first..end`.
-        let first: usize = if n == 0 { 0 } else { self.block_at(top.max(Epx::ZERO)) };
-        let mut end: usize = first;
-        while end < n && bottom > Epx::ZERO && self.tops[end] < bottom {
-            end += 1;
-        }
+        let first: usize = self.tops.block_at(top.max(FarEpx::ZERO));
+        let end: usize = if bottom > FarEpx::ZERO { self.tops.count_above(bottom).max(first) } else { first };
         // A block that left the view, or every block after a read, gives
         // its rich texts back before a new block takes one.
         let mut is_changed: bool = false;
@@ -1417,7 +1401,7 @@ impl DocumentView {
             if start + from > end {
                 break;
             }
-            let to: usize = self.blocks.letters()[start + from..end].find('\t').map_or(end - start, |tab| from + tab);
+            let to: usize = self.blocks.letters(start + from..end).find('\t').map_or(end - start, |tab| from + tab);
             let words: RectEpx = self.cell_words(index, column, row);
             let shown: ShownBlock = match self.shown_before_at(before, index, from as u32) {
                 Some(kept) => ShownBlock { words, plate: row, ..kept },
@@ -1509,16 +1493,9 @@ impl DocumentView {
         self.task_range = range.unwrap_or((0, 0));
     }
 
-    /// The index of the block at `y` below the text's top: the last one
-    /// that starts at or above it.
-    fn block_at(&self, y: Epx) -> usize {
-        let n: usize = self.blocks.len();
-        self.tops[..n].partition_point(|top| *top <= y).saturating_sub(1)
-    }
-
     /// Where block `index`'s letters start and end in `blocks`.
     fn block_letters(&self, index: usize) -> (usize, usize) {
-        let end: usize = if index + 1 < self.blocks.len() { self.blocks.letters_start(index + 1) } else { self.blocks.letters().len() };
+        let end: usize = if index + 1 < self.blocks.len() { self.blocks.letters_start(index + 1) } else { self.blocks.letters_len() };
         (self.blocks.letters_start(index), end)
     }
 
@@ -1532,7 +1509,7 @@ impl DocumentView {
     /// place is then of its first words, and the signs before them (`## `)
     /// show nothing.
     pub(crate) fn place_at_top(&self) -> (SourceByte, bool) {
-        let Some((block, over)) = self.part_at(self.scroll - self.text_top) else { return (SourceByte(0), true) };
+        let Some((block, over)) = self.part_at(self.top_of_view()) else { return (SourceByte(0), true) };
         let (start, end): (usize, usize) = self.block_letters(block);
         let into: usize = ((end - start) as f32 * over) as usize;
         let place: SourceByte = if self.blocks.kind(block) == BlockKind::Line { SourceByte(self.sources.line_start(block).0 + into) } else { self.sources.source_at(start + into, false) };
@@ -1541,12 +1518,12 @@ impl DocumentView {
 
     /// The block that `y` below the text's top is in, and how far into it that
     /// is, 0 to 1. `None` at the text's top, and for an empty text.
-    fn part_at(&self, y: Epx) -> Option<(usize, f32)> {
-        if self.blocks.is_empty() || y <= Epx::ZERO {
+    fn part_at(&self, y: FarEpx) -> Option<(usize, f32)> {
+        if self.blocks.is_empty() || y <= FarEpx::ZERO {
             return None;
         }
-        let block: usize = self.block_at(y);
-        Some((block, ((y - self.tops[block]) / self.heights[block].max(Epx(1.0))).clamp(0.0, 1.0)))
+        let block: usize = self.tops.block_at(y);
+        Some((block, ((y - self.tops.top(block)) / self.tops.height(block).max(Epx(1.0))).clamp(0.0, 1.0)))
     }
 
     /// The block that shows `place` of the text, or what comes first after it,
@@ -1580,22 +1557,9 @@ impl DocumentView {
         }
     }
 
-    /// Brings `tops` up to date from `tops_from` on.
-    fn fix_tops(&mut self) {
-        let n: usize = self.blocks.len();
-        if self.tops_from > n {
-            return;
-        }
-        let spacing: Epx = self.measure.spacing;
-        for index in self.tops_from.max(1)..=n {
-            let gap: Epx = if index < n { gap_between(self.blocks.kind(index - 1), self.blocks.kind(index), spacing) } else { Epx::ZERO };
-            self.tops[index] = self.tops[index - 1] + self.heights[index - 1] + gap;
-        }
-        self.tops_from = n + 1;
-    }
-
     /// Guesses the height of each block not laid out, from its letters,
-    /// its kind and the width; a picture's from its size, once known.
+    /// its kind and the width; a picture's from its size, once known. And
+    /// places all blocks.
     ///
     /// A line that does not fold is a row high, known with no lay-out; its
     /// width is guessed then.
@@ -1609,18 +1573,24 @@ impl DocumentView {
             self.widths.resize(self.blocks.len(), Epx::ZERO);
             for line in 0..self.blocks.len() {
                 if !self.is_laid_out[line] {
-                    self.heights[line] = self.row_height;
                     self.widths[line] = self.guess_width(line);
                 }
             }
             self.is_widest_owed = true;
-            return;
         }
-        for index in 0..self.blocks.len() {
-            if !self.is_laid_out[index] {
-                self.heights[index] = self.guess(index, at, text);
+        let mut tops: BlockTops = std::mem::take(&mut self.tops);
+        let (last, are_lines_unfolded): (usize, bool) = (self.blocks.len().saturating_sub(1), !self.widths.is_empty());
+        let height_of = |index: usize, was: Epx| {
+            if self.is_laid_out[index] {
+                was
+            } else if are_lines_unfolded {
+                self.row_height
+            } else {
+                self.guess(index, at, text)
             }
-        }
+        };
+        tops.place_all(height_of, |index| if index < last && !are_lines_unfolded { gap_between(self.blocks.kind(index), self.blocks.kind(index + 1), self.measure.spacing) } else { Epx::ZERO });
+        self.tops = tops;
     }
 
     /// Block `index`'s height guessed from its letters: as many lines as
@@ -1943,10 +1913,11 @@ impl DocumentView {
         (start + shown.letters.0 as usize, start + shown.letters.1 as usize)
     }
 
-    /// Block `index`'s words and its whole block, from the text's top-left.
+    /// Block `index`'s words and its whole block, from the text's left and
+    /// `shown_from`.
     fn block_rects(&self, index: usize) -> (RectEpx, RectEpx) {
         let kind: BlockKind = self.blocks.kind(index);
-        let (top, height): (Epx, Epx) = (self.tops[index], self.heights[index]);
+        let (top, height): (Epx, Epx) = (self.tops.top(index) - self.shown_from, self.tops.height(index));
         if let BlockKind::TableRow { .. } = kind {
             let row: RectEpx = RectEpx { x: Epx::ZERO, y: top, w: self.row_width(index), h: height };
             return (row, row);
@@ -2013,16 +1984,16 @@ impl DocumentView {
         }
     }
 
-    /// `point`, in the Document's own space, from the text's top-left. Beside
-    /// the view of lines that go on past it, it is at the view's edge: a drag
-    /// there scrolls, and a press on a line's number is at the first letter that
-    /// shows.
+    /// `point`, in the Document's own space, as the places of what is shown are
+    /// counted (`text_place`). Beside the view of lines that go on past it, it is
+    /// at the view's edge: a drag there scrolls, and a press on a line's number is
+    /// at the first letter that shows.
     fn text_point(&self, point: PointEpx) -> PointEpx {
         let mut x: Epx = point.x - self.text_origin.x;
         if self.sideways_range > Epx::ZERO {
             x = x.max(Epx::ZERO).min(self.view_width);
         }
-        PointEpx { x: x + self.sideways, y: point.y - self.text_origin.y + self.scroll }
+        PointEpx { x: x + self.sideways, y: point.y - self.text_place().y }
     }
 
     /// The bytes of the blocks' letters that `unit` selects at `point`,
@@ -2203,12 +2174,10 @@ impl DocumentView {
     /// Every place whose words show `words` (`Runtime::find_words`), each in
     /// one block: two blocks' letters follow each other with nothing between.
     pub(crate) fn find_words(&self, words: &str) -> Vec<std::ops::Range<SourceByte>> {
-        let letters: &str = self.blocks.letters();
         let mut found: Vec<std::ops::Range<SourceByte>> = Vec::new();
         for index in 0..self.blocks.len() {
             let start: usize = self.blocks.letters_start(index);
-            let own: &str = &letters[start..self.blocks.letters_end(index)];
-            found.extend(crate::runtime::places_in(own, words).map(|place| self.sources.source_at(start + place.start, false)..self.sources.source_at(start + place.end, true)));
+            found.extend(crate::runtime::places_in(self.blocks.letters_of(index), words).map(|place| self.sources.source_at(start + place.start, false)..self.sources.source_at(start + place.end, true)));
         }
         found
     }
@@ -2224,7 +2193,6 @@ impl DocumentView {
         if from >= to || self.blocks.is_empty() {
             return out;
         }
-        let letters: &str = self.blocks.letters();
         let mut before: Option<BlockKind> = None;
         for index in self.blocks.block_of_letter(from)..self.blocks.len() {
             let (start, end): (usize, usize) = (self.blocks.letters_start(index), self.blocks.letters_end(index));
@@ -2241,7 +2209,7 @@ impl DocumentView {
                     out.push_str(if is_tight { "\n" } else { "\n\n" });
                 }
             }
-            out.push_str(&letters[from.max(start)..to.min(end).max(from.max(start))]);
+            out.push_str(self.blocks.letters(from.max(start)..to.min(end).max(from.max(start))));
             before = Some(kind);
         }
         out
@@ -2553,7 +2521,7 @@ pub(crate) fn read_plain(source: &str, out: &mut Blocks, sources: &mut SourceMap
         read_plain_line(line.strip_suffix('\r').unwrap_or(line), at, out, sources);
         at += line.len() + 1;
     }
-    sources.end(out.letters().len(), source.len());
+    sources.end(out.letters_len(), source.len());
 }
 
 /// Reads `source`, code in `syntax`'s language, into `out` as `read_plain`
@@ -2577,7 +2545,7 @@ pub(crate) fn read_code(source: &str, syntax: crate::syntax::Syntax, colors: &cr
         }
         at += raw.len() + 1;
     }
-    sources.end(out.letters().len(), source.len());
+    sources.end(out.letters_len(), source.len());
 }
 
 /// Adds `line`, a line of plain text with no line end, to `out` as a block;
@@ -2588,7 +2556,7 @@ fn read_plain_line(line: &str, at: usize, out: &mut Blocks, sources: &mut Source
         return;
     }
     out.push_block(BlockKind::Line);
-    sources.note_line(out.letters().len(), at, LineState::default(), false);
+    sources.note_line(out.letters_len(), at, LineState::default(), false);
     out.push(line);
 }
 
@@ -2607,7 +2575,7 @@ struct PiecesOut<'a> {
 impl<'a> PiecesOut<'a> {
     fn new(line: &'a str, at: usize, starts_in: LineState, out: &'a mut Blocks, sources: &'a mut SourceMap) -> PiecesOut<'a> {
         out.push_block(BlockKind::Line);
-        sources.note_line(out.letters().len(), at, starts_in, false);
+        sources.note_line(out.letters_len(), at, starts_in, false);
         PiecesOut { line, at, starts_in, end: pieces::piece_end(line, 0), out, sources }
     }
 
@@ -2623,7 +2591,7 @@ impl<'a> PiecesOut<'a> {
         while to > self.end {
             write(self.out, from, self.end);
             from = self.end;
-            self.sources.note_line(self.out.letters().len(), self.at + from, self.starts_in, true);
+            self.sources.note_line(self.out.letters_len(), self.at + from, self.starts_in, true);
             self.out.push_block(BlockKind::Line);
             self.end = pieces::piece_end(line, from);
         }
@@ -2659,7 +2627,7 @@ fn read_start_of_code_line(line: &str, colored: usize, at: usize, syntax: crate:
         cut.push(written, line.len(), Some(plain));
         return;
     }
-    sources.note_line(out.letters().len(), at, *state, false);
+    sources.note_line(out.letters_len(), at, *state, false);
     out.push_block(BlockKind::Line);
     let mut written: usize = 0;
     syntax.words(colored, state, |start, end, word| {
@@ -2920,7 +2888,7 @@ mod tests {
         let picture: usize = view.blocks.len() - 2;
         assert_eq!(view.blocks.kind(picture), BlockKind::Picture);
         assert!(!view.is_laid_out[picture], "far below the view");
-        assert_eq!(view.heights[picture], Epx(300.0), "100 by 300 in a text 400 wide");
+        assert_eq!(view.tops.height(picture), Epx(300.0), "100 by 300 in a text 400 wide");
     }
 
     /// A Document read from Markdown and laid out once, in a view 600
@@ -2976,9 +2944,15 @@ mod tests {
             self.view.shown.iter().filter(|shown| matches!(shown.kind, BlockKind::TableRow { .. })).map(|shown| (shown.words, shown.halign, self.rich_texts[shown.rich.index()].text())).collect()
         }
 
+        fn heights(&self) -> Vec<Epx> {
+            (0..self.view.tops.len()).map(|block| self.view.tops.height(block)).collect()
+        }
+
         /// Where `words` start and end in the blocks' letters.
         fn letters_of(&self, words: &str) -> (usize, usize) {
-            let start: usize = self.view.blocks.letters().find(words).unwrap_or_else(|| panic!("no {words:?}"));
+            let blocks: &Blocks = &self.view.blocks;
+            let letters: String = (0..blocks.len()).map(|block| blocks.letters_of(block)).collect();
+            let start: usize = letters.find(words).unwrap_or_else(|| panic!("no {words:?}"));
             (start, start + words.len())
         }
     }
@@ -2996,8 +2970,8 @@ mod tests {
     #[test]
     fn a_tables_columns_are_as_wide_as_their_widest_cell() {
         let mut laid: Laid = Laid::new("| name | n |\n|---|--:|\n| apple | 1 |\n| kiwi | 22 |\n\nAfter.", 400.0, &crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[..3], [Epx(40.0), Epx(40.0), Epx(41.0)], "a line, its room above and below, the line above; the last row's line below");
-        assert_eq!(laid.view.tops[3], Epx(121.0 + 15.0), "the room between blocks after the table");
+        assert_eq!(laid.heights()[..3], [Epx(40.0), Epx(40.0), Epx(41.0)], "a line, its room above and below, the line above; the last row's line below");
+        assert_eq!(laid.view.tops.top(3), FarEpx::from(Epx(121.0 + 15.0)), "the room between blocks after the table");
         let cells: Vec<(RectEpx, TextAlign, &str)> = laid.cells();
         assert_eq!(cells.len(), 6);
         assert_eq!(cells[0], (RectEpx::new(8.0, 8.0, 55.0, 25.0), TextAlign::Start, "name"), "after the line at the left and the room");
@@ -3032,7 +3006,7 @@ mod tests {
         // column 55 to 297 wide, the second 11.
         assert!((cells[2].0.w - Epx(158.0)).0.abs() < 0.01, "{:?}", cells[2]);
         assert_eq!(cells[3].0.w, Epx(11.0));
-        assert_eq!(laid.view.heights[1], Epx(50.0 + 16.0), "two lines, the room, a line above and below");
+        assert_eq!(laid.view.tops.height(1), Epx(50.0 + 16.0), "two lines, the room, a line above and below");
         assert!((laid.view.shown[2].plate.w - Epx(200.0)).0.abs() < 0.01, "the table fills the width");
     }
 
@@ -3048,7 +3022,7 @@ mod tests {
         let laid: Laid = Laid::new("| ![p](p.png) |\n|---|\n| x |", 60.0, &TallPictures);
         let cells: Vec<(RectEpx, TextAlign, &str)> = laid.cells();
         assert!((cells[0].0.w - Epx(44.0)).0.abs() < 0.01, "60, less 2 lines and 2 rooms of 7: {:?}", cells[0]);
-        assert!((laid.view.heights[0] - Epx(132.0 + 15.0)).0.abs() < 0.01, "100 by 300 made 44 wide, and the frame: {:?}", laid.view.heights[0]);
+        assert!((laid.view.tops.height(0) - Epx(132.0 + 15.0)).0.abs() < 0.01, "100 by 300 made 44 wide, and the frame: {:?}", laid.view.tops.height(0));
     }
 
     /// A table the read left as it was keeps its laid-out rows and its
@@ -3062,7 +3036,7 @@ mod tests {
     fn a_table_read_again_keeps_its_rows_only_when_left_as_it_was() {
         let table: &str = "| h | h |\n|---|---|\n| one two three | 2 |";
         let mut laid: Laid = Laid::new(&format!("{table}\n\nAfter."), 200.0, &crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[1], Epx(41.0), "one line, as the last row");
+        assert_eq!(laid.view.tops.height(1), Epx(41.0), "one line, as the last row");
         let read_again = |laid: &mut Laid, markdown: &str| {
             let formats: crate::markdown::MarkdownFormats = crate::markdown::MarkdownFormats::new(Epx(20.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0x202020));
             let (blocks, sources): (&mut Blocks, &mut SourceMap) = laid.view.start_read();
@@ -3073,26 +3047,26 @@ mod tests {
         assert_eq!(laid.view.is_laid_out[..2], [true, true], "the table's rows stay laid out");
         assert_ne!(laid.view.columns[0], NO_COLUMNS, "and its columns");
         laid.lay_out(&crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[1], Epx(41.0));
+        assert_eq!(laid.view.tops.height(1), Epx(41.0));
         // A row less: the row before it is the last now, with the line
         // below.
         read_again(&mut laid, &format!("{table}\n| x | y |\n\nAfter."));
         laid.lay_out(&crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[1], Epx(40.0), "no longer the last row");
+        assert_eq!(laid.view.tops.height(1), Epx(40.0), "no longer the last row");
         read_again(&mut laid, &format!("{table}\n\nAfter."));
         laid.lay_out(&crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[1], Epx(41.0), "the last row again");
+        assert_eq!(laid.view.tops.height(1), Epx(41.0), "the last row again");
         // A row more, its second cell wide: the first column narrows to
         // 72, and "one two three" takes three lines.
         read_again(&mut laid, &format!("{table}\n| x | wide wide wide wide wide wide |\n\nAfter."));
         assert!(!laid.view.is_laid_out[1], "the table changed");
         laid.lay_out(&crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[1], Epx(75.0 + 15.0), "three lines, no longer the last row");
+        assert_eq!(laid.view.tops.height(1), Epx(75.0 + 15.0), "three lines, no longer the last row");
         // The same rows, the last one's words longer: its column 108
         // wide, two words a line, nine lines.
         read_again(&mut laid, &format!("{table}\n| x | wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide |\n\nAfter."));
         laid.lay_out(&crate::layout::FixedAdvance);
-        assert_eq!(laid.view.heights[2], Epx(225.0 + 16.0), "other words, the same rows");
+        assert_eq!(laid.view.tops.height(2), Epx(225.0 + 16.0), "other words, the same rows");
     }
 
     /// A picture that lands in a cell widens its column, and narrows the
@@ -3106,14 +3080,14 @@ mod tests {
         let pictures: LandingPictures = LandingPictures { is_landed: Cell::new(false) };
         let mut laid: Laid = Laid::new("| ![p](p.png) | h |\n|---|---|\n| x | aa bb cc dd |", 120.0, &pictures);
         // 89 to share: "p" 11, the words 22 to 121 wide, 78 of it.
-        assert_eq!(laid.view.heights[1], Epx(50.0 + 16.0), "the words on two lines while the picture loads");
+        assert_eq!(laid.view.tops.height(1), Epx(50.0 + 16.0), "the words on two lines while the picture loads");
         assert!(laid.view.is_picture_loading());
         pictures.is_landed.set(true);
         laid.view.pictures_landed();
         laid.lay_out(&pictures);
         // The picture 11 to 100 wide now: 37.5 of it, the words 51.5.
         assert!((laid.cells()[0].0.w - Epx(37.51)).0.abs() < 0.01, "{:?}", laid.cells()[0]);
-        assert_eq!(laid.view.heights[1], Epx(100.0 + 16.0), "a word a line in the narrower column");
+        assert_eq!(laid.view.tops.height(1), Epx(100.0 + 16.0), "a word a line in the narrower column");
     }
 
     /// Other picture looks (a text theme's `picture max_width=`) work a
@@ -3202,7 +3176,7 @@ mod tests {
         let laid: Laid = Laid::new(&text, 400.0, &crate::layout::FixedAdvance);
         let head: usize = laid.view.blocks.len() - 2;
         assert!(!laid.view.is_laid_out[head], "far below the view");
-        assert_eq!(laid.view.heights[head..], [Epx(25.0 + 15.0), Epx(25.0 + 16.0)]);
+        assert_eq!(laid.heights()[head..], [Epx(25.0 + 15.0), Epx(25.0 + 16.0)]);
     }
 
     /// A table copies as tab-separated rows, a line each, an empty line
@@ -3213,7 +3187,7 @@ mod tests {
     #[test]
     fn a_table_copies_as_tab_separated_rows() {
         let laid: Laid = Laid::new("Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nAfter.", 400.0, &crate::layout::FixedAdvance);
-        let all: usize = laid.view.blocks.letters().len();
+        let all: usize = laid.view.blocks.letters_len();
         assert_eq!(laid.view.selected_words(0, all), "Before.\n\na\tb\n1\t2\n3\t4\n\nAfter.");
     }
 

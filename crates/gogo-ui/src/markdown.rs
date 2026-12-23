@@ -116,7 +116,7 @@ pub fn markdown_words(source: &str) -> String {
     read_markdown(source, &MarkdownFormats::new(Epx(16.0), Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF)), &mut blocks);
     let mut words: String = String::with_capacity(source.len());
     for block in 0..blocks.len() {
-        let line: String = blocks.letters()[blocks.letters_start(block)..blocks.letters_end(block)].replace(LINE_BOX_LETTER, "");
+        let line: String = blocks.letters_of(block).replace(LINE_BOX_LETTER, "");
         if !line.trim().is_empty() {
             words.push_str(if words.is_empty() { "" } else { "\n" });
             words.push_str(line.trim());
@@ -133,7 +133,7 @@ pub fn markdown_words(source: &str) -> String {
 pub(crate) fn read_markdown_mapped(source: &str, formats: &MarkdownFormats, out: &mut Blocks, sources: &mut SourceMap) {
     sources.clear();
     let _ = read(source, formats, None, out, Some(&mut *sources));
-    sources.end(out.letters().len(), source.len());
+    sources.end(out.letters_len(), source.len());
 }
 
 /// What the names of a text a `.gogo` file writes stand for
@@ -432,7 +432,7 @@ impl<'a> Reader<'a> {
                 // its cells, a tab apart.
                 if self.table_cells > 0 {
                     if let Some(sources) = &mut self.sources {
-                        sources.note(self.out.letters().len(), bytes.start, false);
+                        sources.note(self.out.letters_len(), bytes.start, false);
                     }
                     self.out.push("\t");
                 }
@@ -569,12 +569,12 @@ impl<'a> Reader<'a> {
             self.picture_words.push_str(file_name(&address));
         }
         if let Some(sources) = &mut self.sources {
-            sources.note(self.out.letters().len(), bytes.start, false);
+            sources.note(self.out.letters_len(), bytes.start, false);
         }
         self.out.push_picture(&self.picture_words, &address, &format);
         // A selection that ends at its words' end ends at its `)`.
         if let Some(sources) = &mut self.sources {
-            sources.note(self.out.letters().len(), bytes.end, false);
+            sources.note(self.out.letters_len(), bytes.end, false);
         }
     }
 
@@ -633,7 +633,7 @@ impl<'a> Reader<'a> {
     /// came from (`sources`, `at`).
     fn push_words(&mut self, text: &str, format: &TextFormat) {
         if let Some(sources) = &mut self.sources {
-            sources.note(self.out.letters().len(), self.at, self.is_exact);
+            sources.note(self.out.letters_len(), self.at, self.is_exact);
         }
         if self.table_cells > 0 && text.contains('\t') {
             // A tab in a cell is a space: a row's tabs part its cells.
@@ -778,7 +778,7 @@ impl<'a> Reader<'a> {
         self.open_block_if_none();
         let format: TextFormat = self.format();
         if let Some(sources) = &mut self.sources {
-            sources.note(self.out.letters().len(), self.at, self.is_exact);
+            sources.note(self.out.letters_len(), self.at, self.is_exact);
         }
         self.out.push_task(mark, &self.formats.task, &format);
         self.words(" ");

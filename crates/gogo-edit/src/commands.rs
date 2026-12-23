@@ -11,8 +11,8 @@ use crate::rows::TextRows;
 /// Needed as a list of names so that whoever shows the text turns its keys
 /// into them in one place. Letters have a call of their own
 /// (`TextEdit::type_text`), and so do the clipboard (`copied`, `cut`,
-/// `paste`) and the mouse (`press`, `drag_to`, `press_added`,
-/// `drag_added`, `select_box`).
+/// `paste`) and the mouse (`press`, `press_extending`, `press_added`,
+/// `press_box`, `press_handle`, and `drag` after each).
 ///
 /// Beside each one its key in VS Code on Windows, which gogo uses too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
