@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 12d82715cab348d5f7094ca6327788a43fb23511: instructions by function, 110618 in all.
+# `leave_and_come_back` at commit f10282e61ec871a22c6e78ad9484966d94af54e5: instructions by function, 109894 in all.
 # A function's own code only: what it calls is counted at the called function.
 10303 _int_free_merge_chunk
 7817 free
@@ -9,12 +9,12 @@
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 3168 _int_free_maybe_trim
 3128 <gogo_ui::anim::Player>::apply_at
-2957 <gogo_ui::input::Input>::tell_kept
-2856 <gogo_ui::input::Input>::tick
+2985 <gogo_ui::input::Input>::tell_kept
+2884 <gogo_ui::input::Input>::tick
 2542 __memcpy_avx_unaligned_erms
 2296 <turbodot::pages::PageUi>::frame
+2255 __memcmp_avx2_movbe
 2244 _int_free_chunk
-2127 __memcmp_avx2_movbe
 1972 unlink_chunk.isra.0
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1951 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
@@ -30,7 +30,6 @@
 952 <turbodot::pages::PageStack>::next_autorepeats
 951 <gogo_ui::draw::DrawCache>::patch
 940 __rustc::__rust_dealloc
-896 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 884 gogo_ui::anim::ease_in
 861 core::ptr::drop_glue::<gogo_ui::runtime::Retained>
 857 <turbodot::pages::PageStack>::next_settled_arrangements
@@ -89,9 +88,9 @@
 102 gogo_ui::zoom::settle
 90 <gogo_ui::page::Page>::prop_by_id
 88 <turbodot::pages::PageStack>::get_mut
-87 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 76 core::ptr::drop_glue::<gogo_ui::layout::LayoutCache>
 76 core::ptr::drop_glue::<gogo_ui::rich::RichText>
+75 <alloc::sync::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 72 gogo_ui::layout::sym_diff_nodes
 71 <turbodot::program::Program<storvald_perf::AppState>>::back
 69 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
