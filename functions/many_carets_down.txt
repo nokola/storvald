@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 2511ed51e4e7fb69a9b8ee74894bf30c68f561a4: instructions by function, 2837584296 in all.
+# `many_carets_down` at commit 12d82715cab348d5f7094ca6327788a43fb23511: instructions by function, 2837582730 in all.
 # A function's own code only: what it calls is counted at the called function.
 270826027 parley::shape::shape_text::<()>
 223886505 parley_engine::analysis::analyze_text
@@ -23,7 +23,7 @@
 41966112 <fontique::charmap::Charmap>::map::<char>
 37509488 __memset_avx2_unaligned_erms
 33930048 <parley::layout::run::Run<u16>>::line_slice
-30954324 __memcpy_avx_unaligned_erms
+30953816 __memcpy_avx_unaligned_erms
 28572672 <harfrust::buffer::Buffer>::push
 27398152 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 27119001 <gogo_ui::document::edit::DocumentRows>::nearest
@@ -74,15 +74,15 @@
 458682 parley::layout::alignment::align::<u16>
 361322 <parley::layout::line_break::BreakerState>::reset_to
 306332 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
-239645 _int_malloc
+238695 _int_malloc
 222352 parley::layout::line_break::hangs::<()>
 221083 <gogo_ui::document::DocumentView>::show_carets
 188435 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
 185313 <fontique::family_name::NameKey>::from_str
 183560 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 170236 realloc
-155356 _int_realloc
-133296 _int_free_merge_chunk
+155401 _int_realloc
+133249 _int_free_merge_chunk
 113100 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
 112960 <parley::layout::data::LineData>::style_baseline
 111855 <gogo_text::parley_parts::ParleyParts>::build
@@ -98,7 +98,7 @@
 48252 _int_free_maybe_trim
 46161 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
 45938 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GposTable>
-43910 unlink_chunk.isra.0
+43818 unlink_chunk.isra.0
 43039 parley::layout::style_metrics::resolve_style_metrics::<()>
 42816 <parlance::font_family::ParseCssList as core::iter::traits::iterator::Iterator>::next
 42816 <parley::resolve::ResolveContext>::resolve_font_family
@@ -119,7 +119,7 @@
 24753 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 24753 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 24530 core::unicode::unicode_data::conversions::to_lower
-24129 __memcmp_avx2_movbe
+24125 __memcmp_avx2_movbe
 23861 <harfrust::shaper_font::ShaperFont>::new
 22969 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 22746 <str>::trim_matches::<<char>::is_whitespace>
@@ -222,7 +222,7 @@
 3122 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 2752 __rustc::__rust_dealloc
 2602 <gogo_ui::page::Page>::prop_by_id
-2400 0x00000000051f5680
+2390 0x00000000051f5680
 2224 <gogo_ui::runtime::Resolved>::prop_as_written
 2107 <gogo_ui::runtime::Resolved>::override_of_by_id
 2064 __rustc::__rust_alloc
