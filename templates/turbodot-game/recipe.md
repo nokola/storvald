@@ -9,7 +9,8 @@ whether a 2D game does, or whether to make it with Godot.
 ## Steps
 
 1. **Rust**: `cargo --version`. Not there: ask the person to install it from
-   https://rustup.rs, and wait.
+   https://rustup.rs, and wait. On Linux the build needs ALSA's headers too:
+   `libasound2-dev` on Debian and Ubuntu.
 2. **Names**: replace `my-project`, `my_project`, `MY_PROJECT` and `My Project`
    with the project's own in every file, and rename the two files in `icon/`.
    `git grep -i "my.project"` then finds nothing.

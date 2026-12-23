@@ -1967,6 +1967,10 @@ ideas, and what the code says:
     it in `memcmp` (+5,642), by where things lie: that push changed no code a
     drop runs. Coloring a megabyte of code fell by 0.54 %, in `memcmp` too.
     Nothing to repair.
+  - RED 2026-12-23, GitHub's run of `5dec3408` (New Game's second round),
+    against `f46124ae`: one count, a frame of a page that slides +0.49 %, 14
+    instructions of 2,853, all in `memcmp`. The dock drop above fell back. The
+    run of `3a973e25` after it holds both. Nothing to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

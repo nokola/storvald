@@ -1,0 +1,30 @@
+# Builds and tests the TurboDot templates with the crates on crates.io, as each
+# new project does (templates/README.md).
+#
+# Needed at every push to them, and once a week: a crate they use may break them
+# with no change here.
+name: templates
+
+on:
+  push:
+    branches: [main]
+    paths: ["templates/**", "scripts/test-templates.sh", ".github/workflows/templates.yml"]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  templates:
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [turbodot-app, turbodot-game]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      # TurboDot's `sound` feature reads ALSA's headers as it is built.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - run: sh scripts/test-templates.sh --published
+        env:
+          TEMPLATE: ${{ matrix.template }}

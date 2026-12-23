@@ -439,7 +439,7 @@ All rows PROPOSED.
 | id | scope | status |
 |---|---|---|
 | AD12 | Before and after pictures of every page a change touched | <span style='color:red'>TODO</span> PROPOSED |
-| AD13 | A project template that carries the agent's instructions | <span style='color:orange'>PENDING</span> - the crates on crates.io, then the user's try. Built 2026-12-23 |
+| AD13 | A project template that carries the agent's instructions | <span style='color:orange'>PENDING</span> - the user's try of each recipe with a real Claude. Built 2026-12-23, the crates at 0.7.0 on crates.io since the same day |
 
 - <span style='color:red'>TODO</span> AD12: for one change, each page it
   touched, before and after, side by side. Needed because in this project's
@@ -550,6 +550,8 @@ All rows PROPOSED.
     signature, and had it ready beside itself within a second.
   - To do once the crates are on crates.io: add
     `.github/workflows/templates.yml` (written, not committed: red until then).
+    - DONE 2026-12-23: the user published 0.7.0 of the six crates, and the
+      workflow is in.
   - Not done: a new project's typed text is lost when its page is left with
     Back. The first build of a TurboDot project takes 4 minutes.
   - The user, 2026-12-23: "Should Storvald fetch the template itself instead of
