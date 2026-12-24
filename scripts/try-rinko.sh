@@ -1,14 +1,15 @@
 #!/bin/bash
 # Runs the Rinko in the file `$1` as a person's PC does: on a project in a folder
 # of its own, with nothing of this repository in reach. Saves a change while the
-# project's program runs, and stops unless the program goes on with it.
+# project's program runs, and stops unless the program goes on with it. Then
+# starts it a second time, and stops unless it runs before anything is read.
 #
 #     bash scripts/try-rinko.sh crates/rinko/target/release/rinko
 #
 # Run by .github/workflows/rinko.yml before it publishes a Rinko. Needs Rust.
 set -euo pipefail
 place=$(mktemp -d)
-trap 'touch "$place/done"; wait; rm -rf "$place"' EXIT
+trap 'end; rm -rf "$place"' EXIT
 cp "$1" "$place/rinko.exe"
 chmod +x "$place/rinko.exe"
 
@@ -49,9 +50,16 @@ fn main() {
 RUST
 
 # Rinko ends when nobody talks to it any more.
-while [ ! -e "$place/done" ]; do sleep 0.2; done \
-    | "$place/rinko.exe" run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
-rinko=$!
+start() {
+    rm -f "$place/done"
+    while [ ! -e "$place/done" ]; do sleep 0.2; done \
+        | "$place/rinko.exe" run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
+    rinko=$!
+}
+end() {
+    touch "$place/done"
+    wait
+}
 
 # Waits up to `$1` seconds, and no longer than Rinko runs, until it has said the
 # words `$2`.
@@ -66,11 +74,17 @@ wait_for() {
     exit 1
 }
 
+# Saves the program with another number of stars each time.
+save_step() {
+    sed "s/+= .*;/+= $1;/" "$place/moon/src/main.rs" > "$place/main.rs"
+    cat "$place/main.rs" > "$place/moon/src/main.rs"
+    wait_for 60 '"changed"'
+}
+
+start
 wait_for 900 '"started"'
 wait_for 20 '{\\"stars\\":[0-9]'
-sed 's/+= 1;/+= 1_000_000;/' "$place/moon/src/main.rs" > "$place/main.rs"
-cat "$place/main.rs" > "$place/moon/src/main.rs"
-wait_for 60 '"changed"'
+save_step 1_000_000
 # The first number after the change goes on from the last one before it: a
 # program that had started again would say 1000000.
 wait_for 20 '{\\"stars\\":1[0-9]\{6\}}'
@@ -79,3 +93,15 @@ if grep -q '{\\"stars\\":1000000}' "$place/said.txt"; then
     exit 1
 fi
 grep -E '"started"|"changed"' "$place/said.txt"
+end
+
+start
+wait_for 60 '"started"'
+if ! head -n 1 "$place/said.txt" | grep '"started"'; then
+    echo "the second start did not show the program at once"
+    head -n 5 "$place/said.txt"
+    exit 1
+fi
+wait_for 20 '{\\"stars\\":1000000}'
+save_step 1
+wait_for 20 '{\\"stars\\":[0-9]*000001}'
