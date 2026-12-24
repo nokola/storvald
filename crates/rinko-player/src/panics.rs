@@ -1,0 +1,83 @@
+//! Says what live code panicked about, and where.
+
+use std::cell::{Cell, RefCell};
+use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use crate::message::Panic;
+use crate::{calls, helpers};
+
+type Hook = Box<dyn Fn(&PanicHookInfo<'_>) + Sync + Send + 'static>;
+
+/// The hook that was there before ours: std's own, which prints.
+static FIRST_HOOK: OnceLock<Hook> = OnceLock::new();
+
+/// The hook the program set. Ours stays in std's place for it, and calls it.
+static PROGRAMS_HOOK: Mutex<Option<Arc<Hook>>> = Mutex::new(None);
+
+thread_local! {
+    /// Whether this thread is in `caught_quietly`.
+    static IS_QUIET: Cell<bool> = const { Cell::new(false) };
+    static CAUGHT: RefCell<Option<Panic>> = const { RefCell::new(None) };
+}
+
+/// Calls `report` for every panic from now on. The program's own hook still
+/// runs.
+pub fn watch(report: impl Fn(Panic) + Sync + Send + 'static) {
+    FIRST_HOOK.get_or_init(panic::take_hook);
+    panic::set_hook(Box::new(move |info| {
+        let panic: Panic = described(info);
+        if IS_QUIET.get() {
+            CAUGHT.set(Some(panic));
+            return;
+        }
+        report(panic);
+        let hook: Option<Arc<Hook>> = programs_hook().clone();
+        match hook {
+            Some(hook) => hook(info),
+            None => call_first_hook(info),
+        }
+    }));
+}
+
+fn programs_hook() -> MutexGuard<'static, Option<Arc<Hook>>> {
+    PROGRAMS_HOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn call_first_hook(info: &PanicHookInfo<'_>) {
+    if let Some(hook) = FIRST_HOOK.get() {
+        hook(info);
+    }
+}
+
+/// `std::panic::set_hook` for live code. Std's own would take ours away.
+pub fn rinko_set_hook(hook: Hook) {
+    *programs_hook() = Some(Arc::new(hook));
+}
+
+/// `std::panic::take_hook` for live code.
+pub fn rinko_take_hook() -> Hook {
+    match programs_hook().take() {
+        Some(hook) => Box::new(move |info| hook(info)),
+        None => Box::new(call_first_hook),
+    }
+}
+
+/// Runs `what`. When it panics: what it said, and no hook hears of it.
+pub fn caught_quietly(what: impl FnOnce()) -> Result<(), Panic> {
+    IS_QUIET.set(true);
+    let ended = panic::catch_unwind(AssertUnwindSafe(what));
+    IS_QUIET.set(false);
+    ended.map_err(|_| CAUGHT.take().unwrap_or_default())
+}
+
+fn described(info: &PanicHookInfo<'_>) -> Panic {
+    let message: String = info.payload_as_str().unwrap_or("a panic without a text").to_owned();
+    let calls: Vec<(String, String, u32)> = calls::live_calls();
+    let place: Option<(String, u32)> = info.location().map(|location| (location.file().to_owned(), location.line()));
+    let (file, line) = match (place, calls.first()) {
+        (Some((file, _)), Some((_, live_file, line))) if helpers::is_helper(&file) => (live_file.clone(), *line),
+        (place, _) => place.unwrap_or_default(),
+    };
+    Panic { message, file, line, calls }
+}

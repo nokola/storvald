@@ -75,8 +75,18 @@ the steps a function is made of (`crates/rinko/src/build`, w1), machine code
 (`crates/rinko/src/code`, w2), the player and its symbols
 (`crates/rinko-player`, `player_build.rs`, w3), TurboDot's feature `live`
 (w4), one program's picture inside another (`turbodot::inside`, w5). The
-contracts between them: `crates/rinko/src/steps.rs`, `world.rs`,
+contracts between them: `crates/rinko/src/steps.rs`, `world/`,
 `crates/rinko-player/src/message.rs`.
+
+- In the repository: `crates/rinko-player` (takes code in, swaps it, catches
+  panics, stops endless loops; 24 tests).
+- Written, not joined yet: `crates/rinko/src/project/` (reads the project,
+  runs build scripts again by itself, decides what an edit can have changed,
+  makes that on all cores), `player_build.rs`, `symbols.rs`, `bin/rinko.rs`.
+- Still open in the player: names that two crates' copies of one generic
+  function share get no answer (2,716 in the template); `#[link]` libraries
+  of live code; the stamp does not see an edit in a compiled `path` crate; an
+  installed Rinko must carry the player's source; old code is never freed.
 
 More numbers, measured before the start: rust-analyzer types about 40,000
 functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
@@ -104,6 +114,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK17: Rinko is a crate for any Rust project | P1 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Rinko works for TurboDot apps alone |
 | RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span> waits for the user's "go" | DESIGN | It stops at the first question |
 | RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
+| RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
 
 ## P1 — the design
 
@@ -397,6 +408,35 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
   | 5 | A panic in live code does not drop the values of the functions it passes | Cleanup code doubles the machine code, and the page starts again at the next save anyway | later, if a lock left behind hurts |
   | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
+
+- P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
+  The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
+  anything useful use it."
+  - **How gpui does it** (since October 2026, its feature `hot-reload`):
+    each view's `render` is called through a table of functions, Dioxus's
+    `subsecond`. `dx serve --hot-patch` watches the files, lets rustc build
+    the changed crate, links a small library, and points the table at it.
+  - **Where it stops**: only `render` and what it calls; a changed struct or
+    signature needs a restart; statics start from their first value. People
+    who use it report 3.3 to 3.6 s from save to screen on a phone, and 38.7
+    s in a large Mac app. (Their numbers, read on their pages.)
+  - **Not taken**: the table and the library. Each live function is
+    reached by a fixed address already (RK6), and no rustc or linker runs.
+  - **Taken**:
+    1. *A loop that never ends doesn't freeze the app.* A loop in live code
+       looks at one byte each time round. When a change waits for 2 s and
+       live code still runs, the player sets that byte: the function ends as
+       a panic does, the change goes in, the app goes on. `Stop` uses the
+       same byte.
+    2. *Changes have numbers*, and the answer names its number, so a late
+       answer is never taken for a newer one. In `message.rs` from the start.
+    3. *A change clears what was remembered.* TurboDot draws every open page
+       again after a change, also a part that it keeps because its values
+       are the same as before.
+    4. *A phone gets only the changed pieces* (RK12). A piece is a few KB,
+       so nothing has to be compared or packed.
+  - Check: the app template with `loop {}` typed into a button's code: press
+    it, delete the line, save. The page answers again and has its values.
 
 ## P2 — what makes it better than HTML and JavaScript
 
