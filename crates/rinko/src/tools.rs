@@ -1,6 +1,7 @@
 //! Runs cargo and rustc.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
@@ -33,10 +34,24 @@ pub fn host_of(version: &str) -> Result<&str, String> {
     version.lines().find_map(|line| line.strip_prefix("host: ")).ok_or_else(|| "rustc does not say what it builds for".to_string())
 }
 
+/// Cargo with this command, in this folder: there, so that a
+/// `rust-toolchain.toml` above it counts.
+pub fn cargo(name: &str, folder: &Path) -> Command {
+    let mut command: Command = Command::new(cargo_program());
+    command.arg(name).current_dir(folder);
+    command
+}
+
+/// The cargo that started Rinko (`cargo run`), or the one on the `PATH`.
+pub fn cargo_program() -> OsString {
+    std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
+}
+
 /// What the command prints. When it fails: what it says about it.
 pub fn output_of(command: &mut Command) -> Result<String, String> {
     let output: Output = run(command)?;
-    let name: String = name_of(command);
+    // `cargo`, wherever it lies: `mistakes::of_cargo` leaves this line out.
+    let name: String = Path::new(command.get_program()).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     if !output.status.success() {
         return Err(format!("`{name}` failed:\n{}", String::from_utf8_lossy(&output.stderr)));
     }
@@ -57,7 +72,7 @@ pub fn run(command: &mut Command) -> Result<Output, String> {
 }
 
 /// Why a command did not start.
-pub fn not_started(command: &Command, why: &std::io::Error) -> String {
+fn not_started(command: &Command, why: &std::io::Error) -> String {
     /// As long as the path of a folder can be that Windows starts a program in.
     const LONGEST: usize = 247;
     /// `ERROR_DIRECTORY`: "The directory name is invalid".
@@ -66,11 +81,7 @@ pub fn not_started(command: &Command, why: &std::io::Error) -> String {
     if cfg!(windows) && why.raw_os_error() == Some(NO_SUCH_FOLDER) && letters > LONGEST {
         return format!("the path of the project's folder is too long: Windows starts no program in a folder whose path has more than {LONGEST} letters, and this one has {letters}");
     }
-    format!("can't start `{}`: {why}", name_of(command))
-}
-
-fn name_of(command: &Command) -> String {
-    command.get_program().to_string_lossy().into_owned()
+    format!("can't start `{}`: {why}", command.get_program().display())
 }
 
 /// Whether rustc or the linker ended without a word about the source, as they
@@ -101,6 +112,13 @@ pub fn messages(output: &str) -> impl DoubleEndedIterator<Item = Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cargo's tests are started by a cargo that says where it lies.
+    #[test]
+    fn a_failure_names_cargo_and_not_its_place() {
+        let said: String = output_of(Command::new(env!("CARGO")).arg("no-such-command")).unwrap_err();
+        assert!(said.starts_with("`cargo` failed:\nerror: no such command"), "{said}");
+    }
 
     #[test]
     fn a_failure_with_no_reason_is_told_from_a_mistake() {

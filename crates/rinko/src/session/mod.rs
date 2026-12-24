@@ -5,8 +5,11 @@
 //! as it was then, and the project is read behind it. What changed since, and
 //! what changes meanwhile, shows after that.
 //!
-//! `rinko run` prints what it says for a person, or as JSON lines for a
+//! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
+
+mod show;
+mod talk;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
@@ -18,14 +21,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use notify::event::{EventKind, ModifyKind};
-use notify::{RecursiveMode, Watcher};
 use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer};
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
 use crate::project::{Last, LiveTexts, Mistake, NewCrates, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
+use crate::watch::{Gathered, Watch};
+
+pub use show::show;
+pub use talk::{ask_of, line_of};
 
 /// What a session says.
 #[derive(Clone, Debug)]
@@ -98,16 +103,6 @@ pub struct Settings {
 /// of the session. As a program that shows inside Storvald.
 pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 
-/// Several saves come together, and one save as several events.
-const TIME_TO_GATHER: Duration = Duration::from_millis(10);
-
-/// More files than a person saves at once: another branch, or a formatter. Its
-/// changes make sense only together, so they get more time, until none came
-/// for a while.
-const MANY_FILES: usize = 5;
-const TIME_BETWEEN_MANY: Duration = Duration::from_millis(100);
-const TIME_FOR_MANY: Duration = Duration::from_secs(3);
-
 /// How long nothing happens before the program is kept for the next start.
 const TIME_TO_KEEP: Duration = Duration::from_secs(5);
 
@@ -133,7 +128,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let on_news = door.listening(on_news);
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
-        std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
+        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
     let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
@@ -144,47 +139,6 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         mem::forget(session.project);
     }
     code
-}
-
-/// Tells of every file that changes, in the folders it is told to watch.
-pub struct Watch {
-    watcher: notify::RecommendedWatcher,
-    watched: Vec<(PathBuf, bool)>,
-}
-
-impl Watch {
-    /// Calls `on_file` for each file that is written, made or deleted, on
-    /// another thread, for as long as the result is held.
-    pub fn new(on_file: impl Fn(PathBuf) + Send + 'static) -> Result<Watch, String> {
-        let on_event = move |event: notify::Result<notify::Event>| {
-            if let Ok(event) = event
-                && !event.kind.is_access()
-            {
-                // A file that changes in a folder changes the folder too, and
-                // is told of itself.
-                let is_content: bool = matches!(event.kind, EventKind::Modify(kind) if !matches!(kind, ModifyKind::Name(_)));
-                event.paths.into_iter().filter(|path| !is_content || !path.is_dir()).for_each(&on_file);
-            }
-        };
-        let watcher = notify::recommended_watcher(on_event).map_err(|why| why.to_string())?;
-        Ok(Watch { watcher, watched: Vec::new() })
-    }
-
-    /// Watches these files and folders, and no others. With each, whether
-    /// everything in it counts.
-    pub fn follow(&mut self, wanted: Vec<(PathBuf, bool)>) {
-        if wanted == self.watched {
-            return;
-        }
-        for (path, _) in self.watched.iter().filter(|one| !wanted.contains(one)) {
-            _ = self.watcher.unwatch(path);
-        }
-        for (path, is_whole) in wanted.iter().filter(|one| !self.watched.contains(one)) {
-            // Not an error: a build script can name a file that is not there.
-            _ = self.watcher.watch(path, if *is_whole { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive });
-        }
-        self.watched = wanted;
-    }
 }
 
 /// A panic is on its way to ending the program for a moment, and that moment
@@ -314,7 +268,16 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             (Some(Some(lacks)), Some(player)) => _ = player.change(lacks),
             (Some(None), Some(_)) => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: "the crates it uses are built anew".into() });
-                self.start()?;
+                // It starts with what changed since: the old source may call
+                // what the new crates no longer have.
+                self.end_program();
+                if is_newer && self.note_files(&changed) {
+                    self.show()?;
+                } else if is_newer {
+                    self.tell_mistakes(&update);
+                }
+                // `show` starts it only when there is other code.
+                return if self.player.is_none() { self.start() } else { Ok(()) };
             }
         }
         if is_newer && self.note_files(&changed) {
@@ -344,11 +307,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     /// Starts the program, in place of the one that runs.
     fn start(&mut self) -> Result<(), String> {
-        if let Some(old) = self.player.take() {
-            // It still says that it was stopped, which nobody has to know.
-            self.is_heard.store(false, Ordering::Relaxed);
-            old.end();
-        }
+        self.end_program();
         let start: Start = match (&mut self.project, &self.last) {
             (Some(Opened { project, .. }), _) => project.start()?,
             (None, Some(last)) => last.clone(),
@@ -377,6 +336,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         Ok(())
     }
 
+    fn end_program(&mut self) {
+        if let Some(old) = self.player.take() {
+            // It still says that it was stopped, which nobody has to know.
+            self.is_heard.store(false, Ordering::Relaxed);
+            old.end();
+        }
+    }
+
     /// For the change that came while the program ended.
     fn start_again(&mut self) {
         if let Err(why) = self.start() {
@@ -403,8 +370,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 true => waiting.recv().map_err(RecvTimeoutError::from),
                 false => waiting.recv_timeout(TIME_TO_KEEP),
             };
-            let event: Event = match event {
-                Ok(event) => event,
+            let mut next: Option<Event> = match event {
+                Ok(event) => Some(event),
                 Err(RecvTimeoutError::Timeout) => {
                     self.keep();
                     self.tidy();
@@ -412,70 +379,64 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
             };
-            let mut next: Option<Event> = Some(event);
-            let mut files: Vec<PathBuf> = Vec::new();
-            let mut has_text: bool = false;
-            let gathers: Instant = Instant::now();
-            let until: Instant = gathers + TIME_TO_GATHER;
+            let mut edited = Gathered::new();
             while let Some(event) = next.take() {
-                match event {
-                    Event::File(path) if !files.contains(&path) => files.push(path),
-                    Event::File(_) => {}
-                    Event::Read(Err(why)) if self.project.is_some() => {
-                        self.why_anew = None;
-                        (self.on_news)(News::Failed(why));
-                        (self.on_news)(News::ChangesWait(None));
-                    }
-                    Event::Read(read) => {
-                        self.take_project(*read?)?;
-                        if self.is_read_behind {
-                            (self.on_news)(News::ChangesWait(None));
-                        }
-                    }
-                    Event::Crates(crates) => self.take_crates(crates)?,
-                    Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
-                        (false, _) => self.tell_text(&file, Some(text)),
-                        (true, Some(Opened { project, .. })) => {
-                            project.set_text(&file, text);
-                            has_text = true;
-                        }
-                        (true, None) => self.texts.push((file, text)),
-                    },
-                    Event::Ask(Ask::ForgetText { file }) => match self.is_source(&file) {
-                        false => self.tell_text(&file, None),
-                        // As if it was saved: what is on the disk is read.
-                        true => {
-                            self.texts.retain(|(waits, _)| *waits != file);
-                            files.push(file);
-                        }
-                    },
-                    Event::Ask(ask) => {
-                        // Whoever saves and then asks means the saved code.
-                        if !files.is_empty() || mem::take(&mut has_text) {
-                            self.take_files(&mem::take(&mut files))?;
-                        }
-                        if self.answer(ask)? {
-                            return Ok(0);
-                        }
-                    }
-                    Event::Player(number, said) => {
-                        if let Some(code) = self.take(number, said) {
-                            return Ok(code);
-                        }
-                    }
+                if let Some(code) = self.hear(event, &mut edited)? {
+                    return Ok(code);
                 }
-                // A text comes alone, and shows at once.
-                next = match files.len() {
-                    0 => waiting.try_recv().ok(),
-                    1..MANY_FILES => until.checked_duration_since(Instant::now()).and_then(|left| waiting.recv_timeout(left).ok()),
-                    _ if gathers.elapsed() < TIME_FOR_MANY => waiting.recv_timeout(TIME_BETWEEN_MANY).ok(),
-                    _ => None,
-                };
+                next = edited.next(waiting);
             }
-            if !files.is_empty() || has_text {
+            if let Some(files) = edited.take() {
                 self.take_files(&files)?;
             }
         }
+    }
+
+    /// Does what there is to do for the event. What was edited is noted in
+    /// `edited`: more may come. Returns the exit code when everything is over.
+    fn hear(&mut self, event: Event, edited: &mut Gathered) -> Result<Option<i32>, String> {
+        match event {
+            Event::File(path) => edited.add_file(path),
+            Event::Read(Err(why)) if self.project.is_some() => {
+                self.why_anew = None;
+                (self.on_news)(News::Failed(why));
+                (self.on_news)(News::ChangesWait(None));
+            }
+            Event::Read(read) => {
+                self.take_project(*read?)?;
+                if self.is_read_behind {
+                    (self.on_news)(News::ChangesWait(None));
+                }
+            }
+            Event::Crates(crates) => self.take_crates(crates)?,
+            Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
+                (false, _) => self.tell_text(&file, Some(text)),
+                (true, Some(Opened { project, .. })) => {
+                    project.set_text(&file, text);
+                    edited.note_text();
+                }
+                (true, None) => self.texts.push((file, text)),
+            },
+            Event::Ask(Ask::ForgetText { file }) => match self.is_source(&file) {
+                false => self.tell_text(&file, None),
+                // As if it was saved: what is on the disk is read.
+                true => {
+                    self.texts.retain(|(waits, _)| *waits != file);
+                    edited.add_file(file);
+                }
+            },
+            Event::Ask(ask) => {
+                // Whoever saves and then asks means the saved code.
+                if let Some(files) = edited.take() {
+                    self.take_files(&files)?;
+                }
+                if self.answer(ask)? {
+                    return Ok(Some(0));
+                }
+            }
+            Event::Player(number, said) => return Ok(self.take(number, said)),
+        }
+        Ok(None)
     }
 
     /// Returns whether everything is over.
@@ -549,7 +510,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     fn ask_cargo(&mut self) {
         let Some(Opened { project, .. }) = &mut self.project else { return };
         self.asks_again = self.is_asking;
-        if std::mem::replace(&mut self.is_asking, true) {
+        if mem::replace(&mut self.is_asking, true) {
             return;
         }
         let question = project.question(self.settings.skipper.as_deref());
@@ -568,7 +529,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.read_anew(why);
             return Ok(());
         }
-        if std::mem::take(&mut self.asks_again) && project.has_other_crates_after() {
+        if mem::take(&mut self.asks_again) && project.has_other_crates_after() {
             self.ask_cargo();
             return Ok(());
         }

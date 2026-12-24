@@ -1,0 +1,112 @@
+//! A project that runs live in a session of the test's own.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use rinko::project::Options;
+use rinko::session::{self, Ask, News, Settings};
+
+use super::{folder_of, manifest, write_all};
+
+/// A project in a folder of its own that runs.
+pub struct Live {
+    pub folder: PathBuf,
+    /// The text of its `src/main.rs`.
+    pub source: String,
+    pub asks: Sender<Ask>,
+    news: Receiver<News>,
+    session: Cell<Option<JoinHandle<Result<i32, String>>>>,
+}
+
+/// The first starts build players, several at once.
+pub const TIME_TO_START: Duration = Duration::from_secs(400);
+pub const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
+
+impl Live {
+    pub fn start(name: &str, source: &str) -> Live {
+        Live::start_with(name, source, "")
+    }
+
+    /// `dependencies`: lines for its `Cargo.toml`.
+    pub fn start_with(name: &str, source: &str, dependencies: &str) -> Live {
+        let live = Live::begin(name, source, dependencies);
+        live.until_ready();
+        live
+    }
+
+    /// Starts it, and waits for nothing.
+    pub fn begin(name: &str, source: &str, dependencies: &str) -> Live {
+        let folder: PathBuf = folder_of(name);
+        write_all(&folder, &[("Cargo.toml", &manifest(name, dependencies)), ("src/main.rs", source)]);
+        let (asks, waiting) = mpsc::channel();
+        let (to, news) = mpsc::channel();
+        let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
+        let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
+        Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
+    }
+
+    /// Waits until the program runs and takes changes. One from last time runs
+    /// before anything else is said, and takes them when the project is read.
+    pub fn until_ready(&self) {
+        let mut has_step: bool = false;
+        self.until(TIME_TO_START, |news| {
+            has_step |= matches!(news, News::Step(_));
+            matches!(news, News::ChangesWait(None)) || has_step && matches!(news, News::Started { .. })
+        });
+    }
+
+    /// Waits until a program from last time takes changes.
+    pub fn until_read(&self) {
+        self.until(TIME_TO_START, |news| matches!(news, News::ChangesWait(None)));
+    }
+
+    /// Waits for the first news that `is_it` says yes to.
+    pub fn until(&self, limit: Duration, mut is_it: impl FnMut(&News) -> bool) -> News {
+        let started: Instant = Instant::now();
+        let mut seen: Vec<News> = Vec::new();
+        while let Some(left) = limit.checked_sub(started.elapsed()) {
+            match self.news.recv_timeout(left) {
+                Ok(one) if is_it(&one) => return one,
+                Ok(one) => seen.push(one),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => panic!("the session is over: {:?}", self.session.take().map(|session| session.join())),
+            }
+        }
+        panic!("it never came. Before that: {:#?}", seen.iter().rev().take(20).rev().collect::<Vec<_>>());
+    }
+
+    pub fn until_printed(&self, words: &str) -> String {
+        match self.until(TIME_TO_CHANGE, |news| matches!(news, News::Printed { line, .. } if line.contains(words))) {
+            News::Printed { line, .. } => line,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Writes `new` in the place of `old`, as an editor that has not saved.
+    pub fn edit(&mut self, old: &str, new: &str) {
+        assert_eq!(self.source.matches(old).count(), 1, "`{old}`");
+        self.source = self.source.replace(old, new);
+        self.asks.send(Ask::SetText { file: self.folder.join("src/main.rs"), text: self.source.clone() }).unwrap();
+    }
+
+    pub fn until_changed(&self) {
+        self.until(TIME_TO_CHANGE, |news| matches!(news, News::Changed { .. }));
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        _ = self.asks.send(Ask::Quit);
+        if let Some(session) = self.session.take() {
+            _ = session.join();
+        }
+    }
+}
+
+/// The number behind the first `=`.
+pub fn number_in(line: &str) -> u32 {
+    line.split('=').nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse().ok()).unwrap_or_else(|| panic!("no number in `{line}`"))
+}

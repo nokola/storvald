@@ -10,14 +10,7 @@ pub fn show(news: News, tests: &Mutex<Vec<ShownTest>>) {
     match news {
         News::Step(step) => eprintln!("rinko {step}"),
         News::Tests(list) => *tests.lock().unwrap() = list,
-        News::Mistakes { mistakes, is_held } => {
-            mistakes.iter().for_each(shown::mistake);
-            match (mistakes.is_empty(), is_held) {
-                (true, _) => eprintln!("rinko: no mistakes any more"),
-                (false, true) => eprintln!("rinko runs no tests until this is fixed"),
-                (false, false) => {}
-            }
-        }
+        News::Mistakes { mistakes, is_held } => shown::mistakes(&mistakes, is_held, "runs no tests"),
         News::Runs { tests } => println!("\nrunning {}", counted(tests.len(), "test")),
         News::Tested { outcome: Outcome::Passed, .. } => {}
         News::Tested { test, outcome: Outcome::Failed(failure), .. } => {

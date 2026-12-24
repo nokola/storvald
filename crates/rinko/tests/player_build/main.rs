@@ -2,12 +2,16 @@
 //! its live code is written by hand.
 #![cfg(target_arch = "x86_64")]
 
+#[path = "../project/mod.rs"]
+mod project;
+
 use std::io::Read;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
+use project::{folder_of, package, write_all};
 use rinko::build_folder::BuildFolder;
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
@@ -102,7 +106,7 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
 }
 
 fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let folder: PathBuf = folder_of(name);
     PlayerPlan { name: name.to_owned(), dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
 }
 
@@ -217,9 +221,8 @@ fn a_player_that_runs_is_in_nobodys_way() {
 #[test]
 fn players_built_at_once_do_not_mix() {
     let mut plans: Vec<PlayerPlan> = ["at_once_1", "at_once_2", "at_once_3"].map(plan_with_runner).into();
-    let shared: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("at_once_shared");
-    std::fs::create_dir_all(shared.join("src")).unwrap();
-    std::fs::write(shared.join("Cargo.toml"), "[package]\nname = \"shared\"\nedition = \"2024\"\n").unwrap();
+    let shared: PathBuf = folder_of("at_once_shared");
+    write_all(&shared, &[("Cargo.toml", &package("shared")), ("src/lib.rs", "")]);
     plans.iter_mut().for_each(|plan| plan.dependencies.push(format!("d2 = {{ package = \"shared\", path = '{}' }}", shared.display())));
     for round in 0..4 {
         plans.iter().zip(1..).for_each(|(plan, number)| write_runner(plan, round * 10 + number));

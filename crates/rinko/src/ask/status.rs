@@ -1,0 +1,160 @@
+//! What there is to say of a session: it hears the news as whoever runs Rinko
+//! does, and tells them in a few lines.
+
+use std::fmt::Write as _;
+use std::mem;
+use std::path::Path;
+use std::time::Instant;
+
+use rinko_player::message::Panic;
+
+use super::from_folder;
+use crate::project::Mistake;
+use crate::session::News;
+
+/// Why the program started again, with what it held forgotten.
+#[derive(Debug)]
+pub struct StartedAgain {
+    /// The types that changed, and why it couldn't keep its values.
+    changed: Vec<String>,
+    why: String,
+    /// The change it started again for is told of next. Otherwise it was told
+    /// of before.
+    is_change_due: bool,
+    /// Whoever asks has heard of it.
+    pub is_told: bool,
+}
+
+impl StartedAgain {
+    pub fn told(&mut self) -> String {
+        self.is_told = true;
+        let names: Vec<String> = self.changed.iter().map(|name| format!("`{name}`")).collect();
+        let types: String = if names.is_empty() { String::new() } else { format!("{} changed and ", names.join(", ")) };
+        format!("The program started again, because {types}it couldn't keep its values: {}.", self.why)
+    }
+}
+
+/// What the session's news come to.
+#[derive(Debug, Default)]
+pub struct Status {
+    /// What it is at while it opens the project.
+    pub step: Option<String>,
+    /// What it is at while the program runs already, with the code it had when
+    /// it ran last: a change waits until that is done.
+    pub changes_wait: Option<String>,
+    /// The project is read. What waits after that waits for its crates.
+    pub is_read: bool,
+    pub runs: bool,
+    /// The last program ended, with this code.
+    pub ended: Option<Option<i32>>,
+    /// How many functions the last change had, and when it came.
+    pub changed: Option<(usize, Instant)>,
+    /// The program started again for the last change.
+    pub started_again: Option<StartedAgain>,
+    pub mistakes: Vec<Mistake>,
+    pub is_held: bool,
+    /// What the program said last, until the next change.
+    pub panic: Option<Panic>,
+    pub panic_count: usize,
+    pub failed: Option<String>,
+}
+
+impl Status {
+    pub fn hear(&mut self, news: &News) {
+        match news {
+            News::Step(step) => self.step = Some(step.clone()),
+            // Without a step before it, it is the program of last time.
+            News::Started { .. } => self.is_read |= self.step.take().is_some(),
+            News::ChangesWait(step) => {
+                self.is_read |= step.is_none();
+                self.changes_wait = step.clone();
+            }
+            News::Changed { functions, .. } => {
+                (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
+                if !self.started_again.as_mut().is_some_and(|again| mem::take(&mut again.is_change_due)) {
+                    self.started_again = None;
+                }
+            }
+            News::StartsAgain { changed, why } => {
+                self.started_again = Some(StartedAgain { changed: changed.clone(), why: why.clone(), is_change_due: !changed.is_empty(), is_told: false });
+            }
+            News::Mistakes { mistakes, is_held } => (self.mistakes, self.is_held, self.failed) = (mistakes.clone(), *is_held, None),
+            News::Panicked(panic) => {
+                self.panic_count += 1;
+                self.panic = Some(panic.clone());
+            }
+            News::Ended { code } => self.ended = Some(*code),
+            News::Failed(why) => self.failed = Some(why.clone()),
+            News::Printed { .. } => {}
+        }
+    }
+
+    /// In a few lines, for who works in `folder`.
+    pub fn told(&mut self, folder: &Path) -> String {
+        let mut out: String = match (self.runs, self.ended) {
+            (true, _) => "It runs".to_string(),
+            (false, Some(Some(code))) => format!("It ended with {code}. Save a change or ask `start again`"),
+            (false, _) => "It crashed. Save a change or ask `start again`".to_string(),
+        };
+        match self.changed {
+            Some((functions, at)) => _ = writeln!(out, ". Last change {} s ago, {functions} functions.", at.elapsed().as_secs()),
+            None => out.push_str(". No change since the start.\n"),
+        }
+        if let Some(again) = &mut self.started_again {
+            _ = writeln!(out, "{}", again.told());
+        }
+        if let Some(step) = &self.changes_wait {
+            _ = match self.is_read {
+                true => writeln!(out, "`Cargo.toml`, a build script or a crate changed: Rinko {step}. What comes of it is not in the program yet."),
+                false => writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that."),
+            };
+        }
+        for Mistake { file, line, column, text, is_limit, .. } in &self.mistakes {
+            let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };
+            let _ = writeln!(out, "{place}{}{text}", if *is_limit { "Rinko can't run " } else { "" });
+        }
+        if self.is_held {
+            out.push_str("Your last change is not in the program: it waits until these are fixed.\n");
+        } else if self.mistakes.iter().any(|mistake| mistake.function.is_some()) {
+            out.push_str("A function with a mistake runs on as it was.\n");
+        } else if !self.mistakes.is_empty() {
+            out.push_str("The program runs on as it was before that.\n");
+        } else if self.failed.is_none() && self.changes_wait.is_none() {
+            out.push_str("No mistakes.\n");
+        }
+        if let Some(panic) = &self.panic {
+            _ = writeln!(out, "{}", told_panic(panic, folder));
+        }
+        if let Some(why) = &self.failed {
+            // A path in it is one of a file in the project, as a rule.
+            let in_folder: String = format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR);
+            _ = writeln!(out, "Not in the program: {}", why.replace(&in_folder, ""));
+        }
+        out.truncate(out.trim_end().len());
+        out
+    }
+}
+
+pub fn told_panic(panic: &Panic, folder: &Path) -> String {
+    let mut out: String = format!("It panicked at {}:{}: {}", from_folder(Path::new(&panic.file), folder), panic.line, panic.message);
+    for (name, file, line) in panic.calls.iter().take(6) {
+        _ = write!(out, "\n  in {name}, {}:{line}", from_folder(Path::new(file), folder));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The code of before the last save is not taken for the new one.
+    #[test]
+    fn a_change_that_waits_is_told_of() {
+        let mut status = Status { runs: true, changes_wait: Some("reads the source".to_string()), ..Status::default() };
+        assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nIt has the code of its last run: Rinko reads the source. Your changes come after that.");
+        status.hear(&News::ChangesWait(None));
+        assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nNo mistakes.");
+        status.hear(&News::ChangesWait(Some("asks cargo".into())));
+        assert!(status.told(Path::new("")).contains("a crate changed: Rinko asks cargo. What comes of it is not in the program yet."));
+    }
+}

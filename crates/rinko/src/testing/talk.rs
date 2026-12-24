@@ -4,14 +4,14 @@
 use serde_json::{Value, json};
 
 use super::{Ask, Failure, News, Outcome, ShownTest, Summary};
-use crate::talk::{of_mistake, of_panic, set_text_of};
+use crate::talk::{of_mistakes, of_panic, set_text_of};
 
 /// `{"runs":{"tests":[4,17]}}`: one object with one key.
 pub fn line_of(news: &News) -> String {
     let value: Value = match news {
         News::Step(step) => json!({ "step": step }),
         News::Tests(tests) => json!({ "tests": tests.iter().map(of_test).collect::<Vec<Value>>() }),
-        News::Mistakes { mistakes, is_held } => json!({ "mistakes": { "is_held": is_held, "all": mistakes.iter().map(of_mistake).collect::<Vec<Value>>() } }),
+        News::Mistakes { mistakes, is_held } => json!({ "mistakes": of_mistakes(mistakes, *is_held) }),
         News::Runs { tests } => json!({ "runs": { "tests": tests } }),
         News::Tested { test, outcome: Outcome::Passed, seconds } => json!({ "tested": { "test": test, "has_passed": true, "seconds": seconds } }),
         News::Tested { test, outcome: Outcome::Failed(Failure { why, panic, printed }), seconds } => {

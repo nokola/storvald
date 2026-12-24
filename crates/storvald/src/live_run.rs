@@ -10,7 +10,7 @@
 //! ```
 //!
 //! What Rinko says is read on a thread into `Said`, which the run's pane shows
-//! (`live_page`). Its own `talk.rs` says which lines there are.
+//! (`live_page`). Its `session/talk.rs` says which lines there are.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -452,7 +452,7 @@ mod tests {
         said
     }
 
-    /// Every line `rinko/src/talk.rs` writes.
+    /// Every line `rinko/src/session/talk.rs` writes.
     #[test]
     fn each_line_of_rinko_is_understood() {
         let start: Said = said(&[r#"{"step":"reads the source"}"#]);

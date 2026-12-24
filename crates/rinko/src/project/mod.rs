@@ -26,6 +26,7 @@ mod kept;
 mod last;
 mod load;
 mod made;
+mod manifest;
 mod metadata;
 mod mistakes;
 mod prime;

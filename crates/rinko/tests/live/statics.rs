@@ -87,10 +87,7 @@ fn main() {
 /// does not find it.
 #[test]
 fn live_and_compiled_code_share_the_statics_in_generic_functions() {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-statics/counts");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"counts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").unwrap();
-    std::fs::write(folder.join("src/lib.rs"), COUNTS).unwrap();
+    write_all(&folder_of("live-statics/counts"), &[("Cargo.toml", &package("counts")), ("src/lib.rs", COUNTS)]);
     let live = Live::start_with("live-statics", PROGRAM, "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]");
     for counts in ["[1, 2, 100, 1] [1, 3] [1, 1, 1]", "[2, 4, 101, 2] [2, 7] [2, 2, 2]", "[3, 6, 102, 3] [3, 11] [3, 3, 3]"] {
         let printed: String = live.until_printed("counts =");

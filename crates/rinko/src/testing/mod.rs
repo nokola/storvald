@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use crate::project::{Mistake, Options, Test, TestUpdate, TestedProject};
-use crate::session::Watch;
+use crate::watch::{Gathered, Watch};
 use players::{ProgramRun, Running};
 
 pub use outcome::{Failure, Outcome};
@@ -108,9 +108,6 @@ impl Default for Settings {
     }
 }
 
-/// Several saves come together, and one save as several events.
-const TIME_TO_GATHER: Duration = Duration::from_millis(10);
-
 enum Event {
     File(PathBuf),
     Ask(Ask),
@@ -125,13 +122,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let (events, waiting) = mpsc::channel();
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
-        std::thread::spawn(move || {
-            for ask in asks {
-                if events.send(Event::Ask(ask)).is_err() {
-                    break;
-                }
-            }
-        });
+        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
     let mut watch: Option<Watch> = None;
     loop {
@@ -218,12 +209,10 @@ impl<'a> Session<'a> {
         while !(self.settings.runs_once && self.running.is_none()) {
             let Ok(event) = waiting.recv() else { break };
             let mut next: Option<Event> = Some(event);
-            let mut files: Vec<PathBuf> = Vec::new();
-            let until: Instant = Instant::now() + TIME_TO_GATHER;
+            let mut edited = Gathered::new();
             while let Some(event) = next.take() {
                 match event {
-                    Event::File(path) if !files.contains(&path) => files.push(path),
-                    Event::File(_) => {}
+                    Event::File(path) => edited.add_file(path),
                     Event::Ask(Ask::SetText { file, text }) => self.project.set_text(&file, text),
                     Event::Ask(Ask::Quit) => {
                         self.cancel();
@@ -238,14 +227,10 @@ impl<'a> Session<'a> {
                     Event::Tested { round, test, outcome, took } if round == self.round => self.take(test, outcome, took),
                     Event::Tested { .. } => {}
                 }
-                // A text comes alone, and shows at once.
-                next = match files.is_empty() {
-                    true => waiting.try_recv().ok(),
-                    false => until.checked_duration_since(Instant::now()).and_then(|left| waiting.recv_timeout(left).ok()),
-                };
+                next = edited.next(waiting);
             }
-            for path in &files {
-                if let Err(why) = self.project.file_changed(path) {
+            for path in edited.take().unwrap_or_default() {
+                if let Err(why) = self.project.file_changed(&path) {
                     (self.on_news)(News::Failed(why));
                     self.cancel();
                     return Over::OpenAgain;

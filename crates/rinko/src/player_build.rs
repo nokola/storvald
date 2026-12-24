@@ -256,17 +256,10 @@ fn source_files(program: &Path) -> Result<Vec<PathBuf>, String> {
 
 // ---- cargo and rustc
 
-fn command(program: &str, plan: &PlayerPlan) -> Command {
-    let mut command: Command = Command::new(program);
-    // There, so that a `rust-toolchain.toml` above it counts.
-    command.current_dir(&plan.folder);
-    command
-}
-
 /// Builds the program with this table of symbols.
 fn cargo(plan: &PlayerPlan, cargos: &BuildFolder<'_>, host: &str, table: &Path) -> Command {
-    let mut command: Command = command("cargo", plan);
-    command.args(["rustc", "--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path()).args(cargo_arguments(host));
+    let mut command: Command = tools::cargo("rustc", &plan.folder);
+    command.args(["--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path()).args(cargo_arguments(host));
     for setting in OWN_PROFILE {
         command.args(["--config", &format!("profile.dev.{setting}")]);
     }

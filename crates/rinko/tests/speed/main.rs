@@ -5,16 +5,20 @@
 //! cargo test --release --test speed -- --ignored --nocapture
 //! ```
 
+#[path = "../project/mod.rs"]
+mod project;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use project::{folder_of, manifest, write_all};
 use rinko::project::Options;
 use rinko::session::{self, News, Settings};
 
-const WORK: &str = include_str!("speed/work.rs");
+const WORK: &str = include_str!("work.rs");
 
 /// The slowest that live code may be, in times of a release.
 const LIMIT: f64 = 3.0;
@@ -25,10 +29,8 @@ type Times = HashMap<String, (f64, String)>;
 #[test]
 #[ignore = "takes half a minute, and says little in a debug build"]
 fn live_code_takes_at_most_three_times_as_long_as_a_release() {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("speed");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"speed\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n").unwrap();
-    std::fs::write(folder.join("src/main.rs"), WORK).unwrap();
+    let folder: PathBuf = folder_of("speed");
+    write_all(&folder, &[("Cargo.toml", &manifest("speed", "")), ("src/main.rs", WORK)]);
     let release: Times = built(&folder, &["-O"]);
     let debug: Times = built(&folder, &["-C", "debug-assertions=on"]);
     let live: Times = live(&folder);

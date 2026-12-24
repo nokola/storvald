@@ -1,133 +1,6 @@
-//! Programs that run while their source is edited: the whole of Rinko, from a
-//! file's text to what the running program prints.
+//! Edits of a program that runs, and what becomes of what it holds.
 
-use std::cell::Cell;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-
-use rinko::project::Options;
-use rinko::session::{self, Ask, News, Settings};
-
-#[path = "live/copied.rs"]
-mod copied;
-#[path = "live/crates.rs"]
-mod crates;
-#[path = "live/files.rs"]
-mod files;
-#[path = "live/many.rs"]
-mod many;
-#[path = "live/memory.rs"]
-mod memory;
-#[path = "live/start.rs"]
-mod start;
-#[path = "live/starts_itself.rs"]
-mod starts_itself;
-#[path = "live/statics.rs"]
-mod statics;
-#[path = "live/texts.rs"]
-mod texts;
-#[path = "live/values.rs"]
-mod values;
-
-/// A project in a folder of its own that runs.
-struct Live {
-    folder: PathBuf,
-    source: String,
-    asks: Sender<Ask>,
-    news: Receiver<News>,
-    session: Cell<Option<JoinHandle<Result<i32, String>>>>,
-}
-
-/// What a session says first when it has no program from last time.
-const FIRST_STEP: &str = "asks cargo";
-
-/// The first starts build players, several at once.
-const TIME_TO_START: Duration = Duration::from_secs(400);
-const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
-
-impl Live {
-    fn start(name: &str, source: &str) -> Live {
-        Live::start_with(name, source, "")
-    }
-
-    /// `dependencies`: lines for its `Cargo.toml`.
-    fn start_with(name: &str, source: &str, dependencies: &str) -> Live {
-        let live = Live::begin(name, source, dependencies);
-        let is_from_last_time: bool = matches!(live.until(TIME_TO_START, |news| !matches!(news, News::Step(step) if step != FIRST_STEP)), News::Started { .. });
-        match is_from_last_time {
-            true => live.until_read(),
-            false => _ = live.until(TIME_TO_START, |news| matches!(news, News::Started { .. })),
-        }
-        live
-    }
-
-    /// Starts it, and waits for nothing.
-    fn begin(name: &str, source: &str, dependencies: &str) -> Live {
-        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-        std::fs::create_dir_all(folder.join("src")).unwrap();
-        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n")).unwrap();
-        std::fs::write(folder.join("src/main.rs"), source).unwrap();
-        let (asks, waiting) = mpsc::channel();
-        let (to, news) = mpsc::channel();
-        let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
-        let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
-        Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
-    }
-
-    /// Waits until a program from last time takes changes.
-    fn until_read(&self) {
-        self.until(TIME_TO_START, |news| matches!(news, News::ChangesWait(None)));
-    }
-
-    /// Waits for the first news that `is_it` says yes to.
-    fn until(&self, limit: Duration, mut is_it: impl FnMut(&News) -> bool) -> News {
-        let started: Instant = Instant::now();
-        let mut seen: Vec<News> = Vec::new();
-        while let Some(left) = limit.checked_sub(started.elapsed()) {
-            match self.news.recv_timeout(left) {
-                Ok(one) if is_it(&one) => return one,
-                Ok(one) => seen.push(one),
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => panic!("the session is over: {:?}", self.session.take().map(|session| session.join())),
-            }
-        }
-        panic!("it never came. Before that: {:#?}", seen.iter().rev().take(20).rev().collect::<Vec<_>>());
-    }
-
-    fn until_printed(&self, words: &str) -> String {
-        match self.until(TIME_TO_CHANGE, |news| matches!(news, News::Printed { line, .. } if line.contains(words))) {
-            News::Printed { line, .. } => line,
-            _ => unreachable!(),
-        }
-    }
-
-    /// Writes `new` in the place of `old`, as an editor that has not saved.
-    fn edit(&mut self, old: &str, new: &str) {
-        assert_eq!(self.source.matches(old).count(), 1, "`{old}`");
-        self.source = self.source.replace(old, new);
-        self.asks.send(Ask::SetText { file: self.folder.join("src/main.rs"), text: self.source.clone() }).unwrap();
-    }
-
-    fn until_changed(&self) {
-        self.until(TIME_TO_CHANGE, |news| matches!(news, News::Changed { .. }));
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        _ = self.asks.send(Ask::Quit);
-        if let Some(session) = self.session.take() {
-            _ = session.join();
-        }
-    }
-}
-
-/// The number behind the first `=`.
-fn number_in(line: &str) -> u32 {
-    line.split('=').nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse().ok()).unwrap_or_else(|| panic!("no number in `{line}`"))
-}
+use super::*;
 
 const GAME: &str = r#"
 use std::collections::HashMap;
@@ -364,7 +237,7 @@ fn every_function_knows_of_another_associated_type() {
 fn a_file_is_known_by_each_of_its_names() {
     #[cfg(unix)]
     {
-        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-names-folder");
+        let folder: PathBuf = folder_of("live-names-folder");
         std::fs::create_dir_all(&folder).unwrap();
         _ = std::os::unix::fs::symlink(&folder, folder.with_file_name("live-names"));
     }

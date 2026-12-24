@@ -18,10 +18,6 @@ fn say(at: u32) {
 }
 "#;
 
-fn manifest(name: &str, dependencies: &str) -> String {
-    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n")
-}
-
 #[test]
 fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
     let name: &str = "live-own-crate";
@@ -32,7 +28,7 @@ fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
     project.save("Cargo.toml", &manifest(name, "units = { path = \"units\" }\n"));
     let mistakes = project.mistakes();
     assert!(mistakes.len() == 1 && mistakes[0].file.ends_with("Cargo.toml") && mistakes[0].line == 7 && mistakes[0].text.contains("`units`"), "{mistakes:?}");
-    project.save("units/Cargo.toml", "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    project.save("units/Cargo.toml", &package("units"));
     project.save("units/src/lib.rs", "pub fn meters(at: u32) -> String {\n    format!(\"{at} m\")\n}\n");
     project.until_mended();
     project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::meters(at))"));
@@ -104,7 +100,7 @@ fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
     let engine = |word: &str| format!("pub fn word() -> &'static str {{\n    \"{word}\"\n}}\n");
     let main: String = MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::word())");
     let dependencies: &str = "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n";
-    let project = Saved::start_with("live-engine", &main, dependencies, &[("units/Cargo.toml", "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"), ("units/src/lib.rs", &engine("one"))]);
+    let project = Saved::start_with("live-engine", &main, dependencies, &[("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &engine("one"))]);
     project.until_shown("one");
     project.save("units/src/lib.rs", &engine("two").replace("\"two\"", "2"));
     let mistakes = project.mistakes();
@@ -113,4 +109,26 @@ fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
     let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Failed(_)));
     assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates it uses are built anew, so it is another program"), "{news:?}");
     project.live.until_printed("two");
+}
+
+/// Red when the new crates get the old source first: it can call what they have
+/// no more, and the program panics before the new source comes.
+#[test]
+fn crates_and_source_that_changed_while_no_rinko_ran_come_together() {
+    let name: &str = "live-both";
+    let write = |function: &str| {
+        let main: String = MAIN.replace("println!(\"at = {at}\")", &format!("println!(\"at = {{at}} {{}}\", units::{function}())"));
+        write_all(&folder_of(name), &[("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &format!("pub fn {function}() -> &'static str {{\n    \"{function}\"\n}}\n"))]);
+        Live::begin(name, &main, "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n")
+    };
+    let live = write("before");
+    live.until_ready();
+    live.until_printed("before");
+    drop(live);
+    let live = write("after");
+    live.until(TIME_TO_START, |news| match news {
+        News::Panicked(_) | News::Ended { .. } | News::Failed(_) => panic!("{news:?}"),
+        News::Printed { line, .. } => line.contains("after"),
+        _ => false,
+    });
 }

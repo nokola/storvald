@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver};
 use rinko::ask::{self, Answer};
 use rinko::build_folder::BuildFolder;
 use rinko::project::skip_checks;
-use rinko::session::{self, Ask, News, Settings};
-use rinko::{shown, talk, testing};
+use rinko::session::{self, Ask, Settings};
+use rinko::testing;
 
 /// Reading a project takes a fifth less time than with the system's own.
 #[global_allocator]
@@ -64,8 +64,8 @@ fn main() -> ExitCode {
 
 fn run(settings: Settings) -> ExitCode {
     let ended: Result<i32, String> = match settings.reads_output {
-        true => session::run(settings, Some(asks(talk::ask_of, Ask::Quit)), |news| say(talk::line_of(&news))),
-        false => session::run(settings, None, show),
+        true => session::run(settings, Some(asks(session::ask_of, Ask::Quit)), |news| say(session::line_of(&news))),
+        false => session::run(settings, None, session::show),
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
@@ -181,35 +181,4 @@ fn asks<T: Send + 'static>(ask_of: fn(&str) -> Option<T>, quit: T) -> Receiver<T
 fn say(line: String) {
     let mut out = std::io::stdout().lock();
     _ = writeln!(out, "{line}").and_then(|()| out.flush());
-}
-
-fn show(news: News) {
-    match news {
-        News::Step(step) => eprintln!("rinko {step}"),
-        News::Started { seconds } => eprintln!("rinko started the program after {seconds:.1} s"),
-        News::ChangesWait(Some(_)) => {}
-        News::ChangesWait(None) => eprintln!("rinko is done: every change shows from now on"),
-        News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
-        News::StartsAgain { changed, why } => {
-            let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };
-            eprintln!("rinko starts the program again: {changed}{why}");
-        }
-        News::Mistakes { mistakes, is_held } => {
-            mistakes.iter().for_each(shown::mistake);
-            match (mistakes.is_empty(), is_held) {
-                (true, _) => eprintln!("rinko: no mistakes any more"),
-                (false, true) => eprintln!("rinko keeps the program as it is until this is fixed"),
-                (false, false) => {}
-            }
-        }
-        News::Printed { line, .. } => println!("{line}"),
-        News::Panicked(panic) => {
-            for (name, file, line) in &panic.calls {
-                eprintln!("    {name} ({}:{line})", shown::path(Path::new(file)));
-            }
-        }
-        News::Ended { code: Some(0) } => {}
-        News::Ended { code } => eprintln!("rinko: the program ended{}. Save a change to start it again.", code.map(|code| format!(" with {code}")).unwrap_or_default()),
-        News::Failed(why) => eprintln!("rinko: {why}"),
-    }
 }

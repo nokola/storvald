@@ -249,8 +249,8 @@ fn is_built(path: &Path) -> bool {
 /// `settings`: a file for `settings_of`, which is too long for a command line.
 fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, cargos: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
     fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
-    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.args(["check", "--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path());
+    let mut command: Command = tools::cargo("check", &options.folder);
+    command.args(["--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path());
     for package in &metadata.packages {
         command.args(["--package", package]);
     }
@@ -258,7 +258,7 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, car
         // With what only tests use.
         command.args(["--lib", "--bins", "--tests"]);
     }
-    command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).current_dir(&options.folder).env(IS_PROGRAM_RUNNING, "1");
+    command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).env(IS_PROGRAM_RUNNING, "1");
     for feature in &metadata.wanted_features {
         command.args(["--features", feature]);
     }

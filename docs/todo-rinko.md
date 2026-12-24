@@ -101,7 +101,7 @@ times in a row (evening of 2026-12-23): 18 and 20 ms between other people's
 builds, 250 and 590 ms during them, always for one function made anew. So
 the numbers above are worth little until they are taken on a quiet PC.
 
-**How fast live code runs** (`crates/rinko/tests/speed.rs`). RK18 wants at
+**How fast live code runs** (`crates/rinko/tests/speed/main.rs`). RK18 wants at
 most 3 times a release. Since 2026-12-24 Rinko copies small functions into
 their callers and keeps fields in registers (`src/shorten`):
 
@@ -425,7 +425,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       value moved out from behind a reference, a `let` that not every way
       sets, and a move in a loop. No false one in 49,800 functions of `std`,
       TurboDot and gogo and in rustc's 2,537 programs. Checks:
-      `tests/build/uses.rs`, `tests/live.rs`.
+      `tests/build/uses.rs`, `tests/live/edits.rs`.
     - Still there: a borrow that outlives its value (`let r = &name;
       drop(name); r.len()`) reads freed memory. To find it takes rustc's whole
       borrow analysis.
@@ -492,9 +492,23 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The app is in the rest of the pane. It has the keyboard after a press on
     it. A program with no window shows its output there.
   - Storvald runs `rinko run --talk <folder>` for it and reads its lines
-    (`crates/rinko/src/talk.rs`).
+    (`crates/rinko/src/session/talk.rs`).
   - SHIPPED (2026-12-23), but **Pick**: a click on a box of the running app
     does not open its line yet.
+  - **Pick** on the running app (Claude's design, 2026-12-24):
+    - `rinko ask` gets one more word, `at <x>,<y>`. TurboDot answers with the
+      box there: `ui/home_page.gogo:12 Button newGame 48,253 264x52`, and
+      the line that places it when it is part of a widget. Claude can use it
+      too: "what is this?" about a place in a picture.
+    - The **Live** pane gets the tool **Pick**, which looks and works as in a
+      page's preview: also on while Ctrl is held; the box under the mouse is
+      outlined, a click opens its line beside the app, a second click there
+      picks the box under it. While it is on, the app gets no mouse.
+    - One question at a time: the newest place waits, those between are
+      dropped. A press costs the app nothing while Pick is off.
+    - A program that can't answer (no TurboDot) has no such tool.
+    - The outlines are drawn by Storvald over the picture, with the preview's
+      own code for them (`preview_page.rs`, `MarkLook`).
 
 - P1 · <span style='color:red'>TODO</span> · **RK14: What could still sink it.**
   Each gets its own short trial before anything is built on it.
@@ -772,8 +786,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     `ask` in `Cargo.toml`: a program that takes the words out
     (`Player::take_asked`) answers them, any other says that it can't. In
     Storvald a mistake's file opens beside the app, not over it, and the pane
-    says why the app had to start again. Checks: `crates/rinko/tests/ask.rs`,
-    `turbodot/src/live/tests/asks.rs`, `storvald/tests/live.rs`.
+    says why the app had to start again. Checks:
+    `crates/rinko/tests/ask/main.rs`, `turbodot/src/live/tests/asks.rs`,
+    `storvald/tests/live.rs`.
     A session has the skill only in a project with a program that can run live.
 
 - P2 · <span style='color:red'>TODO</span> · **RK22: Easy to read for who comes new.**
@@ -787,15 +802,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 1 | `src/lib.rs`: a map, the way of an edit from the file to the running program | <span style='color:lightgreen'>DONE</span> |
   | 2 | One walker over steps, `steps/visit.rs`, in place of four (`build/visit.rs`, `moves.rs`, `tidy.rs`, `shorten/visit.rs`), with a form that only reads | <span style='color:red'>TODO</span> |
   | 3 | `build/tidy.rs` and `shorten/jumps.rs`: skipping, joining and ordering blocks once | <span style='color:red'>TODO</span> |
-  | 4 | `session.rs` and `testing/mod.rs`: gathering events and `watch` once, in `watch.rs`; `session/{mod,talk,show}.rs` beside `testing/{mod,talk,show}.rs` | <span style='color:red'>TODO</span> |
-  | 5 | One `tools::cargo(folder)`. Today cargo is started in four places: three take `$CARGO`, one the cargo on the PATH, and only two try a second time | <span style='color:red'>TODO</span> |
+  | 4 | `session.rs` and `testing/mod.rs`: gathering events and `watch` once, in `watch.rs`; `session/{mod,talk,show}.rs` beside `testing/{mod,talk,show}.rs`. `rinko test` now also waits for another branch to be there whole, as `rinko run` does | <span style='color:lightgreen'>DONE</span> |
+  | 5 | One `tools::cargo(name, folder)` for each cargo that Rinko starts, always through `tools::run`, which tries again where the PC had no memory left | <span style='color:lightgreen'>DONE</span> |
   | 6 | `rinko-check` uses the round of `project/made.rs` in place of its own, with its own `unsafe` | <span style='color:red'>TODO</span> |
   | 7 | Working out a number: one `low_bytes`, `BinaryOp::is_comparison()`, no two functions `worked_out` | <span style='color:red'>TODO</span> |
   | 8 | `build/bits.rs`: one set of bits for `moves.rs` and `uses.rs` | <span style='color:lightgreen'>DONE</span> |
   | 9 | `written::number_of(&impl Hash)` in place of the same three lines ten times | <span style='color:red'>TODO</span> |
   | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:lightgreen'>DONE</span>: `made.rs`, `round.rs`, `bodies.rs`, `redo.rs`, `reach.rs` |
-  | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:red'>TODO</span> |
-  | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:red'>TODO</span> |
+  | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:lightgreen'>DONE</span> |
+  | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:lightgreen'>DONE</span> |
   | 13 | One name for one idea: `Scope` of a copied function -> `Copied`; `plain::Local` -> `Bytes`; the second `Filler`, `Spot`, `Asked` and `Kept` get names of their own | <span style='color:red'>TODO</span> |
   | 14 | One idea, one name: `started` (not `begun`), `why` (not `error`), `own_folder` (not `own_dir`), `build_folder` (not `cargos`), `live` for the project's own crates (not also `own`) | <span style='color:red'>TODO</span> |
   | 15 | `is_no_mangle`, which nobody calls, is deleted | <span style='color:lightgreen'>DONE</span> |
@@ -804,8 +819,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 18 | The texts with "2 seconds" and "1 GB" are made of their constants | <span style='color:lightgreen'>DONE</span> |
   | 19 | `calls/unix.rs`: `GO_ON` -> `TO_NEXT_FRAME`, as `unwind/unix.rs` has a `GO_ON` with another number | <span style='color:lightgreen'>DONE</span> |
   | 20 | `tests/live/start.rs`: a comment says what the test guards, not what once happened | <span style='color:lightgreen'>DONE</span> |
-  | 21 | `tests/project/mod.rs` writes the small project that each test needs: today the lines of its `Cargo.toml` are typed 15 times | <span style='color:red'>TODO</span> |
-  | 22 | `tests/live.rs`: its eight tests move to `live/edits.rs`; each test program is `tests/<name>/main.rs` | <span style='color:red'>TODO</span> |
+  | 21 | `tests/project` writes the small project that each test needs, and runs it live for `ask` and `live`. Left: `tests/build/source.rs` and `tests/same_as_rustc.rs`, which other work has open | <span style='color:red'>TODO</span> |
+  | 22 | `tests/live.rs`: its eight tests move to `live/edits.rs`; each test program is `tests/<name>/main.rs`. Left: `same_as_rustc`, with its programs in a folder of their own | <span style='color:red'>TODO</span> |
   | 23 | `build/patterns.rs`: a function for each kind of pattern, in place of one with 117 lines | <span style='color:lightgreen'>DONE</span> |
 
   - Each step first moves code word for word, and changes it after. Nothing

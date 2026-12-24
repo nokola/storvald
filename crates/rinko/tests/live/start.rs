@@ -93,7 +93,7 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
 #[test]
 fn a_program_nobody_edits_is_kept_once() {
     let live = Live::start("live-kept", COUNTER);
-    let built: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| live.folder.join("target"), PathBuf::from);
+    let built: PathBuf = target_of(&live.folder);
     // Other tests can keep theirs in the same folder.
     let is_own = |file: &PathBuf| std::fs::read(file).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("live-kept"));
     let written = || {

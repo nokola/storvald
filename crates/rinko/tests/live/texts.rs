@@ -23,10 +23,8 @@ fn main() {
 
 #[test]
 fn what_is_typed_in_a_page_reaches_the_program_and_the_one_after_it() {
-    let pages: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("texts/pages");
-    std::fs::create_dir_all(pages.join("src")).unwrap();
-    std::fs::write(pages.join("Cargo.toml"), format!("[package]\nname = \"pages\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = {:?} }}\n", concat!(env!("CARGO_MANIFEST_DIR"), "/../rinko-player"))).unwrap();
-    std::fs::write(pages.join("src/lib.rs"), PAGES).unwrap();
+    let pages: String = format!("{}\n[dependencies]\nrinko-player = {{ path = {:?} }}\n", package("pages"), concat!(env!("CARGO_MANIFEST_DIR"), "/../rinko-player"));
+    write_all(&folder_of("texts/pages"), &[("Cargo.toml", &pages), ("src/lib.rs", PAGES)]);
 
     let live = Live::start_with("texts", SHOWS_PAGES, "pages = { path = \"pages\" }\n\n[package.metadata.rinko]\ncompiled = [\"pages\"]\n");
     let ask = |ask: Ask| live.asks.send(ask).unwrap();

@@ -1,0 +1,24 @@
+//! Programs that run while their source is edited: the whole of Rinko, from a
+//! file's text to what the running program prints.
+
+#[path = "../project/mod.rs"]
+mod project;
+
+mod copied;
+mod crates;
+mod edits;
+mod files;
+mod many;
+mod memory;
+mod start;
+mod starts_itself;
+mod statics;
+mod texts;
+mod values;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use project::live::{Live, TIME_TO_CHANGE, TIME_TO_START, number_in};
+use project::{folder_of, manifest, package, target_of, write, write_all};
+use rinko::session::{Ask, News};

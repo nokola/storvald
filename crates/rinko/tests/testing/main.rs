@@ -1,12 +1,16 @@
 //! `rinko test` on a small project: what each test comes to, and which of them
 //! run again after an edit.
 
+#[path = "../project/mod.rs"]
+mod project;
+
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use project::{folder_of, manifest, package, target_of, write_all};
 use rinko::project::Options;
 use rinko::testing::{self, Ask, News, Outcome, Settings, ShownTest, Summary};
 
@@ -34,13 +38,9 @@ impl Tested {
     }
 
     fn start_with(name: &str, files: &[(&str, &str)], options: Options, time_limit: Duration) -> Tested {
-        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let folder: PathBuf = folder_of(name);
         _ = std::fs::remove_dir_all(folder.join("tests"));
-        for (path, text) in files {
-            let path: PathBuf = folder.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
+        write_all(&folder, files);
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
         let settings = Settings { options: Options { folder: folder.clone(), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, ..Settings::default() };
@@ -98,10 +98,6 @@ impl Drop for Tested {
             _ = session.join();
         }
     }
-}
-
-fn manifest(name: &str) -> String {
-    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n")
 }
 
 /// What a test that failed says: why, the panic's words, and all it printed.
@@ -245,7 +241,7 @@ fn is_alone() {
 
 #[test]
 fn tests_end_as_with_cargo_and_run_again_when_something_they_reach_changes() {
-    let mut project = Tested::start("shapes", &[("Cargo.toml", &manifest("shapes")), ("src/lib.rs", SHAPES), ("src/main.rs", MAIN), ("tests/outside.rs", OUTSIDE)], TIME_TO_RUN);
+    let mut project = Tested::start("shapes", &[("Cargo.toml", &manifest("shapes", "")), ("src/lib.rs", SHAPES), ("src/main.rs", MAIN), ("tests/outside.rs", OUTSIDE)], TIME_TO_RUN);
     let (ended, summary) = project.round(TIME_TO_START);
 
     let failed: Vec<&str> = ended.iter().filter(|(_, outcome)| **outcome != Outcome::Passed).map(|(name, _)| name.as_str()).collect();
@@ -339,7 +335,7 @@ fn passes_too() {}
 
 #[test]
 fn a_test_that_ends_its_player_takes_no_other_with_it() {
-    let mut project = Tested::start("rough", &[("Cargo.toml", &manifest("rough")), ("src/lib.rs", ROUGH)], Duration::from_secs(5));
+    let mut project = Tested::start("rough", &[("Cargo.toml", &manifest("rough", "")), ("src/lib.rs", ROUGH)], Duration::from_secs(5));
     let (ended, summary) = project.round(TIME_TO_START);
     assert_eq!((summary.passed, summary.failed), (2, 4), "{ended:#?}");
     // Only Windows ends a program that crashes with a number.
@@ -355,10 +351,10 @@ fn a_test_that_ends_its_player_takes_no_other_with_it() {
 #[test]
 fn a_file_that_is_no_source_runs_nothing() {
     let library: &str = "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
-    let mut project = Tested::start("quiet", &[("Cargo.toml", &manifest("quiet")), ("src/lib.rs", library)], TIME_TO_RUN);
+    let mut project = Tested::start("quiet", &[("Cargo.toml", &manifest("quiet", "")), ("src/lib.rs", library)], TIME_TO_RUN);
     let (ended, _) = project.round(TIME_TO_START);
     assert_eq!(ended.len(), 1);
-    let built: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.folder.join("target"), PathBuf::from);
+    let built: PathBuf = target_of(&project.folder);
     for file in [project.folder.join("score.txt"), built.join("built.txt"), built.join("built.rs")] {
         std::fs::write(file, "5").unwrap();
     }
@@ -381,7 +377,7 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
 }
 "#;
     let library: &str = "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
-    let good: String = manifest("mended");
+    let good: String = manifest("mended", "");
     let mut project = Tested::start("mended", &[("Cargo.toml", &good), ("src/lib.rs", library), ("build.rs", BUILD), ("words.txt", "good")], TIME_TO_RUN);
     project.round(TIME_TO_START);
     let write = |file: &str, text: &str| std::fs::write(project.folder.join(file), text).unwrap();
@@ -405,11 +401,11 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
 /// the workspace wants of it.
 #[test]
 fn one_package_of_a_workspace_has_its_own_features() {
-    let part: &str = "[package]\nname = \"part\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nloud = []\n";
-    let app: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npart = { path = \"../part\", features = [\"loud\"] }\n";
+    let part: String = package("part") + "\n[features]\nloud = []\n";
+    let app: String = package("app") + "\n[dependencies]\npart = { path = \"../part\", features = [\"loud\"] }\n";
     let library: &str = "pub fn is_loud() -> bool {\n    cfg!(feature = \"loud\")\n}\n\n#[test]\nfn is_quiet() {\n    assert!(!is_loud());\n}\n";
     let user: &str = "#[test]\nfn has_a_loud_part() {\n    assert!(part::is_loud());\n}\n";
-    let files = [("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"part\", \"app\"]\n"), ("part/Cargo.toml", part), ("part/src/lib.rs", library), ("app/Cargo.toml", app), ("app/src/lib.rs", user)];
+    let files = [("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"part\", \"app\"]\n"), ("part/Cargo.toml", part.as_str()), ("part/src/lib.rs", library), ("app/Cargo.toml", &app), ("app/src/lib.rs", user)];
     for (package, name) in [("part", "is_quiet"), ("app", "has_a_loud_part")] {
         let mut project = Tested::start_with("two_packages", &files, Options { packages: vec![package.to_string()], ..Options::default() }, TIME_TO_RUN);
         let (ended, _) = project.round(TIME_TO_START);
@@ -478,7 +474,7 @@ mod tests {
 fn a_programs_own_allocator_is_used() {
     let main: &str = "fn main() {\n    println!(\"{}\", counted::allocations_of(|| drop(std::hint::black_box(vec![1, 2]))));\n}\n";
     let outside: &str = "#[test]\nfn the_program_counts_too() {\n    let ended = std::process::Command::new(env!(\"CARGO_BIN_EXE_counted\")).output().unwrap();\n    assert_eq!(String::from_utf8_lossy(&ended.stdout), \"1\\n\");\n}\n";
-    let mut project = Tested::start("counted", &[("Cargo.toml", &manifest("counted")), ("src/lib.rs", COUNTED), ("src/main.rs", main), ("tests/outside.rs", outside)], TIME_TO_RUN);
+    let mut project = Tested::start("counted", &[("Cargo.toml", &manifest("counted", "")), ("src/lib.rs", COUNTED), ("src/main.rs", main), ("tests/outside.rs", outside)], TIME_TO_RUN);
     let (ended, summary) = project.round(TIME_TO_START);
     assert_eq!((summary.passed, summary.failed), (4, 0), "{ended:#?}");
 
@@ -491,14 +487,9 @@ fn a_programs_own_allocator_is_used() {
 #[test]
 fn tests_that_cannot_start_have_not_passed() {
     let name: &str = "no_place_for_programs";
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from);
-    let programs: PathBuf = target.join("rinko/programs");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::create_dir_all(&programs).unwrap();
-    std::fs::write(folder.join("Cargo.toml"), manifest(name)).unwrap();
-    std::fs::write(folder.join("src/lib.rs"), "#[test]\nfn is_fine() {}\n").unwrap();
-    std::fs::write(programs.join(name), "").unwrap();
+    let folder: PathBuf = folder_of(name);
+    write_all(&folder, &[("Cargo.toml", &manifest(name, "")), ("src/lib.rs", "#[test]\nfn is_fine() {}\n")]);
+    write_all(&target_of(&folder).join("rinko/programs"), &[(name, "")]);
     let failed = std::sync::Mutex::new(Vec::new());
     let settings = Settings { options: Options { folder, ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), runs_once: true, ..Settings::default() };
     let has_passed: Result<bool, String> = testing::run(settings, None, |one| {

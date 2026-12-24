@@ -34,19 +34,17 @@ impl Saved {
 
     /// `dependencies`: lines for its `Cargo.toml`.
     pub fn start_with(name: &str, main: &str, dependencies: &str, files: &[(&str, &str)]) -> Saved {
-        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let folder: PathBuf = folder_of(name);
         for part in ["src", "tests", "examples", "units", "data", "build.rs"] {
             _ = std::fs::remove_dir_all(folder.join(part));
             _ = std::fs::remove_file(folder.join(part));
         }
-        for (path, text) in files {
-            write(&folder, path, text);
-        }
+        write_all(&folder, files);
         Saved { live: Live::start_with(name, main, dependencies) }
     }
 
     pub fn save(&self, path: &str, text: &str) {
-        write(&self.live.folder, path, text);
+        write(&self.live.folder.join(path), text);
     }
 
     pub fn replace(&self, path: &str, old: &str, new: &str) {
@@ -76,7 +74,7 @@ impl Saved {
     /// started again before.
     pub fn until_shown(&self, words: &str) -> u32 {
         let is_it = |news: &News| match news {
-            News::StartsAgain { .. } | News::Failed(_) | News::Ended { .. } => panic!("{news:?}"),
+            News::StartsAgain { .. } | News::Failed(_) | News::Panicked(_) | News::Ended { .. } => panic!("{news:?}"),
             News::Printed { line, .. } => line.contains(words),
             _ => false,
         };
@@ -87,14 +85,9 @@ impl Saved {
     }
 }
 
-/// Cargo runs, and rustc builds a small crate.
-const TIME_TO_ASK: Duration = Duration::from_secs(60);
-
-fn write(folder: &Path, path: &str, text: &str) {
-    let file: PathBuf = folder.join(path);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, text).unwrap();
-}
+/// Cargo runs, and rustc builds a small crate, after those that build for the
+/// other tests: one at a time, in the folder that all projects share.
+const TIME_TO_ASK: Duration = Duration::from_secs(300);
 
 #[test]
 fn files_are_made_renamed_and_deleted_while_the_program_runs() {
