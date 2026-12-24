@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit c6586a144a91e0ff8160c461031f5740a717684b: instructions by function, 539915 in all.
+# `dock_drag_step` at commit ae6e01e856cf789f3430ffa1d1e8b0a42b1b67bb: instructions by function, 539918 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -25,7 +25,7 @@
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 559 <gogo_ui::runtime::Resolved>::gone_by_id
-504 <gogo_ui::dock::Dock>::landing_at
+501 <gogo_ui::dock::Dock>::landing_at
 429 <gogo_ui::page::Placement>::write
 326 <gogo_ui::input::Input>::tell_kept
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame
@@ -55,9 +55,9 @@
 85 <gogo_ui::dock::Part>::is_folded
 75 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::group_count::{closure#0}>'2
 74 <gogo_ui::draw::DrawCache>::run
+74 <gogo_ui::input::Input>::touch
 72 <gogo_ui::layout::LayoutCache>::remember_part
 69 <turbodot::pages::PageStack>::next_autorepeats
-68 <gogo_ui::input::Input>::touch
 68 gogo_ui::draw::own_opacity
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <gogo_ui::runtime::Runtime>::is_moving

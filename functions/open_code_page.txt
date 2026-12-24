@@ -1,15 +1,15 @@
-# `open_code_page` at commit c6586a144a91e0ff8160c461031f5740a717684b: instructions by function, 128815954 in all.
+# `open_code_page` at commit ae6e01e856cf789f3430ffa1d1e8b0a42b1b67bb: instructions by function, 128627389 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 23369102 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-14007185 __memcmp_avx2_movbe
-5562468 __memcpy_avx_unaligned_erms
+13818536 __memcmp_avx2_movbe
+5562512 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
-3240440 core::slice::memchr::memchr_aligned
+3240434 core::slice::memchr::memchr_aligned
 1391079 <gogo_ui::blocks::Blocks>::push_block
 1391062 gogo_ui::document::read_start_of_code_line
-1254705 <gogo_ui::document::DocumentView>::lay_out
+1254751 <gogo_ui::document::DocumentView>::lay_out
 1177083 <gogo_ui::blocks::SourceMap>::note_line
 1155728 gogo_ui::document::read_code
 620909 <gogo_ui::document::DocumentView>::end_read
@@ -221,7 +221,7 @@
 480 <fontique::family_name::FamilyNameMap>::get
 472 <gogo_ui::layout::LayoutCache>::full
 467 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
-464 0x00000000051fb680
+464 0x00000000051fe680
 459 <fontique::font::FontInfo>::synthesis
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear

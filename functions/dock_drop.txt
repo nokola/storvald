@@ -1,13 +1,13 @@
-# `dock_drop` at commit c6586a144a91e0ff8160c461031f5740a717684b: instructions by function, 2221720 in all.
+# `dock_drop` at commit ae6e01e856cf789f3430ffa1d1e8b0a42b1b67bb: instructions by function, 2227538 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
-167015 gogo_ui::runtime::resolve_into
+167191 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_as_written
+121542 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
 119468 __memcpy_avx_unaligned_erms
-115900 __memcmp_avx2_movbe
 47645 gogo_ui::draw::walk'2
 43100 <gogo_ui::tree::PlacedTree>::build
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -74,7 +74,7 @@
 572 <gogo_ui::dock::Part>::is_folded
 567 <gogo_ui::layout::Lay>::across_row
 535 <gogo_ui::layout::Lay>::narrow_panes
-525 <gogo_ui::dock::Dock>::landing_at
+519 <gogo_ui::dock::Dock>::landing_at
 493 <gogo_ui::dock::Dock>::line_of
 470 gogo_ui::dock::show_group
 429 <gogo_ui::page::Placement>::write
@@ -155,10 +155,10 @@
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 76 <gogo_ui::runtime::Runtime>::drop_in_dock
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
+74 <gogo_ui::input::Input>::touch
 72 <alloc::raw_vec::RawVec<char>>::grow_one
 70 <gogo_ui::runtime::Runtime>::picked_tab_row::<gogo_ui::page::NodeId>
 69 <turbodot::pages::PageStack>::next_autorepeats
-68 <gogo_ui::input::Input>::touch
 67 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>
 64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 62 <gogo_ui::runtime::Runtime>::is_moving
