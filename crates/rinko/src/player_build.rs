@@ -8,17 +8,18 @@
 //! So the program is linked twice: first to learn which crates are part of it,
 //! then with a table of all their symbols (`symbols`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io};
 
 use rayon::prelude::*;
 use serde_json::Value;
 
-use crate::symbols::{self, Symbol};
+use crate::symbols::{self, Rlib, Symbol};
+use crate::{player_source, written};
 
 /// What the player is made of.
 #[derive(Clone, Debug, Default)]
@@ -34,10 +35,24 @@ pub struct PlayerPlan {
     /// The path of a function that takes nothing and runs the program, such as
     /// `d3::live::run`. `None`: `Player::serve` runs it.
     pub run: Option<String>,
+    pub player_crate: PlayerCrate,
     /// Where the player's source goes, and the finished program.
     pub folder: PathBuf,
     /// Where cargo works. Several players may share it.
     pub target_dir: PathBuf,
+}
+
+/// Where the crate `rinko-player` comes from. A program can hold only one:
+/// with two, the code that asks for Rinko finds another connection than the
+/// player's own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerCrate {
+    /// The folder a dependency has it from. `None`: Rinko brings it.
+    pub folder: Option<PathBuf>,
+    /// Where other dependencies have it from, as `[patch.…]` calls it:
+    /// `crates-io`, or the address of a git repository. They get the same one,
+    /// so that it is always of this Rinko's version.
+    pub elsewhere: Vec<String>,
 }
 
 /// The finished player.
@@ -46,6 +61,9 @@ pub struct PlayerBuilt {
     pub program: PathBuf,
     /// For `symbols::Compiled::read`.
     pub names: PathBuf,
+    /// What cargo said about the crates: a line of JSON for each one it built,
+    /// and for each build script it ran.
+    pub messages: PathBuf,
     /// How long each step took. Empty: the player was there already.
     pub steps: Vec<(&'static str, Duration)>,
 }
@@ -53,13 +71,26 @@ pub struct PlayerBuilt {
 /// The player's name in cargo.
 const PROGRAM: &str = "rinko-program";
 
-/// Where the crate `rinko-player` is.
-const PLAYER_CRATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../rinko-player");
+/// Where the crate `rinko-player` goes when Rinko brings it.
+const PLAYER_FOLDER: &str = "rinko-player";
 
 /// What a dependency is built with, whatever the project says for its own
 /// crates: at full speed, for nobody steps through it. Its checks (`debug_assert!`,
 /// overflow) stay as the project has them.
-const PROFILE: [&str; 6] = ["opt-level=3", "debug=false", "incremental=false", "lto=\"off\"", "panic=\"unwind\"", "package.\"*\".opt-level=3"];
+const PROFILE: [&str; 5] = ["incremental=false", "lto=\"off\"", "panic=\"unwind\"", "package.\"*\".opt-level=3", "package.\"*\".debug=false"];
+
+/// The player's own few lines, and `rinko-player`.
+const OWN_PROFILE: [&str; 2] = ["opt-level=3", "debug=false"];
+
+/// How cargo builds dependencies for a player, as arguments. With the same
+/// ones, and in the same folder, cargo finds what it has built already.
+///
+/// `host`: this computer's own target. Named even so, because cargo then keeps
+/// what a program is made of apart from build scripts and derives.
+pub fn cargo_arguments(host: &str) -> Vec<String> {
+    let settings = PROFILE.iter().flat_map(|setting| ["--config".to_owned(), format!("profile.dev.{setting}")]);
+    ["--target".to_owned(), host.to_owned()].into_iter().chain(settings).collect()
+}
 
 /// Builds the player, unless the one in `plan.folder` was made of the same.
 pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
@@ -67,57 +98,62 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     let rustc: String = output_of(command("rustc", plan).arg("-vV"))?;
     let host: &str = rustc.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
     let (manifest, source): (String, String) = (manifest(plan), source(plan));
-    let mut built: PlayerBuilt = PlayerBuilt { program: plan.folder.join("player").with_extension(std::env::consts::EXE_EXTENSION), names: plan.folder.join("names.txt"), steps: Vec::new() };
+    let file = |name: &str| plan.folder.join(name);
+    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), steps: Vec::new() };
 
-    let stamp: String = stamp(plan, &rustc, &manifest, &source)?;
-    let stamp_file: PathBuf = plan.folder.join("made-of.txt");
-    let is_there: bool = built.program.exists() && built.names.exists();
-    if is_there && fs::read_to_string(&stamp_file).is_ok_and(|old| old == stamp) {
+    let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
+    let note: PathBuf = file("made-of.txt");
+    let is_there: bool = [&built.program, &built.names, &built.messages].iter().all(|file| file.exists());
+    if is_there && written::still_holds(&note, made_of) {
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
-    _ = fs::remove_file(&stamp_file);
-    write(&plan.folder.join("Cargo.toml"), manifest.as_bytes())?;
-    write(&plan.folder.join("src/main.rs"), source.as_bytes())?;
+    _ = fs::remove_file(&note);
+    write(&file("Cargo.toml"), manifest.as_bytes())?;
+    write(&file("src/main.rs"), source.as_bytes())?;
+    if plan.player_crate.folder.is_none() {
+        player_source::write(&file(PLAYER_FOLDER)).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
+    }
     if let Some(lock) = &plan.lock {
-        fs::copy(lock, plan.folder.join("Cargo.lock")).map_err(|error| format!("can't copy `{}`: {error}", lock.display()))?;
+        fs::copy(lock, file("Cargo.lock")).map_err(|error| format!("can't copy `{}`: {error}", lock.display()))?;
     }
 
+    let started: SystemTime = SystemTime::now();
     let mut time = |step: &'static str, begun: Instant| built.steps.push((step, begun.elapsed()));
     let begun: Instant = Instant::now();
-    let no_symbols: PathBuf = plan.folder.join("no-symbols.o");
+    let no_symbols: PathBuf = file("no-symbols.o");
     write(&no_symbols, &symbols::table_object(&[])?)?;
     let output: String = output_of(cargo(plan, host, &no_symbols).arg("--print=link-args"))?;
     time("build the crates", begun);
 
     let begun: Instant = Instant::now();
-    let rlibs: Vec<PathBuf> = rlibs_linked(&output);
-    if rlibs.is_empty() {
-        return Err("rustc does not say which crates it links".into());
-    }
-    let symbols: Vec<Symbol> = symbols_of(&rlibs)?;
-    let table: PathBuf = plan.folder.join("symbols.o");
-    write(&table, &symbols::table_object(&symbols)?)?;
-    symbols::write_names(&symbols, &built.names).map_err(|error| format!("can't write `{}`: {error}", built.names.display()))?;
+    let crates: Vec<Rlib> = crates_linked(&output)?;
+    let table: PathBuf = file("symbols.o");
+    write(&table, &symbols::table_object(&each_once(&crates))?)?;
+    symbols::write_names(&crates, &built.names).map_err(|error| format!("can't write `{}`: {error}", built.names.display()))?;
     time("read their symbols", begun);
 
     let begun: Instant = Instant::now();
     let output: String = output_of(&mut cargo(plan, host, &table))?;
-    put(&program_built(&output).ok_or("cargo built no program")?, &built.program).map_err(|error| format!("can't write `{}`: {error}. Is the program still running?", built.program.display()))?;
+    let program: PathBuf = messages(&output).filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back().ok_or("cargo built no program")?;
+    put(&program, &built.program).map_err(|error| format!("can't write `{}`: {error}. Is the program still running?", built.program.display()))?;
+    write(&built.messages, output.as_bytes())?;
     time("link the program", begun);
 
-    write(&stamp_file, stamp.as_bytes())?;
+    written::note(&note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", note.display()))?;
     Ok(built)
 }
 
 // ---- the player's source
 
 fn manifest(plan: &PlayerPlan) -> String {
-    let PlayerPlan { dependencies, extra_tables, .. } = plan;
+    let PlayerPlan { dependencies, extra_tables, player_crate, .. } = plan;
     let dependencies: String = dependencies.iter().map(|line| format!("{line}\n")).collect();
-    // A path in a TOML text without escapes, for Windows' `\`.
+    let folder: String = player_crate.folder.as_ref().map_or_else(|| PLAYER_FOLDER.into(), |folder| folder.display().to_string());
+    // In `'`, where a `\` of Windows is only itself.
+    let patches: String = player_crate.elsewhere.iter().map(|place| format!("\n[patch.{place}.rinko-player]\npath = '{folder}'\n")).collect();
     format!(
-        "[workspace]\n\n[package]\nname = \"{PROGRAM}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = '{PLAYER_CRATE}' }}\n{dependencies}\n{extra_tables}"
+        "[workspace]\n\n[package]\nname = \"{PROGRAM}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = '{folder}' }}\n{dependencies}\n{extra_tables}\n{patches}"
     )
 }
 
@@ -135,29 +171,26 @@ fn source(plan: &PlayerPlan) -> String {
     )
 }
 
-/// All that the finished player depends on, as one number. That is this
-/// file's way to build it too.
-fn stamp(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Result<String, String> {
+/// All that the finished player depends on, but for source files, as one
+/// number. That is this file's way to build it too.
+fn made_of(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Result<u64, String> {
     let mut made_of: DefaultHasher = DefaultHasher::new();
     (rustc, manifest, source, &plan.target_dir, include_str!("player_build.rs"), include_str!("symbols.rs")).hash(&mut made_of);
+    player_source::files_of_crate().for_each(|file| file.hash(&mut made_of));
     if let Some(lock) = &plan.lock {
-        read(lock)?.hash(&mut made_of);
+        fs::read(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.hash(&mut made_of);
     }
-    hash_folder(Path::new(PLAYER_CRATE), &mut made_of).map_err(|error| format!("can't read `{PLAYER_CRATE}`: {error}"))?;
-    Ok(format!("{:016x}\n", made_of.finish()))
+    Ok(made_of.finish())
 }
 
-fn hash_folder(folder: &Path, hasher: &mut DefaultHasher) -> io::Result<()> {
-    let mut inside: Vec<PathBuf> = fs::read_dir(folder)?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
-    inside.sort();
-    for path in inside {
-        if path.is_dir() {
-            hash_folder(&path, hasher)?;
-        } else {
-            (path.file_name(), fs::read(&path)?).hash(hasher);
-        }
-    }
-    Ok(())
+/// The source files of every crate that comes from a folder of this computer.
+/// Cargo writes them beside the program: `program: file file`, with a `\`
+/// before each space in a name.
+fn source_files(program: &Path) -> Result<Vec<PathBuf>, String> {
+    let list: PathBuf = program.with_extension("d");
+    let text: String = fs::read_to_string(&list).map_err(|error| format!("can't read `{}`: {error}", list.display()))?;
+    let files: &str = text.lines().next().and_then(|line| line.split_once(": ")).map_or("", |(_, files)| files);
+    Ok(files.replace("\\ ", "\0").split(' ').filter(|file| !file.is_empty()).map(|file| PathBuf::from(file.replace('\0', " "))).collect())
 }
 
 // ---- cargo and rustc
@@ -172,11 +205,8 @@ fn command(program: &str, plan: &PlayerPlan) -> Command {
 /// Builds the program with this table of symbols.
 fn cargo(plan: &PlayerPlan, host: &str, table: &Path) -> Command {
     let mut command: Command = command("cargo", plan);
-    command.args(["rustc", "--bin", PROGRAM, "--message-format=json-render-diagnostics", "--target-dir"]).arg(&plan.target_dir);
-    // Even though it is this computer's own: cargo then keeps what the program
-    // is made of apart from build scripts and derives.
-    command.args(["--target", host]);
-    for setting in PROFILE {
+    command.args(["rustc", "--bin", PROGRAM, "--message-format=json-render-diagnostics", "--target-dir"]).arg(&plan.target_dir).args(cargo_arguments(host));
+    for setting in OWN_PROFILE {
         command.args(["--config", &format!("profile.dev.{setting}")]);
     }
     command.arg("--").arg(format!("-Clink-arg={}", table.display()));
@@ -200,31 +230,54 @@ fn output_of(command: &mut Command) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| format!("`{name}` does not answer in UTF-8"))
 }
 
-/// Where cargo says it put the program.
-fn program_built(output: &str) -> Option<PathBuf> {
-    let messages = output.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
-    messages.filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back()
+/// Cargo's messages in this text.
+pub fn messages(output: &str) -> impl DoubleEndedIterator<Item = Value> {
+    output.lines().filter(|line| line.starts_with('{')).filter_map(|line| serde_json::from_str::<Value>(line).ok())
 }
 
 /// The crates in the linker's command line, which rustc prints among cargo's
 /// messages. Every part of it is in quotes, with each `\` twice.
-fn rlibs_linked(output: &str) -> Vec<PathBuf> {
+fn crates_linked(output: &str) -> Result<Vec<Rlib>, String> {
+    let versions: HashMap<String, String> = versions_by_file(output);
     let command_line = output.lines().filter(|line| !line.starts_with('{'));
-    command_line.flat_map(|line| line.split('"')).filter(|part| part.ends_with(".rlib")).map(|part| PathBuf::from(part.replace("\\\\", "\\"))).collect()
+    let rlibs: Vec<PathBuf> = command_line.flat_map(|line| line.split('"')).filter(|part| part.ends_with(".rlib")).map(|part| PathBuf::from(part.replace("\\\\", "\\"))).collect();
+    if rlibs.is_empty() {
+        return Err("rustc does not say which crates it links".into());
+    }
+    rlibs
+        .par_iter()
+        .map(|rlib| {
+            let file: &str = rlib.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            // `libserde_json-82250adf0dbdd46f.rlib`
+            let name: &str = file.strip_prefix("lib").and_then(|name| name.rsplit_once('-')).map_or(file, |(name, _)| name);
+            Ok(Rlib { name: name.to_owned(), version: versions.get(file).cloned(), symbols: symbols::symbols_in(rlib)? })
+        })
+        .collect()
+}
+
+/// The version of each crate cargo built, by its file's name, which no two
+/// share. What comes with Rust is not among them.
+fn versions_by_file(output: &str) -> HashMap<String, String> {
+    let mut versions: HashMap<String, String> = HashMap::new();
+    for message in messages(output) {
+        // `registry+https://…#serde@1.0.228`, `path+file:///…/app#0.1.0`
+        let Some((_, about)) = message["package_id"].as_str().and_then(|id| id.rsplit_once('#')) else { continue };
+        let version: &str = about.rsplit_once('@').map_or(about, |(_, version)| version);
+        for file in message["filenames"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let name = Path::new(file).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            versions.insert(name, version.to_owned());
+        }
+    }
+    versions
 }
 
 /// The symbols of all of them, each once.
-fn symbols_of(rlibs: &[PathBuf]) -> Result<Vec<Symbol>, String> {
-    let all: Vec<Vec<Symbol>> = rlibs.par_iter().map(|rlib| symbols::symbols_in(rlib)).collect::<Result<_, String>>()?;
-    let mut seen: HashSet<String> = HashSet::new();
-    Ok(all.into_iter().flatten().filter(|symbol| seen.insert(symbol.name.clone())).collect())
+fn each_once(crates: &[Rlib]) -> Vec<Symbol> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    crates.iter().flat_map(|one| &one.symbols).filter(|symbol| seen.insert(&symbol.name)).cloned().collect()
 }
 
 // ---- files
-
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|error| format!("can't read `{}`: {error}", path.display()))
-}
 
 /// Also a file that already says it: to cargo, one that is newer than the
 /// program makes it build the program again. Nothing else would, when only the

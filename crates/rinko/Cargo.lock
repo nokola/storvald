@@ -1767,6 +1767,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "rustc_apfloat",
  "salsa",
+ "semver",
  "serde_json",
  "smallvec",
  "target-lexicon",

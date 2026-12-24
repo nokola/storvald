@@ -1,6 +1,6 @@
 //! The program live code runs in, seen from Rinko: starts it, and talks to it.
 
-use std::io;
+use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus};
@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rinko_player::encode::{read_frame, write_frame};
-use rinko_player::message::{Change, FromPlayer, ToPlayer, VERSION, WHERE};
+use rinko_player::message::{Change, FromPlayer, ToPlayer, WHERE, greeting};
 
 /// A player that runs.
 pub struct Player {
@@ -112,16 +112,11 @@ fn accept(listener: &TcpListener, child: &mut Child, word: &str) -> io::Result<T
                 stream.set_nonblocking(false)?;
                 stream.set_nodelay(true)?;
                 stream.set_read_timeout(Some(TIME_TO_START))?;
-                let hello: Option<FromPlayer> = read_frame(&mut stream)?;
+                let mut said: Vec<u8> = vec![0; greeting(word).len()];
+                let is_whole: bool = stream.read_exact(&mut said).is_ok();
                 stream.set_read_timeout(None)?;
-                match hello {
-                    Some(FromPlayer::Hello { version, word: said, .. }) if said == word => {
-                        return match version == VERSION {
-                            true => Ok(stream),
-                            false => Err(io::Error::other(format!("the player speaks version {version}, Rinko {VERSION}"))),
-                        };
-                    }
-                    _ => {}
+                if is_whole && is_player(&String::from_utf8_lossy(&said), word)? {
+                    return Ok(stream);
                 }
             }
             Err(why) if why.kind() == io::ErrorKind::WouldBlock => {}
@@ -137,6 +132,16 @@ fn accept(listener: &TcpListener, child: &mut Child, word: &str) -> io::Result<T
     }
 }
 
+/// Whether the program Rinko started said this, and not a stranger. An error:
+/// it did, and is of another version.
+fn is_player(said: &str, word: &str) -> io::Result<bool> {
+    let knows_word: bool = said.starts_with("rinko ") && said.trim_end().ends_with(word);
+    match knows_word && said != greeting(word) {
+        true => Err(io::Error::other("the program holds another `rinko-player` than this Rinko can talk to: update the older one of the two")),
+        false => Ok(knows_word),
+    }
+}
+
 /// The player's command, in the project's folder: programs find their files
 /// from there with `cargo run`.
 pub fn command(program: &Path, folder: &Path, args: &[String]) -> Command {
@@ -149,4 +154,17 @@ fn secret_word() -> String {
     use std::hash::{BuildHasher, RandomState};
     // Each has keys of its own from the system.
     (0..2).map(|at: u8| format!("{:016x}", RandomState::new().hash_one(at))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_player_of_another_version_is_told_from_a_stranger() {
+        assert!(is_player(&greeting("word"), "word").unwrap());
+        assert!(!is_player("GET / HTTP/1.1\r\n", "word").unwrap());
+        assert!(!is_player(&greeting("guess"), "word").unwrap());
+        assert!(is_player("rinko 00000001 word\n", "word").unwrap_err().to_string().contains("another `rinko-player`"));
+    }
 }

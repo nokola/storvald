@@ -4,20 +4,23 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use windows_sys::Win32::System::Diagnostics::Debug::{IMAGE_RUNTIME_FUNCTION_ENTRY, IMAGE_RUNTIME_FUNCTION_ENTRY_0, RtlAddGrowableFunctionTable, RtlGrowFunctionTable};
-use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+use windows_sys::Win32::System::Diagnostics::Debug::{IMAGE_RUNTIME_FUNCTION_ENTRY, IMAGE_RUNTIME_FUNCTION_ENTRY_0, RtlAddGrowableFunctionTable, RtlDeleteGrowableFunctionTable, RtlGrowFunctionTable};
+use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
 
-use crate::memory::Memory;
 use crate::message::Unwind;
 
-/// Room for this many versions of functions. What is not used takes no
-/// memory.
-const MAX_FUNCTIONS: usize = 1 << 21;
+/// No function takes less room than this.
+const MIN_FUNCTION_BYTES: usize = 16;
 
-/// One table for the whole range of live code. Windows searches it by halves,
-/// so it stays quick after thousands of changes.
+/// The table for one region of code. Windows searches it by halves, so it
+/// stays quick after many changes.
 pub struct UnwindTable {
-    /// Sorted by address: `add` only ever appends.
+    /// The code it is for.
+    start: usize,
+    size: usize,
+    /// Sorted by address: `add` only ever appends. Null until the first one.
+    /// Room for as many as can lie in the region; what is not used takes no
+    /// memory.
     entries: *mut IMAGE_RUNTIME_FUNCTION_ENTRY,
     count: usize,
     /// Windows' own name for the table. Null until the first entry.
@@ -27,53 +30,74 @@ pub struct UnwindTable {
 // SAFETY: the entries belong to the table alone.
 unsafe impl Send for UnwindTable {}
 
+/// The bytes that `add` wants to find beside the code. Empty: the function
+/// has none, because it leaves the stack as it is.
+pub fn data_of(unwind: &Unwind, _function: usize) -> Result<Vec<u8>, String> {
+    match unwind {
+        Unwind::None => Ok(Vec::new()),
+        Unwind::Windows(info) => Ok(info.clone()),
+        Unwind::EhFrame { .. } => Err("the unwind data is another system's".into()),
+    }
+}
+
 impl UnwindTable {
-    pub fn new() -> Result<UnwindTable, String> {
-        const SIZE: usize = MAX_FUNCTIONS * size_of::<IMAGE_RUNTIME_FUNCTION_ENTRY>();
-        // SAFETY: takes memory nobody uses.
-        let entries = unsafe { VirtualAlloc(ptr::null(), SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
-        if entries.is_null() {
-            return Err("no memory for live code".into());
-        }
-        Ok(UnwindTable { entries: entries.cast(), count: 0, table: ptr::null_mut() })
+    pub fn new(start: usize, size: usize) -> UnwindTable {
+        UnwindTable { start, size, entries: ptr::null_mut(), count: 0, table: ptr::null_mut() }
     }
 
-    /// `functions`: start, size and unwind data, sorted by start, all of them
-    /// behind those of the calls before.
-    pub fn add<'a>(&mut self, functions: impl Iterator<Item = (usize, usize, &'a Unwind)>, memory: &mut Memory) -> Result<(), String> {
-        let base: usize = memory.base();
-        for (start, size, unwind) in functions {
-            let info: &[u8] = match unwind {
-                Unwind::None => continue,
-                Unwind::Windows(info) => info,
-                Unwind::EhFrame { .. } => return Err("the unwind data is another system's".into()),
-            };
-            if self.count == MAX_FUNCTIONS {
-                return Err("the table of live functions is full".into());
-            }
-            let info_at: usize = memory.take_data(info.len(), align_of::<u32>())?;
-            // SAFETY: the memory and the entry are new and ours.
-            unsafe {
-                ptr::copy_nonoverlapping(info.as_ptr(), ptr::with_exposed_provenance_mut(info_at), info.len());
-                let info_at = IMAGE_RUNTIME_FUNCTION_ENTRY_0 { UnwindInfoAddress: (info_at - base) as u32 };
-                self.entries.add(self.count).write(IMAGE_RUNTIME_FUNCTION_ENTRY { BeginAddress: (start - base) as u32, EndAddress: (start + size - base) as u32, Anonymous: info_at });
-            }
-            self.count += 1;
-        }
-        self.tell_windows(memory)
+    fn max_count(&self) -> usize {
+        self.size / MIN_FUNCTION_BYTES
     }
 
-    fn tell_windows(&mut self, memory: &Memory) -> Result<(), String> {
-        if self.count == 0 {
+    /// `functions`: start, size and the place of the unwind data, sorted by
+    /// start, all of them behind those of the calls before.
+    pub fn add(&mut self, functions: &[(usize, usize, usize)]) -> Result<(), String> {
+        if functions.is_empty() {
             return Ok(());
         }
+        if self.entries.is_null() {
+            let size: usize = self.max_count() * size_of::<IMAGE_RUNTIME_FUNCTION_ENTRY>();
+            // SAFETY: takes memory nobody uses.
+            self.entries = unsafe { VirtualAlloc(ptr::null(), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast();
+        }
+        if self.entries.is_null() || self.count + functions.len() > self.max_count() {
+            return Err("no memory for the table of live functions".into());
+        }
+        let from_start = |address: usize| (address - self.start) as u32;
+        for (start, size, data) in functions {
+            let data = IMAGE_RUNTIME_FUNCTION_ENTRY_0 { UnwindInfoAddress: from_start(*data) };
+            let entry = IMAGE_RUNTIME_FUNCTION_ENTRY { BeginAddress: from_start(*start), EndAddress: from_start(start + size), Anonymous: data };
+            // SAFETY: there is room for it, and Windows does not look at it
+            // before it is told to.
+            unsafe { self.entries.add(self.count).write(entry) };
+            self.count += 1;
+        }
+        self.tell_windows()
+    }
+
+    fn tell_windows(&mut self) -> Result<(), String> {
         if !self.table.is_null() {
             // SAFETY: the new entries are written, behind the old ones.
             unsafe { RtlGrowFunctionTable(self.table, self.count as u32) };
             return Ok(());
         }
-        // SAFETY: the entries stay where they are as long as the program runs.
-        let status: u32 = unsafe { RtlAddGrowableFunctionTable(&mut self.table, self.entries, self.count as u32, MAX_FUNCTIONS as u32, memory.base(), memory.end()) };
+        // SAFETY: the entries stay where they are until `drop`.
+        let status: u32 = unsafe { RtlAddGrowableFunctionTable(&mut self.table, self.entries, self.count as u32, self.max_count() as u32, self.start, self.start + self.size) };
         if status == 0 { Ok(()) } else { Err(format!("Windows does not take the table of live functions (0x{status:x})")) }
+    }
+}
+
+/// The region is freed: no thread is in its code.
+impl Drop for UnwindTable {
+    fn drop(&mut self) {
+        // SAFETY: nothing looks for these functions any more.
+        unsafe {
+            if !self.table.is_null() {
+                RtlDeleteGrowableFunctionTable(self.table);
+            }
+            if !self.entries.is_null() {
+                VirtualFree(self.entries.cast(), 0, MEM_RELEASE);
+            }
+        }
     }
 }

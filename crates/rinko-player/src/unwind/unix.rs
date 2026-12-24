@@ -3,7 +3,6 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use crate::memory::Memory;
 use crate::message::Unwind;
 
 unsafe extern "C" {
@@ -14,29 +13,38 @@ unsafe extern "C" {
 /// Android, takes the function's entry alone.
 const TAKES_WHOLE_FRAME: bool = cfg!(all(target_os = "linux", not(target_env = "musl")));
 
+/// Never dropped: code is not freed on these systems (`threads::CAN_LOOK`).
 pub struct UnwindTable;
 
+/// The bytes that `add` wants to find beside the code of the function at this
+/// address. Empty: the function has none.
+pub fn data_of(unwind: &Unwind, function: usize) -> Result<Vec<u8>, String> {
+    let (bytes, function_at) = match unwind {
+        Unwind::None => return Ok(Vec::new()),
+        Unwind::EhFrame { bytes, function_at } => (bytes, *function_at as usize),
+        Unwind::Windows(_) => return Err("the unwind data is another system's".into()),
+    };
+    let mut frame: Vec<u8> = bytes.clone();
+    let place: &mut [u8] = frame.get_mut(function_at..function_at + size_of::<usize>()).ok_or("the unwind data is broken")?;
+    place.copy_from_slice(&function.to_ne_bytes());
+    // A 0 ends the frame.
+    frame.extend_from_slice(&[0; 4]);
+    function_entry(&frame).map(|_| frame).ok_or_else(|| "the unwind data is broken".into())
+}
+
 impl UnwindTable {
-    pub fn new() -> Result<UnwindTable, String> {
-        Ok(UnwindTable)
+    pub fn new(_start: usize, _size: usize) -> UnwindTable {
+        UnwindTable
     }
 
-    /// `functions`: start, size and unwind data.
-    pub fn add<'a>(&mut self, functions: impl Iterator<Item = (usize, usize, &'a Unwind)>, memory: &mut Memory) -> Result<(), String> {
-        for (start, _, unwind) in functions {
-            let (bytes, function_at) = match unwind {
-                Unwind::None => continue,
-                Unwind::EhFrame { bytes, function_at } => (bytes, *function_at as usize),
-                Unwind::Windows(_) => return Err("the unwind data is another system's".into()),
-            };
-            let entry: usize = function_entry(bytes).filter(|_| function_at + size_of::<usize>() <= bytes.len()).ok_or("the unwind data is broken")?;
-            // The 4 zero bytes behind it end the frame.
-            let at: usize = memory.take_data(bytes.len() + 4, align_of::<usize>())?;
-            // SAFETY: the memory is new, ours, and never freed.
+    /// `functions`: start, size and the place of the unwind data.
+    pub fn add(&mut self, functions: &[(usize, usize, usize)]) -> Result<(), String> {
+        for (_, _, frame) in functions {
+            let frame: *const u8 = ptr::with_exposed_provenance(*frame);
+            // SAFETY: `data_of` made the frame and saw its entry. Its first
+            // word is the length of the common part.
             unsafe {
-                let frame: *mut u8 = ptr::with_exposed_provenance_mut(at);
-                ptr::copy_nonoverlapping(bytes.as_ptr(), frame, bytes.len());
-                frame.add(function_at).cast::<usize>().write_unaligned(start);
+                let entry: usize = 4 + frame.cast::<u32>().read_unaligned() as usize;
                 __register_frame(frame.add(if TAKES_WHOLE_FRAME { 0 } else { entry }).cast());
             }
         }
@@ -44,14 +52,10 @@ impl UnwindTable {
     }
 }
 
-/// Where the function's entry starts. The frame is a list of entries, each
-/// behind its length. The common part comes first and has a 0 after the
-/// length.
+/// Where the function's entry starts: right behind the common part, which has
+/// a 0 after its length.
 fn function_entry(frame: &[u8]) -> Option<usize> {
     let word = |at: usize| Some(u32::from_ne_bytes(frame.get(at..at + 4)?.try_into().ok()?));
-    let mut at: usize = 0;
-    while word(at + 4)? == 0 {
-        at += 4 + word(at)? as usize;
-    }
-    Some(at)
+    let entry: usize = 4 + word(0)? as usize;
+    (word(4)? == 0 && word(entry)? != 0 && word(entry + 4)? != 0).then_some(entry)
 }

@@ -1,5 +1,6 @@
 //! Which live functions run on this thread, and at which lines.
 
+use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::message::Function;
@@ -21,8 +22,8 @@ pub struct Placed {
     pub function: Arc<Function>,
 }
 
-/// Every version of every live function, sorted by address: a thread may
-/// still run an old one.
+/// Every version of every live function that is still in memory, sorted by
+/// address: a thread may run an old one.
 static PLACED: RwLock<Vec<Placed>> = RwLock::new(Vec::new());
 
 pub fn add(new: impl Iterator<Item = Placed>) {
@@ -30,6 +31,11 @@ pub fn add(new: impl Iterator<Item = Placed>) {
     placed.extend(new);
     // New code lies behind the old: there is little to sort.
     placed.sort_by_key(|one| one.start);
+}
+
+/// The code in this range is gone.
+pub fn forget(range: Range<usize>) {
+    PLACED.write().unwrap_or_else(PoisonError::into_inner).retain(|one| !range.contains(&one.start));
 }
 
 /// The live functions that called their way to here, innermost first: name,

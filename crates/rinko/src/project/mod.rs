@@ -100,9 +100,10 @@ impl Project {
             let workspace = scope.spawn(|| load::workspace(options, &metadata.wanted_features));
             let built = (|| {
                 on_step("builds the crates the project uses");
-                let player: PlayerBuilt = player_build::build(&plan_of(&metadata))?;
+                let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?)?;
                 on_step("runs build scripts");
-                Ok::<_, String>((player, Prepared::make(&metadata, options, skipper)?))
+                let prepared: Prepared = Prepared::make(&metadata, options, skipper, &player)?;
+                Ok::<_, String>((player, prepared))
             })();
             (workspace.join().expect("loading does not panic"), built)
         });
@@ -172,6 +173,7 @@ impl Project {
             for (written, text) in files::texts_in(&script.out_dir) {
                 self.edits.push((written, Some(text)));
             }
+            self.prepared.save()?;
         }
         Ok(())
     }
@@ -214,14 +216,14 @@ impl Project {
             return None;
         }
         self.last_change += 1;
-        Some(Change { number: self.last_change, functions, data })
+        Some(Change { number: self.last_change, functions, data, ..Change::default() })
     }
 
     /// All there is, for a player that has just started.
     pub fn everything(&mut self) -> Change {
         self.last_change += 1;
         let (functions, data) = self.made.everything();
-        Change { number: self.last_change, functions, data }
+        Change { number: self.last_change, functions, data, ..Change::default() }
     }
 
     /// The name to run (`ToPlayer::Run`). `None`: the program has no `main`.
@@ -334,14 +336,15 @@ fn main_of(db: &ide_db::RootDatabase, program: base_db::Crate) -> Option<Instanc
 }
 
 /// The player holds everything the project uses but does not own.
-fn plan_of(metadata: &Metadata) -> PlayerPlan {
+fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
     let own: PathBuf = metadata.own_dir();
-    PlayerPlan {
+    Ok(PlayerPlan {
         dependencies: metadata.compiled.iter().enumerate().map(|(at, package)| package.manifest_line(&format!("d{at}"))).collect(),
         extra_tables: metadata.extra_tables.clone(),
         lock: Some(metadata.workspace_root.join("Cargo.lock")).filter(|lock| lock.exists()),
         run: metadata.compiled.iter().enumerate().find_map(|(at, package)| Some(format!("d{at}::{}", package.run.as_ref()?))),
+        player_crate: metadata.player_crate()?,
         folder: own.join("player").join(&metadata.package),
-        target_dir: own.join("build"),
-    }
+        target_dir: metadata.build_dir(),
+    })
 }

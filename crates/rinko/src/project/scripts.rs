@@ -1,17 +1,24 @@
 //! What a project needs before its source can be read: the files build scripts
 //! write, and the procedural macros as libraries.
 //!
-//! Cargo runs once for each `Cargo.toml`. After that a build script runs again
-//! by itself when a file it watches changes: a tenth of the time.
+//! The player's build has them for the crates the project uses. For the
+//! project's own ones cargo runs once for each `Cargo.toml`. After that a
+//! build script runs again by itself when a file it watches changes: a tenth
+//! of the time.
 
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustc_hash::FxHashMap;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::metadata::{Metadata, Options};
+use super::metadata::{self, Metadata, Options};
+use crate::player_build::{self, PlayerBuilt};
+use crate::written;
 
 /// Set for rustc's stand-in (`skip_checks`).
 const SKIPS_CHECKS: &str = "RINKO_SKIPS_CHECKS";
@@ -22,6 +29,10 @@ pub struct Prepared {
     pub scripts: FxHashMap<PathBuf, Script>,
     /// Procedural macros: the library each package became.
     pub macros: FxHashMap<PathBuf, PathBuf>,
+    /// Whether cargo had to run for it.
+    pub has_asked_cargo: bool,
+    /// The same for the project's own packages, kept for the next start.
+    kept: Kept,
 }
 
 /// A build script that ran.
@@ -34,37 +45,61 @@ pub struct Script {
     pub env: Vec<(String, String)>,
     /// The files and folders it asked cargo to watch.
     pub watched: Vec<PathBuf>,
+    /// The newest time one of them was written, when the script ran last.
+    ran_for: Option<SystemTime>,
 }
 
 impl Prepared {
-    /// Lets cargo build and run the build scripts, and build the macros.
+    /// Lets cargo build and run the project's build scripts, and build its
+    /// macros, unless it has already. Those of all other crates are in what
+    /// cargo said when it built the player.
     ///
     /// `skipper`: a program whose `main` starts with `skip_checks`. With it
     /// cargo builds only what this needs. Without it cargo checks every
     /// dependency too.
-    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>) -> Result<Prepared, String> {
-        let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-        command.args(["check", "--quiet", "--message-format=json", "--package", &metadata.package, "--target-dir"]).arg(metadata.own_dir().join("scripts"));
-        command.args(&options.cargo_args).current_dir(&options.folder);
-        for feature in &metadata.wanted_features {
-            command.args(["--features", feature]);
-        }
-        if let Some(skipper) = skipper {
-            command.env("RUSTC_WRAPPER", skipper).env(SKIPS_CHECKS, "1");
-        }
-        let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
+    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt) -> Result<Prepared, String> {
         let mut prepared = Prepared::default();
-        for line in String::from_utf8_lossy(&output.stdout).lines().filter(|line| line.starts_with('{')) {
-            if let Ok(message) = serde_json::from_str::<Value>(line) {
-                prepared.take(&message, metadata);
-            }
+        let said: String = fs::read_to_string(&player.messages).map_err(|why| format!("{}: {why}", player.messages.display()))?;
+        prepared.take_all(&said, metadata);
+
+        let own: Vec<PathBuf> = metadata.live_folders.iter().filter(|folder| ["custom-build", "proc-macro"].iter().any(|kind| metadata.target_source(folder, kind).is_some())).cloned().collect();
+        if own.is_empty() {
+            return Ok(prepared);
         }
-        // The project's own mistakes come later, with their lines. A script
-        // that failed is one nothing else will show.
-        let words: String = String::from_utf8_lossy(&output.stderr).into_owned();
-        match words.contains("failed to run custom build command") || (!output.status.success() && prepared.scripts.is_empty() && prepared.macros.is_empty() && skipper.is_some()) {
-            true => Err(words.trim().to_string()),
-            false => Ok(prepared),
+        let folder: &Path = player.messages.parent().unwrap_or(&metadata.root);
+        prepared.kept = Kept { folders: own, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
+        prepared.kept.made_of = made_of(metadata, options);
+        if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
+            prepared.run_outdated(metadata)?;
+            return Ok(prepared);
+        }
+        let begun: SystemTime = SystemTime::now();
+        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper)?;
+        prepared.take_all(&said, metadata);
+        prepared.has_asked_cargo = true;
+        if let Some(folder) = prepared.missing(metadata) {
+            return Err(format!("cargo did not prepare {}:\n{}", folder.display(), mistakes.trim()));
+        }
+        prepared.save()?;
+        let sources: Vec<PathBuf> = sources(metadata, &prepared.kept.folders);
+        written::note(&prepared.kept.note, prepared.kept.made_of, &sources, begun).map_err(|why| why.to_string())?;
+        Ok(prepared)
+    }
+
+    /// A package of the project whose build script did not run, or whose
+    /// macros were not built.
+    fn missing(&self, metadata: &Metadata) -> Option<&PathBuf> {
+        self.kept.folders.iter().find(|folder| {
+            let has = |kind: &str| metadata.target_source(folder, kind).is_some();
+            // One that failed was built, and wrote to no folder.
+            let has_run: bool = self.scripts.get(*folder).is_some_and(|script| !script.out_dir.as_os_str().is_empty());
+            (has("custom-build") && !has_run) || (has("proc-macro") && !self.macros.contains_key(*folder))
+        })
+    }
+
+    fn take_all(&mut self, said: &str, metadata: &Metadata) {
+        for message in player_build::messages(said) {
+            self.take(&message, metadata);
         }
     }
 
@@ -77,7 +112,11 @@ impl Prepared {
                 script.out_dir = PathBuf::from(words(&message["out_dir"]));
                 script.cfgs = message["cfgs"].as_array().into_iter().flatten().map(words).collect();
                 script.env = message["env"].as_array().into_iter().flatten().map(|pair| (words(&pair[0]), words(&pair[1]))).collect();
-                script.watched = watched_by(&script.out_dir, folder);
+                // Only a script of the project's own runs again.
+                if metadata.live_folders.contains(folder) {
+                    script.watched = watched_by(&script.out_dir, folder);
+                    script.ran_for = script.watched_time();
+                }
             }
             Some("compiler-artifact") => {
                 let kinds = message["target"]["kind"].as_array().into_iter().flatten().filter_map(|kind| kind.as_str());
@@ -96,6 +135,113 @@ impl Prepared {
             _ => {}
         }
     }
+
+    /// Runs the scripts whose files changed while no Rinko was there to see.
+    fn run_outdated(&mut self, metadata: &Metadata) -> Result<(), String> {
+        let mut has_run: bool = false;
+        for folder in &self.kept.folders {
+            if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched_time() != script.ran_for) {
+                script.run(folder, metadata)?;
+                has_run = true;
+            }
+        }
+        if has_run { self.save() } else { Ok(()) }
+    }
+
+    /// Writes down what the project's own packages have, for the next start.
+    pub fn save(&self) -> Result<(), String> {
+        let scripts = self.kept.folders.iter().filter_map(|folder| Some((folder.display().to_string(), self.scripts.get(folder)?.to_json()))).collect::<serde_json::Map<_, _>>();
+        let macros = self.kept.folders.iter().filter_map(|folder| Some((folder.display().to_string(), json!(self.macros.get(folder)?)))).collect::<serde_json::Map<_, _>>();
+        let text: String = json!({ "scripts": scripts, "macros": macros }).to_string();
+        fs::write(&self.kept.file, text).map_err(|why| format!("{}: {why}", self.kept.file.display()))
+    }
+
+    /// `None`: nothing was written down, or its files are gone.
+    fn read_kept(&mut self) -> Option<()> {
+        let kept: Value = serde_json::from_str(&fs::read_to_string(&self.kept.file).ok()?).ok()?;
+        for (folder, script) in kept["scripts"].as_object()? {
+            let script: Script = Script::from_json(script)?;
+            let is_there: bool = script.out_dir.exists() && script.program.as_ref().is_some_and(|program| program.exists());
+            self.scripts.insert(folder.into(), is_there.then_some(script)?);
+        }
+        for (folder, library) in kept["macros"].as_object()? {
+            let library: PathBuf = library.as_str()?.into();
+            self.macros.insert(folder.into(), library.exists().then_some(library)?);
+        }
+        Some(())
+    }
+}
+
+/// Where the project's own part of `Prepared` waits for the next start.
+#[derive(Clone, Debug, Default)]
+struct Kept {
+    /// The packages with a build script or macros.
+    folders: Vec<PathBuf>,
+    file: PathBuf,
+    /// Says whether `file` still holds (`written`).
+    note: PathBuf,
+    made_of: u64,
+}
+
+/// What cargo's answer depends on, but for the files in `sources`.
+fn made_of(metadata: &Metadata, options: &Options) -> u64 {
+    let mut made_of: DefaultHasher = DefaultHasher::new();
+    let Options { folder, program: _, features, cargo_args } = options;
+    (folder, features, cargo_args, &metadata.wanted_features, &metadata.target_dir, metadata::host().ok(), include_str!("scripts.rs")).hash(&mut made_of);
+    made_of.finish()
+}
+
+/// The files that make cargo's answer another when they change: the scripts
+/// and macros themselves, with what they are built with. Not what a script
+/// watches: that only runs it again.
+fn sources(metadata: &Metadata, own: &[PathBuf]) -> Vec<PathBuf> {
+    let mut sources: Vec<PathBuf> = metadata.live_folders.iter().map(|folder| folder.join("Cargo.toml")).collect();
+    sources.extend([metadata.workspace_root.join("Cargo.toml"), metadata.workspace_root.join("Cargo.lock")]);
+    for folder in own {
+        sources.extend(metadata.target_source(folder, "custom-build"));
+        if metadata.target_source(folder, "proc-macro").is_some() {
+            add_rust_files(folder, &mut sources);
+        }
+    }
+    metadata.other_folders().for_each(|folder| add_rust_files(folder, &mut sources));
+    sources.sort();
+    sources.dedup();
+    sources
+}
+
+fn add_rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
+    for path in fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if path.is_dir() && !is_built(&path) {
+            add_rust_files(&path, files);
+        } else if path.extension().is_some_and(|it| it == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+/// `target` and `.git`, which hold no source and very many files.
+fn is_built(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "target" || name == ".git")
+}
+
+/// What cargo said, and the mistakes it found. With the player's own
+/// arguments and in its folder: what that build has made, such as `syn`, is
+/// there already.
+fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>) -> Result<(String, String), String> {
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command.args(["check", "--quiet", "--message-format=json", "--package", &metadata.package, "--target-dir"]).arg(metadata.build_dir());
+    command.args(player_build::cargo_arguments(&metadata::host()?)).args(&options.cargo_args).current_dir(&options.folder);
+    for feature in &metadata.wanted_features {
+        command.args(["--features", feature]);
+    }
+    if let Some(skipper) = skipper {
+        command.env("RUSTC_WRAPPER", skipper).env(SKIPS_CHECKS, "1");
+    }
+    // Not an error when cargo fails: mistakes in the project's source come
+    // later, with their lines.
+    let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
+    let words = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    Ok((words(&output.stdout), words(&output.stderr)))
 }
 
 impl Script {
@@ -107,6 +253,7 @@ impl Script {
     /// Runs the script again, as cargo does.
     pub fn run(&mut self, folder: &Path, metadata: &Metadata) -> Result<(), String> {
         let program: &PathBuf = self.program.as_ref().ok_or("cargo did not say where the build script is")?;
+        let ran_for: Option<SystemTime> = self.watched_time();
         let mut command = Command::new(program);
         command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder)?);
         let output = command.output().map_err(|why| format!("the build script did not start: {why}"))?;
@@ -116,8 +263,26 @@ impl Script {
         let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
         self.cfgs = directives(&words, "rustc-cfg").map(str::to_string).collect();
         self.env = directives(&words, "rustc-env").filter_map(|pair| pair.split_once('=')).map(|(name, value)| (name.to_string(), value.to_string())).collect();
-        self.watched = directives(&words, "rerun-if-changed").map(|path| folder.join(path)).collect();
+        self.watched = watched_in(&words, folder);
+        self.ran_for = ran_for;
         Ok(())
+    }
+
+    fn to_json(&self) -> Value {
+        let ran_for: Option<u64> = self.ran_for.and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map(|time| time.as_nanos() as u64);
+        json!({ "program": self.program, "out_dir": self.out_dir, "cfgs": self.cfgs, "env": self.env, "watched": self.watched, "ran_for": ran_for })
+    }
+
+    fn from_json(value: &Value) -> Option<Script> {
+        let texts = |name: &str| value[name].as_array()?.iter().map(|text| Some(text.as_str()?.to_string())).collect::<Option<Vec<String>>>();
+        Some(Script {
+            program: value["program"].as_str().map(PathBuf::from),
+            out_dir: value["out_dir"].as_str()?.into(),
+            cfgs: texts("cfgs")?,
+            env: value["env"].as_array()?.iter().map(|pair| Some((pair[0].as_str()?.to_string(), pair[1].as_str()?.to_string()))).collect::<Option<Vec<(String, String)>>>()?,
+            watched: texts("watched")?.into_iter().map(PathBuf::from).collect(),
+            ran_for: value["ran_for"].as_u64().map(|time| UNIX_EPOCH + std::time::Duration::from_nanos(time)),
+        })
     }
 }
 
@@ -129,24 +294,28 @@ fn directives<'a>(words: &'a str, name: &'a str) -> impl Iterator<Item = &'a str
     })
 }
 
-/// Cargo keeps what a script printed beside its `out` folder.
+/// What a script watches, by what it printed. A script that names nothing
+/// watches its whole package, as cargo has it.
+fn watched_in(printed: &str, folder: &Path) -> Vec<PathBuf> {
+    let named: Vec<PathBuf> = directives(printed, "rerun-if-changed").map(|path| folder.join(path)).collect();
+    if named.is_empty() { vec![folder.to_path_buf()] } else { named }
+}
+
+/// Cargo keeps what a script printed near its `out` folder: in `run/stdout`
+/// beside it, and in `output` before Rust 1.100.
 fn watched_by(out_dir: &Path, folder: &Path) -> Vec<PathBuf> {
-    let printed: String = out_dir.parent().and_then(|it| std::fs::read_to_string(it.join("output")).ok()).unwrap_or_default();
-    let named: Vec<PathBuf> = directives(&printed, "rerun-if-changed").map(|path| folder.join(path)).collect();
-    match named.is_empty() {
-        true => vec![folder.to_path_buf()],
-        false => named,
-    }
+    let printed = out_dir.parent().and_then(|it| ["run/stdout", "output"].iter().find_map(|file| fs::read_to_string(it.join(file)).ok()));
+    watched_in(&printed.unwrap_or_default(), folder)
 }
 
 fn newest_in(path: &Path) -> Option<SystemTime> {
-    let about = std::fs::metadata(path).ok()?;
+    let about = fs::metadata(path).ok()?;
     let own: Option<SystemTime> = about.modified().ok();
     if !about.is_dir() {
         return own;
     }
-    let inside = std::fs::read_dir(path).ok()?.flatten().filter(|entry| entry.file_name() != "target" && entry.file_name() != ".git");
-    inside.filter_map(|entry| newest_in(&entry.path())).chain(own).max()
+    let inside = fs::read_dir(path).ok()?.flatten().map(|entry| entry.path()).filter(|path| !is_built(path));
+    inside.filter_map(|path| newest_in(&path)).chain(own).max()
 }
 
 /// For the first line of a program's `main`: when cargo runs the program in
@@ -163,10 +332,126 @@ pub fn skip_checks() -> Option<ExitCode> {
     let args: Vec<_> = args.collect();
     // Set where a build script runs: what it asks of rustc is its own business.
     let is_from_script: bool = std::env::var_os("CARGO_CFG_TARGET_ARCH").is_some();
-    let is_check: bool = args.iter().filter_map(|arg| arg.to_str()).any(|arg| arg.starts_with("--emit=") && arg.contains("metadata") && !arg.contains("link"));
-    if is_check && !is_from_script {
+    if !is_from_script && args.iter().filter_map(|arg| arg.to_str()).any(is_check) {
         return Some(ExitCode::SUCCESS);
     }
     let status = Command::new(rustc).args(args).env_remove(SKIPS_CHECKS).status().ok()?;
     Some(ExitCode::from(status.code().unwrap_or(1) as u8))
+}
+
+/// Whether rustc is asked to check only.
+///
+/// `arg`: one argument, or `@file` with an argument on each line: that is how
+/// cargo passes them on Windows when they are too long for a command line, as
+/// those of a crate with many dependencies are.
+fn is_check(arg: &str) -> bool {
+    match arg.strip_prefix('@') {
+        Some(file) => fs::read_to_string(file).is_ok_and(|args| args.lines().any(is_check)),
+        None => arg.starts_with("--emit=") && arg.contains("metadata") && !arg.contains("link"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program with a build script and a macro of its own, in a new folder.
+    struct Fixture {
+        folder: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Fixture {
+            let folder: PathBuf = std::env::temp_dir().join(format!("rinko-scripts-{}", std::process::id()));
+            _ = fs::remove_dir_all(&folder);
+            let fixture = Fixture { folder };
+            fixture.write("app/Cargo.toml", "[workspace]\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nshout = { path = \"../shout\" }\n");
+            fixture.write("app/src/main.rs", "fn main() {}\n");
+            fixture.write("app/build.rs", BUILD_SCRIPT);
+            fixture.write("app/words.txt", "one");
+            fixture.write("shout/Cargo.toml", "[package]\nname = \"shout\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n");
+            fixture.write("shout/src/lib.rs", "");
+            fixture
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path: PathBuf = self.folder.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        fn prepare(&self) -> Prepared {
+            self.try_to_prepare().unwrap()
+        }
+
+        fn try_to_prepare(&self) -> Result<Prepared, String> {
+            let options = Options { folder: self.folder.join("app"), ..Options::default() };
+            let metadata: Metadata = Metadata::read(&options).unwrap();
+            let player: PlayerBuilt = player_build::build(&super::super::plan_of(&metadata).unwrap()).unwrap();
+            Prepared::make(&metadata, &options, None, &player)
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    const BUILD_SCRIPT: &str = r#"fn main() {
+    println!("cargo::rerun-if-changed=words.txt");
+    println!("cargo::rustc-env=WORD_COUNT=3");
+    let words = std::fs::read_to_string("words.txt").unwrap();
+    std::fs::write(std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("words.rs"), words).unwrap();
+}
+"#;
+
+    #[test]
+    fn a_check_is_seen_in_a_file_of_arguments_too() {
+        let file: PathBuf = std::env::temp_dir().join(format!("rinko-arguments-{}", std::process::id()));
+        let is_check_in = |args: &str| {
+            fs::write(&file, args).unwrap();
+            is_check(&format!("@{}", file.display()))
+        };
+        assert!(is_check("--emit=dep-info,metadata") && is_check_in("--crate-name\napp\n--emit=dep-info,metadata\n"));
+        assert!(!is_check("--emit=dep-info,metadata,link") && !is_check_in("--crate-name\napp\n--emit=dep-info,link\n"));
+        fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn cargo_runs_only_when_a_script_or_a_macro_is_another() {
+        let fixture = Fixture::new();
+        let written = |prepared: &Prepared| fs::read_to_string(prepared.scripts.values().next().unwrap().out_dir.join("words.rs")).unwrap();
+
+        let first: Prepared = fixture.prepare();
+        assert!(first.has_asked_cargo);
+        assert_eq!((first.scripts.len(), first.macros.len(), written(&first).as_str()), (1, 1, "one"));
+        let script: &Script = first.scripts.values().next().unwrap();
+        assert_eq!(script.env, [("WORD_COUNT".to_string(), "3".to_string())]);
+        assert!(script.watched.iter().eq([&first.kept.folders.iter().find(|folder| folder.ends_with("app")).unwrap().join("words.txt")]), "{:?}", script.watched);
+
+        let second: Prepared = fixture.prepare();
+        assert!(!second.has_asked_cargo);
+        assert_eq!((&second.scripts, &second.macros), (&first.scripts, &first.macros));
+
+        // A file the script reads: the script runs, without cargo.
+        fixture.write("app/words.txt", "two");
+        let third: Prepared = fixture.prepare();
+        assert!(!third.has_asked_cargo);
+        assert_eq!(written(&third), "two");
+        assert_eq!(fixture.prepare().scripts, third.scripts);
+
+        fixture.write("shout/src/lib.rs", "// another\n");
+        assert!(fixture.prepare().has_asked_cargo);
+        fixture.write("app/build.rs", &BUILD_SCRIPT.replace("=3", "=4"));
+        let last: Prepared = fixture.prepare();
+        assert!(last.has_asked_cargo);
+        assert_eq!(last.scripts.values().next().unwrap().env[0].1, "4");
+        assert!(!fixture.prepare().has_asked_cargo);
+
+        fixture.write("app/build.rs", "fn main() {\n    panic!(\"no words today\")\n}\n");
+        for _ in 0..2 {
+            assert!(fixture.try_to_prepare().unwrap_err().contains("no words today"));
+        }
+    }
 }

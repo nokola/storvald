@@ -13,7 +13,7 @@ use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
 use crate::loader::Program;
-use crate::message::{Change, FromPlayer, Panic, ToPlayer, VERSION, WHERE};
+use crate::message::{Change, FromPlayer, Panic, ToPlayer, WHERE, greeting};
 use crate::stop::Why;
 use crate::{panics, stop};
 
@@ -92,7 +92,7 @@ impl Player {
         let mut stream: TcpStream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
         // A small message must not wait for a second one to travel with.
         stream.set_nodelay(true)?;
-        write_frame(&mut stream, &FromPlayer::Hello { version: VERSION, word: word.to_owned(), process: process::id() })?;
+        stream.write_all(greeting(word).as_bytes())?;
         let from_rinko: TcpStream = stream.try_clone()?;
         let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(stream), state: Mutex::default(), news: Condvar::new() }) };
 
@@ -161,7 +161,13 @@ impl Player {
                 // Its frames ended with it.
                 state.wake = None;
                 state.waiting_since = None;
-                stop::clear();
+                // A stop that is asked for now is for the next run, if there
+                // is one already.
+                if state.runs.is_empty() {
+                    stop::clear();
+                } else {
+                    stop::forget(Why::ChangeWaits);
+                }
                 mem::take(&mut state.changes)
             };
             self.shared.news.notify_all();

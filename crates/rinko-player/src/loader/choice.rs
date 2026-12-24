@@ -2,6 +2,7 @@
 //! code and data were made with what it changes.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::message::{Change, Data, DataKind, Function, Target};
@@ -18,7 +19,7 @@ pub fn room_bytes(data: &Data) -> usize {
 /// The newest version of everything, by name.
 #[derive(Default)]
 pub struct Known {
-    pub functions: HashMap<String, Arc<Function>>,
+    pub functions: HashMap<String, KnownFunction>,
     pub data: HashMap<String, Placed>,
     /// By piece of data: the functions that hold its address.
     ///
@@ -27,6 +28,13 @@ pub struct Known {
     linked_by: HashMap<String, HashSet<String>>,
     /// By function or piece of data: the data whose value was made with it.
     made_with: HashMap<Target, HashSet<String>>,
+}
+
+pub struct KnownFunction {
+    pub function: Arc<Function>,
+    /// Where its code is now. Not its fixed address (`slots`).
+    pub code: usize,
+    pub room_bytes: usize,
 }
 
 /// Data in its place.
@@ -88,7 +96,7 @@ impl Known {
             }
             if let Target::Data(name) = &new {
                 for name in self.linked_by.get(name).into_iter().flatten() {
-                    functions.entry(name.clone()).or_insert_with(|| self.functions[name].clone());
+                    functions.entry(name.clone()).or_insert_with(|| self.functions[name].function.clone());
                 }
             }
         }
@@ -98,7 +106,7 @@ impl Known {
     }
 
     fn is_changed(&self, new: &Function) -> bool {
-        self.functions.get(&new.name).is_some_and(|old| old.code != new.code || old.links != new.links)
+        self.functions.get(&new.name).is_some_and(|old| old.function.code != new.code || old.function.links != new.links)
     }
 
     /// Where the new version of a piece of data goes when that is where the
@@ -133,7 +141,7 @@ impl Known {
             if !uses.functions.insert(name.to_owned()) {
                 continue;
             }
-            for link in new.get(name).or_else(|| self.functions.get(name)).into_iter().flat_map(|function| &function.links) {
+            for link in new.get(name).or_else(|| self.functions.get(name).map(|known| &known.function)).into_iter().flat_map(|function| &function.links) {
                 match &link.to {
                     Target::Function(name) => to_follow.push(name),
                     Target::Data(name) => _ = uses.data.insert(name.clone()),
@@ -144,14 +152,22 @@ impl Known {
         uses
     }
 
+    /// Takes the functions whose code lies in one of `ranges` into the change:
+    /// they get a new place.
+    pub fn add_those_in(&self, choice: &mut Choice, ranges: &[Range<usize>]) {
+        for (name, known) in self.functions.iter().filter(|(_, known)| ranges.iter().any(|range| range.contains(&known.code))) {
+            choice.functions.entry(name.clone()).or_insert_with(|| known.function.clone());
+        }
+    }
+
     /// The function is in place.
-    pub fn insert_function(&mut self, function: Arc<Function>) {
+    pub fn insert_function(&mut self, function: Arc<Function>, code: usize, room_bytes: usize) {
         for link in &function.links {
             if let Target::Data(name) = &link.to {
                 self.linked_by.entry(name.clone()).or_default().insert(function.name.clone());
             }
         }
-        self.functions.insert(function.name.clone(), function);
+        self.functions.insert(function.name.clone(), KnownFunction { function, code, room_bytes });
     }
 
     /// The data is in place.

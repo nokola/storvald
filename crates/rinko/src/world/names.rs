@@ -429,19 +429,21 @@ impl<'db> World<'db> {
         out
     }
 
+    /// With its version where it is neither the project's own nor Rust's: a
+    /// program can have two versions of one crate. `symbols::write_names`
+    /// names compiled functions the same way.
     pub fn crate_name(&self, krate: Crate) -> String {
-        let name: String = krate.extra_data(self.db).display_name.as_ref().map_or_else(|| "unnamed".to_string(), |it| it.crate_name().to_string().replace('-', "_"));
-        match self.twice_named.contains(&name) {
-            true => {
-                // A package's program and its library may have one name.
-                let kind: &str = match krate.data(self.db).target_kind {
-                    base_db::TargetKind::Lib { .. } => "",
-                    _ => " program",
-                };
-                format!("{name}@{}{kind}", krate.extra_data(self.db).version.as_deref().unwrap_or("?"))
-            }
-            false => name,
+        let (about, extra) = (krate.data(self.db), krate.extra_data(self.db));
+        let name: String = extra.display_name.as_ref().map_or_else(|| "unnamed".to_string(), |it| it.crate_name().to_string().replace('-', "_"));
+        if about.origin.is_lang() {
+            return name;
         }
+        if !self.is_live(krate) {
+            return format!("{name}@{}", extra.version.as_deref().unwrap_or("?"));
+        }
+        // A package's program and its library may have one name.
+        let is_library: bool = matches!(about.target_kind, base_db::TargetKind::Lib { .. });
+        if !is_library && self.twice_named.contains(&name) { format!("{name} program") } else { name }
     }
 
     /// How many type arguments an item takes, with the ones of what it is in.

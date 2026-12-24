@@ -34,14 +34,17 @@ pub fn open_data(start: usize, size: usize) -> Result<(), String> {
     protect(start, size, libc::PROT_READ | libc::PROT_WRITE)
 }
 
+/// Nothing to do: `open_code` makes the same pages writable again.
+pub fn give_back(_start: usize, _size: usize) {}
+
 pub use code_pages::{close_code, open_code, reserve};
 
 /// Most systems: a page is made writable, then runnable.
 #[cfg(not(all(target_vendor = "apple", target_arch = "aarch64")))]
 mod code_pages {
     /// `start` 0: anywhere. `None`: not free there.
-    pub fn reserve(start: usize, size: usize) -> Option<usize> {
-        super::map(start, size, libc::PROT_NONE, 0)
+    pub fn reserve(start: usize, code_bytes: usize, data_bytes: usize) -> Option<usize> {
+        super::map(start, code_bytes + data_bytes, libc::PROT_NONE, 0)
     }
 
     /// Pages for code, writable until `close_code`.
@@ -84,14 +87,13 @@ mod code_pages {
 
     /// `start` 0: anywhere. `None`: not free there.
     ///
-    /// In two pieces, because only the first half, for code, is of that kind.
-    pub fn reserve(start: usize, size: usize) -> Option<usize> {
-        let half: usize = size / 2;
-        let code: usize = super::map(start, half, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC, libc::MAP_JIT)?;
-        let has_data: bool = super::map(code + half, half, libc::PROT_NONE, 0).is_some();
+    /// In two pieces, because only the part for code is of that kind.
+    pub fn reserve(start: usize, code_bytes: usize, data_bytes: usize) -> Option<usize> {
+        let code: usize = super::map(start, code_bytes, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC, libc::MAP_JIT)?;
+        let has_data: bool = super::map(code + code_bytes, data_bytes, libc::PROT_NONE, 0).is_some();
         if !has_data {
             // SAFETY: the piece was mapped a moment ago and nothing is in it.
-            unsafe { libc::munmap(std::ptr::with_exposed_provenance_mut(code), half) };
+            unsafe { libc::munmap(std::ptr::with_exposed_provenance_mut(code), code_bytes) };
         }
         has_data.then_some(code)
     }

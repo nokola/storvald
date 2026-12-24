@@ -212,7 +212,7 @@ macro_rules! structs {
 }
 
 structs! {
-    Change { number, functions, data }
+    Change { number, libraries, functions, data }
     Function { name, code, links, unwind, file, lines }
     Data { name, kind, bytes, align, links, init }
     Link { at, kind, to, add }
@@ -248,7 +248,7 @@ macro_rules! enums {
 
 enums! {
     ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit }
-    FromPlayer { 0 Hello { version, word, process }, 1 Applied { change, why_not }, 2 Panicked(panic), 3 Finished { name, code, panicked } }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
@@ -263,6 +263,7 @@ mod tests {
         let link: Link = Link { at: 7, kind: LinkKind::Relative32, to: Target::Compiled("_RNvC1a1b".into()), add: -4 };
         ToPlayer::Change(Change {
             number: 9,
+            libraries: vec!["winmm".into()],
             functions: vec![
                 Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), file: "src/main.rs".into(), lines: vec![(0, 3), (2, 4)] },
                 Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28 }, file: String::new(), lines: vec![] },
@@ -274,8 +275,7 @@ mod tests {
     fn every_message() -> (Vec<ToPlayer>, Vec<FromPlayer>) {
         let to: Vec<ToPlayer> = vec![change(), ToPlayer::Run { name: "app::main".into() }, ToPlayer::Stop, ToPlayer::Quit];
         let from: Vec<FromPlayer> = vec![
-            FromPlayer::Hello { version: 1, word: "wörd".into(), process: 77 },
-            FromPlayer::Applied { change: u64::MAX, why_not: Some("no `x`".into()) },
+            FromPlayer::Applied { change: u64::MAX, why_not: Some("no `wörd`".into()) },
             FromPlayer::Applied { change: 0, why_not: None },
             FromPlayer::Panicked(Panic { message: "no".into(), file: "a.rs".into(), line: 5, calls: vec![("f".into(), "a.rs".into(), 5), ("main".into(), "a.rs".into(), 1)] }),
             FromPlayer::Finished { name: "app::main".into(), code: -1, panicked: true },

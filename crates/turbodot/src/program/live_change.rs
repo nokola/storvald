@@ -10,6 +10,26 @@ use super::*;
 use crate::live::{HeldValue, LiveApp, Place, is_code_lost, panic_box, take_not_loaded};
 use crate::{BuiltPage, FileOnlyPage};
 
+/// A page's compiled file, to tell whether a change has another one.
+///
+/// Its address alone does not tell: Rinko writes a changed `static` into the
+/// place of the old one. A list that changed gets new memory, and none is
+/// freed, so the addresses of the file's lists tell.
+#[derive(PartialEq, Eq)]
+pub(crate) struct BuiltFile {
+    at: *const BuiltPage,
+    bytes: Box<[u8]>,
+}
+
+impl BuiltFile {
+    fn of(built: &'static BuiltPage) -> BuiltFile {
+        // SAFETY: a `static`: all its bytes are there, those between the fields
+        // too, and none changes while no code of the project runs.
+        let bytes: &[u8] = unsafe { std::slice::from_raw_parts(std::ptr::from_ref(built).cast(), size_of::<BuiltPage>()) };
+        BuiltFile { at: built, bytes: bytes.into() }
+    }
+}
+
 impl Program<LiveApp> {
     /// Before a change goes in, with the old code still there: does what pages
     /// asked for, and frees what TurboDot made with the project's `Handler`,
@@ -24,8 +44,8 @@ impl Program<LiveApp> {
     }
 
     /// By page's id: the compiled file each live page's code names.
-    pub(crate) fn built_pages(&self) -> Vec<Option<*const BuiltPage>> {
-        self.objects.iter().map(|object| object.as_ref()?.built_page().map(std::ptr::from_ref)).collect()
+    pub(crate) fn built_pages(&self) -> Vec<Option<BuiltFile>> {
+        self.objects.iter().map(|object| object.as_ref()?.built_page().map(BuiltFile::of)).collect()
     }
 
     /// The project's values the program holds: the state, then the struct of
@@ -99,7 +119,7 @@ impl Program<LiveApp> {
     ///
     /// With a change in, all that the old code made is made again
     /// (`make_everything_again`).
-    pub(crate) fn after_change(&mut self, is_changed: bool, built_before: &[Option<*const BuiltPage>]) {
+    pub(crate) fn after_change(&mut self, is_changed: bool, built_before: &[Option<BuiltFile>]) {
         for index in 0..self.objects.len() {
             let id: PageId = PageId::from_index(index);
             let Some(object) = self.objects[index].as_mut().filter(|_| self.stack.contains(id)) else { continue };
@@ -260,5 +280,26 @@ fn draw_surfaces_again(page_ui: &mut PageUi) {
         if let Some(surface) = CommandSurface::of(&page_ui.page, node) {
             page_ui.runtime.surface_changed(&mut page_ui.page, surface);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Red when a page's file that Rinko writes into the place of the old one
+    /// counts as the old one: an open page would go on with its old words.
+    #[test]
+    fn a_file_with_a_new_list_is_another_one_in_the_same_place() {
+        // SAFETY: a page is shared slices and numbers, which a copy may share.
+        let copy: BuiltPage = unsafe { std::ptr::read(&raw const crate::start::tests::ui::loop_test_page::PAGE) };
+        let place: &'static mut BuiltPage = Box::leak(Box::new(copy));
+        let at: *mut BuiltPage = place;
+        // SAFETY: nothing else reads the place while it is written.
+        let look = move || BuiltFile::of(unsafe { &*at });
+        let before: BuiltFile = look();
+        assert!(before == look());
+        unsafe { (*at).strings = &["Go"] };
+        assert!(before != look());
     }
 }

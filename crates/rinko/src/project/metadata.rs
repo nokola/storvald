@@ -2,11 +2,16 @@
 //! dependencies the player has to hold.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use semver::{Version, VersionReq};
 use serde_json::Value;
+
+use crate::player_build::PlayerCrate;
 
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
@@ -59,6 +64,9 @@ pub struct CompiledPackage {
     pub package: String,
     pub version: String,
     pub path: Option<PathBuf>,
+    /// Which git repository it is from, as `Cargo.toml` says it:
+    /// `git = "https://…", rev = "5b4d556"`.
+    pub git: Option<String>,
     pub features: Vec<String>,
     /// The function the player's `main` hands over to, relative to the crate:
     /// `live::run`. From the package's own `[package.metadata.rinko]`.
@@ -123,6 +131,32 @@ impl Metadata {
     /// Where Rinko keeps what it builds.
     pub fn own_dir(&self) -> PathBuf {
         self.target_dir.join("rinko")
+    }
+
+    /// Where cargo works for Rinko: one folder for the player and for the
+    /// project's build scripts and macros, so that nothing is built twice.
+    pub fn build_dir(&self) -> PathBuf {
+        short_folder(self.own_dir().join("build"))
+    }
+
+    /// Where the project's packages have the crate `rinko-player` from. An
+    /// error: one needs another version than Rinko brings.
+    pub fn player_crate(&self) -> Result<PlayerCrate, String> {
+        player_crate_of(&self.described)
+    }
+
+    /// Folders of the packages on this computer that Rinko does not make code
+    /// of. A build script can be made with them.
+    pub fn other_folders(&self) -> impl Iterator<Item = &PathBuf> {
+        self.described.iter().filter(|(folder, about)| about["source"].is_null() && !self.live_folders.contains(folder)).map(|(folder, _)| folder)
+    }
+
+    /// The source file of the package's build script (`custom-build`) or
+    /// procedural macros (`proc-macro`), when it has any.
+    pub fn target_source(&self, folder: &Path, kind: &str) -> Option<PathBuf> {
+        let mut targets = self.described.get(folder)?["targets"].as_array()?.iter();
+        let target: &Value = targets.find(|target| target["kind"].as_array().is_some_and(|kinds| kinds.iter().any(|one| one == kind)))?;
+        target["src_path"].as_str().map(PathBuf::from)
     }
 
     /// The environment cargo gives a package's build script, but for
@@ -191,11 +225,35 @@ fn ask_cargo(options: &Options, features: &[String]) -> Result<Value, String> {
     }
 }
 
-/// The computer's own target, such as `x86_64-pc-windows-msvc`.
+/// The folder, or one among the temporary files where its path is long on
+/// Windows.
+///
+/// Needed because Microsoft's linker and C compiler open no file whose path is
+/// longer than 260 characters, and cargo's names in a build folder take up to
+/// 150. A link to the folder does not help: rustc goes back to the long path.
+fn short_folder(folder: PathBuf) -> PathBuf {
+    /// Leaves 160 characters for what cargo puts inside.
+    const SHORT_ENOUGH: usize = 98;
+
+    if !cfg!(windows) || folder.as_os_str().len() <= SHORT_ENOUGH {
+        return folder;
+    }
+    let mut number: DefaultHasher = DefaultHasher::new();
+    folder.hash(&mut number);
+    std::env::temp_dir().join("rinko").join(format!("{:016x}", number.finish()))
+}
+
+/// The computer's own target, such as `x86_64-pc-windows-msvc`. Asks rustc once:
+/// starting it takes up to half a second.
 pub fn host() -> Result<String, String> {
+    static HOST: OnceLock<String> = OnceLock::new();
+    if let Some(host) = HOST.get() {
+        return Ok(host.clone());
+    }
     let output = Command::new("rustc").arg("-vV").output().map_err(|why| format!("rustc did not start: {why}"))?;
     let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
-    words.lines().find_map(|line| line.strip_prefix("host: ")).map(str::to_string).ok_or_else(|| "rustc does not say what it builds for".to_string())
+    let host: &str = words.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
+    Ok(HOST.get_or_init(|| host.to_string()).clone())
 }
 
 fn text(value: &Value) -> String {
@@ -282,6 +340,7 @@ fn compiled_package(json: &Value, packages: &FxHashMap<&str, Package<'_>>, name:
         package: text(&package.value["name"]),
         version: text(&package.value["version"]),
         path: package.value["source"].is_null().then(|| package.folder.clone()),
+        git: package.value["source"].as_str().and_then(git_words),
         features: features_of(json, id),
         run: package.value["metadata"]["rinko"]["run"].as_str().map(str::to_string),
     }
@@ -304,8 +363,45 @@ fn live_features(json: &Value, options: &Options) -> Result<Vec<String>, String>
     Ok(found)
 }
 
+/// `packages`: as cargo described them, by folder. One that uses the crate
+/// only with a feature that is off counts too.
+fn player_crate_of(packages: &FxHashMap<PathBuf, Value>) -> Result<PlayerCrate, String> {
+    let named: Vec<&Value> = packages.values().flat_map(|about| about["dependencies"].as_array().into_iter().flatten()).filter(|one| one["name"] == "rinko-player").collect();
+    // `[patch]` of the workspace can have put a folder in its place.
+    let patched = packages.iter().find(|(_, about)| about["name"] == "rinko-player" && about["source"].is_null());
+    let folder: Option<PathBuf> = named.iter().find_map(|one| one["path"].as_str().map(PathBuf::from)).or(patched.map(|(folder, _)| folder.clone()));
+    let mut elsewhere: Vec<String> = named.iter().filter_map(|one| patch_name(one["source"].as_str()?)).collect();
+    elsewhere.sort();
+    elsewhere.dedup();
+    if folder.is_none() {
+        named.iter().try_for_each(|one| check_version(&text(&one["req"])))?;
+    }
+    Ok(PlayerCrate { folder, elsewhere })
+}
+
+/// Whether the `rinko-player` that Rinko brings will do where a package wants
+/// it like this: `^0.7.0`. Cargo would add a second one where it doesn't.
+fn check_version(wanted: &str) -> Result<(), String> {
+    let own: &str = env!("CARGO_PKG_VERSION");
+    let will_do: bool = VersionReq::parse(wanted).is_ok_and(|wanted| Version::parse(own).is_ok_and(|own| wanted.matches(&own)));
+    match will_do {
+        true => Ok(()),
+        false => Err(format!("the project's crates work with Rinko {}, and this is Rinko {own}: install that one, or update them", wanted.trim_start_matches('^'))),
+    }
+}
+
+/// What `[patch.…]` calls the place a package comes from. `None`: it can't
+/// be patched, such as a folder.
+fn patch_name(source: &str) -> Option<String> {
+    match source.strip_prefix("git+") {
+        Some(git) => git.split(['?', '#']).next().map(|address| format!("{address:?}")),
+        None => source.ends_with("github.com/rust-lang/crates.io-index").then(|| "crates-io".to_string()),
+    }
+}
+
 /// The `[patch]` tables of the workspace's `Cargo.toml`, with paths that still
-/// hold from another folder.
+/// hold from another folder. Without one for `rinko-player`: the player has
+/// its own.
 fn extra_tables(workspace_root: &Path) -> Result<String, String> {
     let file: PathBuf = workspace_root.join("Cargo.toml");
     let words: String = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
@@ -313,9 +409,9 @@ fn extra_tables(workspace_root: &Path) -> Result<String, String> {
     let mut is_kept: bool = false;
     for line in words.lines() {
         if line.starts_with('[') {
-            is_kept = line.starts_with("[patch");
+            is_kept = line.starts_with("[patch") && !line.contains("rinko-player");
         }
-        if is_kept {
+        if is_kept && !line.starts_with("rinko-player") {
             kept.push(with_full_path(line, workspace_root));
         }
     }
@@ -331,16 +427,83 @@ fn with_full_path(line: &str, folder: &Path) -> String {
     format!("{}{full}{}", &line[..open], &line[close..])
 }
 
+/// `git = "https://…", rev = "5b4d556"` for `git+https://…?rev=5b4d556#5b4d556…`,
+/// cargo's name for a place in a git repository.
+fn git_words(source: &str) -> Option<String> {
+    let place: &str = source.strip_prefix("git+")?.split('#').next()?;
+    Some(match place.split_once('?') {
+        None => format!("git = {place:?}"),
+        Some((address, which)) => {
+            let (kind, name) = which.split_once('=')?;
+            format!("git = {address:?}, {kind} = {:?}", name.replace("%2F", "/"))
+        }
+    })
+}
+
 impl CompiledPackage {
     /// The line for the player's `[dependencies]`. `key`: the name the
     /// player's own code uses.
     pub fn manifest_line(&self, key: &str) -> String {
-        let place: String = match &self.path {
-            Some(path) => format!("path = {:?}", path.display().to_string().replace('\\', "/")),
-            None => format!("version = \"={}\"", self.version),
+        let place: String = match (&self.path, &self.git) {
+            (Some(path), _) => format!("path = {:?}", path.display().to_string().replace('\\', "/")),
+            (None, Some(git)) => git.clone(),
+            (None, None) => format!("version = \"={}\"", self.version),
         };
         let features: String = self.features.iter().filter(|one| *one != "default").map(|one| format!("{one:?}")).collect::<Vec<_>>().join(", ");
         let has_default: bool = self.features.iter().any(|one| one == "default");
         format!("{key} = {{ package = {:?}, {place}, default-features = {has_default}, features = [{features}] }}", self.package)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+    const GIT: &str = "git+https://example.com/engine?rev=5b4d556";
+
+    /// Of packages that name `rinko-player` like this.
+    fn player_crate(dependencies: &[Value]) -> Result<PlayerCrate, String> {
+        let packages = dependencies.iter().enumerate().map(|(at, one)| (PathBuf::from(at.to_string()), json!({ "name": "engine", "dependencies": [one] })));
+        player_crate_of(&packages.collect())
+    }
+
+    fn named(source: &str, wanted: &str) -> Value {
+        json!({ "name": "rinko-player", "source": source, "req": wanted, "optional": true })
+    }
+
+    #[test]
+    fn there_is_one_rinko_player_wherever_packages_have_it_from() {
+        assert_eq!(player_crate(&[json!({ "name": "log", "source": CRATES_IO, "req": "^0.4" })]), Ok(PlayerCrate::default()));
+
+        let own: &str = env!("CARGO_PKG_VERSION");
+        let elsewhere: Vec<String> = vec!["\"https://example.com/engine\"".into(), "crates-io".into()];
+        let from_two = [named(CRATES_IO, own), named(GIT, "*"), named(CRATES_IO, own)];
+        assert_eq!(player_crate(&from_two), Ok(PlayerCrate { folder: None, elsewhere: elsewhere.clone() }));
+
+        let with_folder = [&from_two[..], &[json!({ "name": "rinko-player", "source": null, "path": "/engine/rinko-player", "req": "*" })]].concat();
+        assert_eq!(player_crate(&with_folder), Ok(PlayerCrate { folder: Some("/engine/rinko-player".into()), elsewhere }));
+
+        assert!(player_crate(&[named(CRATES_IO, "^99.1.0")]).unwrap_err().contains("Rinko 99.1.0"));
+    }
+
+    #[test]
+    fn a_deep_project_is_built_in_a_short_folder() {
+        let folder = |length: usize| PathBuf::from("d".repeat(length));
+        assert_eq!(short_folder(folder(98)), folder(98));
+        let short: PathBuf = short_folder(folder(120));
+        assert_eq!(short.starts_with(std::env::temp_dir()), cfg!(windows));
+        assert_eq!(short, short_folder(folder(120)));
+        assert_ne!(short, short_folder(folder(121)));
+    }
+
+    #[test]
+    fn a_package_from_git_stays_from_git() {
+        assert_eq!(git_words("git+https://example.com/engine?rev=5b4d556#5b4d5561c9").unwrap(), "git = \"https://example.com/engine\", rev = \"5b4d556\"");
+        assert_eq!(git_words("git+https://example.com/engine?branch=next%2Fone#5b4d").unwrap(), "git = \"https://example.com/engine\", branch = \"next/one\"");
+        assert_eq!(git_words("git+https://example.com/engine#5b4d").unwrap(), "git = \"https://example.com/engine\"");
+        assert_eq!(git_words(CRATES_IO), None);
     }
 }

@@ -32,7 +32,7 @@ impl LiveTemplate {
         let mut place: Place = Place::new(&format!("live_{name}"), &[]);
         // Not in the test's folder: what cargo builds there is for the next run
         // too.
-        place.folder = Path::new(REPOSITORY).join("target/live-templates").join(name);
+        place.folder = std::path::absolute(Path::new(REPOSITORY).join("target/live-templates").join(name)).expect("it is a path");
         copy(&Path::new(REPOSITORY).join("templates").join(template), &place.folder);
         use_this_repository(&place.folder.join("Cargo.toml"));
         let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY))).expect("build it first: cargo build --release in crates/rinko");
@@ -104,11 +104,21 @@ impl LiveTemplate {
         change.milliseconds
     }
 
-    /// The program's own picture, once it has drawn all it was sent.
-    fn picture(&mut self, name: &str) -> Vec<[u8; 4]> {
-        let picture: Picture = self.wait(TIME_TO_CHANGE, |live| is_at_rest(&live.drawn.program));
-        picture.save_png(&Path::new(REPOSITORY).join(format!("target/pictures/live_{}_{name}.png", self.name))).expect("the picture is saved");
-        part_of(&picture, live_rect(&self.drawn.program, LIVE.app))
+    /// The program's own picture, once it is another than `before` and nothing
+    /// moves in it.
+    #[track_caller]
+    fn picture(&mut self, name: &str, before: &[[u8; 4]]) -> Vec<[u8; 4]> {
+        let started: Instant = Instant::now();
+        loop {
+            let picture: Picture = self.wait(TIME_TO_CHANGE, |live| is_at_rest(&live.drawn.program));
+            let own: Vec<[u8; 4]> = part_of(&picture, live_rect(&self.drawn.program, LIVE.app));
+            let is_another: bool = own != before;
+            if is_another || started.elapsed() > TIME_TO_CHANGE {
+                picture.save_png(&Path::new(REPOSITORY).join(format!("target/pictures/live_{}_{name}.png", self.name))).expect("the picture is saved");
+                assert!(is_another, "{name}: the picture stays as it was: {}", self.said());
+                return own;
+            }
+        }
     }
 
     /// Presses the program's page this far from its middle.
@@ -129,14 +139,20 @@ fn part_of(picture: &Picture, rect: RectEpx) -> Vec<[u8; 4]> {
     (top..bottom).flat_map(|y| (left..right).map(move |x| picture.at(x, y))).collect()
 }
 
+/// Writes each file that differs, and leaves the rest as it is. Not
+/// `std::fs::copy`: on Windows the new file gets the old one's time, and a build
+/// script that ran since then is not run for it.
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the folder can be made");
     for entry in std::fs::read_dir(from).expect("the template is there").flatten() {
         let (from, to): (PathBuf, PathBuf) = (entry.path(), to.join(entry.file_name()));
         if from.is_dir() {
             copy(&from, &to);
-        } else if std::fs::read(&from).ok() != std::fs::read(&to).ok() {
-            std::fs::copy(&from, &to).expect("the file can be copied");
+            continue;
+        }
+        let bytes: Vec<u8> = std::fs::read(&from).expect("the file can be read");
+        if std::fs::read(&to).ok().as_ref() != Some(&bytes) {
+            std::fs::write(&to, bytes).expect("the file can be written");
         }
     }
 }
@@ -161,47 +177,44 @@ fn use_this_repository(manifest: &Path) {
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
 fn the_app_template_changes_while_it_runs() {
     let mut app: LiveTemplate = LiveTemplate::run("turbodot-app", "app");
-    let start: Vec<[u8; 4]> = app.picture("start");
+    let start: Vec<[u8; 4]> = app.picture("start", &[]);
     app.press_near_middle(0.0, 43.0);
     app.press_near_middle(0.0, 43.0);
-    let pressed: Vec<[u8; 4]> = app.picture("pressed");
-    assert!(pressed != start, "the button answers");
+    let pressed: Vec<[u8; 4]> = app.picture("pressed", &start);
 
-    // A text in Rust.
+    // A text in Rust, then one in a page.
     app.change("src/home_page.rs", "format!(\"Pressed {presses} times\")", "format!(\"You pressed {presses} times\")");
-    let text: Vec<[u8; 4]> = app.picture("text");
-    assert!(text != pressed);
-
-    // A text in a page.
+    let text: Vec<[u8; 4]> = app.picture("text", &pressed);
     app.change("ui/home_page.gogo", "text=\"My Project\"", "text=\"My Live Project\"");
-    let title: Vec<[u8; 4]> = app.picture("title");
-    assert!(title != text);
+    let title: Vec<[u8; 4]> = app.picture("title", &text);
 
     // A new button in the page, then its code.
     app.change("ui/home_page.gogo", "            Button press .Main,", "            Button forget text=\"Forget\", halign=center, on:activate=Forgotten\n            Button press .Main,");
-    app.picture("button");
+    let button: Vec<[u8; 4]> = app.picture("button", &title);
     app.change("src/home_page.rs", "            Handler::UpdatePressed =>", "            Handler::Forgotten => {\n                host.app.kept.presses = 0;\n                HomePage::show_presses(host);\n            }\n            Handler::UpdatePressed =>");
 
     // A new value the app keeps, with the presses there still.
-    app.change("src/kept.rs", "    pub presses: u32,", "    pub presses: u32,\n    #[serde(default)]\n    pub forgotten: u32,");
+    app.change("src/kept.rs", "    pub presses: u32,", "    pub presses: u32,\n    pub forgotten: u32,");
     app.change("src/home_page.rs", "format!(\"You pressed {presses} times\")", "format!(\"You pressed {presses} times and forgot {} times\", host.app.kept.forgotten)");
-    let two_presses: Vec<[u8; 4]> = app.picture("field");
+    let field: Vec<[u8; 4]> = app.picture("field", &button);
 
-    // A mistake leaves it as it is, and its mend goes on.
+    // A mistake leaves the app as it is, and its mend goes on.
     app.edit("src/home_page.rs", "host.app.kept.presses = 0;", "host.app.kept.presses = zero;");
     app.wait(TIME_TO_CHANGE, |live| shows(&live.drawn.program, LIVE.mistakes));
-    app.picture("mistake");
     app.change("src/home_page.rs", "host.app.kept.presses = zero;", "host.app.kept.presses = 0;\n                host.app.kept.forgotten += 1;");
     app.wait(TIME_TO_CHANGE, |live| !shows(&live.drawn.program, LIVE.mistakes));
-    assert!(app.picture("mended") == two_presses);
 
     // A panic leaves the picture, and its mend goes on.
     app.change("src/home_page.rs", "            Handler::Pressed => {", "            Handler::Pressed => {\n                assert!(host.app.kept.presses < 2, \"too often\");");
-    app.press_near_middle(0.0, 60.0);
+    app.press_near_middle(0.0, 68.0);
     app.wait(TIME_TO_CHANGE, |live| live.said().contains("too often"));
-    app.picture("panic");
+    let panicked: Vec<[u8; 4]> = app.picture("panic", &field);
     app.change("src/home_page.rs", "                assert!(host.app.kept.presses < 2, \"too often\");\n", "");
-    assert!(app.picture("after_panic") == two_presses);
+    assert!(app.picture("mended", &panicked) == field, "as before the panic, with its two presses");
+
+    // The new button does what its code says.
+    app.press_near_middle(0.0, 18.0);
+    app.picture("forgotten", &field);
 }
 
 /// The number after `word` in the last line that has it.

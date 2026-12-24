@@ -4,8 +4,36 @@
 //! the running program, puts it in place and answers. Both are of one version
 //! (`VERSION`), so nothing here has to stay readable by an older one.
 
-/// Both sides check it before the first message.
-pub const VERSION: u32 = 1;
+/// Which messages there are, and how they become bytes, as one number: both
+/// sides have to have the same.
+///
+/// Made of the source that says it, so that nobody has to remember to raise it.
+pub const VERSION: u32 = number_of(include_bytes!("encode.rs"), number_of(include_bytes!("message.rs"), 0x811c_9dc5));
+
+/// What the player says before its first message. A line of text, as long in
+/// every version, which any Rinko can read. `word`: the one from `WHERE`.
+pub fn greeting(word: &str) -> String {
+    format!("rinko {VERSION:08x} {word}\n")
+}
+
+/// A number for some source (FNV-1a), behind the one for what came before.
+/// Comments and white space don't count.
+const fn number_of(source: &[u8], mut number: u32) -> u32 {
+    let mut at: usize = 0;
+    while at < source.len() {
+        if source[at] == b'/' && at + 1 < source.len() && source[at + 1] == b'/' {
+            while at < source.len() && source[at] != b'\n' {
+                at += 1;
+            }
+        } else {
+            if !source[at].is_ascii_whitespace() {
+                number = (number ^ source[at] as u32).wrapping_mul(0x0100_0193);
+            }
+            at += 1;
+        }
+    }
+    number
+}
 
 /// The environment variable that tells a program where Rinko listens and what
 /// to say first: `<port>:<word>`, on this computer.
@@ -30,7 +58,6 @@ pub enum ToPlayer {
 /// From the player to Rinko.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FromPlayer {
-    Hello { version: u32, word: String, process: u32 },
     /// Answers `Change`. `why_not`: nothing of it is in place, the program
     /// runs on as before.
     Applied { change: u64, why_not: Option<String> },
@@ -45,6 +72,9 @@ pub enum FromPlayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Change {
     pub number: u64,
+    /// The names in `#[link(name = "…")]` of the project's own crates. The
+    /// player loads those the program does not have yet.
+    pub libraries: Vec<String>,
     pub functions: Vec<Function>,
     /// A constant comes after the ones it needs for its own value.
     pub data: Vec<Data>,
@@ -151,4 +181,18 @@ pub struct Panic {
     pub line: u32,
     /// Live functions that were running, innermost first: name, file, line.
     pub calls: Vec<(String, String, u32)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_is_another_when_code_is_and_not_for_a_comment() {
+        let number = |source: &str| number_of(source.as_bytes(), 1);
+        let code: u32 = number("struct A { a: u8 }");
+        assert_eq!(number("/// Says what.\r\nstruct A {\r\n    a: u8 // one\r\n}\r\n"), code);
+        assert_ne!(number("struct A { a: u16 }"), code);
+        assert_ne!(number_of(b"struct A { a: u8 }", 2), code);
+    }
 }

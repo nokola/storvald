@@ -77,6 +77,19 @@ fn a_constant_is_made_again_when_a_function_it_calls_changes() {
     assert_eq!([call(&program, "area"), call(&program, "size")], [31, 30]);
 }
 
+/// `size` is sent again, and a function it calls is not: that one calls the
+/// system.
+#[test]
+fn a_constant_is_made_again_with_a_function_that_stays_and_calls_the_system() {
+    let mut program: Program = Program::new().unwrap();
+    let init: Function = Asm::new().keep_arg().call(function("size")).store_at_kept_arg().end("init of AREA");
+    let stays: Function = Asm::new().call(foreign(if cfg!(windows) { "GetCurrentProcessId" } else { "getpid" })).end("process");
+    let functions: Vec<Function> = vec![init, stays, Asm::new().call(function("process")).end("size"), Asm::new().load(data("AREA")).end("area")];
+    program.apply(change(functions, vec![made_by("AREA", DataKind::Constant, "init of AREA")])).unwrap();
+    program.apply(change(vec![Asm::new().call(function("process")).plus(1).end("size")], vec![])).unwrap();
+    assert_eq!(call(&program, "area") as u32, std::process::id() + 1);
+}
+
 /// `B` is made with `A`, and `C` with `B`; they are sent in the wrong order.
 #[test]
 fn a_constant_is_made_after_those_it_is_made_with() {
@@ -226,6 +239,66 @@ fn each_thread_has_its_own_copy_of_a_thread_local() {
     let count: usize = program.function("count").unwrap();
     assert_eq!(std::thread::spawn(move || call_at(count)).join().unwrap(), 51);
     assert_eq!(call(&program, "count"), 53);
+}
+
+/// `value` reads the constant `VALUE`, which is another in each change. A
+/// thread stays in the first version of `other` all the time, and a hundred
+/// functions never change.
+#[test]
+fn a_thousand_changes_take_no_more_memory_than_a_few() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let mut program: Program = Program::new().unwrap();
+    let constant: Data = made_by("VALUE", DataKind::Constant, "init of VALUE");
+    let value = |plus: i8| Asm::new().load(data("VALUE")).plus(plus).end("value");
+    let numbers = ["TURNS", "IS_OVER"].map(|name| Data { init: None, ..made_by(name, DataKind::Static, "") });
+    let mut functions: Vec<Function> = (0..100).map(|number| Asm::new().number(number).end(&format!("number {number}"))).collect();
+    functions.extend([value(0), writes("init of VALUE", 0), Asm::new().loop_until_over().end("other"), Asm::new().add_to(data("IS_OVER"), 1).end("end other")]);
+    functions.push(Asm::new().call(function("inner")).end("outer"));
+    functions.push(Asm::new().refuse("why", 3).end("inner"));
+    program.apply(change(functions, [constant, text("why", "why")].into_iter().chain(numbers).collect())).unwrap();
+    let other: usize = program.function("other").unwrap();
+    let other = std::thread::spawn(move || call_at(other));
+
+    let mut code_bytes: Vec<usize> = Vec::new();
+    let data_before: usize = program.memory.data_bytes();
+    for number in 1..=1000 {
+        let of_other: Function = Asm::new().number(number).end("other");
+        program.apply(change(vec![value((number % 2) as i8), writes("init of VALUE", number), of_other], vec![])).unwrap();
+        assert_eq!([call(&program, "value"), call(&program, "other")], [number + number % 2, number]);
+        code_bytes.push(program.regions.size_bytes());
+    }
+    if crate::threads::CAN_LOOK {
+        // Not after each change: a stack can hold an old address for a while,
+        // and its region waits for a later change.
+        assert!(code_bytes.chunks(100).all(|some| some.iter().min() <= Some(&(6 << 16))), "{code_bytes:?}");
+    }
+    // 4 bytes for each value: an address of it can be anywhere.
+    assert!(program.memory.data_bytes() - data_before <= 4 * 1000 + 32);
+
+    for number in 0..100 {
+        assert_eq!(call(&program, &format!("number {number}")), number);
+    }
+    // The thread comes back out of code that was replaced a thousand times.
+    call(&program, "end other");
+    other.join().unwrap();
+    // The system's tables fit what lies there now.
+    static REPORTED: Mutex<Vec<Panic>> = Mutex::new(Vec::new());
+    crate::panics::watch(|panic| REPORTED.lock().unwrap().push(panic));
+    catch_unwind(AssertUnwindSafe(|| call(&program, "outer"))).unwrap_err();
+    let names: Vec<String> = REPORTED.lock().unwrap().iter().flat_map(|panic| &panic.calls).map(|(name, ..)| name.clone()).collect();
+    assert_eq!(names, ["inner", "outer"]);
+}
+
+#[test]
+#[cfg(windows)]
+fn a_library_is_loaded_for_live_code_that_links_to_it() {
+    let mut program: Program = Program::new().unwrap();
+    let check = || vec![Asm::new().call(foreign("WinHttpCheckPlatform")).end("check")];
+    let why_not: String = program.apply(change(check(), vec![])).unwrap_err();
+    assert_eq!(why_not, "there is no function in the system's libraries `WinHttpCheckPlatform`");
+    let libraries: Vec<String> = vec!["winhttp".into(), "no_such_library".into()];
+    program.apply(Change { libraries, ..change(check(), vec![]) }).unwrap();
+    assert_eq!(call(&program, "check"), 1);
 }
 
 /// The system's libraries are too far away for a 4-byte distance.

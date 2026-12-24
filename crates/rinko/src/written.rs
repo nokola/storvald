@@ -1,0 +1,67 @@
+//! Whether files are still as they were when something was made of them.
+//!
+//! A note beside what was made says so: what it was made of, as one number,
+//! and the time each file was written.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Writes the note.
+///
+/// `begun`: when the making began. A file written after that may have been
+/// read before, so the note never holds for it.
+pub fn note(note: &Path, made_of: u64, files: &[PathBuf], begun: SystemTime) -> io::Result<()> {
+    let begun: u128 = nanoseconds(begun);
+    let mut text: String = format!("{made_of:016x}\n");
+    for file in files {
+        let time: Option<u128> = time_of(file).filter(|time| *time < begun);
+        text += &format!("{} {}\n", time.unwrap_or(0), file.display());
+    }
+    fs::write(note, text)
+}
+
+/// Whether the note is there, was written for the same, and no file of it
+/// changed.
+pub fn still_holds(note: &Path, made_of: u64) -> bool {
+    let Ok(text) = fs::read_to_string(note) else { return false };
+    let mut lines = text.lines();
+    let is_same_file = |line: &str| line.split_once(' ').is_some_and(|(time, file)| time_of(Path::new(file)).is_some_and(|now| now.to_string() == time));
+    lines.next() == Some(&format!("{made_of:016x}")) && lines.all(is_same_file)
+}
+
+fn time_of(file: &Path) -> Option<u128> {
+    fs::metadata(file).and_then(|about| about.modified()).ok().map(nanoseconds)
+}
+
+fn nanoseconds(time: SystemTime) -> u128 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_note_holds_until_a_file_changes() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-written-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (note_file, file): (PathBuf, PathBuf) = (folder.join("note.txt"), folder.join("a file.rs"));
+        fs::write(&file, "1").unwrap();
+        let later: SystemTime = SystemTime::now() + Duration::from_secs(1);
+        let files: Vec<PathBuf> = vec![file.clone()];
+        assert!(!still_holds(&note_file, 7));
+        note(&note_file, 7, &files, later).unwrap();
+        assert!(still_holds(&note_file, 7));
+        assert!(!still_holds(&note_file, 8));
+
+        fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        assert!(!still_holds(&note_file, 7), "the file changed");
+        note(&note_file, 7, &files, later).unwrap();
+        assert!(!still_holds(&note_file, 7), "the file changed while it was read");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

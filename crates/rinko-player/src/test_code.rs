@@ -8,7 +8,7 @@ const FIRST_ARG: u8 = if cfg!(windows) { 1 } else { 7 };
 const SECOND_ARG: u8 = if cfg!(windows) { 2 } else { 6 };
 
 pub fn change(functions: Vec<Function>, data: Vec<Data>) -> Change {
-    Change { number: 1, functions, data }
+    Change { number: 1, functions, data, ..Change::default() }
 }
 
 pub fn function(name: &str) -> Target {

@@ -47,6 +47,11 @@ pub fn ask(why: Why) {
     }
 }
 
+/// Stops nothing for this reason any more.
+pub fn forget(why: Why) {
+    _ = rinko_stop.compare_exchange(why as u8, 0, Ordering::Relaxed, Ordering::Relaxed);
+}
+
 /// On the main thread, when no live code runs there.
 pub fn clear() {
     rinko_stop.store(0, Ordering::Relaxed);

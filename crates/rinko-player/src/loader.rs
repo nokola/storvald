@@ -12,6 +12,7 @@ pub mod tests;
 
 use std::alloc::{self, Layout};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{mem, ptr};
@@ -19,8 +20,8 @@ use std::{mem, ptr};
 use crate::compiled::Found;
 use crate::memory::Memory;
 use crate::message::{Change, Data, Function, Panic, Target};
+use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
-use crate::unwind::UnwindTable;
 use crate::{calls, links, panics};
 
 use choice::{Choice, ChosenData, Known, room_bytes};
@@ -28,8 +29,8 @@ use code::{Code, PlacedFunction};
 
 pub struct Program {
     memory: Memory,
+    regions: Regions,
     slots: Slots,
-    unwind: UnwindTable,
     known: Known,
 }
 
@@ -53,7 +54,8 @@ struct Places {
 
 impl Program {
     pub fn new() -> Result<Program, String> {
-        Ok(Program { memory: Memory::reserve()?, slots: Slots::default(), unwind: UnwindTable::new()?, known: Known::default() })
+        let memory: Memory = Memory::reserve()?;
+        Ok(Program { regions: Regions::new(&memory), memory, slots: Slots::default(), known: Known::default() })
     }
 
     /// The fixed address of a live function.
@@ -63,31 +65,55 @@ impl Program {
 
     /// On an error nothing has changed: the text says why.
     pub fn apply(&mut self, change: Change) -> Result<(), String> {
-        let choice: Choice = self.known.choose(change)?;
-        let mut places: Places = Places { outside: self.outside_of(&choice)?, ..Places::default() };
+        // A library that is not there is missed when a function of it is.
+        change.libraries.iter().for_each(|name| _ = links::load_library(name));
+        let mut choice: Choice = self.known.choose(change)?;
+        self.free_old_code(&mut choice);
+        let early: HashSet<String> = self.early_functions(&choice);
+        let mut places: Places = Places { outside: self.outside_of(&choice, &early)?, ..Places::default() };
         for name in choice.functions.keys() {
             if self.slots.address_of(name).is_none() {
-                places.slots.insert(name.clone(), self.slots.take(&mut self.memory)?);
+                places.slots.insert(name.clone(), self.slots.take(&mut self.memory, &mut self.regions)?);
             }
         }
-        for name in self.early_functions(&choice) {
-            places.early.insert(name, self.slots.take(&mut self.memory)?);
+        for name in early {
+            let slot: Slot = self.slots.early(&name).map_or_else(|| self.slots.take(&mut self.memory, &mut self.regions), Ok)?;
+            places.early.insert(name, slot);
         }
         for data in &choice.data {
             places.data.insert(data.message.name.clone(), self.place_of(data)?);
         }
-        let functions: Vec<PlacedFunction> = self.place_code(&choice, &places)?;
-        let values: Vec<Vec<u8>> = self.make_values(&choice.data, &places)?;
-        self.put_in_use(choice, places, functions, values);
-        Ok(())
+        let ended: Result<(), String> = self.place_code(&choice, &places).and_then(|functions| {
+            let values: Vec<Vec<u8>> = self.make_values(&choice.data, &places)?;
+            self.put_in_use(choice, &places, functions, values);
+            Ok(())
+        });
+        // On an error too: they lead to code that is not in use now.
+        for (name, slot) in places.early {
+            self.slots.keep_early(&name, slot);
+        }
+        ended
     }
 
-    /// Finds everything outside of live code that the change names. A name
-    /// that is nowhere refuses the change before it has taken any memory.
-    fn outside_of(&self, choice: &Choice) -> Result<HashMap<Target, Found>, String> {
+    /// Before a region gets full: frees those that nothing uses, and has the
+    /// last functions of others move out, with this change.
+    fn free_old_code(&mut self, choice: &mut Choice) {
+        if self.regions.have_room(Kind::Functions, Code::size_limit(choice.functions.values())) {
+            return;
+        }
+        let newest = self.known.functions.values().map(|known| (known.code, known.room_bytes));
+        let nearly_empty: Vec<Range<usize>> = self.regions.free_unused(newest, &self.memory);
+        self.known.add_those_in(choice, &nearly_empty);
+    }
+
+    /// Finds everything outside of live code that the change names, or an
+    /// `early` function that gets a copy. A name that is nowhere refuses the
+    /// change before it has taken any memory.
+    fn outside_of(&self, choice: &Choice, early: &HashSet<String>) -> Result<HashMap<Target, Found>, String> {
         let data: HashSet<&str> = choice.data.iter().map(|data| data.message.name.as_str()).collect();
         let mut outside: HashMap<Target, Found> = HashMap::new();
-        let functions_links = choice.functions.values().flat_map(|function| &function.links);
+        let copied = early.iter().filter_map(|name| self.known.functions.get(name)).map(|known| &known.function);
+        let functions_links = choice.functions.values().chain(copied).flat_map(|function| &function.links);
         for link in functions_links.chain(choice.data.iter().flat_map(|data| &data.message.links)) {
             let (found, what, name) = match &link.to {
                 to if outside.contains_key(to) => continue,
@@ -112,7 +138,7 @@ impl Program {
     }
 
     fn newest<'a>(&'a self, choice: &'a Choice, name: &str) -> Option<&'a Arc<Function>> {
-        choice.functions.get(name).or_else(|| self.known.functions.get(name))
+        choice.functions.get(name).or_else(|| self.known.functions.get(name).map(|known| &known.function))
     }
 
     fn place_of(&mut self, data: &ChosenData) -> Result<usize, String> {
@@ -126,23 +152,22 @@ impl Program {
     /// Puts the code into its memory. Only new functions and early copies can
     /// be reached after it, and nothing that runs knows those.
     fn place_code(&mut self, choice: &Choice, places: &Places) -> Result<Vec<PlacedFunction>, String> {
-        let mut code: Code = Code::new(self.memory.next_code());
+        let early: Vec<(Slot, Arc<Function>)> = places.early.iter().filter_map(|(name, slot)| Some((*slot, self.newest(choice, name)?.clone()))).collect();
+        let size_limit: usize = Code::size_limit(choice.functions.values().chain(early.iter().map(|(_, function)| function)));
+        if size_limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut code: Code = Code::new(self.regions.next(Kind::Functions, size_limit)?);
         for (name, function) in &choice.functions {
-            let address: usize = code.add(function.clone(), false);
+            let address: usize = code.add(function.clone(), false)?;
             places.slots.get(name).inspect(|slot| slot.point_at(address));
         }
-        for (name, slot) in &places.early {
-            let function = self.newest(choice, name).ok_or_else(|| format!("there is no live function `{name}`"))?;
-            slot.point_at(code.add(function.clone(), true));
+        for (slot, function) in early {
+            slot.point_at(code.add(function, true)?);
         }
         code.link(|target, is_early| self.find(target, places, is_early))?;
 
-        if code.functions.is_empty() {
-            return Ok(Vec::new());
-        }
-        let start: usize = self.memory.take_code(code.bytes.len())?;
-        self.memory.write_code(start, &code.bytes)?;
-        self.unwind.add(code.functions.iter().map(|one| (one.address, one.function.code.len(), &one.function.unwind)), &mut self.memory)?;
+        self.regions.put(Kind::Functions, &code.bytes, &code.with_unwind_data(), &self.memory)?;
         calls::add(code.functions.iter().map(|one| calls::Placed { start: one.address, function: one.function.clone() }));
         Ok(code.functions)
     }
@@ -186,7 +211,7 @@ impl Program {
     }
 
     /// From here on everything runs the new code. Nothing in here can fail.
-    fn put_in_use(&mut self, choice: Choice, places: Places, functions: Vec<PlacedFunction>, values: Vec<Vec<u8>>) {
+    fn put_in_use(&mut self, choice: Choice, places: &Places, functions: Vec<PlacedFunction>, values: Vec<Vec<u8>>) {
         for (data, value) in choice.data.into_iter().zip(values) {
             let address: usize = places.data[&data.message.name];
             let had_the_same: bool = self.known.data.get(&data.message.name).is_some_and(|old| old.first_value == value);
@@ -195,13 +220,10 @@ impl Program {
             }
             self.known.insert_data(data, address, value);
         }
-        for (name, slot) in places.slots.into_iter().chain(places.early) {
-            self.slots.add(&name, slot);
-        }
-        for PlacedFunction { function, address, is_early } in functions {
+        for PlacedFunction { function, address, room_bytes, is_early, .. } in functions {
             if !is_early {
-                self.slots.point_all_at(&function.name, address);
-                self.known.insert_function(function);
+                self.slots.point_at(&function.name, address, places.slots.get(&function.name).copied());
+                self.known.insert_function(function, address, room_bytes);
             }
         }
     }

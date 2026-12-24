@@ -6,6 +6,7 @@
 //! write: `core::panicking::panic_fmt`. The same symbols go into a table in
 //! the player, with their addresses.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -13,6 +14,7 @@ use std::path::Path;
 use object::read::archive::ArchiveFile;
 use object::write::{Object, Relocation, Symbol as ObjectSymbol, SymbolSection};
 use object::{BinaryFormat, Object as _, ObjectSection as _, ObjectSymbol as _, RelocationEncoding, RelocationFlags, RelocationKind, SectionKind, SymbolFlags, SymbolKind, SymbolScope};
+use rayon::prelude::*;
 use rinko_player::compiled::{TABLE_NAME, hash_of};
 use rinko_player::helpers::STAND_INS;
 
@@ -40,7 +42,8 @@ impl Compiled {
     }
 
     /// The symbol of a function or a static. `path`: as rustc-demangle writes
-    /// it without hashes, `<alloc::string::String as core::fmt::Write>::write_str`.
+    /// it without hashes, with the version of each crate that is not Rust's:
+    /// `<app@0.1.0::Title as core::fmt::Write>::write_str`.
     ///
     /// `None` too when two have that path: then nobody knows which is meant.
     pub fn find(&self, path: &str) -> Option<&str> {
@@ -73,16 +76,99 @@ impl crate::world::Compiled for Compiled {
 }
 
 /// Writes the symbols with their paths, for `Compiled::read`.
-pub fn write_names(symbols: &[Symbol], path: &Path) -> io::Result<()> {
-    let mut lines: Vec<(String, &str)> = symbols.iter().map(|symbol| (path_of(&symbol.name), symbol.name.as_str())).filter(|(path, _)| STAND_INS.iter().all(|(replaced, _)| replaced != path)).collect();
+pub fn write_names(crates: &[Rlib], path: &Path) -> io::Result<()> {
+    let versions: Versions<'_> = versions_of(crates);
+    let mut lines: Vec<(String, &str)> = crates.par_iter().flat_map_iter(|rlib| &rlib.symbols).map(|symbol| (path_of(&symbol.name, &versions), symbol.name.as_str())).collect();
+    lines.retain(|(path, _)| STAND_INS.iter().all(|(replaced, _)| replaced != path));
     lines.extend(STAND_INS.map(|(path, helper)| (path.to_owned(), helper)));
-    lines.sort_unstable();
+    lines.par_sort_unstable();
+    // Several crates can have made the same function. One of them is enough.
+    lines.dedup_by(|(second_path, second), (first_path, first)| first_path == second_path && without_maker(first, first_path, &versions) == without_maker(second, second_path, &versions));
     fs::write(path, lines.iter().flat_map(|(path, symbol)| [path, "\t", symbol, "\n"]).collect::<String>())
 }
 
-/// `_RNvNtCshash_4core9panicking9panic_fmt` as `core::panicking::panic_fmt`.
-fn path_of(symbol: &str) -> String {
-    format!("{:#}", rustc_demangle::demangle(symbol))
+/// The version of each crate that has one, by its name and the number rustc
+/// gave it.
+type Versions<'a> = HashMap<(&'a str, String), &'a str>;
+
+fn versions_of(crates: &[Rlib]) -> Versions<'_> {
+    // A crate's symbols name it, and other crates.
+    let mut numbers: Vec<(&Rlib, HashSet<String>)> = crates
+        .par_iter()
+        .filter(|rlib| rlib.version.is_some())
+        .map(|rlib| (rlib, rlib.symbols.iter().flat_map(|symbol| crates_in(&symbol.name).1).filter(|(_, name, _)| *name == rlib.name).map(|(.., number)| number).collect()))
+        .collect();
+    // Two numbers: the crate uses another version of itself. Which is its own
+    // is clear when the other one's rlib was looked at.
+    numbers.sort_by_key(|(_, numbers)| numbers.len());
+    let mut versions: Versions<'_> = HashMap::new();
+    for (rlib, numbers) in numbers {
+        let mut own = numbers.into_iter().filter(|number| !versions.contains_key(&(rlib.name.as_str(), number.clone())));
+        if let (Some(number), None, Some(version)) = (own.next(), own.next(), &rlib.version) {
+            versions.insert((&rlib.name, number), version);
+        }
+    }
+    versions
+}
+
+/// `_RNvNtCshash_4core9panicking9panic_fmt` as `core::panicking::panic_fmt`,
+/// and `_RNvNtCshash_4wgpu3api4open` as `wgpu@31.0.1::api::open`: every crate
+/// but Rust's own has its version, as in `World::crate_name`.
+fn path_of(symbol: &str, versions: &Versions<'_>) -> String {
+    let (mut path, crates) = crates_in(symbol);
+    // From the end on, so that the places before stay right.
+    for (end, name, number) in crates.into_iter().rev() {
+        if let Some(version) = versions.get(&(name.as_str(), number)) {
+            path.insert_str(end, &format!("@{version}"));
+        }
+    }
+    path
+}
+
+/// A symbol's path without crate numbers. And each crate in it: where its name
+/// ends in the path, the name, and its number.
+///
+/// Compares the two ways the symbol can be written, `core[8b12f4]::fmt` and
+/// `core::fmt`: one is the other with something left out.
+fn crates_in(symbol: &str) -> (String, Vec<(usize, String, String)>) {
+    let symbol = rustc_demangle::demangle(symbol);
+    let (short, long): (String, String) = (format!("{symbol:#}"), symbol.to_string());
+    let mut crates: Vec<(usize, String, String)> = Vec::new();
+    let (mut end, mut rest): (usize, &str) = (0, &long);
+    while !rest.is_empty() {
+        let next: usize = rest.chars().next().map_or(1, char::len_utf8);
+        if short[end..].starts_with(&rest[..next]) {
+            (end, rest) = (end + next, &rest[next..]);
+            continue;
+        }
+        if let Some((number, behind)) = rest.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            let start: usize = short[..end].rfind(|one: char| !one.is_alphanumeric() && one != '_').map_or(0, |at| at + 1);
+            crates.push((end, short[start..end].to_owned(), number.to_owned()));
+            rest = behind;
+        } else {
+            // The type behind a number: `3usize`.
+            rest = &rest[next..];
+        }
+    }
+    (short, crates)
+}
+
+/// The symbol without the crate that made it. rustc writes that one behind the
+/// path of a generic or `#[inline]` function, which any crate can make.
+fn without_maker<'a>(symbol: &'a str, path: &str, versions: &Versions<'_>) -> &'a str {
+    // `Cs1f_3app`, or `B4_` where the symbol has named the crate before. What
+    // is before it is a whole symbol of its own, and of the same path.
+    let starts = symbol.rmatch_indices(['B', 'C']).map(|(at, _)| &symbol[..at]);
+    starts.filter(|start| rustc_demangle::try_demangle(start).is_ok()).find(|start| path_of(start, versions) == path).unwrap_or(symbol)
+}
+
+/// One crate as rustc compiled it.
+pub struct Rlib {
+    /// As source names it: with `_` for `-`.
+    pub name: String,
+    /// `None`: it comes with Rust.
+    pub version: Option<String>,
+    pub symbols: Vec<Symbol>,
 }
 
 /// What an rlib defines for other crates, but for what is generic.
@@ -187,21 +273,52 @@ mod tests {
         Symbol { name: name.to_owned(), is_function: true }
     }
 
-    #[test]
-    fn a_path_two_symbols_share_has_no_answer() {
-        let file = std::env::temp_dir().join(format!("rinko-names-{}.txt", std::process::id()));
-        // `first::run`, then `twice::run` of two versions of one crate, then
-        // what the player has its own function for.
-        let symbols = ["_RNvCs1_5first3run", "_RNvCs1_5twice3run", "_RNvCs2_5twice3run", "_RNvNvNtCs1_3std9panicking12catch_unwind7cleanup", "c_name"].map(symbol);
-        write_names(&symbols, &file).unwrap();
+    fn rlib(name: &str, version: Option<&str>, symbols: &[&str]) -> Rlib {
+        Rlib { name: name.into(), version: version.map(str::to_owned), symbols: symbols.iter().map(|name| symbol(name)).collect() }
+    }
+
+    fn compiled(crates: &[Rlib]) -> Compiled {
+        static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number: usize = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = std::env::temp_dir().join(format!("rinko-names-{}-{number}.txt", std::process::id()));
+        write_names(crates, &file).unwrap();
         let compiled: Compiled = Compiled::read(&file).unwrap();
         fs::remove_file(&file).unwrap();
-        assert_eq!(compiled.find("first::run"), Some("_RNvCs1_5first3run"));
-        assert_eq!(compiled.find("twice::run"), None);
-        assert_eq!(compiled.find("first"), None);
+        compiled
+    }
+
+    #[test]
+    fn a_function_is_found_by_its_path() {
+        let std: Rlib = rlib("std", None, &["_RNvNtCs1_3std2fs4read", "_RNvNvNtCs1_3std9panicking12catch_unwind7cleanup", "c_name"]);
+        let compiled: Compiled = compiled(&[std, rlib("app", Some("0.1.0"), &["_RNvCs9_3app3run"])]);
+        assert_eq!(compiled.find("std::fs::read"), Some("_RNvNtCs1_3std2fs4read"));
+        assert_eq!(compiled.find("app@0.1.0::run"), Some("_RNvCs9_3app3run"));
+        assert_eq!(compiled.find("app::run"), None);
+        assert_eq!(compiled.find("std::fs"), None);
         assert_eq!(compiled.find("zebra"), None);
         assert_eq!(compiled.find("c_name"), Some("c_name"));
         assert_eq!(compiled.find("std::panicking::catch_unwind::cleanup"), Some("rinko_caught"));
+    }
+
+    /// The second version of `twice` has a trait of the first for a type of
+    /// its own.
+    #[test]
+    fn two_versions_of_a_crate_stay_apart() {
+        let first: Rlib = rlib("twice", Some("1.0.0"), &["_RNvCs1_5twice3run"]);
+        let second: Rlib = rlib("twice", Some("2.5.0"), &["_RNvCs2_5twice3run", "_RNvXs_Cs2_5twiceNtB4_4TypeNtCs1_5twice5Trait3run"]);
+        let compiled: Compiled = compiled(&[second, first]);
+        assert_eq!(compiled.find("twice@1.0.0::run"), Some("_RNvCs1_5twice3run"));
+        assert_eq!(compiled.find("twice@2.5.0::run"), Some("_RNvCs2_5twice3run"));
+        assert_eq!(compiled.find("<twice@2.5.0::Type as twice@1.0.0::Trait>::run"), Some("_RNvXs_Cs2_5twiceNtB4_4TypeNtCs1_5twice5Trait3run"));
+    }
+
+    #[test]
+    fn one_function_made_by_two_crates_is_found() {
+        let made = ["_RNvCs1_4core3runCs8_3lib", "_RNvCs1_4core3runCs7_3app", "_RNvCs1_4core3runB2_"];
+        assert_eq!(compiled(&[rlib("lib", Some("1.0.0"), &made[..1]), rlib("app", Some("1.0.0"), &made[1..])]).find("core::run"), Some(made[2]));
+        // Two functions of one name, each inside another block.
+        let hidden = ["_RNvNvCs1_4core1_3run", "_RNvNvCs1_4cores_1_3run"];
+        assert_eq!(compiled(&[rlib("core", None, &hidden)]).find("core::_::run"), None);
     }
 
     #[test]

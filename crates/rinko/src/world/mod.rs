@@ -66,14 +66,14 @@ pub struct World<'db> {
     track_caller: RefCell<FxHashMap<FunctionId, bool>>,
     files: source::Files,
     known: known::Known,
-    /// Names that two crates of the program have, in two versions.
+    /// Names that two crates have.
     twice_named: FxHashSet<String>,
 }
 
 /// What rustc compiled into the player (`symbols`).
 pub trait Compiled {
     /// The symbol of the function or static with this name, such as
-    /// `core::panicking::panic_fmt`. `None`: the player has none, or two.
+    /// `core::panicking::panic_fmt` or `log@0.4.29::set_logger`. `None`: the player has none, or two.
     fn symbol(&self, name: &str) -> Option<&str>;
 }
 

@@ -2,6 +2,7 @@
 //! its live code is written by hand.
 #![cfg(target_arch = "x86_64")]
 
+use std::io::Read;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 use rinko::player_build::{PlayerBuilt, PlayerPlan, build};
 use rinko::symbols::Compiled;
 use rinko_player::encode::{read_frame, write_frame};
-use rinko_player::message::{Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Target, ToPlayer, Unwind, VERSION, WHERE};
+use rinko_player::message::{Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Target, ToPlayer, Unwind, WHERE, greeting};
 
 /// A player that runs, and the connection to it.
 struct Running {
@@ -38,8 +39,9 @@ impl Running {
         stream.set_nonblocking(false).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
         let mut running: Running = Running { program, stream };
-        let process: u32 = running.program.id();
-        assert_eq!(running.hears(), FromPlayer::Hello { version: VERSION, word: "word".into(), process });
+        let mut said: Vec<u8> = vec![0; greeting("word").len()];
+        running.stream.read_exact(&mut said).unwrap();
+        assert_eq!(String::from_utf8(said).unwrap(), greeting("word"));
         println!("  start to first word: {:?}", begun.elapsed());
         running
     }
@@ -85,7 +87,7 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
     let process_id: &str = compiled.find("std::process::id").unwrap();
     let all: Vec<&str> = compiled.all().map(|(_, symbol)| symbol).collect();
     let begun: Instant = Instant::now();
-    running.says(ToPlayer::Change(Change { number: 1, functions: vec![calls("main", process_id)], data: vec![table(&all)] }));
+    running.says(ToPlayer::Change(Change { number: 1, functions: vec![calls("main", process_id)], data: vec![table(&all)], ..Change::default() }));
     assert_eq!(running.hears(), FromPlayer::Applied { change: 1, why_not: None });
     println!("  link to all of them: {:?}", begun.elapsed());
     running.says(ToPlayer::Run { name: "main".into() });
@@ -114,23 +116,37 @@ fn live_code_calls_std_in_a_player_with_no_crates() {
 #[test]
 fn live_code_reaches_a_crate_the_player_has() {
     let compiled: Compiled = try_player(&plan("json", &["d1 = { package = \"serde_json\", version = \"1\" }"]));
-    assert!(compiled.find("<serde_json::error::Error as core::fmt::Display>::fmt").is_some());
+    let is_there = |path: &str| path.starts_with("<serde_json@1.0.") && path.ends_with("::error::Error as core::fmt::Display>::fmt");
+    let (path, symbol) = compiled.all().find(|(path, _)| is_there(path)).unwrap();
+    assert_eq!(compiled.find(path), Some(symbol));
 }
 
-/// A crate of the project's that runs the program itself, and a `Cargo.lock`
-/// that lists far more than the player needs.
+/// A crate that runs the program itself, from a folder of this computer, and a
+/// `Cargo.lock` that lists far more than the player needs. An edit in the
+/// crate makes the player anew. It has `rinko-player` from a folder too: the
+/// player holds that one, and no second.
 #[test]
 fn a_crate_can_run_the_program() {
     let mut plan: PlayerPlan = plan("own_run", &[]);
     let runner: PathBuf = plan.folder.join("runner");
+    let player_crate: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("rinko-player");
     std::fs::create_dir_all(runner.join("src")).unwrap();
-    std::fs::write(runner.join("Cargo.toml"), "[package]\nname = \"runner\"\nedition = \"2024\"\n").unwrap();
-    std::fs::write(runner.join("src/lib.rs"), "pub mod live {\n    pub fn run() {\n        std::process::exit(42)\n    }\n}\n").unwrap();
+    std::fs::write(runner.join("Cargo.toml"), format!("[package]\nname = \"runner\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = '{}' }}\n", player_crate.display())).unwrap();
+    let write_source = |code: i32| std::fs::write(runner.join("src/lib.rs"), format!("pub mod live {{\n    pub fn run() {{\n        assert!(rinko_player::connect().is_none());\n        std::process::exit({code})\n    }}\n}}\n")).unwrap();
+    write_source(42);
     plan.dependencies = vec![format!("d1 = {{ package = \"runner\", path = '{}' }}", runner.display())];
     plan.run = Some("d1::live::run".into());
+    plan.player_crate.folder = Some(player_crate);
     plan.lock = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock"));
+    let code_of = |built: &PlayerBuilt| Command::new(&built.program).status().unwrap().code();
+    assert_eq!(code_of(&build(&plan).unwrap()), Some(42));
+    assert!(build(&plan).unwrap().steps.is_empty(), "nothing changed");
+    write_source(43);
     let built: PlayerBuilt = build(&plan).unwrap();
-    assert_eq!(Command::new(&built.program).status().unwrap().code(), Some(42));
+    assert_eq!(code_of(&built), Some(43));
+    let said: String = std::fs::read_to_string(&built.messages).unwrap();
+    let count_of = |name: &str| said.lines().filter(|line| line.contains("compiler-artifact") && line.contains(&format!("\"name\":\"{name}\""))).count();
+    assert_eq!([count_of("runner"), count_of("rinko_player")], [1, 1], "{said}");
 }
 
 /// For a project of your own: `RINKO_TEST_DEPENDENCIES` names a file with its

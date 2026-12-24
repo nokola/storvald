@@ -16,6 +16,43 @@ pub fn find_foreign(name: &str) -> Option<Found> {
     helpers::find(name).or_else(|| compiled::find(name)).or_else(|| Some(Found { address: address_in_libraries(name)?, is_function: true }))
 }
 
+/// Loads a library by the name `#[link(name = "…")]` has for it. Returns
+/// whether it is there: one that rustc links into a program instead is not.
+pub fn load_library(name: &str) -> bool {
+    file_names(name).iter().any(|file| is_loaded(file))
+}
+
+#[cfg(windows)]
+fn file_names(name: &str) -> [String; 1] {
+    [format!("{name}.dll")]
+}
+
+#[cfg(target_vendor = "apple")]
+fn file_names(name: &str) -> [String; 2] {
+    [format!("lib{name}.dylib"), format!("/System/Library/Frameworks/{name}.framework/{name}")]
+}
+
+#[cfg(not(any(windows, target_vendor = "apple")))]
+fn file_names(name: &str) -> [String; 1] {
+    [format!("lib{name}.so")]
+}
+
+#[cfg(windows)]
+fn is_loaded(file: &str) -> bool {
+    let file: Vec<u16> = file.encode_utf16().chain([0]).collect();
+    // SAFETY: the name ends with a 0. The library's own start code runs, as it
+    // would at the start of the program.
+    unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(file.as_ptr()) != 0 }
+}
+
+#[cfg(unix)]
+fn is_loaded(file: &str) -> bool {
+    let Ok(file) = std::ffi::CString::new(file) else { return false };
+    // SAFETY: the name ends with a 0. The library's own start code runs, as it
+    // would at the start of the program.
+    unsafe { !libc::dlopen(file.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL).is_null() }
+}
+
 /// Looks in every library the program has loaded.
 #[cfg(windows)]
 fn address_in_libraries(name: &str) -> Option<usize> {

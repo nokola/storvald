@@ -23,10 +23,12 @@ mod loader;
 mod memory;
 pub mod message;
 mod panics;
+mod regions;
 mod slots;
 mod stop;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod test_code;
+mod threads;
 mod unwind;
 
 pub use connection::{Applied, Player, connect};

@@ -6,4 +6,7 @@
 #[cfg_attr(not(any(unix, all(windows, target_arch = "x86_64"))), path = "unwind/none.rs")]
 mod system;
 
-pub use system::UnwindTable;
+pub use system::{UnwindTable, data_of};
+
+/// Unwind data wants to start at such an address.
+pub const DATA_ALIGN: usize = 8;

@@ -9,7 +9,7 @@ description = "The half of Rinko that sits inside the running program: takes new
 [dependencies]
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ProcessSnapshotting", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"

@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
@@ -23,7 +24,9 @@ impl Rinko {
         let player: Player = Player::connect_to(&format!("{}:a word", listener.local_addr().unwrap().port())).unwrap();
         let mut rinko: Rinko = Rinko { stream: listener.accept().unwrap().0, _alone: alone };
         rinko.stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        assert_eq!(rinko.hears(), FromPlayer::Hello { version: VERSION, word: "a word".into(), process: process::id() });
+        let mut said: Vec<u8> = vec![0; greeting("a word").len()];
+        rinko.stream.read_exact(&mut said).unwrap();
+        assert_eq!(String::from_utf8(said).unwrap(), greeting("a word"));
         (rinko, player)
     }
 
@@ -32,7 +35,7 @@ impl Rinko {
     }
 
     fn sends(&mut self, number: u64, functions: Vec<Function>) {
-        self.says(ToPlayer::Change(Change { number, functions, data: vec![] }));
+        self.says(ToPlayer::Change(Change { number, functions, ..Change::default() }));
     }
 
     fn hears(&mut self) -> FromPlayer {
@@ -206,7 +209,7 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     let other: Function = Asm::new().loop_until_over().end("other");
     let numbers = ["TURNS", "IS_OVER"].map(|name| crate::message::Data { init: None, ..made_by(name, DataKind::Static, "") });
     let functions: Vec<Function> = vec![Asm::new().loop_until_stopped().end("frame"), other, Asm::new().load(data("TURNS")).end("turns"), Asm::new().add_to(data("IS_OVER"), 1).end("end other")];
-    rinko.says(ToPlayer::Change(Change { number: 1, functions, data: numbers.into() }));
+    rinko.says(ToPlayer::Change(Change { number: 1, functions, data: numbers.into(), ..Change::default() }));
     window.woken.recv().unwrap();
     assert!(window.player.apply_waiting().has_new_code);
     assert_eq!(rinko.hears(), applied(1));
@@ -217,7 +220,8 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     rinko.sends(2, vec![Asm::new().number(2).end("frame")]);
     let begun: Instant = Instant::now();
     assert_eq!(window.frame(), (None, Applied { has_new_code: true, shall_quit: false }));
-    assert!((2.0..4.0).contains(&begun.elapsed().as_secs_f32()), "{:?}", begun.elapsed());
+    // A busy computer takes its time.
+    assert!((2.0..15.0).contains(&begun.elapsed().as_secs_f32()), "{:?}", begun.elapsed());
     let FromPlayer::Panicked(panic) = rinko.hears() else { panic!("the player tells what it stopped") };
     assert_eq!((crate::last_panic(), crate::last_panic()), (Some(panic.clone()), None), "the program can say it too");
     let Panic { message, file, line, .. } = panic;

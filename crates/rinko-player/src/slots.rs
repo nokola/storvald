@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::memory::Memory;
+use crate::regions::{Kind, Regions};
 
 const SLOTS_IN_BLOCK: usize = 4096;
 
@@ -24,9 +25,14 @@ pub struct Slots {
     jumps: usize,
     words: usize,
     taken: usize,
-    /// The first is the function's fixed address. The others were given out
-    /// too (`Places::early` in `loader`), so they follow every change as well.
-    by_name: HashMap<String, Vec<Slot>>,
+    by_name: HashMap<String, SlotsOfFunction>,
+}
+
+struct SlotsOfFunction {
+    /// Its jump is the function's address, for good.
+    fixed: Slot,
+    /// See `Places::early` in `loader`.
+    early: Option<Slot>,
 }
 
 #[derive(Clone, Copy)]
@@ -44,13 +50,18 @@ impl Slot {
 impl Slots {
     /// The function's fixed address, once it has code.
     pub fn address_of(&self, function: &str) -> Option<usize> {
-        self.by_name.get(function).map(|slots| slots[0].address)
+        self.by_name.get(function).map(|slots| slots.fixed.address)
+    }
+
+    /// The slot for the function's early copies, once it had one.
+    pub fn early(&self, function: &str) -> Option<Slot> {
+        self.by_name.get(function)?.early
     }
 
     /// A slot of no function yet.
-    pub fn take(&mut self, memory: &mut Memory) -> Result<Slot, String> {
+    pub fn take(&mut self, memory: &mut Memory, regions: &mut Regions) -> Result<Slot, String> {
         if self.taken == SLOTS_IN_BLOCK || self.jumps == 0 {
-            self.start_block(memory)?;
+            self.start_block(memory, regions)?;
         }
         let at: usize = self.taken;
         self.taken += 1;
@@ -59,21 +70,32 @@ impl Slots {
         Ok(Slot { address: self.jumps + at * JUMP_BYTES, word })
     }
 
-    /// Gives the function a slot. Its first one is its fixed address.
-    pub fn add(&mut self, function: &str, slot: Slot) {
-        self.by_name.entry(function.to_owned()).or_default().push(slot);
+    /// From now on every call of the function runs this code. `fixed`: its
+    /// slot, when it is new.
+    pub fn point_at(&mut self, function: &str, code: usize, fixed: Option<Slot>) {
+        if let Some(fixed) = fixed {
+            self.by_name.entry(function.to_owned()).or_insert(SlotsOfFunction { fixed, early: None });
+        }
+        if let Some(slots) = self.by_name.get(function) {
+            slots.fixed.point_at(code);
+            slots.early.inspect(|early| early.point_at(code));
+        }
     }
 
-    /// From now on every call of the function runs this code.
-    pub fn point_all_at(&self, function: &str, code: usize) {
-        self.by_name.get(function).into_iter().flatten().for_each(|slot| slot.point_at(code));
+    /// The early copy is done: its slot leads to the function's own code from
+    /// now on, and serves the next early copy.
+    pub fn keep_early(&mut self, function: &str, early: Slot) {
+        if let Some(slots) = self.by_name.get_mut(function) {
+            early.point_at(slots.fixed.word.load(Ordering::Relaxed));
+            slots.early = Some(early);
+        }
     }
 
-    fn start_block(&mut self, memory: &mut Memory) -> Result<(), String> {
-        let jumps: usize = memory.take_code(SLOTS_IN_BLOCK * JUMP_BYTES)?;
+    fn start_block(&mut self, memory: &mut Memory, regions: &mut Regions) -> Result<(), String> {
+        let jumps: usize = regions.next(Kind::Slots, SLOTS_IN_BLOCK * JUMP_BYTES)?;
         let words: usize = memory.take_data(SLOTS_IN_BLOCK * size_of::<usize>(), size_of::<usize>())?;
         let code: Vec<u8> = (0..SLOTS_IN_BLOCK).flat_map(|at| jump(jumps + at * JUMP_BYTES, words + at * size_of::<usize>())).collect();
-        memory.write_code(jumps, &code)?;
+        regions.put(Kind::Slots, &code, &[], memory)?;
         (self.jumps, self.words, self.taken) = (jumps, words, 0);
         Ok(())
     }
