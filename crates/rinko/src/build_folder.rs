@@ -3,8 +3,12 @@
 //!
 //! Everything in it can be made again: it may be deleted at any time.
 
+mod uses;
+
 use std::cell::RefCell;
 use std::fs::{self, File, TryLockError};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Names another place for it.
@@ -55,28 +59,47 @@ impl<'a> BuildFolder<'a> {
     /// write them again, and cargo has one name for the finished program of
     /// every project.
     pub fn hold(&self) -> Result<(), String> {
+        let wait = || -> io::Result<()> {
+            if !self.try_hold()? {
+                (self.on_wait)();
+                let file: File = self.lock_file()?;
+                file.lock()?;
+                *self.held.borrow_mut() = Some(file);
+            }
+            Ok(())
+        };
+        wait().map_err(|why| format!("can't lock `{}`: {why}", self.path.display()))
+    }
+
+    /// `hold`, but returns false where that has to wait.
+    fn try_hold(&self) -> io::Result<bool> {
         let mut held = self.held.borrow_mut();
         if held.is_none() {
-            let lock: PathBuf = self.path.join("rinko.lock");
-            let file: File = lock_file(&lock, self.on_wait).map_err(|why| format!("can't lock `{}`: {why}", lock.display()))?;
-            *held = Some(file);
+            let file: File = self.lock_file()?;
+            match file.try_lock() {
+                Ok(()) => *held = Some(file),
+                Err(TryLockError::WouldBlock) => return Ok(false),
+                Err(TryLockError::Error(why)) => return Err(why),
+            }
         }
-        Ok(())
+        Ok(true)
+    }
+
+    fn let_go(&self) {
+        *self.held.borrow_mut() = None;
+    }
+
+    fn lock_file(&self) -> io::Result<File> {
+        fs::create_dir_all(&self.path)?;
+        File::options().create(true).truncate(false).write(true).open(self.path.join("rinko.lock"))
     }
 }
 
-fn lock_file(path: &Path, on_wait: &dyn Fn()) -> std::io::Result<File> {
-    fs::create_dir_all(path.parent().unwrap_or(path))?;
-    let file: File = File::options().create(true).truncate(false).write(true).open(path)?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            on_wait();
-            file.lock()?;
-        }
-        Err(TryLockError::Error(why)) => return Err(why),
-    }
-    Ok(file)
+/// A folder as a file's name in the build folder: another one for each.
+pub fn name_of_folder(folder: &Path) -> String {
+    let mut number: DefaultHasher = DefaultHasher::new();
+    folder.hash(&mut number);
+    format!("{:016x}", number.finish())
 }
 
 #[cfg(test)]

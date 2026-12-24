@@ -182,11 +182,13 @@ struct Session<'a> {
     has_mistakes: bool,
     /// Whether some of the source does not compile: then cargo runs no test.
     is_wrong: bool,
+    /// Whether this session has looked after the build folder.
+    is_tidied: bool,
 }
 
 impl<'a> Session<'a> {
     fn new(project: TestedProject, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
-        Session { project, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), broken: 0, running: None, round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false }
+        Session { project, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), broken: 0, running: None, round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_tidied: false }
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Over {
@@ -335,6 +337,9 @@ impl<'a> Session<'a> {
         self.cancel();
         // An error costs the next start its time, and nothing else.
         _ = self.project.keep_asked();
+        if !mem::replace(&mut self.is_tidied, true) {
+            std::thread::spawn(self.project.tidy());
+        }
     }
 
     fn shown_tests(&self) -> Vec<ShownTest> {

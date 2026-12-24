@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
+use super::files;
 use super::metadata::{Metadata, Options, Purpose};
 use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
@@ -55,6 +56,10 @@ pub struct Script {
     pub ran_for: Option<SystemTime>,
 }
 
+/// The file beside the player with cargo's messages from the last build of the
+/// project's own scripts and macros.
+pub const SAID: &str = "scripts-cargo.jsonl";
+
 impl Prepared {
     /// Lets cargo build and run the project's build scripts, and build its
     /// macros, unless it has already. Those of all other crates are in what
@@ -63,6 +68,8 @@ impl Prepared {
     /// `skipper`: a program whose `main` starts with `skip_checks`. With it
     /// cargo builds only what this needs. Without it cargo checks every
     /// dependency too. `cargos`: where cargo works.
+    ///
+    /// A script whose files alone changed did not run: `run_outdated`.
     pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt, cargos: &BuildFolder<'_>) -> Result<Prepared, String> {
         let mut prepared = Prepared::default();
         let said: String = fs::read_to_string(&player.messages).map_err(|why| format!("{}: {why}", player.messages.display()))?;
@@ -76,13 +83,13 @@ impl Prepared {
         prepared.kept = Kept { folders: own, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
         prepared.kept.made_of = made_of(metadata, options, cargos);
         if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
-            prepared.run_outdated(metadata)?;
             return Ok(prepared);
         }
         cargos.hold()?;
         let begun: SystemTime = SystemTime::now();
         let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, cargos, &folder.join("scripts-settings.toml"))?;
         prepared.take_all(&said, metadata);
+        fs::write(folder.join(SAID), &said).map_err(|why| format!("{}: {why}", folder.join(SAID).display()))?;
         prepared.has_asked_cargo = true;
         if let Some(folder) = prepared.missing(metadata) {
             return Err(format!("cargo did not prepare {}:\n{}", folder.display(), mistakes.trim()));
@@ -144,7 +151,7 @@ impl Prepared {
     }
 
     /// Runs the scripts whose files changed while no Rinko was there to see.
-    fn run_outdated(&mut self, metadata: &Metadata) -> Result<(), String> {
+    pub fn run_outdated(&mut self, metadata: &Metadata) -> Result<(), String> {
         let mut has_run: bool = false;
         for folder in &self.kept.folders {
             if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched_time() != script.ran_for) {
@@ -155,10 +162,16 @@ impl Prepared {
         if has_run { self.save() } else { Ok(()) }
     }
 
-    /// The note that says whether cargo has to build the project's own scripts
-    /// and macros again. `None`: it has none.
-    pub fn note(&self) -> Option<&Path> {
-        (!self.kept.folders.is_empty()).then_some(&self.kept.note)
+    /// Runs the build scripts that watch this file. `written`: gets the texts
+    /// they wrote, those from before an error too.
+    pub fn run_for(&mut self, path: &Path, metadata: &Metadata, written: &mut Vec<(PathBuf, String)>) -> Result<(), String> {
+        for folder in &metadata.live_folders {
+            let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
+            script.run(folder, metadata)?;
+            written.extend(files::texts_in(&script.out_dir));
+            self.save()?;
+        }
+        Ok(())
     }
 
     /// Writes down what the project's own packages have, for the next start.
@@ -289,7 +302,7 @@ fn settings_of(metadata: &Metadata) -> String {
 impl Script {
     /// The newest time a watched file was written.
     pub fn watched_time(&self) -> Option<SystemTime> {
-        newest_of(self.watched.iter().map(PathBuf::as_path))
+        self.watched.iter().filter_map(|path| newest_in(path)).max()
     }
 
     /// The watched file, or folder, that was written last.
@@ -355,11 +368,7 @@ fn watched_by(out_dir: &Path, folder: &Path) -> Vec<PathBuf> {
     watched_in(&printed.unwrap_or_default(), folder)
 }
 
-/// The newest time any of these files was written, or one in these folders.
-pub fn newest_of<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<SystemTime> {
-    paths.filter_map(newest_in).max()
-}
-
+/// When the file was written, or the newest one in the folder.
 fn newest_in(path: &Path) -> Option<SystemTime> {
     let about = fs::metadata(path).ok()?;
     let own: Option<SystemTime> = about.modified().ok();
@@ -441,7 +450,8 @@ mod tests {
             let metadata: Metadata = Metadata::read(&options).unwrap();
             let cargos = BuildFolder::of_user(&|| {}).unwrap();
             let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &cargos).unwrap();
-            Prepared::make(&metadata, &options, None, &player, &cargos)
+            let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &cargos)?;
+            prepared.run_outdated(&metadata).map(|()| prepared)
         }
     }
 

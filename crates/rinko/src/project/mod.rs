@@ -45,7 +45,6 @@ use salsa::Database as _;
 use crate::world::{Instance, What};
 use crate::written::Stamp;
 use convert::Paths;
-use last::MadeOf;
 use made::{Made, Redo, Round};
 use sources::Sources;
 
@@ -216,7 +215,8 @@ impl Project {
 
     /// Keeps the program as it is, so that the next session starts with it at
     /// once (`Last`). Not when it differs from what is on disk: an editor has
-    /// something that is not saved, or a mistake keeps an edit from it.
+    /// something that is not saved, or a mistake keeps an edit from it. Then
+    /// the one that was kept before stays.
     ///
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
@@ -224,9 +224,13 @@ impl Project {
         if self.has_edits() || !matches!(self.owed, Redo::Nothing) || self.made.has_old() {
             return Err("an edit waits for a mistake to be fixed".into());
         }
-        let made_of: MadeOf = self.sources.made_of();
-        made_of.texts_if_same()?;
-        Last::keep(&self.sources.metadata.own_dir(), &self.sources.options, self.start_of(self.all_code())?, made_of)
+        let texts: Vec<(String, String)> = self.sources.saved_texts()?;
+        Last::keep(&self.sources.metadata.own_dir(), &self.sources.options, self.start_of(self.all_code())?, texts)
+    }
+
+    /// See `Sources::tidy`.
+    pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
+        self.sources.tidy()
     }
 
     /// The name to run (`ToPlayer::Run`). `None`: the program has no `main`.

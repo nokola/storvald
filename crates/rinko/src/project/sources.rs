@@ -17,13 +17,12 @@ use super::change::{self, Changed, Digest};
 use super::crates::Crates;
 use super::files::{self, Files, Known, LiveTexts};
 use super::kept;
-use super::last::{self, MadeOf};
 use super::load::{self, Loaded};
 use super::made::{FnPlace, Made, Redo, Round, Source};
 use super::metadata::{CargoSaid, Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
 use super::prime;
-use super::scripts::{Prepared, Script};
+use super::scripts::{self, Prepared, Script};
 use super::targets::{Kind, RootCrate};
 use crate::build_folder::BuildFolder;
 use crate::code::{self, Speed, Target};
@@ -79,7 +78,10 @@ impl Sources {
                 on_step("builds the crates the project uses");
                 let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &cargos)?;
                 on_step("runs build scripts");
-                let prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &cargos)?;
+                let mut prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &cargos)?;
+                if texts.is_none() {
+                    prepared.run_outdated(&metadata)?;
+                }
                 Ok::<_, String>((player, prepared))
             })();
             (crates.map(|crates| crates.join().expect("asking for the crates does not panic")), built)
@@ -133,17 +135,27 @@ impl Sources {
         Ok(())
     }
 
-    /// All that decides what code comes out.
-    pub fn made_of(&self) -> MadeOf {
-        let files: &Files = &self.loaded.files;
-        let live = files.live().map(|(id, path)| (kept::text(path), Some(kept::number_of(db_text(&self.loaded.db, id).as_bytes()))));
-        let scripts = self.metadata.live_folders.iter().filter_map(|folder| self.prepared.scripts.get(folder));
-        MadeOf {
-            asked: self.asked.number(),
-            notes: [Some(self.player.note.as_path()), self.prepared.note()].into_iter().flatten().map(kept::text).collect(),
-            scripts: scripts.map(|script| (script.watched.iter().map(|path| kept::text(path)).collect(), last::nanoseconds(script.ran_for))).collect(),
-            folders: self.loaded.live_folders.iter().map(|folder| (kept::text(&folder.path), folder.has_any_text)).collect(),
-            files: live.chain(kept::see(files.taken_in().map(Path::to_path_buf))).collect(),
+    /// The project's own source. An error where it is not what is on disk.
+    pub fn saved_texts(&self) -> Result<Vec<(String, String)>, String> {
+        let live = self.loaded.files.live().map(|(id, path)| (path, db_text(&self.loaded.db, id)));
+        live.map(|(path, text)| match files::read_text(path).unwrap_or_default() == text {
+            true => Ok((kept::text(path), text.to_string())),
+            false => Err(format!("{} is not saved", path.display())),
+        })
+        .collect()
+    }
+
+    /// Tells the build folder what the project uses there. Returns the rest, for
+    /// a thread of its own: it deletes what no project uses.
+    ///
+    /// An error leaves the folder as it is.
+    pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
+        let said: [PathBuf; 2] = [self.player.messages.clone(), self.player.messages.with_file_name(scripts::SAID)];
+        let is_noted: bool = BuildFolder::of_user(&|| ()).is_ok_and(|cargos| cargos.note_uses(&self.player.program, &said).is_ok());
+        move || {
+            if is_noted && let Ok(cargos) = BuildFolder::of_user(&|| ()) {
+                _ = cargos.tidy(SystemTime::now());
+            }
         }
     }
 
@@ -168,7 +180,22 @@ impl Sources {
     /// A file's text, whatever is on disk: an editor has it, or a program
     /// that writes source. A relative path starts at the project's folder.
     pub fn set_text(&mut self, file: &Path, text: String) {
-        self.edits.push((self.known_as(file), Some(text)));
+        self.take_edit(self.known_as(file), Some(text));
+    }
+
+    /// Notes a text for `take_edits_in`, unless it is what the file says
+    /// already: one save can be several events.
+    fn take_edit(&mut self, file: PathBuf, text: Option<String>) {
+        let files: &Files = &self.loaded.files;
+        let known: Option<&str> = match self.edits.iter().rev().find(|(path, _)| *path == file) {
+            Some((_, waiting)) => waiting.as_deref(),
+            None => files.find(&file).filter(|id| files.has_text(*id)).map(|id| db_text(&self.loaded.db, id)),
+        };
+        let is_new: bool = known.is_none() && text.is_some();
+        // A file that is gone is an empty one to rust-analyzer.
+        if is_new || known.unwrap_or_default() != text.as_deref().unwrap_or_default() {
+            self.edits.push((file, text));
+        }
     }
 
     /// The path cargo has for a file. An editor may name a folder by a link to
@@ -190,10 +217,12 @@ impl Sources {
     /// Takes in the source that changed on disk while nobody watched it.
     /// Returns what else changed, for `file_changed`.
     pub fn look_again(&mut self) -> Vec<PathBuf> {
-        let known = self.loaded.files.live().map(|(id, path)| (id, path.to_path_buf(), files::read_text(path)));
-        self.edits.extend(known.filter(|(id, _, text)| text.as_deref().unwrap_or_default() != db_text(&self.loaded.db, *id)).map(|(_, path, text)| (path, text)));
-        let new = self.loaded.live_folders.iter().flat_map(files::list).filter(|path| self.loaded.files.find(path).is_none());
-        self.edits.extend(new.filter_map(|path| Some((files::read_text(&path)?, path))).map(|(text, path)| (path, Some(text))));
+        let known: Vec<PathBuf> = self.loaded.files.live().map(|(_, path)| path.to_path_buf()).collect();
+        let new: Vec<PathBuf> = self.loaded.live_folders.iter().flat_map(files::list).filter(|path| self.loaded.files.find(path).is_none()).collect();
+        for path in known.into_iter().chain(new) {
+            let text: Option<String> = files::read_text(&path);
+            self.take_edit(path, text);
+        }
         let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
         let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
         for_scripts.chain(self.asked.changed().map(PathBuf::from)).collect()
@@ -214,7 +243,7 @@ impl Sources {
             return Err(format!("{name} changed"));
         }
         if self.is_source(path) {
-            self.edits.push((path.to_path_buf(), files::read_text(path)));
+            self.take_edit(path.to_path_buf(), files::read_text(path));
         } else if self.loaded.files.takes_in(path) {
             self.has_new_bytes = true;
         }
@@ -224,15 +253,10 @@ impl Sources {
     /// Runs the build scripts that watch this file, and takes in what they
     /// wrote.
     fn run_scripts_for(&mut self, path: &Path) -> Result<(), String> {
-        for folder in &self.metadata.live_folders {
-            let Some(script) = self.prepared.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
-            script.run(folder, &self.metadata)?;
-            for (written, text) in files::texts_in(&script.out_dir) {
-                self.edits.push((written, Some(text)));
-            }
-            self.prepared.save()?;
-        }
-        Ok(())
+        let mut written: Vec<(PathBuf, String)> = Vec::new();
+        let done: Result<(), String> = self.prepared.run_for(path, &self.metadata, &mut written);
+        written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
+        done
     }
 
     /// Gives rust-analyzer the new texts. Returns what they can have changed.

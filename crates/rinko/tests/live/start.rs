@@ -70,12 +70,22 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     assert!(number_in(&live.until_printed("steps = ")) > 1, "it did not start again");
     drop(live);
 
-    // What was not saved is not kept, and what changed while no Rinko ran is
-    // read first.
-    let live = Live::begin("live-again", &now.replace("counted on", "changed"), "");
-    assert!(!runs_at_once(&live));
-    live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
-    live.until_printed("changed = 1 by 1");
+    // What was not saved is not kept. What changed while no Rinko ran comes
+    // into the program that runs.
+    let changed: String = now.replace("counted on", "changed");
+    let live = Live::begin("live-again", &changed, "");
+    assert!(runs_at_once(&live));
+    live.until_printed("counted on = 1 by 1");
+    live.until_read();
+    assert!(number_in(&live.until_printed("changed = ")) > 1, "it did not start again");
+    drop(live);
+
+    // A mistake in it is told of, and the program runs on.
+    let live = Live::begin("live-again", &changed.replace("counter.step", "counter.steps"), "");
+    assert!(runs_at_once(&live));
+    live.until(TIME_TO_START, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.len() == 1));
+    live.until_read();
+    live.until_printed("changed = ");
 }
 
 /// Red when Rinko writes all the time that a program runs: it took what it wrote

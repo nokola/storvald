@@ -79,11 +79,6 @@ impl Files {
         self.all.iter().enumerate().filter(|(_, file)| file.is_live).map(|(index, file)| (FileId::from_raw(index as u32), file.path.as_path()))
     }
 
-    /// The files that source takes in as something other than text.
-    pub fn taken_in(&self) -> impl Iterator<Item = &Path> {
-        self.taken_in.iter().map(Path::new)
-    }
-
     pub fn get(&self, id: FileId) -> &File {
         &self.all[id.index() as usize]
     }

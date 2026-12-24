@@ -219,6 +219,11 @@ impl TestedProject {
         self.sources.keep_asked()
     }
 
+    /// See `Sources::tidy`.
+    pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
+        self.sources.tidy()
+    }
+
     fn made_mut(&mut self) -> &mut Made {
         Arc::get_mut(&mut self.made).expect("nobody runs the code before an edit any more")
     }

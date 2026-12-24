@@ -3,23 +3,19 @@
 //!
 //! Reading a project takes seconds, whatever its size, because the standard
 //! library comes with it. None of that is needed to run code that is there
-//! already. All that has to be known is that the same code would come out
-//! again, and the files it was made of say so.
+//! already. The source it was made of is kept too: the project is read as it
+//! was, and what changed since comes in like any other change.
 
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::path::Path;
 
-use rayon::prelude::*;
 use rinko_player::encoded_structs;
 use rinko_player::message::Change;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
-use super::asked::Asked;
-use super::files::{self, Folder, LiveTexts};
-use super::kept::{self, Seen};
+use super::files::LiveTexts;
+use super::kept;
 use super::metadata::Options;
-use super::scripts;
-use crate::written::{self, Stamp};
+use crate::written::Stamp;
 
 /// How `kept` calls it.
 const KIND: &str = "program";
@@ -57,96 +53,43 @@ impl Start {
     }
 }
 
-/// A start that was kept, and still fits what is on disk.
+/// A start that was kept, and still runs.
 pub struct Last {
     pub start: Start,
-    /// The project's source it was made of.
+    /// The project's source it was made of. What is on disk now can be newer.
     pub texts: LiveTexts,
-}
-
-/// All that has to be as it was for the same code to come out.
-#[derive(Clone, Debug, Default)]
-pub(super) struct MadeOf {
-    /// What cargo said, by its number (`Asked::number`).
-    pub asked: u64,
-    /// Notes (`written`) of what cargo built: the files they name have the
-    /// times they had.
-    pub notes: Vec<String>,
-    /// What each build script watches, and the newest time of it.
-    pub scripts: Vec<(Vec<String>, Option<u64>)>,
-    /// Folders with source, and whether all their texts count. A new file in
-    /// one can change what the code is.
-    pub folders: Vec<(String, bool)>,
-    /// The project's source, and what it takes in by name.
-    pub files: Seen,
 }
 
 /// How it is on disk.
 struct OnDisk {
-    made_of: MadeOf,
+    /// `kept::maker_of`.
+    maker: u64,
     start: Start,
+    texts: Vec<(String, String)>,
 }
 
 encoded_structs! {
-    OnDisk { made_of, start }
-    MadeOf { asked, notes, scripts, folders, files }
+    OnDisk { maker, start, texts }
     Start { player, built, main, code }
 }
 
 impl Last {
-    /// `None`: nothing was kept for these options, or something changed.
+    /// `None`: nothing was kept for these options, or another Rinko kept it, or
+    /// the program it runs in was built again since.
     pub fn find(options: &Options) -> Option<Last> {
-        let OnDisk { made_of, start } = kept::read(options, KIND)?;
-        let is_same: bool = Asked::find(options)?.number() == made_of.asked && Stamp::of(start.player()) == Some(start.built);
-        is_same.then(|| Some(Last { texts: made_of.texts_if_same().ok()?, start })).flatten()
+        let OnDisk { maker, start, texts } = kept::read(options, KIND)?;
+        let still_runs: bool = maker == kept::maker_of(options) && Stamp::of(start.player()) == Some(start.built);
+        still_runs.then(|| Last { start, texts: texts.into_iter().map(|(path, text)| (path.into(), text)).collect() })
     }
 
     /// Keeps it for the next start. `own_dir`: `Metadata::own_dir`.
-    pub(super) fn keep(own_dir: &Path, options: &Options, start: Start, made_of: MadeOf) -> Result<(), String> {
-        kept::write(own_dir, options, KIND, &OnDisk { made_of, start }).map_err(|why| why.to_string())
+    pub(super) fn keep(own_dir: &Path, options: &Options, start: Start, texts: Vec<(String, String)>) -> Result<(), String> {
+        kept::write(own_dir, options, KIND, &OnDisk { maker: kept::maker_of(options), start, texts }).map_err(|why| why.to_string())
     }
-}
-
-impl MadeOf {
-    /// The live source, when everything is as it was. Otherwise the first
-    /// thing that is not.
-    pub fn texts_if_same(&self) -> Result<LiveTexts, String> {
-        if let Some(note) = self.notes.iter().find(|note| !written::files_hold(Path::new(note))) {
-            return Err(format!("a file changed that {note} names"));
-        }
-        let has_new_time = |(watched, time): &&(Vec<String>, Option<u64>)| nanoseconds(scripts::newest_of(watched.iter().map(Path::new))) != *time;
-        if let Some((watched, _)) = self.scripts.iter().find(has_new_time) {
-            return Err(format!("a build script has to run again for {}", watched.join(", ")));
-        }
-        let known: FxHashSet<String> = self.files.iter().map(|(path, _)| files::key(Path::new(path))).collect();
-        let new_file = |(path, has_any_text): &(String, bool)| {
-            let folder = Folder { path: path.into(), is_live: true, has_any_text: *has_any_text, is_fixed: false };
-            files::list(&folder).into_iter().find(|path| !known.contains(&files::key(path)) && files::read_text(path).is_some())
-        };
-        if let Some(path) = self.folders.par_iter().find_map_any(new_file) {
-            return Err(format!("{} is new", path.display()));
-        }
-        let read = |(path, number): &(String, Option<u64>)| {
-            let (now, text) = kept::number_and_text(Path::new(path));
-            match now == *number {
-                true => Ok(text.map(|text| (PathBuf::from(path), text))),
-                false => Err(format!("{path} changed")),
-            }
-        };
-        let texts: Vec<Option<(PathBuf, String)>> = self.files.par_iter().map(read).collect::<Result<_, _>>()?;
-        Ok(texts.into_iter().flatten().collect())
-    }
-}
-
-pub(super) fn nanoseconds(time: Option<SystemTime>) -> Option<u64> {
-    time.map(|time| written::nanoseconds(time) as u64)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::time::Duration;
-
     use rinko_player::message::{AtPanic, Data, DataKind, Function, Unwind};
 
     use super::*;
@@ -157,45 +100,6 @@ mod tests {
 
     fn data(name: &str, byte: u8) -> Data {
         Data { name: name.into(), kind: DataKind::Constant, bytes: vec![byte], align: 1, links: Vec::new(), init: None }
-    }
-
-    #[test]
-    fn the_source_is_the_same_until_something_changes() {
-        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-last-{}", std::process::id()));
-        fs::create_dir_all(folder.join("src")).unwrap();
-        fs::write(folder.join("src/main.rs"), "fn main() {}\r\n").unwrap();
-        fs::write(folder.join("words.txt"), "one").unwrap();
-        fs::write(folder.join("lib.rs"), "").unwrap();
-        let later: SystemTime = SystemTime::now() + Duration::from_secs(5);
-        written::note(&folder.join("note"), 1, &[folder.join("lib.rs")], later).unwrap();
-        let words: PathBuf = folder.join("words.txt");
-        let made_of = MadeOf {
-            asked: 0,
-            notes: vec![kept::text(&folder.join("note"))],
-            scripts: vec![(vec![kept::text(&words)], nanoseconds(scripts::newest_of([words.as_path()].into_iter())))],
-            folders: vec![(kept::text(&folder.join("src")), false)],
-            files: kept::see([folder.join("src/main.rs")]),
-        };
-        let texts: LiveTexts = made_of.texts_if_same().unwrap();
-        assert_eq!(texts.get(&folder.join("src/main.rs")).as_deref(), Some("fn main() {}\n"));
-
-        for (file, says) in [("src/main.rs", "main.rs changed"), ("src/new.rs", "new.rs is new"), ("words.txt", "build script"), ("lib.rs", "names")] {
-            let path: PathBuf = folder.join(file);
-            let before: Option<(Vec<u8>, SystemTime)> = fs::read(&path).ok().map(|bytes| (bytes, path.metadata().unwrap().modified().unwrap()));
-            fs::write(&path, "// another\n").unwrap();
-            fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
-            let why: String = made_of.texts_if_same().map(|_| ()).unwrap_err();
-            assert!(why.contains(says), "{file}: {why}");
-            match before {
-                Some((bytes, time)) => {
-                    fs::write(&path, bytes).unwrap();
-                    fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
-                }
-                None => fs::remove_file(&path).unwrap(),
-            }
-            assert!(made_of.texts_if_same().is_ok(), "{file} is as before");
-        }
-        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

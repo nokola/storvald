@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 
 use rinko::ask::{self, Answer};
+use rinko::build_folder::BuildFolder;
 use rinko::project::skip_checks;
 use rinko::session::{self, Ask, News, Settings};
 use rinko::{shown, talk, testing};
@@ -56,7 +57,7 @@ fn main() -> ExitCode {
         _ => None,
     };
     ended.unwrap_or_else(|| {
-        eprintln!("{HELP}");
+        eprintln!("{HELP}\n\n{}", about_build_folder());
         ExitCode::from(2)
     })
 }
@@ -94,6 +95,20 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
 fn failed(why: &str) -> ExitCode {
     eprintln!("{why}");
     ExitCode::FAILURE
+}
+
+/// Where the crates are that every project uses, and how much room they take.
+fn about_build_folder() -> String {
+    let folder = match BuildFolder::of_user(&|| ()) {
+        Ok(folder) => folder,
+        Err(why) => return why,
+    };
+    let size: String = match folder.size_bytes() {
+        Some(bytes) if bytes >= 1_000_000_000 => format!(" ({:.1} GB)", bytes as f64 / 1e9),
+        Some(bytes) => format!(" ({} MB)", bytes / 1_000_000),
+        None => String::new(),
+    };
+    format!("The crates of your projects are built in {}{size}. Rinko deletes what no project used for 30 days.", folder.path().display())
 }
 
 /// Prints the answer. It ends well when what was asked for is done.

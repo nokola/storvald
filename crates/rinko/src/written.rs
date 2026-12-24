@@ -25,19 +25,10 @@ pub fn note(note: &Path, made_of: u64, files: &[PathBuf], begun: SystemTime) -> 
 /// Whether the note is there, was written for the same, and no file of it
 /// changed.
 pub fn still_holds(note: &Path, made_of: u64) -> bool {
-    fs::read_to_string(note).is_ok_and(|text| text.lines().next() == Some(&format!("{made_of:016x}")) && have_same_times(&text))
-}
-
-/// Whether the note is there, whatever it was written for, and no file of it
-/// changed.
-pub fn files_hold(note: &Path) -> bool {
-    fs::read_to_string(note).is_ok_and(|text| have_same_times(&text))
-}
-
-/// `text`: a note.
-fn have_same_times(text: &str) -> bool {
+    let Ok(text) = fs::read_to_string(note) else { return false };
+    let mut lines = text.lines();
     let is_same_file = |line: &str| line.split_once(' ').is_some_and(|(time, file)| time_of(Path::new(file)).is_some_and(|now| now.to_string() == time));
-    text.lines().skip(1).all(is_same_file)
+    lines.next() == Some(&format!("{made_of:016x}")) && lines.all(is_same_file)
 }
 
 /// Which version of a file this is, told without reading it: how long it is,
@@ -64,7 +55,7 @@ fn time_of(file: &Path) -> Option<u128> {
     fs::metadata(file).and_then(|about| about.modified()).ok().map(nanoseconds)
 }
 
-pub fn nanoseconds(time: SystemTime) -> u128 {
+fn nanoseconds(time: SystemTime) -> u128 {
     time.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos())
 }
 

@@ -20,7 +20,7 @@ use rinko_player::alone;
 use rinko_player::message::{Change, NamedTest, ToPlayer};
 use serde_json::Value;
 
-use crate::build_folder::BuildFolder;
+use crate::build_folder::{self, BuildFolder};
 use crate::player_source;
 use crate::symbols::{self, Rlib, Symbol};
 use crate::tools::{self, messages, output_of};
@@ -66,8 +66,6 @@ pub struct PlayerBuilt {
     /// What cargo said about the crates: a line of JSON for each one it built,
     /// and for each build script it ran.
     pub messages: PathBuf,
-    /// Says whether the player still holds (`written`).
-    pub note: PathBuf,
     /// What `rustc -vV` says: which Rust the crates are built with.
     pub rustc: String,
     /// How long each step took. Empty: the player was there already.
@@ -77,9 +75,7 @@ pub struct PlayerBuilt {
 /// The player's name in cargo. Another one for each player: cargo puts the
 /// finished programs of all of them into one folder, by their names.
 fn name_of(plan: &PlayerPlan) -> String {
-    let mut number: DefaultHasher = DefaultHasher::new();
-    plan.folder.hash(&mut number);
-    format!("rinko-program-{:016x}", number.finish())
+    format!("rinko-program-{}", build_folder::name_of_folder(&plan.folder))
 }
 
 /// What Rinko has cargo build, whatever the project says for its own crates.
@@ -114,10 +110,11 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     let player_crate: PathBuf = player_source::folder_in(cargos.path());
     let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), rustc: rustc.clone(), steps: Vec::new() };
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
-    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&built.note, made_of);
+    let note: PathBuf = file("made-of.txt");
+    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&note, made_of);
     if is_there() {
         return Ok(built);
     }
@@ -127,7 +124,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
-    _ = fs::remove_file(&built.note);
+    _ = fs::remove_file(&note);
     write(&file("Cargo.toml"), manifest.as_bytes())?;
     write(&file("src/main.rs"), source.as_bytes())?;
     player_source::write(&player_crate).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
@@ -159,7 +156,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     write(&built.messages, output.as_bytes())?;
     time("link the program", begun);
 
-    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", built.note.display()))?;
+    written::note(&note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", note.display()))?;
     Ok(built)
 }
 

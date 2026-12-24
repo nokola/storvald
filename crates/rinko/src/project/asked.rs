@@ -3,7 +3,6 @@
 //! settings, or which programs a package has.
 
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -77,13 +76,6 @@ impl Asked {
     /// A file for which cargo has to be asked again.
     pub fn changed(&self) -> Option<&str> {
         kept::changed(&self.deciders)
-    }
-
-    /// Another for every other answer.
-    pub fn number(&self) -> u64 {
-        let mut number: DefaultHasher = DefaultHasher::new();
-        (self.maker, &self.rust, &self.deciders, &self.programs).hash(&mut number);
-        number.finish()
     }
 
     /// The files to read for this player. Empty: not known.

@@ -86,9 +86,9 @@ seven other builds running):
 | a mistake, then its mend | the app runs on | - |
 | a panic, then its mend | the picture stays, with a box over it | - |
 
-A second start with nothing changed shows the program after 0.1 to 0.3 s,
-with the code of last time; what you save meanwhile comes in once Rinko has
-read the source behind it (2026-12-24, `project/last.rs`).
+A second start shows the program after 0.1 to 0.3 s, with the code of last
+time, also when files changed since: Rinko reads the source behind it, then
+takes in what changed as it does an edit (2026-12-24, `project/last.rs`).
 
 How busy the PC is decides these. The same edit of a function's body, five
 times in a row (evening of 2026-12-23): 18 and 20 ms between other people's
@@ -126,8 +126,10 @@ names would. Since a panic drops what it passes (`143a1fd0`) a start makes
 which holds the whole `Program` while live code can panic: being mended. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
-Rinko runs a project live on Linux too (GitHub's first run of `rinko.yml`,
-2026-12-23: a save, new code, the value kept). macOS waits for a free Mac.
+Rinko runs a project live on Linux and on a Mac too, and is in the
+pre-release for all three (GitHub's `rinko.yml`, 2026-12-24: a save, new code,
+the value kept, a second start at once). Its own tests pass on GitHub's
+Windows and Linux; no Mac was free for them yet.
 
 rustc's own programs: 2,494 of the 2,537 that build here pass (2026-12-23,
 evening). 29 are refused (most need `asm!`), 11 print something else, 2 crash
@@ -148,9 +150,9 @@ Written side by side, each in a copy of the repository under
 |---|---|---|
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
-| w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; next: that folder is cleared by itself, a start with the old code when files changed since, and reading the source sooner (35 s of processor time for the app template) |
+| w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; next: only the crates that matter are read (90 of 287 for the app template: 18 s of processor time in place of 41, 1.5 GB in place of 3.1) |
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); next: Storvald itself live in Storvald, with the newest Rinko |
-| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |
+| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows, Linux and macOS; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: Rinko's own tests on a Mac, once one is free |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
 
@@ -631,10 +633,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     beside `storvald.exe`, then this one (`find_rinko`).
   - Rinko carries the source of `rinko-player`, and needs nothing of this
     repository on the PC.
-  - SHIPPED (2026-12-23) for Windows and Linux. Rinko's own tests run on
-    GitHub on all three systems (job `tests` of `rinko.yml`); macOS had one
-    fault, a project reached through a link, mended the same day and not run
-    there since.
+  - SHIPPED (2026-12-23 for Windows and Linux, 2026-12-24 for macOS).
+    Rinko's own tests run on GitHub on all three systems (job `tests` of
+    `rinko.yml`), when it has a machine free.
   - Checks: the list with the part, signed with another key, with a changed
     byte; the first press with a web server of the test's own; `rinko run` on
     the app template from an empty folder with no repository beside it.

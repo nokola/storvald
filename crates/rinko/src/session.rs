@@ -1,9 +1,9 @@
 //! A project that runs live: starts its program, sends each change into it,
 //! and says what happens.
 //!
-//! Where the last session kept the program (`Last`) and nothing has changed
-//! since, it runs within a moment, and the project is read behind it. Changes
-//! wait until then.
+//! Where the last session kept the program (`Last`), it runs within a moment,
+//! as it was then, and the project is read behind it. What changed since, and
+//! what changes meanwhile, shows after that.
 //!
 //! `rinko run` prints what it says for a person, or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
@@ -97,7 +97,7 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 /// Several saves come together, and one save as several events.
 const TIME_TO_GATHER: Duration = Duration::from_millis(10);
 
-/// How long nothing changes before the program is kept for the next start.
+/// How long nothing happens before the program is kept for the next start.
 const TIME_TO_KEEP: Duration = Duration::from_secs(5);
 
 enum Event {
@@ -122,7 +122,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -179,6 +179,8 @@ struct Session<N> {
     texts: Vec<(PathBuf, String)>,
     /// Whether the program as it is has been kept for the next start.
     is_kept: bool,
+    /// Whether this session has looked after the build folder.
+    is_tidied: bool,
     player: Option<Player>,
     player_count: u32,
     has_mistakes: bool,
@@ -198,8 +200,8 @@ struct Opened {
 }
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
-    /// Starts the program as the last session kept it, where it still is what
-    /// the source says. Returns that source.
+    /// Starts the program as the last session kept it. Returns the source it
+    /// was made of.
     fn start_last(&mut self) -> Option<LiveTexts> {
         let Last { start, texts } = Last::find(&self.settings.options)?;
         self.last = Some(start);
@@ -212,7 +214,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     /// Reads the project on another thread, up to `Event::Read`. `texts`: the
-    /// source of the program that runs.
+    /// source of the program that runs, if one does.
     fn read_project(&mut self, texts: Option<LiveTexts>) {
         let (settings, events, on_news) = (self.settings.clone(), self.events.clone(), self.on_news.clone());
         let runs: bool = self.player.is_some();
@@ -236,7 +238,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     /// The project is read: from now on changes show.
     fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
-        self.tell_mistakes(&update);
         let events: Sender<Event> = self.events.clone();
         let watcher = watch(project.watched(), move |path| _ = events.send(Event::File(path)))?;
         let last: Option<Start> = self.last.take();
@@ -245,9 +246,13 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         // From here on `watcher` tells what changes.
         let changed: Vec<PathBuf> = project.look_again();
         self.texts.drain(..).for_each(|(file, text)| project.set_text(&file, text));
-        let has_edits: bool = project.has_edits();
+        let is_newer: bool = project.has_edits() || !changed.is_empty();
         self.project = Some(Opened { project, _watcher: watcher });
         self.is_kept = lacks.as_ref().is_some_and(|lacks| lacks.as_ref().is_some_and(|lacks| lacks.functions.is_empty() && lacks.data.is_empty()));
+        // Those of the old source are nobody's any more.
+        if !is_newer {
+            self.tell_mistakes(&update);
+        }
         match (lacks, &mut self.player) {
             (None, _) => {
                 self.start()?;
@@ -262,7 +267,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.start()?;
             }
         }
-        if has_edits || !changed.is_empty() { self.take_files(&changed) } else { Ok(()) }
+        if is_newer { self.take_files(&changed) } else { Ok(()) }
     }
 
     /// Keeps the program as it is for the next start.
@@ -271,6 +276,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             _ = project.keep();
         }
         self.is_kept = true;
+    }
+
+    /// Deletes what no project uses any more, once a session.
+    fn tidy(&mut self) {
+        if let Some(Opened { project, .. }) = self.project.as_ref().filter(|_| !self.is_tidied) {
+            std::thread::spawn(project.tidy());
+            self.is_tidied = true;
+        }
     }
 
     /// Starts the program, in place of the one that runs.
@@ -327,7 +340,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
         loop {
-            let event = match self.is_kept {
+            let event = match self.is_kept && self.is_tidied {
                 true => waiting.recv().map_err(RecvTimeoutError::from),
                 false => waiting.recv_timeout(TIME_TO_KEEP),
             };
@@ -335,6 +348,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 Ok(event) => event,
                 Err(RecvTimeoutError::Timeout) => {
                     self.keep();
+                    self.tidy();
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
@@ -455,7 +469,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 failed.push(why);
             }
         }
-        // A program can write into its own folder all the time.
+        // One save is several events, and a program can write into its own folder
+        // all the time.
         if !project.has_edits() && !had_failed && failed.is_empty() {
             return Ok(());
         }

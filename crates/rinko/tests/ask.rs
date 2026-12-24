@@ -61,9 +61,16 @@ impl Session {
     fn start_with(name: &str, files: &[(&str, &str)]) -> Session {
         let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::create_dir_all(folder.join("src")).unwrap();
-        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n")).unwrap();
-        std::fs::write(folder.join("src/main.rs"), COUNTS).unwrap();
-        files.iter().for_each(|(file, text)| std::fs::write(folder.join(file), text).unwrap());
+        // Cargo runs a build script again for a `Cargo.toml` that is newer.
+        let write = |file: &str, text: &str| {
+            if std::fs::read_to_string(folder.join(file)).is_ok_and(|old| old == text) {
+                return;
+            }
+            std::fs::write(folder.join(file), text).unwrap();
+        };
+        write("Cargo.toml", &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"));
+        write("src/main.rs", COUNTS);
+        files.iter().for_each(|(file, text)| write(file, text));
         let (to, waiting) = mpsc::channel();
         let (say, news) = mpsc::channel();
         let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
@@ -215,6 +222,14 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
     write("good");
     let told: String = session.ask(&["status"]).text;
     assert!(!told.contains(refused) && told.ends_with("No mistakes."), "{told}");
+
+    // Refused while no Rinko runs: the program starts as it was.
+    drop(session);
+    let session: Session = Session::start_with("asked-of-words", &[("words.txt", "bad")]);
+    session.until(|news| matches!(news, News::Started { .. }));
+    session.until(|news| matches!(news, News::ChangesWait(None)));
+    let told: String = session.ask(&["status"]).text;
+    assert!(told.starts_with("It runs. ") && told.ends_with(refused), "{told}");
 }
 
 /// While the project is opened there is an answer too: how far it is.
