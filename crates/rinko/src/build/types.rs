@@ -201,6 +201,7 @@ impl<'db> Types<'db> {
                 Part::Index(_) | Part::ConstantIndex { .. } => ty = self.normalize(ty).builtin_index()?,
                 Part::Subslice { from, to, from_end } => {
                     if let TyKind::Array(item, count) = self.normalize(ty).kind() {
+                        let (from, to): (u64, u64) = (from.into(), to.into());
                         let len: u64 = match from_end {
                             false => to - from,
                             true => u64::try_from(try_const_usize(self.db, count)?).ok()?.checked_sub(from + to)?,

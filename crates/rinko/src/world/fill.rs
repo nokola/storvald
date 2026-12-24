@@ -1,5 +1,7 @@
 //! Puts real types in for parameters, associated types and `impl Trait`.
 
+use std::cell::RefCell;
+
 use either::Either;
 use hir_def::signatures::FunctionSignature;
 use hir_def::{CallableDefId, FunctionId, ItemContainerId, Lookup};
@@ -10,21 +12,38 @@ use hir_ty::next_solver::infer::InferCtxt;
 use hir_ty::next_solver::infer::traits::ObligationCause;
 use hir_ty::next_solver::obligation_ctxt::ObligationCtxt;
 use hir_ty::next_solver::{Binder, ClauseKind, Const, ConstKind, DbInterner, GenericArgs, Region, RegionKind, Ty, TyKind};
+use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::{IntoKind, Term as _};
-use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeSuperFoldable, TypeVisitableExt as _};
+use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeFlags, TypeSuperFoldable, TypeVisitableExt as _};
 
 use super::specialized::assoc_type;
 use crate::refusal::Refusal;
 use crate::steps::Span;
 
+/// A type without any of these stays as it is. Most do: nearly all that a
+/// function names is filled already.
+const TO_FILL: TypeFlags = TypeFlags::HAS_PARAM.union(TypeFlags::HAS_ALIAS).union(TypeFlags::HAS_ERROR).union(TypeFlags::HAS_FREE_REGIONS).union(TypeFlags::HAS_RE_BOUND);
+
+/// What associated types and `impl Trait`s are, without parameters or lifetimes
+/// in them.
+///
+/// Needed because rust-analyzer works each out anew, and `<Range<usize> as
+/// Iterator>::Item` comes up in hundreds of functions.
+pub type Aliases<'db> = RefCell<FxHashMap<Ty<'db>, Ty<'db>>>;
+
 /// `value` with `args` for the type parameters it names, as `World::fill`.
-pub fn fill<'db, T: TypeFoldable<DbInterner<'db>>>(infcx: &InferCtxt<'db>, env: ParamEnvAndCrate<'db>, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
-    value.try_fold_with(&mut Filler { infcx, env, args, depth: DebruijnIndex::ZERO })
+/// `aliases`: those of the same `env`.
+pub fn fill<'db, T: TypeFoldable<DbInterner<'db>>>(infcx: &InferCtxt<'db>, env: ParamEnvAndCrate<'db>, aliases: &Aliases<'db>, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
+    if !value.has_type_flags(TO_FILL) {
+        return Ok(value);
+    }
+    value.try_fold_with(&mut Filler { infcx, env, aliases, args, depth: DebruijnIndex::ZERO })
 }
 
 struct Filler<'a, 'db> {
     infcx: &'a InferCtxt<'db>,
     env: ParamEnvAndCrate<'db>,
+    aliases: &'a Aliases<'db>,
     args: GenericArgs<'db>,
     /// How many `for<'a>` the walk is inside of.
     depth: DebruijnIndex,
@@ -60,6 +79,28 @@ impl<'db> TypeFolder<DbInterner<'db>> for BoundEraser<'db> {
 }
 
 impl<'db> Filler<'_, 'db> {
+    /// `ty`: an associated type or an `impl Trait`, with real types in it.
+    fn of_alias(&mut self, ty: Ty<'db>) -> Result<Ty<'db>, Refusal> {
+        if let Some(found) = self.of_impl(ty)? {
+            return self.try_fold_ty(found);
+        }
+        let mut ocx = ObligationCtxt::new(self.infcx);
+        let found: Ty<'db> = ocx
+            .structurally_normalize_ty(&ObligationCause::dummy(), self.env.param_env, ty)
+            .map_err(|_| self.unknown(ty))?
+            .replace_infer_with_error(self.cx());
+        if found == ty
+            && let TyKind::Alias(alias) = ty.kind()
+            && let Some(found) = assoc_type(self.infcx, self.env.param_env, alias)
+        {
+            return self.try_fold_ty(found);
+        }
+        if found == ty || found.references_non_lt_error() {
+            return Err(self.unknown(ty));
+        }
+        self.try_fold_ty(found)
+    }
+
     fn missing(&self, what: impl std::fmt::Debug) -> Refusal {
         Refusal::anywhere(format!("a type parameter nothing gives: {what:?} of {:?}", self.args))
     }
@@ -128,7 +169,7 @@ impl<'db> Filler<'_, 'db> {
             let ClauseKind::Projection(item) = clause.skip_norm_wip().kind().skip_binder() else { continue };
             let Some(declared) = item.term.as_type().filter(|ty| ty.has_opaque_types()) else { continue };
             let written: Ty<'db> = item.projection_term.with_replaced_self_ty(self.infcx.interner, written).expect_ty().to_ty(self.infcx.interner);
-            let written: Ty<'db> = fill(self.infcx, self.env, written, GenericArgs::empty())?;
+            let written: Ty<'db> = fill(self.infcx, self.env, self.aliases, written, GenericArgs::empty())?;
             if let Some(found) = self.find_opposite(wanted, declared, written)? {
                 return Ok(Some(found));
             }
@@ -174,28 +215,19 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
     }
 
     fn try_fold_ty(&mut self, ty: Ty<'db>) -> Result<Ty<'db>, Refusal> {
+        if !ty.has_type_flags(TO_FILL) {
+            return Ok(ty);
+        }
         match ty.kind() {
             TyKind::Param(param) => self.args.as_slice().get(param.index as usize).and_then(|arg| arg.ty()).ok_or_else(|| self.missing(param)),
             TyKind::Alias(..) => {
                 let ty: Ty<'db> = ty.try_super_fold_with(self)?.fold_with(&mut BoundEraser { interner: self.cx(), depth: DebruijnIndex::ZERO });
-                if let Some(found) = self.of_impl(ty)? {
-                    return self.try_fold_ty(found);
+                if let Some(known) = self.aliases.borrow().get(&ty) {
+                    return Ok(*known);
                 }
-                let mut ocx = ObligationCtxt::new(self.infcx);
-                let found: Ty<'db> = ocx
-                    .structurally_normalize_ty(&ObligationCause::dummy(), self.env.param_env, ty)
-                    .map_err(|_| self.unknown(ty))?
-                    .replace_infer_with_error(self.cx());
-                if found == ty
-                    && let TyKind::Alias(alias) = ty.kind()
-                    && let Some(found) = assoc_type(self.infcx, self.env.param_env, alias)
-                {
-                    return self.try_fold_ty(found);
-                }
-                if found == ty || found.references_non_lt_error() {
-                    return Err(self.unknown(ty));
-                }
-                self.try_fold_ty(found)
+                let found: Ty<'db> = self.of_alias(ty)?;
+                self.aliases.borrow_mut().insert(ty, found);
+                Ok(found)
             }
             TyKind::Error(_) => Err(Refusal::anywhere("a type that does not compile")),
             _ => ty.try_super_fold_with(self),

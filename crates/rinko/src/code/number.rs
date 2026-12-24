@@ -133,9 +133,14 @@ impl<'db> Maker<'_, 'db> {
                 self.panic_if(has_overflow, overflow_text(op))?;
                 value
             }
-            BinaryOp::Add => self.bcx.ins().iadd(one, other),
-            BinaryOp::Sub => self.bcx.ins().isub(one, other),
-            BinaryOp::Mul => self.bcx.ins().imul(one, other),
+            BinaryOp::Add | BinaryOp::AddWraps => self.bcx.ins().iadd(one, other),
+            // An address can have a number added to it, but not taken away.
+            BinaryOp::Sub | BinaryOp::SubWraps if let Some(known) = known.filter(|_| ty.bits() < 128) => {
+                let below_zero: Value = self.int(ty, known.wrapping_neg() & (u128::MAX >> (128 - ty.bits())));
+                self.bcx.ins().iadd(one, below_zero)
+            }
+            BinaryOp::Sub | BinaryOp::SubWraps => self.bcx.ins().isub(one, other),
+            BinaryOp::Mul | BinaryOp::MulWraps => self.bcx.ins().imul(one, other),
             BinaryOp::Div | BinaryOp::Rem => {
                 self.check_division(op, one, other, is_signed, known)?;
                 self.divided(op, one, other, is_signed)

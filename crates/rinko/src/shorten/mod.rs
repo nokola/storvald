@@ -10,11 +10,14 @@
 //! `separate` gives each value a local, `once` looks through references,
 //! `merge` makes one local of two, `split` gives each field a local, `ways`
 //! leaves out questions with a known answer, `unused` steps that nobody needs,
-//! and `jumps` puts the blocks in order.
+//! `same` works nothing out twice, `ranges` knows which sums always fit,
+//! `choose` works a `bool` out without a jump, and `jumps` puts the blocks in
+//! order.
 //!
 //! What the program does stays the same to the letter: each panic comes where
 //! it came, with the same text and the same place in the source.
 
+mod choose;
 mod copy_in;
 mod fill;
 mod intrinsic;
@@ -23,6 +26,8 @@ mod locals;
 mod merge;
 mod once;
 mod paths;
+mod ranges;
+mod same;
 mod separate;
 mod split;
 mod types;
@@ -31,7 +36,7 @@ mod visit;
 mod waits;
 mod ways;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
@@ -41,8 +46,9 @@ use crate::code::{Bodies, number_of_constant, written};
 use crate::refusal::Refusal;
 use crate::steps::*;
 use crate::world::{Convention, Inlining, Instance, Resolved, What, World};
-use locals::{About, about_locals};
-use separate::Separated;
+use jumps::{Before, before_each};
+use locals::{About, about_locals, count_again};
+use split::HasParts;
 use waits::Late;
 pub use waits::may_wait;
 
@@ -78,9 +84,11 @@ const CALL_STEPS: usize = 5;
 /// How many functions, each called by the one before, are looked into.
 const DEPTH_AT_MOST: usize = 200;
 /// How often the parts take turns.
-const TURNS_AT_MOST: usize = 12;
-/// How many steps `ways` may copy in one function.
+const TURNS_AT_MOST: usize = 24;
+/// How many steps `ways` may copy in one function, and in how many turns: each
+/// copy can show it another one, once around a loop at a time.
 const COPIED_STEPS_AT_MOST: usize = 400;
+const COPYING_TURNS_AT_MOST: usize = 12;
 
 /// What machine code adds to the steps of each scope.
 pub(crate) struct Checks {
@@ -110,17 +118,21 @@ impl Checks {
     }
 }
 
+/// One of those that take turns. `About` is right for the steps it gets.
+type Job<'a, 'db> = &'a dyn Fn(&mut Steps<'db>, &mut Vec<About>, &Before) -> bool;
+
 pub(crate) struct Shortener<'a, 'db> {
     pub world: &'a World<'db>,
     pub bodies: &'a dyn Bodies<'db>,
     /// The functions whose steps are being made, each called by the one
     /// before.
     open: RefCell<Vec<Instance<'db>>>,
+    has_parts: HasParts<'db>,
 }
 
 impl<'a, 'db> Shortener<'a, 'db> {
     pub fn new(world: &'a World<'db>, bodies: &'a dyn Bodies<'db>) -> Shortener<'a, 'db> {
-        Shortener { world, bodies, open: RefCell::default() }
+        Shortener { world, bodies, open: RefCell::default(), has_parts: HasParts::default() }
     }
 
     /// `from`: the function's steps as `build` or `written` has them. `args`:
@@ -138,25 +150,61 @@ impl<'a, 'db> Shortener<'a, 'db> {
         }
         self.settle(&mut short.steps, &instance);
         short.weight = weight(&short.steps);
+        // They are kept for as long as the project is open.
+        short.steps.blocks.iter_mut().for_each(|block| block.steps.shrink_to_fit());
         Ok(short)
     }
 
     fn settle(&self, steps: &mut Steps<'db>, instance: &Instance<'db>) {
         let checks = Checks::of(self.world, instance, &steps.scopes);
-        let mut room: usize = COPIED_STEPS_AT_MOST;
+        let room: Cell<usize> = Cell::new(COPIED_STEPS_AT_MOST);
+        // Each returns whether anything is different now.
+        let jobs: [Job<'_, 'db>; 7] = [
+            &|steps, about, before| separate::separate(steps, about, before),
+            &|steps, about, _| once::look_through(self.world, steps, about),
+            &|steps, about, _| unused::leave_out_unused(self.world, steps, &checks, about),
+            &|steps, about, before| same::reuse(self.world, steps, &checks, about, before),
+            &|steps, about, _| merge::merge(self.world, steps, about),
+            &|steps, about, _| split::split(self.world, steps, about, &self.has_parts),
+            &|steps, about, _| ways::follow(self.world, steps, about, &room),
+        ];
+        let last_jobs: [Job<'_, 'db>; 2] = [&|steps, about, _| ranges::leave_out_checks(self.world, steps, &checks, about), &|steps, _, _| choose::choose(self.world, steps)];
         jumps::tidy(steps);
-        for _ in 0..TURNS_AT_MOST {
-            let Separated { mut has_changed, may_be_unset } = separate::separate(steps);
-            has_changed |= once::look_through(self.world, steps, &may_be_unset);
-            has_changed |= unused::leave_out_unused(self.world, steps, &checks);
-            has_changed |= merge::merge(self.world, steps, &may_be_unset);
-            has_changed |= split::split(self.world, steps);
-            has_changed |= ways::follow(self.world, steps, &mut room);
-            if !has_changed {
-                break;
+        let mut about: Vec<About> = about_locals(steps);
+        // How many of them in a row had nothing to do.
+        let mut idle: usize = 0;
+        let mut is_settled: bool = false;
+        for turn in 0..TURNS_AT_MOST {
+            if turn == COPYING_TURNS_AT_MOST {
+                room.set(0);
             }
-            jumps::tidy(steps);
+            let before: Before = before_each(steps);
+            let mut run = |job: Job<'_, 'db>| {
+                let has_changed: bool = job(steps, &mut about, &before);
+                if has_changed {
+                    count_again(steps, &mut about);
+                }
+                has_changed
+            };
+            for job in jobs {
+                idle = if run(job) { 0 } else { idle + 1 };
+                if idle >= jobs.len() {
+                    break;
+                }
+            }
+            if idle >= jobs.len() {
+                if !last_jobs.into_iter().any(run) {
+                    is_settled = true;
+                    break;
+                }
+                idle = 0;
+            }
+            if jumps::tidy(steps) {
+                count_again(steps, &mut about);
+                idle = 0;
+            }
         }
+        debug_assert!(is_settled, "two of the jobs undo each other's work in `{}`", self.world.name(instance));
         jumps::leave_out_unnamed(steps);
     }
 
@@ -165,6 +213,15 @@ impl<'a, 'db> Shortener<'a, 'db> {
     fn copy_calls(&self, into: &mut Short<'db>) {
         let Short { steps, copied, is_live, .. } = into;
         let calls: Vec<(BlockId, Resolved<'db>)> = calls_to_copy(steps);
+        // First those that no other thread has begun with. Once they are done,
+        // the others may be there too.
+        for (_, resolved) in &calls {
+            if let Some((instance, _)) = self.can_copy(resolved)
+                && self.bodies.is_first_at_short(&instance)
+            {
+                self.known(instance);
+            }
+        }
         // Some are only found to be late now, while all calls are still there.
         let mut late = Late::default();
         let calls = calls.into_iter().filter_map(|(at, resolved)| {
@@ -179,6 +236,9 @@ impl<'a, 'db> Shortener<'a, 'db> {
             (!short.is_live || !self.is_late(&mut late, steps, at)).then_some((at, instance, short))
         });
         let calls: Vec<(BlockId, Instance<'db>, Arc<Short<'db>>)> = calls.collect();
+        if calls.is_empty() {
+            return;
+        }
         let about: Vec<About> = about_locals(steps);
         let mut weight: usize = weight(steps);
         for (at, instance, short) in calls {
@@ -249,6 +309,14 @@ impl<'a, 'db> Shortener<'a, 'db> {
 
     /// The steps to copy instead of the call. `None`: it stays a call.
     fn to_copy(&self, resolved: &Resolved<'db>) -> Option<(Instance<'db>, Arc<Short<'db>>)> {
+        let (instance, at_most): (Instance<'db>, usize) = self.can_copy(resolved)?;
+        let short: Arc<Short<'db>> = self.known(instance)?;
+        let is_right: bool = short.weight <= at_most && !short.steps.blocks.iter().any(|block| matches!(block.end, End::Refused(_)));
+        is_right.then_some((instance, short))
+    }
+
+    /// With how many steps it may have.
+    fn can_copy(&self, resolved: &Resolved<'db>) -> Option<(Instance<'db>, usize)> {
         let (instance, is_compiled): (Instance<'db>, bool) = match resolved {
             Resolved::Made(instance) => (*instance, false),
             Resolved::Compiled { instance, .. } => (*instance, true),
@@ -265,9 +333,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
             (What::ClosureByValue(_) | What::CallThroughPointer(_) | What::Constructor(_) | What::Clone(_) | What::Derived { .. }, _) => STEPS_AT_MOST,
             _ => return None,
         };
-        let short: Arc<Short<'db>> = self.known(instance)?;
-        let is_right: bool = short.weight <= at_most && !short.steps.blocks.iter().any(|block| matches!(block.end, End::Refused(_)));
-        is_right.then_some((instance, short))
+        Some((instance, at_most))
     }
 
     /// The short steps of a function that something calls. `None`: they can't

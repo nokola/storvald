@@ -123,6 +123,7 @@ impl<'db> Maker<'_, 'db> {
                 Ok(Spot::at(at, item))
             }
             Part::Subslice { from, to, from_end } => {
+                let (from, to): (u64, u64) = (from.into(), to.into());
                 let (start, count, item) = self.items(&spot)?;
                 let at: Pointer = start.plus(self, from * item.size_bytes());
                 let TyKind::Array(_, length) = spot.of.ty.kind() else {

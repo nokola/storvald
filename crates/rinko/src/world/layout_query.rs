@@ -33,7 +33,7 @@ use rustc_layout::{AddressSpace, Align, FieldsShape, Integer, IntegerType, Layou
 use rustc_type_ir::TypeVisitableExt as _;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
-use super::fill::fill;
+use super::fill::{Aliases, fill};
 use super::futures::{CoroutineId, kept_of};
 use super::inside::Inside;
 use super::layout_plain;
@@ -325,7 +325,7 @@ impl<'db> Query<'db> {
     /// With the types that `T::Item` and the like stand for.
     fn without_aliases(&self, ty: Ty<'db>) -> Ty<'db> {
         let infcx = DbInterner::new_with(self.db, self.env.krate).infer_ctxt().build(TypingMode::PostAnalysis);
-        fill(&infcx, self.env.as_ref(self.db), ty, GenericArgs::empty()).unwrap_or(ty)
+        fill(&infcx, self.env.as_ref(self.db), &Aliases::default(), ty, GenericArgs::empty()).unwrap_or(ty)
     }
 }
 

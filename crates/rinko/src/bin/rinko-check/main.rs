@@ -5,7 +5,6 @@
 //! rinko-check <folder with tests> [words in the name] [options]
 //!     --jobs 8        how many at once
 //!     --checked       checks what goes into Cranelift
-//!     --best          makes the code that runs fastest
 //!     --no-stop       leaves out what lets a loop be stopped
 //!     --show          prints the steps, and what the program prints
 //!     --list <file>   writes each program with what became of it
@@ -28,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use ide_db::RootDatabase;
 use rinko::build_folder::BuildFolder;
-use rinko::code::{Options, Speed, Target};
+use rinko::code::{Options, Target};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
 use rustc_hash::FxHashSet;
@@ -61,7 +60,7 @@ pub struct Outcome {
 
 fn main() -> ExitCode {
     let Some(asked) = asked(std::env::args().skip(1).collect()) else {
-        eprintln!("rinko-check <folder with tests> [words in the name] [--jobs 8] [--checked] [--best] [--no-stop] [--show] [--list <file>]");
+        eprintln!("rinko-check <folder with tests> [words in the name] [--jobs 8] [--checked] [--no-stop] [--show] [--list <file>]");
         return ExitCode::from(2);
     };
     match check(&asked) {
@@ -80,7 +79,7 @@ fn asked(args: Vec<String>) -> Option<Asked> {
         folder: args.next()?.into(),
         words: Vec::new(),
         jobs: std::thread::available_parallelism().map_or(4, |count| count.get()).saturating_sub(4).max(1),
-        options: Options { speed: Speed::Quick, is_checked: false, has_stop_checks: true },
+        options: Options { is_checked: false, has_stop_checks: true },
         is_shown: false,
         list: None,
     };
@@ -88,7 +87,6 @@ fn asked(args: Vec<String>) -> Option<Asked> {
         match arg.as_str() {
             "--jobs" => asked.jobs = args.next()?.parse().ok()?,
             "--checked" => asked.options.is_checked = true,
-            "--best" => asked.options.speed = Speed::Best,
             "--no-stop" => asked.options.has_stop_checks = false,
             "--show" => asked.is_shown = true,
             "--list" => asked.list = Some(args.next()?.into()),

@@ -84,8 +84,13 @@ impl<'db> World<'db> {
                     (AdtId::EnumId(_), Some(id)) => id.into(),
                     (AdtId::EnumId(_), None) => return Err(none()),
                 };
-                let field = self.db.field_types(of).iter().nth(field as usize).ok_or_else(none)?.1;
-                self.fill(field.ty().instantiate_identity().skip_norm_wip(), args)
+                if let Some(known) = self.field_types.borrow().get(&(ty, variant, field)) {
+                    return Ok(*known);
+                }
+                let of_source = self.db.field_types(of).iter().nth(field as usize).ok_or_else(none)?.1;
+                let found: Ty<'db> = self.fill(of_source.ty().instantiate_identity().skip_norm_wip(), args)?;
+                self.field_types.borrow_mut().insert((ty, variant, field), found);
+                Ok(found)
             }
             TyKind::Tuple(items) => items.as_slice().get(field as usize).copied().ok_or_else(none),
             TyKind::Closure(_, args) => args.as_closure().tupled_upvars_ty().as_tuple().and_then(|items| items.as_slice().get(field as usize).copied()).ok_or_else(none),

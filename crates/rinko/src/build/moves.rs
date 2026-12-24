@@ -257,8 +257,8 @@ fn parts_of<'db>(
             let (from, to) = match (part, count) {
                 (Part::ConstantIndex { offset, from_end: false }, _) => (offset, offset + 1),
                 (Part::ConstantIndex { offset, from_end: true }, Some(count)) => (count - offset, count - offset + 1),
-                (Part::Subslice { from, to, from_end: false }, _) => (from, to),
-                (Part::Subslice { from, to, from_end: true }, Some(count)) => (from, count - to),
+                (Part::Subslice { from, to, from_end: false }, _) => (from.into(), to.into()),
+                (Part::Subslice { from, to, from_end: true }, Some(count)) => (from.into(), count - u64::from(to)),
                 _ => return parts,
             };
             parts.extend((from..to).map(|offset| (Part::ConstantIndex { offset, from_end: false }, item)));

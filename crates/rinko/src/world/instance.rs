@@ -204,7 +204,12 @@ const QUESTIONS: [&str; 3] = ["needs_drop", "size_of", "align_of"];
 impl<'db> World<'db> {
     /// Which code a call of `id` runs. `args`: with every type known.
     pub fn resolve(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
-        self.resolve_as(id, args, false)
+        if let Some(known) = self.resolved.borrow().get(&(id, args)) {
+            return Ok(known.clone());
+        }
+        let found: Resolved<'db> = self.resolve_as(id, args, false)?;
+        self.resolved.borrow_mut().insert((id, args), found.clone());
+        Ok(found)
     }
 
     /// As `resolve`, for a function pointer: always something that has an

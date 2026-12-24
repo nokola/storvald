@@ -254,7 +254,7 @@ impl<'db> Future<'db> {
             Some(&Some(field)) => self.field(field),
             _ => return,
         };
-        kept.path.extend(place.path.drain(..));
+        kept.path.extend(std::mem::take(&mut place.path).iter().copied());
         *place = kept;
     }
 }

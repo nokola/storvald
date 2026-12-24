@@ -8,6 +8,7 @@ use hir_def::expr_store::ExpressionStore;
 use hir_def::src::HasSource;
 use hir_def::{EnumId, EnumVariantId, FunctionId, ItemContainerId, Lookup, StaticId};
 use hir_expand::attrs::{AstKeyValueMetaExt, AstPathExt, expand_cfg_attr};
+use hir_ty::db::HirDatabase;
 use syntax::ast::{self, HasAttrs, HasName};
 use syntax::SmolStr;
 
@@ -24,6 +25,37 @@ pub enum Inlining {
     Always,
 }
 
+const INHERITS_OVERFLOW_CHECKS: &str = "rustc_inherit_overflow_checks";
+
+/// What the attributes of a function say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Marked {
+    inlining: Inlining,
+    is_track_caller: bool,
+    asks_for_overflow_checks: bool,
+}
+
+/// Kept by rust-analyzer's database, for all threads: to read a function's
+/// attributes takes longer than to copy the function.
+#[salsa::tracked(returns(copy))]
+fn marked(db: &dyn HirDatabase, id: FunctionId) -> Marked {
+    let source = id.lookup(db).source(db);
+    let mut marked = Marked { inlining: Inlining::Unsaid, is_track_caller: false, asks_for_overflow_checks: false };
+    for attribute in source.value.attrs().filter_map(|attr| attr.meta()) {
+        let text: String = attribute.to_string().replace(' ', "");
+        marked.is_track_caller |= text.contains("track_caller");
+        marked.asks_for_overflow_checks |= text.contains(INHERITS_OVERFLOW_CHECKS);
+        marked.inlining = match text.as_str() {
+            _ if marked.inlining == Inlining::Never => Inlining::Never,
+            "inline" => Inlining::Asked,
+            "inline(always)" => Inlining::Always,
+            "inline(never)" | "cold" | "rustc_no_mir_inline" => Inlining::Never,
+            _ => marked.inlining,
+        };
+    }
+    marked
+}
+
 impl<'db> World<'db> {
     /// `#[track_caller]`, which rust-analyzer does not keep: read in the
     /// source. An `impl`'s function has it from its trait's too.
@@ -31,7 +63,7 @@ impl<'db> World<'db> {
         if let Some(known) = self.track_caller.borrow().get(&id) {
             return *known;
         }
-        let is_it: bool = self.has_attribute(id, "track_caller") || self.function_of_trait(id).is_some_and(|of| self.has_attribute(of, "track_caller"));
+        let is_it: bool = marked(self.db, id).is_track_caller || self.function_of_trait(id).is_some_and(|of| marked(self.db, of).is_track_caller);
         self.track_caller.borrow_mut().insert(id, is_it);
         is_it
     }
@@ -48,20 +80,7 @@ impl<'db> World<'db> {
         if let Some(known) = self.inlining.borrow().get(&id) {
             return *known;
         }
-        let source = id.lookup(self.db).source(self.db);
-        let mut found: Inlining = Inlining::Unsaid;
-        for attribute in source.value.attrs().filter_map(|attr| attr.meta()) {
-            let text: String = attribute.to_string().replace(' ', "");
-            found = match text.as_str() {
-                "inline" => Inlining::Asked,
-                "inline(always)" => Inlining::Always,
-                "inline(never)" | "cold" | "rustc_no_mir_inline" => {
-                    found = Inlining::Never;
-                    break;
-                }
-                _ => found,
-            };
-        }
+        let found: Inlining = marked(self.db, id).inlining;
         self.inlining.borrow_mut().insert(id, found);
         found
     }
@@ -79,10 +98,9 @@ impl<'db> World<'db> {
     }
 
     fn finds_overflow_checked(&self, instance: &Instance<'db>) -> bool {
-        const ASKS: &str = "rustc_inherit_overflow_checks";
         let goes_by_caller: bool = match instance.what {
-            What::Function(id) => self.has_attribute(id, ASKS),
-            What::Closure(id) => self.closure_has_attribute(id, ASKS),
+            What::Function(id) => marked(self.db, id).asks_for_overflow_checks,
+            What::Closure(id) => self.closure_has_attribute(id, INHERITS_OVERFLOW_CHECKS),
             _ => false,
         };
         match self.crate_of(instance) {
@@ -104,11 +122,6 @@ impl<'db> World<'db> {
         let node = place.value.to_node(&place.file_id.parse_or_expand(self.db));
         let Some(ast::Expr::ClosureExpr(closure)) = node.left() else { return false };
         closure.attrs().any(|attr| attr.meta().is_some_and(|meta| meta.to_string().contains(name)))
-    }
-
-    pub(super) fn has_attribute(&self, id: FunctionId, name: &str) -> bool {
-        let source = id.lookup(self.db).source(self.db);
-        source.value.attrs().any(|attr| attr.meta().is_some_and(|meta| meta.to_string().contains(name)))
     }
 
     pub fn is_thread_local(&self, id: StaticId) -> bool {

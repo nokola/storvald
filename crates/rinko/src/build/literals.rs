@@ -40,7 +40,7 @@ impl<'db> Builder<'db> {
     }
 
     pub fn named_constant(&self, id: ConstBody<'db>, args: GenericArgs<'db>, ty: Ty<'db>) -> Constant<'db> {
-        Constant::Named(NamedConst { id, args, ty })
+        Constant::Named(Box::new(NamedConst { id, args, ty }))
     }
 
     pub fn const_param(&self, id: ConstParamId) -> Constant<'db> {

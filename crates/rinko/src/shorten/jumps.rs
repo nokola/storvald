@@ -6,10 +6,11 @@ use rustc_hash::FxHashMap;
 use super::visit;
 use crate::steps::*;
 
-pub(super) fn tidy(steps: &mut Steps<'_>) {
-    skip_empty(steps);
-    join(steps);
-    put_in_order(steps);
+/// Whether anything is different now.
+pub(super) fn tidy(steps: &mut Steps<'_>) -> bool {
+    let has_skipped: bool = skip_empty(steps);
+    let has_joined: bool = join(steps);
+    put_in_order(steps) || has_skipped || has_joined
 }
 
 /// By `BlockId`: how many ways lead there. The function's start has one more.
@@ -31,7 +32,7 @@ pub(super) fn ways_to(steps: &mut Steps<'_>) -> Vec<u32> {
 }
 
 /// Leads each way past the blocks that do nothing.
-fn skip_empty(steps: &mut Steps<'_>) {
+fn skip_empty(steps: &mut Steps<'_>) -> bool {
     let next: Vec<Option<BlockId>> = steps
         .blocks
         .iter()
@@ -41,6 +42,7 @@ fn skip_empty(steps: &mut Steps<'_>) {
             _ => None,
         })
         .collect();
+    let mut has_changed: bool = false;
     let end_of = |from: BlockId| {
         let mut at: BlockId = from;
         // `loop {}` leads to itself.
@@ -53,16 +55,23 @@ fn skip_empty(steps: &mut Steps<'_>) {
         from
     };
     for block in &mut steps.blocks {
-        visit::targets(&mut block.end, |to| *to = end_of(*to));
+        visit::targets(&mut block.end, |to| {
+            let end: BlockId = end_of(*to);
+            has_changed |= end != *to;
+            *to = end;
+        });
         if let End::Switch { targets, otherwise, .. } = &block.end
             && targets.iter().all(|(_, to)| to == otherwise)
         {
             block.end = End::Goto(*otherwise);
+            has_changed = true;
         }
     }
+    has_changed
 }
 
-fn join(steps: &mut Steps<'_>) {
+fn join(steps: &mut Steps<'_>) -> bool {
+    let mut has_changed: bool = false;
     let ways: Vec<u32> = ways_to(steps);
     for index in 0..steps.blocks.len() {
         if ways[index] == 0 {
@@ -78,26 +87,29 @@ fn join(steps: &mut Steps<'_>) {
             let into = &mut steps.blocks[index];
             into.steps.extend(taken.steps);
             (into.end, into.end_span, into.end_at_panic) = (taken.end, taken.end_span, taken.end_at_panic);
+            has_changed = true;
         }
     }
+    has_changed
 }
 
 /// Puts the blocks into an order where each comes after all that every way to
 /// it leads through.
-fn put_in_order(steps: &mut Steps<'_>) {
+fn put_in_order(steps: &mut Steps<'_>) -> bool {
     let order: Vec<BlockId> = in_order(steps);
     let mut numbers: Vec<Option<BlockId>> = vec![None; steps.blocks.len()];
     for (new, old) in (0..).zip(&order) {
         numbers[old.0 as usize] = Some(BlockId(new));
     }
     if order.len() == steps.blocks.len() && order.iter().zip(0..).all(|(old, new)| old.0 == new) {
-        return;
+        return false;
     }
     let mut old: Vec<Option<Block<'_>>> = std::mem::take(&mut steps.blocks).into_iter().map(Some).collect();
     steps.blocks = order.iter().filter_map(|id| old[id.0 as usize].take()).collect();
     for block in &mut steps.blocks {
         visit::targets(&mut block.end, |to| *to = numbers[to.0 as usize].unwrap_or(START));
     }
+    true
 }
 
 /// The blocks that a way leads to, each one done before all that it leads to,
@@ -120,6 +132,56 @@ fn in_order(steps: &mut Steps<'_>) -> Vec<BlockId> {
     }
     order.reverse();
     order
+}
+
+/// Which blocks every way to a block leads through.
+pub(super) struct Before {
+    /// By `BlockId`: the last one of them. The start leads through itself.
+    last: Vec<BlockId>,
+}
+
+impl Before {
+    /// Whether every way to `other` leads through `one`, or it is the same.
+    pub fn comes_before(&self, one: BlockId, other: BlockId) -> bool {
+        let mut at: BlockId = other;
+        // `tidy` gives the blocks an order in which they come first.
+        while at.0 > one.0 {
+            at = self.last[at.0 as usize];
+        }
+        at == one
+    }
+
+    /// The last block that both have before them.
+    fn both(&self, mut one: BlockId, mut other: BlockId) -> BlockId {
+        while one != other {
+            match one.0 > other.0 {
+                true => one = self.last[one.0 as usize],
+                false => other = self.last[other.0 as usize],
+            }
+        }
+        one
+    }
+}
+
+/// The blocks are in the order that `tidy` gives them.
+pub(super) fn before_each(steps: &mut Steps<'_>) -> Before {
+    const NOT_KNOWN: BlockId = BlockId(u32::MAX);
+    let mut before = Before { last: vec![NOT_KNOWN; steps.blocks.len()] };
+    before.last[START.0 as usize] = START;
+    let mut is_over: bool = false;
+    while !is_over {
+        is_over = true;
+        // Each way in can only move the last one further to the start.
+        for (index, block) in (0..).zip(&mut steps.blocks) {
+            visit::targets(&mut block.end, |to| {
+                let known: BlockId = before.last[to.0 as usize];
+                let last: BlockId = if known == NOT_KNOWN { BlockId(index) } else { before.both(known, BlockId(index)) };
+                is_over &= known == last;
+                before.last[to.0 as usize] = last;
+            });
+        }
+    }
+    before
 }
 
 /// By `BlockId`: whether it may run again. The blocks are in the order that

@@ -53,6 +53,14 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
         };
         return Some(low_bytes(value, size));
     }
+    if let BinaryOp::AddWraps | BinaryOp::SubWraps | BinaryOp::MulWraps = op {
+        let value: u128 = match op {
+            BinaryOp::AddWraps => one.wrapping_add(other),
+            BinaryOp::SubWraps => one.wrapping_sub(other),
+            _ => one.wrapping_mul(other),
+        };
+        return Some(low_bytes(value, size));
+    }
     let value: u128 = match ty.kind() {
         TyKind::Int(_) => {
             let (one, other): (i128, i128) = (with_sign(one, size), with_sign(other, size));

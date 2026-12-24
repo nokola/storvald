@@ -4,13 +4,14 @@
 //! Needed because `next()` makes a `Some` that the loop around it takes apart
 //! at once: on the way with an item the loop need not ask again.
 
+use std::cell::Cell;
+
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
 use super::fill::{known_way, worked_out};
-use super::intrinsic;
-use super::locals::{About, about_locals};
+use super::locals::About;
 use super::once::index_by_number;
 use super::types::is_number;
 use super::visit;
@@ -38,9 +39,9 @@ struct Follower<'a, 'db> {
 
 /// Whether anything is different now. `room`: how many more steps may be
 /// copied.
-pub(super) fn follow<'db>(world: &World<'db>, steps: &mut Steps<'db>, room: &mut usize) -> bool {
-    let about: Vec<About> = about_locals(steps);
-    let number_types = steps.locals.iter().zip(&about).map(|(local, about)| Some(local.ty).filter(|ty| !about.is_borrowed && is_number(*ty))).collect();
+pub(super) fn follow<'db>(world: &World<'db>, steps: &mut Steps<'db>, about: &[About], room: &Cell<usize>) -> bool {
+    let number_types = steps.locals.iter().zip(about).map(|(local, about)| Some(local.ty).filter(|ty| !about.is_borrowed && is_number(*ty))).collect();
+    let goes_on: Vec<bool> = go_on(steps, about);
     let locals: Vec<Local<'db>> = std::mem::take(&mut steps.locals);
     let mut follow = Follower { world, locals: &locals, number_types, has_changed: false };
     let from: Vec<Vec<BlockId>> = from_blocks(steps);
@@ -50,9 +51,12 @@ pub(super) fn follow<'db>(world: &World<'db>, steps: &mut Steps<'db>, room: &mut
         let Block { steps, end, .. } = &mut steps.blocks[index];
         steps.iter_mut().for_each(|step| follow.step(&mut step.kind, &mut facts));
         follow.end(end, &facts);
+        facts.retain(|local, _| goes_on[local.0 as usize]);
         at_end[index] = Some(facts);
     }
-    for index in 0..at_end.len() {
+    // Goes on with the copies: the next question can have a known answer there.
+    let mut index: usize = 0;
+    while index < at_end.len() {
         let mut to: Vec<BlockId> = Vec::new();
         visit::targets(&mut steps.blocks[index].end, |target| to.push(*target));
         for (at, question) in to.into_iter().enumerate() {
@@ -62,10 +66,12 @@ pub(super) fn follow<'db>(world: &World<'db>, steps: &mut Steps<'db>, room: &mut
             }
             let Some(mut facts) = at_end[index].clone() else { continue };
             follow.edge(&steps.blocks[index].end, question, &mut facts);
-            let Some(copy) = follow.answered(block, question, facts).filter(|copy| copy.steps.len() < *room) else { continue };
-            *room -= copy.steps.len() + 1;
+            let Some(copy) = follow.answered(block, question, &mut facts).filter(|copy| copy.steps.len() < room.get()) else { continue };
+            room.set(room.get() - copy.steps.len() - 1);
             follow.has_changed = true;
             steps.blocks.push(copy);
+            facts.retain(|local, _| goes_on[local.0 as usize]);
+            at_end.push(Some(facts));
             let new = BlockId(steps.blocks.len() as u32 - 1);
             let mut nth: usize = 0;
             visit::targets(&mut steps.blocks[index].end, |target| {
@@ -75,10 +81,24 @@ pub(super) fn follow<'db>(world: &World<'db>, steps: &mut Steps<'db>, room: &mut
                 nth += 1;
             });
         }
+        index += 1;
     }
     let has_changed: bool = follow.has_changed;
     steps.locals = locals;
     has_changed
+}
+
+/// By `LocalId`: whether its number is worth to know in the blocks after.
+///
+/// Not when one step sets it: `once` writes that number wherever it is read.
+fn go_on(steps: &Steps<'_>, about: &[About]) -> Vec<bool> {
+    let mut goes_on: Vec<bool> = about.iter().map(|about| about.writes > 1).collect();
+    for block in &steps.blocks {
+        if let End::Switch { value: Operand::Copy(place) | Operand::Move(place), .. } = &block.end {
+            goes_on[place.local.0 as usize] = true;
+        }
+    }
+    goes_on
 }
 
 /// By `BlockId`: the blocks that lead there, each once for every way.
@@ -128,11 +148,12 @@ impl<'db> Follower<'_, 'db> {
     }
 
     /// The block for a way that knows what it asks: it goes straight on. `None`:
-    /// this one does not know, or it would become too long.
+    /// this one does not know, or it would become too long. `facts`: what is
+    /// known before it, and then what is known after it.
     ///
     /// A block that leads to itself is a loop. All of its turns are written
     /// out, or none.
-    fn answered(&mut self, block: &Block<'db>, id: BlockId, mut facts: Facts<'db>) -> Option<Block<'db>> {
+    fn answered(&mut self, block: &Block<'db>, id: BlockId, facts: &mut Facts<'db>) -> Option<Block<'db>> {
         let had_changed: bool = self.has_changed;
         let (mut is_loop, mut all): (bool, Vec<Step<'db>>) = (false, Vec::new());
         visit::targets(&mut block.end.clone(), |to| is_loop |= *to == id);
@@ -143,8 +164,8 @@ impl<'db> Follower<'_, 'db> {
                 break;
             }
             let mut copy: Block<'db> = block.clone();
-            copy.steps.iter_mut().for_each(|step| self.step(&mut step.kind, &mut facts));
-            self.end(&mut copy.end, &facts);
+            copy.steps.iter_mut().for_each(|step| self.step(&mut step.kind, facts));
+            self.end(&mut copy.end, facts);
             all.extend(copy.steps);
             to = match copy.end {
                 End::Goto(to) => Some(to),
@@ -186,7 +207,7 @@ impl<'db> Follower<'_, 'db> {
         let number: Option<Constant<'db>> = match kind {
             StepKind::SetFlag { .. } => return,
             StepKind::Set { value, .. } => worked_out(self.world, value),
-            StepKind::Intrinsic(call) => intrinsic::worked_out(self.world, call),
+            StepKind::Intrinsic(_) => None,
         };
         if let Some(number) = number {
             let to: Place<'db> = match kind {
@@ -233,10 +254,10 @@ fn unchanged<'db>(kind: &StepKind<'db>) -> Option<(Place<'db>, Operand<'db>)> {
     match kind {
         StepKind::Set { to, value: Value::Binary { op, left, right } } => {
             let same: &Operand<'db> = match op {
-                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Shl | BinaryOp::Shr | BinaryOp::BitOr | BinaryOp::BitXor if is(right, 0) => left,
-                BinaryOp::Mul | BinaryOp::Div if is(right, 1) => left,
-                BinaryOp::Add | BinaryOp::BitOr | BinaryOp::BitXor if is(left, 0) => right,
-                BinaryOp::Mul if is(left, 1) => right,
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::AddWraps | BinaryOp::SubWraps | BinaryOp::Shl | BinaryOp::Shr | BinaryOp::BitOr | BinaryOp::BitXor if is(right, 0) => left,
+                BinaryOp::Mul | BinaryOp::MulWraps | BinaryOp::Div if is(right, 1) => left,
+                BinaryOp::Add | BinaryOp::AddWraps | BinaryOp::BitOr | BinaryOp::BitXor if is(left, 0) => right,
+                BinaryOp::Mul | BinaryOp::MulWraps if is(left, 1) => right,
                 _ => return None,
             };
             Some((to.clone(), same.clone()))
@@ -244,12 +265,7 @@ fn unchanged<'db>(kind: &StepKind<'db>) -> Option<(Place<'db>, Operand<'db>)> {
         StepKind::Intrinsic(call) => {
             let (Callee::Known(resolved), [left, right]) = (&call.what, call.args.as_slice()) else { return None };
             let Resolved::Intrinsic { name, .. } = &**resolved else { return None };
-            let nothing: u128 = match name.as_str() {
-                "offset" | "arith_offset" | "unchecked_add" | "wrapping_add" | "unchecked_sub" | "wrapping_sub" => 0,
-                "unchecked_mul" | "wrapping_mul" => 1,
-                _ => return None,
-            };
-            is(right, nothing).then(|| (call.to.clone(), left.clone()))
+            (matches!(name.as_str(), "offset" | "arith_offset") && is(right, 0)).then(|| (call.to.clone(), left.clone()))
         }
         _ => None,
     }

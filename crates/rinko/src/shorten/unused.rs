@@ -3,7 +3,8 @@
 use hir_ty::next_solver::TyKind;
 use rustc_type_ir::inherent::IntoKind;
 
-use super::locals::{About, about_locals};
+use super::locals::{About, count_again, forget};
+use super::merge::is_onto_itself;
 use super::types::type_of_operand;
 use super::visit;
 use super::Checks;
@@ -11,7 +12,7 @@ use crate::steps::*;
 use crate::world::World;
 
 /// Intrinsics that do nothing but answer.
-const ANSWERS: [&str; 25] = [
+const ANSWERS: [&str; 22] = [
     "add_with_overflow",
     "aggregate_raw_ptr",
     "arith_offset",
@@ -34,30 +35,36 @@ const ANSWERS: [&str; 25] = [
     "three_way_compare",
     "transmute",
     "type_name",
-    "wrapping_add",
-    "wrapping_mul",
-    "wrapping_sub",
 ];
 
 /// Whether anything is different now.
-pub(super) fn leave_out_unused<'db>(world: &World<'db>, steps: &mut Steps<'db>, checks: &Checks) -> bool {
+pub(super) fn leave_out_unused<'db>(world: &World<'db>, steps: &mut Steps<'db>, checks: &Checks, about: &mut Vec<About>) -> bool {
     let mut has_changed: bool = leave_out_flags(steps);
-    // What one step was the only one to read is not read any more then.
     loop {
-        let about: Vec<About> = about_locals(steps);
-        let mut is_over: bool = true;
+        let (mut is_over, mut is_counted): (bool, bool) = (true, true);
         let Steps { blocks, locals, .. } = steps;
-        for block in blocks {
-            block.steps.retain(|step| {
-                let is_needed: bool = is_needed(world, locals, &about, checks, step);
-                is_over &= is_needed;
-                is_needed
-            });
+        // The last one first: what only a step that goes was to read goes too.
+        for block in blocks.iter_mut().rev() {
+            let mut are_needed: Vec<bool> = vec![true; block.steps.len()];
+            for (step, stays) in block.steps.iter_mut().zip(&mut are_needed).rev() {
+                *stays = is_needed(world, locals, about, checks, step);
+                if !*stays {
+                    is_counted &= forget(about, step);
+                    is_over = false;
+                }
+            }
+            if are_needed.contains(&false) {
+                let mut are_needed = are_needed.into_iter();
+                block.steps.retain(|_| are_needed.next() == Some(true));
+            }
         }
         if is_over {
             return has_changed;
         }
         has_changed = true;
+        if !is_counted {
+            count_again(steps, about);
+        }
     }
 }
 
@@ -97,8 +104,7 @@ fn is_needed<'db>(world: &World<'db>, locals: &[Local<'db>], about: &[About], ch
     };
     let local: &About = &about[to.local.0 as usize];
     if local.reads > 0 || local.is_borrowed || !visit::is_in_local(to) {
-        // A copy of a place onto itself.
-        return !matches!(&step.kind, StepKind::Set { to, value: Value::Use(Operand::Copy(from) | Operand::Move(from)) } if to == from && visit::indexes_in(to).next().is_none());
+        return !is_onto_itself(step);
     }
     let mut has_index: bool = false;
     visit::places_of_step(&mut step.kind.clone(), &mut |place, _| has_index |= visit::indexes_in(place).next().is_some());

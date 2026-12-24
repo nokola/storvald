@@ -15,6 +15,7 @@ use rustc_type_ir::inherent::IntoKind;
 
 use super::places::Spot;
 use super::{Builder, Done};
+use crate::refusal::Refusal;
 use crate::steps::*;
 
 /// What a value has to be for a pattern to match, and what the pattern takes
@@ -335,9 +336,10 @@ impl<'db> Builder<'db> {
         if let Some(rest) = rest {
             let (from, back) = (prefix.len() as u64, suffix.len() as u64);
             let middle = match count {
-                Some(count) => Part::Subslice { from, to: count.saturating_sub(back), from_end: false },
-                None => Part::Subslice { from, to: back, from_end: true },
+                Some(count) => Part::subslice(from, count.saturating_sub(back), false),
+                None => Part::subslice(from, back, true),
             };
+            let middle: Part<'db> = middle.ok_or_else(|| Refusal::anywhere("a part of so long an array"))?;
             self.add_wanted(rest, spot.clone().then(middle), &mut then, variables)?;
         }
         for (index, &pat) in suffix.iter().enumerate() {

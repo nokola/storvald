@@ -52,7 +52,7 @@ use shape::Shape;
 
 pub(crate) use fold::{calculated, cast_number};
 pub use panic::is_location;
-pub use target::{Options, Speed, Target};
+pub use target::{Options, Target};
 
 /// Finds the steps of another function.
 ///
@@ -72,6 +72,12 @@ pub trait Bodies<'db> {
     /// WARNING: without that each function is made anew for each of its
     /// callers, with all that it calls.
     fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>>;
+
+    /// Whether this is the first thread that asks. The others leave the
+    /// function for later: it may be done by then.
+    fn is_first_at_short(&self, _of: &Instance<'db>) -> bool {
+        false
+    }
 }
 
 /// The machine code of one function.

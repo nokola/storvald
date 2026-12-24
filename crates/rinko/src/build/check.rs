@@ -408,7 +408,7 @@ fn may_be_same(left: &Part<'_>, right: &Part<'_>) -> bool {
         | (
             &Part::Subslice { from, to, from_end: false },
             &Part::ConstantIndex { offset, from_end: false },
-        ) => (from..to).contains(&offset),
+        ) => (from.into()..to.into()).contains(&offset),
         (Part::Index(_) | Part::ConstantIndex { .. } | Part::Subslice { .. }, _) => true,
         _ => left == right,
     }

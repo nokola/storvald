@@ -1,4 +1,4 @@
-//! The computer the code is for, and how much time to spend on it.
+//! The computer the code is for.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -9,17 +9,8 @@ use rinko_player::message;
 use rustc_hash::FxHashMap;
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Speed {
-    /// Ready soonest: right after a save.
-    Quick,
-    /// Runs fastest: made behind, when nothing waits for it.
-    Best,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    pub speed: Speed,
     /// Checks what goes into Cranelift. For tests: it takes as long as the
     /// rest together.
     pub is_checked: bool,
@@ -61,10 +52,8 @@ impl Target {
 
     fn new(builder: isa::Builder, options: Options) -> Result<Target, String> {
         let mut flags = settings::builder();
-        let is_best: bool = options.speed == Speed::Best;
-        let wanted: [(&str, &str); 8] = [
-            ("opt_level", if is_best { "speed" } else { "none" }),
-            ("regalloc_algorithm", if is_best { "backtracking" } else { "single_pass" }),
+        let wanted: [(&str, &str); 7] = [
+            ("opt_level", "speed"),
             ("enable_verifier", if options.is_checked { "true" } else { "false" }),
             // rustc's own convention gives and takes `i128` in registers.
             ("enable_llvm_abi_extensions", "true"),

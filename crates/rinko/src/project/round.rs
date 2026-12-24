@@ -101,6 +101,7 @@ impl Made {
             redo,
             bodies: SharedBodies::default(),
             shorts: Mutex::default(),
+            begun: Mutex::default(),
             work: Mutex::new(Work { waiting: Vec::new(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
             changed: Condvar::new(),
         };
@@ -155,6 +156,7 @@ struct Making<'a> {
     /// The steps of the project's own functions.
     bodies: SharedBodies,
     shorts: Mutex<RoundShorts>,
+    begun: Mutex<FxHashSet<KeptInstance>>,
     work: Mutex<Work>,
     /// Something is waiting again, or everything is done.
     changed: Condvar,
@@ -273,7 +275,7 @@ impl Making<'_> {
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
             Failed { name: world.name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
         };
-        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, own: &self.bodies, shorts: &self.shorts, instance, reads: RefCell::default() };
+        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, own: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| bodies.of(&instance).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref()))));
         types.into_iter().for_each(|ty| Read::Type(ty).add_to(&mut bodies.reads.borrow_mut()));
         let (made, failed): (Option<MadeCode<'db>>, Option<Failed>) = match made {

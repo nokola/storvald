@@ -109,7 +109,7 @@ their callers and keeps fields in registers (`src/shorten`):
 |---|---|---|---|---|---|
 | the game's rules, 1,000 stars | 78 µs | 130 µs | 501 µs | 1.7 | 51 |
 | 200 bodies that pull each other, by index | 129 µs | 311 µs | 4,722 µs | 2.4 | 246 |
-| one step of Life, 128 by 128 | 26 µs | 275 µs | 4,001 µs | 10.5 | 995 |
+| one step of Life, 128 by 128 | 26 µs | 107 µs | 4,001 µs | 4.1 | 995 |
 | a chain of iterators | 79 µs | 21 µs | 849 µs | 0.3 | 34 |
 | words into a `HashMap` | 17 µs | 33 µs | 208 µs | 2.0 | 60 |
 | sorting 1,000 pairs | 114 µs | 215 µs | 733 µs | 1.9 | 21 |
@@ -117,7 +117,10 @@ their callers and keeps fields in registers (`src/shorten`):
 | `Box<dyn Shape>` | 53 µs | 74 µs | 97 µs | 1.4 | 9 |
 
 What is left in Life: checks of bounds and overflow, which a release leaves
-out, and sums worked out more than once (w2, 6.6 in its copy).
+out (w2, next). Since 2026-12-24 the optimizer works out a sum once and leaves
+out a check that can't fail. It costs little: a first round of `gogo-ui`'s
+tests takes 1.15 times the processor time it takes without it, 37 s in place
+of 80 on a quiet moment.
 
 1,000 random edits of one running program (`tests/live/many.rs`, seed 2): no
 new start, no wrong answer. Its memory grew from 23 to 26 MiB over the last
@@ -155,7 +158,7 @@ Written side by side, each in a copy of the repository under
 | Copy | Part | State |
 |---|---|---|
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); an edit makes again only what it reaches; next: the same for a page's text, a parameter, a `use` |
-| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
+| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); a step takes 128 bytes in place of 256 and each body is built once; next: functions that call each other in a circle get the same code each time, then the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; next: only the crates that matter are read (90 of 287 for the app template: 18 s of processor time in place of 41, 1.5 GB in place of 3.1) |
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); Storvald itself live in Storvald, with its chats and terminals; next: its first chat without a wait, **Start again** that keeps its programs |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows, Linux and macOS; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: Rinko's own tests on a Mac, once one is free |

@@ -31,11 +31,11 @@ impl About {
     }
 }
 
-/// With what `separate` found out about the same locals.
-pub(super) fn about_locals_with(steps: &mut Steps<'_>, may_be_unset: &[bool]) -> Vec<About> {
-    let mut about: Vec<About> = about_locals(steps);
-    about.iter_mut().zip(may_be_unset).for_each(|(about, may_be_unset)| about.may_be_unset = *may_be_unset);
-    about
+/// Makes `about` right for the steps as they are now. What `separate` found out
+/// stays: a value that was set is still set.
+pub(super) fn count_again(steps: &mut Steps<'_>, about: &mut Vec<About>) {
+    let old: Vec<About> = std::mem::replace(about, about_locals(steps));
+    about.iter_mut().zip(old).for_each(|(about, old)| about.may_be_unset = old.may_be_unset);
 }
 
 pub(super) fn about_locals(steps: &mut Steps<'_>) -> Vec<About> {
@@ -61,4 +61,20 @@ pub(super) fn about_locals(steps: &mut Steps<'_>) -> Vec<About> {
         }
     });
     about
+}
+
+/// Takes a step that is gone out of the count. Whether that is all there is to
+/// it: not when the step took an address.
+pub(super) fn forget(about: &mut [About], step: &mut Step<'_>) -> bool {
+    let mut is_all: bool = true;
+    visit::places_of_step(&mut step.kind, &mut |place, access| {
+        visit::indexes_in(place).for_each(|index| about[index.0 as usize].reads -= 1);
+        match access {
+            _ if !visit::is_in_local(place) => about[place.local.0 as usize].reads -= 1,
+            Access::Read | Access::Ask => about[place.local.0 as usize].reads -= 1,
+            Access::Write => about[place.local.0 as usize].writes -= 1,
+            Access::Address | Access::Drop | Access::AtPanic => is_all = false,
+        }
+    });
+    is_all
 }

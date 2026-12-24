@@ -9,13 +9,16 @@
 //! with: a type in them can still name the function's own parameters (`T`).
 //! `World::fill` puts the real types in.
 
+mod path;
+
 use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
 use intern::Symbol;
-use smallvec::SmallVec;
 
 use crate::refusal::Refusal;
 use crate::world::{BodyKey, Instance, Resolved};
+
+pub use path::Path;
 
 /// A function, a closure, or what gives a constant or a static its value.
 #[derive(Clone, Debug)]
@@ -158,7 +161,7 @@ pub enum StepKind<'db> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Place<'db> {
     pub local: LocalId,
-    pub path: SmallVec<[Part<'db>; 2]>,
+    pub path: Path<'db>,
 }
 
 /// One step from a place into a smaller one, or to what it points at.
@@ -181,7 +184,7 @@ pub enum Part<'db> {
     /// the end.
     ///
     /// Of an array it is an array, of a slice it is a slice.
-    Subslice { from: u64, to: u64, from_end: bool },
+    Subslice { from: u32, to: u32, from_end: bool },
     /// The same bytes as another type.
     ///
     /// Needed where Rust sees two types as one and rust-analyzer does not
@@ -212,7 +215,7 @@ pub enum Constant<'db> {
     /// A value with no bytes: a unit struct, `()`, a function's own type.
     NoBytes(Ty<'db>),
     /// A constant or an associated constant by name, or a `const { … }` block.
-    Named(NamedConst<'db>),
+    Named(Box<NamedConst<'db>>),
     /// A `const N: usize` parameter, and any other constant the type system
     /// works out.
     Param { value: Const<'db>, ty: Ty<'db> },
@@ -225,7 +228,7 @@ pub enum Constant<'db> {
     Promoted { index: u32, ty: Ty<'db> },
     /// The same of any function, for one whose steps were copied into another
     /// (`shorten`).
-    PromotedOf { instance: Instance<'db>, ty: Ty<'db> },
+    PromotedOf { instance: Box<Instance<'db>>, ty: Ty<'db> },
 }
 
 /// A constant that has steps of its own to work out its value.
@@ -308,6 +311,11 @@ pub enum BinaryOp {
     Add,
     Sub,
     Mul,
+    /// `wrapping_add`: without a check, in every crate. Also a sum that is
+    /// known to fit. Only `shorten` writes these three.
+    AddWraps,
+    SubWraps,
+    MulWraps,
     Div,
     Rem,
     BitXor,
@@ -410,9 +418,16 @@ pub struct Kept {
     pub together: Vec<(u32, u32)>,
 }
 
+impl<'db> Part<'db> {
+    /// `Subslice`. `None`: the list is longer than 4 billion items.
+    pub fn subslice(from: u64, to: u64, from_end: bool) -> Option<Part<'db>> {
+        Some(Part::Subslice { from: u32::try_from(from).ok()?, to: u32::try_from(to).ok()?, from_end })
+    }
+}
+
 impl<'db> Place<'db> {
     pub fn of(local: LocalId) -> Place<'db> {
-        Place { local, path: SmallVec::new() }
+        Place { local, path: Path::new() }
     }
 
     pub fn then(&self, part: Part<'db>) -> Place<'db> {
@@ -431,3 +446,7 @@ impl<'db> Steps<'db> {
         &self.blocks[id.0 as usize]
     }
 }
+
+// A round keeps millions of steps: a step that grows takes memory by the
+// gigabyte.
+const _: () = assert!(size_of::<Step<'_>>() <= 128 && size_of::<Place<'_>>() <= 24);

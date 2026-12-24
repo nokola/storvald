@@ -206,7 +206,7 @@ impl<'db> Work<'_, 'db> {
             }
             Constant::Named(named) => {
                 let args: GenericArgs<'db> = self.world.fill(named.args, self.args).ok()?;
-                let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ..*named }).ok()?;
+                let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ..**named }).ok()?;
                 let plain: Plain = of_constant_at(self.world, self.bodies, &Instance::new(What::Const(found.id), found.args), self.depth + 1)?;
                 self.data.extend(plain.data);
                 Some((Local { bytes: plain.bytes, links: plain.links }, self.world.fill(named.ty, self.args).ok()?))
@@ -257,7 +257,7 @@ impl<'db> Work<'_, 'db> {
             // The same address again: `&*text`.
             Value::Address(place) => match place.path.split_last() {
                 Some((Part::Deref, before)) => {
-                    let from: Found<'db> = self.find(&Place { local: place.local, path: before.into() })?;
+                    let from: Found<'db> = self.find(&Place { local: place.local, path: before.iter().copied().collect() })?;
                     let from: Local = self.read(&from)?;
                     (from.bytes.len() as u64 == to.of.size_bytes()).then_some(from)
                 }

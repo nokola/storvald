@@ -8,7 +8,6 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::ClosureKind;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
-use smallvec::SmallVec;
 
 use super::places::{Base, Spot};
 use super::{Adjusted, Builder, Done, Param, states};
@@ -26,7 +25,7 @@ pub struct Captures<'db> {
 struct Capture<'db> {
     variable: BindingId,
     /// Which part of the variable. Empty: all of it.
-    path: SmallVec<[Part<'db>; 2]>,
+    path: Path<'db>,
     is_reference: bool,
 }
 
@@ -54,13 +53,13 @@ impl<'db> Builder<'db> {
         if field.is_reference {
             place.path.push(Part::Deref);
         }
-        place.path.extend_from_slice(&spot.path[field.path.len()..]);
+        place.path.extend(spot.path[field.path.len()..].iter().copied());
         Some(place)
     }
 
     /// The other way round: the variable that a place in the closure is a part
     /// of, its name and type, and which part.
-    pub fn captured_variable(&self, captures: &Captures<'db>, place: &Place<'db>) -> Option<(Option<String>, Ty<'db>, SmallVec<[Part<'db>; 2]>)> {
+    pub fn captured_variable(&self, captures: &Captures<'db>, place: &Place<'db>) -> Option<(Option<String>, Ty<'db>, Path<'db>)> {
         let count: usize = captures.this.path.len();
         if place.local != captures.this.local || !place.path.starts_with(&captures.this.path) {
             return None;
@@ -68,8 +67,8 @@ impl<'db> Builder<'db> {
         let Some(Part::Field(index)) = place.path.get(count) else { return None };
         let field: &Capture<'db> = captures.fields.get(*index as usize)?;
         let from: usize = count + 1 + usize::from(field.is_reference);
-        let mut path: SmallVec<[Part<'db>; 2]> = field.path.clone();
-        path.extend_from_slice(place.path.get(from..).unwrap_or_default());
+        let mut path: Path<'db> = field.path.clone();
+        path.extend(place.path.get(from..).unwrap_or_default().iter().copied());
         Some((Some(self.store[field.variable].name.as_str().to_owned()), self.infer.binding_ty(field.variable), path))
     }
 
@@ -121,8 +120,8 @@ impl<'db> Builder<'db> {
         self.infer.closures_data.get(&closure).into_iter().flat_map(|data| data.min_captures.values().flatten())
     }
 
-    fn captured_path(&self, place: &WrittenPlace) -> SmallVec<[Part<'db>; 2]> {
-        let mut path: SmallVec<[Part<'db>; 2]> = SmallVec::new();
+    fn captured_path(&self, place: &WrittenPlace) -> Path<'db> {
+        let mut path: Path<'db> = Path::new();
         for (index, step) in place.projections.iter().enumerate() {
             match step.kind {
                 ProjectionKind::Deref => path.push(Part::Deref),
@@ -154,7 +153,7 @@ impl<'db> Builder<'db> {
         let mut fields: Vec<Operand<'db>> = Vec::new();
         for capture in self.captured(expr) {
             let mut spot: Spot<'db> = self.variable_spot(capture.captured_local());
-            spot.path.extend(self.captured_path(&capture.place));
+            spot.path.extend(self.captured_path(&capture.place).iter().copied());
             let place: Place<'db> =
                 self.settle(&spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
             fields.push(match capture.info.capture_kind {

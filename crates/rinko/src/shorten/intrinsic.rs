@@ -7,11 +7,10 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 
 use super::fill::{Done, Filler};
-use super::types::low_bytes;
 use crate::code::is_same_in_registers;
 use crate::refusal::Refusal;
 use crate::steps::*;
-use crate::world::{Instance, Resolved, World};
+use crate::world::Instance;
 
 /// What a call becomes.
 enum Became<'db> {
@@ -86,6 +85,9 @@ impl<'db> Filler<'_, 'db> {
                 Some(condition) => Became::Value(Value::Use(condition.clone())),
                 None => Became::Same,
             }),
+            "wrapping_add" | "unchecked_add" => Ok(sum(BinaryOp::AddWraps, call)),
+            "wrapping_sub" | "unchecked_sub" => Ok(sum(BinaryOp::SubWraps, call)),
+            "wrapping_mul" | "unchecked_mul" => Ok(sum(BinaryOp::MulWraps, call)),
             "transmute" | "transmute_unchecked" => Ok(self.transmuted(call)),
             "read_via_copy" => Ok(match call.args.first().and_then(behind) {
                 Some(place) => Became::Value(Value::Use(Operand::Copy(place))),
@@ -151,21 +153,11 @@ impl<'db> Filler<'_, 'db> {
     }
 }
 
-/// What the intrinsic answers, when all that it is asked with is known.
-pub(super) fn worked_out<'db>(world: &World<'db>, call: &Call<'db>) -> Option<Constant<'db>> {
-    let Callee::Known(resolved) = &call.what else { return None };
-    let Resolved::Intrinsic { name, .. } = &**resolved else { return None };
-    let [Operand::Constant(Constant::Bits { bits: one, ty }), Operand::Constant(Constant::Bits { bits: other, .. })] = call.args.as_slice() else { return None };
-    if !matches!(ty.kind(), TyKind::Int(_) | TyKind::Uint(_)) {
-        return None;
+fn sum<'db>(op: BinaryOp, call: &Call<'db>) -> Became<'db> {
+    match call.args.as_slice() {
+        [left, right] => Became::Value(Value::Binary { op, left: left.clone(), right: right.clone() }),
+        _ => Became::Same,
     }
-    let bits: u128 = match name.as_str() {
-        "unchecked_add" | "wrapping_add" => one.wrapping_add(*other),
-        "unchecked_sub" | "wrapping_sub" => one.wrapping_sub(*other),
-        "unchecked_mul" | "wrapping_mul" => one.wrapping_mul(*other),
-        _ => return None,
-    };
-    Some(Constant::Bits { bits: low_bytes(bits, world.layout(*ty).ok()?.size_bytes()), ty: *ty })
 }
 
 /// What a pointer points at.

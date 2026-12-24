@@ -37,7 +37,7 @@ mod type_id;
 use std::cell::{OnceCell, RefCell};
 
 use base_db::Crate;
-use hir_def::FunctionId;
+use hir_def::{EnumVariantId, FunctionId};
 use hir_def::lang_item::LangItems;
 use hir_ty::db::{DropGlue, HirDatabase, InternedClosureId};
 use hir_ty::next_solver::infer::{DbInternerInferExt, InferCtxt};
@@ -69,6 +69,9 @@ pub use tables::TableEntry;
 
 pub type ClosureId<'db> = InternedClosureId<'db>;
 
+/// By type, variant and field.
+type FieldTypes<'db> = FxHashMap<(Ty<'db>, Option<EnumVariantId>, u32), Ty<'db>>;
+
 /// Answers questions about types, for one state of the project's text.
 ///
 /// Cheap to make, one for each thread: the answers themselves are kept by
@@ -86,6 +89,12 @@ pub struct World<'db> {
     live: FxHashSet<Crate>,
     layouts: RefCell<FxHashMap<Ty<'db>, Result<TypeLayout<'db>, Refusal>>>,
     effects: RefCell<FxHashMap<Ty<'db>, (bool, Inside)>>,
+    /// Of structs, enums and unions.
+    field_types: RefCell<FieldTypes<'db>>,
+    copies: RefCell<FxHashMap<Ty<'db>, bool>>,
+    aliases: fill::Aliases<'db>,
+    resolved: RefCell<FxHashMap<(FunctionId, GenericArgs<'db>), Resolved<'db>>>,
+    dropped: RefCell<FxHashMap<Ty<'db>, bool>>,
     names: names::Names<'db>,
     marks: marks::Marks<'db>,
     track_caller: RefCell<FxHashMap<FunctionId, bool>>,
@@ -125,6 +134,11 @@ impl<'db> World<'db> {
             live,
             layouts: RefCell::default(),
             effects: RefCell::default(),
+            field_types: RefCell::default(),
+            copies: RefCell::default(),
+            aliases: RefCell::default(),
+            resolved: RefCell::default(),
+            dropped: RefCell::default(),
             names: names::Names::default(),
             marks: marks::Marks::default(),
             track_caller: RefCell::default(),
@@ -161,11 +175,11 @@ impl<'db> World<'db> {
     /// and `impl Trait` worked out, and every lifetime erased: two uses that
     /// differ in lifetimes alone are one function.
     pub fn fill<T: TypeFoldable<DbInterner<'db>>>(&self, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
-        fill::fill(&self.infcx, self.env, value, args)
+        fill::fill(&self.infcx, self.env, &self.aliases, value, args)
     }
 
     pub fn is_copy(&self, ty: Ty<'db>) -> bool {
-        self.infcx.type_is_copy_modulo_regions(self.env.param_env, ty)
+        kept_answer(&self.copies, ty, || self.infcx.type_is_copy_modulo_regions(self.env.param_env, ty))
     }
 
     pub fn is_sized(&self, ty: Ty<'db>) -> bool {
@@ -176,8 +190,10 @@ impl<'db> World<'db> {
     pub fn needs_drop(&self, ty: Ty<'db>) -> bool {
         // For what it notes: the same types decide.
         _ = self.layout(ty);
-        let env: TypingEnv<'db> = TypingEnv { typing_mode: TypingMode::PostAnalysis, krate: self.krate, param_env: self.env.param_env };
-        self.db.has_drop_glue(ty, env) != DropGlue::None || holds_future(&self.infcx, self.env.param_env, ty)
+        kept_answer(&self.dropped, ty, || {
+            let env: TypingEnv<'db> = TypingEnv { typing_mode: TypingMode::PostAnalysis, krate: self.krate, param_env: self.env.param_env };
+            self.db.has_drop_glue(ty, env) != DropGlue::None || holds_future(&self.infcx, self.env.param_env, ty)
+        })
     }
 
     /// An array's length, or any other `usize` constant the type system knows.
@@ -186,4 +202,14 @@ impl<'db> World<'db> {
             .try_to_target_usize(self.db.target_data_layout_or_default(self.krate))
             .ok_or_else(|| Refusal::anywhere(format!("a constant it can't work out: {value:?}")))
     }
+}
+
+/// Asks only once for each type.
+fn kept_answer<'db>(known: &RefCell<FxHashMap<Ty<'db>, bool>>, ty: Ty<'db>, answer: impl FnOnce() -> bool) -> bool {
+    if let Some(known) = known.borrow().get(&ty) {
+        return *known;
+    }
+    let answer: bool = answer();
+    known.borrow_mut().insert(ty, answer);
+    answer
 }

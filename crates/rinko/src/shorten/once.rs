@@ -9,7 +9,7 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
-use super::locals::{About, about_locals_with};
+use super::locals::About;
 use super::paths::simplify;
 use super::types::{is_number, type_of_path, type_of_place};
 use super::visit::{self, Access};
@@ -42,10 +42,9 @@ struct Looker<'a, 'db> {
 }
 
 /// Whether anything is different now.
-pub(super) fn look_through<'db>(world: &World<'db>, steps: &mut Steps<'db>, may_be_unset: &[bool]) -> bool {
-    let about: Vec<About> = about_locals_with(steps, may_be_unset);
+pub(super) fn look_through<'db>(world: &World<'db>, steps: &mut Steps<'db>, about: &[About]) -> bool {
     let locals: Vec<Local<'db>> = std::mem::take(&mut steps.locals);
-    let mut look = Looker { world, locals: &locals, about: &about, means: vec![None; locals.len()], new_locals: Vec::new(), has_changed: false };
+    let mut look = Looker { world, locals: &locals, about, means: vec![None; locals.len()], new_locals: Vec::new(), has_changed: false };
     // `jumps::tidy` has put what sets a local before what reads it.
     for block in &mut steps.blocks {
         let mut at: usize = 0;

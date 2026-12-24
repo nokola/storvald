@@ -73,7 +73,7 @@ impl<'db> Maker<'_, 'db> {
                 let to: Ty<'db> = of.ty.builtin_deref(true).ok_or_else(|| self.refuse_type("a borrowed constant as", &of))?;
                 // Behind a `&mut` a constant's own code writes its value.
                 let is_only_read: bool = matches!(of.ty.kind(), TyKind::Ref(_, _, Mutability::Not));
-                let address: Value = self.constant_address(*instance, to, is_only_read)?;
+                let address: Value = self.constant_address(**instance, to, is_only_read)?;
                 Ok(Held::one(address, of))
             }
         }

@@ -8,23 +8,25 @@
 //! An enum becomes a local for the number of its variant and one for each
 //! field of each variant.
 
+use std::cell::RefCell;
+
 use hir_def::{AdtId, EnumVariantId, VariantId};
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::FxHashMap;
 use rustc_layout::BackendRepr;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
-use super::locals::{About, about_locals};
+use super::locals::About;
 use super::types::{low_bytes, type_of_operand, type_of_place};
 use super::visit::{self, Access};
 use crate::refusal::Refusal;
 use crate::steps::*;
-use crate::world::World;
+use crate::world::{TypeLayout, World};
 
 /// More fields than this stay together.
 const FIELDS_AT_MOST: usize = 16;
 /// The same for the items of an array: `[f32; 4]`, two rows of three.
-const ITEMS_AT_MOST: u64 = 8;
+const ITEMS_AT_MOST: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Piece {
@@ -48,6 +50,20 @@ struct Uses {
     bad_uses: u32,
     /// Of an enum: the locals its whole value goes to. They must be split too.
     goes_to: Vec<LocalId>,
+    /// The locals that it becomes a field of. As good as a field's use when
+    /// they are split too, and else a bad one.
+    goes_into: Vec<LocalId>,
+}
+
+impl Uses {
+    /// `is_blocked`: by `LocalId`, as far as it is known.
+    fn stays_whole(&self, is_blocked: &[bool]) -> bool {
+        let is_whole = |to: &&LocalId| is_blocked[to.0 as usize];
+        let into_whole: u32 = self.goes_into.iter().filter(is_whole).count() as u32;
+        let bad_uses: u32 = self.bad_uses + into_whole;
+        let good_uses: u32 = self.good_writes + self.field_uses + self.goes_into.len() as u32 - into_whole;
+        self.is_blocked || self.good_writes == 0 || (bad_uses > 0 && good_uses <= 2 * bad_uses) || self.goes_to.iter().any(|to| is_blocked[to.0 as usize])
+    }
 }
 
 struct Split<'db> {
@@ -57,16 +73,15 @@ struct Split<'db> {
 }
 
 /// Whether anything is different now.
-pub(super) fn split<'db>(world: &World<'db>, steps: &mut Steps<'db>) -> bool {
-    let about: Vec<About> = about_locals(steps);
-    let candidates: Vec<bool> = (0..steps.locals.len()).map(|index| index > steps.param_count && about[index].writes > 0 && has_fields(world, steps.locals[index].ty)).collect();
+pub(super) fn split<'db>(world: &World<'db>, steps: &mut Steps<'db>, about: &[About], known: &HasParts<'db>) -> bool {
+    let candidates: Vec<bool> = (0..steps.locals.len()).map(|index| index > steps.param_count && about[index].writes > 0 && has_parts(world, known, steps.locals[index].ty)).collect();
     if !candidates.contains(&true) {
         return false;
     }
-    let uses: Vec<Uses> = uses(world, steps, &candidates);
+    let stays_whole: Vec<bool> = stay_whole(world, steps, &candidates);
     let mut splitter = Splitter { world, splits: FxHashMap::default(), locals: std::mem::take(&mut steps.locals) };
-    for (index, uses) in uses.iter().enumerate() {
-        if !uses.is_blocked
+    for (index, stays_whole) in stays_whole.iter().enumerate() {
+        if !stays_whole
             && let Ok(split) = splitter.pieces_of(splitter.locals[index].ty)
         {
             splitter.splits.insert(LocalId(index as u32), split);
@@ -87,14 +102,41 @@ fn is_enum(ty: Ty<'_>) -> bool {
     matches!(ty.kind(), TyKind::Adt(adt, _) if matches!(adt.def_id(), AdtId::EnumId(_)))
 }
 
-fn has_fields<'db>(world: &World<'db>, ty: Ty<'db>) -> bool {
-    match ty.kind() {
-        TyKind::Tuple(_) | TyKind::Closure(..) => {}
-        TyKind::Array(_, count) => return world.usize_of(count).is_ok_and(|count| (1..=ITEMS_AT_MOST).contains(&count)) && world.layout(ty).is_ok_and(|of| !of.has_no_bytes()),
-        TyKind::Adt(adt, _) if !matches!(adt.def_id(), AdtId::UnionId(_)) => {}
-        _ => return false,
+/// Whether a type has parts for locals of their own, by type.
+pub(super) type HasParts<'db> = RefCell<FxHashMap<Ty<'db>, bool>>;
+
+fn has_parts<'db>(world: &World<'db>, known: &HasParts<'db>, ty: Ty<'db>) -> bool {
+    // Most locals: a number, a reference.
+    if !matches!(ty.kind(), TyKind::Tuple(_) | TyKind::Closure(..) | TyKind::Array(..) | TyKind::Adt(..)) {
+        return false;
     }
-    world.layout(ty).is_ok_and(|of| !of.has_no_bytes() && !of.is_uninhabited() && !matches!(of.repr(), BackendRepr::SimdVector { .. } | BackendRepr::SimdScalableVector { .. }))
+    // For what it notes: the same types decide.
+    _ = world.layout(ty);
+    if let Some(known) = known.borrow().get(&ty) {
+        return *known;
+    }
+    let has_parts: bool = finds_parts(world, ty);
+    known.borrow_mut().insert(ty, has_parts);
+    has_parts
+}
+
+fn finds_parts<'db>(world: &World<'db>, ty: Ty<'db>) -> bool {
+    let (count, at_most): (usize, usize) = match ty.kind() {
+        TyKind::Tuple(items) => (items.as_slice().len(), FIELDS_AT_MOST),
+        TyKind::Closure(_, args) => (args.as_closure().tupled_upvars_ty().as_tuple().map_or(0, |items| items.as_slice().len()), FIELDS_AT_MOST),
+        TyKind::Array(_, count) => (world.usize_of(count).ok().and_then(|count| usize::try_from(count).ok()).unwrap_or(usize::MAX), ITEMS_AT_MOST),
+        TyKind::Adt(adt, _) => match adt.def_id() {
+            AdtId::StructId(id) => (field_count(world, id.into()) as usize, FIELDS_AT_MOST),
+            AdtId::EnumId(_) => {
+                let variants: Vec<EnumVariantId> = world.enum_variants(ty).unwrap_or_default();
+                (1 + variants.into_iter().map(|variant| field_count(world, variant.into()) as usize).sum::<usize>(), FIELDS_AT_MOST)
+            }
+            AdtId::UnionId(_) => return false,
+        },
+        _ => return false,
+    };
+    let is_vector = |of: &TypeLayout<'db>| matches!(of.repr(), BackendRepr::SimdVector { .. } | BackendRepr::SimdScalableVector { .. });
+    count <= at_most && world.layout(ty).is_ok_and(|of| !of.has_no_bytes() && !of.is_uninhabited() && !is_vector(&of))
 }
 
 fn field_count(world: &World<'_>, variant: VariantId) -> u32 {
@@ -103,7 +145,8 @@ fn field_count(world: &World<'_>, variant: VariantId) -> u32 {
 
 // ---- which locals
 
-fn uses<'db>(world: &World<'db>, steps: &mut Steps<'db>, candidates: &[bool]) -> Vec<Uses> {
+/// By `LocalId`.
+fn stay_whole<'db>(world: &World<'db>, steps: &mut Steps<'db>, candidates: &[bool]) -> Vec<bool> {
     let locals: Vec<Local<'db>> = std::mem::take(&mut steps.locals);
     let mut count = Counter { world, locals: &locals, candidates, uses: candidates.iter().map(|is_one| Uses { is_blocked: !is_one, ..Uses::default() }).collect() };
     for block in &mut steps.blocks {
@@ -113,18 +156,16 @@ fn uses<'db>(world: &World<'db>, steps: &mut Steps<'db>, candidates: &[bool]) ->
         visit::places_of_end(&mut block.end, &mut |place, access| count.whole_or_part(place, access));
     }
     steps.cleanups.iter_mut().for_each(|cleanup| count.whole_or_part(&cleanup.place, Access::AtPanic));
-    let mut uses: Vec<Uses> = count.uses;
-    for one in &mut uses {
-        one.is_blocked |= one.good_writes == 0 || (one.bad_uses > 0 && one.good_writes + one.field_uses <= 2 * one.bad_uses);
-    }
+    let uses: Vec<Uses> = count.uses;
     steps.locals = locals;
-    // An enum that stays whole takes those with it that are written to it.
+    // One that stays whole can take others with it.
+    let mut stays_whole: Vec<bool> = uses.iter().map(|uses| uses.is_blocked).collect();
     loop {
-        let blocked: Vec<usize> = (0..uses.len()).filter(|index| !uses[*index].is_blocked && uses[*index].goes_to.iter().any(|to| uses[to.0 as usize].is_blocked)).collect();
-        if blocked.is_empty() {
-            return uses;
+        let more: Vec<usize> = (0..uses.len()).filter(|index| !stays_whole[*index] && uses[*index].stays_whole(&stays_whole)).collect();
+        if more.is_empty() {
+            return stays_whole;
         }
-        blocked.into_iter().for_each(|index| uses[index].is_blocked = true);
+        more.into_iter().for_each(|index| stays_whole[index] = true);
     }
 }
 
@@ -183,7 +224,7 @@ impl<'db> Counter<'_, 'db> {
                     let (Operand::Copy(place) | Operand::Move(place)) = field else { continue };
                     // It goes into a local of its own.
                     match self.is_whole(place) && !is_enum(self.locals[place.local.0 as usize].ty) {
-                        true => self.uses[place.local.0 as usize].field_uses += 1,
+                        true => self.uses[place.local.0 as usize].goes_into.push(to.local),
                         false => self.whole_or_part(place, Access::Read),
                     }
                 }
@@ -288,9 +329,6 @@ impl<'db> Splitter<'_, 'db> {
             },
             _ => return Err(Refusal::anywhere("the fields of something without any")),
         };
-        if pieces.len() > FIELDS_AT_MOST {
-            return Err(Refusal::anywhere("so many fields"));
-        }
         let types: Vec<Ty<'db>> = pieces
             .iter()
             .map(|piece| match piece {

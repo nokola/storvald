@@ -13,11 +13,12 @@ use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::TyKind;
 use ide_db::RootDatabase;
 use intern::Symbol;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use rustc_type_ir::inherent::IntoKind;
 
 use super::made::{KeptInstance, Made, kept};
 use super::redo::{Origin, Redo};
+use crate::at_work::AtWork;
 use crate::build;
 use crate::code::Bodies;
 use crate::refusal::{Refusal, caught};
@@ -29,6 +30,7 @@ use crate::world::{BodyKey, Home, Instance, Read, Reads, What, World};
 #[derive(Default)]
 pub struct SharedBodies {
     known: Mutex<FxHashMap<BodyKey<'static>, KnownBody>>,
+    building: AtWork<BodyKey<'static>>,
 }
 
 type KnownBody = Result<Arc<Built<'static>>, Refusal>;
@@ -98,6 +100,8 @@ pub struct BodiesOf<'a, 'db> {
     pub own: &'a SharedBodies,
     /// Those that this round made.
     pub shorts: &'a Mutex<RoundShorts>,
+    /// Those that some thread has begun with.
+    pub begun: &'a Mutex<FxHashSet<KeptInstance>>,
     pub instance: Instance<'db>,
     /// What of the project's source it is made of, as far as that is known.
     pub reads: RefCell<Reads>,
@@ -122,18 +126,24 @@ impl<'db> BodiesOf<'_, 'db> {
         // SAFETY: as `made::kept`.
         let kept_key: BodyKey<'static> = unsafe { mem::transmute::<BodyKey<'db>, BodyKey<'static>>(key) };
         let shared: &SharedBodies = if is_own { self.own } else { &self.made.lasting };
-        let known: Option<KnownBody> = shared.known.lock().unwrap().get(&kept_key).cloned();
-        // Two threads may both build it: that costs less than one waiting for
-        // the other.
-        let found: KnownBody = known.unwrap_or_else(|| {
-            // SAFETY: as `made::kept`.
-            let built: KnownBody = caught(|| build::build(db, key)).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
-            // A panic of rust-analyzer's need not come again.
-            if is_own || built.is_ok() {
-                shared.known.lock().unwrap().insert(kept_key, built.clone());
+        let known = || shared.known.lock().unwrap().get(&kept_key).cloned();
+        let found: KnownBody = loop {
+            if let Some(known) = known() {
+                break known;
             }
-            built
-        });
+            if shared.building.begin(&kept_key) {
+                // SAFETY: as `made::kept`.
+                let build = || caught(|| build::build(db, key)).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
+                // It may have been done in between.
+                let built: KnownBody = known().unwrap_or_else(build);
+                // A panic of rust-analyzer's need not come again.
+                if is_own || built.is_ok() {
+                    shared.known.lock().unwrap().insert(kept_key, built.clone());
+                }
+                shared.building.end(&kept_key);
+                break built;
+            }
+        };
         // SAFETY: as `made::in_round`.
         found.map(|built| unsafe { mem::transmute::<Arc<Built<'static>>, Arc<Built<'db>>>(built) })
     }
@@ -199,5 +209,9 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         });
         self.shorts.lock().unwrap().insert(kept(of), kept_one);
         self.short(&of).flatten()
+    }
+
+    fn is_first_at_short(&self, of: &Instance<'db>) -> bool {
+        self.begun.lock().unwrap().insert(kept(*of))
     }
 }

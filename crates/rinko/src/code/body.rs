@@ -357,6 +357,17 @@ impl<'db> Maker<'_, 'db> {
         Ok(())
     }
 
+    fn is_in_span(&mut self, value: IrValue, span: &NumberSpan) -> IrValue {
+        let ty: Type = self.type_of(value);
+        let first: IrValue = self.int(ty, span.first);
+        if span.count == 1 {
+            return self.bcx.ins().icmp(IntCC::Equal, value, first);
+        }
+        let from_first: IrValue = self.bcx.ins().isub(value, first);
+        let count: IrValue = self.int(ty, span.count);
+        self.bcx.ins().icmp(IntCC::UnsignedLessThan, from_first, count)
+    }
+
     fn switch(&mut self, value: &Operand<'db>, targets: &[(u128, BlockId)], otherwise: BlockId) -> Done<()> {
         let held: Held<'db> = self.operand(value)?;
         let value: IrValue = self.one(&held)?;
@@ -389,6 +400,17 @@ impl<'db> Maker<'_, 'db> {
                 let is_it: IrValue = self.bcx.ins().icmp(IntCC::Equal, value, wanted);
                 let (then, other): (ir::Block, ir::Block) = (block(self, *then), block(self, otherwise));
                 self.bcx.ins().brif(is_it, then, &[], other, &[]);
+            }
+            _ if let Some(spans) = few_spans(targets, mask) && ty != types::I128 => {
+                let other: ir::Block = block(self, otherwise);
+                for span in spans {
+                    let is_it: IrValue = self.is_in_span(value, &span);
+                    let (then, next): (ir::Block, ir::Block) = (block(self, span.then), self.bcx.create_block());
+                    self.bcx.ins().brif(is_it, then, &[], next, &[]);
+                    self.bcx.switch_to_block(next);
+                    self.bcx.seal_block(next);
+                }
+                self.bcx.ins().jump(other, &[]);
             }
             _ => {
                 let mut switch = Switch::new();
@@ -460,4 +482,30 @@ fn ways(count: usize, next: impl Fn(BlockId) -> Vec<BlockId>) -> Ways {
     }
     order.reverse();
     Ways { order, jumps_to, back }
+}
+
+/// Numbers one after the other that all lead to one block.
+struct NumberSpan {
+    first: u128,
+    count: u128,
+    then: BlockId,
+}
+
+/// A jump by a table costs more than so many questions.
+const SPANS_AT_MOST: usize = 4;
+
+/// `None`: there are more.
+fn few_spans(targets: &[(u128, BlockId)], mask: u128) -> Option<Vec<NumberSpan>> {
+    let mut sorted: Vec<(u128, BlockId)> = targets.iter().map(|(bits, then)| (bits & mask, *then)).collect();
+    // Of two that ask for the same number the first one counts.
+    sorted.sort_by_key(|(bits, _)| *bits);
+    sorted.dedup_by_key(|(bits, _)| *bits);
+    let mut spans: Vec<NumberSpan> = Vec::new();
+    for (bits, then) in sorted {
+        match spans.last_mut() {
+            Some(last) if last.then == then && last.first + last.count == bits => last.count += 1,
+            _ => spans.push(NumberSpan { first: bits, count: 1, then }),
+        }
+    }
+    (spans.len() <= SPANS_AT_MOST).then_some(spans)
 }

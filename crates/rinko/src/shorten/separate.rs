@@ -7,39 +7,30 @@
 //! that the ways through the function tell: the fields of an enum's variant
 //! that `split` made locals of.
 
-use super::locals::{About, about_locals};
+use super::jumps::Before;
+use super::locals::About;
 use super::visit::{self, Access};
 use crate::steps::*;
-
-pub(super) struct Separated {
-    pub has_changed: bool,
-    /// By `LocalId`.
-    pub may_be_unset: Vec<bool>,
-}
 
 /// A value of a local: what one step sets, or what comes into a block. Those
 /// that some place may both read are one group.
 type ValueId = u32;
 const NO_VALUE: ValueId = ValueId::MAX;
 
-pub(super) fn separate(steps: &mut Steps<'_>) -> Separated {
-    let about: Vec<About> = about_locals(steps);
-    let asked: Asked = Asked::of(steps, &about);
-    let mut may_be_unset: Vec<bool> = vec![false; steps.locals.len()];
+/// Whether anything is different now. Writes `About::may_be_unset`.
+pub(super) fn separate(steps: &mut Steps<'_>, about: &mut [About], before: &Before) -> bool {
+    note_unset(steps, about, before);
+    let asked: Asked = Asked::of(about);
     if asked.locals.is_empty() {
-        return Separated { has_changed: false, may_be_unset };
+        return false;
     }
-    let comes_in: Vec<Set> = comes_in(steps, &asked);
+    let comes_in: Sets = comes_in(steps, &asked);
     for (index, local) in asked.locals.iter().enumerate() {
-        may_be_unset[local.0 as usize] = comes_in[START.0 as usize].has(index) && local.0 as usize > steps.param_count;
-    }
-    let is_split: Vec<bool> = asked.locals.iter().map(|local| about[local.0 as usize].writes > 1 && !about[local.0 as usize].is_borrowed).collect();
-    if !is_split.contains(&true) {
-        return Separated { has_changed: false, may_be_unset };
+        about[local.0 as usize].may_be_unset = comes_in.has(START, index) && local.0 as usize > steps.param_count;
     }
     let mut values = Values::of(steps, &asked, &comes_in);
-    let names: Vec<LocalId> = values.names(steps, &asked, &is_split, &mut may_be_unset);
-    let has_changed: bool = may_be_unset.len() > about.len();
+    let names: Vec<LocalId> = values.names(steps, &asked);
+    let has_changed: bool = steps.locals.len() > about.len();
     if has_changed {
         values.walk(steps, &asked, |place, value| {
             if let Some(name) = names.get(value as usize) {
@@ -47,11 +38,31 @@ pub(super) fn separate(steps: &mut Steps<'_>) -> Separated {
             }
         });
     }
-    Separated { has_changed, may_be_unset }
+    has_changed
 }
 
-/// The locals to look at: not those that one block sets first and that no
-/// other block names.
+/// Of the locals that one step sets: notes whether something reads one where a
+/// way leads to that does not go through that step.
+fn note_unset(steps: &mut Steps<'_>, about: &mut [About], before: &Before) {
+    let mut set_in: Vec<Option<BlockId>> = vec![None; about.len()];
+    set_in[..=steps.param_count].fill(Some(START));
+    about.iter_mut().for_each(|about| about.may_be_unset = false);
+    for (index, block) in (0..).zip(&mut steps.blocks) {
+        accesses(block, &mut |local, is_set| {
+            let about: &mut About = &mut about[local.0 as usize];
+            let set_in: &mut Option<BlockId> = &mut set_in[local.0 as usize];
+            match set_in {
+                _ if about.writes > 1 || about.may_be_unset => {}
+                // What every way here leads through stands before it.
+                None if is_set => *set_in = Some(BlockId(index)),
+                None => about.may_be_unset = true,
+                Some(set_in) => about.may_be_unset = !before.comes_before(*set_in, BlockId(index)),
+            }
+        });
+    }
+}
+
+/// The locals to look at: those that more than one step sets.
 struct Asked {
     locals: Vec<LocalId>,
     /// By `LocalId`: its place in `locals`.
@@ -59,35 +70,13 @@ struct Asked {
 }
 
 impl Asked {
-    fn of(steps: &mut Steps<'_>, about: &[About]) -> Asked {
-        /// The block that names it, when that is only one so far.
-        #[derive(Clone, Copy, PartialEq)]
-        enum Named {
-            Nowhere,
-            OnlyIn(usize),
-            InMore,
-        }
-        let mut named: Vec<Named> = vec![Named::Nowhere; about.len()];
-        named[1..=steps.param_count].fill(Named::InMore);
-        for (index, block) in steps.blocks.iter_mut().enumerate() {
-            accesses(block, &mut |local, is_set| {
-                let named: &mut Named = &mut named[local.0 as usize];
-                *named = match *named {
-                    Named::Nowhere if is_set => Named::OnlyIn(index),
-                    Named::OnlyIn(block) if block == index => Named::OnlyIn(index),
-                    _ => Named::InMore,
-                };
-            });
-        }
+    fn of(about: &[About]) -> Asked {
         let mut asked = Asked { locals: Vec::new(), numbers: vec![None; about.len()] };
-        for (id, (named, about)) in (0..).zip(named.into_iter().zip(about)) {
-            let is_param: bool = (1..=steps.param_count).contains(&(id as usize));
-            // One that comes from outside and stays as it is.
-            if LocalId(id) == RETURNED || (about.writes <= 1 && (is_param || named != Named::InMore)) {
-                continue;
+        for (id, about) in (0..).map(LocalId).zip(about) {
+            if about.writes > 1 && !about.is_borrowed && id != RETURNED {
+                asked.numbers[id.0 as usize] = Some(asked.locals.len() as u32);
+                asked.locals.push(id);
             }
-            asked.numbers[id as usize] = Some(asked.locals.len() as u32);
-            asked.locals.push(LocalId(id));
         }
         asked
     }
@@ -112,54 +101,65 @@ fn accesses(block: &mut Block<'_>, each: &mut dyn FnMut(&mut LocalId, bool)) {
     visit::places_of_end(&mut block.end, &mut place);
 }
 
-/// Some of the locals in `Asked`, a bit each.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Set(Vec<u64>);
+/// For each block some of the locals in `Asked`, a bit each.
+struct Sets {
+    words: Vec<u64>,
+    words_per_block: usize,
+}
 
-impl Set {
-    fn has(&self, index: usize) -> bool {
-        self.0[index / 64] >> (index % 64) & 1 == 1
+impl Sets {
+    fn new(blocks: usize, locals: usize) -> Sets {
+        let words_per_block: usize = locals.div_ceil(64);
+        Sets { words: vec![0; blocks * words_per_block], words_per_block }
     }
 
-    fn add(&mut self, index: usize) {
-        self.0[index / 64] |= 1 << (index % 64);
+    fn of(&self, block: usize) -> &[u64] {
+        &self.words[block * self.words_per_block..][..self.words_per_block]
     }
 
-    fn all(&self) -> impl Iterator<Item = usize> {
-        (0..).zip(&self.0).flat_map(|(at, word)| (0..64).filter(move |bit| word >> bit & 1 == 1).map(move |bit: usize| at * 64 + bit))
+    fn has(&self, block: BlockId, index: usize) -> bool {
+        self.of(block.0 as usize)[index / 64] >> (index % 64) & 1 == 1
+    }
+
+    fn add(&mut self, block: usize, index: usize) {
+        self.words[block * self.words_per_block + index / 64] |= 1 << (index % 64);
+    }
+
+    fn all(&self, block: usize) -> impl Iterator<Item = u32> {
+        (0..).zip(self.of(block)).flat_map(|(at, word)| (0..64).filter(move |bit| word >> bit & 1 == 1).map(move |bit: u32| at * 64 + bit))
     }
 }
 
-/// By `BlockId`: the locals that a place there, or after it, reads before
-/// anything sets them again.
-fn comes_in(steps: &mut Steps<'_>, asked: &Asked) -> Vec<Set> {
-    let nothing = Set(vec![0; asked.locals.len().div_ceil(64)]);
-    let mut comes_in: Vec<Set> = vec![nothing.clone(); steps.blocks.len()];
-    let mut is_set: Vec<Set> = vec![nothing.clone(); steps.blocks.len()];
-    let mut next: Vec<Vec<BlockId>> = vec![Vec::new(); steps.blocks.len()];
+/// The locals that a place in the block, or after it, reads before anything
+/// sets them again.
+fn comes_in(steps: &mut Steps<'_>, asked: &Asked) -> Sets {
+    let count: usize = steps.blocks.len();
+    let mut comes_in = Sets::new(count, asked.locals.len());
+    let mut is_set = Sets::new(count, asked.locals.len());
     for (index, block) in steps.blocks.iter_mut().enumerate() {
         accesses(block, &mut |local, sets| {
             if let Some(number) = asked.number(*local) {
                 match sets {
-                    true => is_set[index].add(number),
-                    false if !is_set[index].has(number) => comes_in[index].add(number),
+                    true => is_set.add(index, number),
+                    false if !is_set.has(BlockId(index as u32), number) => comes_in.add(index, number),
                     false => {}
                 }
             }
         });
-        visit::targets(&mut block.end, |to| next[index].push(*to));
     }
+    let words: usize = comes_in.words_per_block;
     let mut is_over: bool = false;
     while !is_over {
         is_over = true;
-        for index in (0..comes_in.len()).rev() {
-            for to in &next[index] {
-                for word in 0..nothing.0.len() {
-                    let more: u64 = comes_in[to.0 as usize].0[word] & !is_set[index].0[word];
-                    is_over &= more & !comes_in[index].0[word] == 0;
-                    comes_in[index].0[word] |= more;
+        for (index, block) in steps.blocks.iter_mut().enumerate().rev() {
+            visit::targets(&mut block.end, |to| {
+                for word in 0..words {
+                    let more: u64 = comes_in.words[to.0 as usize * words + word] & !is_set.words[index * words + word];
+                    let known: &mut u64 = &mut comes_in.words[index * words + word];
+                    is_over &= more & !*known == 0;
+                    *known |= more;
                 }
-            }
+            });
         }
     }
     comes_in
@@ -177,8 +177,8 @@ struct Values {
 }
 
 impl Values {
-    fn of(steps: &mut Steps<'_>, asked: &Asked, comes_in: &[Set]) -> Values {
-        let mut values = Values { same_as: Vec::new(), of: Vec::new(), first_in: Vec::new(), comes_in: comes_in.iter().map(|set| set.all().map(|number| number as u32).collect()).collect() };
+    fn of(steps: &mut Steps<'_>, asked: &Asked, comes_in: &Sets) -> Values {
+        let mut values = Values { same_as: Vec::new(), of: Vec::new(), first_in: Vec::new(), comes_in: (0..steps.blocks.len()).map(|block| comes_in.all(block).collect()).collect() };
         for block in 0..steps.blocks.len() {
             values.first_in.push(values.of.len() as ValueId);
             for at in 0..values.comes_in[block].len() {
@@ -238,7 +238,7 @@ impl Values {
 
     /// By `ValueId`: the local for it. Makes the new ones. The first group of
     /// each keeps the old one: for a parameter that is what the caller gives.
-    fn names(&mut self, steps: &mut Steps<'_>, asked: &Asked, is_split: &[bool], may_be_unset: &mut Vec<bool>) -> Vec<LocalId> {
+    fn names(&mut self, steps: &mut Steps<'_>, asked: &Asked) -> Vec<LocalId> {
         let mut names: Vec<Option<LocalId>> = vec![None; self.of.len()];
         let mut is_taken: Vec<bool> = vec![false; asked.locals.len()];
         let mut all: Vec<LocalId> = Vec::with_capacity(self.of.len());
@@ -247,14 +247,12 @@ impl Values {
             let own: LocalId = asked.locals[number];
             let group: ValueId = self.group(value);
             let name: LocalId = match names[group as usize] {
-                _ if !is_split[number] => own,
                 Some(name) => name,
                 None if !std::mem::replace(&mut is_taken[number], true) => own,
                 None => {
                     steps.locals.push(steps.locals[own.0 as usize].clone());
-                    // Only the values that come in at the start can be unset,
-                    // and those are the first group.
-                    may_be_unset.push(false);
+                    // Not one that may be unset: only the values that come in at
+                    // the start are, and those are the first group.
                     LocalId(steps.locals.len() as u32 - 1)
                 }
             };

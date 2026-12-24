@@ -32,7 +32,7 @@ use super::round::{Failed, Round, Source};
 use super::scripts::{self, Prepared};
 use super::targets::{Kind, RootCrate};
 use crate::build_folder::BuildFolder;
-use crate::code::{self, Speed, Target};
+use crate::code::{self, Target};
 use crate::layouts::{self, Layouts};
 use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::refusal::Refusal;
@@ -109,7 +109,7 @@ impl Sources {
             loaded,
             player,
             compiled,
-            target: Target::host(code::Options { speed: Speed::Best, is_checked: false, has_stop_checks })?,
+            target: Target::host(code::Options { is_checked: false, has_stop_checks })?,
             digests: FxHashMap::default(),
             syntax: FxHashMap::default(),
             wrong: FxHashMap::default(),

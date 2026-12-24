@@ -113,7 +113,15 @@ impl Player {
         let reporter: Player = player.clone();
         panics::watch(move |panic| reporter.tell(FromPlayer::Panicked(panic)));
         let reader: Player = player.clone();
-        thread::Builder::new().name("rinko".into()).stack_size(READER_STACK_BYTES).spawn(move || reader.read_messages(from_rinko))?;
+        thread::Builder::new().name("rinko".into()).stack_size(READER_STACK_BYTES).spawn(move || {
+            reader.read_messages(from_rinko);
+            // It stays until the program is over. Windows runs no destructor of
+            // the main thread's thread-locals when another thread ends in the
+            // moment the program does.
+            loop {
+                thread::park();
+            }
+        })?;
         Ok(player)
     }
 

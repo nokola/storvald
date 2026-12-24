@@ -217,7 +217,7 @@ impl<'db> Filler<'_, 'db> {
             Constant::Str(_) | Constant::Bytes(_) | Constant::CStr(_) | Constant::PromotedOf { .. } => constant.clone(),
             Constant::Promoted { index, ty } => {
                 let of = self.instance.what.body().ok_or_else(|| Refusal::anywhere("a borrowed constant without a function"))?;
-                Constant::PromotedOf { instance: Instance::new(What::Promoted { of, index: *index }, self.args), ty: self.ty(*ty)? }
+                Constant::PromotedOf { instance: Box::new(Instance::new(What::Promoted { of, index: *index }, self.args)), ty: self.ty(*ty)? }
             }
             Constant::Param { value, ty } => {
                 let ty: Ty<'db> = self.ty(*ty)?;
@@ -233,10 +233,10 @@ impl<'db> Filler<'_, 'db> {
                     return Ok(Constant::NoBytes(ty));
                 }
                 let args: GenericArgs<'db> = self.world.fill(named.args, self.args)?;
-                let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ty, ..*named })?;
+                let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ty, ..**named })?;
                 match is_number(ty).then(|| self.shorten.number_of(&found)).flatten() {
                     Some(bits) => Constant::Bits { bits, ty },
-                    None => Constant::Named(found),
+                    None => Constant::Named(Box::new(found)),
                 }
             }
         })

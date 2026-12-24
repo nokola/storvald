@@ -307,22 +307,22 @@ impl<'a, 'db> Settler<'a, 'db> {
         let mut next: BlockId = then;
         let mut from: u64 = 0;
         for (offset, child) in touched {
-            next = self.drop_between(whole, item, from..offset, next);
+            next = self.drop_between(whole, item, from..offset, next)?;
             next = self.drop_path(child, whole.state, next)?;
             from = offset + 1;
         }
-        Ok(self.drop_between(whole, item, from..count, next))
+        self.drop_between(whole, item, from..count, next)
     }
 
-    fn drop_between(&mut self, whole: Whole<'_>, item: Ty<'db>, items: Range<u64>, then: BlockId) -> BlockId {
+    fn drop_between(&mut self, whole: Whole<'_>, item: Ty<'db>, items: Range<u64>, then: BlockId) -> Result<BlockId, String> {
         let part: Part<'db> = match items.end.saturating_sub(items.start) {
-            0 => return then,
-            _ if !self.types.needs_drop(item) => return then,
+            0 => return Ok(then),
+            _ if !self.types.needs_drop(item) => return Ok(then),
             1 => Part::ConstantIndex { offset: items.start, from_end: false },
-            _ => Part::Subslice { from: items.start, to: items.end, from_end: false },
+            _ => Part::subslice(items.start, items.end, false).ok_or("a drop of a part of so long an array")?,
         };
         let place: Place<'db> = self.paths.get(whole.path).place.then(part);
-        self.drop_rest(whole, place, item, then)
+        Ok(self.drop_rest(whole, place, item, then))
     }
 
     /// Looks at which variant is there, and drops what is left of that one.
