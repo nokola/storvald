@@ -19,7 +19,7 @@ pub struct Changed<'a, 'db> {
     /// in them, however deep.
     types: FxHashSet<Ty<'db>>,
     /// Types the source had before and has no more, or not with these
-    /// arguments.
+    /// arguments, or in another file.
     gone: FxHashSet<Ty<'db>>,
 }
 
@@ -31,7 +31,14 @@ impl<'a, 'db> Changed<'a, 'db> {
         for one in edit.before.values() {
             let ty: Ty<'db> = one.definition.ty;
             let is_same: bool = match edit.now.get(&one.name) {
-                Some(now) => now.shape == one.shape,
+                Some(now) => {
+                    // Its file has another name: to rust-analyzer it is another
+                    // type of that name.
+                    if now.definition.id != one.definition.id {
+                        gone.insert(ty);
+                    }
+                    now.shape == one.shape
+                }
                 None if !in_source.contains(&one.definition.id) || !edit.world.has_right_args(ty) => {
                     gone.insert(ty);
                     continue;

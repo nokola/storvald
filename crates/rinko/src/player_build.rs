@@ -37,6 +37,9 @@ pub struct PlayerPlan {
     pub extra_tables: String,
     /// The project's `Cargo.lock`: the player gets the same versions.
     pub lock: Option<PathBuf>,
+    /// Packages of the lock that the player does not hold, as `app@0.1.0`:
+    /// the project's own. A new version of one makes no other player.
+    pub not_in_it: Vec<String>,
     /// The path of a function that takes nothing and runs the program, such as
     /// `d3::live::run`. `None`: `Player::serve` runs it.
     pub run: Option<String>,
@@ -66,6 +69,8 @@ pub struct PlayerBuilt {
     /// What cargo said about the crates: a line of JSON for each one it built,
     /// and for each build script it ran.
     pub messages: PathBuf,
+    /// Says whether the player still holds (`written`).
+    pub note: PathBuf,
     /// What `rustc -vV` says: which Rust the crates are built with.
     pub rustc: String,
     /// How long each step took. Empty: the player was there already.
@@ -110,11 +115,10 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     let player_crate: PathBuf = player_source::folder_in(cargos.path());
     let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), rustc: rustc.clone(), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
-    let note: PathBuf = file("made-of.txt");
-    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&note, made_of);
+    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&built.note, made_of);
     if is_there() {
         return Ok(built);
     }
@@ -124,7 +128,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
-    _ = fs::remove_file(&note);
+    _ = fs::remove_file(&built.note);
     write(&file("Cargo.toml"), manifest.as_bytes())?;
     write(&file("src/main.rs"), source.as_bytes())?;
     player_source::write(&player_crate).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
@@ -156,7 +160,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     write(&built.messages, output.as_bytes())?;
     time("link the program", begun);
 
-    written::note(&note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", note.display()))?;
+    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", built.note.display()))?;
     Ok(built)
 }
 
@@ -228,9 +232,16 @@ fn made_of(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Resu
     let mut made_of: DefaultHasher = DefaultHasher::new();
     (rustc, manifest, source, include_str!("player_build.rs"), include_str!("symbols.rs"), include_str!("thread_addresses.rs")).hash(&mut made_of);
     if let Some(lock) = &plan.lock {
-        fs::read(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.hash(&mut made_of);
+        let lock: String = fs::read_to_string(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?;
+        locked(&lock, &plan.not_in_it).for_each(|package| package.hash(&mut made_of));
     }
     Ok(made_of.finish())
+}
+
+/// The packages in the text of a `Cargo.lock`, without some.
+fn locked<'a>(lock: &'a str, without: &'a [String]) -> impl Iterator<Item = &'a str> {
+    let value = |package: &'a str, name: &str| package.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(" = \"")?.strip_suffix('"')).unwrap_or_default();
+    lock.split("[[package]]").map(str::trim).filter(move |package| !without.contains(&format!("{}@{}", value(package, "name"), value(package, "version"))))
 }
 
 /// The source files of every crate that comes from a folder of this computer.

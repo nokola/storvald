@@ -2,6 +2,8 @@
 //! run by a stand-in for Rinko that says what a test has it say (`FakeRinko`).
 
 mod place;
+#[path = "live/day.rs"]
+mod day;
 #[path = "live/templates.rs"]
 mod templates;
 #[path = "live/tests_list.rs"]
@@ -415,6 +417,13 @@ fn mistake(file: &Path, line: u32, text: &str, is_held: bool) -> String {
     serde_json::json!({ "mistakes": { "is_held": is_held, "all": [{ "file": file, "line": line, "column": 5, "text": text, "function": "moon::main", "is_limit": false }] } }).to_string()
 }
 
+/// A file of the project, as Rinko names it: Storvald starts Rinko in the folder
+/// as it is on the disk. Windows may give a test a folder by its short name
+/// (`RUNNER~1`).
+fn as_rinko_names(place: &Place, file: &str) -> PathBuf {
+    storvald::claude_code::as_on_disk(&place.folder).join(Path::new(file).components().collect::<PathBuf>())
+}
+
 /// A mistake's link opens the file at its line, with the program running on.
 #[test]
 fn a_mistake_leads_to_its_line() {
@@ -423,9 +432,7 @@ fn a_mistake_leads_to_its_line() {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    let main: PathBuf = std::fs::canonicalize(&place.folder).expect("it is there").join("src").join("main.rs");
-    // As Rinko names files, not as Windows' `canonicalize` does.
-    let main: PathBuf = PathBuf::from(main.display().to_string().trim_start_matches(r"\\?\"));
+    let main: PathBuf = as_rinko_names(&place, "src/main.rs");
     rinko.say(&mistake(&main, 2, "expected `u32`, found `&str`", true));
     wait(&mut program, |program| live_ui(program).is_some_and(|_| shows(program, LIVE.mistakes)));
     let shown: String = live(&program).source_of(LIVE.mistakes).expect("words").to_string();
@@ -695,7 +702,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     drawn.save("started_again", |program| shows(program, LIVE.why_again) && is_at_rest(program));
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
 
-    rinko.say(&mistake(&place.folder.join("src/main.rs"), 2, "expected `u32`, found `&str`", true));
+    rinko.say(&mistake(&as_rinko_names(&place, "src/main.rs"), 2, "expected `u32`, found `&str`", true));
     drawn.save("mistakes", |program| shows(program, LIVE.held) && is_at_rest(program));
     rinko.say(r#"{"mistakes":{"is_held":false,"all":[]}}"#);
     for line in ["Loaded 3 notes", "Saved notes.json", "warning: no sound device, the program goes on without one"] {

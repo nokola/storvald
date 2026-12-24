@@ -17,8 +17,8 @@ use super::changed::any_in;
 use super::*;
 use crate::build::{build, show};
 use crate::project::crates::Crates;
-use crate::project::files::{Files, Known};
-use crate::project::load::{self, Loaded};
+use crate::project::files::Known;
+use crate::project::load::{self, Before, Loaded};
 use crate::project::made::kept_type;
 use crate::project::metadata::{Metadata, Options};
 use crate::project::scripts::Prepared;
@@ -53,7 +53,7 @@ static PROJECT: LazyLock<Mutex<Project>> = LazyLock::new(|| {
     let options = Options { folder: folder.clone(), ..Options::default() };
     let metadata: Metadata = Metadata::read(&options).unwrap();
     let crates = Crates::ask(&options, &metadata).unwrap();
-    let loaded: Loaded = load::load(ide_db::RootDatabase::new(None), Files::default(), &crates, &metadata, &Prepared::default(), None, &Known::default()).unwrap();
+    let loaded: Loaded = load::load(Before::default(), &crates, &metadata, &Prepared::default(), None, &Known::default()).unwrap();
     let paths = Paths::new(&loaded.live);
     Mutex::new(Project { loaded, folder, paths })
 });
@@ -365,6 +365,16 @@ fn a_struct_with_a_new_name_keeps_its_values() {
     let before = "struct Game { mode: Mode }\nimpl window::App for Game {}\nenum Mode { Calm, Angry }\n";
     let text = added(before, "struct Game { mode: Place }\nimpl window::App for Game {}\n#[derive(Default)]\nstruct Place { x: u8 }\n");
     assert!(text.contains("mode: ::core::default::Default::default()"), "{text}");
+}
+
+/// To rust-analyzer, what is in another file is another type.
+#[test]
+fn types_in_a_file_with_a_new_name_keep_their_values() {
+    let main = |file: &str| format!("#[path = \"world/{file}.rs\"]\nmod world;\nstruct Game {{ world: world::World }}\nimpl window::App for Game {{}}\nfn main() {{}}\n");
+    let world = "pub struct World { enemies: Vec<Enemy>, mood: Mood, seed: u32 }\npub struct Enemy { health: i32 }\npub enum Mood { Calm, Angry }\n";
+    let more: String = world.replace("seed: u32", "seed: u32, day: u32");
+    let text = text_of(project().plan(&[("src/main.rs", &main("mod")), ("src/world/mod.rs", world), ("src/world/enemy.rs", "")], &[("src/main.rs", &main("enemy")), ("src/world/mod.rs", ""), ("src/world/enemy.rs", &more)]));
+    assert!(text.contains("day: ::core::default::Default::default()") && text.contains("seed: old.seed"), "{text}");
 }
 
 #[test]

@@ -210,7 +210,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
     let session: Session = Session::start_with("asked-of-words", &[("build.rs", BUILD), ("words.txt", "good")]);
     session.until_ready();
     let write = |words: &str| std::fs::write(session.folder.join("words.txt"), words).unwrap();
-    let refused: &str = "\nNot in the program: words.txt: bad words";
+    let refused: &str = "\nwords.txt:1:1: bad words\nThe program runs on as it was before that.";
     write("bad");
     let told: String = session.ask(&["status"]).text;
     assert!(told.ends_with(refused) && !told.contains("No mistakes."), "{told}");

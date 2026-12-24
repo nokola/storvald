@@ -175,7 +175,7 @@ impl Made {
     }
 
     /// What the round made is what there is: the next one starts from here.
-    pub fn keep(&mut self, round: Round) {
+    pub fn keep(&mut self, round: Round) -> Vec<Failed> {
         for failed in &round.failed {
             if let Some(old) = self.pieces.get_mut(&failed.instance) {
                 (old.is_old, old.has_mistake) = (!old.is_refused, failed.why.is_mistake);
@@ -197,6 +197,7 @@ impl Made {
         }
         self.types_in_source.extend(round.types.keys().cloned());
         self.types.extend(round.types);
+        round.failed
     }
 
     /// The project's types as the player's values have them.

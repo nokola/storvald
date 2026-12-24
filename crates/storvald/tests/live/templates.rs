@@ -15,17 +15,17 @@ use super::*;
 use storvald::live_program::find_rinko;
 use storvald::live_run::StartedAgain;
 
-const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+pub const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// The first run builds hundreds of crates.
-const TIME_TO_START: Duration = Duration::from_secs(1500);
-const TIME_TO_CHANGE: Duration = Duration::from_secs(30);
+pub const TIME_TO_START: Duration = Duration::from_secs(1500);
+pub const TIME_TO_CHANGE: Duration = Duration::from_secs(30);
 
 /// A copy of a template, or of Storvald, that uses the TurboDot of this
 /// repository, in Storvald's pane.
-struct LiveTemplate {
-    drawn: Drawn,
-    folder: PathBuf,
+pub struct LiveTemplate {
+    pub drawn: Drawn,
+    pub folder: PathBuf,
     name: &'static str,
     /// Keeps the test's own folder.
     _place: Place,
@@ -33,7 +33,7 @@ struct LiveTemplate {
 
 impl LiveTemplate {
     /// Runs the template in `templates/<template>` in the pane.
-    fn run(template: &str, name: &'static str) -> LiveTemplate {
+    pub fn run(template: &str, name: &'static str) -> LiveTemplate {
         LiveTemplate::run_in(template_folder(template, name), name)
     }
 
@@ -78,13 +78,21 @@ impl LiveTemplate {
         }
         let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, _place: place };
         press_run_live(&mut live.drawn.program);
-        live.wait(TIME_TO_START, |live| now(&live.drawn.program) == "Runs");
+        live.wait(TIME_TO_START, LiveTemplate::is_up_to_date);
         live
+    }
+
+    /// Whether it runs, and with all that is saved. After an earlier run of the
+    /// test it starts as that one ended, and the template's own files come in as
+    /// a change.
+    pub fn is_up_to_date(&self) -> bool {
+        let now: String = now(&self.drawn.program);
+        now == "Runs" || now.starts_with("Changed in") || now.starts_with("Started again")
     }
 
     /// Frames until `is_it`. What was said tells why not.
     #[track_caller]
-    fn wait(&mut self, limit: Duration, is_it: impl Fn(&LiveTemplate) -> bool) -> Picture {
+    pub fn wait(&mut self, limit: Duration, is_it: impl Fn(&LiveTemplate) -> bool) -> Picture {
         let started: Instant = Instant::now();
         loop {
             frame(&mut self.drawn.program);
@@ -98,28 +106,28 @@ impl LiveTemplate {
         }
     }
 
-    fn said(&self) -> String {
+    pub fn said(&self) -> String {
         let run = self.drawn.program.app().live_run(&self.folder).expect("it runs");
         let run = run.borrow();
         format!("{:#?}", run.said())
     }
 
-    fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<String> {
         self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().lines.iter().cloned().collect()
     }
 
     /// How long the last change took, in milliseconds. No two take the same
     /// time, to the nanosecond.
-    fn last_change(&self) -> Option<f32> {
+    pub fn last_change(&self) -> Option<f32> {
         self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().change_ms
     }
 
-    fn started_again(&self) -> Option<StartedAgain> {
+    pub fn started_again(&self) -> Option<StartedAgain> {
         self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().started_again.clone()
     }
 
     /// Saves `new` in the place of `old` in a file, as an editor would.
-    fn edit(&self, file: &str, old: &str, new: &str) {
+    pub fn edit(&self, file: &str, old: &str, new: &str) {
         let path: PathBuf = self.folder.join(file);
         let text: String = std::fs::read_to_string(&path).expect("the file is there");
         assert_eq!(text.matches(old).count(), 1, "`{old}` in {file}");
@@ -139,7 +147,7 @@ impl LiveTemplate {
     /// Panics when the program had to start again: it would have lost what it
     /// holds.
     #[track_caller]
-    fn change(&mut self, file: &str, old: &str, new: &str) -> f32 {
+    pub fn change(&mut self, file: &str, old: &str, new: &str) -> f32 {
         let before: Option<f32> = self.last_change();
         self.edit(file, old, new);
         self.wait(TIME_TO_CHANGE, |live| live.last_change().is_some_and(|now| Some(now) != before));
@@ -152,7 +160,7 @@ impl LiveTemplate {
     /// The program's own picture, once it is another than `before` and nothing
     /// moves in it.
     #[track_caller]
-    fn picture(&mut self, name: &str, before: &[[u8; 4]]) -> Vec<[u8; 4]> {
+    pub fn picture(&mut self, name: &str, before: &[[u8; 4]]) -> Vec<[u8; 4]> {
         let started: Instant = Instant::now();
         loop {
             let picture: Picture = self.wait(TIME_TO_CHANGE, |live| is_at_rest(&live.drawn.program));
@@ -167,7 +175,7 @@ impl LiveTemplate {
     }
 
     /// Presses the program's page this far from its middle.
-    fn press_near_middle(&mut self, x: f32, y: f32) {
+    pub fn press_near_middle(&mut self, x: f32, y: f32) {
         let middle: PointEpx = live_rect(&self.drawn.program, LIVE.app).center();
         self.press_at(PointEpx { x: middle.x + Epx(x), y: middle.y + Epx(y) });
     }
@@ -181,7 +189,7 @@ impl LiveTemplate {
     }
 
     /// Into a corner of the program's page, so that no button is under it.
-    fn move_mouse_away(&mut self) {
+    pub fn move_mouse_away(&mut self) {
         let corner: PointEpx = self.corner();
         self.drawn.program.mouse_moved(corner, program_clock(), Mods::NONE);
         frame(&mut self.drawn.program);
@@ -322,7 +330,7 @@ fn the_app_template_looks_live_as_it_does_built() {
 }
 
 /// The number after `word` in the last line that has it.
-fn last_number(lines: &[String], word: &str) -> Option<u32> {
+pub fn last_number(lines: &[String], word: &str) -> Option<u32> {
     lines.iter().rev().find_map(|line| line.split_once(word)?.1.split_whitespace().next()?.parse().ok())
 }
 

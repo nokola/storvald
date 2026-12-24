@@ -64,9 +64,11 @@ fn targets_of<'a>(package: &'a Value, features: &'a [String]) -> impl Iterator<I
 /// The program `options` names, or the package's only one.
 pub fn program_to_run(package: &Value, features: &[String], options: &Options) -> Result<RootCrate, String> {
     let programs: Vec<RootCrate> = targets_of(package, features).filter_map(|target| RootCrate::of(package, target, false)).filter(|one| matches!(one.kind, Kind::Program | Kind::Example)).collect();
+    let own: Vec<RootCrate> = programs.iter().filter(|one| one.kind == Kind::Program).cloned().collect();
     let wanted: Option<&str> = options.program.as_deref().or(package["default_run"].as_str());
-    match (wanted, programs.as_slice()) {
-        (Some(name), all) => all.iter().find(|one| one.name == name).cloned().ok_or_else(|| format!("no program is called `{name}`")),
+    // As `cargo run`: an example runs only when it is asked for.
+    match (wanted, if own.is_empty() { &programs } else { &own }.as_slice()) {
+        (Some(name), _) => programs.iter().find(|one| one.name == name).cloned().ok_or_else(|| format!("no program is called `{name}`")),
         (None, [one]) => Ok(one.clone()),
         (None, []) => Err(format!("`{}` is a library: it has no program to run", package["name"].as_str().unwrap_or_default())),
         (None, all) => Err(format!("which program? {}", all.iter().map(|one| format!("`{}`", one.name)).collect::<Vec<_>>().join(", "))),
@@ -124,6 +126,6 @@ mod tests {
         let named = |name: &str| program_to_run(&package(), &[], &Options { program: Some(name.to_string()), ..Options::default() });
         assert_eq!(named("show").unwrap().kind, Kind::Example);
         assert_eq!(named("ants").unwrap_err(), "no program is called `ants`");
-        assert_eq!(program_to_run(&package(), &[], &Options::default()).unwrap_err(), "which program? `my-app`, `tool`, `show`");
+        assert_eq!(program_to_run(&package(), &[], &Options::default()).unwrap_err(), "which program? `my-app`, `tool`");
     }
 }

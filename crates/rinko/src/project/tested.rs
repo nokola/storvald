@@ -15,7 +15,7 @@ use hir_def::StaticId;
 use rinko_player::message::{Change, NamedTest, TESTS};
 use rustc_hash::FxHashSet;
 
-use super::made::{KeptInstance, Made, Redo, Round, in_round, kept};
+use super::made::{Failed, KeptInstance, Made, Redo, Round, in_round, kept};
 use super::metadata::{Options, Purpose};
 use super::find_tests::Test;
 use super::mistakes::Mistake;
@@ -148,7 +148,7 @@ impl TestedProject {
     }
 
     /// See `Sources::watched`.
-    pub fn watched(&self) -> Vec<PathBuf> {
+    pub fn watched(&self) -> Vec<(PathBuf, bool)> {
         self.sources.watched()
     }
 
@@ -157,15 +157,17 @@ impl TestedProject {
         self.sources.set_text(file, text);
     }
 
-    /// See `Sources::file_changed`. An error also for a file in `tests/` that
-    /// is new or gone: each is a program.
+    /// See `Sources::file_changed`. An error also when the project's crates can
+    /// be others now, and for a file in `tests/` that is new or gone: each is a
+    /// program.
     pub fn file_changed(&mut self, path: &Path) -> Result<(), String> {
         let was_there: bool = self.test_files.contains(path);
         let may_be_program: bool = path.extension().is_some_and(|it| it == "rs") && self.programs().iter().any(|program| path.parent() == Some(&program.folder.join("tests")));
         if may_be_program && path.exists() != was_there {
             return Err(format!("{} is {}", path.display(), if was_there { "gone" } else { "new" }));
         }
-        self.sources.file_changed(path)
+        self.sources.file_changed(path)?;
+        if self.sources.has_other_crates() { Err(format!("{} changed", path.display())) } else { Ok(()) }
     }
 
     /// See `Sources::has_edits`.
@@ -186,7 +188,7 @@ impl TestedProject {
         let (broken, outside) = self.sources.broken_functions();
         if !outside.is_empty() {
             self.owed = redo;
-            return TestUpdate { mistakes: outside, is_held: true, took: started.elapsed(), ..update };
+            return TestUpdate { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
         if redo.is_live() {
             let (tests, roots) = self.sources.find_tests();
@@ -197,18 +199,19 @@ impl TestedProject {
             (self.tests, self.roots) = (tests, roots);
             self.allocators = self.find_allocators();
         }
-        let mut changed: FxHashSet<KeptInstance> = self.take_round(&redo, &broken, &mut update);
+        let mut failed: Vec<Failed> = Vec::new();
+        let mut changed: FxHashSet<KeptInstance> = self.take_round(&redo, &broken, &mut update, &mut failed);
         let newly_started: Vec<usize> = self.programs_to_start().into_iter().filter(|program| !self.started.contains(program)).collect();
         let start_themselves: FxHashSet<usize> = self.programs_of(&self.own_starters());
         if !newly_started.is_empty() || !start_themselves.is_subset(&self.start_themselves) {
             self.started.extend(newly_started);
             self.start_themselves.extend(start_themselves);
-            changed.extend(self.take_round(&Redo::Nothing, &broken, &mut update));
+            changed.extend(self.take_round(&Redo::Nothing, &broken, &mut update, &mut failed));
         }
         if redo.is_live() {
             self.made_mut().forget_unread_data();
         }
-        update.mistakes.extend(broken.into_values().map(|(_, mistake)| mistake));
+        update.mistakes = self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>());
         self.find_due(changed, &mut update);
         update.took = started.elapsed();
         update
@@ -228,17 +231,17 @@ impl TestedProject {
         Arc::get_mut(&mut self.made).expect("nobody runs the code before an edit any more")
     }
 
-    /// Returns the pieces that do something else now.
-    fn take_round(&mut self, redo: &Redo, broken: &Broken, update: &mut TestUpdate) -> FxHashSet<KeptInstance> {
+    /// Returns the pieces that do something else now, and adds to `failed` what
+    /// could not be made.
+    fn take_round(&mut self, redo: &Redo, broken: &Broken, update: &mut TestUpdate, failed: &mut Vec<Failed>) -> FxHashSet<KeptInstance> {
         let mains = self.started.iter().filter_map(|program| self.main_of(*program));
         let allocators = self.allocators.iter().flatten().map(|one| one.root);
         let tests = self.roots.iter().enumerate().filter(|(at, _)| self.is_wanted(*at) || self.start_themselves.contains(&self.tests[*at].program)).map(|(_, root)| *root);
         let roots: Vec<Instance<'_>> = tests.chain(mains).chain(allocators).map(in_round).collect();
         let round: Round = self.sources.round(&self.made, &roots, redo, broken, false);
         update.made_count += round.made_count;
-        update.mistakes.extend(self.sources.mistakes_of(&round));
         let changed: FxHashSet<KeptInstance> = self.made.changed(&round);
-        self.made_mut().keep(round);
+        failed.extend(self.made_mut().keep(round));
         changed
     }
 

@@ -12,6 +12,10 @@ use rinko::session::{self, Ask, News, Settings};
 
 #[path = "live/copied.rs"]
 mod copied;
+#[path = "live/crates.rs"]
+mod crates;
+#[path = "live/files.rs"]
+mod files;
 #[path = "live/many.rs"]
 mod many;
 #[path = "live/memory.rs"]
@@ -78,7 +82,7 @@ impl Live {
     }
 
     /// Waits for the first news that `is_it` says yes to.
-    fn until(&self, limit: Duration, is_it: impl Fn(&News) -> bool) -> News {
+    fn until(&self, limit: Duration, mut is_it: impl FnMut(&News) -> bool) -> News {
         let started: Instant = Instant::now();
         let mut seen: Vec<News> = Vec::new();
         while let Some(left) = limit.checked_sub(started.elapsed()) {

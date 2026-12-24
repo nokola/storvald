@@ -12,7 +12,7 @@ const RAN: &str = r#"{"ran":{"passed":1,"failed":1,"still_failing":0,"broken":0,
 /// `a_star` at line 7 and `a_slow_star`, ignored, in `src/sky.rs`, and
 /// `it_lands` in `tests/land.rs`.
 fn list(place: &Place) -> String {
-    let test = |program: &str, name: &str, file: &str, line: u32, ignored: Option<&str>| json!({ "program": program, "name": name, "file": place.folder.join(file), "line": line, "ignored": ignored });
+    let test = |program: &str, name: &str, file: &str, line: u32, ignored: Option<&str>| json!({ "program": program, "name": name, "file": as_rinko_names(place, file), "line": line, "ignored": ignored });
     json!({ "tests": [test("moon src/lib.rs", "sky::tests::a_star", "src/sky.rs", 7, None), test("moon src/lib.rs", "sky::tests::a_slow_star", "src/sky.rs", 12, Some("slow")), test("moon tests/land.rs", "it_lands", "tests/land.rs", 2, None)] }).to_string()
 }
 
@@ -146,8 +146,8 @@ fn what_needs_the_person_is_listed_and_runs_again() {
 fn a_mistake_in_a_test_shows_in_its_list_alone() {
     let place: Place = Place::new("live_tests_mistakes", &["notes.md"]);
     let (rinko, tests, mut program) = run_with_tests(&place);
-    let of_both: Value = json!({ "file": place.folder.join("src/main.rs"), "line": 2, "column": 1, "text": "expected `u32`", "function": null, "is_limit": false });
-    let of_tests: Value = json!({ "file": place.folder.join("src/sky.rs"), "line": 1, "column": 1, "text": "no `star`", "function": null, "is_limit": false });
+    let of_both: Value = json!({ "file": as_rinko_names(&place, "src/main.rs"), "line": 2, "column": 1, "text": "expected `u32`", "function": null, "is_limit": false });
+    let of_tests: Value = json!({ "file": as_rinko_names(&place, "src/sky.rs"), "line": 1, "column": 1, "text": "no `star`", "function": null, "is_limit": false });
     rinko.say(&json!({ "mistakes": { "is_held": true, "all": [of_both] } }).to_string());
     tests.say(&json!({ "mistakes": { "is_held": true, "all": [of_both, of_tests] } }).to_string());
     wait(&mut program, |program| standing(program) == "They wait until this is fixed");

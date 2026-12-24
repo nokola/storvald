@@ -1,0 +1,180 @@
+//! Changes of the project's files, up to where rust-analyzer has them.
+
+use std::path::{Path, PathBuf};
+
+use base_db::{Crate, Env};
+use ide_db::{ChangeWithProcMacros, RootDatabase};
+use rustc_hash::FxHashSet;
+use syntax::SourceFile;
+use vfs::FileId;
+
+use super::change::{Changed, Digest};
+use super::files::TakenIn;
+use super::load::Loaded;
+use super::made::{FnPlace, Redo};
+use super::mistakes::{self, Mistake};
+use super::scripts::Script;
+use super::sources::{Sources, db_text, functions_at, parsed};
+use super::files;
+
+impl Sources {
+    /// A file or a folder on disk was written, made, renamed or deleted.
+    ///
+    /// An error: the project has to be opened anew.
+    pub fn file_changed(&mut self, path: &Path) -> Result<(), String> {
+        // Cargo and Rinko write there all the time.
+        let target_dir: &Path = &self.metadata.target_dir;
+        if files::is_in(path, target_dir) && !files::is_in(self.metadata.folder(), target_dir) {
+            return Ok(());
+        }
+        self.note_for_crates(path);
+        for file in self.loaded.files.touched_at(path, &self.loaded.live_folders) {
+            self.read_again(&file);
+        }
+        self.run_scripts_for(path)
+    }
+
+    fn read_again(&mut self, file: &Path) {
+        let known: Option<bool> = self.loaded.files.find(file).map(|id| self.loaded.files.get(id).is_live);
+        if known.unwrap_or_else(|| self.loaded.files.is_awaited(file) || self.loaded.live_folders.iter().any(|folder| folder.has(file))) {
+            match files::read_saved(file) {
+                Ok(text) => {
+                    self.take_wrong(file, Vec::new());
+                    self.take_edit(file.to_path_buf(), text);
+                }
+                // A picture beside the source, which no code takes for text.
+                Err(_) if known.is_none() && !files::is_rust(file) => {}
+                Err(why) => self.take_wrong(file, vec![Mistake::of_file(file, why)]),
+            }
+        } else if self.loaded.files.takes_in(file) {
+            self.reaches_all = true;
+        }
+    }
+
+    /// Takes in the source that changed on disk while nobody watched it.
+    /// Returns what else changed, for `file_changed`.
+    pub fn look_again(&mut self) -> Vec<PathBuf> {
+        let known: Vec<PathBuf> = self.loaded.files.live().map(|(_, path)| path.to_path_buf()).collect();
+        let new: Vec<PathBuf> = self.loaded.live_folders.iter().flat_map(files::list).filter(|path| self.loaded.files.find(path).is_none()).collect();
+        for path in known.into_iter().chain(new) {
+            let text: Option<String> = files::read_text(&path);
+            self.take_edit(path, text);
+        }
+        let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
+        let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
+        for_scripts.chain(self.asked.changed().map(PathBuf::from)).collect()
+    }
+
+    /// Texts that an editor has and the disk has not.
+    pub fn unsaved(&self) -> Vec<(PathBuf, String)> {
+        let live = self.loaded.files.live().map(|(id, path)| (path, db_text(&self.loaded.db, id)));
+        live.filter(|(path, text)| files::read_text(path).is_some_and(|saved| saved != *text)).map(|(path, text)| (path.to_path_buf(), text.to_string())).collect()
+    }
+
+    /// Runs the build scripts that watch this file, and takes in what they
+    /// wrote.
+    fn run_scripts_for(&mut self, path: &Path) -> Result<(), String> {
+        let mut has_other_settings: bool = false;
+        let mut written: Vec<(PathBuf, String)> = Vec::new();
+        let mut said: Vec<(PathBuf, Vec<Mistake>)> = Vec::new();
+        for folder in &self.metadata.live_folders {
+            let Some(script) = self.prepared.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
+            let before: (Vec<String>, Vec<(String, String)>) = (script.cfgs.clone(), script.env.clone());
+            let file: PathBuf = folder.join("build.rs");
+            if let Err(why) = script.run(folder, &self.metadata) {
+                said.push((file.clone(), mistakes::of_cargo(&why, folder, &file)));
+                continue;
+            }
+            said.push((file, Vec::new()));
+            has_other_settings |= before != (script.cfgs.clone(), script.env.clone());
+            written.extend(files::texts_in(&script.out_dir));
+            // Costs the next start a run of the script, and nothing else.
+            _ = self.prepared.save();
+        }
+        written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
+        said.into_iter().for_each(|(file, mistakes)| self.take_wrong(&file, mistakes));
+        if has_other_settings { self.put_crates(&self.asked.crates.clone()) } else { Ok(()) }
+    }
+
+    /// Gives rust-analyzer the new texts. Returns what they can have changed.
+    pub fn take_edits_in(&mut self) -> Redo {
+        self.has_other_wrong = false;
+        let Loaded { db, files, live, absent, .. } = &mut self.loaded;
+        let env_of = |path: &Path| env_at(db, live, path);
+        let mut change = ChangeWithProcMacros::default();
+        let mut redo: Redo = if std::mem::take(&mut self.reaches_all) { Redo::Live } else { Redo::Nothing };
+        // With how each was. `None`: rust-analyzer did not have it.
+        let mut edited: Vec<(FileId, Option<Digest>)> = Vec::new();
+        let mut has_other_files: bool = false;
+        let mut seen: FxHashSet<String> = FxHashSet::default();
+        // From the end: of two texts for one file the later one counts.
+        let mut waiting: Vec<(PathBuf, Option<String>)> = std::mem::take(&mut self.edits);
+        while let Some((path, text)) = waiting.pop() {
+            if !seen.insert(files::key(&path)) {
+                continue;
+            }
+            let known: Option<FileId> = files.find(&path);
+            let Some(text) = text else {
+                if let Some(id) = known.filter(|id| files.set_gone(*id)) {
+                    (redo, has_other_files) = (Redo::Live, true);
+                    change.change_file(id, None);
+                    self.digests.remove(&id);
+                    self.syntax.remove(&id);
+                    absent.remove(&id);
+                }
+                continue;
+            };
+            let before: Option<FileId> = known.filter(|id| !files.is_gone(*id));
+            if before.is_some_and(|id| db_text(db, id) == text) {
+                continue;
+            }
+            let id: FileId = known.unwrap_or_else(|| files.add(&path, true));
+            if files::is_rust(&path) {
+                edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| Digest::of(&parsed(db, id))))));
+                let TakenIn { there, absent: missing } = files::taken_in(&path, &text, &env_of);
+                let new = there.into_iter().filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
+                let new: Vec<(PathBuf, Option<String>)> = new.map(|one| (files::read_text(&one), one)).map(|(text, one)| (one, text)).collect();
+                waiting.extend(new);
+                missing.iter().for_each(|one| files.add_awaited(&one.path));
+                absent.insert(id, missing);
+                files.add_taken_in(&files::bytes_in(&path, &text, &env_of));
+            } else {
+                redo = Redo::Live;
+            }
+            if files.set_has_text(id) {
+                (redo, has_other_files) = (Redo::Live, true);
+            }
+            change.change_file(id, Some(text));
+        }
+        if has_other_files {
+            change.set_roots(vec![files.live_root()]);
+        }
+        db.apply_change(change);
+
+        let mut bodies: FxHashSet<FnPlace> = FxHashSet::default();
+        for (id, old) in edited {
+            let tree: SourceFile = parsed(db, id);
+            let new: Digest = Digest::of(&tree);
+            match old.map_or(Changed::Anything, |old| old.changed(&new, &tree)) {
+                Changed::Nothing => {}
+                Changed::Anything => redo = Redo::Live,
+                Changed::Bodies(changed) => bodies.extend(functions_at(db, id, &changed)),
+            }
+            self.digests.insert(id, new);
+            let wrong = mistakes::in_syntax(db, files, id);
+            match wrong.is_empty() {
+                true => _ = self.syntax.remove(&id),
+                false => _ = self.syntax.insert(id, wrong),
+            }
+        }
+        redo.add(Redo::Bodies(bodies));
+        redo
+    }
+}
+
+/// What `env!` gives in a file of a live crate.
+fn env_at(db: &RootDatabase, live: &[Crate], path: &Path) -> Env {
+    let folder_of = |env: &Env| env.get("CARGO_MANIFEST_DIR").filter(|folder| files::is_in(path, Path::new(folder))).map_or(0, |folder| folder.len());
+    let all = live.iter().map(|one| one.env(db)).max_by_key(|env| folder_of(env));
+    all.cloned().unwrap_or_default()
+}

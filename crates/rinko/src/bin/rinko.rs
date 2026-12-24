@@ -188,7 +188,7 @@ fn show(news: News) {
         News::Step(step) => eprintln!("rinko {step}"),
         News::Started { seconds } => eprintln!("rinko started the program after {seconds:.1} s"),
         News::ChangesWait(Some(_)) => {}
-        News::ChangesWait(None) => eprintln!("rinko has read the project: a change shows from now on"),
+        News::ChangesWait(None) => eprintln!("rinko is done: every change shows from now on"),
         News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
         News::StartsAgain { changed, why } => {
             let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };

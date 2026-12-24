@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use base_db::{Env, SourceRoot};
 use paths::AbsPathBuf;
@@ -10,6 +11,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vfs::file_set::FileSet;
 use vfs::{FileId, VfsPath};
 
+use super::crates::Crates;
+
 /// Every file the project's source is in, or takes text from.
 #[derive(Default)]
 pub struct Files {
@@ -17,6 +20,10 @@ pub struct Files {
     all: Vec<File>,
     /// Files that `include_bytes!` names, by `key`.
     taken_in: FxHashSet<String>,
+    /// Files that live source names and that were not there, by `key`.
+    awaited: FxHashSet<String>,
+    /// How many files there were when rust-analyzer got the library's.
+    told: usize,
 }
 
 pub struct File {
@@ -24,8 +31,11 @@ pub struct File {
     /// Whether it belongs to a crate Rinko makes everything of: such a file
     /// changes, the others stay as they are.
     pub is_live: bool,
-    /// Whether rust-analyzer has a text for it.
+    /// Whether rust-analyzer has a text for it. It panics when asked about a
+    /// file without one.
     has_text: bool,
+    /// It was deleted, and may come back.
+    is_gone: bool,
 }
 
 /// A folder to read source from.
@@ -38,6 +48,8 @@ pub struct Folder {
     /// Nothing in it changes from start to start: it came with Rust, from a
     /// registry or from a repository.
     pub is_fixed: bool,
+    /// rust-analyzer has all that counts of it.
+    pub is_known: bool,
 }
 
 impl Files {
@@ -46,14 +58,15 @@ impl Files {
         let next = FileId::from_raw(self.all.len() as u32);
         let id: FileId = *self.by_path.entry(key(path)).or_insert(next);
         if id == next {
-            self.all.push(File { path: path.to_path_buf(), is_live, has_text: false });
+            self.all.push(File { path: path.to_path_buf(), is_live, has_text: false, is_gone: false });
         }
         self.all[id.index() as usize].is_live |= is_live;
         id
     }
 
+    /// The file with this path, if rust-analyzer has a text for it.
     pub fn find(&self, path: &Path) -> Option<FileId> {
-        self.by_path.get(&key(path)).copied()
+        self.by_path.get(&key(path)).copied().filter(|id| self.has_text(*id))
     }
 
     /// Whether source takes the file in by name (`include_bytes!`), as
@@ -70,13 +83,54 @@ impl Files {
         self.all[id.index() as usize].has_text
     }
 
-    pub fn set_has_text(&mut self, id: FileId) {
-        self.all[id.index() as usize].has_text = true;
+    /// The file is there. Returns whether it was not.
+    pub fn set_has_text(&mut self, id: FileId) -> bool {
+        let file: &mut File = &mut self.all[id.index() as usize];
+        let was_there: bool = file.has_text && !file.is_gone;
+        (file.has_text, file.is_gone) = (true, false);
+        !was_there
+    }
+
+    pub fn is_gone(&self, id: FileId) -> bool {
+        self.all[id.index() as usize].is_gone
+    }
+
+    /// The file was deleted. Returns whether it was there.
+    pub fn set_gone(&mut self, id: FileId) -> bool {
+        !std::mem::replace(&mut self.all[id.index() as usize].is_gone, true)
     }
 
     /// The files that count for what the project's own code is.
     pub fn live(&self) -> impl Iterator<Item = (FileId, &Path)> {
-        self.all.iter().enumerate().filter(|(_, file)| file.is_live).map(|(index, file)| (FileId::from_raw(index as u32), file.path.as_path()))
+        self.all.iter().enumerate().filter(|(_, file)| file.is_live && file.has_text && !file.is_gone).map(|(index, file)| (FileId::from_raw(index as u32), file.path.as_path()))
+    }
+
+    /// The files a change at this place can have made, changed or deleted.
+    /// For a folder, those are what was in it and what is in it now.
+    ///
+    /// `folders`: where the live crates have their source.
+    pub fn touched_at(&self, path: &Path, folders: &[Folder]) -> Vec<PathBuf> {
+        if path.is_file() || self.find(path).is_some() {
+            return vec![path.to_path_buf()];
+        }
+        let known = self.live().map(|(_, file)| file).filter(|file| is_in(file, path) && !file.is_file()).map(Path::to_path_buf);
+        let new = folders.iter().filter(|folder| path.is_dir() && is_in(path, &folder.path)).flat_map(|folder| list_in(folder, path)).filter(|file| self.find(file).is_none_or(|id| self.is_gone(id)));
+        known.chain(new).collect()
+    }
+
+    /// Live source names the file, and it was not there.
+    pub fn is_awaited(&self, path: &Path) -> bool {
+        self.awaited.contains(&key(path))
+    }
+
+    pub fn add_awaited(&mut self, path: &Path) {
+        self.awaited.insert(key(path));
+    }
+
+    /// The files that live source names and that have no text: what is taken
+    /// in as something else, and what is not there.
+    pub fn without_text(&self) -> impl Iterator<Item = &Path> {
+        self.taken_in.iter().chain(&self.awaited).map(Path::new)
     }
 
     pub fn get(&self, id: FileId) -> &File {
@@ -85,15 +139,31 @@ impl Files {
 
     /// The files as rust-analyzer takes them: what changes apart from what
     /// does not, so that a change leaves everything known about the latter.
-    pub fn source_roots(&self) -> Vec<SourceRoot> {
-        let set = |is_live: bool| {
-            let mut set = FileSet::default();
-            for (index, file) in self.all.iter().enumerate().filter(|(_, file)| file.is_live == is_live) {
-                set.insert(FileId::from_raw(index as u32), VfsPath::from(absolute(&file.path)));
-            }
-            set
-        };
-        vec![SourceRoot::new_local(set(true)), SourceRoot::new_library(set(false))]
+    ///
+    /// Without the deleted ones: `mod sea;` means `sea/mod.rs` once `sea.rs` is
+    /// gone.
+    pub fn source_roots(&mut self) -> Vec<SourceRoot> {
+        self.told = self.all.len();
+        vec![self.live_root(), SourceRoot::new_library(self.set_of(false))]
+    }
+
+    /// Whether there are files of the library since the last `source_roots`.
+    pub fn has_new_library(&self) -> bool {
+        self.told == 0 || self.all[self.told..].iter().any(|file| !file.is_live)
+    }
+
+    /// The first of `source_roots`: what changes. The library's stay: to
+    /// rust-analyzer the same ones would be new.
+    pub fn live_root(&self) -> SourceRoot {
+        SourceRoot::new_local(self.set_of(true))
+    }
+
+    fn set_of(&self, is_live: bool) -> FileSet {
+        let mut set = FileSet::default();
+        for (index, file) in self.all.iter().enumerate().filter(|(_, file)| file.is_live == is_live && !file.is_gone) {
+            set.insert(FileId::from_raw(index as u32), VfsPath::from(absolute(&file.path)));
+        }
+        set
     }
 }
 
@@ -137,9 +207,13 @@ impl FromIterator<(PathBuf, String)> for LiveTexts {
 pub struct Known<'a> {
     /// The live source, not to be read again.
     pub live: Option<&'a LiveTexts>,
+    /// Whether there can be live files that `live` lacks.
+    pub has_new_live: bool,
     /// The files in fixed folders that count (`Asked::library_files`). Empty:
     /// not known.
     pub library: &'a [String],
+    /// The crates whose files rust-analyzer has.
+    pub crates: Option<&'a Crates>,
 }
 
 /// What `read` found.
@@ -149,6 +223,18 @@ pub struct Texts {
     pub texts: Vec<(PathBuf, bool, String)>,
     /// Files that live source takes in as bytes.
     pub no_texts: Vec<PathBuf>,
+    /// Files that live source names and that are not there.
+    pub absent: Vec<Absent>,
+}
+
+/// A file that `include_str!`, `include!` or `#[path = …]` names and that is
+/// not there. rust-analyzer says nothing of it: to it, the text is empty.
+#[derive(Clone, Debug)]
+pub struct Absent {
+    /// Where it is named, from the first byte of that file.
+    pub by: PathBuf,
+    pub at: u32,
+    pub path: PathBuf,
 }
 
 /// Reads folders, and the files their source takes in by name.
@@ -157,8 +243,8 @@ pub struct Texts {
 pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env + Sync) -> Texts {
     let mut seen: FxHashSet<String> = FxHashSet::default();
     let is_listed = |folder: &&Folder| match folder.is_live {
-        true => known.live.is_none(),
-        false => known.library.is_empty() || folder.has_any_text || !folder.is_fixed,
+        true => known.live.is_none() || known.has_new_live,
+        false => !folder.is_known && (known.library.is_empty() || folder.has_any_text || !folder.is_fixed),
     };
     let mut waiting: Vec<(PathBuf, bool)> = folders.par_iter().filter(is_listed).flat_map_iter(|folder| list(folder).into_iter().map(|path| (path, folder.is_live))).collect();
     waiting.extend(known.live.iter().flat_map(|known| known.0.values()).map(|(path, _)| (path.clone(), true)));
@@ -168,8 +254,12 @@ pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env
     while !waiting.is_empty() {
         waiting.retain(|(path, _)| seen.insert(key(path)));
         let read: Vec<(PathBuf, bool, String)> = waiting.par_drain(..).filter_map(|(path, is_live)| Some((read_text(&path)?, path, is_live))).map(|(text, path, is_live)| (path, is_live, text)).collect();
-        waiting = read.par_iter().flat_map_iter(|(path, is_live, text)| taken_in(path, text, &env_of).into_iter().map(|taken| (taken, *is_live))).collect();
-        found.no_texts.par_extend(read.par_iter().filter(|(_, is_live, _)| *is_live).flat_map_iter(|(path, _, text)| named_in(path, text, &["include_bytes!"], &env_of)));
+        let named: Vec<(bool, TakenIn)> = read.par_iter().map(|(path, is_live, text)| (*is_live, taken_in(path, text, &env_of))).collect();
+        for (is_live, TakenIn { there, absent }) in named {
+            waiting.extend(there.into_iter().map(|path| (path, is_live)));
+            found.absent.extend(absent.into_iter().filter(|_| is_live));
+        }
+        found.no_texts.par_extend(read.par_iter().filter(|(_, is_live, _)| *is_live).flat_map_iter(|(path, _, text)| bytes_in(path, text, &env_of)));
         found.texts.extend(read);
     }
     found
@@ -185,7 +275,28 @@ pub fn read_text(path: &Path) -> Option<String> {
     })
 }
 
-fn is_rust(path: &Path) -> bool {
+/// What a file that was just written has. `None`: it is gone.
+///
+/// Many programs empty a file before they write it, and some keep all others
+/// from reading it until they are done: such a one gets a moment. An error: it
+/// is there and no text can be read from it.
+pub fn read_saved(path: &Path) -> Result<Option<String>, String> {
+    const LONGEST: Duration = Duration::from_millis(100);
+    let begun: Instant = Instant::now();
+    loop {
+        let read = std::fs::read(path);
+        let is_written: bool = read.as_ref().is_ok_and(|bytes| !bytes.is_empty()) || !path.is_file() || begun.elapsed() > LONGEST;
+        match read {
+            Ok(bytes) if is_written && std::str::from_utf8(&bytes).is_err() => return Err(format!("{}: its text is not UTF-8", path.display())),
+            Ok(_) if is_written => return Ok(read_text(path)),
+            Err(why) if is_written && path.is_file() => return Err(format!("can't read {}: {why}", path.display())),
+            Err(_) if is_written => return Ok(None),
+            _ => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+}
+
+pub fn is_rust(path: &Path) -> bool {
     path.extension().is_some_and(|it| it == "rs")
 }
 
@@ -197,14 +308,27 @@ pub fn is_in(path: &Path, folder: &Path) -> bool {
 
 /// Every text in a folder.
 pub fn texts_in(folder: &Path) -> Vec<(PathBuf, String)> {
-    let folder = Folder { path: folder.to_path_buf(), is_live: true, has_any_text: true, is_fixed: false };
+    let folder = Folder { path: folder.to_path_buf(), is_live: true, has_any_text: true, is_fixed: false, is_known: false };
     list(&folder).into_iter().filter_map(|path| Some((read_text(&path)?, path))).map(|(text, path)| (path, text)).collect()
+}
+
+impl Folder {
+    /// Whether a file at this place is source of the folder.
+    pub fn has(&self, path: &Path) -> bool {
+        let within = path.ancestors().skip(1).take_while(|above| key(above) != key(&self.path));
+        is_in(path, &self.path) && (self.has_any_text || is_rust(path)) && !within.into_iter().any(|above| is_left_out(above, self))
+    }
 }
 
 /// The files with source in a folder.
 pub fn list(folder: &Folder) -> Vec<PathBuf> {
+    list_in(folder, &folder.path)
+}
+
+/// Those in a part of it.
+fn list_in(folder: &Folder, part: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
-    let mut waiting: Vec<PathBuf> = vec![folder.path.clone()];
+    let mut waiting: Vec<PathBuf> = vec![part.to_path_buf()];
     while let Some(next) = waiting.pop() {
         for entry in std::fs::read_dir(&next).into_iter().flatten().flatten() {
             let path: PathBuf = entry.path();
@@ -229,24 +353,38 @@ fn is_left_out(path: &Path, folder: &Folder) -> bool {
     is_other || (folder.is_live && !folder.has_any_text && path.join("Cargo.toml").exists())
 }
 
+/// The files that a text names (`taken_in`).
+pub struct TakenIn {
+    pub there: Vec<PathBuf>,
+    pub absent: Vec<Absent>,
+}
+
 /// The files `text` names in `include!`, `include_str!` and `#[path = …]`.
 ///
 /// Needed because rust-analyzer takes the text of a file it was not given for
 /// empty, and says nothing.
-fn taken_in(path: &Path, text: &str, env_of: &(impl Fn(&Path) -> Env + Sync)) -> Vec<PathBuf> {
-    named_in(path, text, &["include_str!", "include!", "#[path"], env_of)
+pub fn taken_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> TakenIn {
+    let (there, absent): (Vec<_>, Vec<_>) = named_in(path, text, &["include_str!", "include!", "#[path"], env_of).into_iter().partition(|(_, named)| named.is_file());
+    let absent = absent.into_iter().map(|(at, named)| Absent { by: path.to_path_buf(), at, path: named });
+    TakenIn { there: there.into_iter().map(|(_, named)| named).collect(), absent: absent.collect() }
 }
 
-fn named_in(path: &Path, text: &str, starts: &[&str], env_of: &(impl Fn(&Path) -> Env + Sync)) -> Vec<PathBuf> {
-    let folder: &Path = path.parent().unwrap_or(path);
-    let mut found: Vec<PathBuf> = Vec::new();
+/// The files `text` names in `include_bytes!`.
+pub fn bytes_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> Vec<PathBuf> {
+    named_in(path, text, &["include_bytes!"], env_of).into_iter().map(|(_, named)| named).collect()
+}
+
+/// Each file named after one of `starts`, and where that is in `text`.
+fn named_in(path: &Path, text: &str, starts: &[&str], env_of: &impl Fn(&Path) -> Env) -> Vec<(u32, PathBuf)> {
+    // Without a `..` in it: one name for each file.
+    let whole = |named: String| PathBuf::from(absolute(path.parent().unwrap_or(path)).join(named).normalize());
+    let mut found: Vec<(u32, PathBuf)> = Vec::new();
     for start in starts {
         for (at, _) in text.match_indices(*start) {
             let rest: &str = text[at + start.len()..].trim_start_matches([' ', '(', '[', '{', '=', '\n']);
-            found.extend(path_in(rest, || env_of(path)).map(|it| folder.join(it)));
+            found.extend(path_in(rest, || env_of(path)).map(|it| (at as u32, whole(it))));
         }
     }
-    found.retain(|path| path.is_file());
     found
 }
 
@@ -299,6 +437,8 @@ mod tests {
     fn a_file_has_one_number_however_it_is_written() {
         let mut files = Files::default();
         let first = files.add(Path::new("D:\\App\\src\\main.rs"), true);
+        assert_eq!(files.find(Path::new("D:/App/src/main.rs")), None, "rust-analyzer has no text for it");
+        files.set_has_text(first);
         assert_eq!(files.find(Path::new("D:/App/src/main.rs")), Some(first));
         assert_eq!(files.find(Path::new("d:/app/SRC/main.rs")).is_some(), cfg!(windows));
     }

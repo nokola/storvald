@@ -92,7 +92,8 @@ impl<'a, 'db> Functions<'a, 'db> {
     }
 
     /// A new name in the same place, where the old one is gone, and the two
-    /// have a variant or a field in common.
+    /// have a variant or a field in common. Or the same name in a file that was
+    /// renamed.
     fn is_renamed(&self, old: Ty<'db>, new: Ty<'db>) -> bool {
         let (Some(before), Some(now)) = (self.changed.before(old), self.edit.world.definition(new)) else { return false };
         let is_new: bool = !self.edit.before.values().any(|one| one.definition.id == now.id);
@@ -101,7 +102,8 @@ impl<'a, 'db> Functions<'a, 'db> {
             fields.chain(of.variants.iter().map(|variant| variant.name.clone()).filter(|name| !name.is_empty())).collect()
         };
         let old_names: Vec<String> = names(&before.definition);
-        self.changed.is_gone(old) && is_new && before.definition.kind == now.kind && names(&now).iter().any(|name| old_names.contains(name))
+        let has_its_name = || before.name == self.edit.world.type_name(new);
+        self.changed.is_gone(old) && is_new && before.definition.kind == now.kind && (names(&now).iter().any(|name| old_names.contains(name)) || has_its_name())
     }
 
     fn new_type(&mut self, ty: Ty<'db>, from: Crate) -> Done<String> {

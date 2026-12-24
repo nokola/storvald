@@ -1,0 +1,116 @@
+//! `Cargo.toml` and what cargo builds change while the program runs.
+
+use super::files::Saved;
+use super::*;
+
+const MAIN: &str = r#"
+fn main() {
+    let mut at: u32 = 0;
+    loop {
+        at += 1;
+        say(at);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn say(at: u32) {
+    println!("at = {at}");
+}
+"#;
+
+fn manifest(name: &str, dependencies: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n")
+}
+
+#[test]
+fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
+    let name: &str = "live-own-crate";
+    let project = Saved::start(name, MAIN, &[]);
+    let before: u32 = project.until_shown("at =");
+
+    // `Cargo.toml` first: the crate is not there yet.
+    project.save("Cargo.toml", &manifest(name, "units = { path = \"units\" }\n"));
+    let mistakes = project.mistakes();
+    assert!(mistakes.len() == 1 && mistakes[0].file.ends_with("Cargo.toml") && mistakes[0].line == 7 && mistakes[0].text.contains("`units`"), "{mistakes:?}");
+    project.save("units/Cargo.toml", "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    project.save("units/src/lib.rs", "pub fn meters(at: u32) -> String {\n    format!(\"{at} m\")\n}\n");
+    project.until_mended();
+    project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::meters(at))"));
+    let after: u32 = project.until_shown(" m");
+    assert!(after > before);
+    project.replace("units/src/lib.rs", " m\"", " km\"");
+    project.until_shown(" km");
+
+    // A mistake in it, and it is put back.
+    project.save("Cargo.toml", &manifest(name, "units = = { path = \"units\" }\n"));
+    let mistakes = project.mistakes();
+    assert_eq!((mistakes[0].line, mistakes[0].column, mistakes[0].text.as_str()), (7, 9, "extra `=`, expected nothing"), "{mistakes:?}");
+    project.replace("units/src/lib.rs", " km\"", " miles\"");
+    project.until_shown(" miles");
+    project.save("Cargo.toml", &manifest(name, "units = { path = \"units\" }\n"));
+    project.until_mended();
+
+    // A feature of one's own.
+    project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", if cfg!(feature = \"loud\") { \"LOUD\" } else { \"quiet\" })"));
+    project.until_shown("quiet");
+    project.save("Cargo.toml", &format!("{}\n[features]\ndefault = [\"loud\"]\nloud = []\n", manifest(name, "units = { path = \"units\" }\n")));
+    assert!(project.until_shown("LOUD") > after);
+}
+
+#[test]
+fn a_new_dependency_is_built_and_the_program_starts_again_with_it() {
+    let name: &str = "live-dependency";
+    let project = Saved::start(name, MAIN, &[]);
+    project.until_shown("at =");
+    project.save("Cargo.toml", &manifest(name, "itoa = \"1\"\n"));
+    project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", itoa::Buffer::new().format(at + 1_000))"));
+    let mut waits: u32 = 0;
+    let news = project.live.until(TIME_TO_START, |news| {
+        waits += u32::from(matches!(news, News::ChangesWait(Some(_))));
+        matches!(news, News::StartsAgain { .. } | News::Mistakes { .. } | News::Failed(_))
+    });
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "it uses `itoa` now, so it is another program"), "{news:?}");
+    assert!(waits > 0);
+    project.live.until_printed("at = 1 1001");
+    project.save("Cargo.toml", &manifest(name, "no-such-crate-of-ours = \"1\"\n"));
+    let mistakes = project.mistakes();
+    assert!(mistakes[0].line == 7 && mistakes[0].text.contains("no-such-crate-of-ours"), "{mistakes:?}");
+}
+
+#[test]
+fn a_build_script_changes_and_what_it_sets_shows() {
+    let script = |word: &str| format!("fn main() {{\n    println!(\"cargo::rustc-env=WORD={word}\");\n    println!(\"cargo::rerun-if-changed=data\");\n    println!(\"cargo::rerun-if-changed=not-there.txt\");\n    let text = std::fs::read_to_string(\"data/set.txt\").unwrap();\n    println!(\"cargo::rustc-env=TEXT={{}}\", text.trim());\n    assert!(!text.contains(\"bad\"), \"set.txt is bad\");\n}}\n");
+    let main: String = MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {} {}\", env!(\"WORD\"), env!(\"TEXT\"))");
+    let project = Saved::start("live-script", &main, &[("build.rs", &script("one")), ("data/set.txt", "salt")]);
+    let before: u32 = project.until_shown("one salt");
+    project.save("data/set.txt", "foam");
+    project.until_shown("one foam");
+    project.save("build.rs", &script("two"));
+    assert!(project.until_shown("two foam") > before);
+    project.save("data/set.txt", "bad");
+    let mistakes = project.mistakes();
+    assert_eq!((mistakes[0].line, mistakes[0].text.as_str()), (7, "set.txt is bad"), "{mistakes:?}");
+    assert!(mistakes[0].file.ends_with("build.rs"));
+    project.save("data/set.txt", "wind");
+    project.until_shown("two wind");
+    project.save("build.rs", "fn main() {\n    let word: u32 = \"three\";\n}\n");
+    let mistakes = project.mistakes();
+    assert!(mistakes[0].file.ends_with("build.rs") && mistakes[0].line == 2 && mistakes[0].text == "mismatched types", "{mistakes:?}");
+}
+
+/// Such as TurboDot, for who works on it and runs an app with it.
+#[test]
+fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
+    let engine = |word: &str| format!("pub fn word() -> &'static str {{\n    \"{word}\"\n}}\n");
+    let main: String = MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::word())");
+    let dependencies: &str = "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n";
+    let project = Saved::start_with("live-engine", &main, dependencies, &[("units/Cargo.toml", "[package]\nname = \"units\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"), ("units/src/lib.rs", &engine("one"))]);
+    project.until_shown("one");
+    project.save("units/src/lib.rs", &engine("two").replace("\"two\"", "2"));
+    let mistakes = project.mistakes();
+    assert!(mistakes[0].file.ends_with("units/src/lib.rs") && mistakes[0].line == 2 && mistakes[0].text == "mismatched types", "{mistakes:?}");
+    project.save("units/src/lib.rs", &engine("two"));
+    let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Failed(_)));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates it uses are built anew, so it is another program"), "{news:?}");
+    project.live.until_printed("two");
+}

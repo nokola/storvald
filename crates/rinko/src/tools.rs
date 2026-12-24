@@ -7,10 +7,17 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
+/// What `rustc -vV` said, by the folder it was asked in.
+static KNOWN: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+
+/// A `rust-toolchain.toml` changed: rustc has to be asked again.
+pub fn forget_versions() {
+    *KNOWN.lock().unwrap() = None;
+}
+
 /// What `rustc -vV` says in this folder: a `rust-toolchain.toml` can choose
 /// another Rust there. Asks once: starting rustc takes up to half a second.
 pub fn rustc_version(folder: &Path) -> Result<String, String> {
-    static KNOWN: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
     let folder: PathBuf = std::path::absolute(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     if let Some(known) = KNOWN.lock().unwrap().as_ref().and_then(|known| known.get(&folder)) {
         return Ok(known.clone());
@@ -40,14 +47,26 @@ pub fn output_of(command: &mut Command) -> Result<String, String> {
 /// of its own gets a second try, with fewer things at once: what was built
 /// until then is there already.
 pub fn run(command: &mut Command) -> Result<Output, String> {
-    let failed = |why, command: &Command| format!("can't start `{}`: {why}", name_of(command));
-    let output: Output = command.stdin(Stdio::null()).output().map_err(|why| failed(why, command))?;
+    let output: Output = command.stdin(Stdio::null()).output().map_err(|why| not_started(command, &why))?;
     if output.status.success() || !has_no_reason(&String::from_utf8_lossy(&output.stderr)) {
         return Ok(output);
     }
     let half: usize = std::thread::available_parallelism().map_or(1, |all| all.get() / 2).max(1);
     command.env("CARGO_BUILD_JOBS", half.to_string());
-    command.output().map_err(|why| failed(why, command))
+    command.output().map_err(|why| not_started(command, &why))
+}
+
+/// Why a command did not start.
+pub fn not_started(command: &Command, why: &std::io::Error) -> String {
+    /// As long as the path of a folder can be that Windows starts a program in.
+    const LONGEST: usize = 247;
+    /// `ERROR_DIRECTORY`: "The directory name is invalid".
+    const NO_SUCH_FOLDER: i32 = 267;
+    let letters: usize = command.get_current_dir().map_or(0, |folder| folder.as_os_str().len());
+    if cfg!(windows) && why.raw_os_error() == Some(NO_SUCH_FOLDER) && letters > LONGEST {
+        return format!("the path of the project's folder is too long: Windows starts no program in a folder whose path has more than {LONGEST} letters, and this one has {letters}");
+    }
+    format!("can't start `{}`: {why}", name_of(command))
 }
 
 fn name_of(command: &Command) -> String {

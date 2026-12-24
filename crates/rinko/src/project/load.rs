@@ -20,7 +20,7 @@ use vfs::FileId;
 
 use super::convert::Taker;
 use super::crates::{CrateFacts, Crates, atom_of};
-use super::files::{self, Files, Folder, Known, Texts};
+use super::files::{self, Absent, Files, Folder, Known, Texts};
 use super::metadata::{Metadata, Purpose};
 use super::scripts::Prepared;
 use crate::layouts;
@@ -41,32 +41,46 @@ pub struct Loaded {
     /// The crates Rinko makes everything of.
     pub live: Vec<Crate>,
     pub takers: Vec<Taker>,
+    /// Files that live source names and that are not there, by the file that
+    /// names them.
+    pub absent: FxHashMap<FileId, Vec<Absent>>,
     /// Runs procedural macros as long as it is held.
-    _macros: Option<ProcMacroClient>,
+    pub macros: Option<ProcMacroClient>,
 }
 
-/// Puts the crates into `db`, in the place of those it has. `files`: what it
-/// knows files by. Both are empty at a start; later they are those of the last
-/// `Loaded`, and what is the same stays known.
+/// What is taken over from the last `Loaded`: what is the same stays known.
+/// Empty at a start.
+#[derive(Default)]
+pub struct Before {
+    pub db: RootDatabase,
+    /// What `db` knows files by.
+    pub files: Files,
+    /// The program that expands macros. A macro that another one expands is
+    /// another macro to `db`.
+    pub macros: Option<ProcMacroClient>,
+}
+
+/// Puts the crates into the database, in the place of those it has.
 ///
 /// `layout_types`: the file with `layouts::TYPES`, to have them as a crate
 /// beside the project's.
-pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
+pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
+    let Before { mut db, mut files, macros } = before;
     let roots: Vec<FileId> = crates.all.iter().map(|one| files.add(Path::new(&one.root_file), false)).collect();
     let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.own_dir().join("all_tests.rs"), true));
     let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, empty };
-    let folders: Vec<Folder> = source.folders();
+    let folders: Vec<Folder> = source.folders(known.crates);
     let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().map(|one| (one.folder(), source.env_of(one))).collect();
-    let Texts { texts, no_texts } = files::read(&folders, known, |path| {
+    let Texts { texts, no_texts, absent } = files::read(&folders, known, |path| {
         let found = path.ancestors().find_map(|folder| env_by_folder.get(folder));
         found.cloned().unwrap_or_default()
     });
 
     files.add_taken_in(&no_texts);
 
-    let macros: Option<ProcMacroClient> = match prepared.macros.is_empty() {
-        true => None,
-        false => Some(start_macros(crates)?),
+    let macros: Option<ProcMacroClient> = match macros {
+        None if !prepared.macros.is_empty() => Some(start_macros(crates)?),
+        macros => macros,
     };
     let mut change = ChangeWithProcMacros::default();
     let library: PathBuf = crates.library_source.as_deref().map(PathBuf::from).unwrap_or_default();
@@ -79,12 +93,23 @@ pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &
     let layout_types: Option<FileId> = layout_types.map(|path| files.add(path, false));
     found.extend(layout_types.map(|id| (id, layouts::TYPES.to_string())));
     found.extend(empty.map(|id| (id, String::new())));
-    change.set_roots(files.source_roots());
+    if files.has_new_library() {
+        change.set_roots(files.source_roots());
+    } else {
+        change.set_roots(vec![files.live_root()]);
+    }
     for (id, text) in found {
         // To rust-analyzer the same text is a new one too.
         if !files.has_text(id) || **db.file_text(id).text(&db) != *text {
             change.change_file(id, Some(text));
-            files.set_has_text(id);
+        }
+        files.set_has_text(id);
+    }
+    // One that can't be read at this moment.
+    for &root in &source.roots {
+        if !files.has_text(root) {
+            change.change_file(root, Some(String::new()));
+            files.set_has_text(root);
         }
     }
     let (graph, loaded_macros) = source.graph(macros.as_ref(), layout_types);
@@ -99,7 +124,12 @@ pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &
     let root: Crate = empty.map_or(programs.first().copied(), of_file).ok_or("the project has no program")?;
     let layout_types: Option<Crate> = layout_types.and_then(of_file);
     let live_folders: Vec<Folder> = folders.into_iter().filter(|folder| folder.is_live).collect();
-    Ok(Loaded { db, layout_types, files, live_folders, root, programs, live, takers, _macros: macros })
+    let mut absent_by: FxHashMap<FileId, Vec<Absent>> = FxHashMap::default();
+    for one in absent {
+        files.add_awaited(&one.path);
+        absent_by.entry(files.add(&one.by, true)).or_default().push(one);
+    }
+    Ok(Loaded { db, layout_types, files, live_folders, root, programs, live, takers, absent: absent_by, macros })
 }
 
 impl Loaded {
@@ -155,17 +185,23 @@ impl Source<'_> {
         env
     }
 
-    fn folders(&self) -> Vec<Folder> {
+    /// `known`: the crates whose files rust-analyzer has.
+    fn folders(&self, known: Option<&Crates>) -> Vec<Folder> {
+        // Of a crate with other features, other files count.
+        let known_by_file: FxHashMap<&str, &CrateFacts> = known.iter().flat_map(|known| &known.all).map(|one| (one.root_file.as_str(), one)).collect();
+        let is_known = |one: &CrateFacts| known_by_file.get(one.root_file.as_str()).is_some_and(|known| known.cfg == one.cfg);
+        let has_library: bool = known.is_some_and(|known| known.library_source == self.crates.library_source);
         let mut folders: Vec<Folder> = Vec::new();
         // The standard library's crates name files of each other.
-        folders.extend(self.crates.library_source.iter().map(|path| Folder { path: path.into(), is_live: false, has_any_text: false, is_fixed: true }));
+        folders.extend(self.crates.library_source.iter().map(|path| Folder { path: path.into(), is_live: false, has_any_text: false, is_fixed: true, is_known: has_library }));
         for (one, &is_live) in self.crates.all.iter().zip(&self.is_live).filter(|(one, _)| !one.is_from_rust()) {
             let folder: PathBuf = one.folder();
             let source: PathBuf = Path::new(&one.root_file).parent().map(Path::to_path_buf).unwrap_or_default();
             if let Some(script) = self.prepared.scripts.get(&folder).filter(|script| !script.out_dir.as_os_str().is_empty()) {
-                folders.push(Folder { path: script.out_dir.clone(), is_live, has_any_text: true, is_fixed: false });
+                folders.push(Folder { path: script.out_dir.clone(), is_live, has_any_text: true, is_fixed: false, is_known: false });
             }
-            folders.push(Folder { path: if is_live || !source.starts_with(&folder) { source } else { folder.clone() }, is_live, has_any_text: false, is_fixed: !self.metadata.is_own(&folder) });
+            let is_fixed: bool = !self.metadata.is_own(&folder);
+            folders.push(Folder { path: if is_live || !source.starts_with(&folder) { source } else { folder.clone() }, is_live, has_any_text: false, is_fixed, is_known: is_fixed && is_known(one) });
         }
         // Every file in `tests/` is a crate of its own.
         let mut seen: FxHashSet<PathBuf> = FxHashSet::default();

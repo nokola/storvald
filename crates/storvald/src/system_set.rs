@@ -194,9 +194,15 @@ pub fn write_rules_again(claude_folder: &Path) -> Result<(), String> {
     if claude_folder.join("rules").join("storvald").is_dir() { write_rules(claude_folder) } else { Ok(()) }
 }
 
+/// The skill for an app that runs live.
+const LIVE_SKILL: &str = "see-live";
+
 /// Writes the skills as a plugin of Claude Code into a folder of this
 /// version and of the set in use in `data_folder`, Storvald's own. A skill the
 /// person has one of their own for, in `claude_folder`, is left out.
+///
+/// `can_run_live`: whether the session's project has a program Rinko runs. Else
+/// `LIVE_SKILL` is left out, which would cost each session words for nothing.
 ///
 /// A folder of each set, so a session that runs keeps the skills it started
 /// with.
@@ -206,13 +212,14 @@ pub fn write_rules_again(claude_folder: &Path) -> Result<(), String> {
 ///
 /// Returns the plugin's folder (`--plugin-dir`), or why it could not be
 /// written.
-pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>) -> Result<PathBuf, String> {
+pub fn write_plugin(data_folder: &Path, claude_folder: Option<&Path>, can_run_live: bool) -> Result<PathBuf, String> {
     let own: Vec<OwnFile> = claude_folder.map(own_versions).unwrap_or_default();
     let version: &str = env!("CARGO_PKG_VERSION");
-    let folder: PathBuf = data_folder.join("shipped").join(format!("{version}-{}", SETS.version()));
+    let part: &str = if can_run_live { "-live" } else { "" };
+    let folder: PathBuf = data_folder.join("shipped").join(format!("{version}-{}{part}", SETS.version()));
     let about = serde_json::json!({ "name": "storvald", "version": version, "description": "The system skills Storvald carries." });
     write_if_changed(&folder.join(".claude-plugin").join("plugin.json"), &format!("{about:#}\n"))?;
-    for (name, text) in SETS.skills() {
+    for (name, text) in SETS.skills().iter().filter(|(name, _)| can_run_live || *name != LIVE_SKILL) {
         let file: PathBuf = folder.join("skills").join(name).join("SKILL.md");
         if own.iter().any(|own| own.kind == OwnKind::Skill && own.name == *name) {
             delete_if_there(&file)?;
@@ -544,11 +551,15 @@ mod tests {
         assert!(read(rules.join("treat-repos-as-public.md")).starts_with("# Treat every repository as public"));
         assert_eq!(read(rules.join("another.md")), "kept");
 
-        let plugin: PathBuf = write_plugin(&folder.join("data"), None).expect("written");
+        let plugin: PathBuf = write_plugin(&folder.join("data"), None, true).expect("written");
         let about: serde_json::Value = serde_json::from_str(&read(plugin.join(".claude-plugin/plugin.json"))).expect("JSON");
         assert_eq!(about["name"], "storvald");
         assert!(read(plugin.join("skills/doc/SKILL.md")).starts_with("---\nname: doc\n"));
-        assert_eq!(write_plugin(&folder.join("data"), None), Ok(plugin));
+        assert_eq!(write_plugin(&folder.join("data"), None, true), Ok(plugin.clone()));
+        // A project with nothing to run live has no use for one of them.
+        let without: PathBuf = write_plugin(&folder.join("data"), None, false).expect("written");
+        assert!(without != plugin && plugin.join("skills/see-live/SKILL.md").is_file());
+        assert!(without.join("skills/doc/SKILL.md").is_file() && !without.join("skills/see-live").exists());
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -567,7 +578,7 @@ mod tests {
         std::fs::remove_file(&own_rule).expect("the person's to delete");
 
         write_rules(&claude).expect("written");
-        let plugin: PathBuf = write_plugin(&data, Some(&claude)).expect("written");
+        let plugin: PathBuf = write_plugin(&data, Some(&claude), true).expect("written");
         let are_storvalds = || (claude.join("rules/storvald/ui-text.md").is_file(), plugin.join("skills/doc/SKILL.md").is_file());
         assert_eq!((are_storvalds(), own_version(&claude, rule)), ((true, true), None));
 
@@ -576,7 +587,7 @@ mod tests {
         assert!(claude.join("rules/storvald/treat-repos-as-public.md").is_file());
         let own_skill: String = copy_to_own(&claude, skill).expect("copied");
         assert_eq!(std::fs::read_to_string(&own_skill).expect("there"), SKILLS.iter().find(|(name, _)| *name == "doc").expect("carried").1, "its head too: Claude Code reads it");
-        assert_eq!(write_plugin(&data, Some(&claude)), Ok(plugin.clone()));
+        assert_eq!(write_plugin(&data, Some(&claude), true), Ok(plugin.clone()));
         assert_eq!(are_storvalds(), (false, false));
         assert_eq!(own_version(&claude, skill).map(|own| own.path()), Some(own_skill.clone()));
 
@@ -586,7 +597,7 @@ mod tests {
             std::fs::remove_file(own).expect("the person's to delete");
         }
         write_rules_again(&claude).expect("written");
-        write_plugin(&data, Some(&claude)).expect("written");
+        write_plugin(&data, Some(&claude), true).expect("written");
         assert_eq!(are_storvalds(), (true, true));
         let _ = std::fs::remove_dir_all(&folder);
     }

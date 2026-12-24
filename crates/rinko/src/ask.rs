@@ -71,16 +71,17 @@ pub struct Answer {
 /// Returns why nothing was asked when no session runs there.
 pub fn ask(folder: &Path, words: &[String]) -> Result<Answer, String> {
     let written: PathBuf = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let is_status: bool = commands_in(words).iter().any(|command| command == &["status"]);
     let line = |word: &str| json!({ "word": word, "words": words, "folder": written.display().to_string() });
     let folder: PathBuf = whole_path(folder);
     // First without cargo, which takes longer than the answer does.
     for above in folder.ancestors() {
-        if let Some(answer) = ask_in(&above.join("target").join(SESSIONS), &folder, &line)? {
+        if let Some(answer) = ask_in(&above.join("target").join(SESSIONS), &folder, is_status, &line)? {
             return Ok(answer);
         }
     }
     let answer: Option<Answer> = match target_folder(&folder) {
-        Ok(target) => ask_in(&target.join(SESSIONS), &folder, &line)?,
+        Ok(target) => ask_in(&target.join(SESSIONS), &folder, is_status, &line)?,
         Err(_) => None,
     };
     answer.ok_or_else(|| "Nothing runs live here. Start it with `rinko run`, or with \"Run live\" in Storvald.".to_string())
@@ -105,9 +106,10 @@ struct Session {
 /// Asks the session for `folder` among those with a file in `sessions`. `None`:
 /// there is none. The file of one that crashed is deleted.
 ///
-/// `line`: what is said to it, with its secret word.
-fn ask_in(sessions: &Path, folder: &Path, line: &dyn Fn(&str) -> Value) -> Result<Option<Answer>, String> {
-    while let Some(Session { file, port, word, .. }) = nearest(sessions_in(sessions), folder)? {
+/// `line`: what is said to it, with its secret word. `tells_others`: whether to
+/// say that the project runs live more than once.
+fn ask_in(sessions: &Path, folder: &Path, tells_others: bool, line: &dyn Fn(&str) -> Value) -> Result<Option<Answer>, String> {
+    while let Some(Session { file, port, word, folder: of }) = nearest(sessions_in(sessions), folder)? {
         let Ok(mut from) = say_to_session(port, &line(&word)) else {
             if fs::remove_file(file).is_err() {
                 return Ok(None);
@@ -115,14 +117,22 @@ fn ask_in(sessions: &Path, folder: &Path, line: &dyn Fn(&str) -> Value) -> Resul
             continue;
         };
         let answer: Value = read_line(&mut from).ok_or("The session ended before it answered.")?;
-        return Ok(Some(Answer { text: answer["text"].as_str().unwrap_or_default().to_string(), is_done: answer["is_done"] == true }));
+        let mut text: String = answer["text"].as_str().unwrap_or_default().to_string();
+        let runs = |other: &Session| TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, other.port)), TIME_TO_HEAR).is_ok();
+        if tells_others && sessions_in(sessions).iter().any(|other| other.port != port && other.folder == of && runs(other)) {
+            text.push_str("\nThis project runs live more than once: this is the one that was started last.");
+        }
+        return Ok(Some(Answer { text, is_done: answer["is_done"] == true }));
     }
     Ok(None)
 }
 
+/// The one that started last comes last.
 fn sessions_in(folder: &Path) -> Vec<Session> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
-    files.filter_map(|file| session_of(&fs::read_to_string(&file).ok()?, file)).collect()
+    let mut files: Vec<PathBuf> = files.collect();
+    files.sort_by_cached_key(|file| file.metadata().and_then(|about| about.modified()).ok());
+    files.into_iter().filter_map(|file| session_of(&fs::read_to_string(&file).ok()?, file)).collect()
 }
 
 fn session_of(text: &str, file: PathBuf) -> Option<Session> {
@@ -131,8 +141,15 @@ fn session_of(text: &str, file: PathBuf) -> Option<Session> {
 }
 
 /// The session of the project that `folder` is in, else the only one of a
-/// project in `folder`: a workspace's, with one of its programs running.
-fn nearest(sessions: Vec<Session>, folder: &Path) -> Result<Option<Session>, String> {
+/// project in `folder`: a workspace's, with one of its programs running. Of two
+/// for one project, the later one in `sessions`.
+fn nearest(mut sessions: Vec<Session>, folder: &Path) -> Result<Option<Session>, String> {
+    let folders: Vec<PathBuf> = sessions.iter().map(|session| session.folder.clone()).collect();
+    let mut at: usize = 0;
+    sessions.retain(|session| {
+        at += 1;
+        !folders[at..].contains(&session.folder)
+    });
     let (around, inside): (Vec<Session>, Vec<Session>) = sessions.into_iter().filter(|session| folder.starts_with(&session.folder) || session.folder.starts_with(folder)).partition(|session| folder.starts_with(&session.folder));
     let inside_names = |inside: &[Session]| inside.iter().map(|session| format!("`{}`", from_folder(&session.folder, folder))).collect::<Vec<String>>().join(", ");
     match (around.into_iter().max_by_key(|session| session.folder.components().count()), inside.as_slice()) {
@@ -385,7 +402,10 @@ impl Shared {
             _ = write!(text, "\n{}", told_panic(panic, folder));
         }
         if let Some(step) = &status.changes_wait {
-            _ = write!(text, "\nThis is the code of its last run: Rinko {step}, and your changes come after that.");
+            _ = match status.is_read {
+                true => write!(text, "\nThis is without what changed in `Cargo.toml` or a build script: Rinko {step} for it."),
+                false => write!(text, "\nThis is the code of its last run: Rinko {step}, and your changes come after that."),
+            };
         }
         // What Rinko can't run stays so, and `status` tells of it.
         if status.is_held || status.failed.is_some() || status.mistakes.iter().any(|mistake| !mistake.is_limit) {
@@ -537,6 +557,8 @@ struct Status {
     /// What it is at while the program runs already, with the code it had when
     /// it ran last: a change waits until that is done.
     changes_wait: Option<String>,
+    /// The project is read. What waits after that waits for its crates.
+    is_read: bool,
     runs: bool,
     /// The last program ended, with this code.
     ended: Option<Option<i32>>,
@@ -556,8 +578,12 @@ impl Status {
     fn hear(&mut self, news: &News) {
         match news {
             News::Step(step) => self.step = Some(step.clone()),
-            News::Started { .. } => self.step = None,
-            News::ChangesWait(step) => self.changes_wait = step.clone(),
+            // Without a step before it, it is the program of last time.
+            News::Started { .. } => self.is_read |= self.step.take().is_some(),
+            News::ChangesWait(step) => {
+                self.is_read |= step.is_none();
+                self.changes_wait = step.clone();
+            }
             News::Changed { functions, .. } => {
                 (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
                 if !self.started_again.as_mut().is_some_and(|again| std::mem::take(&mut again.is_change_due)) {
@@ -593,7 +619,10 @@ impl Status {
             _ = writeln!(out, "{}", again.told());
         }
         if let Some(step) = &self.changes_wait {
-            _ = writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that.");
+            _ = match self.is_read {
+                true => writeln!(out, "`Cargo.toml`, a build script or a crate changed: Rinko {step}. What comes of it is not in the program yet."),
+                false => writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that."),
+            };
         }
         for Mistake { file, line, column, text, is_limit, .. } in &self.mistakes {
             let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };
@@ -601,8 +630,10 @@ impl Status {
         }
         if self.is_held {
             out.push_str("Your last change is not in the program: it waits until these are fixed.\n");
-        } else if !self.mistakes.is_empty() {
+        } else if self.mistakes.iter().any(|mistake| mistake.function.is_some()) {
             out.push_str("A function with a mistake runs on as it was.\n");
+        } else if !self.mistakes.is_empty() {
+            out.push_str("The program runs on as it was before that.\n");
         } else if self.failed.is_none() && self.changes_wait.is_none() {
             out.push_str("No mistakes.\n");
         }
@@ -687,8 +718,10 @@ mod tests {
     fn a_change_that_waits_is_told_of() {
         let mut status = Status { runs: true, changes_wait: Some("reads the source".to_string()), ..Status::default() };
         assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nIt has the code of its last run: Rinko reads the source. Your changes come after that.");
-        status.changes_wait = None;
+        status.hear(&News::ChangesWait(None));
         assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nNo mistakes.");
+        status.hear(&News::ChangesWait(Some("asks cargo".into())));
+        assert!(status.told(Path::new("")).contains("a crate changed: Rinko asks cargo. What comes of it is not in the program yet."));
     }
 
     /// The projects of one target folder are told apart by their folders.
@@ -700,6 +733,11 @@ mod tests {
         assert_eq!(asked_in(sessions().into(), "/w/docs"), Ok(Some("/w".into())));
         assert_eq!(asked_in(sessions().into(), "/elsewhere"), Ok(None));
         assert_eq!(asked_in(sessions()[1..2].into(), "/w"), Ok(Some("/w/game".into())));
+        // One that runs twice: the later one.
+        let twice = [1, 2].map(|port| Session { port, ..sessions()[1].clone() });
+        assert_eq!(nearest(twice.into(), Path::new("/w")).unwrap().unwrap().port, 2);
+        let twice = [1, 2].map(|port| Session { port, ..sessions()[1].clone() });
+        assert_eq!(nearest(twice.into(), Path::new("/w/game")).unwrap().unwrap().port, 2);
         assert_eq!(asked_in(sessions()[1..].into(), "/w").unwrap_err(), "Several programs run live here. Ask in the folder of one: `game`, `tool`.");
     }
 }

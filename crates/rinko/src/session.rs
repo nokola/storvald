@@ -13,15 +13,18 @@ use std::io::{BufRead, BufReader, Read};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use notify::event::{EventKind, ModifyKind};
 use notify::{RecursiveMode, Watcher};
 use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer};
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
-use crate::project::{Last, LiveTexts, Mistake, Options, Project, Start, Update, Values};
+use crate::project::{Last, LiveTexts, Mistake, NewCrates, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
 
 /// What a session says.
@@ -31,8 +34,9 @@ pub enum News {
     Step(String),
     /// The program runs.
     Started { seconds: f32 },
-    /// The program runs, and shows no change before the project is read: what
-    /// that is at. `None`: it is read.
+    /// The program runs, and does not show every change yet, because the
+    /// project is read or its crates are built: what that is at. `None`: it is
+    /// done.
     ChangesWait(Option<String>),
     /// The running program has new code.
     Changed { functions: usize, milliseconds: f32 },
@@ -97,6 +101,13 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 /// Several saves come together, and one save as several events.
 const TIME_TO_GATHER: Duration = Duration::from_millis(10);
 
+/// More files than a person saves at once: another branch, or a formatter. Its
+/// changes make sense only together, so they get more time, until none came
+/// for a while.
+const MANY_FILES: usize = 5;
+const TIME_BETWEEN_MANY: Duration = Duration::from_millis(100);
+const TIME_FOR_MANY: Duration = Duration::from_secs(3);
+
 /// How long nothing happens before the program is kept for the next start.
 const TIME_TO_KEEP: Duration = Duration::from_secs(5);
 
@@ -105,6 +116,8 @@ enum Event {
     Ask(Ask),
     /// The project is read, and its code made. Or why not.
     Read(Result<Box<(Project, Update)>, String>),
+    /// What cargo says about the project's crates now.
+    Crates(Result<Box<NewCrates>, String>),
     /// From the player with this number: what an earlier one still says is out
     /// of date.
     Player(u32, Said),
@@ -122,7 +135,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -133,21 +146,45 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     code
 }
 
-/// Calls `on_file` for each file in these folders that is written, made or
-/// deleted, on another thread, for as long as the result is held.
-pub fn watch(folders: Vec<PathBuf>, on_file: impl Fn(PathBuf) + Send + 'static) -> Result<notify::RecommendedWatcher, String> {
-    let on_event = move |event: notify::Result<notify::Event>| {
-        if let Ok(event) = event
-            && !event.kind.is_access()
-        {
-            event.paths.into_iter().for_each(&on_file);
-        }
-    };
-    let mut watcher = notify::recommended_watcher(on_event).map_err(|why| why.to_string())?;
-    for path in folders {
-        watcher.watch(&path, RecursiveMode::Recursive).map_err(|why| format!("{}: {why}", path.display()))?;
+/// Tells of every file that changes, in the folders it is told to watch.
+pub struct Watch {
+    watcher: notify::RecommendedWatcher,
+    watched: Vec<(PathBuf, bool)>,
+}
+
+impl Watch {
+    /// Calls `on_file` for each file that is written, made or deleted, on
+    /// another thread, for as long as the result is held.
+    pub fn new(on_file: impl Fn(PathBuf) + Send + 'static) -> Result<Watch, String> {
+        let on_event = move |event: notify::Result<notify::Event>| {
+            if let Ok(event) = event
+                && !event.kind.is_access()
+            {
+                // A file that changes in a folder changes the folder too, and
+                // is told of itself.
+                let is_content: bool = matches!(event.kind, EventKind::Modify(kind) if !matches!(kind, ModifyKind::Name(_)));
+                event.paths.into_iter().filter(|path| !is_content || !path.is_dir()).for_each(&on_file);
+            }
+        };
+        let watcher = notify::recommended_watcher(on_event).map_err(|why| why.to_string())?;
+        Ok(Watch { watcher, watched: Vec::new() })
     }
-    Ok(watcher)
+
+    /// Watches these files and folders, and no others. With each, whether
+    /// everything in it counts.
+    pub fn follow(&mut self, wanted: Vec<(PathBuf, bool)>) {
+        if wanted == self.watched {
+            return;
+        }
+        for (path, _) in self.watched.iter().filter(|one| !wanted.contains(one)) {
+            _ = self.watcher.unwatch(path);
+        }
+        for (path, is_whole) in wanted.iter().filter(|one| !self.watched.contains(one)) {
+            // Not an error: a build script can name a file that is not there.
+            _ = self.watcher.watch(path, if *is_whole { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive });
+        }
+        self.watched = wanted;
+    }
 }
 
 /// A panic is on its way to ending the program for a moment, and that moment
@@ -175,6 +212,15 @@ struct Session<N> {
     /// Whether that was so when reading the project began: `ChangesWait` tells
     /// about it, and not `Step`.
     is_read_behind: bool,
+    /// Why the project is read again although it is open. Until that is done,
+    /// it goes on as it is.
+    why_anew: Option<String>,
+    /// Whether cargo is asked about the crates, and whether it has to be
+    /// asked once more after that.
+    is_asking: bool,
+    asks_again: bool,
+    /// How many times in a row a change made Rinko panic.
+    panics: u32,
     /// An editor's texts that wait for the project.
     texts: Vec<(PathBuf, String)>,
     /// Whether the program as it is has been kept for the next start.
@@ -182,12 +228,10 @@ struct Session<N> {
     /// Whether this session has looked after the build folder.
     is_tidied: bool,
     player: Option<Player>,
+    /// Whether what it prints is told: until another takes its place.
+    is_heard: Arc<AtomicBool>,
     player_count: u32,
     has_mistakes: bool,
-    /// Files with something wrong in them that is no mistake in Rust, such as a
-    /// page its build script refuses. Read again with every change, so that it is
-    /// told of as long as it is so.
-    failed_files: Vec<PathBuf>,
     after_panic: AfterPanic,
     /// An editor's texts of files the program reads itself, by their whole
     /// paths. Kept for its next start.
@@ -196,7 +240,7 @@ struct Session<N> {
 
 struct Opened {
     project: Project,
-    _watcher: notify::RecommendedWatcher,
+    watch: Watch,
 }
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
@@ -239,21 +283,27 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// The project is read: from now on changes show.
     fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
         let events: Sender<Event> = self.events.clone();
-        let watcher = watch(project.watched(), move |path| _ = events.send(Event::File(path)))?;
+        let mut watch = Watch::new(move |path| _ = events.send(Event::File(path)))?;
+        watch.follow(project.watched());
         let last: Option<Start> = self.last.take();
         // `Some(None)`: the program that runs is of another player.
         let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;
-        // From here on `watcher` tells what changes.
+        // From here on `watch` tells what changes.
         let changed: Vec<PathBuf> = project.look_again();
-        self.texts.drain(..).for_each(|(file, text)| project.set_text(&file, text));
+        let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
+        unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
         let is_newer: bool = project.has_edits() || !changed.is_empty();
-        self.project = Some(Opened { project, _watcher: watcher });
+        self.project = Some(Opened { project, watch });
         self.is_kept = lacks.as_ref().is_some_and(|lacks| lacks.as_ref().is_some_and(|lacks| lacks.functions.is_empty() && lacks.data.is_empty()));
-        // Those of the old source are nobody's any more.
+        // Those of the old source can be mended since.
         if !is_newer {
             self.tell_mistakes(&update);
         }
         match (lacks, &mut self.player) {
+            (None, _) if self.why_anew.is_some() => {
+                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: self.why_anew.take().unwrap_or_default() });
+                self.start()?;
+            }
             (None, _) => {
                 self.start()?;
                 (self.on_news)(News::Started { seconds: self.begun.elapsed().as_secs_f32() });
@@ -267,7 +317,13 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.start()?;
             }
         }
-        if is_newer { self.take_files(&changed) } else { Ok(()) }
+        if is_newer && self.note_files(&changed) {
+            return self.show();
+        }
+        if is_newer {
+            self.tell_mistakes(&update);
+        }
+        Ok(())
     }
 
     /// Keeps the program as it is for the next start.
@@ -289,6 +345,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// Starts the program, in place of the one that runs.
     fn start(&mut self) -> Result<(), String> {
         if let Some(old) = self.player.take() {
+            // It still says that it was stopped, which nobody has to know.
+            self.is_heard.store(false, Ordering::Relaxed);
             old.end();
         }
         let start: Start = match (&mut self.project, &self.last) {
@@ -306,6 +364,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         let mut player = Player::start(command, move |said| _ = events.send(Event::Player(number, said))).map_err(|why| why.to_string())?;
         let (out, errors) = player.take_output();
+        self.is_heard = Arc::new(AtomicBool::new(true));
         self.read_lines(out, false);
         self.read_lines(errors, true);
         let mut sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
@@ -327,11 +386,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn read_lines(&self, from: Option<impl Read + Send + 'static>, is_error: bool) {
         let Some(from) = from else { return };
-        let on_news: N = self.on_news.clone();
+        let (on_news, is_heard): (N, Arc<AtomicBool>) = (self.on_news.clone(), self.is_heard.clone());
         std::thread::spawn(move || {
             let mut from = BufReader::new(from);
             let mut line: Vec<u8> = Vec::new();
-            while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) {
+            while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) && is_heard.load(Ordering::Relaxed) {
                 on_news(News::Printed { line: String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string(), is_error });
                 line.clear();
             }
@@ -356,17 +415,24 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             let mut next: Option<Event> = Some(event);
             let mut files: Vec<PathBuf> = Vec::new();
             let mut has_text: bool = false;
-            let until: Instant = Instant::now() + TIME_TO_GATHER;
+            let gathers: Instant = Instant::now();
+            let until: Instant = gathers + TIME_TO_GATHER;
             while let Some(event) = next.take() {
                 match event {
                     Event::File(path) if !files.contains(&path) => files.push(path),
                     Event::File(_) => {}
+                    Event::Read(Err(why)) if self.project.is_some() => {
+                        self.why_anew = None;
+                        (self.on_news)(News::Failed(why));
+                        (self.on_news)(News::ChangesWait(None));
+                    }
                     Event::Read(read) => {
                         self.take_project(*read?)?;
                         if self.is_read_behind {
                             (self.on_news)(News::ChangesWait(None));
                         }
                     }
+                    Event::Crates(crates) => self.take_crates(crates)?,
                     Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
                         (false, _) => self.tell_text(&file, Some(text)),
                         (true, Some(Opened { project, .. })) => {
@@ -399,9 +465,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     }
                 }
                 // A text comes alone, and shows at once.
-                next = match files.is_empty() {
-                    true => waiting.try_recv().ok(),
-                    false => until.checked_duration_since(Instant::now()).and_then(|left| waiting.recv_timeout(left).ok()),
+                next = match files.len() {
+                    0 => waiting.try_recv().ok(),
+                    1..MANY_FILES => until.checked_duration_since(Instant::now()).and_then(|left| waiting.recv_timeout(left).ok()),
+                    _ if gathers.elapsed() < TIME_FOR_MANY => waiting.recv_timeout(TIME_BETWEEN_MANY).ok(),
+                    _ => None,
                 };
             }
             if !files.is_empty() || has_text {
@@ -458,43 +526,95 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
-        let mut read: Vec<PathBuf> = mem::take(&mut self.failed_files);
-        let had_failed: bool = !read.is_empty();
-        read.extend(paths.iter().filter(|path| !read.contains(path)).cloned().collect::<Vec<PathBuf>>());
-        let mut failed: Vec<String> = Vec::new();
-        for path in read {
-            if let Err(why) = project.file_changed(&path) {
-                self.failed_files.push(path);
-                failed.push(why);
-            }
-        }
-        // One save is several events, and a program can write into its own folder
-        // all the time.
-        if !project.has_edits() && !had_failed && failed.is_empty() {
-            return Ok(());
-        }
-        // Two files of one script fail with the same words.
-        failed.dedup();
-        let done: Result<(), String> = self.take_edits(had_failed && failed.is_empty());
-        // At the end: a change says that what was wrong before it is over.
-        failed.into_iter().for_each(|why| (self.on_news)(News::Failed(why)));
-        done
+        if self.note_files(paths) { self.show() } else { Ok(()) }
     }
 
-    /// `is_mended`: a file that had something wrong in it is well now.
-    fn take_edits(&mut self, is_mended: bool) -> Result<(), String> {
+    /// Returns whether there is something to show. One save is several events,
+    /// and a program can write into its own folder all the time.
+    fn note_files(&mut self, paths: &[PathBuf]) -> bool {
+        let Some(Opened { project, .. }) = &mut self.project else { return false };
+        if let Err(why) = paths.iter().try_for_each(|path| project.file_changed(path)) {
+            self.read_anew(why);
+            return false;
+        }
+        let has_other_crates: bool = project.has_other_crates();
+        let has_edits: bool = project.has_edits();
+        if has_other_crates {
+            self.ask_cargo();
+        }
+        has_edits
+    }
+
+    /// Asks cargo about the crates on another thread, up to `Event::Crates`.
+    fn ask_cargo(&mut self) {
+        let Some(Opened { project, .. }) = &mut self.project else { return };
+        self.asks_again = self.is_asking;
+        if std::mem::replace(&mut self.is_asking, true) {
+            return;
+        }
+        let question = project.question(self.settings.skipper.as_deref());
+        let (events, on_news) = (self.events.clone(), self.on_news.clone());
+        std::thread::spawn(move || {
+            let ask = || question.ask(&|step| on_news(News::ChangesWait(Some(step.to_string())))).map(Box::new);
+            _ = events.send(Event::Crates(caught(|| Ok(ask())).unwrap_or_else(|why| Err(why.to_string()))));
+        });
+    }
+
+    fn take_crates(&mut self, crates: Result<Box<NewCrates>, String>) -> Result<(), String> {
+        self.is_asking = false;
         let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
-        let update: Update = project.update();
+        let taken: Result<(), String> = caught(|| Ok(project.take_crates(crates.map(|crates| *crates)))).unwrap_or_else(|why| Err(why.to_string()));
+        if let Err(why) = taken {
+            self.read_anew(why);
+            return Ok(());
+        }
+        if std::mem::take(&mut self.asks_again) && project.has_other_crates_after() {
+            self.ask_cargo();
+            return Ok(());
+        }
+        self.show()?;
+        (self.on_news)(News::ChangesWait(None));
+        Ok(())
+    }
+
+    /// Reads the project once more, for this reason. The program starts again
+    /// with it.
+    fn read_anew(&mut self, why: String) {
+        if self.why_anew.is_none() {
+            self.read_project(None);
+            self.why_anew = Some(why);
+        }
+    }
+
+    /// Sends the program what changed, and tells what is wrong.
+    fn show(&mut self) -> Result<(), String> {
+        let Some(Opened { project, watch }) = &mut self.project else { return Ok(()) };
+        let update: Update = match project.try_update() {
+            Ok(update) => update,
+            Err(why) => {
+                (self.on_news)(News::Failed(why.clone()));
+                self.panics += 1;
+                // Not for ever: the same source can make it panic again.
+                if self.panics == 2 {
+                    self.read_anew(why);
+                }
+                return Ok(());
+            }
+        };
+        self.panics = 0;
+        watch.follow(project.watched());
         self.is_kept = false;
-        self.has_mistakes |= is_mended;
         self.tell_mistakes(&update);
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
         match (&mut self.player, update.values) {
             (Some(_), Values::Lost { changed, why }) => {
+                let is_other_program: bool = changed.is_empty();
                 (self.on_news)(News::StartsAgain { changed, why });
                 self.start()?;
+                if is_other_program {
+                    return Ok(());
+                }
             }
             // An error: it is gone, and `Said::Ended` is on its way.
             (Some(player), _) => {
@@ -510,6 +630,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn tell_mistakes(&mut self, update: &Update) {
+        // They can come from a crate that is being built.
+        if self.is_asking && !update.mistakes.is_empty() {
+            return;
+        }
         if self.has_mistakes || !update.mistakes.is_empty() {
             self.has_mistakes = !update.mistakes.is_empty();
             (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });

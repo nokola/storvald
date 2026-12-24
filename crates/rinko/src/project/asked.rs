@@ -16,6 +16,9 @@ use crate::written::Stamp;
 /// How `kept` calls it.
 const KIND: &str = "crates";
 
+/// A package's build script, unless its `Cargo.toml` names another.
+const SCRIPT: &str = "build.rs";
+
 #[derive(Clone, Debug, Default)]
 pub struct Asked {
     pub said: CargoSaid,
@@ -73,6 +76,14 @@ impl Asked {
         }
     }
 
+    /// Whether no file has changed that says which crates there are. Not
+    /// whether there is another program, such as a test: the one that runs
+    /// does not change by it.
+    pub fn still_holds(&self) -> bool {
+        let has_script = |programs: &[String]| programs.iter().any(|one| one == SCRIPT);
+        self.changed().is_none() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
+    }
+
     /// A file for which cargo has to be asked again.
     pub fn changed(&self) -> Option<&str> {
         kept::changed(&self.deciders)
@@ -107,7 +118,7 @@ fn deciders(metadata: &Metadata, options: &Options) -> Vec<PathBuf> {
 /// What cargo finds by itself in a package: `src/main.rs`, `src/lib.rs`,
 /// `build.rs`, and whatever is in some folders.
 fn programs_in(package: &Path) -> Vec<String> {
-    let files = ["src/main.rs", "src/lib.rs", "build.rs"].into_iter().filter(|file| package.join(file).is_file()).map(str::to_string);
+    let files = ["src/main.rs", "src/lib.rs", SCRIPT].into_iter().filter(|file| package.join(file).is_file()).map(str::to_string);
     let in_folders = ["src/bin", "examples", "tests", "benches"].into_iter().flat_map(|folder| {
         let entries = fs::read_dir(package.join(folder)).into_iter().flatten().flatten();
         entries.map(move |entry| format!("{folder}/{}", entry.file_name().to_string_lossy()))

@@ -272,7 +272,12 @@ impl Metadata {
         names
     }
 
-    /// Whether the package in this folder is one of them.
+    /// The packages Rinko makes everything of, as `app@0.1.0`.
+    pub fn live_packages(&self) -> Vec<String> {
+        self.live_folders.iter().filter_map(|folder| self.described.get(folder)).map(name_and_version).collect()
+    }
+
+    /// Whether the package in this folder is on this computer (`own_folders`).
     pub fn is_own(&self, folder: &Path) -> bool {
         self.described.get(folder).is_some_and(|about| about["source"].is_null())
     }
@@ -371,7 +376,7 @@ pub fn cargo(name: &str, options: &Options) -> Command {
 
 /// What cargo prints. An error: what it says about it.
 pub fn output_of(command: &mut Command) -> Result<Vec<u8>, String> {
-    let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
+    let output = command.output().map_err(|why| tools::not_started(command, &why))?;
     match output.status.success() {
         true => Ok(output.stdout),
         false => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),

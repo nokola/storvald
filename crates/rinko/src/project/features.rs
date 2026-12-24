@@ -1,9 +1,11 @@
 //! Which packages and features cargo builds for some packages of a workspace.
 //!
-//! Needed because `cargo metadata` always speaks of the whole workspace: a
-//! feature that one package asks for is on for all of them there, and in
-//! `cargo test --package` it is not.
+//! Needed because `cargo metadata` always speaks of the whole workspace, and of
+//! every platform: a feature that one package asks for, or a crate that only a
+//! phone uses, is on for all of them there, and in `cargo test --package` it is
+//! not.
 
+use std::collections::BTreeSet;
 use std::process::Command;
 
 use rustc_hash::FxHashMap;
@@ -11,15 +13,14 @@ use serde_json::{Value, json};
 
 use super::metadata::{Options, Purpose, cargo, output_of};
 
-/// The features of each package that is built, by its name and version.
-type Built = FxHashMap<(String, String), Vec<String>>;
+/// The features of each package that is built, by its name and version. Sorted:
+/// where cargo names them first can change with any new package, and the same
+/// features have to make the same player.
+type Built = FxHashMap<(String, String), BTreeSet<String>>;
 
 /// Takes out of cargo's answer what it does not build for the packages with
 /// these ids. `features`: more that are asked for.
 pub fn narrow(json: &mut Value, ids: &[String], options: &Options, features: &[String]) -> Result<(), String> {
-    if json["workspace_members"].as_array().is_none_or(|all| all.len() < 2) {
-        return Ok(());
-    }
     let names: FxHashMap<String, (String, String)> = json["packages"].as_array().into_iter().flatten().filter_map(name_of).collect();
     let mut command: Command = cargo("tree", options);
     command.args(["--prefix", "none", "--format", "{p}|{f}", "--edges", if options.purpose == Purpose::Test { "normal,build,dev" } else { "normal,build" }]);
@@ -48,12 +49,8 @@ fn built_in(tree: &str) -> Built {
         let Some((package, features)) = line.rsplit_once('|') else { continue };
         let mut words = package.split(' ');
         let (Some(name), Some(version)) = (words.next(), words.next().and_then(|word| word.strip_prefix('v'))) else { continue };
-        let known: &mut Vec<String> = built.entry((name.to_string(), version.to_string())).or_default();
-        for feature in features.trim_end_matches(" (*)").split(',').filter(|feature| !feature.is_empty()) {
-            if !known.iter().any(|one| one == feature) {
-                known.push(feature.to_string());
-            }
-        }
+        let features = features.trim_end_matches(" (*)").split(',').filter(|feature| !feature.is_empty());
+        built.entry((name.to_string(), version.to_string())).or_default().extend(features.map(str::to_string));
     }
     built
 }
@@ -83,6 +80,6 @@ mod tests {
         let nodes: &Value = &json["resolve"]["nodes"];
         assert_eq!(nodes[0], json!({ "id": "id of app", "features": [], "deps": [{ "pkg": "id of log" }] }));
         assert_eq!(nodes[1], node("tool", &["rare"]));
-        assert_eq!(built_in("log v1.0.0|std,kv\nlog v1.0.0|std (*)")[&("log".to_string(), "1.0.0".to_string())], ["std", "kv"]);
+        assert!(built_in("log v1.0.0|std\nlog v1.0.0|kv,std (*)")[&("log".to_string(), "1.0.0".to_string())].iter().eq(["kv", "std"]));
     }
 }

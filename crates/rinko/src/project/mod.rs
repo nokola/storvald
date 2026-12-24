@@ -10,10 +10,13 @@
 //! # Ok::<(), String>(())
 //! ```
 
+mod again;
 mod asked;
 mod change;
 mod convert;
 mod crates;
+mod crates_built;
+mod edits;
 mod features;
 mod files;
 mod find_tests;
@@ -42,12 +45,14 @@ use rinko_player::message::Change;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
+use crate::refusal::caught;
 use crate::world::{Instance, What};
 use crate::written::Stamp;
 use convert::Paths;
 use made::{Made, Redo, Round};
 use sources::Sources;
 
+pub use again::{NewCrates, Question};
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};
@@ -68,6 +73,9 @@ pub struct Project {
     owed: Redo,
     last_change: u64,
     is_started: bool,
+    /// The program that runs is of another player, for this reason, and can't
+    /// take what the new crates change.
+    new_player: Option<String>,
 }
 
 /// What `Project::update` found.
@@ -100,7 +108,7 @@ impl Project {
     /// that runs already. `look_again` takes in what has changed since.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
-        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::Live, last_change: 0, is_started: false, sources })
+        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::Live, last_change: 0, is_started: false, new_player: None, sources })
     }
 
     /// The program live code runs in.
@@ -109,7 +117,7 @@ impl Project {
     }
 
     /// See `Sources::watched`.
-    pub fn watched(&self) -> Vec<PathBuf> {
+    pub fn watched(&self) -> Vec<(PathBuf, bool)> {
         self.sources.watched()
     }
 
@@ -138,22 +146,60 @@ impl Project {
         self.sources.look_again()
     }
 
+    /// See `Sources::unsaved`.
+    pub fn unsaved(&self) -> Vec<(PathBuf, String)> {
+        self.sources.unsaved()
+    }
+
+    /// See `Sources::has_other_crates`.
+    pub fn has_other_crates(&mut self) -> bool {
+        self.sources.has_other_crates()
+    }
+
+    /// See `Sources::has_other_crates_after`.
+    pub fn has_other_crates_after(&mut self) -> bool {
+        self.sources.has_other_crates_after()
+    }
+
+    /// See `Sources::question`.
+    pub fn question(&mut self, skipper: Option<&Path>) -> Question {
+        self.sources.question(skipper)
+    }
+
+    /// Takes cargo's answer in. The next `update` has what it changes.
+    ///
+    /// An error: the project has to be opened anew.
+    pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<(), String> {
+        if let Some(why) = self.sources.take_crates(answer)? {
+            self.made = Made::default();
+            self.held.clear();
+            self.new_player = Some(why);
+        }
+        Ok(())
+    }
+
     /// Makes what the edits since the last call changed.
     pub fn update(&mut self) -> Update {
         let started: Instant = Instant::now();
         let mut redo: Redo = mem::replace(&mut self.owed, Redo::Nothing);
+        if self.sources.reaches_all {
+            // The project can have other crates now.
+            self.paths = Paths::new(&self.sources.loaded.live);
+        }
         redo.add(self.sources.take_edits_in());
 
         let mut update = Update::default();
-        let (broken, outside) = self.sources.broken_functions();
+        let (broken, mut outside) = self.sources.broken_functions();
+        if self.roots().is_empty() {
+            outside.push(Mistake::of_file(&self.sources.metadata.programs[0].source, "the program has no `main`".into()));
+        }
         if !outside.is_empty() && self.is_started {
             self.owed = redo;
-            return Update { mistakes: outside, is_held: true, took: started.elapsed(), ..update };
+            return Update { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
         let round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
         update.made_count = round.made_count;
-        update.mistakes = outside.into_iter().chain(broken.into_values().map(|(_, mistake)| mistake)).collect();
-        update.mistakes.extend(self.sources.mistakes_of(&round));
+        update.mistakes = self.sources.mistakes_of(outside, &broken, &round.failed.iter().collect::<Vec<_>>());
 
         // A change that reaches further than one function fits together or not
         // at all: a new parameter without its new argument would crash.
@@ -173,9 +219,25 @@ impl Project {
             if !mem::replace(&mut self.is_started, true) {
                 self.sources.loaded.db.trigger_lru_eviction();
             }
+            // Another program can't have the values, whatever they are.
+            if let Some(why) = self.new_player.take() {
+                update.change.get_or_insert_default();
+                update.values = Values::Lost { changed: Vec::new(), why };
+            }
         }
         update.took = started.elapsed();
         update
+    }
+
+    /// As `update`. An error: Rinko panicked over the edits, and the next call
+    /// tries them again.
+    pub fn try_update(&mut self) -> Result<Update, String> {
+        let edits: Vec<(PathBuf, Option<String>)> = self.sources.edits.clone();
+        caught(|| Ok(self.update())).map_err(|why| {
+            self.sources.edits.splice(0..0, edits);
+            self.owed = Redo::Live;
+            why.what
+        })
     }
 
     fn change_of(&mut self, round: Round) -> Option<Change> {
@@ -203,6 +265,12 @@ impl Project {
 
     /// What a program starts with as the source is now.
     pub fn start(&mut self) -> Result<Start, String> {
+        if self.new_player.take().is_some() {
+            // The old program can't be had any more. So the new one starts
+            // with the mistakes that kept it back, as one of a first start.
+            self.is_started = false;
+            _ = self.update();
+        }
         let code: Change = self.everything();
         self.start_of(code)
     }

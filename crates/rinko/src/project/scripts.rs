@@ -16,7 +16,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
-use super::files;
 use super::metadata::{Metadata, Options, Purpose};
 use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
@@ -162,16 +161,10 @@ impl Prepared {
         if has_run { self.save() } else { Ok(()) }
     }
 
-    /// Runs the build scripts that watch this file. `written`: gets the texts
-    /// they wrote, those from before an error too.
-    pub fn run_for(&mut self, path: &Path, metadata: &Metadata, written: &mut Vec<(PathBuf, String)>) -> Result<(), String> {
-        for folder in &metadata.live_folders {
-            let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
-            script.run(folder, metadata)?;
-            written.extend(files::texts_in(&script.out_dir));
-            self.save()?;
-        }
-        Ok(())
+    /// The note that says whether cargo has to build the project's own scripts
+    /// and macros again. `None`: it has none.
+    pub fn note(&self) -> Option<&Path> {
+        (!self.kept.folders.is_empty()).then_some(&self.kept.note)
     }
 
     /// Writes down what the project's own packages have, for the next start.
@@ -265,7 +258,7 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, car
         // With what only tests use.
         command.args(["--lib", "--bins", "--tests"]);
     }
-    command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).current_dir(&options.folder);
+    command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).current_dir(&options.folder).env(IS_PROGRAM_RUNNING, "1");
     for feature in &metadata.wanted_features {
         command.args(["--features", feature]);
     }

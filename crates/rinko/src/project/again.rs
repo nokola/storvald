@@ -1,0 +1,245 @@
+//! The crates of a project that is open already: cargo has to be asked again
+//! when a `Cargo.toml` changes, a build script, a macro, or source that Rinko
+//! does not make code of.
+//!
+//! That takes from a second to minutes. So it is done on a thread of the
+//! caller's, while edits go on, and what comes of it goes into the open
+//! database: what stays the same stays known there, and the running program
+//! can keep its values.
+
+use std::path::{Path, PathBuf};
+
+use base_db::all_crates;
+use rustc_hash::FxHashSet;
+
+use super::asked::Asked;
+use super::crates::Crates;
+use super::crates_built::CratesBuilt;
+use super::files::{self, Known, LiveTexts};
+use super::kept::{self, Seen};
+use super::load::{self, Before};
+use super::metadata::{CompiledPackage, Options};
+use super::sources::{Sources, db_text};
+use super::{OnStep, mistakes, prime};
+use crate::symbols::Compiled;
+use crate::tools;
+use crate::written::{self, Stamp};
+
+/// Asks cargo about a project's crates, and builds them.
+pub struct Question {
+    options: Options,
+    skipper: Option<PathBuf>,
+    /// The player that is known.
+    player: Option<Stamp>,
+}
+
+/// Cargo's answer.
+pub struct NewCrates {
+    built: CratesBuilt,
+    /// Of the new player. `None`: it is still the same one.
+    compiled: Option<Compiled>,
+}
+
+impl Question {
+    pub fn ask(&self, on_step: OnStep<'_>) -> Result<NewCrates, String> {
+        let built = CratesBuilt::make(&self.options, self.skipper.as_deref(), true, on_step)?;
+        let is_same: bool = Stamp::of(&built.player.program) == self.player;
+        let read = || Compiled::read(&built.player.names).map_err(|why| format!("{}: {why}", built.player.names.display()));
+        let compiled: Option<Compiled> = if is_same { None } else { Some(read()?) };
+        Ok(NewCrates { built, compiled })
+    }
+}
+
+/// What a project knows about its crates between two answers of cargo.
+#[derive(Default)]
+pub struct CratesState {
+    /// The files whose times the notes of the last answer hold, by `key`.
+    named: FxHashSet<String>,
+    /// The packages with one of those that Rinko makes no code of.
+    others: Vec<PathBuf>,
+    /// The player that the last answer gave.
+    pub player: Option<Stamp>,
+    /// A file changed that the answer can depend on.
+    may_differ: bool,
+    /// Cargo is asked at this moment, and writes `Cargo.lock` itself.
+    is_asked: bool,
+    /// The last question had no answer. What was in `Cargo.lock` after it:
+    /// cargo writes that file itself.
+    failed: Option<Seen>,
+    /// Folders that cargo looked for something in, and whether with all in
+    /// them.
+    looked_in: Vec<(PathBuf, bool)>,
+}
+
+impl CratesState {
+    pub fn new(built: &CratesBuilt) -> CratesState {
+        let notes = [Some(built.player.note.as_path()), built.prepared.note()].into_iter().flatten();
+        let named: Vec<PathBuf> = notes.flat_map(written::files_in).collect();
+        let others = built.metadata.other_folders().filter(|folder| named.iter().any(|file| files::is_in(file, folder)));
+        CratesState { others: others.cloned().collect(), named: named.iter().map(|file| files::key(file)).collect(), player: Stamp::of(&built.player.program), ..CratesState::default() }
+    }
+}
+
+impl Sources {
+    /// Whether cargo has something else to say than it had. `question` asks it.
+    pub fn has_other_crates(&mut self) -> bool {
+        if !std::mem::take(&mut self.crates.may_differ) {
+            return false;
+        }
+        let have_changed: bool = !self.asked.still_holds() || [Some(self.player.note.as_path()), self.prepared.note()].into_iter().flatten().any(|note| !written::files_hold(note));
+        if !have_changed && self.crates.failed.take().is_some() {
+            // Put back as it was.
+            self.take_wrong(&self.manifest(), Vec::new());
+        }
+        have_changed
+    }
+
+    /// The same after `take_crates`, for what changed while cargo was asked.
+    pub fn has_other_crates_after(&mut self) -> bool {
+        self.crates.may_differ = true;
+        self.has_other_crates()
+    }
+
+    /// `skipper`: see `skip_checks`.
+    pub fn question(&mut self, skipper: Option<&Path>) -> Question {
+        self.crates.is_asked = true;
+        Question { options: self.options.clone(), skipper: skipper.map(Path::to_path_buf), player: self.crates.player }
+    }
+
+    /// Takes cargo's answer in. Returns why the player is another one now, when
+    /// it is: what was made for the old one is of no use then.
+    ///
+    /// An error: the project has to be opened anew.
+    pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<Option<String>, String> {
+        self.crates.is_asked = false;
+        let NewCrates { built, compiled } = match answer {
+            Ok(new) => new,
+            Err(said) => {
+                self.crates.failed = Some(kept::see([self.metadata.workspace_root.join("Cargo.lock")]));
+                self.crates.looked_in = looked_in(&said);
+                self.take_wrong(&self.manifest(), mistakes::of_cargo(&said, &self.options.folder, &self.manifest()));
+                return Ok(None);
+            }
+        };
+        self.take_wrong(&self.manifest(), Vec::new());
+        if built.asked.rust != self.asked.rust {
+            return Err("it is built with another Rust now".into());
+        }
+        let new_player: Option<String> = compiled.map(|compiled| {
+            self.compiled = compiled;
+            why_new(&self.metadata.compiled, &built.metadata.compiled)
+        });
+        self.crates = CratesState::new(&built);
+        let before: Asked = std::mem::replace(&mut self.asked, built.asked);
+        (self.metadata, self.player, self.prepared) = (built.metadata, built.player, built.prepared);
+        self.is_asked_anew = true;
+        self.put_crates(&before.crates)?;
+        Ok(new_player)
+    }
+
+    /// Gives rust-analyzer the crates as cargo and the build scripts have them
+    /// now. `before`: those it has.
+    ///
+    /// An error: the project has to be opened anew.
+    pub(super) fn put_crates(&mut self, before: &Crates) -> Result<(), String> {
+        // What a script wrote counts as it is on disk, everything else as an
+        // editor has it.
+        let is_written = |path: &Path| self.prepared.scripts.values().any(|script| files::is_in(path, &script.out_dir));
+        let texts: LiveTexts = self.loaded.files.live().filter(|(_, path)| !is_written(path)).map(|(id, path)| (path.to_path_buf(), db_text(&self.loaded.db, id).to_string())).collect();
+        let known = Known { live: Some(&texts), has_new_live: true, library: &[], crates: Some(before) };
+        let before = Before { db: std::mem::take(&mut self.loaded.db), files: std::mem::take(&mut self.loaded.files), macros: self.loaded.macros.take() };
+        self.loaded = load::load(before, &self.asked.crates, &self.metadata, &self.prepared, None, &known)?;
+        prime::prime(&self.loaded.db, &all_crates(&self.loaded.db));
+        self.digests.clear();
+        self.reaches_all = true;
+        Ok(())
+    }
+
+    /// The project's own `Cargo.toml`.
+    fn manifest(&self) -> PathBuf {
+        self.metadata.folder().join("Cargo.toml")
+    }
+
+    /// Notes when a change of this file can make cargo say something else.
+    pub(super) fn note_for_crates(&mut self, path: &Path) {
+        let name: &str = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let is_toml_or_rust = || matches!(path.extension().and_then(|it| it.to_str()), None | Some("rs" | "toml" | "lock"));
+        // Git and editors write into theirs all the time.
+        let is_in_hidden = || path.strip_prefix(&self.metadata.workspace_root).unwrap_or(path).iter().filter_map(|part| part.to_str()).any(|part| part.starts_with('.') && part != ".cargo");
+        let counts: bool = match &self.crates.failed {
+            _ if name == "Cargo.lock" && self.crates.is_asked => false,
+            Some(lock) if name == "Cargo.lock" => kept::changed(lock).is_some(),
+            // Whatever cargo missed can be there now: a crate's folder too.
+            Some(_) => is_toml_or_rust() && !is_in_hidden(),
+            None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)),
+        };
+        if name.starts_with("rust-toolchain") {
+            tools::forget_versions();
+        }
+        self.crates.may_differ |= counts;
+    }
+
+    /// The folders in which something can change that `note_for_crates` waits
+    /// for, and whether with all in them.
+    pub(super) fn watched_for_crates(&self) -> Vec<(PathBuf, bool)> {
+        let others = self.crates.others.iter().map(|folder| (folder.clone(), true));
+        others.chain([(self.metadata.workspace_root.clone(), false)]).chain(self.crates.looked_in.iter().cloned()).collect()
+    }
+}
+
+/// Where cargo would find what it says it lacks: the folder of each
+/// `Cargo.toml` it names, or the nearest one above that is there.
+fn looked_in(said: &str) -> Vec<(PathBuf, bool)> {
+    let manifests = said.split('`').skip(1).step_by(2).map(Path::new).filter(|path| path.is_absolute() && path.ends_with("Cargo.toml"));
+    let folders = manifests.filter_map(Path::parent).filter_map(|folder| match folder.is_dir() {
+        true => Some((folder.to_path_buf(), true)),
+        false => Some((folder.ancestors().find(|above| above.is_dir())?.to_path_buf(), false)),
+    });
+    folders.collect()
+}
+
+/// Why the program can't take what the crates changed, for a person.
+fn why_new(old: &[CompiledPackage], new: &[CompiledPackage]) -> String {
+    let same = |one: &CompiledPackage, all: &[CompiledPackage]| all.iter().find(|other| other.package == one.package).cloned();
+    let mut why: Vec<String> = Vec::new();
+    for now in new {
+        match same(now, old) {
+            None => why.push(format!("it uses `{}` now", now.package)),
+            Some(before) if before.version != now.version => why.push(format!("`{}` is {} now", now.package, now.version)),
+            Some(before) if before.features != now.features => why.push(format!("`{}` has other features now", now.package)),
+            Some(_) => {}
+        }
+    }
+    why.extend(old.iter().filter(|before| same(before, new).is_none()).map(|before| format!("it uses `{}` no more", before.package)));
+    why.dedup();
+    let why: String = if why.is_empty() { "the crates it uses are built anew".into() } else { why.join(", ") };
+    format!("{why}, so it is another program")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_program_has_its_reason() {
+        let package = |package: &str, version: &str, features: &[&str]| CompiledPackage { name: package.into(), package: package.into(), version: version.into(), path: None, git: None, features: features.iter().map(ToString::to_string).collect(), run: None };
+        let old = [package("log", "0.4.29", &[]), package("rand", "0.9.2", &["std"]), package("serde", "1.0.230", &[])];
+        let why = |new: &[CompiledPackage]| why_new(&old, new);
+        let with = |at: usize, one: CompiledPackage| old.iter().enumerate().map(|(index, old)| if index == at { one.clone() } else { old.clone() }).collect::<Vec<_>>();
+        assert_eq!(why(&[old.as_slice(), &[package("itoa", "1.0.19", &[])]].concat()), "it uses `itoa` now, so it is another program");
+        assert_eq!(why(&with(1, package("rand", "0.10.0", &["std"]))), "`rand` is 0.10.0 now, so it is another program");
+        assert_eq!(why(&with(1, package("rand", "0.9.2", &[]))), "`rand` has other features now, so it is another program");
+        assert_eq!(why(&old[..2]), "it uses `serde` no more, so it is another program");
+        assert_eq!(why(&old), "the crates it uses are built anew, so it is another program");
+    }
+
+    #[test]
+    fn what_cargo_missed_is_waited_for() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-looked-in-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("units")).unwrap();
+        let said = |name: &str| format!("error: failed to load manifest for dependency `{name}`\n\nCaused by:\n  failed to read `{}`\n", folder.join(name).join("Cargo.toml").display());
+        assert_eq!(looked_in(&said("units")), [(folder.join("units"), true)]);
+        assert_eq!(looked_in(&said("not/there")), [(folder.clone(), false)]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

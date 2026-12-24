@@ -18,6 +18,7 @@ Runs your project, and puts each save into it:
 - **A struct's fields**: each value keeps the fields whose names stay. New ones get `Default::default()`. Without that, the program starts again.
 - **A `.gogo` page of a TurboDot program**: what was typed, the scroll places and the rows stay in boxes that keep their names. In Storvald the page changes as you type.
 - **`main` before its loop, a `static`'s first value**: at the next start.
+- **`Cargo.toml`, a `build.rs`**: cargo runs while the program goes on. A package of your own joins it. For another version of a dependency, or other features, the program starts again.
 - **An `async` function that waits**: goes on with the new code, or with its old code to its end when the change is in what it keeps.
 
 From its second start on, a program shows at once as it was, and what you changed since a few seconds later.

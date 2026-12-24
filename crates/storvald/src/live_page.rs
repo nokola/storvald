@@ -254,6 +254,7 @@ fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
         (Stage::Prepares(step), _) if step.is_empty() => "Starts".to_string(),
         (Stage::Prepares(step), _) => capitalized(step),
         (Stage::Runs, _) if place == Some(GuestPlace::Waiting) => "Starts again".to_string(),
+        (Stage::Runs, _) if said.changes_wait.as_deref() == Some(BUILDS_THE_CRATES) => "Runs. Builds the crates it uses".to_string(),
         (Stage::Runs, _) if said.changes_wait.is_some() => "Runs. Changes show in a moment".to_string(),
         (Stage::Runs, None) => if said.started_again.is_some() { "Started again" } else { "Runs" }.to_string(),
         (Stage::Runs, Some(ms)) => {
@@ -452,8 +453,8 @@ mod tests {
         let changed = |change_ms: Option<f32>, started_again: Option<StartedAgain>| now_in_words(&Said { stage: Stage::Runs, change_ms, started_again, ..Said::default() }, None);
         let again = || Some(StartedAgain { changed: Vec::new(), why: String::new() });
         assert_eq!([changed(Some(12.4), None), changed(Some(1240.0), None), changed(Some(80.0), again()), changed(None, again())], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms", "Started again"]);
-        let waits = |stage: Stage| now_in_words(&Said { stage, changes_wait: Some("reads the source".to_string()), ..Said::default() }, None);
-        assert_eq!([waits(Stage::Runs), waits(Stage::Ended(None))], ["Runs. Changes show in a moment", "Crashed"]);
+        let waits = |stage: Stage, step: &str| now_in_words(&Said { stage, changes_wait: Some(step.to_string()), ..Said::default() }, None);
+        assert_eq!([waits(Stage::Runs, "reads the source"), waits(Stage::Runs, BUILDS_THE_CRATES), waits(Stage::Ended(None), "")], ["Runs. Changes show in a moment", "Runs. Builds the crates it uses", "Crashed"]);
     }
 
     #[test]

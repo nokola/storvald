@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use crate::project::{Mistake, Options, Test, TestUpdate, TestedProject};
-use crate::session;
+use crate::session::Watch;
 use players::{ProgramRun, Running};
 
 pub use outcome::{Failure, Outcome};
@@ -135,14 +135,14 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     }
     loop {
         let project = TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
-        let _watcher = match settings.runs_once {
+        let watch: Option<Watch> = match settings.runs_once {
             true => None,
             false => {
                 let events: Sender<Event> = events.clone();
-                Some(session::watch(project.watched(), move |path| _ = events.send(Event::File(path)))?)
+                Some(Watch::new(move |path| _ = events.send(Event::File(path)))?)
             }
         };
-        let mut session = Session::new(project, &settings, &events, &on_news);
+        let mut session = Session::new(project, watch, &settings, &events, &on_news);
         session.update();
         match session.serve(&waiting) {
             Over::Quit => {
@@ -165,6 +165,8 @@ enum Over {
 
 struct Session<'a> {
     project: TestedProject,
+    /// `None`: it runs once.
+    watch: Option<Watch>,
     settings: &'a Settings,
     events: &'a Sender<Event>,
     on_news: &'a (dyn Fn(News) + Sync),
@@ -188,8 +190,8 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn new(project: TestedProject, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
-        Session { project, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), broken: 0, running: None, round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_tidied: false }
+    fn new(project: TestedProject, watch: Option<Watch>, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
+        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), broken: 0, running: None, round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_tidied: false }
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Over {
@@ -244,6 +246,9 @@ impl<'a> Session<'a> {
         self.cancel();
         let tests: Vec<Test> = self.project.tests().to_vec();
         let update: TestUpdate = self.project.update();
+        if let Some(watch) = &mut self.watch {
+            watch.follow(self.project.watched());
+        }
         if self.has_mistakes || !update.mistakes.is_empty() {
             self.has_mistakes = !update.mistakes.is_empty();
             (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });

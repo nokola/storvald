@@ -4,7 +4,8 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ide_db::{ChangeWithProcMacros, RootDatabase};
+use hir_def::Lookup;
+use ide_db::RootDatabase;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use syntax::ast::AstNode;
@@ -12,17 +13,18 @@ use syntax::{SourceFile, TextRange};
 use vfs::FileId;
 
 use super::OnStep;
+use super::again::CratesState;
 use super::asked::Asked;
-use super::change::{self, Changed, Digest};
-use super::crates::Crates;
+use super::change::{self, Digest};
+use super::crates_built::CratesBuilt;
 use super::files::{self, Files, Known, LiveTexts};
 use super::kept;
-use super::load::{self, Loaded};
-use super::made::{FnPlace, Made, Redo, Round, Source};
-use super::metadata::{CargoSaid, Metadata, Options, Purpose};
+use super::load::{self, Before, Loaded};
+use super::made::{Failed, FnPlace, Made, Redo, Round, Source};
+use super::metadata::{Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
 use super::prime;
-use super::scripts::{self, Prepared, Script};
+use super::scripts::{self, Prepared};
 use super::targets::{Kind, RootCrate};
 use crate::build_folder::BuildFolder;
 use crate::code::{self, Speed, Target};
@@ -31,28 +33,34 @@ use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::refusal::Refusal;
 use crate::steps::Span;
 use crate::symbols;
-use crate::tools;
 use crate::world::{Instance, World};
 
 pub struct Sources {
     pub options: Options,
     pub metadata: Metadata,
     /// What cargo said. `is_asked_anew`: not at an earlier start.
-    asked: Asked,
-    is_asked_anew: bool,
-    prepared: Prepared,
+    pub(super) asked: Asked,
+    pub(super) is_asked_anew: bool,
+    pub(super) crates: CratesState,
+    pub(super) prepared: Prepared,
     pub loaded: Loaded,
     pub player: PlayerBuilt,
-    compiled: symbols::Compiled,
+    pub(super) compiled: symbols::Compiled,
     target: Target,
     /// The files edited so far, as they were when they were taken in last.
-    digests: FxHashMap<FileId, Digest>,
+    pub(super) digests: FxHashMap<FileId, Digest>,
     /// What is wrong with the way a file is written, by place.
-    syntax: FxHashMap<FileId, Vec<(TextRange, Mistake)>>,
+    pub(super) syntax: FxHashMap<FileId, Vec<(TextRange, Mistake)>>,
+    /// What is wrong beside the code: with the crates, a build script, a file
+    /// that can't be read. By the file it is about.
+    pub(super) wrong: FxHashMap<PathBuf, Vec<Mistake>>,
+    /// Whether that is something else than at the last `take_edits_in`.
+    pub(super) has_other_wrong: bool,
     /// Texts nobody has taken in yet. `None`: the file is gone.
-    edits: Vec<(PathBuf, Option<String>)>,
-    /// A file that source takes in as bytes changed.
-    has_new_bytes: bool,
+    pub(super) edits: Vec<(PathBuf, Option<String>)>,
+    /// Something changed that all code can depend on: a file that source takes
+    /// in as bytes, or the crates.
+    pub(super) reaches_all: bool,
 }
 
 /// Functions whose body can't be read as Rust, and why.
@@ -62,41 +70,18 @@ impl Sources {
     /// Loads the project and builds its player. `skipper`: see `skip_checks`.
     /// `texts`: see `Project::open_as_it_was`.
     pub fn open(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Sources, String> {
-        on_step("asks cargo");
-        let begun: SystemTime = SystemTime::now();
-        let rust: String = tools::rustc_version(&options.folder)?;
-        let asked: Option<Asked> = Asked::find(options).filter(|asked| asked.rust == rust);
-        let is_asked_anew: bool = asked.is_none();
-        let said: CargoSaid = asked.as_ref().map_or_else(|| CargoSaid::ask(options), |asked| Ok(asked.said.clone()))?;
-        let metadata: Metadata = Metadata::of(&said, options)?;
-        let mut asked: Asked = asked.unwrap_or_else(|| Asked::new(options, said, &metadata, begun));
-        let (crates, built) = std::thread::scope(|scope| {
-            let crates = is_asked_anew.then(|| scope.spawn(|| Crates::ask(options, &metadata)));
-            let built = (|| {
-                let waits = || on_step("waits until another project's crates are built");
-                let cargos = BuildFolder::of_user(&waits)?;
-                on_step("builds the crates the project uses");
-                let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &cargos)?;
-                on_step("runs build scripts");
-                let mut prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &cargos)?;
-                if texts.is_none() {
-                    prepared.run_outdated(&metadata)?;
-                }
-                Ok::<_, String>((player, prepared))
-            })();
-            (crates.map(|crates| crates.join().expect("asking for the crates does not panic")), built)
-        });
-        let (player, prepared) = built?;
-        if let Some(crates) = crates {
-            asked.crates = crates?;
-        }
+        // What the program was made of comes first: then the scripts run again for
+        // it.
+        let built = CratesBuilt::make(options, skipper, texts.is_none(), on_step)?;
+        let crates = CratesState::new(&built);
+        let CratesBuilt { asked, is_asked_anew, metadata, player, prepared } = built;
         on_step("reads the source");
         let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.workspace_root), &player.rustc);
         let layout_types: Option<PathBuf> = layouts.ask()?;
         let (loaded, from_rustc) = std::thread::scope(|scope| {
             let from_rustc = scope.spawn(|| layout_types.as_deref().map(layouts::ask_rustc).transpose());
-            let known = Known { live: texts, library: asked.library_for(&player.program) };
-            (load::load(RootDatabase::new(None), Files::default(), &asked.crates, &metadata, &prepared, layout_types.as_deref(), &known), from_rustc.join().expect("asking rustc does not panic"))
+            let known = Known { live: texts, has_new_live: false, library: asked.library_for(&player.program), crates: None };
+            (load::load(Before::default(), &asked.crates, &metadata, &prepared, layout_types.as_deref(), &known), from_rustc.join().expect("asking rustc does not panic"))
         });
         let (mut loaded, from_rustc): (Loaded, Option<String>) = (loaded?, from_rustc?);
         prime::prime(&loaded.db, &base_db::all_crates(&loaded.db));
@@ -114,6 +99,7 @@ impl Sources {
             metadata,
             asked,
             is_asked_anew,
+            crates,
             prepared,
             loaded,
             player,
@@ -121,8 +107,10 @@ impl Sources {
             target: Target::host(code::Options { speed: Speed::Best, is_checked: false, has_stop_checks })?,
             digests: FxHashMap::default(),
             syntax: FxHashMap::default(),
+            wrong: FxHashMap::default(),
+            has_other_wrong: false,
             edits: Vec::new(),
-            has_new_bytes: false,
+            reaches_all: false,
         })
     }
 
@@ -164,11 +152,24 @@ impl Sources {
         self.compiled.find(name)
     }
 
-    /// The folders whose files are part of the project's own source, or are
-    /// read by its build scripts.
-    pub fn watched(&self) -> Vec<PathBuf> {
-        let scripts = self.metadata.live_folders.iter().filter_map(|folder| self.prepared.scripts.get(folder)).flat_map(|script| script.watched.clone());
-        self.metadata.live_folders.iter().cloned().chain(scripts).collect()
+    /// The folders and files whose changes count for the project, and whether
+    /// those of everything in them do. Edits can add some.
+    pub fn watched(&self) -> Vec<(PathBuf, bool)> {
+        let live = &self.metadata.live_folders;
+        let scripts = live.iter().filter_map(|folder| self.prepared.scripts.get(folder)).flat_map(|script| script.watched.clone());
+        // What a build script wrote is read when it has run.
+        let is_written = |path: &Path| self.prepared.scripts.values().any(|script| files::is_in(path, &script.out_dir));
+        let named = self.loaded.files.live().map(|(_, file)| file).chain(self.loaded.files.without_text()).filter(|file| !is_written(file));
+        let mut folders: Vec<&Path> = named.filter_map(Path::parent).collect::<FxHashSet<&Path>>().into_iter().collect();
+        folders.sort_unstable();
+        let more = folders.into_iter().map(|folder| (folder.to_path_buf(), false)).chain(scripts.map(|path| (path, true))).chain(self.watched_for_crates());
+        let mut watched: Vec<(PathBuf, bool)> = live.iter().map(|folder| (folder.clone(), true)).collect();
+        for (path, is_whole) in more {
+            if !watched.iter().any(|(other, has_all)| if *has_all { files::is_in(&path, other) } else { !is_whole && files::key(&path) == files::key(other) }) {
+                watched.push((path, is_whole));
+            }
+        }
+        watched
     }
 
     /// Whether the project's code is made of this file. A page is no such file: a
@@ -185,16 +186,24 @@ impl Sources {
 
     /// Notes a text for `take_edits_in`, unless it is what the file says
     /// already: one save can be several events.
-    fn take_edit(&mut self, file: PathBuf, text: Option<String>) {
+    pub(super) fn take_edit(&mut self, file: PathBuf, text: Option<String>) {
         let files: &Files = &self.loaded.files;
         let known: Option<&str> = match self.edits.iter().rev().find(|(path, _)| *path == file) {
             Some((_, waiting)) => waiting.as_deref(),
-            None => files.find(&file).filter(|id| files.has_text(*id)).map(|id| db_text(&self.loaded.db, id)),
+            None => files.find(&file).filter(|id| !files.is_gone(*id)).map(|id| db_text(&self.loaded.db, id)),
         };
-        let is_new: bool = known.is_none() && text.is_some();
-        // A file that is gone is an empty one to rust-analyzer.
-        if is_new || known.unwrap_or_default() != text.as_deref().unwrap_or_default() {
+        if known != text.as_deref() {
             self.edits.push((file, text));
+        }
+    }
+
+    /// Notes what is wrong with a file beside the code, or nothing any more.
+    pub(super) fn take_wrong(&mut self, file: &Path, mistakes: Vec<Mistake>) {
+        let before: Option<Vec<Mistake>> = self.wrong.get(file).cloned();
+        self.has_other_wrong |= before.unwrap_or_default() != mistakes;
+        match mistakes.is_empty() {
+            true => _ = self.wrong.remove(file),
+            false => _ = self.wrong.insert(file.to_path_buf(), mistakes),
         }
     }
 
@@ -211,101 +220,7 @@ impl Sources {
 
     /// Whether there is something for `take_edits_in` to take in.
     pub fn has_edits(&self) -> bool {
-        !self.edits.is_empty() || self.has_new_bytes
-    }
-
-    /// Takes in the source that changed on disk while nobody watched it.
-    /// Returns what else changed, for `file_changed`.
-    pub fn look_again(&mut self) -> Vec<PathBuf> {
-        let known: Vec<PathBuf> = self.loaded.files.live().map(|(_, path)| path.to_path_buf()).collect();
-        let new: Vec<PathBuf> = self.loaded.live_folders.iter().flat_map(files::list).filter(|path| self.loaded.files.find(path).is_none()).collect();
-        for path in known.into_iter().chain(new) {
-            let text: Option<String> = files::read_text(&path);
-            self.take_edit(path, text);
-        }
-        let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
-        let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
-        for_scripts.chain(self.asked.changed().map(PathBuf::from)).collect()
-    }
-
-    /// A file on disk was written, made or deleted.
-    ///
-    /// Returns an error when a build script the file is for fails, or when
-    /// the project has to be opened again: its `Cargo.toml` changed.
-    pub fn file_changed(&mut self, path: &Path) -> Result<(), String> {
-        // Cargo and Rinko write there while a program or a test runs.
-        let is_known: bool = self.loaded.files.find(path).is_some() || self.loaded.files.takes_in(path);
-        if !is_known && files::is_in(path, &self.metadata.target_dir) {
-            return Ok(());
-        }
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        if matches!(name, "Cargo.toml" | "Cargo.lock") {
-            return Err(format!("{name} changed"));
-        }
-        if self.is_source(path) {
-            self.take_edit(path.to_path_buf(), files::read_text(path));
-        } else if self.loaded.files.takes_in(path) {
-            self.has_new_bytes = true;
-        }
-        self.run_scripts_for(path)
-    }
-
-    /// Runs the build scripts that watch this file, and takes in what they
-    /// wrote.
-    fn run_scripts_for(&mut self, path: &Path) -> Result<(), String> {
-        let mut written: Vec<(PathBuf, String)> = Vec::new();
-        let done: Result<(), String> = self.prepared.run_for(path, &self.metadata, &mut written);
-        written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
-        done
-    }
-
-    /// Gives rust-analyzer the new texts. Returns what they can have changed.
-    pub fn take_edits_in(&mut self) -> Redo {
-        let Loaded { db, files, .. } = &mut self.loaded;
-        let mut change = ChangeWithProcMacros::default();
-        let mut redo: Redo = if mem::take(&mut self.has_new_bytes) { Redo::Live } else { Redo::Nothing };
-        let mut edited: Vec<(FileId, Digest)> = Vec::new();
-        // Of two texts for one file the later one counts.
-        let edits: FxHashMap<PathBuf, Option<String>> = mem::take(&mut self.edits).into_iter().collect();
-        for (path, text) in edits {
-            let Some(id) = files.find(&path) else {
-                redo = Redo::Live;
-                let id: FileId = files.add(&path, true);
-                files.set_has_text(id);
-                change.set_roots(files.source_roots());
-                change.change_file(id, text);
-                continue;
-            };
-            let old: &str = db_text(db, id);
-            if text.as_deref() == Some(old) {
-                continue;
-            }
-            match path.extension().is_some_and(|it| it == "rs") {
-                true => edited.push((id, self.digests.remove(&id).unwrap_or_else(|| Digest::of(&parsed(db, id))))),
-                false => redo = Redo::Live,
-            }
-            change.change_file(id, text);
-        }
-        db.apply_change(change);
-
-        let mut bodies: FxHashSet<FnPlace> = FxHashSet::default();
-        for (id, old) in edited {
-            let tree: SourceFile = parsed(db, id);
-            let new: Digest = Digest::of(&tree);
-            match old.changed(&new, &tree) {
-                Changed::Nothing => {}
-                Changed::Anything => redo = Redo::Live,
-                Changed::Bodies(changed) => bodies.extend(functions_at(db, id, &changed)),
-            }
-            self.digests.insert(id, new);
-            let wrong = mistakes::in_syntax(db, files, id);
-            match wrong.is_empty() {
-                true => _ = self.syntax.remove(&id),
-                false => _ = self.syntax.insert(id, wrong),
-            }
-        }
-        redo.add(Redo::Bodies(bodies));
-        redo
+        !self.edits.is_empty() || self.reaches_all || self.has_other_wrong
     }
 
     /// Functions whose body can't be read as Rust, and the mistakes outside
@@ -315,16 +230,42 @@ impl Sources {
         let mut broken: Broken = Broken::default();
         let mut outside: Vec<Mistake> = Vec::new();
         for (id, wrong) in &self.syntax {
-            let functions = change::functions(&parsed(db, *id));
             for (range, mistake) in wrong {
-                let within = functions.iter().position(|function| function.body().is_some_and(|body| body.syntax().text_range().contains_range(*range)));
-                match within.and_then(|at| functions_at(db, *id, &[at]).next()) {
+                match function_at(db, *id, *range) {
                     Some(function) => _ = broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span::at(range.start().into())), mistake.clone())),
                     None => outside.push(mistake.clone()),
                 }
             }
         }
+        for (id, absent) in &self.loaded.absent {
+            for (range, mistake) in absent.iter().filter_map(|one| mistakes::of_absent(db, &self.loaded.files, *id, one)) {
+                if let Some(function) = function_at(db, *id, range) {
+                    broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span::at(range.start().into())), mistake));
+                }
+            }
+        }
         (broken, outside)
+    }
+
+    /// What is wrong beside functions: with the crates, a build script, a module
+    /// without a file, a file that is named outside of a function and is not
+    /// there. `has_failed`: code does not compile, so also names that lead
+    /// nowhere, which can be why.
+    fn mistakes_beside(&self, has_failed: bool) -> Vec<Mistake> {
+        let Loaded { db, files, live, absent, .. } = &self.loaded;
+        let mut mistakes: Vec<Mistake> = self.wrong.values().flatten().cloned().collect();
+        mistakes.extend(mistakes::of_modules(db, files, live, has_failed));
+        for (id, absent) in absent {
+            let found = absent.iter().filter_map(|one| mistakes::of_absent(db, files, *id, one));
+            mistakes.extend(found.filter(|(range, _)| function_at(db, *id, *range).is_none()).map(|(_, mistake)| mistake));
+        }
+        mistakes
+    }
+
+    /// All mistakes, when those `outside` of functions keep everything else from
+    /// being looked at.
+    pub fn mistakes_before(&self, outside: Vec<Mistake>, broken: Broken) -> Vec<Mistake> {
+        mistakes::in_order(outside.into_iter().chain(broken.into_values().map(|(_, mistake)| mistake)).chain(self.mistakes_beside(false)).collect())
     }
 
     /// What cargo has in the environment of a program of the project.
@@ -350,9 +291,20 @@ impl Sources {
         made.round(&self.loaded.db, &source, roots, redo)
     }
 
-    /// What is wrong with the functions that could not be made.
-    pub fn mistakes_of(&self, round: &Round) -> Vec<Mistake> {
-        mistakes::of_failed(&self.loaded.db, &self.loaded.files, &round.failed)
+    /// All mistakes. `outside`, `broken`: see `broken_functions`. `failed`: what
+    /// could not be made.
+    pub fn mistakes_of(&self, outside: Vec<Mistake>, broken: &Broken, failed: &[&Failed]) -> Vec<Mistake> {
+        let db = &self.loaded.db;
+        let place = |failed: &Failed| failed.function.map(|id| id.lookup(db).id);
+        let (of_broken, failed): (Vec<&Failed>, Vec<&Failed>) = failed.iter().partition(|failed| place(failed).is_some_and(|place| broken.contains_key(&place)));
+        let mut mistakes: Vec<Mistake> = outside;
+        mistakes.extend(self.mistakes_beside(failed.iter().any(|failed| failed.is_live && failed.why.is_mistake)));
+        for (at, (_, mistake)) in broken {
+            let function: Option<String> = of_broken.iter().find(|failed| place(failed) == Some(*at)).map(|failed| failed.name.clone());
+            mistakes.push(Mistake { function, ..mistake.clone() });
+        }
+        mistakes.extend(mistakes::of_failed(db, &self.loaded.files, &failed));
+        mistakes::in_order(mistakes)
     }
 }
 
@@ -361,12 +313,19 @@ pub fn db_text(db: &RootDatabase, id: FileId) -> &str {
     db.file_text(id).text(db)
 }
 
-fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
+/// The function with this place in its body.
+fn function_at(db: &RootDatabase, id: FileId, range: TextRange) -> Option<FnPlace> {
+    let functions = change::functions(&parsed(db, id));
+    let at: usize = functions.iter().position(|function| function.body().is_some_and(|body| body.syntax().text_range().contains_range(range)))?;
+    functions_at(db, id, &[at]).next()
+}
+
+pub fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
     hir::Semantics::new(db).parse_guess_edition(id)
 }
 
 /// The functions at these places of `change::functions`.
-fn functions_at(db: &RootDatabase, id: FileId, places: &[usize]) -> impl Iterator<Item = FnPlace> {
+pub fn functions_at(db: &RootDatabase, id: FileId, places: &[usize]) -> impl Iterator<Item = FnPlace> {
     let semantics = hir::Semantics::new(db);
     let functions = change::functions(&semantics.parse_guess_edition(id));
     let file: hir_expand::HirFileId = semantics.attach_first_edition(id).into();
@@ -387,6 +346,7 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         dependencies: metadata.compiled.iter().enumerate().map(|(at, package)| package.manifest_line(&format!("d{at}"))).collect(),
         extra_tables: format!("{}\n{}", metadata.extra_tables, player_build::quick_settings(&metadata.quick.for_player)),
         lock: Some(metadata.workspace_root.join("Cargo.lock")).filter(|lock| lock.exists()),
+        not_in_it: metadata.live_packages(),
         run: if is_for_tests { None } else { run() },
         has_allocator: is_for_tests,
         name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(|| folder.clone(), |program| program.name.clone()),
@@ -397,6 +357,7 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::crates::Crates;
     use super::*;
 
     /// With this rustc, and with one that puts some things elsewhere.
@@ -412,7 +373,7 @@ mod tests {
         let layouts = Layouts::new(&folder, &player.rustc);
         let types: PathBuf = layouts.ask().unwrap().unwrap();
         let from_rustc: String = layouts::ask_rustc(&types).unwrap();
-        let loaded: Loaded = load::load(RootDatabase::new(None), Files::default(), &Crates::ask(&options, &metadata).unwrap(), &metadata, &Prepared::default(), Some(&types), &Known::default()).unwrap();
+        let loaded: Loaded = load::load(Before::default(), &Crates::ask(&options, &metadata).unwrap(), &metadata, &Prepared::default(), Some(&types), &Known::default()).unwrap();
         let compiled = symbols::Compiled::read(&player.names).unwrap();
         let compare = |from_rustc: &str| layouts.compare(&loaded.db, loaded.layout_types.unwrap(), &compiled, from_rustc);
 

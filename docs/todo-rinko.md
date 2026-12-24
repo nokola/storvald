@@ -154,7 +154,7 @@ Written side by side, each in a copy of the repository under
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); next: Storvald itself live in Storvald, with the newest Rinko |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows, Linux and macOS; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: Rinko's own tests on a Mac, once one is free |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
-| w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
+| w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined, and a person's day with it (`storvald/tests/live/day.rs`): new, renamed and deleted files, another branch, a changed `Cargo.toml` or `build.rs` while the program goes on, a broken page with its file and line; Claude gets the skill `see-live` only in a project that can run live |
 
 After them: the templates live end to end (RK18), a program's pages as you
 type, values beside the line, **Play again** (RK10).
@@ -186,6 +186,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span> waits for the user's "go" | DESIGN | It stops at the first question |
 | RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
+| RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
 | RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
 
 ## P1 — the design
@@ -584,6 +585,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 27 | Tests that run live are a tool of the **Run live** pane, off until pressed, run by a second Rinko (RK10) | Tests are built with other crates and features than the program. The price is memory | - |
   | 28 | A Storvald that runs live inside Storvald has a data folder of its own, `target/rinko/player/storvald/data`, empty at first, and takes no part in updates | Two Storvalds that write the same tabs, sessions and settings would lose some of them | `settings::data_folder` |
   | 29 | Pages change in the running app as you type, Rust at the save (RK16) | As decided | - |
+  | 30 | A changed `Cargo.toml` or `build.rs` runs cargo beside the running app. A package of your own joins it. For another version of a dependency, or other features, the app starts again and the pane says why | The dependencies run as rustc compiled them; another version is another program | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -613,6 +615,24 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        so nothing has to be compared or packed.
   - Check: the app template with `loop {}` typed into a button's code: press
     it, delete the line, save. The page answers again and has its values.
+
+- P2 · <span style='color:red'>TODO</span> · **RK23: What a person's day with Run live still shows.**
+  Found 2026-12-24 by `storvald/tests/live/day.rs`, which works a day with
+  each template: new files, a mistake, another branch, a changed
+  `Cargo.toml`.
+  1. A new `assets/star.svg` and the `Image` that shows it: the page makes
+     room for it, and the box stays empty. No mistake is shown. Check:
+     `day::a_new_font_and_a_new_picture_show`.
+  2. After Storvald is closed and opened, the **Live** tab is not there.
+  3. A changed `Cargo.toml` starts cargo and rustc more often than needed:
+     1 s on a calm PC, 12 s on a full one.
+  4. A `match` that leaves a case out runs, and panics when that case comes.
+     rust-analyzer has a check for it, which Rinko doesn't ask yet.
+  5. `include_bytes!` of a file that isn't there shows no mistake.
+  6. A save while `rinko test` opens the project is missed.
+  7. A Claude session that is older than the project's first program gets the
+     skill `see-live` only when it starts again.
+  8. Not tried: the PC asleep and awake while a change waits.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.
@@ -715,7 +735,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Storvald a mistake's file opens beside the app, not over it, and the pane
     says why the app had to start again. Checks: `crates/rinko/tests/ask.rs`,
     `turbodot/src/live/tests/asks.rs`, `storvald/tests/live.rs`.
-    Still to do: the skill only where something runs live.
+    A session has the skill only in a project with a program that can run live.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust
