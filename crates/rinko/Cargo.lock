@@ -1267,8 +1267,6 @@ dependencies = [
 [[package]]
 name = "ra_ap_hir_ty"
 version = "0.0.373"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20ebb0b259e8c9b6ee36c756be8f185acd7612975b95c4629d23a3ef6688a4e3"
 dependencies = [
  "arrayvec",
  "bitflags",

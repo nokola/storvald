@@ -1,0 +1,261 @@
+--- a/src/next_solver/interner.rs
++++ b/src/next_solver/interner.rs
+@@ -357,6 +357,8 @@
+     pub db: &'db dyn HirDatabase,
+     krate: Option<Crate>,
+     lang_items: Option<&'db LangItems>,
++    // RINKO 1
++    cache: tls_cache::CacheId,
+ }
+ 
+ // FIXME: very wrong, see https://github.com/rust-lang/rust/pull/144808
+@@ -371,14 +373,14 @@
+     pub fn new_no_crate(db: &'db dyn HirDatabase) -> Self {
+         // We do not reinit the cache here, since anything accessing the cache needs an InferCtxt,
+         // and we panic when trying to construct an InferCtxt for an Interner without a crate.
+-        DbInterner { db, krate: None, lang_items: None }
++        DbInterner { db, krate: None, lang_items: None, cache: tls_cache::CacheId::NONE }
+     }
+ 
+     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
+-        tls_cache::reinit_cache(db);
+         DbInterner {
+             db,
+             krate: Some(krate),
++            cache: tls_cache::CacheId::new(),
+             // As an approximation, when we call `new_with` we're trait solving, therefore we need the lang items.
+             // This is also convenient since here we have a starting crate but not in `new_no_crate`.
+             lang_items: Some(hir_def::lang_item::lang_items(db, krate)),
+@@ -1017,8 +1019,7 @@
+         self,
+         f: impl FnOnce(&mut rustc_type_ir::search_graph::GlobalCache<Self>) -> R,
+     ) -> R {
+-        // We make sure to reinit the cache when constructing the Interner.
+-        tls_cache::borrow_assume_valid(self.db, f)
++        tls_cache::with_answers(self.cache, f)
+     }
+ 
+     fn canonical_param_env_cache_get_or_insert<R>(
+@@ -2309,7 +2310,6 @@
+             }
+ 
+             let _guard = DbGuard::new(self, db);
+-            super::tls_cache::reinit_cache(db);
+             op()
+         }
+ 
+@@ -2332,14 +2332,10 @@
+                 #[inline]
+                 fn drop(&mut self) {
+                     self.state.database.set(self.prev);
+-                    if let Some(prev) = self.prev {
+-                        super::tls_cache::reinit_cache(unsafe { prev.as_ref() });
+-                    }
+                 }
+             }
+ 
+             let _guard = DbGuard::new(self, db);
+-            super::tls_cache::reinit_cache(db);
+             op()
+         }
+ 
+@@ -2375,75 +2371,85 @@
+     }
+ }
+ 
++// RINKO 1: each interner has answers of its own.
+ mod tls_cache {
+-    use crate::db::HirDatabase;
++    use std::cell::RefCell;
++    use std::sync::atomic::{AtomicU64, Ordering};
+ 
+-    use super::DbInterner;
+-    use base_db::Nonce;
+     use rustc_type_ir::search_graph::GlobalCache;
+-    use salsa::Revision;
+-    use std::cell::RefCell;
+ 
+-    struct Cache {
+-        cache: GlobalCache<DbInterner<'static>>,
+-        revision: Revision,
+-        db_nonce: Nonce,
+-    }
++    use super::DbInterner;
+ 
+-    impl Cache {
+-        const fn default() -> Cache {
+-            Cache {
+-                cache: GlobalCache::new(),
+-                revision: Revision::max(),
+-                db_nonce: Nonce::invalid(),
+-            }
++    /// An interner's number, different from that of all others.
++    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
++    pub(super) struct CacheId(u64);
++
++    impl CacheId {
++        /// Of an interner that solves nothing.
++        pub(super) const NONE: CacheId = CacheId(0);
++
++        pub(super) fn new() -> CacheId {
++            static NEXT: AtomicU64 = AtomicU64::new(1);
++            CacheId(NEXT.fetch_add(1, Ordering::Relaxed))
+         }
+     }
+ 
+-    thread_local! {
+-        static GLOBAL_CACHE: RefCell<Cache> = const { RefCell::new(Cache::default()) };
+-    }
++    /// What the solver has worked out for one interner.
++    ///
++    /// Not shared with others: salsa has to see all that a query reads. One
++    /// that takes an answer which another query found reads nothing for it, and
++    /// does not run again when an edit changes that answer.
++    type Answers = GlobalCache<DbInterner<'static>>;
++
++    /// How many interners keep their answers. A query that waits for as many
++    /// others finds its own gone, and works them out again.
++    const MOST: usize = 16;
+ 
+-    pub(super) fn reinit_cache(db: &dyn HirDatabase) {
+-        GLOBAL_CACHE.with_borrow_mut(|handle| {
+-            let (db_nonce, revision) = db.nonce_and_revision();
+-            if handle.revision != revision || db_nonce != handle.db_nonce {
+-                *handle = Cache { cache: GlobalCache::default(), revision, db_nonce };
+-            }
+-        })
++    thread_local! {
++        /// The last one solved last. Those before it wait for it, or are done.
++        static ALL: RefCell<Vec<(CacheId, Answers)>> = const { RefCell::new(Vec::new()) };
+     }
+ 
+     #[inline]
+-    pub(super) fn borrow_assume_valid<'db, T>(
+-        db: &'db dyn HirDatabase,
++    pub(super) fn with_answers<'db, T>(
++        id: CacheId,
+         f: impl FnOnce(&mut GlobalCache<DbInterner<'db>>) -> T,
+     ) -> T {
+-        if cfg!(debug_assertions) {
+-            let get_state =
+-                || GLOBAL_CACHE.with_borrow(|handle| (handle.db_nonce, handle.revision));
+-            let old_state = get_state();
+-            reinit_cache(db);
+-            let new_state = get_state();
+-            assert_eq!(old_state, new_state, "you assumed the cache is valid!");
+-        }
+-
+-        GLOBAL_CACHE.with_borrow_mut(|handle| {
+-            // SAFETY: No idea
++        ALL.with_borrow_mut(|all| {
++            if all.last().is_none_or(|(last, _)| *last != id) {
++                switch_to(all, id);
++            }
++            let (_, answers) = all.last_mut().unwrap();
++            // SAFETY: only interners with this number read them, and those live
++            // in the revision that the types in them are of.
+             f(unsafe {
+                 std::mem::transmute::<
+                     &mut GlobalCache<DbInterner<'static>>,
+                     &mut GlobalCache<DbInterner<'db>>,
+-                >(&mut handle.cache)
++                >(answers)
+             })
+         })
+     }
+ 
++    #[cold]
++    fn switch_to(all: &mut Vec<(CacheId, Answers)>, id: CacheId) {
++        match all.iter().rposition(|(one, _)| *one == id) {
++            Some(at) => all.truncate(at + 1),
++            None => {
++                if all.len() == MOST {
++                    all.remove(0);
++                }
++                all.push((id, GlobalCache::new()));
++            }
++        }
++    }
++
+     /// Clears the thread-local trait solver cache.
+     ///
+     /// Should be called before getting memory usage estimations, as the solver cache
+     /// is per-revision and usually should be excluded from estimations.
+     pub fn clear_tls_solver_cache() {
+-        GLOBAL_CACHE.with_borrow_mut(|handle| *handle = Cache::default());
++        ALL.with_borrow_mut(Vec::clear);
+     }
+ }
+ 
+--- a/src/next_solver/solver.rs
++++ b/src/next_solver/solver.rs
+@@ -1,9 +1,10 @@
+ //! Defining `SolverContext` for next-trait-solver.
+ 
+ use hir_def::{
+-    AssocItemId,
++    AssocItemId, ImplId, TypeAliasId,
+     signatures::{ConstSignature, TypeAliasSignature},
+ };
++use hir_expand::name::Name;
+ use rustc_next_trait_solver::delegate::SolverDelegate;
+ use rustc_type_ir::{
+     AliasTyKind, GenericArgKind, InferCtxtLike, InferTy, Interner, PredicatePolarity, TypeFlags,
+@@ -52,6 +53,37 @@
+     }
+ }
+ 
++// RINKO 2: a specialized impl leaves an associated type to a more general one.
++impl<'db> SolverContext<'db> {
++    /// The type `name` of the most special `impl` that `special` specializes and
++    /// that has it. `core` has three `impl`s of `FuseImpl` for `Fuse`, and only
++    /// the most general one says what `Item` is.
++    fn type_in_general_impl(
++        &self,
++        trait_ref: rustc_type_ir::TraitRef<DbInterner<'db>>,
++        special: ImplId,
++        name: &Name,
++    ) -> Option<TypeAliasId> {
++        let db = self.0.interner.db;
++        let mut best: Option<(ImplId, TypeAliasId)> = None;
++        self.0.interner.for_each_relevant_impl(trait_ref.def_id, trait_ref.self_ty(), |id| {
++            let AnyImplId::ImplId(id) = id else { return };
++            let found = id.impl_items(db).items.iter().find_map(|(other, item)| match item {
++                AssocItemId::TypeAliasId(item) if other == name => Some(*item),
++                _ => None,
++            });
++            if let Some(found) = found
++                && id != special
++                && db.specializes(special, id)
++                && best.is_none_or(|(other, _)| db.specializes(id, other))
++            {
++                best = Some((id, found));
++            }
++        });
++        best.map(|(_, found)| found)
++    }
++}
++
+ impl<'db> SolverDelegate for SolverContext<'db> {
+     type Interner = DbInterner<'db>;
+     type Infcx = InferCtxt<'db>;
+@@ -177,7 +209,7 @@
+ 
+     fn fetch_eligible_assoc_item(
+         &self,
+-        _goal_trait_ref: rustc_type_ir::TraitRef<Self::Interner>,
++        goal_trait_ref: rustc_type_ir::TraitRef<Self::Interner>,
+         trait_assoc_def_id: TraitAssocTermId,
+         impl_id: AnyImplId,
+     ) -> FetchEligibleAssocItemResponse<Self::Interner> {
+@@ -204,6 +236,10 @@
+                     .or_else(|| {
+                         if trait_assoc_data.ty.is_some() { Some(trait_assoc_id) } else { None }
+                     })
++                    // RINKO 2
++                    .or_else(|| {
++                        self.type_in_general_impl(goal_trait_ref, impl_id, &trait_assoc_data.name)
++                    })
+                     .map(|def| ImplOrTraitAssocTermId(TermId::TypeAliasId(def)))
+             }
+             TermId::ConstId(trait_assoc_id) => {

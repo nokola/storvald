@@ -2,7 +2,9 @@
 //! compares what it prints and its exit code.
 //!
 //! All of them run in one open project: each is only a new text of its
-//! `main.rs`. A first line `//@ edition: 2021` asks for that edition.
+//! `main.rs`. A first line `//@ edition: 2021` asks for that edition. Each line
+//! `//@ then: old => new` runs the program once more after that edit, so that
+//! what an edit reaches, and no more, is made again.
 //!
 //! `RINKO_PROGRAMS`: another folder, and `RINKO_ONLY`: a part of a file's
 //! name. `RINKO_SHOW=1` prints everything both printed.
@@ -83,7 +85,21 @@ fn programs() -> Vec<Program> {
         }
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
-    found
+    found.into_iter().flat_map(with_its_edits).collect()
+}
+
+/// The program, and what it is after each of its edits.
+fn with_its_edits(program: Program) -> Vec<Program> {
+    let edits: Vec<(String, String)> = program.text.lines().filter_map(|line| line.strip_prefix("//@ then: ")?.split_once(" => ")).map(|(old, new)| (old.to_string(), new.to_string())).collect();
+    let (code_at, edition) = (program.text.rfind("//@").map_or(0, |at| at + program.text[at..].find('\n').unwrap()), program.edition);
+    let mut all: Vec<Program> = vec![program];
+    for (index, (old, new)) in edits.iter().enumerate() {
+        let (head, code) = all[index].text.split_at(code_at);
+        assert_eq!(code.matches(old).count(), 1, "{}: `{old}`", all[0].name);
+        let text: String = head.to_string() + &code.replace(old, new);
+        all.push(Program { name: format!("{}_{}", all[0].name, index + 1), text, edition });
+    }
+    all
 }
 
 fn with_rustc(program: &Program) -> Result<Outcome, String> {

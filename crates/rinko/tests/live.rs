@@ -316,7 +316,7 @@ fn main() {
 "#;
 
 /// Red when a function is kept that another one's answer was good enough for
-/// (`solver::forget_solved`): it goes on with the type from before the edit.
+/// (`vendor/README.md`): it goes on with the type from before the edit.
 #[test]
 fn every_function_knows_of_another_associated_type() {
     let mut live = Live::start("live-shapes", SHAPES);

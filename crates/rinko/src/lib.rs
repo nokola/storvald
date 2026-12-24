@@ -9,7 +9,6 @@ mod player_source;
 pub mod project;
 pub mod refusal;
 pub mod session;
-mod solver;
 pub mod steps;
 pub mod symbols;
 pub mod talk;

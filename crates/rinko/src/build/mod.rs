@@ -59,7 +59,6 @@ use hir_ty::{Adjustment, InferBodyId, InferenceResult};
 use rustc_hash::FxHashMap;
 
 use crate::refusal::Refusal;
-use crate::solver::forget_solved;
 use crate::steps::*;
 use crate::world::BodyKey;
 use scopes::Scopes;
@@ -253,11 +252,6 @@ impl<'db> Builder<'db> {
         let interner: DbInterner<'db> = DbInterner::new_with(db, krate);
         let infcx = interner.infer_ctxt().build(TypingMode::non_body_analysis());
         let (_, root) = owner.store_and_root_expr(db);
-        let is_own_crate: bool = krate.data(db).origin.is_local();
-        // Nobody edits the others.
-        if is_own_crate {
-            forget_solved(db);
-        }
         Builder {
             db,
             owner,
@@ -272,7 +266,7 @@ impl<'db> Builder<'db> {
             promoted: Vec::new(),
             promoted_exprs: FxHashMap::default(),
             included_lengths: Vec::new(),
-            is_own_crate,
+            is_own_crate: krate.data(db).origin.is_local(),
         }
     }
 

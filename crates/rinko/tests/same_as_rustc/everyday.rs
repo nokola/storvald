@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
@@ -51,6 +52,74 @@ fn iterators() {
     println!("{:?}", std::iter::repeat_with(|| 2).take(3).chain(std::iter::once(9)).cycle().skip(2).take(5).collect::<Vec<_>>());
     println!("{:?}", numbers.iter().is_sorted_by_key(|x| -*x));
     println!("{:?}", numbers.iter().inspect(|_| {}).max_by(|a, b| a.cmp(b)).into_iter().fuse().size_hint());
+    println!("{} {}", pages.iter().flatten().any(|page| page.has_bar()), pages.iter().flatten().all(|page| page.has_bar()));
+    println!("{:?} {:?}", pages.iter().flatten().position(|page| page.has_bar()), pages.iter().rev().flatten().find(|page| !page.has_bar()).is_some());
+}
+
+/// Iterators that stop early, each over a chain of adapters that hand the
+/// reason to stop on to each other.
+fn stops_early() {
+    let numbers = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3];
+    let below = |limit: i32| move |sum: i32, x: i32| (sum + x < limit).then_some(sum + x);
+    println!("{:?} {:?}", numbers.into_iter().try_fold(0, below(100)), numbers.into_iter().fuse().try_fold(0, below(20)));
+    println!("{:?}", numbers.iter().copied().skip(1).step_by(2).take(3).chain([7]).try_fold(0, below(12)));
+    println!("{:?}", numbers.iter().copied().peekable().map_while(|x| (x < 9).then_some(x * 2)).try_rfold_all(below(1000)));
+    println!("{:?}", numbers.iter().flat_map(|x| 0..*x).filter(|x| x % 2 == 1).try_fold(0, below(9)));
+    println!("{:?}", numbers.iter().try_for_each(|x| if *x < 9 { Ok(()) } else { Err(format!("{x} is too much")) }));
+    println!("{:?}", numbers.chunks(4).enumerate().try_for_each(|(at, part)| if part.contains(&9) { ControlFlow::Break(at) } else { ControlFlow::Continue(()) }));
+    println!("{:?}", numbers.iter().rev().skip(1).skip_while(|x| **x > 4).try_fold(1u8, |all, x| all.checked_mul(*x as u8).ok_or(all)));
+    println!("{:?}", numbers.iter().zip("ab-d".chars()).scan(10, |left, (x, letter)| { *left -= x; Some((*left, letter)) }).inspect(|_| {}).find_map(|(left, letter)| (letter == '-').then_some(left)));
+    println!("{:?}", (0..3).flat_map(|x| (0..3).map(move |y| (x, y))).cycle().skip(4).position(|at| at == (0, 1)));
+    println!("{:?} {:?}", [Ok(1), Err("no"), Ok(3)].into_iter().sum::<Result<i32, _>>(), ["4", "5"].iter().map(|text| text.parse::<i32>().ok()).product::<Option<i32>>());
+    println!("{:?}", [Some(vec![1, 2]), None, Some(vec![3])].iter().flatten().flatten().rposition_from(3));
+    println!("{:?}", numbers.array_chunks_sum());
+}
+
+/// `?` in a closure ends the closure alone.
+fn question_marks() {
+    let ages = HashMap::from([("Al", "41"), ("Bo", "old")]);
+    let age = |name: &str| -> Option<i32> { Some(ages.get(name)?.parse::<i32>().ok()? + 1) };
+    println!("{:?} {:?} {:?}", age("Al"), age("Bo"), age("Cy"));
+    let read = |name: &str| -> Result<i32, Box<dyn std::error::Error>> {
+        let text = ages.get(name).ok_or("nobody")?;
+        Ok(text.parse::<i32>()? * 2)
+    };
+    println!("{:?} {:?} {}", read("Al").ok(), read("Bo").map_err(|why| why.to_string()), read("Cy").unwrap_err());
+    let search = |wanted: i32| -> ControlFlow<(usize, usize)> {
+        for (at, row) in [[1, 2], [3, 4]].iter().enumerate() {
+            row.iter().enumerate().try_for_each(|(column, x)| if *x == wanted { ControlFlow::Break((at, column)) } else { ControlFlow::Continue(()) })?;
+        }
+        ControlFlow::Continue(())
+    };
+    println!("{:?} {:?} {:?}", search(3), search(5), search(2).is_break());
+    let firsts: Option<Vec<char>> = ["ab", "cd"].iter().map(|word| { let first = word.chars().next()?; Some(first.to_ascii_uppercase()) }).collect();
+    println!("{firsts:?} {:?}", ["ab", ""].iter().map(|word| word.chars().next()).collect::<Option<String>>());
+}
+
+trait Folds: Iterator<Item = i32> + Sized {
+    fn try_rfold_all(self, add: impl FnMut(i32, i32) -> Option<i32>) -> Option<i32> {
+        self.collect::<VecDeque<i32>>().into_iter().rev().try_fold(0, add)
+    }
+}
+
+impl<I: Iterator<Item = i32>> Folds for I {}
+
+trait Counts<'a>: DoubleEndedIterator<Item = &'a i32> + Sized {
+    fn rposition_from(self, wanted: i32) -> Option<usize> {
+        self.rev().enumerate().try_fold(None, |_, (at, x)| if *x == wanted { Err(at) } else { Ok(None::<usize>) }).err()
+    }
+}
+
+impl<'a, I: DoubleEndedIterator<Item = &'a i32>> Counts<'a> for I {}
+
+trait Chunks {
+    fn array_chunks_sum(&self) -> Option<i32>;
+}
+
+impl Chunks for [i32] {
+    fn array_chunks_sum(&self) -> Option<i32> {
+        self.chunks_exact(3).map(|part| part.first()?.checked_add(*part.last()?)).try_fold(0i32, |sum, x| sum.checked_add(x?))
+    }
 }
 
 fn slices() {
@@ -216,6 +285,8 @@ fn errors() -> Result<(), Box<dyn std::error::Error>> {
 
 fn main() {
     iterators();
+    stops_early();
+    question_marks();
     slices();
     collections();
     text();
