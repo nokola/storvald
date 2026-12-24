@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 3abb3f652f4f3e4487c97aba7118ec357aa8b44a: instructions by function, 3360536503 in all.
+# `many_carets_down` at commit bb830e2f3ddbd4d8529aa802810a5d24361ab048: instructions by function, 3360536503 in all.
 # A function's own code only: what it calls is counted at the called function.
 324030887 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
