@@ -192,6 +192,11 @@ fn has_plain_attributes(item: &impl HasAttrs) -> bool {
     has_known_attributes(item.syntax()) && item.attrs().all(|attr| attr.simple_name().is_some_and(|name| PLAIN_ATTRIBUTES.contains(&name.as_str())))
 }
 
+/// Whether an item is in the program whatever that is made for.
+pub(super) fn is_always_there(item: &SyntaxNode) -> bool {
+    has_known_attributes(item) && !item.children().filter_map(ast::Attr::cast).any(|attr| attr.simple_name().is_some_and(|name| name == "cfg"))
+}
+
 /// Attributes that change nothing but the machine code of their function.
 const PLAIN_ATTRIBUTES: [&str; 9] = ["allow", "cold", "deny", "doc", "expect", "inline", "must_use", "track_caller", "warn"];
 

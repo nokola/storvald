@@ -1988,7 +1988,9 @@ ideas, and what the code says:
     after a page's save, a save makes only what it reaches), against
     `e960b29a`: a megabyte of code colored +0.31 %, and no other count moved.
     None of it runs code of that push: by where things lie, as on 2026-12-23.
-    Nothing to repair.
+    Nothing to repair. The run of `a27a73a7` after it has the megabyte of code
+    at -0.32 % again, and is red for a dock's drop at +0.24 %, no code of that
+    push either.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

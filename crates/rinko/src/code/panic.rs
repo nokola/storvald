@@ -47,6 +47,7 @@ impl<'db> Maker<'_, 'db> {
     /// Calls the player's `rinko_refused`, which panics with this text.
     pub fn stop_here(&mut self, why: &str) -> Done<()> {
         let (text, length): (Value, Value) = self.bytes_address(why.as_bytes());
+        self.put_cleanups_together()?;
         self.call_foreign("rinko_refused", &[], &[text, length]);
         self.trap();
         Ok(())

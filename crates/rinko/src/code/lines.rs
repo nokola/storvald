@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 
 use super::maker::Maker;
 use crate::steps::{ScopeId, Span};
-use crate::world::{Instance, LineTable};
+use crate::world::{Instance, LineTable, StartLine};
 
 #[derive(Default)]
 pub(crate) struct Lines {
@@ -18,6 +18,8 @@ pub(crate) struct Lines {
     pub file: Name,
     /// The project's functions among `Steps::scopes`.
     pub copied: Vec<Copied>,
+    /// By `Within`, where each of them starts. `None`: it is not the project's.
+    pub starts: Vec<Option<StartLine>>,
     /// What Cranelift's numbers for a place in the source stand for.
     pub places: Vec<(Within, u32)>,
     numbers: FxHashMap<Span, u32>,
@@ -30,6 +32,9 @@ impl<'db> Maker<'_, 'db> {
         let mut lines = Lines::default();
         for (index, instance) in std::iter::once(&self.instance).chain(self.steps.scopes.iter().map(|scope| &scope.instance)).enumerate() {
             let table: Option<LineTable> = self.is_of_project(instance).then(|| self.world.line_table(instance)).flatten();
+            if index == 0 || table.is_some() {
+                lines.starts.push(table.as_ref().map(LineTable::start_line));
+            }
             let Some(table) = table else {
                 lines.scopes.push(None);
                 continue;

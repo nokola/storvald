@@ -46,6 +46,15 @@ pub struct KeptShort {
     pub origin: Origin,
     /// Those it was made together with: they call each other in a circle.
     pub circle: Arc<[KeptInstance]>,
+    pub links: Links,
+}
+
+/// Lists of `Short`, without those that no edit can reach: nearly all are in
+/// `std`.
+pub struct Links {
+    pub copied: Box<[KeptInstance]>,
+    pub uses: Box<[KeptInstance]>,
+    pub passed_over: Box<[KeptInstance]>,
 }
 
 impl KeptShort {
@@ -236,6 +245,12 @@ impl<'db> BodiesOf<'_, 'db> {
         origin
     }
 
+    fn links_of(&self, short: &Short<'db>, origin: &Origin) -> Links {
+        let is_settled = |one: &Instance<'db>| origin.is_settled || self.with_short(one, |short| short.is_some_and(|short| short.origin.is_settled)) == Some(true);
+        let open = |all: &[Instance<'db>]| all.iter().filter(|one| !is_settled(one)).map(|one| kept(*one)).collect();
+        Links { copied: open(&short.copied), uses: open(&short.uses), passed_over: open(&short.passed_over) }
+    }
+
     /// Adds what a function that was copied is made of.
     pub fn add_origin(&self, to: &mut Origin, copied: &Instance<'db>) {
         self.with_short(copied, |short| short.into_iter().for_each(|short| to.add(&short.origin)));
@@ -275,8 +290,9 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         for MadeShort { of, short, reads } in made {
             let one: Option<KeptShort> = short.map(|short| {
                 let origin: Origin = self.origin_of(&of, reads, &short, &all);
+                let links: Links = self.links_of(&short, &origin);
                 // SAFETY: as `made::kept`.
-                KeptShort { origin, circle: circle.clone(), short: unsafe { mem::transmute::<Arc<Short<'db>>, Arc<Short<'static>>>(short) } }
+                KeptShort { origin, links, circle: circle.clone(), short: unsafe { mem::transmute::<Arc<Short<'db>>, Arc<Short<'static>>>(short) } }
             });
             all.insert(kept(of), one);
         }
@@ -292,11 +308,7 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
     fn forget_steps(&self, of: &Instance<'db>) {
         let mut shorts = self.shorts.lock().unwrap();
         let Some(Some(kept)) = shorts.get_mut(&kept(*of)) else { return };
-        if let Some(mut short) = kept.short.without_steps() {
-            if kept.origin.is_settled {
-                // No edit reaches it, and so nobody asks for them.
-                (short.copied, short.uses, short.passed_over) = Default::default();
-            }
+        if let Some(short) = kept.short.without_steps() {
             let whole: Arc<Short<'static>> = mem::replace(&mut kept.short, Arc::new(short));
             drop(shorts);
             // Takes a while, and the other threads need `shorts`.

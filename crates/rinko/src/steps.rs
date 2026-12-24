@@ -99,16 +99,43 @@ pub struct Cleanup<'db> {
     /// A local or a field of one. Or the same behind a local that is a
     /// reference or a raw pointer.
     pub place: Place<'db>,
-    /// Its own `Drop` has run: only the fields are left.
-    pub is_own_drop_done: bool,
+    pub what: CleanupWhat,
     /// Drops it only when this says that it still holds a value.
     pub flag: Option<FlagId>,
+    /// The place is in a variant, or in several, one inside the other. Drops it
+    /// only when each enum holds that one.
+    pub asks_variant: bool,
+    /// The value's parts, when each has a local of its own (`shorten`): `place`
+    /// is a local that nothing else names, and they are written into it right
+    /// before the panic.
+    pub parts: Vec<CleanupPart<'db>>,
     pub then: Option<CleanupId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CleanupWhat {
+    Drop,
+    /// Its own `Drop` has run: only the fields are left.
+    DropParts,
+    /// Drops nothing. The place is a pair, a `*mut T` and a `T` that goes where
+    /// it points.
+    ///
+    /// For `*to = new` when the drop of the old value panics: whoever has `*to`
+    /// drops what is in it once more.
+    PutInPlace,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CleanupPart<'db> {
+    /// From `Cleanup::place` on.
+    pub path: Path<'db>,
+    /// Copied: more than one list of drops can name it.
+    pub value: Operand<'db>,
 }
 
 impl<'db> Cleanup<'db> {
     pub fn new(place: Place<'db>, flag: Option<FlagId>, then: Option<CleanupId>) -> Cleanup<'db> {
-        Cleanup { place, is_own_drop_done: false, flag, then }
+        Cleanup { place, what: CleanupWhat::Drop, flag, asks_variant: false, parts: Vec::new(), then }
     }
 }
 
@@ -176,6 +203,9 @@ pub enum Part<'db> {
     Variant(EnumVariantId),
     /// An item of an array or a slice. Machine code checks the bounds.
     Index(LocalId),
+    /// The item that is `plus` after `index`. A question before it has shown
+    /// that there is one. Only in steps for machine code (`shorten::loops`).
+    IndexInside { index: LocalId, plus: i32 },
     /// An item by a fixed place, in a pattern that has checked the length.
     /// `from_end`: 1 is the last item.
     ConstantIndex { offset: u64, from_end: bool },

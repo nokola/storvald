@@ -89,7 +89,7 @@ impl<'db> Maker<'_, 'db> {
                     continue;
                 }
                 Part::As(ty) => of = self.layout(*ty)?,
-                Part::Index(_) | Part::ConstantIndex { .. } | Part::Subslice { .. } => {
+                Part::Index(_) | Part::IndexInside { .. } | Part::ConstantIndex { .. } | Part::Subslice { .. } => {
                     in_memory[local] = true;
                     return Ok(());
                 }

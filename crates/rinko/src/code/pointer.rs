@@ -3,7 +3,7 @@
 //!
 //! Follows `pointer.rs` of rustc_codegen_cranelift (MIT or Apache-2.0).
 
-use cranelift_codegen::ir::{InstBuilder, MemFlagsData, StackSlot, Type, Value};
+use cranelift_codegen::ir::{InstBuilder, MemFlagsData, StackSlot, Type, Value, types};
 
 use super::maker::Maker;
 
@@ -73,12 +73,17 @@ impl Pointer {
     }
 
     pub fn plus(self, make: &mut Maker<'_, '_>, bytes: u64) -> Pointer {
+        self.shifted(make, bytes as i64)
+    }
+
+    /// As `plus`, or back when `bytes` is below 0.
+    pub fn shifted(self, make: &mut Maker<'_, '_>, bytes: i64) -> Pointer {
         let together: Option<i32> = i32::try_from(bytes).ok().and_then(|bytes| self.offset_bytes.checked_add(bytes));
         match together {
             Some(offset_bytes) => Pointer { offset_bytes, ..self },
             None => {
                 let address: Value = self.address(make);
-                Pointer::new(make.bcx.ins().iadd_imm_s(address, bytes as i64))
+                Pointer::new(make.bcx.ins().iadd_imm_s(address, bytes))
             }
         }
     }
@@ -96,6 +101,16 @@ impl Pointer {
     pub fn load(self, make: &mut Maker<'_, '_>, ty: Type) -> Value {
         let pointer: Type = make.pointer();
         match self.base {
+            // A processor reads them into a whole register anyway.
+            Base::Address(address) if ty == types::I8 || ty == types::I16 => {
+                let wide: Value = match ty {
+                    types::I8 => make.bcx.ins().uload8(types::I64, flags(), address, self.offset_bytes),
+                    _ => make.bcx.ins().uload16(types::I64, flags(), address, self.offset_bytes),
+                };
+                let value: Value = make.bcx.ins().ireduce(ty, wide);
+                make.wide.insert(value, wide);
+                value
+            }
             Base::Address(address) => make.bcx.ins().load(ty, flags(), address, self.offset_bytes),
             Base::Stack(slot) => make.bcx.ins().stack_load(pointer, ty, slot, self.offset_bytes),
             Base::Nowhere(_) => {

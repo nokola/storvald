@@ -10,10 +10,15 @@ act, and what happens when they do.
 
 - "Press Enter to start", not "Enter starts it"
 - "Delete 3 files?", not "3 files will be deleted"
-- "Couldn't save the file: the disk is full", not "An error occurred while
-  saving"
+- "Cannot save file `C:\path\to\file.txt`. Disk is full", not "An error
+  occurred while saving"
 
 Passive is fine where nobody needs to know who did it: "Saved".
+
+Name who or what a sentence is about. No "it", and no missing subject,
+unless the same sentence names what is meant: "App is not responding.
+Changes will show once app responds", not "Doesn't respond. Changes show
+once it does".
 
 ## Leave out what they already know
 

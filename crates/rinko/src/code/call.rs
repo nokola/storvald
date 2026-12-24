@@ -200,7 +200,7 @@ impl<'db> Maker<'_, 'db> {
             return Err(self.refuse("a float in a call of a C function with `...`"));
         }
         let signature: IrSignature = passing.signature(self.target)?;
-        let results: Vec<Value> = self.emit_call(code, &signature, &values);
+        let results: Vec<Value> = self.emit_call(code, &signature, &values)?;
         if let Some(space) = space {
             return self.store(to, &Held::at(space, returned.clone()));
         }
@@ -211,7 +211,8 @@ impl<'db> Maker<'_, 'db> {
         }
     }
 
-    fn emit_call(&mut self, code: Code, signature: &IrSignature, values: &[Value]) -> Vec<Value> {
+    fn emit_call(&mut self, code: Code, signature: &IrSignature, values: &[Value]) -> Done<Vec<Value>> {
+        self.put_cleanups_together()?;
         let call: ir::Inst = match code {
             Code::Named(name) => {
                 let function: FuncRef = self.function(name, signature);
@@ -223,7 +224,7 @@ impl<'db> Maker<'_, 'db> {
             }
         };
         self.may_panic(call);
-        self.bcx.inst_results(call).to_vec()
+        Ok(self.bcx.inst_results(call).to_vec())
     }
 
     fn push_argument(&mut self, arg: &Argument<'db>, of: &TypeLayout<'db>, pass: &Pass, values: &mut Vec<Value>) -> Done<()> {
@@ -321,22 +322,22 @@ impl<'db> Maker<'_, 'db> {
         let values: Vec<Value> = std::iter::once(address).chain(extra).collect();
         let mut signature = IrSignature::new(self.target.call_conv());
         signature.params.extend(values.iter().map(|_| AbiParam::new(self.target.pointer)));
-        self.emit_call(Code::Named(message::Target::Function(self.world.name(&instance))), &signature, &values);
+        self.emit_call(Code::Named(message::Target::Function(self.world.name(&instance))), &signature, &values)?;
         Ok(())
     }
 
     /// Calls the first function of a table, when it has one.
     pub fn call_drop_of_table(&mut self, at: Pointer, table: Value) -> Done<()> {
         let function: Value = self.table_entry(table, 0);
-        let call: ir::Block = self.bcx.create_block();
-        let next: ir::Block = self.bcx.create_block();
+        let call: ir::Block = self.new_block();
+        let next: ir::Block = self.new_block();
         self.bcx.ins().brif(function, call, &[], next, &[]);
         self.bcx.seal_block(call);
         self.bcx.switch_to_block(call);
         let address: Value = at.address(self);
         let mut signature = IrSignature::new(self.target.call_conv());
         signature.params.push(AbiParam::new(self.target.pointer));
-        self.emit_call(Code::At(function), &signature, &[address]);
+        self.emit_call(Code::At(function), &signature, &[address])?;
         self.bcx.ins().jump(next, &[]);
         self.bcx.seal_block(next);
         self.bcx.switch_to_block(next);

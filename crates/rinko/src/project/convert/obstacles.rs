@@ -6,9 +6,10 @@ use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rustc_type_ir::ExistentialPredicate;
 use rustc_type_ir::inherent::IntoKind;
 
-use super::changed::{Changed, any_in};
+use super::changed::Changed;
 use super::{Edit, GiveUp};
 use crate::code::Boxed;
+use crate::world::any_in;
 
 pub fn look<'db>(edit: &Edit<'_, 'db>, changed: &Changed<'_, 'db>) -> Result<(), GiveUp> {
     in_statics(edit, changed)?;

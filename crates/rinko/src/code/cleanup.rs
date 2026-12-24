@@ -2,20 +2,23 @@
 //! values, and where in the frame they are.
 //!
 //! The function's own code has no part for a panic. That keeps it short, but a
-//! value to drop then has to be in memory whenever such a call is made, and
-//! not in a register.
+//! value to drop then has to be in memory whenever such a call is made. One
+//! whose parts are in registers is written there right before the call.
 
-use cranelift_codegen::ir::{DebugTag, Inst, StackSlot};
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{DebugTag, Inst, InstBuilder, StackSlot, Type, Value, types};
 use hir_def::EnumVariantId;
 use hir_ty::next_solver::{Ty, TyKind};
 use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
+use super::held::Held;
 use super::maker::{Done, Maker};
 use super::pointer::Pointer;
 use super::shape::Shape;
-use crate::steps::{Cleanup, CleanupId, FlagId, LocalId, Part};
+use super::spot::Spot;
+use crate::steps::{Cleanup, CleanupId, CleanupPart, CleanupWhat, FlagId, LocalId, Part, Place};
 use crate::world::{Instance, TypeLayout, What};
 
 #[derive(Default)]
@@ -32,6 +35,11 @@ pub(crate) struct Cleanups<'db> {
     pub drops: Vec<DropInFrame>,
     /// Of the step whose code is made now.
     pub first_drop: Option<u32>,
+    /// The same: those with something to write to memory before the panic.
+    to_write: Vec<CleanupId>,
+    /// By `CleanupId`, of those that ask for a variant: whether it is to be
+    /// dropped.
+    answers: FxHashMap<CleanupId, StackSlot>,
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +77,10 @@ impl<'db> Maker<'_, 'db> {
     pub fn find_cleanups(&mut self, layouts: &[TypeLayout<'db>], in_memory: &mut [bool]) -> Done<()> {
         for cleanup in &self.steps.cleanups {
             let value: Option<ToDrop<'db>> = self.value_to_drop(cleanup, layouts)?;
+            if value.is_some() && cleanup.asks_variant {
+                let slot: StackSlot = self.small_slot(1);
+                self.cleanups.answers.insert(CleanupId(self.cleanups.values.len() as u32), slot);
+            }
             if let Some(value) = value {
                 in_memory[value.local.0 as usize] = true;
                 self.cleanups.locals.insert(value.local, Home::Nowhere);
@@ -107,9 +119,20 @@ impl<'db> Maker<'_, 'db> {
                     variant = Some(*id);
                 }
                 Part::As(ty) => of = self.layout(*ty)?,
+                Part::ConstantIndex { offset, from_end: false } if let TyKind::Array(item, _) = of.ty.kind() => {
+                    of = self.world.layout(item)?;
+                    offset_bytes += offset * of.size_bytes();
+                }
+                Part::Subslice { from, to, from_end: false } if let TyKind::Array(item, _) = of.ty.kind() => {
+                    offset_bytes += u64::from(*from) * self.world.layout(item)?.size_bytes();
+                    of = self.world.layout(Ty::new_array(self.world.interner(), item, u64::from(to - from)))?;
+                }
                 _ => return Err(self.refuse(format!("a drop at a panic of a part like {part:?}"))),
             }
             align_bytes = align_bytes.min(of.align_bytes());
+        }
+        if cleanup.what == CleanupWhat::PutInPlace {
+            return Ok(Some(ToDrop { ty: self.world.field_type(of.ty, None, 1)?, local: place.local, is_behind, offset_bytes }));
         }
         // A field of a `packed` struct can't be dropped where it is.
         let is_misplaced: bool = align_bytes < of.align_bytes();
@@ -140,6 +163,15 @@ impl<'db> Maker<'_, 'db> {
 
     /// From here on calls name `cleanup` for a panic.
     pub fn at_panic(&mut self, cleanup: Option<CleanupId>) -> Done<()> {
+        self.cleanups.to_write.clear();
+        let mut next: Option<CleanupId> = cleanup;
+        while let Some(id) = next {
+            let cleanup: &Cleanup<'db> = &self.steps.cleanups[id.0 as usize];
+            if (cleanup.asks_variant || !cleanup.parts.is_empty()) && self.cleanups.values[id.0 as usize].is_some() {
+                self.cleanups.to_write.push(id);
+            }
+            next = cleanup.then;
+        }
         // First the last one: each drop leads to one that is there already.
         let mut new: Vec<CleanupId> = Vec::new();
         let mut next: Option<CleanupId> = cleanup;
@@ -154,7 +186,8 @@ impl<'db> Maker<'_, 'db> {
         }
         for id in new.into_iter().rev() {
             if let Some(value) = self.cleanups.values[id.0 as usize] {
-                let drop: DropInFrame = self.drop_in_frame(&self.steps.cleanups[id.0 as usize], value, first)?;
+                let mut drop: DropInFrame = self.drop_in_frame(&self.steps.cleanups[id.0 as usize], value, first)?;
+                drop.flag = self.cleanups.answers.get(&id).copied().or(drop.flag);
                 self.cleanups.drops.push(drop);
                 first = Some(self.cleanups.drops.len() as u32 - 1);
             }
@@ -176,10 +209,54 @@ impl<'db> Maker<'_, 'db> {
         };
         let is_wide: bool = is_behind && matches!(self.shape(&self.local(local).of), Shape::Two(..));
         let extra_at = at.filter(|_| is_wide).map(|(slot, _)| (slot, self.target.pointer.bytes() as i32));
-        let instance: Instance<'db> = Instance::whole(if cleanup.is_own_drop_done { What::DropParts(ty) } else { What::Drop(ty) });
+        let instance: Instance<'db> = Instance::whole(match cleanup.what {
+            CleanupWhat::Drop => What::Drop(ty),
+            CleanupWhat::DropParts => What::DropParts(ty),
+            CleanupWhat::PutInPlace => What::PutInPlace(ty),
+        });
         self.links.need(instance);
         let flag: Option<StackSlot> = cleanup.flag.map(|flag| self.cleanups.flags[&flag]);
         Ok(DropInFrame { at, behind, extra_at, flag, function: self.world.name(&instance), then })
+    }
+
+    /// Writes to memory what a panic drops, where that is in registers. Goes
+    /// before each call that a panic can come out of.
+    pub fn put_cleanups_together(&mut self) -> Done<()> {
+        for id in self.cleanups.to_write.clone() {
+            let cleanup: &Cleanup<'db> = &self.steps.cleanups[id.0 as usize];
+            if let Some(&answer) = self.cleanups.answers.get(&id) {
+                self.write_answer(cleanup, answer)?;
+            }
+            for CleanupPart { path, value } in &cleanup.parts {
+                let to: Spot<'db> = self.spot(&Place { local: cleanup.place.local, path: path.clone() })?;
+                let held: Held<'db> = self.operand(value)?;
+                self.store(&to, &held)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes whether every enum on the way to the place holds the variant that
+    /// the place is in.
+    fn write_answer(&mut self, cleanup: &Cleanup<'db>, to: StackSlot) -> Done<()> {
+        let mut answer: Value = match cleanup.flag {
+            Some(flag) => Pointer::stack(self.cleanups.flags[&flag]).load(self, types::I8),
+            None => self.bcx.ins().iconst(types::I8, 1),
+        };
+        let Place { local, path } = &cleanup.place;
+        for (at, part) in path.iter().enumerate() {
+            let Part::Variant(variant) = part else { continue };
+            let of: Spot<'db> = self.spot(&Place { local: *local, path: path[..at].iter().copied().collect() })?;
+            let held: Held<'db> = self.read(&of);
+            let number: Held<'db> = self.discriminant_of(&held)?;
+            let number: Value = self.one(&number)?;
+            let ty: Type = self.type_of(number);
+            let wanted: Value = self.int(ty, self.world.discriminant(*variant)? as u128);
+            let is_it: Value = self.bcx.ins().icmp(IntCC::Equal, number, wanted);
+            answer = self.bcx.ins().band(answer, is_it);
+        }
+        Pointer::stack(to).store(self, answer);
+        Ok(())
     }
 
     /// Notes for a call that a panic can come out of what is to be dropped

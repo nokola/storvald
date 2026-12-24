@@ -19,20 +19,21 @@ const NO_VALUE: ValueId = ValueId::MAX;
 
 /// Whether anything is different now. Writes `About::may_be_unset`.
 pub(super) fn separate(steps: &mut Steps<'_>, about: &mut [About], before: &Before) -> bool {
-    note_unset(steps, about, before);
-    let asked: Asked = Asked::of(about);
+    let at_panic: ReadAtPanic = ReadAtPanic::of(&steps.cleanups);
+    note_unset(steps, about, before, &at_panic);
+    let asked: Asked = Asked::of(about, &at_panic);
     if asked.locals.is_empty() {
         return false;
     }
-    let comes_in: Sets = comes_in(steps, &asked);
+    let comes_in: Sets = comes_in(steps, &asked, &at_panic);
     for (index, local) in asked.locals.iter().enumerate() {
         about[local.0 as usize].may_be_unset = comes_in.has(START, index) && local.0 as usize > steps.param_count;
     }
-    let mut values = Values::of(steps, &asked, &comes_in);
+    let mut values = Values::of(steps, &asked, &comes_in, &at_panic);
     let names: Vec<LocalId> = values.names(steps, &asked);
     let has_changed: bool = steps.locals.len() > about.len();
     if has_changed {
-        values.walk(steps, &asked, |place, value| {
+        values.walk(steps, &asked, &at_panic, |place, value| {
             if let Some(name) = names.get(value as usize) {
                 *place = *name;
             }
@@ -43,12 +44,12 @@ pub(super) fn separate(steps: &mut Steps<'_>, about: &mut [About], before: &Befo
 
 /// Of the locals that one step sets: notes whether something reads one where a
 /// way leads to that does not go through that step.
-fn note_unset(steps: &mut Steps<'_>, about: &mut [About], before: &Before) {
+fn note_unset(steps: &mut Steps<'_>, about: &mut [About], before: &Before, at_panic: &ReadAtPanic) {
     let mut set_in: Vec<Option<BlockId>> = vec![None; about.len()];
     set_in[..=steps.param_count].fill(Some(START));
     about.iter_mut().for_each(|about| about.may_be_unset = false);
     for (index, block) in (0..).zip(&mut steps.blocks) {
-        accesses(block, &mut |local, is_set| {
+        accesses(block, at_panic, &mut |local, is_set| {
             let about: &mut About = &mut about[local.0 as usize];
             let set_in: &mut Option<BlockId> = &mut set_in[local.0 as usize];
             match set_in {
@@ -62,6 +63,39 @@ fn note_unset(steps: &mut Steps<'_>, about: &mut [About], before: &Before) {
     }
 }
 
+/// The locals that a panic reads, to put together what it drops.
+struct ReadAtPanic {
+    /// By `CleanupId`: for it, and for those after it. Empty: there are none.
+    locals: Vec<Vec<LocalId>>,
+}
+
+impl ReadAtPanic {
+    fn of(cleanups: &[Cleanup<'_>]) -> ReadAtPanic {
+        if cleanups.iter().all(|cleanup| cleanup.parts.is_empty()) {
+            return ReadAtPanic { locals: Vec::new() };
+        }
+        let from_there_on = |first: u32| {
+            let mut locals: Vec<LocalId> = Vec::new();
+            let mut next: Option<CleanupId> = Some(CleanupId(first));
+            while let Some(id) = next {
+                let cleanup: &Cleanup<'_> = &cleanups[id.0 as usize];
+                locals.extend(cleanup.parts.iter().filter_map(|part| match &part.value {
+                    Operand::Copy(place) | Operand::Move(place) => Some(place.local),
+                    Operand::Constant(_) => None,
+                }));
+                next = cleanup.then;
+            }
+            locals
+        };
+        ReadAtPanic { locals: (0..cleanups.len() as u32).map(from_there_on).collect() }
+    }
+
+    fn each(&self, at_panic: Option<CleanupId>, each: &mut dyn FnMut(&mut LocalId, bool)) {
+        let locals: Option<&Vec<LocalId>> = at_panic.and_then(|id| self.locals.get(id.0 as usize));
+        locals.into_iter().flatten().for_each(|local| each(&mut local.clone(), false));
+    }
+}
+
 /// The locals to look at: those that more than one step sets.
 struct Asked {
     locals: Vec<LocalId>,
@@ -70,10 +104,11 @@ struct Asked {
 }
 
 impl Asked {
-    fn of(about: &[About]) -> Asked {
+    fn of(about: &[About], at_panic: &ReadAtPanic) -> Asked {
         let mut asked = Asked { locals: Vec::new(), numbers: vec![None; about.len()] };
         for (id, about) in (0..).map(LocalId).zip(about) {
-            if about.writes > 1 && !about.is_borrowed && id != RETURNED {
+            // A list of drops names one local, wherever the panic comes.
+            if about.writes > 1 && !about.is_borrowed && id != RETURNED && !at_panic.locals.iter().flatten().any(|read| *read == id) {
                 asked.numbers[id.0 as usize] = Some(asked.locals.len() as u32);
                 asked.locals.push(id);
             }
@@ -88,17 +123,21 @@ impl Asked {
 
 /// Goes through the locals that a block names, in the order in which it runs.
 /// With whether it sets the whole local, and does not read it.
-fn accesses(block: &mut Block<'_>, each: &mut dyn FnMut(&mut LocalId, bool)) {
-    let mut place = |place: &mut Place<'_>, access: Access| {
+fn accesses(block: &mut Block<'_>, at_panic: &ReadAtPanic, each: &mut dyn FnMut(&mut LocalId, bool)) {
+    fn of_place(place: &mut Place<'_>, access: Access, each: &mut dyn FnMut(&mut LocalId, bool)) {
         for part in &mut place.path {
             if let Part::Index(index) = part {
                 each(index, false);
             }
         }
         each(&mut place.local, access == Access::Write && place.path.is_empty());
-    };
-    block.steps.iter_mut().for_each(|step| visit::places_of_step(&mut step.kind, &mut place));
-    visit::places_of_end(&mut block.end, &mut place);
+    }
+    for step in &mut block.steps {
+        at_panic.each(step.at_panic, each);
+        visit::places_of_step(&mut step.kind, &mut |place, access| of_place(place, access, each));
+    }
+    at_panic.each(block.end_at_panic, each);
+    visit::places_of_end(&mut block.end, &mut |place, access| of_place(place, access, each));
 }
 
 /// For each block some of the locals in `Asked`, a bit each.
@@ -132,12 +171,12 @@ impl Sets {
 
 /// The locals that a place in the block, or after it, reads before anything
 /// sets them again.
-fn comes_in(steps: &mut Steps<'_>, asked: &Asked) -> Sets {
+fn comes_in(steps: &mut Steps<'_>, asked: &Asked, at_panic: &ReadAtPanic) -> Sets {
     let count: usize = steps.blocks.len();
     let mut comes_in = Sets::new(count, asked.locals.len());
     let mut is_set = Sets::new(count, asked.locals.len());
     for (index, block) in steps.blocks.iter_mut().enumerate() {
-        accesses(block, &mut |local, sets| {
+        accesses(block, at_panic, &mut |local, sets| {
             if let Some(number) = asked.number(*local) {
                 match sets {
                     true => is_set.add(index, number),
@@ -177,7 +216,7 @@ struct Values {
 }
 
 impl Values {
-    fn of(steps: &mut Steps<'_>, asked: &Asked, comes_in: &Sets) -> Values {
+    fn of(steps: &mut Steps<'_>, asked: &Asked, comes_in: &Sets, at_panic: &ReadAtPanic) -> Values {
         let mut values = Values { same_as: Vec::new(), of: Vec::new(), first_in: Vec::new(), comes_in: (0..steps.blocks.len()).map(|block| comes_in.all(block).collect()).collect() };
         for block in 0..steps.blocks.len() {
             values.first_in.push(values.of.len() as ValueId);
@@ -189,7 +228,7 @@ impl Values {
         let mut now: Vec<ValueId> = vec![NO_VALUE; asked.locals.len()];
         for index in 0..steps.blocks.len() {
             values.start(index, &mut now);
-            accesses(&mut steps.blocks[index], &mut |local, sets| {
+            accesses(&mut steps.blocks[index], at_panic, &mut |local, sets| {
                 if let Some(number) = asked.number(*local).filter(|_| sets) {
                     now[number] = values.add(number as u32);
                 }
@@ -263,12 +302,12 @@ impl Values {
     }
 
     /// Names again each local with the value that it has there.
-    fn walk(&self, steps: &mut Steps<'_>, asked: &Asked, mut each: impl FnMut(&mut LocalId, ValueId)) {
+    fn walk(&self, steps: &mut Steps<'_>, asked: &Asked, at_panic: &ReadAtPanic, mut each: impl FnMut(&mut LocalId, ValueId)) {
         let mut now: Vec<ValueId> = vec![NO_VALUE; asked.locals.len()];
         let mut next: ValueId = self.comes_in.iter().map(|all| all.len() as u32).sum();
         for index in 0..steps.blocks.len() {
             self.start(index, &mut now);
-            accesses(&mut steps.blocks[index], &mut |local, sets| {
+            accesses(&mut steps.blocks[index], at_panic, &mut |local, sets| {
                 let Some(number) = asked.number(*local) else { return };
                 if sets {
                     now[number] = next;

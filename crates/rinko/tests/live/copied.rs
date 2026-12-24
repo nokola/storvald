@@ -89,7 +89,29 @@ fn a_panic_names_the_copied_functions_too() {
     let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
     let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|(name, _, line)| Some((name.strip_prefix("live_copied_panic::")?, *line))).collect();
     // The line of the panic, then those of the calls. `main` runs since before
-    // the edit, which moved it down by one.
-    assert_eq!(calls, [("bounced", 15), ("turn", 20), ("main", 31)], "{panic:?}");
+    // the edit, which moved it down by one: it is made of the lines from then.
+    assert_eq!(calls, [("bounced", 15), ("turn", 20), ("main", 32)], "{panic:?}");
     assert_eq!(panic.line, 15, "{panic:?}");
+}
+
+/// Red when a panic names a line from before others came above it.
+#[test]
+fn a_panic_names_the_lines_of_now() {
+    let program: String = ROUNDS.replace("bounced(ball.moved())", "checked(bounced(ball.moved()))").replace("fn main() {", "#[inline(never)]\nfn checked(at: i32) -> i32 {\n    assert!(at < 3000, \"too far\");\n    at\n}\n\nfn main() {");
+    let edits: [(&str, &str); 2] = [
+        ("    println!(\"speed = {}\", balls[0].speed);", "    let speed = balls[0].speed;\n\n    println!(\"velocity = {}\", speed);"),
+        ("    at.rem_euclid(1000)", "    at.rem_euclid(1000) + 5000"),
+    ];
+    let mut live = Live::start("live-panic-lines", &program);
+    live.until_printed("at =");
+    // Two more lines above `checked`, which stays as it is.
+    live.edit(edits[0].0, edits[0].1);
+    live.until_printed("velocity = 1");
+    live.edit(edits[1].0, edits[1].1);
+    let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
+    let now: String = edits.iter().fold(program, |text, (old, new)| text.replace(old, new));
+    let line_of = |part: &str| now[..now.find(part).unwrap()].matches('\n').count() as u32 + 1;
+    let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|(name, _, line)| Some((name.strip_prefix("live_panic_lines::")?, *line))).collect();
+    assert_eq!(calls, [("checked", line_of("assert!(")), ("turn", line_of("ball.at = checked")), ("main", line_of("turn(&mut balls);"))], "{panic:?}");
+    assert_eq!(panic.line, line_of("assert!("), "{panic:?}");
 }

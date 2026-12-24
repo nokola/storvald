@@ -148,6 +148,7 @@ impl Sources {
         prime::prime(&self.loaded.db, &all_crates(&self.loaded.db), false);
         self.set_places(places);
         self.digests.clear();
+        self.searched = Default::default();
         self.reaches_all = true;
         Ok(())
     }

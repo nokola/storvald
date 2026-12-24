@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
-use crate::handles::{keep_own_pipes, second_handle};
+use crate::handles::keep_own_pipes;
 use crate::loader::Program;
 use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
 use crate::stop::{PATIENCE, Why};
@@ -50,7 +50,7 @@ pub struct Applied {
 
 struct Shared {
     program: Mutex<Program>,
-    to_rinko: Mutex<TcpStream>,
+    to_rinko: Mutex<Arc<TcpStream>>,
     state: Mutex<State>,
     /// `state` is not what it was.
     news: Condvar,
@@ -109,14 +109,18 @@ impl Player {
         // A small message must not wait for a second one to travel with.
         stream.set_nodelay(true)?;
         stream.write_all(greeting(word).as_bytes())?;
-        let from_rinko: TcpStream = second_handle(&stream)?;
-        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(stream), state: Mutex::default(), news: Condvar::new() }) };
+        // Shared with the thread that reads, and not `try_clone`d: on Windows
+        // every program that this one starts gets that handle, and Rinko hears
+        // of the end of the connection only once the last of them ends. The
+        // handle that std's `connect` and `accept` give goes to none.
+        let from_rinko: Arc<TcpStream> = Arc::new(stream);
+        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(from_rinko.clone()), state: Mutex::default(), news: Condvar::new() }) };
 
         let reporter: Player = player.clone();
         panics::watch(move |panic| reporter.tell(FromPlayer::Panicked(panic)));
         let reader: Player = player.clone();
         thread::Builder::new().name("rinko".into()).stack_size(READER_STACK_BYTES).spawn(move || {
-            reader.read_messages(from_rinko);
+            reader.read_messages(&from_rinko);
             // It stays until the program is over. Windows runs no destructor of
             // the main thread's thread-locals when another thread ends in the
             // moment the program does.
@@ -242,9 +246,9 @@ impl Player {
 
     // ---- both
 
-    fn read_messages(&self, mut from_rinko: TcpStream) {
+    fn read_messages(&self, from_rinko: &TcpStream) {
         // Rinko has ended, or sends what is no message: as if it said `Quit`.
-        while let Some(message) = self.next_message(&mut from_rinko) {
+        while let Some(message) = self.next_message(from_rinko) {
             match message {
                 ToPlayer::Change(change) => self.take_change(change),
                 ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(Wanted::Run(name))),
@@ -262,7 +266,7 @@ impl Player {
     }
 
     /// Waits for a message, and has an eye on a change that waits too long.
-    fn next_message(&self, from_rinko: &mut TcpStream) -> Option<ToPlayer> {
+    fn next_message(&self, mut from_rinko: &TcpStream) -> Option<ToPlayer> {
         loop {
             let Some(since) = self.state().waiting_since else { break };
             // The system does not take 0 for a time.
@@ -280,7 +284,7 @@ impl Player {
                 break;
             }
         }
-        read_frame(from_rinko).ok().flatten()
+        read_frame(&mut from_rinko).ok().flatten()
     }
 
     fn take_change(&self, change: Change) {
@@ -392,7 +396,7 @@ impl Player {
 
     fn tell(&self, message: FromPlayer) {
         // When Rinko is gone, `read_messages` notices.
-        _ = write_frame(&mut *self.shared.to_rinko.lock().unwrap_or_else(PoisonError::into_inner), &message);
+        _ = write_frame(&mut &**self.shared.to_rinko.lock().unwrap_or_else(PoisonError::into_inner), &message);
     }
 
     fn program(&self) -> MutexGuard<'_, Program> {

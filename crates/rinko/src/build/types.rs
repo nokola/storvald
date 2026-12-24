@@ -198,7 +198,7 @@ impl<'db> Types<'db> {
                 Part::Variant(id) => variant = Some(id),
                 Part::Field(field) => ty = self.field(ty, variant.take(), field)?,
                 Part::Deref => ty = self.normalize(ty).builtin_deref(true)?,
-                Part::Index(_) | Part::ConstantIndex { .. } => ty = self.normalize(ty).builtin_index()?,
+                Part::Index(_) | Part::IndexInside { .. } | Part::ConstantIndex { .. } => ty = self.normalize(ty).builtin_index()?,
                 Part::Subslice { from, to, from_end } => {
                     if let TyKind::Array(item, count) = self.normalize(ty).kind() {
                         let (from, to): (u64, u64) = (from.into(), to.into());

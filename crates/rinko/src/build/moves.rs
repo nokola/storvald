@@ -17,7 +17,8 @@ use crate::steps::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PathId(pub u32);
 
-/// A place that is dropped, or that something was moved out of on its own.
+/// A place that is dropped, or that something was moved out of on its own, or
+/// that gets a new value.
 pub struct MovePath<'db> {
     pub place: Place<'db>,
     /// Of a variant: the whole enum's.
@@ -94,7 +95,7 @@ impl<'db> MovePaths<'db> {
                 paths.list.push(MovePath { place: place.clone(), ty, children: SmallVec::new() });
             }
         }
-        for place in &made.moved {
+        for place in made.moved.iter().chain(dropped) {
             if !place.path.is_empty() {
                 paths.add(types, place);
             }
@@ -114,8 +115,9 @@ impl<'db> MovePaths<'db> {
         &self.list[path.0 as usize]
     }
 
-    /// Adds the paths down to a place that something is moved out of. Stops
-    /// where that place belongs to nobody here: behind a reference.
+    /// Adds the paths down to a place that something is moved out of, or that
+    /// is dropped for a new value. Stops where that place belongs to nobody
+    /// here: behind a reference.
     fn add(&mut self, types: &Types<'db>, place: &Place<'db>) {
         let Some(root) = self.root(place.local) else { return };
         let mut ends: Vec<(PathId, Option<EnumVariantId>)> = vec![(root, None)];
@@ -248,6 +250,8 @@ fn parts_of<'db>(
 ) -> SmallVec<[(Part<'db>, Ty<'db>); 1]> {
     let mut parts: SmallVec<[(Part<'db>, Ty<'db>); 1]> = SmallVec::new();
     match part {
+        // Its own `Drop` gets all of it.
+        Part::Field(_) if matches!(ty.kind(), TyKind::Adt(adt, _) if types.has_own_drop(adt.def_id())) => {}
         Part::Field(field) => parts.extend(types.field(ty, variant, field).map(|ty| (part, ty))),
         Part::Variant(_) => parts.push((part, ty)),
         Part::Deref if ty.is_box() => parts.extend(ty.boxed_ty().map(|ty| (part, ty))),
@@ -263,7 +267,7 @@ fn parts_of<'db>(
             };
             parts.extend((from..to).map(|offset| (Part::ConstantIndex { offset, from_end: false }, item)));
         }
-        Part::Deref | Part::Index(_) | Part::As(_) => {}
+        Part::Deref | Part::Index(_) | Part::IndexInside { .. } | Part::As(_) => {}
     }
     parts
 }

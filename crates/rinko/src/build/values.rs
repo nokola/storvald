@@ -12,6 +12,7 @@ use rustc_type_ir::inherent::IntoKind;
 use super::names::Meaning;
 use super::places::Use;
 use super::scopes::ScopeIndex;
+use super::types::is_scalar;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
 
@@ -39,7 +40,14 @@ impl<'db> Builder<'db> {
             let ty: Ty<'db> = builder.type_of(expr);
             if builder.is_place(expr)? && (when == Use::Now || !builder.types.is_sized(ty)) {
                 let place: Place<'db> = builder.place(expr, Use::Now)?;
-                return Ok(builder.consume(place, ty));
+                // A step of its own: two indexes in one step have one place in
+                // the source.
+                let can_panic: bool = place.path.iter().any(|part| matches!(part, Part::Index(_)));
+                let value: Operand<'db> = builder.consume(place, ty);
+                return Ok(match can_panic && is_scalar(ty) {
+                    true => Operand::Copy(Place::of(builder.set_temp(ty, Value::Use(value)))),
+                    false => value,
+                });
             }
             let temp: LocalId = builder.temporary(expr, builder.top_scope())?;
             Ok(builder.consume(Place::of(temp), ty))

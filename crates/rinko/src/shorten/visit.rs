@@ -69,9 +69,12 @@ pub(super) fn places<'db>(steps: &mut Steps<'db>, each: Each<'_, 'db>) {
         }
         places_of_end(&mut block.end, each);
     }
-    for cleanup in &mut steps.cleanups {
-        each(&mut cleanup.place, Access::AtPanic);
-    }
+    steps.cleanups.iter_mut().for_each(|cleanup| places_of_cleanup(cleanup, each));
+}
+
+pub(super) fn places_of_cleanup<'db>(cleanup: &mut Cleanup<'db>, each: Each<'_, 'db>) {
+    cleanup.parts.iter_mut().for_each(|part| place_of_operand(&mut part.value, each));
+    each(&mut cleanup.place, Access::AtPanic);
 }
 
 pub(super) fn operands_of_step<'db>(kind: &mut StepKind<'db>, each: &mut dyn FnMut(&mut Operand<'db>)) {
@@ -119,6 +122,16 @@ pub(super) fn targets(end: &mut End<'_>, mut each: impl FnMut(&mut BlockId)) {
         }
         End::Call(call) => call.then.iter_mut().for_each(each),
         End::Return | End::Unreachable { .. } | End::Refused(_) => {}
+    }
+}
+
+/// Whether `end` goes to a block that `is_one` says yes to.
+pub(super) fn leads_to_one_of(end: &End<'_>, is_one: impl Fn(BlockId) -> bool) -> bool {
+    match end {
+        End::Goto(to) | End::Drop { then: to, .. } => is_one(*to),
+        End::Switch { targets, otherwise, .. } => is_one(*otherwise) || targets.iter().any(|(_, to)| is_one(*to)),
+        End::Call(call) => call.then.is_some_and(is_one),
+        End::Return | End::Unreachable { .. } | End::Refused(_) => false,
     }
 }
 

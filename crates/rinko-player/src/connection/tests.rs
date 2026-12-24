@@ -1,5 +1,6 @@
 use std::io::Read;
 use std::net::TcpListener;
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 
@@ -328,4 +329,37 @@ fn texts_wait_until_they_are_taken() {
     wakes.recv_timeout(Duration::from_secs(20)).expect("a text wakes the program");
     assert_eq!(player.take_texts(), [typed(Some("one")), typed(None)]);
     assert_eq!(player.take_texts(), []);
+}
+
+/// Red when Rinko waits for the end of another program that this one started,
+/// and that knows nothing of Rinko: with a handle from `try_clone`, or without
+/// `keep_own_pipes`.
+#[test]
+fn what_rinko_hears_ends_with_the_program() {
+    if env::var_os(WHERE).is_some() {
+        // The program, which is this test again.
+        connect().expect("the test listens");
+        let mut goes_on: Command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
+        goes_on.args(if cfg!(windows) { &["-n", "31", "127.0.0.1"][..] } else { &["30"] }).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[expect(clippy::zombie_processes, reason = "it outlives this one")]
+        goes_on.spawn().unwrap();
+        return;
+    }
+    let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut program: Command = Command::new(env::current_exe().unwrap());
+    program.args(["--exact", "connection::tests::what_rinko_hears_ends_with_the_program"]).env(WHERE, format!("{}:a word", listener.local_addr().unwrap().port()));
+    let program: Child = program.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let (of_output, ended) = channel::<&str>();
+    let of_connection = of_output.clone();
+    thread::spawn(move || {
+        program.wait_with_output().unwrap();
+        of_output.send("its output")
+    });
+    thread::spawn(move || {
+        _ = listener.accept().unwrap().0.read_to_end(&mut Vec::new());
+        of_connection.send("its connection")
+    });
+    let mut both = [(); 2].map(|()| ended.recv_timeout(Duration::from_secs(15)).unwrap_or("nothing"));
+    both.sort_unstable();
+    assert_eq!(both, ["its connection", "its output"]);
 }

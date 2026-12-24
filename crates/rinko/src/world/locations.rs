@@ -37,14 +37,36 @@ pub(super) struct Files {
     starts: RefCell<FxHashMap<ExpressionStoreOwnerId, (FileId, u32)>>,
 }
 
+/// The line on which an item of the source started, at the time that code was
+/// made of it.
+#[derive(Clone, Copy, Debug)]
+pub struct StartLine {
+    /// The item, or a part of it.
+    owner: ExpressionStoreOwnerId,
+    pub line: u32,
+}
+
+impl StartLine {
+    /// On which line the item starts now.
+    pub fn now(&self, db: &dyn HirDatabase) -> u32 {
+        let (file, start) = start_of(db, self.owner);
+        location_in(db, file, start).line
+    }
+}
+
 /// Turns places of one function into lines, without looking its file up again.
 pub struct LineTable {
     lines: Lines,
+    owner: ExpressionStoreOwnerId,
     /// Where the function starts.
     start: u32,
 }
 
 impl LineTable {
+    pub fn start_line(&self) -> StartLine {
+        StartLine { owner: self.owner, line: self.line_at(self.start) }
+    }
+
     pub fn file(&self) -> &Arc<str> {
         &self.lines.file
     }
@@ -89,7 +111,7 @@ impl<'db> World<'db> {
         let known: Option<(FileId, u32)> = self.files.starts.borrow().get(&owner).copied();
         let (file, start) = known.unwrap_or_else(|| start_of(self.db, owner));
         self.files.starts.borrow_mut().insert(owner, (file, start));
-        Some(LineTable { lines: self.lines_of(file), start })
+        Some(LineTable { lines: self.lines_of(file), owner, start })
     }
 
     /// Where a panic at `span` says it is.

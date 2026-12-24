@@ -1,16 +1,13 @@
 //! Which types an edit changed, and what in the program has values of them.
 
-use std::ops::ControlFlow;
-
 use base_db::Crate;
 use hir_def::{AdtId, HasModule};
-use hir_ty::next_solver::{DbInterner, Ty, TyKind};
+use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::{FxHashMap, FxHashSet};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
-use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 
 use super::Edit;
-use crate::world::{LiveType, World};
+use crate::world::{LiveType, World, any_in};
 
 pub struct Changed<'a, 'db> {
     world: &'a World<'db>,
@@ -118,22 +115,6 @@ fn declared(edit: &Edit<'_, '_>) -> FxHashSet<AdtId> {
     let modules = edit.live.iter().flat_map(|krate| hir::Crate::from(*krate).modules(db));
     let items = modules.flat_map(|module| module.declarations(db));
     items.filter_map(|item| if let hir::ModuleDef::Adt(adt) = item { Some(adt.into()) } else { None }).collect()
-}
-
-/// Whether `is_it` says yes to the type or to any it names.
-pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool {
-    struct Walk<'a, 'db>(&'a mut dyn FnMut(Ty<'db>) -> bool);
-    impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
-        type Result = ControlFlow<()>;
-
-        fn visit_ty(&mut self, ty: Ty<'db>) -> ControlFlow<()> {
-            match (self.0)(ty) {
-                true => ControlFlow::Break(()),
-                false => ty.super_visit_with(self),
-            }
-        }
-    }
-    ty.visit_with(&mut Walk(is_it)).is_break()
 }
 
 /// The crates of the project whose types it names.

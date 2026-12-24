@@ -15,7 +15,7 @@ use rustc_type_ir::inherent::Ty as _;
 use super::closures::Captures;
 use super::coroutines::{CONTEXT, ITSELF};
 use super::kept::{KeptLocals, find_kept};
-use super::visit::{places_of_end, places_of_step};
+use super::visit::{places_of_cleanup, places_of_end, places_of_step};
 use super::{Builder, Done, Made, OpenBlock, drops};
 use crate::steps::*;
 
@@ -70,7 +70,7 @@ impl<'db> Builder<'db> {
             future.keep_in_block(&mut made, index, self.types.usize());
         }
         for cleanup in &mut made.cleanups {
-            future.keep_whole(&mut cleanup.place);
+            places_of_cleanup(cleanup, &mut |place, _| future.keep_whole(place));
         }
         let mut ways: Vec<Ways> = end_waits(&mut made);
         for (index, ways) in ways.iter_mut().enumerate() {

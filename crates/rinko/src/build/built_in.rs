@@ -5,7 +5,7 @@
 //! here.
 
 use hir_def::hir::{ExprId, Literal};
-use hir_def::{HasModule, ModuleIdLt};
+use hir_def::{FunctionId, HasModule, ModuleIdLt};
 use hir_expand::builtin::{BuiltinFnLikeExpander, EagerExpander};
 use hir_expand::name::Name;
 use hir_expand::tt::{Leaf, LitKind, TopSubtree, TtElement};
@@ -91,10 +91,20 @@ impl<'db> Builder<'db> {
         has_stand_in.then_some(text)
     }
 
+    /// What a call is to be when it is the `panic!()` of an `assert!`: `core`'s
+    /// function for a panic with a text, and the text.
+    ///
+    /// Needed since Rust 1.101. Before, `panic!()` had its text in it.
+    pub fn panic_of_assert(&self, call: ExprId) -> Option<(FunctionId, String)> {
+        let text: String = self.failed_assert(self.spans.macro_call(call)?)?;
+        Some((self.types.interner().lang_items().Panic?, text))
+    }
+
     /// The message of an `assert!` without one of its own. rust-analyzer makes
     /// a `panic!()` of it, with nothing about the condition.
     ///
-    /// `panic`: the macro that has the literal "explicit panic".
+    /// `panic`: the macro that has the literal "explicit panic", or the call of
+    /// a function that says so.
     fn failed_assert(&self, panic: MacroCallId) -> Option<String> {
         let mut call: MacroCallId = panic;
         loop {

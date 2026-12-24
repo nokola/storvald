@@ -11,6 +11,7 @@
 mod differences;
 mod hashes;
 mod imports;
+mod outside;
 mod parts;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ use imports::imported;
 use parts::{Part, has_global_items, has_known_attributes, is_in_impl_of_trait, is_only_named};
 
 pub use imports::{Taken, has_star, taken};
+pub use outside::{NamesFromOutside, SearchFor};
 pub use parts::{Block, Parts, has_macro, names_outside, plain};
 pub use users::{User, aliases_of, users_of, users_of_static, users_of_type};
 

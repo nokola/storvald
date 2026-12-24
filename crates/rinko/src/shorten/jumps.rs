@@ -1,8 +1,6 @@
 //! The ways between blocks: leaves out blocks that no way leads to, makes one
 //! of two that always follow each other, and puts what is left in order.
 
-use rustc_hash::FxHashMap;
-
 use super::visit;
 use crate::steps::*;
 
@@ -202,10 +200,8 @@ fn next_of(steps: &mut Steps<'_>, id: BlockId) -> Vec<BlockId> {
     next
 }
 
-/// Leaves out the locals and the lists of drops that nothing names
-/// any more.
+/// Leaves out the locals that nothing names any more.
 pub(super) fn leave_out_unnamed(steps: &mut Steps<'_>) {
-    leave_out_cleanups(steps);
     let mut is_named: Vec<bool> = vec![false; steps.locals.len()];
     is_named[..=steps.param_count].fill(true);
     visit::places(steps, &mut |place, _| {
@@ -234,34 +230,4 @@ pub(super) fn leave_out_unnamed(steps: &mut Steps<'_>) {
             }
         }
     });
-}
-
-fn leave_out_cleanups(steps: &mut Steps<'_>) {
-    if steps.cleanups.is_empty() {
-        return;
-    }
-    let mut numbers: FxHashMap<CleanupId, CleanupId> = FxHashMap::default();
-    let mut kept: Vec<Cleanup<'_>> = Vec::new();
-    let old = std::mem::take(&mut steps.cleanups);
-    let mut number_of = |id: &mut Option<CleanupId>| {
-        // First the last one: each leads to one that has its number already.
-        let mut new: Vec<CleanupId> = Vec::new();
-        let mut next: Option<CleanupId> = *id;
-        while let Some(one) = next.filter(|one| !numbers.contains_key(one)) {
-            new.push(one);
-            next = old[one.0 as usize].then;
-        }
-        for one in new.into_iter().rev() {
-            let mut cleanup = old[one.0 as usize].clone();
-            cleanup.then = cleanup.then.map(|then| numbers[&then]);
-            numbers.insert(one, CleanupId(kept.len() as u32));
-            kept.push(cleanup);
-        }
-        *id = id.map(|id| numbers[&id]);
-    };
-    for block in &mut steps.blocks {
-        block.steps.iter_mut().for_each(|step| number_of(&mut step.at_panic));
-        number_of(&mut block.end_at_panic);
-    }
-    steps.cleanups = kept;
 }

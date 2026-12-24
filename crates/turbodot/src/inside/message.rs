@@ -1,6 +1,8 @@
 //! What the two programs say to each other: one message a line, as JSON.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
 
 use gogo_ui::{Buttons, Key, Mods, MouseCursor, Phase, PointPx, PxPerEpx, Tool, WholeSizePx};
 use serde::Serialize;
@@ -191,6 +193,21 @@ pub(crate) fn write_message(to: &mut impl Write, message: &impl Serialize) -> io
     line.push(b'\n');
     // One write, so the line leaves in one piece.
     to.write_all(&line)
+}
+
+/// What one program reads of the other's messages. The threads that read, write
+/// and close share the one connection.
+///
+/// Needed in place of `TcpStream::try_clone`: on Windows every program that
+/// this one starts gets that handle, and the other side hears of the end of the
+/// connection only once the last of them ends. The handle that std's `connect`
+/// and `accept` give goes to none.
+pub(super) struct Reader(pub(super) Arc<TcpStream>);
+
+impl Read for Reader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buffer)
+    }
 }
 
 /// Reads the next message this program knows; one it does not is passed by,

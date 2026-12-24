@@ -1,15 +1,20 @@
 //! Makes up programs: for mistakes that nobody thought of a test for.
 //!
 //! Each has functions that change a few locals of different types in loops,
-//! and print them on the way. Nothing in them overflows or panics. The same
-//! seed gives the same program.
+//! and print them on the way. A panic comes only where one is caught, with a
+//! value there whose `drop` prints it. A few functions are one small loop
+//! over a list, with sums and indexes that fail at some turn. A few others
+//! move values out of larger ones and set them again, and some of these values
+//! panic when they are dropped. The same seed gives the same program.
 
 use std::fmt::Write;
 
 const FUNCTIONS: u32 = 16;
+const LOOPS: u32 = 8;
+const MOVES: u32 = 8;
 const DEPTH_AT_MOST: u32 = 3;
 
-const HEAD: &str = "
+const HEAD: &str = r#"
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pair {
     left: u32,
@@ -53,16 +58,101 @@ static ONE: Ring = Ring { next: &TWO, value: 1 };
 static TWO: Ring = Ring { next: &THREE, value: 22 };
 static THREE: Ring = Ring { next: &ONE, value: 333 };
 
+/// Runs it from many places to many others.
+fn show_loop(run: fn(&[u8], usize, usize, &mut [u8; 9]) -> String) {
+    let list: [u8; 14] = [3, 1, 4, 1, 5, 9, 2, 60, 5, 3, 5, 80, 9, 7];
+    for (from, until) in [(0, 0), (1, 2), (1, 5), (0, 9), (2, 8), (1, 13), (3, 14), (5, 15), (9, 4), (12, 40)] {
+        for length in [14, 6] {
+            let mut to: [u8; 9] = [0; 9];
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&list[..length], from, until, &mut to)));
+            println!("{from} {until} {length}: {:?} {to:?}", result.ok());
+        }
+    }
+}
+
 fn add_to(to: &mut u32, more: u32) -> u32 {
     let old: u32 = *to;
     *to = to.wrapping_add(more);
     old
 }
 
+/// Prints itself as it is when it is dropped, or when a panic does that.
+struct Watch {
+    count: u32,
+    pair: Pair,
+    maybe: Option<u32>,
+    more: ([u32; 2], bool),
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        print!("<{} {:?} {:?} {:?}> ", self.count, self.pair, self.maybe, self.more);
+    }
+}
+
+const SMALL: [u32; 5] = [9, 1, 77, 4, 30];
+
+/// Says when it is dropped. Some panic then, but only once and never on the
+/// way of another panic: that would end the program.
+struct Loud {
+    number: u32,
+    breaks: bool,
+}
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        print!("<{}> ", self.number);
+        if std::mem::take(&mut self.breaks) && !std::thread::panicking() {
+            panic!("dropped");
+        }
+    }
+}
+
+fn loud(number: u32) -> Loud {
+    Loud { number: number % 1000, breaks: number % 11 == 5 }
+}
+
+enum Held {
+    Nothing,
+    One(Loud),
+    Two(Loud, Loud),
+    Boxed(Box<(Loud, Loud)>, Loud),
+}
+
+fn held(number: u32) -> Held {
+    match number % 4 {
+        0 => Held::Nothing,
+        1 => Held::One(loud(number)),
+        2 => Held::Two(loud(number), loud(number / 2)),
+        _ => Held::Boxed(Box::new((loud(number), loud(number / 2))), loud(number / 3)),
+    }
+}
+
+struct Case {
+    one: Loud,
+    two: (Loud, Loud),
+    three: Held,
+}
+
+fn case(number: u32) -> Case {
+    Case { one: loud(number), two: (loud(number / 2), loud(number / 3)), three: held(number / 5) }
+}
+
+fn put<T>(to: &mut T, new: T) {
+    *to = new;
+}
+
+fn show_moves(run: fn(u32)) {
+    for x in 0..12 {
+        let result = std::panic::catch_unwind(|| run(x * x));
+        println!("{x} {}", result.is_ok());
+    }
+}
+
 fn larger<'a>(one: &'a u32, other: &'a u32) -> &'a u32 {
     if one > other { one } else { other }
 }
-";
+"#;
 
 /// The types that the locals have. Each function has some of them.
 #[derive(Clone, Copy, PartialEq)]
@@ -95,9 +185,24 @@ pub fn random_program(seed: u32) -> String {
     for number in 0..FUNCTIONS {
         maker.function(number);
     }
-    maker.text.push_str("\nfn main() {\n");
+    for number in 0..LOOPS {
+        maker.loop_over_list(number);
+    }
+    for number in 0..MOVES {
+        maker.moves(number);
+    }
+    // The seed is in it because a function that only moves keeps the lines that
+    // its panics name: no two programs may have the same `main`.
+    _ = writeln!(maker.text, "\nfn main() {{\n    // Program {seed}.\n    std::panic::set_hook(Box::new(|_| {{}}));");
     for number in 0..FUNCTIONS {
         _ = writeln!(maker.text, "    for (x, y) in [(0, 1), (5, 3), (1000, 77)] {{\n        println!(\"f{number} {{}}\", f{number}(x, y));\n    }}");
+    }
+    maker.text.push_str("    std::panic::set_hook(Box::new(|info| print!(\"{}:{} \", info.location().unwrap().line(), info.location().unwrap().column())));\n");
+    for number in 0..LOOPS {
+        _ = writeln!(maker.text, "    show_loop(l{number});");
+    }
+    for number in 0..MOVES {
+        _ = writeln!(maker.text, "    show_moves(m{number});");
     }
     maker.text.push_str("}\n");
     maker.text
@@ -210,7 +315,7 @@ impl Maker {
 
     fn statement(&mut self, depth: u32) {
         let is_deep: bool = depth >= DEPTH_AT_MOST;
-        match self.below(if is_deep { 10 } else { 19 }) {
+        match self.below(if is_deep { 10 } else { 21 }) {
             0..5 => {
                 let ty: Type = TYPES[self.below(TYPES.len() as u32) as usize].0;
                 let Some(to) = self.target(ty) else { return };
@@ -289,6 +394,7 @@ impl Maker {
                 self.line(depth, "}");
             }
             16 | 17 => self.keep(depth),
+            18 | 19 => self.watch(depth),
             _ => {
                 let Some(many) = self.target(Type::Many) else { return };
                 let value: String = self.value(Type::Number, 1);
@@ -320,6 +426,150 @@ impl Maker {
         self.block(depth + 1, 2);
         self.line(depth + 1, &format!("{asks} {{ sum = sum.wrapping_mul(31) ^ {old}; }}"));
         self.line(depth, "}");
+        self.turns.truncate(known);
+    }
+
+    /// A function that takes a `Case` apart and puts it together again.
+    fn moves(&mut self, number: u32) {
+        /// The parts that move alone.
+        const PARTS: [&str; 4] = ["case.one", "case.two.0", "case.two.1", "case.three"];
+        _ = writeln!(self.text, "\nfn m{number}(x: u32) {{");
+        self.line(0, "let mut case: Case = case(x * 7);");
+        self.line(0, "let mut list: [Loud; 3] = [loud(x), loud(x + 1), loud(x + 2)];");
+        self.line(0, "let mut boxed: Box<(Loud, Loud)> = Box::new((loud(x + 3), loud(x + 4)));");
+        self.line(0, "let mut maybe: Option<Loud> = None;");
+        let mut may_lack: [bool; 4] = [false; 4];
+        for _ in 0..4 + self.below(9) {
+            let (new, at): (String, usize) = (format!("loud(x * {} + {})", 1 + self.below(9), self.below(90)), self.below(4) as usize);
+            let part: &str = PARTS[at];
+            let when: String = format!("x % {} {} {}", 2 + self.below(4), ["==", "!=", "<"][self.below(3) as usize], self.below(3));
+            match self.below(14) {
+                0 | 1 => {
+                    let new: String = if at == 3 { new.replacen("loud", "held", 1) } else { new };
+                    self.line(0, &format!("{part} = {new};"));
+                    may_lack[at] = false;
+                }
+                2 | 3 if !may_lack[at] => {
+                    self.line(0, &format!("if {when} {{ drop({part}); }}"));
+                    may_lack[at] = true;
+                }
+                4 if !may_lack[at] => {
+                    let name: String = self.new_name();
+                    self.line(0, &format!("let {name} = {part};"));
+                    may_lack[at] = true;
+                }
+                5 if !may_lack[3] => {
+                    self.line(0, &format!("if {when} {{"));
+                    self.line(1, "match case.three {");
+                    self.line(2, "Held::Two(one, _) => print!(\"{} \", one.number),");
+                    self.line(2, "Held::Boxed(both, _) => {");
+                    self.line(3, "let second = both.1;");
+                    self.line(3, "print!(\"{} \", second.number);");
+                    self.line(3, &format!("case.one = {new};"));
+                    self.line(2, "}");
+                    self.line(2, "Held::Nothing => maybe = None,");
+                    self.line(2, "_ => {}");
+                    self.line(1, "}");
+                    self.line(0, "}");
+                    may_lack[3] = true;
+                }
+                6 if at < 3 && !may_lack[at] => self.line(0, &format!("put(&mut {part}, {new});")),
+                7 => self.line(0, &format!("maybe = if {when} {{ Some({new}) }} else {{ None }};")),
+                8 => self.line(0, &format!("list[(x % 3) as usize] = {new};")),
+                9 => self.line(0, &format!("boxed.{} = {new};", at % 2)),
+                10 => self.line(0, &format!("if {when} {{ panic!(\"here\"); }}")),
+                11 => {
+                    self.line(0, "case = self::case(x);");
+                    may_lack = [false; 4];
+                }
+                12 if !may_lack[0] => self.line(0, &format!("for turn in 0..3 {{ case.one = loud(x + turn); if {when} {{ maybe = Some({new}); }} }}")),
+                _ => self.line(0, "if let Some(one) = maybe.take() { print!(\"{} \", one.number); }"),
+            }
+        }
+        self.line(0, "print!(\"end \");");
+        self.text.push_str("}\n");
+    }
+
+    /// A function that is one small loop, with sums of one type.
+    fn loop_over_list(&mut self, number: u32) {
+        let ty: &str = ["u8", "u16", "u32", "u64", "usize", "i8", "i32", "i64"][self.below(8) as usize];
+        _ = writeln!(self.text, "\nfn l{number}(list: &[u8], from: usize, until: usize, to: &mut [u8; 9]) -> String {{");
+        // Now and then so near to the largest number that a turn is too much.
+        let start: String = match self.below(3) {
+            0 => format!("{ty}::MAX - {}", 5 + self.below(60)),
+            _ => self.below(20).to_string(),
+        };
+        self.line(0, &format!("let (mut sum, mut count): ({ty}, {ty}) = ({start}, 0);"));
+        let step: u32 = 1 + self.below(3);
+        let (before, head, after): (&str, String, String) = match self.below(8) {
+            0 | 1 => ("", "for at in from..until {".into(), String::new()),
+            2 => ("", "for at in from..=until {".into(), String::new()),
+            3 => ("", "for at in (from..until).rev() {".into(), String::new()),
+            4 => ("let mut at: usize = from;", "while at < until {".into(), format!("at += {step};")),
+            5 => ("let mut at: usize = from.min(until);", "while at != until {".into(), "at += 1;".into()),
+            6 => ("let mut at: usize = until;", "while at > from {".into(), format!("at -= {step};")),
+            _ => ("", "for (at, one) in list.iter().enumerate().skip(from) {".into(), "sum ^= (*one & 1) as TYPE;".replace("TYPE", ty)),
+        };
+        self.line(0, before);
+        self.line(0, &head);
+        for _ in 0..1 + self.below(5) {
+            let near: String = match self.below(4) {
+                0 => format!("at - {}", 1 + self.below(2)),
+                1 => format!("at + {}", 1 + self.below(3)),
+                2 => format!("at * {} + 1", 1 + self.below(2)),
+                _ => "at".into(),
+            };
+            let more: u32 = self.below(9);
+            let text: String = match self.below(9) {
+                0 | 1 => format!("sum += list[{near}] as {ty};"),
+                2 => format!("sum = sum.wrapping_add(list[{near}] as {ty});"),
+                3 => format!("to[at % 11] = list[{near}];"),
+                4 => format!("count += (matches!(list[{near}], 3..=5 | 9) && {more} < at) as {ty};"),
+                5 => format!("count += {more};"),
+                6 => format!("sum += list[{near}] as {ty} + list[at] as {ty};"),
+                7 => format!("count ^= if list[at] == {more} {{ (list[{near}] > {more}) as {ty} }} else {{ (sum > 90) as {ty} }};"),
+                _ => format!("to[0] += (list[{near}] % 7 < 3) as u8;"),
+            };
+            self.line(1, &text);
+        }
+        self.line(1, &after);
+        self.line(0, "}");
+        self.line(0, "format!(\"{sum} {count}\")");
+        self.text.push_str("}\n");
+    }
+
+    /// A loop that changes a value which a panic drops, and that may panic at
+    /// a sum, an index or a division.
+    fn watch(&mut self, depth: u32) {
+        let (watch, turn): (String, String) = (self.new_name(), self.new_name());
+        let known: usize = self.turns.len();
+        self.line(depth, "let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {");
+        let (count, pair, maybe): (String, String, String) = (self.simple(Type::Number), self.simple(Type::Pair), self.simple(Type::Maybe));
+        self.line(depth + 1, &format!("let mut {watch} = Watch {{ count: {count}, pair: {pair}, maybe: {maybe}, more: ([1, 2], false) }};"));
+        let turns: u32 = 2 + self.below(7);
+        self.line(depth + 1, &format!("for {turn} in 0..{turns}u32 {{"));
+        self.turns.push(turn);
+        for _ in 0..2 + self.below(5) {
+            let (number, at): (String, u32) = (self.value(Type::Number, 1), self.below(2));
+            let text: String = match self.below(11) {
+                0 => format!("{watch}.count += {number} % 9;"),
+                1 => format!("{watch}.count = SMALL[({number} % 6) as usize];"),
+                2 => format!("{watch}.pair.left = 100 / ({number} % 7);"),
+                3 => format!("{watch}.pair.both.{at} -= {number} % 3;"),
+                4 => format!("{watch}.maybe = Some({number});"),
+                5 => format!("if {} {{ {watch}.maybe = None; }}", self.value(Type::Bool, 1)),
+                6 => format!("{watch}.more.0[{at}] = {number};"),
+                7 => format!("{watch}.more = ([{watch}.count, {number}], {});", self.value(Type::Bool, 1)),
+                8 => format!("{watch}.pair.turn();"),
+                9 => format!("if {} {{ {watch} = Watch {{ count: {number}, pair: {watch}.pair, maybe: None, more: ([3, 4], true) }}; }}", self.value(Type::Bool, 1)),
+                _ => format!("{watch}.more.0[({number} % 3) as usize] += 1;"),
+            };
+            self.line(depth + 2, &text);
+        }
+        self.line(depth + 1, "}");
+        self.line(depth + 1, &format!("{watch}.count"));
+        self.line(depth, "}));");
+        self.line(depth, "sum = sum.wrapping_mul(31) ^ caught.unwrap_or(5);");
         self.turns.truncate(known);
     }
 

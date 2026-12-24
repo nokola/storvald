@@ -734,8 +734,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why });
                 self.start_again();
             }
-            Said::Message(FromPlayer::Panicked(panic)) => {
+            Said::Message(FromPlayer::Panicked(mut panic)) => {
                 self.after_panic = AfterPanic::Waits;
+                self.project.iter().for_each(|Opened { project, .. }| project.move_to_lines_now(&mut panic));
                 (self.on_news)(News::Panicked(panic));
             }
             Said::Message(FromPlayer::Finished { code, panicked, .. }) => {

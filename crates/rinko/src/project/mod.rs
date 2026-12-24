@@ -27,6 +27,7 @@ mod imports;
 mod kept;
 mod last;
 mod left_out;
+mod lines_now;
 mod load;
 mod made;
 mod manifest;
@@ -51,7 +52,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use hir_def::AdtId;
-use rinko_player::message::Change;
+use rinko_player::message::{Change, Panic};
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
@@ -359,6 +360,11 @@ impl Project {
     /// See `Sources::tidy`.
     pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
         self.sources.tidy()
+    }
+
+    /// Puts the lines that a panic names where they are in the source now.
+    pub fn move_to_lines_now(&self, panic: &mut Panic) {
+        self.made.move_to_lines_now(&self.sources.loaded.db, panic);
     }
 
     /// The name to run (`ToPlayer::Run`). `None`: the program has no `main`.

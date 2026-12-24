@@ -46,6 +46,14 @@ pub fn places_of_end<'db>(end: &mut End<'db>, each: Each<'_, 'db>) {
     }
 }
 
+/// What a panic reads.
+pub fn places_of_cleanup<'db>(cleanup: &mut Cleanup<'db>, each: Each<'_, 'db>) {
+    if cleanup.parts.is_empty() {
+        each(&mut cleanup.place, Access::Read);
+    }
+    cleanup.parts.iter_mut().for_each(|part| place_of_operand(&mut part.value, each));
+}
+
 fn place_of_operand<'db>(operand: &mut Operand<'db>, each: Each<'_, 'db>) {
     match operand {
         Operand::Copy(place) | Operand::Move(place) => each(place, Access::Read),

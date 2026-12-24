@@ -5,9 +5,13 @@
 //! overflow, and a sum with a check is one that machine code can neither move
 //! out of a loop nor put into an address.
 
+mod range;
+
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 
+pub(super) use self::range::Range;
+use self::range::{sum, without};
 use super::Checks;
 use super::jumps::{Before, before_each};
 use super::locals::About;
@@ -22,44 +26,6 @@ const BLOCKS_TIMES_NUMBERS_AT_MOST: usize = 40_000;
 const LOOKS_UNTIL_ANY: usize = 3;
 const LOOKS_AT_MOST: usize = 12;
 const LOOKS_AGAIN_AT_MOST: usize = 6;
-
-/// Both ends are in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Range {
-    low: i128,
-    high: i128,
-}
-
-impl Range {
-    fn only(number: i128) -> Range {
-        Range { low: number, high: number }
-    }
-
-    fn is_empty(self) -> bool {
-        self.low > self.high
-    }
-
-    fn is_in(self, other: Range) -> bool {
-        other.low <= self.low && self.high <= other.high
-    }
-
-    fn with(self, other: Range) -> Range {
-        Range { low: self.low.min(other.low), high: self.high.max(other.high) }
-    }
-
-    fn within(self, other: Range) -> Range {
-        Range { low: self.low.max(other.low), high: self.high.min(other.high) }
-    }
-
-    /// Of all four corners.
-    fn product(self, other: Range) -> Range {
-        let corner = |one: i128, other: i128| one.saturating_mul(other);
-        let corners: [i128; 4] = [corner(self.low, other.low), corner(self.low, other.high), corner(self.high, other.low), corner(self.high, other.high)];
-        Range { low: corners.into_iter().min().unwrap_or(i128::MIN), high: corners.into_iter().max().unwrap_or(i128::MAX) }
-    }
-}
-
-const BOOL: Range = Range { low: 0, high: 1 };
 
 /// What is known at one place, by a local's number in `Finder`.
 type Known = Vec<Range>;
@@ -107,7 +73,7 @@ pub(super) fn leave_out_checks<'db>(world: &World<'db>, steps: &mut Steps<'db>, 
     let mut find = Finder { world, checks, locals: &locals, numbers: vec![None; locals.len()], any: Vec::new() };
     for (index, (local, about)) in locals.iter().zip(about).enumerate() {
         if !about.is_borrowed
-            && let Some(any) = find.any_of(local.ty)
+            && let Some(any) = Range::of_type(world, local.ty)
         {
             find.numbers[index] = Some(find.any.len() as u32);
             find.any.push(any);
@@ -148,7 +114,7 @@ impl<'db> Finder<'_, 'db> {
             return true;
         }
         let Some((op, left, right)) = checked_sum(step, self.checks) else { return false };
-        let (Some(any), Some(one), Some(other)) = (type_of_operand(self.world, self.locals, left).and_then(|ty| self.any_of(ty)), self.range(left, known), self.range(right, known)) else { return false };
+        let (Some(any), Some(one), Some(other)) = (type_of_operand(self.world, self.locals, left).and_then(|ty| Range::of_type(self.world, ty)), self.range(left, known), self.range(right, known)) else { return false };
         if !sum(op, one, other).is_in(any) {
             return false;
         }
@@ -176,24 +142,6 @@ impl<'db> Finder<'_, 'db> {
             BinaryOp::Eq => decided(is_not_above && is_not_below, is_below || is_above),
             _ => decided(is_below || is_above, is_not_above && is_not_below),
         }
-    }
-
-    /// All numbers of a type. `None`: it is no whole number, or too large a
-    /// one to work with here.
-    fn any_of(&self, ty: Ty<'db>) -> Option<Range> {
-        let is_signed: bool = match ty.kind() {
-            TyKind::Bool => return Some(BOOL),
-            TyKind::Char => return Some(Range { low: 0, high: i128::from(u32::from(char::MAX)) }),
-            TyKind::Int(_) => true,
-            TyKind::Uint(_) => false,
-            _ => return None,
-        };
-        let bits: u64 = self.world.layout(ty).ok()?.size_bytes() * 8;
-        Some(match (bits, is_signed) {
-            (65.., _) => return None,
-            (_, true) => Range { low: -(1 << (bits - 1)), high: (1 << (bits - 1)) - 1 },
-            (_, false) => Range { low: 0, high: (1 << bits) - 1 },
-        })
     }
 
     // ---- the ways through the function
@@ -446,13 +394,13 @@ impl<'db> Finder<'_, 'db> {
         match value {
             Value::Use(from) => self.range(from, known),
             Value::Cast { how: Cast::Number, from, to } => {
-                let (range, any): (Range, Range) = (self.range(from, known)?, self.any_of(*to)?);
+                let (range, any): (Range, Range) = (self.range(from, known)?, Range::of_type(self.world, *to)?);
                 range.is_in(any).then_some(range)
             }
             Value::Len(place) => self.length_of(type_of_place(self.world, self.locals, place)?, *place.path == [Part::Deref] && self.is_reference(place.local)),
             Value::Binary { op, left, right } => {
                 let (one, other): (Range, Range) = (self.range(left, known)?, self.range(right, known)?);
-                let any: Range = self.any_of(type_of_operand(self.world, self.locals, left)?)?;
+                let any: Range = Range::of_type(self.world, type_of_operand(self.world, self.locals, left)?)?;
                 self.binary(*op, one, other, any, is_checked)
             }
             _ => None,
@@ -492,7 +440,7 @@ impl<'db> Finder<'_, 'db> {
             TyKind::Array(_, count) => Some(Range::only(i128::from(self.world.usize_of(count).ok()?))),
             // A raw pointer can say any length.
             TyKind::Slice(item) if is_reference => {
-                let most: Range = self.any_of(self.world.interner().default_types().types.isize)?;
+                let most: Range = Range::of_type(self.world, self.world.interner().default_types().types.isize)?;
                 match self.world.layout(item).ok()?.size_bytes() {
                     0 => None,
                     size => Some(Range { low: 0, high: most.high / i128::from(size) }),
@@ -512,13 +460,13 @@ impl<'db> Finder<'_, 'db> {
             Operand::Constant(Constant::Bits { bits, ty }) => self.number(*bits, *ty).map(Range::only),
             _ => match self.numbers_at(whole_local(operand)) {
                 Some(at) => Some(known[at]),
-                None => self.any_of(type_of_operand(self.world, self.locals, operand)?),
+                None => Range::of_type(self.world, type_of_operand(self.world, self.locals, operand)?),
             },
         }
     }
 
     fn number(&self, bits: u128, ty: Ty<'db>) -> Option<i128> {
-        let any: Range = self.any_of(ty)?;
+        let any: Range = Range::of_type(self.world, ty)?;
         let bits: i128 = low_bytes(bits, self.world.layout(ty).ok()?.size_bytes()) as i128;
         // Below 0: the bits of the largest numbers without a sign.
         Some(if bits > any.high { bits - (any.high - any.low + 1) } else { bits })
@@ -526,15 +474,6 @@ impl<'db> Finder<'_, 'db> {
 
     fn numbers_at(&self, local: Option<LocalId>) -> Option<usize> {
         self.numbers[local?.0 as usize].map(|at| at as usize)
-    }
-}
-
-/// Before it is cut to what the type can be.
-fn sum(op: BinaryOp, one: Range, other: Range) -> Range {
-    match op {
-        BinaryOp::Add | BinaryOp::AddWraps => Range { low: one.low + other.low, high: one.high + other.high },
-        BinaryOp::Sub | BinaryOp::SubWraps => Range { low: one.low - other.high, high: one.high - other.low },
-        _ => one.product(other),
     }
 }
 
@@ -548,11 +487,6 @@ fn narrowed(at: Option<usize>, to: Range, known: &Known) -> Option<Known> {
         }
     }
     Some(known)
-}
-
-/// Without a number at one of its ends.
-fn without(range: Range, number: i128) -> Range {
-    Range { low: range.low + i128::from(range.low == number), high: range.high - i128::from(range.high == number) }
 }
 
 fn whole_local(operand: &Operand<'_>) -> Option<LocalId> {

@@ -151,9 +151,9 @@ fn nearest(mut sessions: Vec<Session>, folder: &Path) -> Result<Option<Session>,
 
 /// Sends `line`, and waits until the session says that it heard it.
 fn say_to_session(port: u16, line: &Value) -> io::Result<BufReader<TcpStream>> {
-    let mut stream: TcpStream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), TIME_TO_HEAR)?;
+    let stream: TcpStream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), TIME_TO_HEAR)?;
     stream.set_nodelay(true)?;
-    write_line(&mut stream, line)?;
+    write_line(&stream, line)?;
     stream.set_read_timeout(Some(TIME_TO_HEAR))?;
     let mut from: BufReader<TcpStream> = BufReader::new(stream);
     if read_line(&mut from).is_none_or(|heard| heard["heard"] != true) {
@@ -171,11 +171,11 @@ fn target_folder(folder: &Path) -> Option<PathBuf> {
     described["target_directory"].as_str().map(PathBuf::from)
 }
 
-fn write_line(to: &mut TcpStream, line: &Value) -> io::Result<()> {
+fn write_line(mut to: &TcpStream, line: &Value) -> io::Result<()> {
     to.write_all(format!("{line}\n").as_bytes())
 }
 
-fn read_line(from: &mut BufReader<TcpStream>) -> Option<Value> {
+fn read_line(from: &mut impl BufRead) -> Option<Value> {
     let mut line: String = String::new();
     from.take(MOST_BYTES).read_line(&mut line).ok()?;
     serde_json::from_str(&line).ok()

@@ -13,7 +13,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::bodies::KeptShort;
 use super::made::{KeptInstance, Made};
 use super::round::Round;
-use crate::shorten::Short;
 
 impl Made {
     /// Those that the round has to make too. Ask before `keep`.
@@ -38,7 +37,7 @@ impl Made {
         while !open.is_empty() {
             let changed: FxHashMap<KeptInstance, bool> = mem::take(&mut open);
             for (caller, kept) in self.open_shorts() {
-                let Some(now) = kept.short.uses.iter().find_map(|one| changed.get(one)) else { continue };
+                let Some(now) = kept.links.uses.iter().find_map(|one| changed.get(one)) else { continue };
                 // It may take long because of another call too. Then its callers
                 // are made again for nothing.
                 if callers.insert(*caller) && kept.short.waits != *now {
@@ -57,7 +56,7 @@ impl Made {
         if new.is_empty() {
             return Vec::new();
         }
-        self.open_shorts().filter(|(_, kept)| kept.short.passed_over.iter().any(|one| new.contains(one))).map(|(caller, _)| *caller).collect()
+        self.open_shorts().filter(|(_, kept)| kept.links.passed_over.iter().any(|one| new.contains(one))).map(|(caller, _)| *caller).collect()
     }
 
     /// Those in a circle with a function that calls one that it did not call
@@ -67,11 +66,11 @@ impl Made {
             let kept: Option<&KeptShort> = round.shorts.get(of).map_or_else(|| self.shorts.get(of), Option::as_ref);
             kept.filter(|kept| !kept.origin.is_settled)
         };
-        let uses = |of: &KeptInstance| -> &[KeptInstance] { short_of(of).map_or(&[], |kept| &kept.short.uses) };
+        let uses = |of: &KeptInstance| -> &[KeptInstance] { short_of(of).map_or(&[], |kept| &kept.links.uses) };
         let is_old = |of: &KeptInstance| !round.shorts.contains_key(of) && short_of(of).is_some();
         let has_new_use = |of: &&KeptInstance| {
-            let before: Option<&Short<'_>> = self.shorts.get(of).map(|kept| &*kept.short);
-            uses(of).iter().any(|one| is_old(one) && !before.is_some_and(|before| before.uses.contains(one)))
+            let before: &[KeptInstance] = self.shorts.get(of).map_or(&[], |kept| &kept.links.uses);
+            uses(of).iter().any(|one| is_old(one) && !before.contains(one))
         };
         let from: Vec<KeptInstance> = round.shorts.keys().filter(has_new_use).copied().collect();
         circles(from, |of| uses(&of).to_vec()).into_iter().flatten().filter(is_old).collect()
@@ -83,15 +82,15 @@ impl Made {
         if of.is_empty() {
             return of;
         }
-        let mut users: FxHashMap<KeptInstance, Vec<KeptInstance>> = FxHashMap::default();
+        let mut users: FxHashMap<&KeptInstance, Vec<&KeptInstance>> = FxHashMap::default();
         for (user, kept) in self.open_shorts() {
-            kept.short.copied.iter().for_each(|one| users.entry(*one).or_default().push(*user));
+            kept.links.copied.iter().for_each(|one| users.entry(one).or_default().push(user));
         }
         let mut found: FxHashSet<KeptInstance> = of;
         let mut open: Vec<KeptInstance> = found.iter().copied().collect();
         while let Some(next) = open.pop() {
             let circle = self.shorts.get(&next).into_iter().flat_map(|kept| kept.circle.iter());
-            open.extend(circle.chain(users.get(&next).into_iter().flatten()).copied().filter(|one| found.insert(*one)));
+            open.extend(circle.chain(users.get(&next).into_iter().flatten().copied()).copied().filter(|one| found.insert(*one)));
         }
         found
     }

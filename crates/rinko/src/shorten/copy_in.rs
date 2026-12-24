@@ -64,7 +64,7 @@ pub(super) fn copy_in<'db>(world: &World<'db>, into: &mut Steps<'db>, about: &[A
     into.scopes.extend(from.scopes.iter().map(|scope| Scope { called_at: numbers.span(scope.called_at), ..*scope }));
     into.cleanups.extend(from.cleanups.iter().map(|cleanup| {
         let mut cleanup: Cleanup<'db> = cleanup.clone();
-        numbers.place(&mut cleanup.place);
+        visit::places_of_cleanup(&mut cleanup, &mut |place, _| numbers.place(place));
         cleanup.flag = cleanup.flag.map(|flag| FlagId(numbers.first_flag + flag.0));
         cleanup.then = numbers.cleanup(cleanup.then, at_panic);
         cleanup

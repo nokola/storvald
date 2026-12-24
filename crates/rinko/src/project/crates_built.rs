@@ -1,6 +1,7 @@
 //! All that cargo and rustc do before a project's source can be read: at its
 //! start, and again when its crates change.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -23,6 +24,9 @@ pub struct CratesBuilt {
     pub prepared: Prepared,
 }
 
+/// The step that takes long. Storvald knows it by these words.
+const BUILDS_THE_CRATES: &str = "building the crates your app uses";
+
 impl CratesBuilt {
     /// What is as it was at an earlier start is not done again. `runs_scripts`:
     /// also the build scripts whose files alone changed since they ran.
@@ -44,12 +48,21 @@ impl CratesBuilt {
         let (crates, built) = std::thread::scope(|scope| {
             let crates = said.map(|said| scope.spawn(|| Crates::ask(options, &metadata, said, before.as_ref().and_then(Answers::crates_of_same_rust))));
             let built = (|| {
-                let tells = |news: BuildNews<'_>| on_step(match news {
-                    BuildNews::Waits => Opening::Step("waiting for another project's build to finish"),
-                    BuildNews::Cargo(news) => Opening::Cargo(news),
-                });
+                let has_waited: Cell<bool> = Cell::new(false);
+                let tells = |news: BuildNews<'_>| match news {
+                    BuildNews::Waits => {
+                        has_waited.set(true);
+                        on_step(Opening::Step("waiting for another project's build to finish"));
+                    }
+                    BuildNews::Cargo(news) => {
+                        if has_waited.take() {
+                            on_step(Opening::Step(BUILDS_THE_CRATES));
+                        }
+                        on_step(Opening::Cargo(news));
+                    }
+                };
                 let build_folder = BuildFolder::of_user(&tells)?;
-                on_step(Opening::Step("building the crates your app uses"));
+                on_step(Opening::Step(BUILDS_THE_CRATES));
                 let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &build_folder)?;
                 on_step(Opening::Step("running your app's build scripts"));
                 let mut prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &build_folder)?;

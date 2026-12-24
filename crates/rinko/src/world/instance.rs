@@ -68,6 +68,9 @@ pub enum What<'db> {
     Drop(Ty<'db>),
     /// The same without the type's own `Drop`: only what its fields hold.
     DropParts(Ty<'db>),
+    /// Moves a value of this type to an address. Gets a `*mut` to both, the
+    /// address first (`CleanupWhat::PutInPlace`).
+    PutInPlace(Ty<'db>),
     /// `Clone::clone` of a type whose copy the compiler writes: a tuple, an
     /// array, a closure.
     Clone(Ty<'db>),
@@ -485,6 +488,10 @@ impl<'db> World<'db> {
             What::Allocator(_) => Signature { convention: Convention::C, ..rust(vec![Ty::new_ptr(interner, self.allocator_type()?, Mutability::Mut)], types.unit) },
             What::Main(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.i32) },
             What::Drop(ty) | What::DropParts(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
+            What::PutInPlace(ty) => {
+                let both: Ty<'db> = Ty::new_tup(interner, &[Ty::new_ptr(interner, ty, Mutability::Mut), ty]);
+                rust(vec![Ty::new_ptr(interner, both, Mutability::Mut)], types.unit)
+            }
             What::Clone(ty) => rust(vec![reference(ty, Mutability::Not)], ty),
             What::Derived { id, method } => self.signature_of_derived(id, method, instance.args)?,
             What::Const(_) | What::Static(_) | What::Promoted { .. } => rust(vec![Ty::new_ptr(interner, types.u8, Mutability::Mut)], types.unit),

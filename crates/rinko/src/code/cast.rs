@@ -96,7 +96,11 @@ impl<'db> Maker<'_, 'db> {
             (std::cmp::Ordering::Equal, _) => value,
             (std::cmp::Ordering::Greater, _) => self.bcx.ins().ireduce(to, value),
             (std::cmp::Ordering::Less, true) => self.bcx.ins().sextend(to, value),
-            (std::cmp::Ordering::Less, false) => self.bcx.ins().uextend(to, value),
+            (std::cmp::Ordering::Less, false) => match self.wide.get(&value) {
+                Some(wide) if to == types::I64 => *wide,
+                Some(wide) if to.bits() < 64 => self.bcx.ins().ireduce(to, *wide),
+                _ => self.bcx.ins().uextend(to, value),
+            },
         }
     }
 

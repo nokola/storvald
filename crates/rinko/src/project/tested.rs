@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hir_def::StaticId;
-use rinko_player::message::{Change, NamedTest, TESTS};
+use rinko_player::message::{Change, NamedTest, Panic, TESTS};
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
@@ -332,6 +332,11 @@ impl TestedProject {
     /// What runs the program's tests.
     fn roots_of(&self, program: usize) -> impl Iterator<Item = KeptInstance> {
         self.tests.iter().zip(&self.roots).filter(move |(test, _)| test.program == program).map(|(_, root)| *root)
+    }
+
+    /// Puts the lines that a panic names where they are in the source now.
+    pub fn move_to_lines_now(&self, panic: &mut Panic) {
+        self.made.move_to_lines_now(&self.sources.loaded.db, panic);
     }
 
     // ---- what runs

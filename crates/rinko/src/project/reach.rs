@@ -10,19 +10,20 @@ mod places;
 mod tests;
 mod within;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use base_db::Crate;
 use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
 use intern::Symbol;
-use rustc_hash::FxHashSet;
-use syntax::SourceFile;
+use rustc_hash::{FxHashMap, FxHashSet};
 use syntax::ast::{self, AstNode, HasName};
+use syntax::{SourceFile, TextSize};
 use vfs::FileId;
 
 use super::bodies::{BodyNames, Cause};
-use super::change::{self, Parts, These, User, users_of, users_of_static, users_of_type};
+use super::change::{self, NamesFromOutside, Parts, SearchFor, These, User, users_of, users_of_static, users_of_type};
 use super::files::{self, Files};
 use super::made::Made;
 use super::redo::Redo;
@@ -46,8 +47,8 @@ pub struct Edited {
     pub called: Vec<ErasedAstId>,
     /// Of those with another value alone.
     pub value_names: Vec<String>,
-    /// Of statics that start with another value.
-    pub static_names: Vec<String>,
+    /// Those that start with another value.
+    pub statics: Vec<StaticPlace>,
     /// Of types with something else inside.
     pub type_names: Vec<String>,
     /// Variants that are new or gone, each after the name of its enum.
@@ -91,7 +92,7 @@ impl Edited {
         }
         for of in these.statics.iter().map(|at| &parts.statics[*at]) {
             self.reads.extend(places.all(of).map(Read::Value).chain(places.inside(of.syntax())));
-            self.static_names.extend(of.name().map(|name| change::plain(name.text()).to_string()));
+            self.statics.extend(StaticPlace::of(id, of));
         }
         for ty in these.types.iter().map(|at| &parts.types[*at]) {
             // It makes what it wants of the type.
@@ -117,17 +118,44 @@ impl Edited {
     }
 }
 
+/// A static of the project.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct StaticPlace {
+    file: FileId,
+    start: TextSize,
+    name: String,
+}
+
+impl StaticPlace {
+    fn of(file: FileId, of: &ast::Static) -> Option<StaticPlace> {
+        Some(StaticPlace { file, start: of.syntax().text_range().start(), name: change::plain(of.name()?.text()).to_string() })
+    }
+}
+
+/// For each file that was searched, until it is edited: where to look at all.
+#[derive(Default)]
+pub struct Searched(RefCell<FxHashMap<FileId, NamesFromOutside>>);
+
+impl Searched {
+    pub fn forget(&mut self, file: FileId) {
+        self.0.get_mut().remove(&file);
+    }
+}
+
 pub struct Reach<'a> {
     pub db: &'a RootDatabase,
     pub live: &'a [Crate],
     pub files: &'a Files,
     pub made: &'a Made,
+    /// Of this edit: rust-analyzer has just read them.
+    pub edited: Vec<FileId>,
+    pub searched: &'a Searched,
 }
 
 impl Reach<'_> {
     /// All that has to be made again.
     pub fn of(self, edited: Edited) -> Redo {
-        let Edited { reads, names, function_names, called, value_names, static_names, type_names, variants, imports, new_names, trait_names, method_names } = edited;
+        let Edited { reads, names, function_names, called, value_names, statics, type_names, variants, imports, new_names, trait_names, method_names } = edited;
         let reaches_others: bool = [&names, &function_names, &value_names, &type_names, &trait_names].iter().any(|names| !names.is_empty()) || !called.is_empty() || !new_names.is_empty();
         let trait_names: FxHashSet<Symbol> = trait_names.iter().map(|name| Symbol::intern(name)).collect();
         let mut search = Search { reach: self, redo: Redo { reads, reaches_others, trait_names, ..Redo::default() }, open: Vec::new(), meanings: FxHashSet::default(), values: FxHashSet::default(), called: FxHashSet::default(), types: FxHashSet::default() };
@@ -138,14 +166,21 @@ impl Reach<'_> {
         search.meanings.extend(method_names.iter().map(|name| Symbol::intern(name)));
         search.types = search.redo.reads.iter().filter(|read| matches!(read, Read::Type(_))).map(|read| read.place()).collect();
         search.variants(variants);
-        if search.types(type_names) && search.statics(static_names) && search.imports(imports) && search.new_items(new_names) && search.all() { search.redo } else { Redo::everything() }
+        if search.types(type_names) && search.statics(statics) && search.imports(imports) && search.new_items(new_names) && search.all() { search.redo } else { Redo::everything() }
+    }
+
+    /// The project's source files with this word in them, each with its text.
+    fn files_with<'a>(&'a self, word: &'a str) -> impl Iterator<Item = (FileId, &'a str)> {
+        let source = self.files.live().filter(|(_, path)| files::is_rust(path));
+        source.map(|(id, _)| (id, db_text(self.db, id))).filter(move |(_, text)| text.contains(word))
     }
 
     /// `find`: what in one file is made of `name`.
-    fn in_files<T>(&self, name: &str, find: fn(&str, &SourceFile, &str) -> Vec<T>) -> Vec<(FileId, T)> {
-        let source = self.files.live().filter(|(_, path)| path.extension().is_some_and(|it| it == "rs"));
-        let texts = source.map(|(id, _)| (id, db_text(self.db, id)));
-        let found = texts.filter(|(_, text)| text.contains(name)).map(|(id, text)| (id, find(name, &parsed(self.db, id), text)));
+    fn in_files<T>(&self, name: &str, search: SearchFor, find: fn(&str, &SourceFile, &str) -> Vec<T>) -> Vec<(FileId, T)> {
+        let mut searched = self.searched.0.borrow_mut();
+        let mut can_find = |id: FileId| self.edited.contains(&id) || searched.entry(id).or_insert_with(|| NamesFromOutside::of(&parsed(self.db, id))).has(name, search);
+        let files: Vec<(FileId, &str)> = self.files_with(name).filter(|(id, _)| can_find(*id)).collect();
+        let found = files.into_iter().map(|(id, text)| (id, find(name, &parsed(self.db, id), text)));
         found.flat_map(|(id, users)| users.into_iter().map(move |user| (id, user))).collect()
     }
 }
@@ -217,20 +252,20 @@ impl Search<'_> {
         let (name, cause): (&Symbol, fn(Symbol) -> Cause) = match of {
             Cause::Called(_) => return true,
             Cause::Function(name) => {
-                let aliases: Vec<String> = self.reach.in_files(name.as_str(), change::aliases_of).into_iter().map(|(_, other)| other).collect();
+                let aliases: Vec<String> = self.reach.in_files(name.as_str(), SearchFor::Values, change::aliases_of).into_iter().map(|(_, other)| other).collect();
                 aliases.iter().for_each(|other| self.add(Cause::Function(Symbol::intern(other))));
                 return true;
             }
             Cause::Meaning(name) => (name, Cause::Meaning),
             Cause::Value(name) => (name, Cause::Value),
         };
-        let mut statics: Vec<String> = Vec::new();
-        for (file, user) in self.reach.in_files(name.as_str(), users_of) {
+        let mut statics: Vec<StaticPlace> = Vec::new();
+        for (file, user) in self.reach.in_files(name.as_str(), SearchFor::Values, users_of) {
             match user {
                 User::Nothing => {}
                 User::Alias(other) => self.add(cause(Symbol::intern(&other))),
                 User::Value(constant) => self.add(Cause::Value(Symbol::intern(&constant))),
-                User::Static(at) => statics.extend(self.static_at(file, at)),
+                User::Static(of) => statics.extend(self.static_in(file, &of)),
                 User::Anything => return false,
             }
         }
@@ -305,7 +340,7 @@ impl Search<'_> {
     /// `use Kind::*;` gives a new variant its name in place of something else.
     fn variants(&mut self, variants: Vec<(String, String)>) {
         for (name, variant) in variants {
-            if !self.reach.in_files(&name, |_, file, _| if change::has_star(file) { vec![()] } else { Vec::new() }).is_empty() {
+            if self.reach.files_with(&name).any(|(file, _)| change::has_star(&parsed(self.reach.db, file))) {
                 self.meanings.insert(Symbol::intern(&variant));
             }
         }
@@ -322,7 +357,7 @@ impl Search<'_> {
             }
             // For its size in the length of an array.
             self.values.insert(Symbol::intern(&name));
-            for (_, user) in self.reach.in_files(&name, users_of_type) {
+            for (_, user) in self.reach.in_files(&name, SearchFor::Types, users_of_type) {
                 match user {
                     User::Nothing => {}
                     User::Alias(other) => left.push(other),
@@ -335,18 +370,22 @@ impl Search<'_> {
     }
 
     /// Finds what gets its value from these statics.
-    fn statics(&mut self, names: Vec<String>) -> bool {
-        let mut left: Vec<String> = names;
-        let mut seen: FxHashSet<String> = FxHashSet::default();
-        while let Some(name) = left.pop() {
-            if !seen.insert(name.clone()) {
+    fn statics(&mut self, changed: Vec<StaticPlace>) -> bool {
+        let mut left: Vec<StaticPlace> = changed;
+        let mut seen: FxHashSet<StaticPlace> = FxHashSet::default();
+        while let Some(of) = left.pop() {
+            if !seen.insert(of.clone()) {
                 continue;
             }
-            for (file, user) in self.reach.in_files(&name, users_of_static) {
+            for (file, (user, own)) in self.reach.in_files(&of.name, SearchFor::Statics, users_of_static) {
+                // Each page has a `PAGE`.
+                if own.is_some_and(|own| StaticPlace::of(file, &own).as_ref() != Some(&of)) {
+                    continue;
+                }
                 match user {
                     User::Nothing => {}
                     User::Value(constant) => self.add(Cause::Value(Symbol::intern(&constant))),
-                    User::Static(at) => left.extend(self.static_at(file, at)),
+                    User::Static(of) => left.extend(self.static_in(file, &of)),
                     User::Alias(_) | User::Anything => return false,
                 }
             }
@@ -354,11 +393,10 @@ impl Search<'_> {
         true
     }
 
-    /// Has it made again. Returns its name.
-    fn static_at(&mut self, file: FileId, at: usize) -> Option<String> {
+    /// Has it made again.
+    fn static_in(&mut self, file: FileId, of: &ast::Static) -> Option<StaticPlace> {
         let places = Places::of(self.reach.db, self.reach.live, file);
-        let of: ast::Static = Parts::of(&places.tree).statics.swap_remove(at);
-        self.redo.reads.extend(places.all(&of).map(Read::Value));
-        of.name().map(|name| change::plain(name.text()).to_string())
+        self.redo.reads.extend(places.all(of).map(Read::Value));
+        StaticPlace::of(file, of)
     }
 }

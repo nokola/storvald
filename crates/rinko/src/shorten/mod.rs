@@ -6,13 +6,14 @@
 //! it is left in a release, and all of it in a debug build.
 //!
 //! How to read it: `circles` has the order in which functions are made. `fill`
-//! puts the real types in, `copy_in` the functions that are called. Then the others run in turns, until none finds anything:
-//! `separate` gives each value a local, `once` looks through references,
-//! `merge` makes one local of two, `split` gives each field a local, `ways`
-//! leaves out questions with a known answer, `unused` steps that nobody needs,
-//! `same` works nothing out twice, `ranges` knows which sums always fit,
-//! `choose` works a `bool` out without a jump, and `jumps` puts the blocks in
-//! order.
+//! puts the real types in, `copy_in` the functions that are called. Then the
+//! others run in turns, until none finds anything: `separate` gives each value
+//! a local, `once` looks through references, `merge` makes one local of two,
+//! `split` gives each field a local, `ways` leaves out questions with a known
+//! answer, `unused` steps that nobody needs, `same` works nothing out twice,
+//! `ranges` knows which sums always fit, `choose` works a `bool` out without a
+//! jump, and `jumps` puts the blocks in order. After that `loops` writes loops
+//! out, only for the function's own machine code.
 //!
 //! What the program does stays the same to the letter: each panic comes where
 //! it came, with the same text and the same place in the source.
@@ -24,6 +25,7 @@ mod fill;
 mod intrinsic;
 mod jumps;
 mod locals;
+mod loops;
 mod merge;
 mod once;
 mod paths;
@@ -47,9 +49,10 @@ use rustc_type_ir::inherent::IntoKind;
 use crate::code::{Bodies, number_of_constant, written};
 use crate::refusal::Refusal;
 use crate::steps::*;
-use crate::world::{Convention, Inlining, Instance, Resolved, Signature, What, World};
+use crate::world::{Convention, Inlining, Instance, Resolved, Signature, What, World, any_in};
 use jumps::{Before, before_each};
 pub use circles::MadeShort;
+pub(crate) use loops::{Unrolled, unrolled};
 use circles::Unfinished;
 use locals::{About, about_locals, count_again};
 use split::HasParts;
@@ -85,8 +88,8 @@ pub struct Short<'db> {
 
 /// A function with more steps than this is called, and not copied.
 const STEPS_AT_MOST: usize = 60;
-/// The same for one with `#[inline]`, for a closure and for one with
-/// `#[inline(always)]`.
+/// The same for one with `#[inline]`, for a closure and what gets one, and for
+/// one with `#[inline(always)]`.
 const ASKED_STEPS_AT_MOST: usize = 120;
 const CLOSURE_STEPS_AT_MOST: usize = 200;
 const ALWAYS_STEPS_AT_MOST: usize = 400;
@@ -106,10 +109,13 @@ const COPYING_TURNS_AT_MOST: usize = 12;
 
 /// How many steps a function may have to be copied into others. `None`: it is
 /// always called.
-fn steps_to_copy(world: &World<'_>, what: What<'_>, is_compiled: bool) -> Option<usize> {
-    match (what, is_compiled) {
+fn steps_to_copy<'db>(world: &World<'db>, instance: &Instance<'db>, is_compiled: bool) -> Option<usize> {
+    match (instance.what, is_compiled) {
         (What::Function(id), _) => match (world.inlining(id), is_compiled) {
             (Inlining::Never, _) | (Inlining::Unsaid, true) => None,
+            // Only where the closure is written can one call it: that is one
+            // place in most cases.
+            (Inlining::Unsaid, false) if instance.args.types().any(|ty| any_in(ty, &mut |part| matches!(part.kind(), TyKind::Closure(..)))) => Some(CLOSURE_STEPS_AT_MOST),
             (Inlining::Unsaid, false) => Some(STEPS_AT_MOST),
             (Inlining::Asked, _) => Some(ASKED_STEPS_AT_MOST),
             (Inlining::Always, _) => Some(ALWAYS_STEPS_AT_MOST),
@@ -121,13 +127,14 @@ fn steps_to_copy(world: &World<'_>, what: What<'_>, is_compiled: bool) -> Option
 }
 
 impl<'db> Short<'db> {
-    /// The same without its steps. `None`: others need them, to copy them.
+    /// The same without its steps and its lists. `None`: others need them, to copy
+    /// them.
     pub fn without_steps(&self) -> Option<Short<'db>> {
         if self.can_be_copied || !self.is_whole {
             return None;
         }
         let steps = Steps { locals: Vec::new(), param_count: 0, blocks: Vec::new(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), scopes: Vec::new() };
-        Some(Short { steps, copied: self.copied.clone(), uses: self.uses.clone(), passed_over: self.passed_over.clone(), is_whole: false, ..*self })
+        Some(Short { steps, copied: Vec::new(), uses: Box::default(), passed_over: Box::default(), is_whole: false, ..*self })
     }
 
     /// Whether one that passed this function over might copy it now.
@@ -244,7 +251,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
             &|steps, about, _| split::split(self.world, steps, about, &self.has_parts),
             &|steps, about, _| ways::follow(self.world, steps, about, &room),
         ];
-        let last_jobs: [Job<'_, 'db>; 2] = [&|steps, about, _| ranges::leave_out_checks(self.world, steps, &checks, about), &|steps, _, _| choose::choose(self.world, steps)];
+        let last_jobs: [Job<'_, 'db>; 2] = [&|steps, about, _| ranges::leave_out_checks(self.world, steps, &checks, about), &|steps, about, _| choose::choose(self.world, steps, about)];
         jumps::tidy(steps);
         let mut about: Vec<About> = about_locals(steps);
         // How many of them in a row had nothing to do.
@@ -411,7 +418,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
             Resolved::Compiled { instance, .. } => (*instance, true),
             _ => return None,
         };
-        steps_to_copy(self.world, instance.what, is_compiled).map(|_| instance)
+        steps_to_copy(self.world, &instance, is_compiled).map(|_| instance)
     }
 
     fn can_be_copied(&self, short: &Short<'db>, instance: &Instance<'db>) -> bool {
@@ -419,7 +426,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
         match instance.what {
             What::Drop(_) => !short.is_live && matches!(blocks, [Block { steps, end: End::Return, .. }] if steps.is_empty()),
             What::Const(_) => matches!(blocks, [Block { end: End::Return, .. }]),
-            _ => !short.is_foreign && steps_to_copy(self.world, instance.what, false).is_some_and(|most| short.weight <= most) && !blocks.iter().any(|block| matches!(block.end, End::Refused(_))),
+            _ => !short.is_foreign && steps_to_copy(self.world, instance, false).is_some_and(|most| short.weight <= most) && !blocks.iter().any(|block| matches!(block.end, End::Refused(_))),
         }
     }
 

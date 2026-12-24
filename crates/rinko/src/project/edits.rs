@@ -125,6 +125,7 @@ impl Sources {
                     has_other_files = true;
                     change.change_file(id, None);
                     self.digests.remove(&id);
+                    self.searched.forget(id);
                     self.syntax.remove(&id);
                     absent.remove(&id);
                     match files::is_rust(&path) {
@@ -140,6 +141,7 @@ impl Sources {
             }
             let id: FileId = known.unwrap_or_else(|| files.add(&path, true));
             if files::is_rust(&path) {
+                self.searched.forget(id);
                 edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| digest_of(db, id)))));
                 let TakenIn { there, absent: missing, bytes } = files::taken_in(&path, &text, &env_of);
                 let new = there.into_iter().filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
@@ -172,6 +174,7 @@ impl Sources {
                 redo = Redo::everything();
             }
         }
+        let edited_files: Vec<FileId> = edited.iter().map(|(id, _)| *id).collect();
         for (id, old) in edited {
             let new: Digest = digest_of(db, id);
             let is_known: bool = old.and_then(|old| old.changed(&new)).is_some_and(|these| found.add(db, live, id, these));
@@ -186,7 +189,7 @@ impl Sources {
             }
         }
         if !redo.is_everything {
-            redo.add(Reach { db: &self.loaded.db, live: &self.loaded.live, files: &self.loaded.files, made }.of(found));
+            redo.add(Reach { db: &self.loaded.db, live: &self.loaded.live, files: &self.loaded.files, made, edited: edited_files, searched: &self.searched }.of(found));
         }
         redo
     }

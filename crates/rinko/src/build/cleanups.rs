@@ -5,15 +5,15 @@
 //! Here it loses what has moved by then.
 //!
 //! Follows `elaborate_drops.rs` of rustc_mir_transform (MIT or Apache-2.0), but
-//! for this: of an enum, a `Box` or an array that something was moved out of,
-//! the rest is left behind.
+//! for this: of a `Box` that something was moved out of, the memory is left
+//! behind, and where that `Box` is a field, so is the rest of what it holds.
 
-use hir_def::{AdtId, VariantId};
+use hir_def::{AdtId, EnumVariantId, VariantId};
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 use smallvec::SmallVec;
 
-use super::drops::Settler;
+use super::drops::{PartToDrop, Settler, Whole};
 use super::moves::{Change, Flow, PathId, State};
 use super::visit::{places_of_end, places_of_step};
 use crate::steps::*;
@@ -73,17 +73,32 @@ impl<'db> Settler<'_, 'db> {
                 let end = self.made.blocks[index].steps.len() as u32;
                 let gone = flow.changes(block).iter().filter(|change| change.step == end && !change.holds);
                 gone.for_each(|&change| state.apply(self.paths, change));
-                if let Some(End::Drop { place, .. }) = &self.made.blocks[index].end
-                    && self.paths.find(self.types, place).is_empty()
-                    && let Some(path) = self.paths.root(place.local)
-                {
-                    // An old value in the middle of a larger one that stays.
-                    // That one is left behind: it is not whole now.
-                    state.apply(self.paths, Change { step: end, path, holds: false });
-                }
-                self.made.blocks[index].end_at_panic = self.settled(&all, first, &state);
+                self.made.blocks[index].end_at_panic = match self.made.blocks[index].replaced_by {
+                    Some(new) => self.settled_with_new(&all, first, state, block, new),
+                    None => self.settled(&all, first, &state),
+                };
             }
         }
+    }
+
+    /// The list for the drop at the end of `block`, which makes room for `new`.
+    fn settled_with_new(&mut self, all: &[Cleanup<'db>], first: CleanupId, mut state: State, block: BlockId, new: LocalId) -> Option<CleanupId> {
+        if let Some(path) = self.paths.root(new) {
+            state.apply(self.paths, Change { step: 0, path, holds: false });
+        }
+        let put: &Cleanup<'db> = &all[first.0 as usize];
+        if put.what == CleanupWhat::PutInPlace {
+            let then: Option<CleanupId> = put.then.and_then(|first| self.settled(all, first, &state));
+            return Some(self.cleanup(Cleanup { then, ..put.clone() }));
+        }
+        if let Some(End::Drop { place, .. }) = &self.made.blocks[block.0 as usize].end
+            && let &[path] = self.paths.find(self.types, place).as_slice()
+        {
+            self.replaced = Some((path, new));
+        }
+        let settled: Option<CleanupId> = self.settled(all, first, &state);
+        self.replaced = None;
+        settled
     }
 
     fn settle_steps(&mut self, all: &[Cleanup<'db>], block: BlockId, mut state: State, changes: &[Change]) {
@@ -121,41 +136,95 @@ impl<'db> Settler<'_, 'db> {
     }
 
     /// `then`, with what the path still holds before it.
-    fn clean_path(&mut self, path: PathId, state: &State, then: Option<CleanupId>) -> Option<CleanupId> {
-        let (may_hold, may_lack) = self.look_inside(path, state);
-        if !may_hold || !self.types.has_effect_when_dropped(self.paths.get(path).ty) {
+    pub fn clean_path(&mut self, path: PathId, state: &State, then: Option<CleanupId>) -> Option<CleanupId> {
+        let ty: Ty<'db> = self.paths.get(path).ty;
+        if !self.types.has_effect_when_dropped(ty) {
             return then;
         }
+        let mut gets_new: bool = false;
+        if let Some((replaced, new)) = self.replaced {
+            if replaced == path {
+                return Some(self.cleanup(Cleanup::new(Place::of(new), None, then)));
+            }
+            self.paths.for_each_inside(path, &mut |inside| gets_new |= inside == replaced);
+        }
+        let (may_hold, may_lack) = self.look_inside(path, state);
         let is_in_parts: bool = !self.paths.get(path).children.is_empty();
-        if may_lack && is_in_parts || self.is_running_coroutine(path) {
+        if may_lack && is_in_parts || gets_new || self.is_running_coroutine(path) {
             return self.clean_parts(path, state, then);
         }
+        if !may_hold {
+            return then;
+        }
         let flag: Option<FlagId> = may_lack.then(|| self.flag(path));
-        Some(self.cleanup(Cleanup::new(self.paths.get(path).place.clone(), flag, then)))
+        self.clean_place(self.paths.get(path).place.clone(), flag, then)
     }
 
-    fn clean_parts(&mut self, path: PathId, state: &State, mut then: Option<CleanupId>) -> Option<CleanupId> {
+    fn clean_parts(&mut self, path: PathId, state: &State, then: Option<CleanupId>) -> Option<CleanupId> {
         let ty: Ty<'db> = self.types.normalize(self.paths.get(path).ty);
-        let count: usize = match ty.kind() {
-            TyKind::Adt(def, _) => match def.def_id() {
-                AdtId::StructId(id) if !ty.is_box() => VariantId::from(id).fields(self.types.db).len(),
-                _ => 0,
+        let whole = Whole { state, path };
+        match ty.kind() {
+            TyKind::Adt(..) if ty.is_box() => match self.paths.get(path).child(Part::Deref) {
+                Some(child) => self.clean_path(child, state, then),
+                None => then,
             },
-            TyKind::Tuple(fields) => fields.as_slice().len(),
-            _ => self.types.captured(ty).and_then(|all| all.as_tuple()).map_or(0, |all| all.as_slice().len()),
-        };
-        for field in (0..count as u32).rev() {
-            let part = Part::Field(field);
-            if let Some(child) = self.paths.get(path).child(part) {
-                then = self.clean_path(child, state, then);
-            } else if state.may_hold(path)
-                && self.types.field(ty, None, field).is_some_and(|ty| self.types.has_effect_when_dropped(ty))
-            {
-                let flag: Option<FlagId> = state.may_lack(path).then(|| self.flag(path));
-                then = Some(self.cleanup(Cleanup::new(self.paths.get(path).place.then(part), flag, then)));
+            TyKind::Adt(def, _) if let AdtId::EnumId(id) = def.def_id() => {
+                let variants = &id.enum_variants(self.types.db).variants;
+                variants.values().rev().fold(then, |then, &(variant, _)| self.clean_variant(whole, variant, then))
+            }
+            _ => {
+                let parts: Vec<PartToDrop<'db>> = self.parts_of(path).unwrap_or_default();
+                let place: &Place<'db> = &self.paths.get(path).place;
+                parts.iter().rev().fold(then, |then, part| self.clean_part(whole, place, part, then))
             }
         }
-        then
+    }
+
+    /// `then`, with what is left where the enum holds this variant.
+    fn clean_variant(&mut self, whole: Whole<'_>, variant: EnumVariantId, then: Option<CleanupId>) -> Option<CleanupId> {
+        let Whole { state, path } = whole;
+        let known: Option<PathId> = self.paths.get(path).child(Part::Variant(variant));
+        if known.is_some_and(|known| !state.may_hold(known)) {
+            return then;
+        }
+        // Something surely moved out of it: it is this one.
+        let is_sure: bool = known.is_some_and(|known| !state.may_lack(known) && self.has_surely_lost(known, state));
+        let asked: bool = self.asks_variant;
+        self.asks_variant |= !is_sure;
+        let place: Place<'db> = self.paths.get(path).place.then(Part::Variant(variant));
+        let count: usize = VariantId::from(variant).fields(self.types.db).len();
+        let parts: Vec<PartToDrop<'db>> = self.fields_of(self.paths.get(path).ty, known, Some(variant), count);
+        let first: Option<CleanupId> = parts.iter().rev().fold(then, |then, part| self.clean_part(whole, &place, part, then));
+        self.asks_variant = asked;
+        first
+    }
+
+    fn has_surely_lost(&self, path: PathId, state: &State) -> bool {
+        let mut has_lost: bool = false;
+        self.paths.for_each_inside(path, &mut |inside| has_lost |= !state.may_hold(inside));
+        has_lost
+    }
+
+    /// `then`, with a part of `whole` before it. `of`: the place that it is a
+    /// part of, a variant's where `whole` is an enum.
+    pub fn clean_part(&mut self, whole: Whole<'_>, of: &Place<'db>, part: &PartToDrop<'db>, then: Option<CleanupId>) -> Option<CleanupId> {
+        let Whole { state, path } = whole;
+        if let Some(child) = part.path {
+            return self.clean_path(child, state, then);
+        }
+        if !state.may_hold(path) || !self.types.has_effect_when_dropped(part.ty) {
+            return then;
+        }
+        let flag: Option<FlagId> = state.may_lack(path).then(|| self.flag(path));
+        self.clean_place(of.then(part.part), flag, then)
+    }
+
+    fn clean_place(&mut self, place: Place<'db>, flag: Option<FlagId>, then: Option<CleanupId>) -> Option<CleanupId> {
+        // Only a local can have the address that machine code counts from.
+        if place.path.iter().skip(1).any(|part| *part == Part::Deref) {
+            return then;
+        }
+        Some(self.cleanup(Cleanup { asks_variant: self.asks_variant, ..Cleanup::new(place, flag, then) }))
     }
 
     fn cleanup(&mut self, cleanup: Cleanup<'db>) -> CleanupId {

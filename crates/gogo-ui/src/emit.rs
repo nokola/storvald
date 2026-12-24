@@ -692,6 +692,40 @@ fn slice_with_states<T: std::fmt::Debug>(items: &[T]) -> String {
     slice(items).replace("Custom(StrId::new(", "State::Custom(StrId::new(")
 }
 
+/// `slice` for nodes: each says only what is not as in `Node::EMPTY`.
+///
+/// Needed because a page has hundreds of nodes, and most fields of each have
+/// their usual value: without those the built page is a third shorter.
+fn node_slice(nodes: &[Node]) -> String {
+    let (usual, usual_placement) = (format!("{:?}", Node::EMPTY), format!("{:?}", Placement::DEFAULT));
+    let one = |node: &Node| -> String {
+        let mut fields: Vec<String> = other_fields(&format!("{:?}", Node { placement: Placement::DEFAULT, ..*node }), &usual);
+        let placement: Vec<String> = other_fields(&format!("{:?}", node.placement), &usual_placement);
+        if !placement.is_empty() {
+            fields.push(format!("placement: Placement {{ {}, ..Placement::DEFAULT }}", placement.join(", ")));
+        }
+        fields.push("..Node::EMPTY".to_string());
+        format!("Node {{ {} }}", fields.join(", "))
+    };
+    format!("&[{}]", nodes.iter().map(one).collect::<Vec<_>>().join(", "))
+}
+
+/// The fields of a struct that are not as in `usual`, each with its name. Both
+/// as `Debug` writes them: `Name { a: 1, b: Some(2) }`.
+fn other_fields(value: &str, usual: &str) -> Vec<String> {
+    fields_of(value).into_iter().zip(fields_of(usual)).filter(|(own, usual)| own != usual).map(|(own, _)| own.to_string()).collect()
+}
+
+fn fields_of(value: &str) -> Vec<&str> {
+    let inside: &str = value.split_once('{').and_then(|(_, rest)| rest.rsplit_once('}')).map_or("", |(inside, _)| inside);
+    let mut depth: i32 = 0;
+    let is_between = |one: char| {
+        depth += i32::from(matches!(one, '(' | '[' | '{')) - i32::from(matches!(one, ')' | ']' | '}'));
+        one == ',' && depth == 0
+    };
+    inside.split(is_between).map(str::trim).filter(|field| !field.is_empty()).collect()
+}
+
 fn slice<T: std::fmt::Debug>(items: &[T]) -> String {
     let mut s = String::from("&[");
     for (i, it) in items.iter().enumerate() {
@@ -2067,14 +2101,35 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     // literal writes bare (`Radio`, `Size`, `VNum`, `Epx`): a type of the
     // page's module (a choice's enum `Size`) never stands in for one.
     out.push_str("    mod built {\n        use super::gogo_ui;\n        use gogo_ui::page::*;\n        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};\n        use gogo_ui::Epx;\n\n");
+    // The large tables in statics of their own. Needed for a save of a page
+    // while its program runs live: Rinko makes only those again whose text is
+    // another one, and another word of the page changes `strings` alone.
+    let mut tables = String::new();
+    let mut table = |name: &str, ty: &str, items: String| -> String {
+        if items == "&[]" {
+            return items;
+        }
+        tables.push_str(&format!("        static {name}: &[{ty}] = {items};\n"));
+        name.to_string()
+    };
+    let [nodes, strings, props, values, whens, handlers, theme] = [
+        table("NODES", "Node", node_slice(&page.nodes)),
+        table("STRINGS", "&str", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())),
+        table("PROPS", "Prop", slice(&page.props)),
+        table("VALUES", "Value", slice(&page.values)),
+        table("WHENS", "When", slice_with_states(&page.whens)),
+        table("HANDLERS", "OnHandler", slice(&page.handlers)),
+        table("THEME", "ThemeEntry", slice(&page.theme)),
+    ];
+    out.push_str(&tables);
     out.push_str("        pub static PAGE: StaticPage = StaticPage {\n");
-    out.push_str(&format!("            nodes: {},\n", slice(&page.nodes)));
-    out.push_str(&format!("            strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
-    out.push_str(&format!("            props: {},\n", slice(&page.props)));
-    out.push_str(&format!("            values: {},\n", slice(&page.values)));
-    out.push_str(&format!("            whens: {},\n", slice_with_states(&page.whens)));
-    out.push_str(&format!("            handlers: {},\n", slice(&page.handlers)));
-    out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
+    out.push_str(&format!("            nodes: {nodes},\n"));
+    out.push_str(&format!("            strings: {strings},\n"));
+    out.push_str(&format!("            props: {props},\n"));
+    out.push_str(&format!("            values: {values},\n"));
+    out.push_str(&format!("            whens: {whens},\n"));
+    out.push_str(&format!("            handlers: {handlers},\n"));
+    out.push_str(&format!("            theme: {theme},\n"));
     out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
     out.push_str(&format!("            arrangements: {},\n", slice(&page.arrangements)));
     out.push_str(&format!("            widget_arrangement_names: {},\n", slice(&page.widget_arrangement_names)));
@@ -2114,7 +2169,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            text_themes: {},\n", slice(&page.text_themes)));
     out.push_str(&format!("            task_templates: {},\n", slice(&page.task_templates)));
     let tail: &crate::page::TaskTail = &page.task_tail;
-    out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
+    out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, node_slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
     out.push_str(&format!("            font_styles: {},\n", slice(&page.font_styles)));
     out.push_str(&format!("            has_touch_margin: {},\n", page.has_touch_margin));
     // The build's one slice table (`build_pages` emits it beside
@@ -3092,6 +3147,7 @@ fn find_body(entries: &[(String, NameEntry)], widget: &str) -> Option<(NodeId, V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Epx;
     use crate::compile::compile;
 
     #[test]
@@ -3133,7 +3189,15 @@ mod tests {
         assert!(src.contains("pub enum Handler {\n        ClearAll,\n        SaveButton,\n    }"), "{src}");
         assert!(src.contains("pub save_button: NodeId"));
         assert!(src.contains("kind: Button"));
-        assert!(src.contains("strings: &[\"\", \"dark\", \"View\", \"v\""), "the well-known variant name is interned on every page (GPAR111)");
+        assert!(src.contains("static STRINGS: &[&str] = &[\"\", \"dark\", \"View\", \"v\""), "the well-known variant name is interned on every page (GPAR111)");
+    }
+
+    #[test]
+    fn a_node_is_written_without_its_usual_values() {
+        let placement = Placement { width: Len::Exact(Epx(20.0)), ..Placement::DEFAULT };
+        let node = Node { children: (1, 2), placement, ..Node::fresh(Kind::Button, 7) };
+        let written = "Node { kind: Button, children: (1, 2), line: 7, placement: Placement { width: Exact(Epx(20.0)), ..Placement::DEFAULT }, ..Node::EMPTY }";
+        assert_eq!(node_slice(&[node, Node::EMPTY]), format!("&[{written}, Node {{ ..Node::EMPTY }}]"));
     }
 
     /// Handler names of `page_lines` after `widgets`, sorted.

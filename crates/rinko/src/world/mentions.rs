@@ -98,12 +98,28 @@ pub struct Mentions {
     pub has_live: bool,
 }
 
+/// Whether `is_it` says yes to the type or to any it names.
+pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool {
+    struct Walk<'a, 'db>(&'a mut dyn FnMut(Ty<'db>) -> bool);
+    impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
+        type Result = ControlFlow<()>;
+
+        fn visit_ty(&mut self, ty: Ty<'db>) -> ControlFlow<()> {
+            match (self.0)(ty) {
+                true => ControlFlow::Break(()),
+                false => ty.super_visit_with(self),
+            }
+        }
+    }
+    ty.visit_with(&mut Walk(is_it)).is_break()
+}
+
 impl<'db> World<'db> {
     pub fn mentions(&self, instance: &Instance<'db>) -> Mentions {
         let mut walk = Walk { world: self, found: Mentions::default(), futures: FxHashSet::default() };
         let _ = instance.args.visit_with(&mut walk);
         match instance.what {
-            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
+            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::PutInPlace(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
             What::Closure(id) | What::ClosureByValue(id) => walk.closure(id.loc(self.db).owner),
             What::Poll(id) => walk.future(id, instance.args),
             What::Constructor(id) => _ = walk.of_crate(id.module(self.db).krate(self.db)),

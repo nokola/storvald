@@ -27,7 +27,7 @@ pub(super) fn next_type<'db>(world: &World<'db>, ty: Ty<'db>, variant: Option<En
         Part::Variant(id) => return Some((ty, Some(id))),
         Part::Deref => ty.builtin_deref(true).or_else(|| ty.boxed_ty())?,
         Part::Field(field) => world.field_type(ty, variant, field).ok()?,
-        Part::Index(_) | Part::ConstantIndex { .. } => match ty.kind() {
+        Part::Index(_) | Part::IndexInside { .. } | Part::ConstantIndex { .. } => match ty.kind() {
             TyKind::Array(item, _) | TyKind::Slice(item) => item,
             _ => return None,
         },

@@ -38,6 +38,17 @@ enum Piece {
     Number,
 }
 
+impl Piece {
+    /// Of a whole that is no enum.
+    fn part<'db>(self) -> Option<Part<'db>> {
+        match self {
+            Piece::Field(field) => Some(Part::Field(field)),
+            Piece::Item(item) => Some(Part::ConstantIndex { offset: u64::from(item), from_end: false }),
+            Piece::OfVariant(..) | Piece::Number => None,
+        }
+    }
+}
+
 /// What the steps do with a local as a whole, and with its fields.
 #[derive(Clone, Debug, Default)]
 struct Uses {
@@ -92,7 +103,7 @@ pub(super) fn split<'db>(world: &World<'db>, steps: &mut Steps<'db>, about: &[Ab
         for index in 0..steps.blocks.len() {
             splitter.block(&mut steps.blocks, index);
         }
-        steps.cleanups.iter_mut().for_each(|cleanup| splitter.place(&mut cleanup.place));
+        steps.cleanups.iter_mut().for_each(|cleanup| splitter.cleanup(cleanup));
     }
     steps.locals = splitter.locals;
     has_changed
@@ -155,7 +166,8 @@ fn stay_whole<'db>(world: &World<'db>, steps: &mut Steps<'db>, candidates: &[boo
         }
         visit::places_of_end(&mut block.end, &mut |place, access| count.whole_or_part(place, access));
     }
-    steps.cleanups.iter_mut().for_each(|cleanup| count.whole_or_part(&cleanup.place, Access::AtPanic));
+    let are_for_calls: Vec<bool> = are_for_calls(steps);
+    steps.cleanups.iter().zip(are_for_calls).for_each(|(cleanup, is_for_call)| count.cleanup(cleanup, is_for_call));
     let uses: Vec<Uses> = count.uses;
     steps.locals = locals;
     // One that stays whole can take others with it.
@@ -167,6 +179,21 @@ fn stay_whole<'db>(world: &World<'db>, steps: &mut Steps<'db>, candidates: &[boo
         }
         more.into_iter().for_each(|index| stays_whole[index] = true);
     }
+}
+
+/// By `CleanupId`: whether a call that comes back names it for a panic.
+fn are_for_calls(steps: &Steps<'_>) -> Vec<bool> {
+    let mut are_for_calls: Vec<bool> = vec![false; steps.cleanups.len()];
+    for block in &steps.blocks {
+        let mut next: Option<CleanupId> = match &block.end {
+            End::Call(Call { then: Some(_), .. }) | End::Drop { .. } => block.end_at_panic,
+            _ => None,
+        };
+        while let Some(id) = next.filter(|id| !std::mem::replace(&mut are_for_calls[id.0 as usize], true)) {
+            next = steps.cleanups[id.0 as usize].then;
+        }
+    }
+    are_for_calls
 }
 
 struct Counter<'a, 'db> {
@@ -231,6 +258,28 @@ impl<'db> Counter<'_, 'db> {
             }
             _ => visit::places_of_step(kind, &mut |place, access| self.whole_or_part(place, access)),
         }
+    }
+
+    /// What a panic drops is written to memory right before it. Not when a
+    /// call that comes back needs it there: that would write it each time.
+    fn cleanup(&mut self, cleanup: &Cleanup<'db>, is_for_call: bool) {
+        if is_for_call || !self.can_come_late(&cleanup.place) {
+            self.whole_or_part(&cleanup.place, Access::AtPanic);
+        }
+        if cleanup.asks_variant {
+            self.uses[cleanup.place.local.0 as usize].is_blocked = true;
+        }
+        for part in &cleanup.parts {
+            if let Operand::Copy(place) | Operand::Move(place) = &part.value
+                && !self.can_come_late(place)
+            {
+                self.whole_or_part(place, Access::Read);
+            }
+        }
+    }
+
+    fn can_come_late(&self, place: &Place<'db>) -> bool {
+        self.is_whole(place) && !is_enum(self.locals[place.local.0 as usize].ty)
     }
 
     fn type_of(&self, place: &Place<'db>) -> Option<Ty<'db>> {
@@ -419,6 +468,31 @@ impl<'db> Splitter<'_, 'db> {
         };
         if let Some((_, local)) = split.pieces.iter().find(|(one, _)| *one == piece) {
             *place = Place { local: *local, path: place.path[skip..].iter().copied().collect() };
+        }
+    }
+
+    fn cleanup(&mut self, cleanup: &mut Cleanup<'db>) {
+        if self.is_split(&cleanup.place) {
+            let whole: Place<'db> = cleanup.place.clone();
+            cleanup.place = Place::of(self.new_local(self.locals[whole.local.0 as usize].ty));
+            cleanup.parts = vec![CleanupPart { path: Path::new(), value: Operand::Copy(whole) }];
+        }
+        self.place(&mut cleanup.place);
+        for mut part in std::mem::take(&mut cleanup.parts) {
+            match &mut part.value {
+                Operand::Copy(place) | Operand::Move(place) if self.is_split(place) => {
+                    let pieces = self.splits[&place.local].pieces.iter().filter(|(_, local)| !self.has_no_bytes(*local));
+                    cleanup.parts.extend(pieces.filter_map(|(piece, local)| {
+                        let mut path = part.path.clone();
+                        path.push(piece.part()?);
+                        Some(CleanupPart { path, value: Operand::Copy(Place::of(*local)) })
+                    }));
+                    continue;
+                }
+                Operand::Copy(place) | Operand::Move(place) => self.place(place),
+                Operand::Constant(_) => {}
+            }
+            cleanup.parts.push(part);
         }
     }
 

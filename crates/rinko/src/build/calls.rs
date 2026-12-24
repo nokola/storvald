@@ -51,6 +51,14 @@ impl<'db> Builder<'db> {
                 match id.0 {
                     CallableDefId::FunctionId(id) => {
                         let span: Span = self.span();
+                        if returns.is_never()
+                            && args.is_empty()
+                            && let Some((panic, text)) = self.panic_of_assert(call)
+                        {
+                            let what = Callee::Function { id: panic, args: GenericArgs::empty() };
+                            self.call_expr(span, what, vec![Operand::Constant(Constant::Str(text.into()))], to, returns);
+                            return Ok(());
+                        }
                         self.call_function(span, to, id, generic_args, args, returns)
                     }
                     CallableDefId::StructId(id) => self.construct(to, id.into(), args, returns),

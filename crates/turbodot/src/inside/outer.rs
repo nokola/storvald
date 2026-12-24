@@ -3,15 +3,15 @@
 
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use gogo_ui::{MouseCursor, WholeSizePx};
 
-use super::message::{Drawn, FromGuest, GuestSize, NewPictures, PictureId, ToGuest, VERSION, read_message, write_message};
+use super::message::{Drawn, FromGuest, GuestSize, NewPictures, PictureId, Reader, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{CpuDrawing, GuestPictures, pictures_of};
 use super::{Address, VARIABLE};
-use crate::handles::second_handle;
 
 /// The longest this program waits, at its start, for the outer one to be there.
 const LONGEST_CONNECT: Duration = Duration::from_millis(500);
@@ -33,7 +33,7 @@ const UNSEEN_FRAME_GAP: Duration = Duration::from_millis(100);
 
 /// The program this one runs inside.
 pub(crate) struct Outer {
-    connection: TcpStream,
+    connection: Arc<TcpStream>,
     told: Receiver<Told>,
     /// How many counted messages were heard (`ToGuest::is_counted`).
     heard: u64,
@@ -115,11 +115,11 @@ impl Outer {
         }
     }
 
-    fn of_connection(from_outer: BufReader<TcpStream>, wake: impl Fn() + Send + 'static) -> Option<Outer> {
-        let connection: TcpStream = second_handle(from_outer.get_ref()).ok()?;
+    fn of_connection(from_outer: BufReader<Reader>, wake: impl Fn() + Send + 'static) -> Option<Outer> {
+        let connection: Arc<TcpStream> = from_outer.get_ref().0.clone();
         let (tell, told) = mpsc::channel();
         let hear = move || {
-            let (mut from_outer, mut line): (BufReader<TcpStream>, Vec<u8>) = (from_outer, Vec::new());
+            let (mut from_outer, mut line): (BufReader<Reader>, Vec<u8>) = (from_outer, Vec::new());
             while let Some(message) = read_message(&mut from_outer, &mut line) {
                 let _ = tell.send(Told::Message(message));
                 wake();
@@ -335,7 +335,7 @@ impl Outer {
 
     /// An error: the outer program is gone, and the connection's thread says so.
     fn tell(&mut self, message: &FromGuest) {
-        let _ = write_message(&mut self.connection, message);
+        let _ = write_message(&mut &*self.connection, message);
     }
 }
 
@@ -343,12 +343,12 @@ impl Outer {
 ///
 /// Returns the connection, closed already when the outer program is gone; or
 /// why this program is not inside.
-fn connect(address: &Address) -> io::Result<BufReader<TcpStream>> {
+fn connect(address: &Address) -> io::Result<BufReader<Reader>> {
     let mut connection: TcpStream = TcpStream::connect_timeout(&address.socket().into(), LONGEST_CONNECT)?;
     connection.set_nodelay(true)?;
     connection.set_read_timeout(Some(LONGEST_ANSWER))?;
     write_message(&mut connection, &FromGuest::Hello { word: address.word.clone(), version: VERSION, process_id: std::process::id() })?;
-    let mut from_outer: BufReader<TcpStream> = BufReader::new(connection);
+    let mut from_outer: BufReader<Reader> = BufReader::new(Reader(Arc::new(connection)));
     let has_answer: bool = match from_outer.fill_buf() {
         Ok(answer) => !answer.is_empty(),
         Err(why) if matches!(why.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Err(why),
@@ -358,7 +358,7 @@ fn connect(address: &Address) -> io::Result<BufReader<TcpStream>> {
     if has_answer && read_message(&mut from_outer, &mut Vec::new()) != Some(ToGuest::Welcome) {
         return Err(io::Error::other("it wants another program"));
     }
-    from_outer.get_ref().set_read_timeout(None)?;
+    from_outer.get_ref().0.set_read_timeout(None)?;
     Ok(from_outer)
 }
 
@@ -394,8 +394,11 @@ impl FrameTurn {
 #[cfg(test)]
 mod tests {
     use std::net::{Ipv4Addr, TcpListener};
+    use std::process::{Command, Stdio};
 
+    use super::super::{Guest, GuestPlace};
     use super::*;
+    use crate::Waker;
 
     /// A program the outer one does not want is one of its own; one whose outer
     /// program is gone before it answers is not.
@@ -406,19 +409,44 @@ mod tests {
             let address: Address = Address::new(listener.local_addr().unwrap().port());
             let outer = std::thread::spawn(move || {
                 let (mut stream, _) = listener.accept().unwrap();
-                let _: Option<FromGuest> = read_message(&mut BufReader::new(stream.try_clone().unwrap()), &mut Vec::new());
+                let _: Option<FromGuest> = read_message(&mut BufReader::new(&stream), &mut Vec::new());
                 if let Some(answer) = answer {
                     write_message(&mut stream, &answer).unwrap();
                 }
             });
-            let connection: io::Result<BufReader<TcpStream>> = connect(&address);
+            let connection: io::Result<BufReader<Reader>> = connect(&address);
             outer.join().unwrap();
             connection
         };
         assert!(answer(Some(ToGuest::Welcome)).is_ok());
         assert!(answer(Some(ToGuest::NotYou)).is_err());
-        let mut left: BufReader<TcpStream> = answer(None).expect("the outer program was there");
+        let mut left: BufReader<Reader> = answer(None).expect("the outer program was there");
         assert_eq!(read_message::<ToGuest>(&mut left, &mut Vec::new()), None, "and is gone");
+    }
+
+    /// Red when the outer program waits for the end of another program that this
+    /// one started, and that knows nothing of it: with a handle from
+    /// `try_clone`.
+    #[test]
+    fn the_connection_ends_with_this_program() {
+        if std::env::var_os(VARIABLE).is_some() {
+            // The program inside, which is this test again.
+            let _outer: Outer = Outer::find(|| ()).expect("the test is the outer program");
+            let mut goes_on: Command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
+            goes_on.args(if cfg!(windows) { &["-n", "31", "127.0.0.1"][..] } else { &["30"] }).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            #[expect(clippy::zombie_processes, reason = "it outlives this one")]
+            goes_on.spawn().unwrap();
+            return;
+        }
+        let mut program: Command = Command::new(std::env::current_exe().unwrap());
+        program.args(["--exact", "inside::outer::tests::the_connection_ends_with_this_program"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let guest: Guest = Guest::start(program, Waker::default()).unwrap();
+        let start: Instant = Instant::now();
+        while guest.is_running() && start.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(guest.process_id().is_some(), "it was inside");
+        assert_eq!(guest.place(), GuestPlace::Ended { exit_code: Some(0) });
     }
 
     /// A frame is drawn once the outer program showed the one before, or ten

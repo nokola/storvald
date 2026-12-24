@@ -26,13 +26,19 @@ pub(crate) struct Maker<'a, 'db> {
     pub instance: Instance<'db>,
     /// With every type in them known (`shorten`).
     pub steps: &'a Steps<'db>,
+    /// The blocks from this one on hardly ever run.
+    pub first_rare: usize,
     pub bcx: FunctionBuilder<'a>,
     /// By `LocalId`.
     pub locals: Vec<Spot<'db>>,
     /// By `FlagId`.
     pub flags: Vec<Flag>,
+    /// Of numbers of 8 and 16 bits read from memory: the same with 64 bits.
+    pub wide: FxHashMap<Value, Value>,
     /// By `BlockId`.
     pub blocks: Vec<ir::Block>,
+    /// Whether the code made now hardly ever runs.
+    pub is_rare: bool,
     /// By `BlockId`: whether the code so far jumps there.
     pub is_reached: Vec<bool>,
     /// In a `#[track_caller]` function: where it was called.
@@ -198,11 +204,20 @@ impl<'db> Maker<'_, 'db> {
         self.bcx.ins().trap(ir::TrapCode::unwrap_user(1));
     }
 
+    /// A block for more of the code that is made now.
+    pub fn new_block(&mut self) -> ir::Block {
+        let block: ir::Block = self.bcx.create_block();
+        if self.is_rare {
+            self.bcx.set_cold_block(block);
+        }
+        block
+    }
+
     /// Goes on in a new block when `condition` is false, and runs `then` in a
     /// block of its own when it is true. That one is rare and must end itself.
     pub fn when_rare(&mut self, condition: Value, then: impl FnOnce(&mut Self) -> Done<()>) -> Done<()> {
         let rare: ir::Block = self.bcx.create_block();
-        let next: ir::Block = self.bcx.create_block();
+        let next: ir::Block = self.new_block();
         self.bcx.ins().brif(condition, rare, &[], next, &[]);
         self.bcx.set_cold_block(rare);
         self.bcx.seal_block(rare);

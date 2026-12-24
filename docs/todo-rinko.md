@@ -107,18 +107,19 @@ their callers and keeps fields in registers (`src/shorten`):
 
 | Work | release | live | debug | live to release | before that |
 |---|---|---|---|---|---|
-| the game's rules, 1,000 stars | 78 µs | 130 µs | 501 µs | 1.7 | 51 |
-| 200 bodies that pull each other, by index | 129 µs | 311 µs | 4,722 µs | 2.4 | 246 |
-| one step of Life, 128 by 128 | 26 µs | 107 µs | 4,001 µs | 4.1 | 995 |
-| a chain of iterators | 79 µs | 21 µs | 849 µs | 0.3 | 34 |
-| words into a `HashMap` | 17 µs | 33 µs | 208 µs | 2.0 | 60 |
-| sorting 1,000 pairs | 114 µs | 215 µs | 733 µs | 1.9 | 21 |
-| `write!` of numbers | 58 µs | 70 µs | 180 µs | 1.2 | 12 |
-| `Box<dyn Shape>` | 53 µs | 74 µs | 97 µs | 1.4 | 9 |
+| the game's rules, 1,000 stars | 78 µs | 99 µs | 490 µs | 1.3 | 51 |
+| 200 bodies that pull each other, by index | 129 µs | 276 µs | 4,945 µs | 2.1 | 246 |
+| one step of Life, 128 by 128 | 26 µs | 67 µs | 3,536 µs | 2.6 | 995 |
+| a chain of iterators | 79 µs | 17 µs | 822 µs | 0.2 | 34 |
+| words into a `HashMap` | 17 µs | 31 µs | 200 µs | 1.9 | 60 |
+| sorting 1,000 pairs | 113 µs | 201 µs | 719 µs | 1.8 | 21 |
+| `write!` of numbers | 60 µs | 69 µs | 180 µs | 1.2 | 12 |
+| `Box<dyn Shape>` | 55 µs | 74 µs | 94 µs | 1.3 | 9 |
 
-What is left in Life: checks of bounds and overflow, which a release leaves
-out (w2, next). Since 2026-12-24 the optimizer works out a sum once and leaves
-out a check that can't fail. It costs little: a first round of `gogo-ui`'s
+Life came from 4.1 to 2.6 on 2026-12-24: the body of a small loop is written
+out four times behind one question, "four turns left and all indexes inside?",
+so the checks inside go; the turns that are left keep theirs. The optimizer
+also works out a sum once and leaves out a check that can't fail. It costs little: a first round of `gogo-ui`'s
 tests takes 1.15 times the processor time it takes without it, 37 s in place
 of 80 on a quiet moment.
 
@@ -179,6 +180,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
 | RK3: rust-analyzer reads the code | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | As RK2 |
 | RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
+| RK25: Rinko is a part of storvald.exe | P1 | <span style='color:red'>TODO</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
 | RK7: Mistakes | P1 | <span style='color:red'>TODO</span>, a case a `match` leaves out | DESIGN | One typo stops the whole loop, as it does with cargo |
@@ -604,11 +606,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 
   | Check | Passes when | State, 2026-12-24 |
   |---|---|---|
-  | rustc's own run-and-compare programs | each prints in Rinko what it prints when rustc builds it, or is on a list of what Rinko refuses, with the reason | 2,498 of 2,537 |
+  | rustc's own run-and-compare programs | each prints in Rinko what it prints when rustc builds it, or is on a list of what Rinko refuses, with the reason | 2,499 of 2,537, the same with Rust 1.101 |
   | The app template, the game template and the examples, live | each picture equals the compiled one, pixel by pixel | passes |
   | A row of edits in the running game: a text, a rule, a new field, a new button with its code, a mistake and its fix, a panic, an endless loop | the score is kept, and the picture is what a build of the same source shows | passes |
   | Save to new picture, timed | 30 ms in the templates, 50 ms in Storvald | 20 ms for a body between two builds, 90 to 700 ms on a full PC; to take on a quiet one |
-  | The game's rules, timed | at most 3 times a release | 1.7; all but Life under 3 |
+  | The game's rules, timed | at most 3 times a release | passes: 1.3; all eight under 3, Life 2.6 |
   | 1,000 edits in a row, picked at random | no crash, and memory stops growing | passes |
   | Storvald's own tests, in Rinko | same results as with `cargo test` | 496 of 500, the others fail by chance on a full PC |
 
@@ -748,9 +750,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       the start and the end of the tests' Rinko are off the window's thread. Not
       seen by Claude, so the user looks again.
   18. "Can we bundle rinko with storvald as one exe?" ASKED, answered: yes,
-      `rinko.exe` is 33 MB beside Storvald's 41. Claude's recommendation: keep
-      the two, and let Storvald download Rinko quietly when a TurboDot project
-      is made or opened. FOR THE USER.
+      `rinko.exe` is 33 MB beside Storvald's 41. DECIDED 2026-12-24 (the user):
+      "bundle rinko in storvald.exe by default. Keep rinko usable as standalone
+      too, in case someone else needs to use it for other purpose. This
+      eliminates storvald and rinko compatible issues and keeps single exe".
+      How: RK25.
+  19. "1 2 3 4 5 6 7 8 10 11 15 16 could go in the pane. They are important
+      messages and good to know vs the "loaded in 27ms" which is secondary".
+      SHIPPED (2026-12-24, `live_words.rs`): how far a start is, what it waits for, and that the
+      app stopped, ended or crashed stand in the box in the center; what a
+      change waits for over the lower edge of the running app. At the top right
+      only the short ones stay: "App is running", "App updated in 27 ms".
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -790,6 +800,48 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      live** finds them built. Claude's recommendation: yes, for projects made
      there, not for each folder that is opened.
   7. No gain: a lower `opt-level` for the crates, fewer codegen units.
+
+- P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
+  The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.
+  - Storvald starts itself a second time as Rinko: `storvald.exe rinko run …`.
+    So Rinko stays a process of its own, and a crash of it takes nothing down.
+  - `crates/rinko` stays a crate and a program that anyone can build and use
+    alone: what its `main` does moves into the library, and both call it.
+  - Without the feature: a quick build, for tests, for Linux on ARM and Macs
+    with Intel, and for a Storvald that runs live. The one command in
+    CONTRIBUTING.md and Storvald's own Local build give the program with Rinko.
+  - One workspace and one lock file: what is tested is what ships.
+  - The user, 2026-12-24: "by bundle rink in storvald, i didn't mean "copy the
+    exe" I meant make rinko usable as library then storvald can use it
+    directly. If needed "storvald.exe rinko <params>" can be used but if not
+    needed np", "That way exe size will likely end up smaller too". So: linked
+    in as a library. Claude keeps the second process of the same program: 1 to
+    4 GB go back at once when a run ends, a crash of the interpreter takes no
+    chat and no terminal with it, **Stop** works at once, and cargo needs a
+    program to start for each `rustc` anyway.
+  - DECIDED 2026-12-24 (the user): "second process is better", "no storvald
+    crate on crates.io". So `storvald` depends on `rinko` itself, as a feature
+    that is on by default, and needs no second package.
+  - The user: "curious how start time would get affected. if affected
+    negatively, I'd like to discuss separate .exe". Measured first, before the
+    rest is built.
+  - An idea of the user, 2026-12-24: extra packages for Storvald as Godot has
+    its export templates, "with rinko potentially becoming one option". Claude's
+    recommendation: Rinko stays inside unless the start time speaks against it,
+    because **Run live** is for every project; packages for what is large and
+    few need (Android, iOS). If Rinko becomes one: made in the same run as each
+    Storvald, and Storvald takes only the one with its own build number, so the
+    two always fit. ASKED.
+  - Rinko is also the wrapper cargo starts for each `rustc`: `main` has to ask
+    for that before anything else.
+  - Goes: the download (`kept_rinko.rs`), the part `rinko` of the releases'
+    list, `publish-rinko.sh`, and the texts about it.
+  - Measure before and after: Storvald's first picture, the size of the program
+    and of an update, the first build and a build after a one line change, a
+    first **Run live**, and what Rinko loses without its own allocator
+    (mimalloc).
+  - Told to the user as concerns: about 70 MB in place of 41, longer first
+    builds, a new Rust needs a new Storvald.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.

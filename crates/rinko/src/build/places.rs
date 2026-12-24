@@ -201,6 +201,8 @@ impl<'db> Builder<'db> {
                 }
                 _ => self.temporary(index, self.top_scope())?,
             };
+            let span: Span = self.spans.of_expr(expr.id);
+            self.made.indexes.insert(at, span);
             return Ok(base.then(Part::Index(at)));
         }
         let Some((id, args)) = self.infer.method_resolution(expr.id) else {

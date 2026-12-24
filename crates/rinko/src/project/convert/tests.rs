@@ -13,7 +13,6 @@ use ide_db::ChangeWithProcMacros;
 use rustc_hash::{FxHashMap, FxHashSet};
 use rustc_type_ir::inherent::IntoKind;
 
-use super::changed::any_in;
 use super::*;
 use crate::build::{build, show};
 use crate::project::crates::Crates;
@@ -22,7 +21,7 @@ use crate::project::load::{self, Before, Loaded};
 use crate::project::made::kept_type;
 use crate::project::metadata::Options;
 use crate::project::scripts::Prepared;
-use crate::world::{BodyKey, Compiled};
+use crate::world::{BodyKey, Compiled, any_in};
 
 /// A program with a file of its own in a module nobody else sees, a library of
 /// the same project, and a crate that holds what the program gives it.

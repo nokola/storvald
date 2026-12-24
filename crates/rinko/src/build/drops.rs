@@ -7,8 +7,6 @@
 //! Follows `elaborate_drops.rs` and `elaborate_drop.rs` of rustc_mir_transform
 //! (MIT or Apache-2.0).
 
-use std::ops::Range;
-
 use hir_def::attrs::AttrFlags;
 use hir_def::{AdtId, EnumId, EnumVariantId, VariantId};
 use hir_ty::consteval::try_const_usize;
@@ -72,20 +70,34 @@ pub(super) struct Settler<'a, 'db> {
     /// Of the drop that is worked on.
     span: Span,
     at_panic: Option<CleanupId>,
+    /// While a list for a panic is made (`cleanups`): the path that a new value
+    /// is for, with that value's local.
+    pub replaced: Option<(PathId, LocalId)>,
+    /// The same: whether nobody knows which variant is there, of an enum around
+    /// the place.
+    pub asks_variant: bool,
 }
 
 /// A value that is dropped in parts.
 #[derive(Clone, Copy)]
-struct Whole<'a> {
-    state: &'a State,
+pub(super) struct Whole<'a> {
+    pub state: &'a State,
     /// The value itself. Of an enum's fields: the enum.
-    path: PathId,
+    pub path: PathId,
+}
+
+pub(super) struct PartToDrop<'db> {
+    pub part: Part<'db>,
+    pub ty: Ty<'db>,
+    /// `None`: nothing moves out of this part alone. It is there when the whole
+    /// is.
+    pub path: Option<PathId>,
 }
 
 impl<'a, 'db> Settler<'a, 'db> {
     fn new(types: &'a Types<'db>, made: &'a mut Made<'db>, paths: &'a MovePaths<'db>) -> Self {
         let (flags, cleanups) = (FxHashMap::default(), FxHashMap::default());
-        Settler { types, made, paths, flags, cleanups, span: Span::default(), at_panic: None }
+        Settler { types, made, paths, flags, cleanups, span: Span::default(), at_panic: None, replaced: None, asks_variant: false }
     }
 
     /// Replaces the drop at the end of `block`. After it everything goes
@@ -173,35 +185,92 @@ impl<'a, 'db> Settler<'a, 'db> {
                     None => Ok(memory),
                 }
             }
-            TyKind::Adt(def, _) => match def.def_id() {
-                AdtId::EnumId(id) => self.drop_variants(whole, id, then),
-                id => {
-                    let fields: usize = VariantId::from_non_enum(id).map_or(0, |id| id.fields(self.types.db).len());
-                    self.drop_fields(whole, path, None, fields, then)
-                }
-            },
-            TyKind::Tuple(fields) => self.drop_fields(whole, path, None, fields.as_slice().len(), then),
+            TyKind::Adt(def, _) if let AdtId::EnumId(id) = def.def_id() => self.drop_variants(whole, id, then),
+            _ => {
+                let parts: Vec<PartToDrop<'db>> = self.parts_of(path)?;
+                self.drop_each(whole, path, &parts, then)
+            }
+        }
+    }
+
+    /// The parts of a value in the order in which they are dropped. Not of an
+    /// enum or a `Box`.
+    pub fn parts_of(&self, path: PathId) -> Result<Vec<PartToDrop<'db>>, String> {
+        let ty: Ty<'db> = self.types.normalize(self.paths.get(path).ty);
+        Ok(match ty.kind() {
+            TyKind::Adt(def, _) if let Some(id) = VariantId::from_non_enum(def.def_id()) => {
+                self.fields_of(ty, Some(path), None, id.fields(self.types.db).len())
+            }
+            TyKind::Tuple(fields) => self.fields_of(ty, Some(path), None, fields.as_slice().len()),
             TyKind::Closure(..) | TyKind::Coroutine(..) => {
                 let captured: Ty<'db> = self.types.captured(ty).ok_or("a closure that captures nothing")?;
-                let count: usize = captured.as_tuple().map_or(0, |captured| captured.as_slice().len());
-                self.drop_fields(whole, path, None, count, then)
+                self.fields_of(ty, Some(path), None, captured.as_tuple().map_or(0, |captured| captured.as_slice().len()))
             }
             TyKind::Array(item, count) => {
                 let count: Option<u64> =
                     try_const_usize(self.types.db, count).and_then(|count| u64::try_from(count).ok());
-                let count: u64 = count.ok_or("an array of unknown length that is moved out of in parts")?;
-                self.drop_items(whole, item, count, then)
+                self.items_of(path, item, count.ok_or("an array of unknown length that is moved out of in parts")?)?
             }
-            _ => Err(format!("a `{ty:?}` that is moved out of in parts")),
-        }
+            _ => return Err(format!("a `{ty:?}` that is moved out of in parts")),
+        })
     }
 
-    /// Drops a part with no path of its own: it is there when the whole is.
-    fn drop_rest(&mut self, whole: Whole<'_>, place: Place<'db>, ty: Ty<'db>, then: BlockId) -> BlockId {
-        match self.flag_of_rest(whole) {
-            Some(flag) => self.drop_block(place, ty, flag, then),
-            None => then,
+    /// `path`: the one with the fields, if any has its own. A variant's, where
+    /// they are an enum's.
+    pub fn fields_of(&self, ty: Ty<'db>, path: Option<PathId>, variant: Option<EnumVariantId>, count: usize) -> Vec<PartToDrop<'db>> {
+        let field = |field: u32| {
+            let part = Part::Field(field);
+            Some(PartToDrop { part, ty: self.types.field(ty, variant, field)?, path: path.and_then(|path| self.paths.get(path).child(part)) })
+        };
+        (0..count as u32).filter_map(field).collect()
+    }
+
+    /// The last item that something moved out of comes first, and items between
+    /// two of these come together.
+    fn items_of(&self, of: PathId, item: Ty<'db>, count: u64) -> Result<Vec<PartToDrop<'db>>, String> {
+        let place_of = |&(part, child): &(Part<'db>, PathId)| if let Part::ConstantIndex { offset, .. } = part { Some((offset, Some(child))) } else { None };
+        let mut touched: Vec<(u64, Option<PathId>)> = self.paths.get(of).children.iter().filter_map(place_of).collect();
+        touched.sort_unstable_by_key(|(at, _)| *at);
+        let mut parts: Vec<PartToDrop<'db>> = Vec::new();
+        let mut from: u64 = 0;
+        for (at, path) in touched.into_iter().chain([(count, None)]) {
+            let one = |offset: u64, path: Option<PathId>| PartToDrop { part: Part::ConstantIndex { offset, from_end: false }, ty: item, path };
+            match at.saturating_sub(from) {
+                0 => {}
+                1 => parts.push(one(from, None)),
+                count => {
+                    let part: Part<'db> = Part::subslice(from, at, false).ok_or("a drop of a part of so long an array")?;
+                    parts.push(PartToDrop { part, ty: Ty::new_array(self.types.interner(), item, count), path: None });
+                }
+            }
+            parts.extend(path.map(|path| one(at, Some(path))));
+            from = at + 1;
         }
+        parts.reverse();
+        Ok(parts)
+    }
+
+    /// Drops the parts, the first one first. When one of them panics, the rest
+    /// is dropped too.
+    ///
+    /// `of`: the path that the parts are of. A variant's, where `whole` is an
+    /// enum.
+    fn drop_each(&mut self, whole: Whole<'_>, of: PathId, parts: &[PartToDrop<'db>], then: BlockId) -> Result<BlockId, String> {
+        let place: &Place<'db> = &self.paths.get(of).place;
+        let after_all: Option<CleanupId> = self.at_panic;
+        let mut next: BlockId = then;
+        for part in parts.iter().rev() {
+            if let Some(child) = part.path {
+                next = self.drop_path(child, whole.state, next)?;
+            } else if self.types.needs_drop(part.ty)
+                && let Some(flag) = self.flag_of_rest(whole)
+            {
+                next = self.drop_block(place.then(part.part), part.ty, flag, next);
+            }
+            self.at_panic = self.clean_part(whole, place, part, self.at_panic);
+        }
+        self.at_panic = after_all;
+        Ok(next)
     }
 
     /// `None`: the whole is gone. Else its flag, if it needs one.
@@ -246,83 +315,12 @@ impl<'a, 'db> Settler<'a, 'db> {
                     ty.boxed_ty()
                 }
                 Part::ConstantIndex { .. } => ty.builtin_index(),
-                Part::Subslice { .. } | Part::Index(_) | Part::As(_) => None,
+                Part::Subslice { .. } | Part::Index(_) | Part::IndexInside { .. } | Part::As(_) => None,
             };
             let Some(next) = next else { return false };
             (ty, variant) = (self.types.normalize(next), None);
         }
         found
-    }
-
-    /// `of`: the path with the fields. A variant's, where `whole` is an enum.
-    fn drop_fields(
-        &mut self,
-        whole: Whole<'_>,
-        of: PathId,
-        variant: Option<EnumVariantId>,
-        count: usize,
-        then: BlockId,
-    ) -> Result<BlockId, String> {
-        let types: &Types<'db> = self.types;
-        let ty: Ty<'db> = self.paths.get(of).ty;
-        let parts: Vec<(Part<'db>, Ty<'db>)> = (0..count as u32)
-            .filter_map(|field| Some((Part::Field(field), types.field(ty, variant, field)?)))
-            .collect();
-        self.drop_each(whole, of, &parts, then)
-    }
-
-    /// Drops the parts, the first one first.
-    fn drop_each(
-        &mut self,
-        whole: Whole<'_>,
-        of: PathId,
-        parts: &[(Part<'db>, Ty<'db>)],
-        then: BlockId,
-    ) -> Result<BlockId, String> {
-        let paths: &MovePaths<'db> = self.paths;
-        let path: &MovePath<'db> = paths.get(of);
-        let mut next: BlockId = then;
-        for &(part, ty) in parts.iter().rev() {
-            if let Some(child) = path.child(part) {
-                next = self.drop_path(child, whole.state, next)?;
-            } else if self.types.needs_drop(ty) {
-                next = self.drop_rest(whole, path.place.then(part), ty, next);
-            }
-        }
-        Ok(next)
-    }
-
-    /// Drops what is left of an array: the last item that something moved out
-    /// of first, and items between two of these together, in their order.
-    fn drop_items(&mut self, whole: Whole<'_>, item: Ty<'db>, count: u64, then: BlockId) -> Result<BlockId, String> {
-        let paths: &MovePaths<'db> = self.paths;
-        let path: &MovePath<'db> = paths.get(whole.path);
-        let mut touched: Vec<(u64, PathId)> = Vec::with_capacity(path.children.len());
-        for &(part, child) in &path.children {
-            if let Part::ConstantIndex { offset, .. } = part {
-                touched.push((offset, child));
-            }
-        }
-        touched.sort_unstable_by_key(|&(offset, _)| offset);
-        let mut next: BlockId = then;
-        let mut from: u64 = 0;
-        for (offset, child) in touched {
-            next = self.drop_between(whole, item, from..offset, next)?;
-            next = self.drop_path(child, whole.state, next)?;
-            from = offset + 1;
-        }
-        self.drop_between(whole, item, from..count, next)
-    }
-
-    fn drop_between(&mut self, whole: Whole<'_>, item: Ty<'db>, items: Range<u64>, then: BlockId) -> Result<BlockId, String> {
-        let part: Part<'db> = match items.end.saturating_sub(items.start) {
-            0 => return Ok(then),
-            _ if !self.types.needs_drop(item) => return Ok(then),
-            1 => Part::ConstantIndex { offset: items.start, from_end: false },
-            _ => Part::subslice(items.start, items.end, false).ok_or("a drop of a part of so long an array")?,
-        };
-        let place: Place<'db> = self.paths.get(whole.path).place.then(part);
-        Ok(self.drop_rest(whole, place, item, then))
     }
 
     /// Looks at which variant is there, and drops what is left of that one.
@@ -341,15 +339,15 @@ impl<'a, 'db> Settler<'a, 'db> {
                 continue;
             };
             let first: BlockId = match whole.state.may_hold(child) {
-                true => self.drop_fields(whole, child, Some(variant), count, then)?,
+                true => self.drop_each(whole, child, &self.fields_of(path.ty, Some(child), Some(variant), count), then)?,
                 false => then,
             };
             let number: Option<u128> = types.variant_number(variant, number_ty);
             targets.push((number.ok_or("an enum whose variants' numbers it can't work out")?, first));
         }
         let otherwise: BlockId = match others_need_drop {
-            true => self.drop_rest(whole, path.place.clone(), path.ty, then),
-            false => then,
+            true if let Some(flag) = self.flag_of_rest(whole) => self.drop_block(path.place.clone(), path.ty, flag, then),
+            _ => then,
         };
         if variants.len() == 1 {
             return Ok(targets.first().map_or(otherwise, |&(_, only)| only));

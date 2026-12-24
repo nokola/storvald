@@ -8,7 +8,7 @@ widget NeededLine {
 
     Column width=fill, spacing=8 {
         Label says text="", width=fill, wrap=true, font_size=12, font_color=$ink
-        Row spacing=8 {
+        Row buttons spacing=8 {
             Button get .QuietButton, text="", font_size=12, padding=6, on:activate=emit(get_pressed)
             Button check .QuietButton, text="Check again", font_size=12, padding=6, on:activate=emit(check_pressed)
         }

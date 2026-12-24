@@ -113,6 +113,7 @@ pub mod live_program;
 pub mod live_run;
 pub mod live_tests;
 pub mod live_tests_page;
+pub mod live_words;
 pub mod merge;
 pub mod needed;
 pub mod new_project;

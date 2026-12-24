@@ -128,14 +128,54 @@ fn a_static_that_starts_with_another_value_changes_alone() {
     }
 }
 
+/// `static ONE`, `value HIGH`
+fn told(user: User) -> String {
+    match user {
+        User::Alias(name) => format!("alias {name}"),
+        User::Value(name) => format!("value {name}"),
+        User::Static(of) => format!("static {}", of.name().unwrap().text()),
+        other => format!("{other:?}"),
+    }
+}
+
 #[test]
 fn a_static_reaches_what_gets_its_value_from_it() {
-    let with = |text: &str| users_of_static("PAGE", &parse(text), text);
-    assert_eq!(with("static PAGE: Page = Page { wide: 1 }; static ALL: &[&Page] = &[&PAGE, &home::PAGE]; fn show() { draw(PAGE.wide) } pub use home::PAGE; impl View for Home { const PAGE: &'static Page = &PAGE; }"), []);
-    assert_eq!(with("static ONE: u32 = 1; static WIDE: u32 = PAGE.wide; const HIGH: u32 = PAGE.high; const fn all() -> u32 { PAGE.all }"), [User::Static(1), User::Value("HIGH".to_string()), User::Value("all".to_string())]);
+    let with = |text: &str| users_of_static("PAGE", &parse(text), text).into_iter().map(|(user, _)| told(user)).collect::<Vec<String>>();
+    assert_eq!(with("static PAGE: Page = Page { wide: 1 }; static ALL: &[&Page] = &[&PAGE, &home::PAGE]; fn show() { draw(PAGE.wide) } pub use home::PAGE; impl View for Home { const PAGE: &'static Page = &PAGE; }"), [""; 0]);
+    assert_eq!(with("static ONE: u32 = 1; static WIDE: u32 = PAGE.wide; const HIGH: u32 = PAGE.high; const fn all() -> u32 { PAGE.all }"), ["static WIDE", "value HIGH", "value all"]);
     for anything in ["use home::PAGE as HOME;", "macro_rules! page { () => { PAGE.wide } }", "thread_local! { static WIDE: u32 = PAGE.wide; }"] {
-        assert_eq!(with(anything), [User::Anything], "{anything}");
+        assert_eq!(with(anything), ["Anything"], "{anything}");
     }
+}
+
+/// Red when the text of one page reaches all pages.
+#[test]
+fn a_name_stands_for_the_static_of_its_own_module() {
+    let text: &str = "mod a { static ROWS: u32 = 1; static A: u32 = ROWS; } mod b { static ROWS: u32 = 2; static B: u32 = ROWS + super::a::ROWS; } static C: u32 = ROWS;";
+    let value_of = |of: ast::Static| of.body().unwrap().syntax().text().to_string();
+    let users: Vec<(String, Option<String>)> = users_of_static("ROWS", &parse(text), text).into_iter().map(|(user, own)| (told(user), own.map(value_of))).collect();
+    let expected = [("static A", Some("1")), ("static B", Some("2")), ("static B", None), ("static C", None)];
+    assert_eq!(users, expected.map(|(user, own)| (user.to_string(), own.map(str::to_string))));
+}
+
+/// Red when a save has all pages read that have a `PAGE` of their own, or when a
+/// use of another one's is missed.
+#[test]
+fn a_search_reads_a_file_for_the_names_it_may_have_from_others() {
+    let text: &str = "use home::ROWS as LINES; use home::{NAMES, Look}; static NODES: &[Node] = &[]; static PAGE: Page = Page { nodes: NODES, wide: WIDE, other: &OTHER }; struct Names { back: Id } const ALL: Names = Names { back: super::FIRST }; #[serde(default = \"home::two\")] struct Kept; const fn half() -> u32 { TEN / 2 } fn show() { draw(HIDDEN) } fn size() { const LONG: u32 = SHORT; } impl Wide for Kept { const BY: u32 = PAD; }";
+    let found = NamesFromOutside::of(&parse(text));
+    let has = |search: SearchFor, names: &[&str]| -> Vec<bool> { names.iter().map(|name| found.has(name, search)).collect() };
+    assert_eq!(has(SearchFor::Values, &["ROWS", "WIDE", "OTHER", "FIRST", "two", "SHORT", "PAD"]), [true; 7]);
+    assert_eq!(has(SearchFor::Values, &["NODES", "PAGE", "NAMES", "HIDDEN", "ALL"]), [false; 5]);
+    assert_eq!(has(SearchFor::Statics, &["ROWS", "WIDE", "FIRST", "TEN", "SHORT"]), [true; 5]);
+    // Whoever has its address alone has it whatever is there.
+    assert_eq!(has(SearchFor::Statics, &["OTHER", "NODES", "PAGE", "HIDDEN"]), [false; 4]);
+    assert_eq!(has(SearchFor::Types, &["ROWS"]), [true]);
+    assert_eq!(has(SearchFor::Types, &["Names", "Look", "Kept"]), [false; 3]);
+    // Of one's own, and all the same another one can be meant.
+    let text: &str = "#[cfg(windows)] const SIGN: u8 = 1; #[cfg(unix)] use unix::SIGN; const SIGNS: [u8; 1] = [SIGN]; const TAB: u8 = 1; const fn tab() -> u8 { use home::TAB; TAB }";
+    let found = NamesFromOutside::of(&parse(text));
+    assert!(found.has("SIGN", SearchFor::Values) && found.has("TAB", SearchFor::Statics));
 }
 
 #[test]
@@ -213,7 +253,7 @@ fn a_name_reaches_what_is_made_of_it() {
     assert_eq!(with("const PAD: f32 = 1.0; fn show() { draw(PAD) } use sizes::PAD; struct Sizes { PAD: f32 }"), []);
     assert_eq!(with("const WIDE: f32 = PAD * 2.0; use sizes::PAD as SPACE;"), [User::Value("WIDE".to_string()), User::Alias("SPACE".to_string())]);
     assert_eq!(with("impl Wide for Row { const WIDE: f32 = PAD; }"), [User::Value("WIDE".to_string())]);
-    assert_eq!(with("static ALL: f32 = PAD;"), [User::Static(0)]);
+    assert!(matches!(with("static ALL: f32 = PAD;").as_slice(), [User::Static(_)]));
     assert_eq!(with("fn show() { const WIDE: f32 = PAD; fn one() { PAD } }"), [User::Value("WIDE".to_string())]);
     for anything in ["struct Row { cells: [u8; PAD] }", "fn show() { static ALL: f32 = PAD; }", "fn show() { struct Row { cells: [u8; PAD] } }", "fn row() -> [u8; PAD] { todo!() }", "static ALL: [u8; PAD] = todo!();", "macro_rules! pad { () => { PAD } }", "#[serde(default = \"PAD\")] struct Row;"] {
         assert_eq!(with(anything), [User::Anything], "{anything}");

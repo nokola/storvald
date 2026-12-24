@@ -93,7 +93,7 @@ impl<'db> UseOf<'_, 'db> {
     pub fn instance(&mut self, instance: &Instance<'db>) {
         _ = instance.args.visit_with(self);
         match instance.what {
-            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::Clone(ty) => _ = self.visit_ty(ty),
+            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::PutInPlace(ty) | What::Clone(ty) => _ = self.visit_ty(ty),
             What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) | What::Main(id) => self.add(UsedItem::Function(id)),
             What::Constructor(id) => self.variant(id),
             What::Derived { id, .. } => {

@@ -27,7 +27,6 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use turbodot::handles::second_handle;
 
 use crate::claude_code::ProgramStart;
 use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, OsPrograms, Programs};
@@ -215,7 +214,7 @@ struct Keeper {
     programs: Mutex<HashMap<String, KeptProgram>>,
     /// The window's connection, and its number. Lock it after `programs`,
     /// never before.
-    window: Mutex<Option<(u64, TcpStream)>>,
+    window: Mutex<Option<(u64, Arc<TcpStream>)>>,
     /// Since when no window is connected. `None`: one is.
     alone_since: Mutex<Option<Instant>>,
     os: OsPrograms,
@@ -232,8 +231,8 @@ impl Keeper {
     /// be written to is gone.
     fn send(&self, says: &FromKeeper, body: &[u8]) {
         let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, stream)) = window.as_mut()
-            && write_frame(stream, says, body).is_err()
+        if let Some((_, stream)) = window.as_ref()
+            && write_frame(&mut &**stream, says, body).is_err()
         {
             *window = None;
         }
@@ -489,17 +488,17 @@ pub fn run(data: &Path) -> Result<(), String> {
 
 /// Hears the window on `stream` until it leaves. A window that does not say
 /// the token first is not heard.
-fn serve(keeper: &Arc<Keeper>, mut stream: TcpStream, token: &str, window: u64) {
+fn serve(keeper: &Arc<Keeper>, stream: TcpStream, token: &str, window: u64) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    match read_frame::<ToKeeper>(&mut stream) {
+    match read_frame::<ToKeeper>(&mut &stream) {
         Ok((ToKeeper::Hello { token: said, .. }, _)) if said == token => {}
         _ => return,
     }
     let _ = stream.set_read_timeout(None);
-    let Ok(writer) = second_handle(&stream) else { return };
+    let stream: Arc<TcpStream> = Arc::new(stream);
     // The window before this one, if it is still there, hears no more.
-    if let Some((_, before)) = keeper.window.lock().unwrap_or_else(PoisonError::into_inner).replace((window, writer)) {
+    if let Some((_, before)) = keeper.window.lock().unwrap_or_else(PoisonError::into_inner).replace((window, stream.clone())) {
         let _ = before.shutdown(std::net::Shutdown::Both);
     }
     *keeper.alone_since.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -507,7 +506,7 @@ fn serve(keeper: &Arc<Keeper>, mut stream: TcpStream, token: &str, window: u64) 
         program.is_attached = false;
     }
     keeper.send(&FromKeeper::Welcome { protocol: PROTOCOL, pid: std::process::id() }, &[]);
-    while let Ok((ask, body)) = read_frame::<ToKeeper>(&mut stream) {
+    while let Ok((ask, body)) = read_frame::<ToKeeper>(&mut &*stream) {
         keeper.carry_out(ask, body);
     }
     keeper.window_left(Some(window));

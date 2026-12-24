@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use rinko_player::message::Panic;
+
 use crate::project::{Mistake, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
 use crate::session::{self, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
@@ -405,8 +407,14 @@ impl<'a> Session<'a> {
         (about.program, about.name.clone())
     }
 
-    fn take(&mut self, test: usize, outcome: Outcome, took: Duration) {
+    fn take(&mut self, test: usize, mut outcome: Outcome, took: Duration) {
         let has_failed: bool = matches!(outcome, Outcome::Failed(_));
+        if let Outcome::Failed(Failure { panic: Some(panic), printed, .. }) = &mut outcome {
+            let place = |panic: &Panic| format!(" panicked at {}:{}:", panic.file, panic.line);
+            let before: String = place(panic);
+            self.project.move_to_lines_now(panic);
+            *printed = printed.replace(&before, &place(panic));
+        }
         self.due.remove(&test);
         self.failed.insert(self.key_of(test), has_failed);
         self.took.insert(self.key_of(test), took);

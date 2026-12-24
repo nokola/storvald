@@ -14,7 +14,7 @@ use super::bodies::{BodyNames, SharedBodies, Shorts};
 use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
-use crate::world::{Instance, LiveType, Read, What};
+use crate::world::{Instance, LiveType, Read, StartLine, What};
 
 #[derive(Default)]
 pub struct Made {
@@ -80,6 +80,9 @@ pub struct PieceId(u32);
 
 pub struct Piece {
     pub function: Arc<Function>,
+    /// By `Within`, where the source of `function` started when its lines were
+    /// worked out (`Lines::starts`).
+    pub starts: Box<[Option<StartLine>]>,
     /// Of `function`, but for its lines.
     pub digest: u64,
     /// The same without its name, and without the lines that its panics name: a
@@ -258,7 +261,7 @@ impl Made {
     }
 
     /// The pieces there are.
-    fn all(&self) -> impl Iterator<Item = (PieceId, &Piece)> {
+    pub(super) fn all(&self) -> impl Iterator<Item = (PieceId, &Piece)> {
         self.pieces.iter().enumerate().filter_map(|(at, piece)| Some((PieceId(at as u32), piece.as_ref()?)))
     }
 

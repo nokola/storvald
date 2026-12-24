@@ -179,6 +179,10 @@ pub(crate) struct Made<'db> {
     pub cleanups: Vec<Cleanup<'db>>,
     /// Places that a value with something to drop was moved out of.
     pub moved: Vec<Place<'db>>,
+    /// By the local that is an index: where the last `list[index]` with it is
+    /// in the source. A panic names that place, and not the whole `match` that
+    /// asks for the item.
+    pub indexes: FxHashMap<LocalId, Span>,
     /// The variables of `let x;`.
     pub set_later: Vec<LocalId>,
     /// The targets of `(a, b.c) = …`, each with the place of its new value.
@@ -207,6 +211,8 @@ pub(crate) struct OpenBlock<'db> {
     pub end: Option<End<'db>>,
     pub end_span: Span,
     pub end_at_panic: Option<CleanupId>,
+    /// Of a drop that makes room for a new value: that value's local.
+    pub replaced_by: Option<LocalId>,
     /// Only for a loop's start: `Block::end_at_panic` of the ways back to it.
     pub start_at_panic: Option<CleanupId>,
     /// No way leads here: it holds what follows a `return` or a `break`. Its
@@ -216,7 +222,7 @@ pub(crate) struct OpenBlock<'db> {
 
 impl<'db> OpenBlock<'db> {
     fn new(is_dead: bool) -> OpenBlock<'db> {
-        OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), end_at_panic: None, start_at_panic: None, is_dead }
+        OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), end_at_panic: None, replaced_by: None, start_at_panic: None, is_dead }
     }
 
     fn ending(end: End<'db>) -> OpenBlock<'db> {
@@ -240,6 +246,7 @@ impl<'db> Made<'db> {
             closures: Vec::new(),
             cleanups: Vec::new(),
             moved: Vec::new(),
+            indexes: FxHashMap::default(),
             set_later: Vec::new(),
             targets: None,
             is_constant: false,
@@ -250,6 +257,10 @@ impl<'db> Made<'db> {
             guard_scope: None,
             guard_temporaries: FxHashMap::default(),
         }
+    }
+
+    fn span_of_index(&self, place: &Place<'db>) -> Option<Span> {
+        place.path.iter().rev().find_map(|part| if let Part::Index(index) = part { self.indexes.get(index).copied() } else { None })
     }
 }
 
@@ -521,7 +532,8 @@ impl<'db> Builder<'db> {
         if self.is_dead() {
             return;
         }
-        let span: Span = self.span();
+        let mut span: Span = self.span();
+        visit::places_of_step(&mut kind, &mut |place, _| span = self.made.span_of_index(place).unwrap_or(span));
         let at_panic: Option<CleanupId> = if cleanups::can_step_panic(&mut kind) { self.at_panic() } else { None };
         self.made.blocks[self.made.current.0 as usize].steps.push(Step { kind, span, at_panic });
     }
@@ -543,7 +555,10 @@ impl<'db> Builder<'db> {
     }
 
     /// As `end`, for one that comes from another place than `here`.
-    pub fn end_from(&mut self, span: Span, mut end: End<'db>) {
+    pub fn end_from(&mut self, mut span: Span, mut end: End<'db>) {
+        if let End::Switch { value: Operand::Copy(place) | Operand::Move(place), .. } = &end {
+            span = self.made.span_of_index(place).unwrap_or(span);
+        }
         if cleanups::can_end_panic(&mut end) {
             self.made.blocks[self.made.current.0 as usize].end_at_panic = self.at_panic();
         }

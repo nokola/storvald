@@ -25,6 +25,7 @@ pub(crate) fn steps<'db>(world: &World<'db>, instance: &Instance<'db>) -> Result
     match instance.what {
         What::Drop(ty) => write.drop_of(ty)?,
         What::DropParts(ty) => write.drop_parts(ty)?,
+        What::PutInPlace(_) => write.put_in_place(),
         What::Clone(ty) => write.clone_of(ty)?,
         What::Derived { id, method } => write.derived(id, method, instance.args, types)?,
         What::Constructor(variant) => write.constructor(variant, signature.returns, types.len()),

@@ -57,6 +57,7 @@ pub(super) fn look_through<'db>(world: &World<'db>, steps: &mut Steps<'db>, abou
         }
         look.end(&mut block.end);
     }
+    steps.cleanups.iter_mut().flat_map(|cleanup| &mut cleanup.parts).for_each(|part| look.operand(&mut part.value));
     let Looker { has_changed, new_locals, .. } = look;
     steps.locals = locals;
     steps.locals.extend(new_locals);
@@ -84,6 +85,9 @@ impl<'db> Looker<'_, 'db> {
         if let Value::Use(Operand::Copy(from) | Operand::Move(from)) = value
             && from.path.is_empty()
             && let Some(Means::Address(place)) = self.meaning_of(from)
+            // `&*pointer` is only another name for `pointer`: `same` has put
+            // one name in place of many.
+            && *place.path != [Part::Deref]
         {
             *value = Value::Address(place.clone());
             self.has_changed = true;
@@ -330,7 +334,7 @@ pub(super) fn index_by_number<'db>(world: &World<'db>, locals: &[Local<'db>], pl
     has_changed
 }
 
-fn is_call_of(call: &Call<'_>, wanted: &str) -> bool {
+pub(super) fn is_call_of(call: &Call<'_>, wanted: &str) -> bool {
     matches!(&call.what, Callee::Known(resolved) if matches!(&**resolved, Resolved::Intrinsic { name, .. } if name == wanted))
 }
 

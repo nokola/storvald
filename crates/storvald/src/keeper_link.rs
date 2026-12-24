@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use turbodot::handles::second_handle;
 
 use crate::claude_code::{LiveSession, ProgramStart};
 use crate::keeper::{FILE_NAME, FromKeeper, KEEPER, KeeperFile, KeptRun, PROTOCOL, ToKeeper, read_frame, write_frame};
@@ -57,7 +56,7 @@ struct Piped {
 
 /// One connection with the keeper.
 struct Link {
-    to_keeper: Mutex<TcpStream>,
+    to_keeper: Mutex<Arc<TcpStream>>,
     keeper_pid: u32,
     consoles: Mutex<HashMap<String, Shared<HearConsole>>>,
     piped: Mutex<HashMap<String, Shared<Piped>>>,
@@ -119,10 +118,10 @@ impl Link {
             (other, _) => return Err(format!("the keeper said {other:?}")),
         };
         stream.set_read_timeout(None).map_err(|e| e.to_string())?;
-        let reader: TcpStream = second_handle(&stream).map_err(|e| e.to_string())?;
-        let link: Arc<Link> = Arc::new(Link { to_keeper: Mutex::new(stream), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), next_line: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
+        let stream: Arc<TcpStream> = Arc::new(stream);
+        let link: Arc<Link> = Arc::new(Link { to_keeper: Mutex::new(stream.clone()), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), next_line: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
         let hearing: Arc<Link> = link.clone();
-        std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(reader)).map_err(|e| e.to_string())?;
+        std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(&stream)).map_err(|e| e.to_string())?;
         Ok(link)
     }
 
@@ -131,13 +130,13 @@ impl Link {
         if self.has_left.load(Ordering::Acquire) {
             return;
         }
-        if write_frame(&mut *locked(&self.to_keeper), ask, body).is_err() {
+        if write_frame(&mut &**locked(&self.to_keeper), ask, body).is_err() {
             self.is_lost.store(true, Ordering::Release);
         }
     }
 
     /// Hears the keeper until it is gone.
-    fn hear(&self, mut from: TcpStream) {
+    fn hear(&self, mut from: &TcpStream) {
         while let Ok((says, body)) = read_frame::<FromKeeper>(&mut from) {
             self.take(says, body);
         }

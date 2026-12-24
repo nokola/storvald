@@ -49,6 +49,7 @@ impl<'db> Maker<'_, 'db> {
 
         let ways: Ways = ways(steps.blocks.len(), |block| next_blocks(&steps.block(block).end));
         self.blocks = steps.blocks.iter().map(|_| self.bcx.create_block()).collect();
+        self.blocks[self.first_rare..].iter().for_each(|block| self.bcx.set_cold_block(*block));
         self.load_stop_byte(&ways);
         self.is_reached = vec![false; steps.blocks.len()];
         self.go_to(START);
@@ -62,6 +63,7 @@ impl<'db> Maker<'_, 'db> {
                 continue;
             }
             self.bcx.switch_to_block(self.blocks[id.0 as usize]);
+            self.is_rare = id.0 as usize >= self.first_rare;
             for step in &block.steps {
                 self.at(step.span);
                 self.at_panic(step.at_panic)?;
@@ -194,11 +196,12 @@ impl<'db> Maker<'_, 'db> {
         let Some(byte) = self.stop_byte else { return Ok(()) };
         let asked: IrValue = self.bcx.ins().load(types::I8, MemFlagsData::trusted().with_can_move(false), byte, 0);
         let rare: ir::Block = self.bcx.create_block();
-        let next: ir::Block = self.bcx.create_block();
+        let next: ir::Block = self.new_block();
         self.bcx.ins().brif(asked, rare, &[], next, &[]);
         self.bcx.set_cold_block(rare);
         self.bcx.seal_block(rare);
         self.bcx.switch_to_block(rare);
+        self.put_cleanups_together()?;
         self.call_foreign("rinko_stopped", &[], &[]);
         self.bcx.ins().jump(next, &[]);
         self.bcx.seal_block(next);
@@ -279,8 +282,8 @@ impl<'db> Maker<'_, 'db> {
         }
         let address: IrValue = start.address(self);
         let end: IrValue = self.bcx.ins().iadd_imm_s(address, (count * size) as i64);
-        let next: ir::Block = self.bcx.create_block();
-        let after: ir::Block = self.bcx.create_block();
+        let next: ir::Block = self.new_block();
+        let after: ir::Block = self.new_block();
         let pointer: Type = self.pointer();
         let at: IrValue = self.bcx.append_block_param(next, pointer);
         self.bcx.ins().jump(next, &[address.into()]);
@@ -335,7 +338,7 @@ impl<'db> Maker<'_, 'db> {
                 let next: ir::Block = self.way_to(*then);
                 if let Some(flag) = flag {
                     let is_there: IrValue = self.flag(*flag);
-                    let drop: ir::Block = self.bcx.create_block();
+                    let drop: ir::Block = self.new_block();
                     self.bcx.ins().brif(is_there, drop, &[], next, &[]);
                     self.bcx.seal_block(drop);
                     self.bcx.switch_to_block(drop);
@@ -405,7 +408,7 @@ impl<'db> Maker<'_, 'db> {
                 let other: ir::Block = block(self, otherwise);
                 for span in spans {
                     let is_it: IrValue = self.is_in_span(value, &span);
-                    let (then, next): (ir::Block, ir::Block) = (block(self, span.then), self.bcx.create_block());
+                    let (then, next): (ir::Block, ir::Block) = (block(self, span.then), self.new_block());
                     self.bcx.ins().brif(is_it, then, &[], next, &[]);
                     self.bcx.switch_to_block(next);
                     self.bcx.seal_block(next);

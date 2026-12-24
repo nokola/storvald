@@ -10,7 +10,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rinko_player::encode::{read_frame, write_frame};
-use rinko_player::handles::second_handle;
 use rinko_player::message::{Change, FromPlayer, ToPlayer, WHERE, greeting};
 
 /// A message as the bytes that `write_frame` made of it. Shared, because the
@@ -21,7 +20,7 @@ pub type Frame = Arc<Vec<u8>>;
 pub struct Player {
     /// To the thread that writes to it.
     frames: Sender<Frame>,
-    connection: TcpStream,
+    connection: Arc<TcpStream>,
     /// Shared with the thread that waits for its end.
     child: Arc<Mutex<Child>>,
 }
@@ -54,19 +53,19 @@ impl Player {
         let word: String = secret_word();
         command.env(WHERE, format!("{}:{word}", listener.local_addr()?.port()));
         let mut child: Child = command.spawn()?;
-        let stream: TcpStream = match accept(&listener, &mut child, &word) {
-            Ok(stream) => stream,
+        let connection: Arc<TcpStream> = match accept(&listener, &mut child, &word) {
+            Ok(stream) => Arc::new(stream),
             Err(why) => {
                 _ = child.kill();
                 let words: String = last_words(&mut child);
                 return Err(if words.is_empty() { why } else { io::Error::other(format!("{why}\n{words}")) });
             }
         };
-        let (mut from, mut to): (TcpStream, TcpStream) = (second_handle(&stream)?, second_handle(&stream)?);
+        let (from, to): (Arc<TcpStream>, Arc<TcpStream>) = (connection.clone(), connection.clone());
         let child: Arc<Mutex<Child>> = Arc::new(Mutex::new(child));
         let watched: Arc<Mutex<Child>> = child.clone();
         thread::Builder::new().name("player".into()).spawn(move || {
-            while let Ok(Some(message)) = read_frame::<FromPlayer>(&mut from) {
+            while let Ok(Some(message)) = read_frame::<FromPlayer>(&mut &*from) {
                 on_said(Said::Message(message));
             }
             // It ends a moment before the process does.
@@ -89,8 +88,8 @@ impl Player {
         // On a thread, because a program that stands still reads nothing: whoever
         // sends would stand still too.
         let (frames, waiting) = mpsc::channel::<Frame>();
-        thread::Builder::new().name("to player".into()).spawn(move || waiting.into_iter().all(|frame| to.write_all(&frame).is_ok()))?;
-        Ok(Player { frames, connection: stream, child })
+        thread::Builder::new().name("to player".into()).spawn(move || waiting.into_iter().all(|frame| (&*to).write_all(&frame).is_ok()))?;
+        Ok(Player { frames, connection, child })
     }
 
     /// What the program prints, where `command` had it piped. The second call

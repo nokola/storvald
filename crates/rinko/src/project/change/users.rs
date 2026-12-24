@@ -4,7 +4,7 @@
 use syntax::ast::{self, AstNode, HasName};
 use syntax::{SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 
-use super::parts::{Parts, has_global_items, is_of_trait, is_plain_constant, is_plain_static, plain};
+use super::parts::{has_global_items, is_always_there, is_of_trait, is_plain_constant, is_plain_static, plain};
 
 /// What is something else too when a name is, or can be.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,8 +14,8 @@ pub enum User {
     Alias(String),
     /// A constant or a `const fn` gets its value from it.
     Value(String),
-    /// A static does: its place in `Parts::statics`.
-    Static(usize),
+    /// A static does.
+    Static(ast::Static),
     /// That can't be told.
     Anything,
 }
@@ -45,8 +45,24 @@ pub fn aliases_of(name: &str, file: &SourceFile, text: &str) -> Vec<String> {
 }
 
 /// As `users_of`, for a static that starts with another value.
-pub fn users_of_static(name: &str, file: &SourceFile, text: &str) -> Vec<User> {
-    users_with(user_of_static, name, file, text)
+///
+/// With each: the static that its module declares by that name. `None`: it may
+/// be one of another module.
+pub fn users_of_static(name: &str, file: &SourceFile, text: &str) -> Vec<(User, Option<ast::Static>)> {
+    let mut outermost = Outermost::default();
+    let users = places_of(name, file, text).map(|token| (user_of_static(&token, &mut outermost), token)).filter(|(user, _)| *user != User::Nothing);
+    let own = |token: &SyntaxToken| {
+        let mut statics = module_of(token)?.children().filter_map(ast::Static::cast);
+        statics.find(|of| is_always_there(of.syntax()) && of.name().is_some_and(|name| plain(name.text()) == plain(token.text())))
+    };
+    users.map(|(user, token)| (user, own(&token))).collect()
+}
+
+/// Where a name without a path is looked up first. `None`: it has one, a macro
+/// may give it another, or it is in a function, which can have its own `use`.
+pub(super) fn module_of(token: &SyntaxToken) -> Option<SyntaxNode> {
+    let is_other: bool = has_around(token, SyntaxKind::TOKEN_TREE) || has_around(token, SyntaxKind::FN) || token.parent_ancestors().find_map(ast::Path::cast).is_some_and(|path| path.qualifier().is_some());
+    token.parent_ancestors().filter(|_| !is_other).find(|node| matches!(node.kind(), SyntaxKind::ITEM_LIST | SyntaxKind::SOURCE_FILE))
 }
 
 /// As `users_of`, when a type with this name has something else inside. Not
@@ -73,7 +89,7 @@ fn places_of<'a>(name: &'a str, file: &'a SourceFile, text: &'a str) -> impl Ite
     })
 }
 
-fn has_around(token: &SyntaxToken, kind: SyntaxKind) -> bool {
+pub(super) fn has_around(token: &SyntaxToken, kind: SyntaxKind) -> bool {
     token.parent_ancestors().any(|node| node.kind() == kind)
 }
 
@@ -91,7 +107,7 @@ fn item_around(token: &SyntaxToken) -> Option<ast::Item> {
 ///
 /// Kept from one token to the next: a page's function has thousands of them.
 #[derive(Default)]
-struct Outermost {
+pub(super) struct Outermost {
     item: Option<SyntaxNode>,
     has_global_items: bool,
 }
@@ -111,7 +127,7 @@ fn is_in_body(token: &SyntaxToken, function: &ast::Fn) -> bool {
     is_within(token, function.body().as_ref().map(AstNode::syntax))
 }
 
-fn user_of(token: &SyntaxToken, outermost: &mut Outermost) -> User {
+pub(super) fn user_of(token: &SyntaxToken, outermost: &mut Outermost) -> User {
     if let Some(name) = other_name(token) {
         return name.map_or(User::Nothing, User::Alias);
     }
@@ -128,7 +144,7 @@ fn user_of(token: &SyntaxToken, outermost: &mut Outermost) -> User {
 }
 
 /// As `user_of`, when a static with this name starts with another value.
-fn user_of_static(token: &SyntaxToken, outermost: &mut Outermost) -> User {
+pub(super) fn user_of_static(token: &SyntaxToken, outermost: &mut Outermost) -> User {
     if other_name(token).is_some_and(|name| name.is_some()) {
         return User::Anything;
     }
@@ -160,14 +176,13 @@ fn user_outside(token: &SyntaxToken) -> User {
     if is_new_name || has_around(token, SyntaxKind::USE) {
         return User::Nothing;
     }
-    let around: Option<ast::Static> = token.parent_ancestors().find_map(ast::Static::cast);
+    // One in a function has a name that a static outside can have too.
+    let around: Option<ast::Static> = token.parent_ancestors().find_map(ast::Static::cast).filter(|_| !has_around(token, SyntaxKind::FN));
     let value = around.filter(|of| is_plain_static(of) && is_within(token, of.body().as_ref().map(AstNode::syntax)));
-    let file: Option<SourceFile> = token.parent_ancestors().last().and_then(SourceFile::cast);
-    let at = value.zip(file).and_then(|(of, file)| Parts::of(&file).statics.iter().position(|one| *one == of));
-    at.map_or(User::Anything, User::Static)
+    value.map_or(User::Anything, User::Static)
 }
 
-fn user_of_type(token: &SyntaxToken, outermost: &mut Outermost) -> User {
+pub(super) fn user_of_type(token: &SyntaxToken, outermost: &mut Outermost) -> User {
     if let Some(name) = other_name(token) {
         return name.map_or(User::Nothing, User::Alias);
     }

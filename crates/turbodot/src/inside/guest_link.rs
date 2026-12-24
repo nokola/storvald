@@ -11,11 +11,10 @@ use std::time::{Duration, Instant};
 use gogo_ui::{MouseCursor, Px, RectPx};
 
 use super::guest::GuestPlace;
-use super::message::{Drawn, FromGuest, PictureId, ToGuest, VERSION, read_message, write_message};
+use super::message::{Drawn, FromGuest, PictureId, Reader, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
 use crate::Waker;
-use crate::handles::second_handle;
 
 /// How often a program that has not connected yet is looked for: in the first
 /// second, in which most connect, and after it.
@@ -43,7 +42,7 @@ pub(super) struct Link {
     pub(super) picture_came: Condvar,
     pub(super) process: Mutex<Process>,
     /// The connection of the program that is inside now.
-    connection: Mutex<Option<TcpStream>>,
+    connection: Mutex<Option<Arc<TcpStream>>>,
     /// `Guest` is gone: the threads end.
     is_dropped: AtomicBool,
     wake: Waker,
@@ -190,7 +189,7 @@ impl Link {
     ///
     /// Returns its connection and its process id; `None` when the guest's
     /// process ended first, or `Guest` is gone.
-    fn wait_for_program(&self, listener: &TcpListener, word: &str) -> Option<(BufReader<TcpStream>, u32)> {
+    fn wait_for_program(&self, listener: &TcpListener, word: &str) -> Option<(BufReader<Reader>, u32)> {
         listener.set_nonblocking(true).ok()?;
         let start: Instant = Instant::now();
         while !self.is_dropped.load(Ordering::Relaxed) {
@@ -217,10 +216,11 @@ impl Link {
     ///
     /// A second thread writes to it, so that a program that reads nothing holds
     /// up nobody.
-    fn talk(&self, mut from_program: BufReader<TcpStream>, process_id: u32) {
-        let (Ok(writer), Ok(connection)) = (second_handle(from_program.get_ref()), second_handle(from_program.get_ref())) else { return };
+    fn talk(&self, mut from_program: BufReader<Reader>, process_id: u32) {
+        let connection: Arc<TcpStream> = from_program.get_ref().0.clone();
+        let writer: Arc<TcpStream> = connection.clone();
         let (to_program, messages): (Sender<ToGuest>, Receiver<ToGuest>) = mpsc::channel();
-        if std::thread::Builder::new().name("turbodot-to-guest".to_string()).spawn(move || write_all(writer, messages)).is_err() {
+        if std::thread::Builder::new().name("turbodot-to-guest".to_string()).spawn(move || write_all(&writer, messages)).is_err() {
             return;
         }
         *self.connection.lock().unwrap() = Some(connection);
@@ -291,7 +291,7 @@ impl Link {
 /// Who connected.
 enum Greeted {
     /// The program that was started here: its connection and its process id.
-    Program(BufReader<TcpStream>, u32),
+    Program(BufReader<Reader>, u32),
     /// The same, but what it says is not understood here.
     OfAnotherVersion,
     Stranger,
@@ -304,23 +304,24 @@ fn greet(stream: TcpStream, word: &str) -> Greeted {
         stream.set_nonblocking(false).ok()?;
         stream.set_nodelay(true).ok()?;
         stream.set_read_timeout(Some(LONGEST_HELLO)).ok()?;
-        let mut from: BufReader<TcpStream> = BufReader::new(stream);
+        let mut from: BufReader<Reader> = BufReader::new(Reader(Arc::new(stream)));
         let FromGuest::Hello { word, version, process_id } = read_message(&mut from, &mut Vec::new())? else { return None };
         Some((from, word, version, process_id))
     };
     let Some((from, said, version, process_id)) = hello() else { return Greeted::Stranger };
+    let mut connection: &TcpStream = &from.get_ref().0;
     if said != word || version != VERSION {
-        let _ = write_message(&mut from.get_ref(), &ToGuest::NotYou);
+        let _ = write_message(&mut connection, &ToGuest::NotYou);
         return if said == word { Greeted::OfAnotherVersion } else { Greeted::Stranger };
     }
-    match from.get_ref().set_read_timeout(None) {
+    match connection.set_read_timeout(None) {
         Ok(()) => Greeted::Program(from, process_id),
         Err(_) => Greeted::Stranger,
     }
 }
 
 /// Writes what is sent to a program, until it or all who send are gone.
-fn write_all(mut to: TcpStream, messages: Receiver<ToGuest>) {
+fn write_all(mut to: &TcpStream, messages: Receiver<ToGuest>) {
     let mut is_open: bool = write_message(&mut to, &ToGuest::Welcome).is_ok();
     while is_open {
         let Ok(message) = messages.recv() else { return };

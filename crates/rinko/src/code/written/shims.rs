@@ -46,6 +46,12 @@ impl<'db> Writer<'_, 'db> {
         Ok(())
     }
 
+    pub fn put_in_place(&mut self) {
+        let both: Place<'db> = self.param(0).then(Part::Deref);
+        let to: Place<'db> = both.then(Part::Field(0)).then(Part::Deref);
+        self.set(to, Value::Use(Operand::Move(both.then(Part::Field(1)))));
+    }
+
     /// The closure itself is the first parameter, its arguments are in a
     /// tuple. It is dropped after the call.
     pub fn closure_by_value(&mut self, params: &[Ty<'db>]) -> Result<(), Refusal> {

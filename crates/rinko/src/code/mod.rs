@@ -42,9 +42,9 @@ use hir_ty::next_solver::Ty;
 use rinko_player::message::{Data, Function};
 
 use crate::refusal::Refusal;
-use crate::shorten::{Checks, MadeShort, Short, Shortener};
+use crate::shorten::{self, Checks, MadeShort, Short, Shortener, Unrolled};
 use crate::steps::{Block, Built, End, Local, Span, Steps};
-use crate::world::{BodyKey, Instance, Reads, Signature, TypeLayout, World};
+use crate::world::{BodyKey, Instance, Reads, Signature, StartLine, TypeLayout, World};
 use lines::Lines;
 use maker::{Links, Maker};
 use pass::Passing;
@@ -100,6 +100,8 @@ pub struct Made<'db> {
     pub boxed: Vec<Boxed<'db>>,
     /// The functions whose code is in it too: an edit of one changes it.
     pub copied: Vec<Instance<'db>>,
+    /// See `Lines::starts`.
+    pub starts: Vec<Option<StartLine>>,
 }
 
 /// A value the code puts behind a `Box<dyn Trait>`, an `Rc<dyn Trait>` or the
@@ -195,6 +197,9 @@ impl<'db> Bodies<'db> for NoBodies {
 fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>) -> Result<Made<'db>, Refusal> {
     let signature: Signature<'db> = world.signature(&instance)?;
     let passing: Passing<'db> = Passing::new(world, target, &signature, &[])?;
+    let checks = Checks::of(world, &instance, &steps.scopes);
+    let unrolled: Option<Unrolled<'db>> = shorten::unrolled(world, &checks, steps);
+    let (steps, first_rare): (&Steps<'db>, usize) = unrolled.as_ref().map_or((steps, steps.blocks.len()), |unrolled| (&unrolled.steps, unrolled.first_rare));
     let mut context = Context::new();
     context.func = IrFunction::with_name_signature(UserFuncName::default(), passing.signature(target)?);
     let mut builder_context = FunctionBuilderContext::new();
@@ -204,14 +209,17 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         bodies,
         instance,
         steps,
+        first_rare,
         bcx: FunctionBuilder::new(&mut context.func, &mut builder_context),
         locals: Vec::with_capacity(steps.locals.len()),
         flags: Vec::new(),
+        wide: Default::default(),
         blocks: Vec::new(),
+        is_rare: false,
         is_reached: Vec::new(),
         caller: None,
         stop_byte: None,
-        checks: Checks::of(world, &instance, &steps.scopes),
+        checks,
         span: Span::default(),
         lines: Lines::default(),
         links: Links::default(),
@@ -220,8 +228,9 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
     };
     make.find_lines();
     make.body(&passing).map_err(|why| make.at_span(why))?;
-    let Maker { bcx, links, lines, cleanups, .. } = make;
+    let Maker { bcx, links, mut lines, cleanups, .. } = make;
+    let starts: Vec<Option<StartLine>> = std::mem::take(&mut lines.starts);
     bcx.finalize(target.config);
     let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines)?;
-    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed, copied: Vec::new() })
+    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed, copied: Vec::new(), starts })
 }

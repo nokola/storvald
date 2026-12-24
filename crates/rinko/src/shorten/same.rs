@@ -13,9 +13,10 @@ use super::Checks;
 use super::jumps::Before;
 use super::locals::About;
 use super::types::low_bytes;
+use super::unused::only_answers;
 use super::visit;
 use crate::steps::*;
-use crate::world::World;
+use crate::world::{Instance, World};
 
 /// What a step works out of values that stay as they are.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -25,6 +26,7 @@ enum Sum<'db> {
     Not(Operand<'db>),
     Negate(Operand<'db>),
     Len(Place<'db>),
+    Intrinsic(Instance<'db>, Vec<Operand<'db>>),
 }
 
 /// A local that has the answer.
@@ -49,29 +51,34 @@ struct Finder<'a, 'db> {
 pub(super) fn reuse<'db>(world: &World<'db>, steps: &mut Steps<'db>, checks: &Checks, about: &[About], before: &Before) -> bool {
     let mut find = Finder { world, about, before, answers: FxHashMap::default(), made_by: FxHashMap::default() };
     let mut has_changed: bool = false;
-    for (index, block) in steps.blocks.iter_mut().enumerate() {
+    let Steps { blocks, locals, .. } = steps;
+    for (index, block) in blocks.iter_mut().enumerate() {
         for step in &mut block.steps {
             let is_checked: bool = checks.are_for_overflow(step.span);
-            if let StepKind::Set { to, value } = &mut step.kind {
+            if let StepKind::Set { value, .. } = &mut step.kind {
                 has_changed |= is_checked && find.shorten(value);
-                has_changed |= find.reuse(BlockId(index as u32), to, value, is_checked);
             }
+            has_changed |= find.reuse(BlockId(index as u32), &mut step.kind, locals, is_checked);
         }
     }
     has_changed
 }
 
 impl<'db> Finder<'_, 'db> {
-    fn reuse(&mut self, block: BlockId, to: &Place<'db>, value: &mut Value<'db>, is_checked: bool) -> bool {
-        let Some(sum) = self.sum(value) else { return false };
+    fn reuse(&mut self, block: BlockId, step: &mut StepKind<'db>, locals: &[Local<'db>], is_checked: bool) -> bool {
+        let Some(sum) = self.sum(step, locals) else { return false };
+        let to: Place<'db> = match step {
+            StepKind::Set { to, .. } | StepKind::Intrinsic(Call { to, .. }) => to.clone(),
+            StepKind::SetFlag { .. } => return false,
+        };
         let answers: &mut Vec<Answer> = self.answers.entry(sum).or_default();
         if let Some(known) = answers.iter().find(|one| (one.is_checked || !is_checked) && self.before.comes_before(one.block, block)) {
-            *value = Value::Use(Operand::Copy(Place::of(known.local)));
+            *step = StepKind::Set { to, value: Value::Use(Operand::Copy(Place::of(known.local))) };
             return true;
         }
         if to.path.is_empty() && to.local != RETURNED && self.about[to.local.0 as usize].has_one_value() {
             answers.push(Answer { local: to.local, block, is_checked });
-            if let (true, Value::Binary { op: op @ (BinaryOp::Add | BinaryOp::Sub), left, right }) = (is_checked, &*value)
+            if let (true, StepKind::Set { value: Value::Binary { op: op @ (BinaryOp::Add | BinaryOp::Sub), left, right }, .. }) = (is_checked, &*step)
                 && let (Some(from), Some(number)) = (self.lasting(left), self.whole_number(right))
             {
                 self.made_by.insert(to.local, (*op, from, number));
@@ -109,8 +116,19 @@ impl<'db> Finder<'_, 'db> {
     }
 
     /// `None`: it reads something that can change, or it is no sum.
-    fn sum(&self, value: &Value<'db>) -> Option<Sum<'db>> {
+    fn sum(&self, step: &StepKind<'db>, locals: &[Local<'db>]) -> Option<Sum<'db>> {
+        let (to, value): (&Place<'db>, &Value<'db>) = match step {
+            StepKind::Set { to, value } => (to, value),
+            StepKind::Intrinsic(call) => {
+                let intrinsic: Instance<'db> = only_answers(call)?;
+                let args: Option<Vec<Operand<'db>>> = call.args.iter().map(|arg| self.lasting(arg)).collect();
+                return Some(Sum::Intrinsic(intrinsic, args?));
+            }
+            StepKind::SetFlag { .. } => return None,
+        };
         Some(match value {
+            // `&*pointer` is `pointer`.
+            Value::Address(place) if *place.path == [Part::Deref] && to.path.is_empty() => Sum::Cast(Cast::Pointer, self.lasting(&Operand::Copy(Place::of(place.local)))?, locals[to.local.0 as usize].ty),
             Value::Binary { op, left, right } => Sum::Binary(*op, self.lasting(left)?, self.lasting(right)?),
             Value::Cast { how: how @ (Cast::Number | Cast::Pointer), from, to } => Sum::Cast(*how, self.lasting(from)?, *to),
             Value::Not(from) => Sum::Not(self.lasting(from)?),

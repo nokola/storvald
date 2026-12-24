@@ -174,8 +174,14 @@ impl<'db> Checker<'_, 'db> {
                         DropWhat::BoxMemory => self.is_set(place, known),
                     }
                 }
+                let puts_new: bool = end_at_panic.is_some_and(|first| self.steps.cleanups[first.0 as usize].what == CleanupWhat::PutInPlace);
+                if puts_new {
+                    self.at_panic(*end_at_panic, known);
+                }
                 known.lose(place, block);
-                self.at_panic(*end_at_panic, known);
+                if !puts_new {
+                    self.at_panic(*end_at_panic, known);
+                }
                 known.dropped = Some(place.clone());
             }
             End::Return => self.at_return(known),
@@ -189,11 +195,17 @@ impl<'db> Checker<'_, 'db> {
         let mut listed: Vec<LocalId> = Vec::new();
         let mut next: Option<CleanupId> = first;
         while let Some(id) = next {
-            let Cleanup { place, flag, then, .. } = &self.steps.cleanups[id.0 as usize];
-            if flag.is_none() {
+            let Cleanup { place, flag, asks_variant, parts, then, .. } = &self.steps.cleanups[id.0 as usize];
+            if flag.is_none() && !asks_variant && parts.is_empty() {
                 self.drop_all(place, known);
             }
             listed.push(place.local);
+            for part in parts {
+                if let Operand::Copy(value) | Operand::Move(value) = &part.value {
+                    self.is_set(value, known);
+                    listed.push(value.local);
+                }
+            }
             next = *then;
         }
         for (index, &may_hold) in known.may_hold.iter().enumerate().skip(1) {
@@ -315,7 +327,7 @@ impl<'db> Checker<'_, 'db> {
                 Part::ConstantIndex { offset, from_end } => {
                     write!(text, "[{}{offset}]", if *from_end { "-" } else { "" })
                 }
-                Part::Index(_) | Part::Subslice { .. } => write!(text, "[..]"),
+                Part::Index(_) | Part::IndexInside { .. } | Part::Subslice { .. } => write!(text, "[..]"),
                 Part::As(_) => write!(text, ".as"),
             };
         }
@@ -409,7 +421,7 @@ fn may_be_same(left: &Part<'_>, right: &Part<'_>) -> bool {
             &Part::Subslice { from, to, from_end: false },
             &Part::ConstantIndex { offset, from_end: false },
         ) => (from.into()..to.into()).contains(&offset),
-        (Part::Index(_) | Part::ConstantIndex { .. } | Part::Subslice { .. }, _) => true,
+        (Part::Index(_) | Part::IndexInside { .. } | Part::ConstantIndex { .. } | Part::Subslice { .. }, _) => true,
         _ => left == right,
     }
 }

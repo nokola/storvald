@@ -70,9 +70,6 @@ impl<'db> Spans<'db> {
     /// `a\n.b()\n.unwrap()` or in `list[9]` names.
     pub fn of_name(&mut self, call: ExprId) -> Span {
         let Ok(source) = self.source_map.expr_syntax(call) else { return self.of_expr(call) };
-        if source.file_id.is_macro() {
-            return self.of_expr(call);
-        }
         let root = source.file_syntax(self.db);
         let node = source.value.syntax_node_ptr().to_node(&root);
         let range: Option<TextRange> = match ast::Expr::cast(node) {
@@ -81,7 +78,7 @@ impl<'db> Spans<'db> {
             _ => None,
         };
         match range {
-            Some(range) => self.at(range.start()),
+            Some(range) => self.in_file(source.file_id, range.start()),
             None => self.of_expr(call),
         }
     }

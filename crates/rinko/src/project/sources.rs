@@ -27,7 +27,7 @@ use super::metadata::{Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
 use super::left_out::LeftOut;
 use super::prime;
-use super::reach::Places;
+use super::reach::{Places, Searched};
 use super::redo::Redo;
 use super::round::{Failed, Round, Source};
 use super::scripts::{self, Prepared};
@@ -56,6 +56,8 @@ pub struct Sources {
     target: Target,
     /// The files edited so far, as they were when they were taken in last.
     pub(super) digests: FxHashMap<FileId, Digest>,
+    /// What of the others a search has to read.
+    pub(super) searched: Searched,
     /// What is wrong with the way a file is written, by place.
     pub(super) syntax: FxHashMap<FileId, Vec<(TextRange, Mistake)>>,
     /// What is wrong beside the code: with the crates, a build script, a file
@@ -119,6 +121,7 @@ impl Sources {
             compiled,
             target: Target::host(code::Options { is_checked: false, has_stop_checks })?,
             digests: FxHashMap::default(),
+            searched: Searched::default(),
             syntax: FxHashMap::default(),
             wrong: FxHashMap::default(),
             has_other_wrong: false,

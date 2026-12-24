@@ -75,9 +75,19 @@ impl Display for Shown<'_, '_, Steps<'_>> {
         let at_panic = |mut next: Option<CleanupId>| {
             let mut text = String::from(if next.is_some() { "  // at a panic:" } else { "" });
             while let Some(id) = next {
-                let Cleanup { place, flag, then, .. } = &cleanups[id.0 as usize];
-                let flag: String = flag.map(|flag| format!(" if flag{}", flag.0)).unwrap_or_default();
-                text.push_str(&format!(" drop({}){flag}", self.with(place)));
+                let Cleanup { place, what, flag, asks_variant, parts, then } = &cleanups[id.0 as usize];
+                let mut when: String = flag.map(|flag| format!(" if flag{}", flag.0)).unwrap_or_default();
+                when.push_str(if *asks_variant { " if it is there" } else { "" });
+                let what: &str = match what {
+                    CleanupWhat::Drop => "drop",
+                    CleanupWhat::DropParts => "drop_parts",
+                    CleanupWhat::PutInPlace => "put_in_place",
+                };
+                for CleanupPart { path, value } in parts {
+                    let to = Place { local: place.local, path: path.clone() };
+                    text.push_str(&format!(" {} = {};", self.with(&to), self.with(value)));
+                }
+                text.push_str(&format!(" {what}({}){when}", self.with(place)));
                 next = *then;
             }
             text
@@ -117,6 +127,7 @@ impl Display for Shown<'_, '_, Place<'_>> {
                 Part::Field(field) => format!("{text}.{field}"),
                 Part::Variant(id) => format!("({text} as {})", variant_name(self.db, id)),
                 Part::Index(at) => format!("{text}[_{}]", at.0),
+                Part::IndexInside { index, plus } => format!("{text}[_{} {plus:+} inside]", index.0),
                 Part::ConstantIndex { offset, from_end: false } => format!("{text}[{offset}]"),
                 Part::ConstantIndex { offset, from_end: true } => format!("{text}[-{offset}]"),
                 Part::Subslice { from, to, from_end: false } => format!("{text}[{from}..{to}]"),

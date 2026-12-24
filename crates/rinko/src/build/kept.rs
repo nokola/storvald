@@ -10,7 +10,7 @@ use super::Made;
 use super::coroutines::Wait;
 use super::moves::for_each_target;
 use super::scopes::ScopeId;
-use super::visit::{Access, places_of_end, places_of_step};
+use super::visit::{Access, places_of_cleanup, places_of_end, places_of_step};
 use crate::steps::*;
 
 /// The locals that are kept, and where. Numbers are indexes into `locals`.
@@ -104,10 +104,10 @@ impl Touched {
         self.reads.push(place.local);
     }
 
-    fn add_cleanups(&mut self, all: &[Cleanup<'_>], mut next: Option<CleanupId>, flags: &[LocalId]) {
+    fn add_cleanups(&mut self, all: &mut [Cleanup<'_>], mut next: Option<CleanupId>, flags: &[LocalId]) {
         while let Some(id) = next {
-            let cleanup: &Cleanup<'_> = &all[id.0 as usize];
-            self.reads.push(cleanup.place.local);
+            let cleanup: &mut Cleanup<'_> = &mut all[id.0 as usize];
+            places_of_cleanup(cleanup, &mut |place, _| self.reads.push(place.local));
             self.reads.extend(cleanup.flag.map(|flag| flags[flag.0 as usize]));
             next = cleanup.then;
         }

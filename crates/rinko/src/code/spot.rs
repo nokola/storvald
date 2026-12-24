@@ -14,7 +14,7 @@ use super::held::{Form, Held};
 use super::maker::{Done, Maker};
 use super::pointer::Pointer;
 use super::shape::{Piece, Shape};
-use crate::steps::{Part, Place};
+use crate::steps::{LocalId, Part, Place};
 use crate::world::TypeLayout;
 
 #[derive(Clone, Debug)]
@@ -104,10 +104,15 @@ impl<'db> Maker<'_, 'db> {
                 self.part_of_spot(&spot, 0, of)
             }
             Part::Index(local) => {
-                let index: Held<'db> = self.read(&self.locals[local.0 as usize].clone());
-                let index: Value = self.one(&index)?;
+                let index: Value = self.index(local)?;
                 let (start, count, item) = self.items(&spot)?;
                 self.check_index(index, count)?;
+                self.item_spot(start, index, item)
+            }
+            Part::IndexInside { index, plus } => {
+                let index: Value = self.index(index)?;
+                let (start, _, item) = self.items(&spot)?;
+                let start: Pointer = start.shifted(self, i64::from(plus) * item.size_bytes() as i64);
                 self.item_spot(start, index, item)
             }
             Part::ConstantIndex { offset, from_end } => {
@@ -138,6 +143,11 @@ impl<'db> Maker<'_, 'db> {
                 Ok(Spot::at(at, self.world.layout(ty)?))
             }
         }
+    }
+
+    fn index(&mut self, local: LocalId) -> Done<Value> {
+        let index: Held<'db> = self.read(&self.locals[local.0 as usize].clone());
+        self.one(&index)
     }
 
     /// What a pointer points at.

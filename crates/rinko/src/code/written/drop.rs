@@ -31,7 +31,7 @@ impl<'db> Writer<'_, 'db> {
             }
             TyKind::Adt(adt, _) if matches!(adt.def_id(), AdtId::EnumId(_)) => {
                 // Its own `Drop` may make another variant of it.
-                let parts = Cleanup { is_own_drop_done: true, ..Cleanup::new(this, None, None) };
+                let parts = Cleanup { what: CleanupWhat::DropParts, ..Cleanup::new(this, None, None) };
                 let at_panic: Option<CleanupId> = if self.has_noticed_field(ty)? { self.add_cleanup(parts) } else { None };
                 self.own_drop(ty, at_panic)?;
                 self.drop_parts(ty)?;
