@@ -2,13 +2,28 @@
 //! have their own.
 
 use hir_def::hir::{Expr, ExprId};
+use hir_def::signatures::FunctionSignature;
 use hir_def::{CallableDefId, FunctionId, VariantId};
+use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
 use super::places::Use;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
+
+/// Which arguments of a call are no arguments: the function has them as generic
+/// parameters. In `_mm_shuffle_epi32(vector, 5)` it is the second one, as the
+/// call means `_mm_shuffle_epi32::<5>(vector)`.
+///
+/// Functions of `core::arch` have `#[rustc_legacy_const_generics]` for it.
+pub(super) fn constants_among_arguments(db: &dyn HirDatabase, function: FunctionId, count: usize) -> &[u32] {
+    let signature: &FunctionSignature = FunctionSignature::of(db, function);
+    match count > signature.params.len() {
+        true => signature.legacy_const_generics_indices(db, function).unwrap_or_default(),
+        false => &[],
+    }
+}
 
 impl<'db> Builder<'db> {
     /// Ends the block with a call that comes back.
@@ -59,7 +74,9 @@ impl<'db> Builder<'db> {
                             self.call_expr(span, what, vec![Operand::Constant(Constant::Str(text.into()))], to, returns);
                             return Ok(());
                         }
-                        self.call_function(span, to, id, generic_args, args, returns)
+                        let constants: &[u32] = constants_among_arguments(self.db, id, args.len());
+                        let args: Vec<ExprId> = (0..).zip(args).filter(|(place, _)| !constants.contains(place)).map(|(_, &arg)| arg).collect();
+                        self.call_function(span, to, id, generic_args, &args, returns)
                     }
                     CallableDefId::StructId(id) => self.construct(to, id.into(), args, returns),
                     CallableDefId::EnumVariantId(id) => self.construct(to, id.into(), args, returns),

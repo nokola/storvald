@@ -34,16 +34,17 @@ static SOURCE: LazyLock<Mutex<Source>> = LazyLock::new(|| {
     let edition: String = std::env::var("RINKO_EDITION").unwrap_or("2024".into());
     write_all(&folder, &[("Cargo.toml", &manifest("one-file", "").replace("2024", &edition)), ("src/lib.rs", "")]);
     std::fs::write(folder.join("src/three.bin"), [1, 2, 3]).unwrap();
-    let (db, vfs) = load(&folder, None);
+    let (db, vfs) = load(&folder, None, None);
     let (file, _) = vfs.iter().find(|(_, path)| path.to_string().replace('\\', "/").ends_with("one-file/src/lib.rs")).unwrap();
     Mutex::new(Source { db, file })
 });
 
 /// `target`: where the project's build scripts and macros are built. `None`:
-/// it has none.
-pub fn load(folder: &Path, target: Option<&str>) -> (RootDatabase, vfs::Vfs) {
+/// it has none. `computer`: the one it is for, and `None` for this one.
+pub fn load(folder: &Path, target: Option<&str>, computer: Option<&str>) -> (RootDatabase, vfs::Vfs) {
     let cargo = CargoConfig {
         sysroot: Some(RustLibSource::Discover),
+        target: computer.map(str::to_string),
         target_dir_config: target.map_or(TargetDirectoryConfig::None, |target| TargetDirectoryConfig::Directory(target.into())),
         ..CargoConfig::default()
     };

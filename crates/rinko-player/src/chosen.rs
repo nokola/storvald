@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use crate::connection::{PANICKED_CODE, call_on_thread, no_function};
+use crate::connection::{PANICKED_CODE, call, no_function, on_new_thread};
 use crate::loader::Program;
 use crate::message::{NamedTest, Panic};
 
@@ -82,7 +82,7 @@ pub fn run(program: &Program, tests: &[NamedTest], args: Vec<String>) -> Result<
 
 fn has_passed(program: &Program, test: &NamedTest) -> bool {
     let ended: Result<i32, Panic> = match program.function(&test.function) {
-        Some(address) => call_on_thread(address, test.name.clone()),
+        Some(address) => on_new_thread(test.name.clone(), move || call(address)),
         None => Err(no_function(&test.function)),
     };
     match (&test.should_panic, ended) {

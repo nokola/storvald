@@ -10,6 +10,7 @@ use paths::AbsPathBuf;
 use project_model::{CargoConfig, ProjectManifest, ProjectWorkspace, RustLibSource};
 use rustc_hash::{FxHashMap, FxHashSet};
 use span::Edition;
+use target_lexicon::Triple;
 use triomphe::Arc;
 use vfs::file_set::FileSet;
 use vfs::{FileId, VfsPath};
@@ -49,10 +50,11 @@ fn absolute(path: &Path) -> AbsPathBuf {
 }
 
 /// `empty`: where a project without anything goes, for cargo to say what
-/// belongs to every program.
-pub fn load(empty: &Path, programs: &[Program]) -> Result<Loaded, String> {
+/// belongs to every program. `target`: the computer they are for. `None`: this
+/// one.
+pub fn load(empty: &Path, programs: &[Program], target: Option<&Triple>) -> Result<Loaded, String> {
     write_empty(empty).map_err(|why| format!("{}: {why}", empty.display()))?;
-    let config = CargoConfig { sysroot: Some(RustLibSource::Discover), ..CargoConfig::default() };
+    let config = CargoConfig { sysroot: Some(RustLibSource::Discover), target: target.map(Triple::to_string), ..CargoConfig::default() };
     let manifest = ProjectManifest::from_manifest_file(absolute(&empty.join("Cargo.toml"))).map_err(|why| why.to_string())?;
     let workspace = ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))?;
 

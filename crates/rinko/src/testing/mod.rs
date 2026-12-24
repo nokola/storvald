@@ -3,10 +3,12 @@
 
 mod outcome;
 mod players;
+mod running;
 mod show;
 mod spare;
 mod talk;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::path::PathBuf;
@@ -18,8 +20,9 @@ use rinko_player::message::Panic;
 use crate::project::{Mistake, MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
 use crate::session::{self, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
-use players::{Place, Planned, ProgramRun, Running, USUAL_TEST};
-use spare::Spares;
+use players::Place;
+use running::{Planned, ProgramRun, Running, USUAL_TEST};
+use spare::Spare;
 
 pub use outcome::{Failure, Outcome};
 pub use show::show;
@@ -103,13 +106,18 @@ pub struct Settings {
     pub part_of_name: Option<String>,
     /// Ends after the first round.
     pub runs_once: bool,
-    /// A test that runs longer counts as failed.
+    /// A test that runs longer counts as failed. One that never ran has three
+    /// times as long. One that passed has four times what it took, if that is
+    /// more.
     pub time_limit: Duration,
+    /// How many tests run at once. `None`: one less than the computer has cores,
+    /// so that it still answers who works there.
+    pub at_once: Option<usize>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { options: Options::default(), skipper: None, ends_process: false, part_of_name: None, runs_once: false, time_limit: Duration::from_secs(60) }
+        Settings { options: Options::default(), skipper: None, ends_process: false, part_of_name: None, runs_once: false, time_limit: Duration::from_secs(60), at_once: None }
     }
 }
 
@@ -208,7 +216,7 @@ struct Session<'a> {
     /// How long each ran the last time, by the same.
     took: BTreeMap<(usize, String), Duration>,
     /// By program.
-    spares: BTreeMap<usize, Spares>,
+    spares: BTreeMap<usize, Spare>,
     broken: usize,
     running: Option<Running>,
     /// The tests that are over in this round.
@@ -333,7 +341,7 @@ impl<'a> Session<'a> {
         if let Some(running) = self.running.take() {
             running.cancel();
         }
-        self.spares.values().for_each(Spares::leave_code);
+        self.spares.values().for_each(Spare::leave_code);
         self.round += 1;
     }
 
@@ -352,7 +360,9 @@ impl<'a> Session<'a> {
         match self.programs_of(&due) {
             Ok(programs) => {
                 let (round, events): (u32, Sender<Event>) = (self.round, self.events.clone());
-                self.running = Some(Running::start(programs, self.settings.time_limit, move |test, outcome, took| _ = events.send(Event::Tested { round, test, outcome, took })));
+                let cores = || std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(1);
+                let at_once: usize = self.settings.at_once.unwrap_or_else(cores).max(1);
+                self.running = Some(Running::start(programs, at_once, move |test, outcome, took| _ = events.send(Event::Tested { round, test, outcome, took })));
             }
             Err(why) => {
                 self.is_wrong = true;
@@ -375,8 +385,18 @@ impl<'a> Session<'a> {
     fn run_of(&mut self, program: usize, tests: Vec<usize>) -> Result<ProgramRun, String> {
         let (place, code): (Place, TestCode) = (self.place_of(program)?, self.project.code_of(program, &tests));
         let spare = self.spares.remove(&program).and_then(|spare| spare.take_for(&place, &code));
-        let planned = |at: usize| Planned { at, test: self.project.tests()[at].clone(), takes: self.took.get(&self.key_of(at)).copied().unwrap_or(USUAL_TEST) };
-        Ok(ProgramRun { place, code, tests: tests.into_iter().map(planned).collect(), spare })
+        let planned = |at: usize| {
+            let (test, key): (Test, (usize, String)) = (self.project.tests()[at].clone(), self.key_of(at));
+            let (took, limit): (Option<Duration>, Duration) = (self.took.get(&key).copied(), self.settings.time_limit);
+            let limit: Duration = match took {
+                // Nobody knows how long it takes, on a busy computer say.
+                None => limit * 3,
+                Some(took) if !self.failed.contains_key(&key) => limit.max(took * 4),
+                Some(_) => limit,
+            };
+            Planned { at, test, takes: took.unwrap_or(USUAL_TEST), limit }
+        };
+        Ok(ProgramRun { place, code, tests: tests.into_iter().map(planned).collect(), keeps_prints: self.project.keeps_prints(), spare })
     }
 
     fn place_of(&self, program: usize) -> Result<Place, String> {
@@ -384,19 +404,20 @@ impl<'a> Session<'a> {
         Ok(Place { player, folder: self.project.programs()[program].folder.clone(), env: self.project.env_of(program)? })
     }
 
-    /// Has players ready for the next round. `ran`: the tests of this one.
+    /// Has players ready for the next round, which is about the same tests, most
+    /// likely. `ran`: those of this one.
     fn prepare_spares(&mut self, ran: &[usize]) {
-        let programs: BTreeMap<usize, Vec<usize>> = self.by_program(ran);
         let took = |test: &usize| self.took.get(&self.key_of(*test)).copied().unwrap_or_default();
-        let work: Vec<(usize, Duration)> = programs.iter().map(|(program, tests)| (*program, tests.iter().map(took).sum())).collect();
-        let shares: Vec<(usize, usize)> = spare::shares(&work);
+        let mut programs: Vec<(usize, Vec<usize>)> = self.by_program(ran).into_iter().collect();
+        programs.sort_by_cached_key(|(_, tests)| Reverse(tests.iter().map(took).sum::<Duration>()));
+        programs.truncate(spare::AT_MOST);
         // Those of earlier rounds make room.
-        let new_count: usize = shares.iter().map(|(_, count)| count).sum();
-        while self.spares.values().map(Spares::count).sum::<usize>() + new_count > spare::AT_MOST && self.spares.pop_first().is_some() {}
-        for (program, count) in shares {
+        self.spares.retain(|program, _| programs.iter().all(|(other, _)| other != program));
+        while self.spares.len() + programs.len() > spare::AT_MOST && self.spares.pop_first().is_some() {}
+        for (program, tests) in programs {
             // An error comes again when they are to run.
             if let Ok(place) = self.place_of(program) {
-                self.spares.insert(program, Spares::prepare(place, self.project.code_of(program, &programs[&program]), count));
+                self.spares.insert(program, Spare::prepare(place, self.project.code_of(program, &tests)));
             }
         }
     }

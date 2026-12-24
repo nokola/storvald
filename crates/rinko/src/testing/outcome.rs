@@ -56,13 +56,23 @@ impl Outcome {
     }
 }
 
-/// Windows ends a program that crashes with a number as large as an address.
 fn crash_in_words(code: Option<i32>) -> String {
     match code.map(|code| code as u32) {
-        None => "it crashed".to_string(),
         Some(0xc000_00fd) => "it crashed: a function calls itself without end, or takes too much of the stack".to_string(),
-        Some(code) if code >= 0x4000_0000 => format!("it crashed (0x{code:08x})"),
-        Some(code) => format!("it ended its program (exit code {code})"),
+        Some(small) if small < CRASH_CODES => format!("it ended its program{}", code_in_words(code)),
+        _ => format!("it crashed{}", code_in_words(code)),
+    }
+}
+
+/// Windows ends a program that crashes with a number as large as an address.
+const CRASH_CODES: u32 = 0x4000_0000;
+
+/// ` (exit code 3)`, to stand behind other words. `None`: nobody knows it.
+pub fn code_in_words(code: Option<i32>) -> String {
+    match code.map(|code| code as u32) {
+        None => String::new(),
+        Some(code) if code < CRASH_CODES => format!(" (exit code {code})"),
+        Some(code) => format!(" (0x{code:08x})"),
     }
 }
 

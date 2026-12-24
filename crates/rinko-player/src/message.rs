@@ -60,15 +60,22 @@ pub enum ToPlayer {
     /// `main` or a test. The number is the program's exit code. `Finished`
     /// answers.
     Run { name: String },
-    /// Calls such a function on a thread of its own, which is called `thread`.
-    /// `Tested` answers, with the same number.
+    /// Calls such a function on a thread of its own, once its turn comes: the
+    /// tests before it have begun, and `TestsAtOnce` leaves room.
+    /// `TestStarted` and `Tested` answer.
     ///
     /// Needed because each test begins with thread-locals that nobody has
     /// touched.
-    Test { number: u32, name: String, thread: String },
+    Test(TestRun),
+    /// How many tests run at the same time from now on. None at first. What
+    /// already runs goes on.
+    TestsAtOnce { count: u32 },
+    /// Asks what a test has printed that still runs. `Printed` answers.
+    TellPrinted { number: u32 },
     /// The tests of this program. Only in a file (`TESTS`), behind their code.
     Tests(Vec<NamedTest>),
-    /// Ends the page or the test that runs now, wherever it is.
+    /// Ends the page or the program that runs now, wherever it is. The code of
+    /// tests has no place where it could stop.
     Stop,
     /// Something somebody asks of the program (`rinko ask`). `Answer` answers.
     Ask(Asked),
@@ -77,6 +84,25 @@ pub enum ToPlayer {
     Quit,
     /// What a file says that is no source of Rinko's, and that nobody saved yet.
     FileText(FileText),
+}
+
+/// A test to run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TestRun {
+    /// The answers have it too.
+    pub number: u32,
+    /// The live function.
+    pub name: String,
+    /// What its thread is called.
+    pub thread: String,
+    /// A live function `extern "C-unwind" fn(*const Mutex<Vec<u8>>)`: with it,
+    /// all that the thread prints which calls it goes there, and what the
+    /// threads print that this one starts later. It owns the pointer, which is
+    /// an `Arc`'s.
+    ///
+    /// `None`: what the test prints goes where the program's prints go. Then it
+    /// is there also when the test ends the program.
+    pub keeps_prints: Option<String>,
 }
 
 /// The text an editor has for a file the program may read itself: a page.
@@ -93,7 +119,7 @@ pub struct FileText {
 pub struct NamedTest {
     /// As cargo writes it: `parse::tests::a_number`.
     pub name: String,
-    /// The live function (`ToPlayer::Test`).
+    /// The live function (`TestRun::name`).
     pub function: String,
     pub is_ignored: bool,
     /// Words that its panic has to say. `None`: it has to end without one.
@@ -118,16 +144,23 @@ pub enum FromPlayer {
     /// Answers `Ask`, maybe some frames later. `is_done`: what was asked for is
     /// done. Else `text` says why not.
     Answer { number: u32, text: String, is_done: bool },
-    /// Answers `Test`. `panic`: what ended it, where one did.
+    /// Comes right before the test begins.
+    TestStarted { number: u32 },
+    /// Answers `Test`. `panic`: what ended it, where one did. `printed`: what
+    /// `TestRun::keeps_prints` kept. `micros`: how long it ran.
     ///
-    /// All it printed is out by then, with `end_of_output` behind it.
-    Tested { number: u32, code: i32, panic: Option<Panic> },
+    /// All else the program printed is out by then, with `end_of_output` behind
+    /// it.
+    Tested { number: u32, code: i32, panic: Option<Panic>, printed: String, micros: u64 },
+    /// Answers `TellPrinted`: what is kept so far. Empty also for a test that
+    /// is over.
+    Printed { number: u32, printed: String },
 }
 
 /// What the player prints when the test with this number is over.
 ///
-/// Needed because what a test prints takes another way than `Tested`: without
-/// it nobody knows which test the last lines are of.
+/// Needed because what a program prints takes another way than `Tested`: without
+/// it nobody knows whether more is to come.
 pub fn end_of_output(number: u32) -> String {
     format!("\u{1}the end of {number}\u{1}")
 }

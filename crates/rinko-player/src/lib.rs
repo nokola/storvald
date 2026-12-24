@@ -62,6 +62,7 @@ mod stop;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod test_code;
 mod threads;
+mod turn;
 mod unwind;
 
 pub use alone::run_alone;

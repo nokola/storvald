@@ -1,10 +1,10 @@
-# `ra_ap_hir_ty`, with two changes
+# `ra_ap_hir_ty`, with three changes
 
 rust-analyzer's crate that works out types, version 0.0.373 as crates.io has
 it, and `ra_ap_hir_ty.patch`. `[patch.crates-io]` in `../Cargo.toml` puts it in
 the place of crates.io's.
 
-Both changes are marked `RINKO` in its source:
+The changes are marked `RINKO` in its source:
 
 1. **Each interner has answers of its own** (`next_solver/interner.rs`).
    rust-analyzer keeps what its trait solver worked out for all queries of a
@@ -15,6 +15,10 @@ Both changes are marked `RINKO` in its source:
    (`next_solver/solver.rs`), as in rustc. Without it `pages.iter().flatten()`
    can't run: `core` has three `impl`s of `FuseImpl` for `Fuse`, and only the
    most general one says what `Item` is.
+3. **A constant among the arguments is a generic parameter's value**
+   (`infer/callee.rs`): `vget_lane_u64(vector, 0)` means
+   `vget_lane_u64::<0>(vector)`. rust-analyzer knows which argument it is, and
+   leaves its value out of the type. Without it no `HashMap` works on a Mac.
 
 ## Take a newer version
 
@@ -36,5 +40,6 @@ this one.
 ## Is a change still needed?
 
 Take it out, and run `RINKO_ONLY=edits cargo test --test same_as_rustc` for
-the first one, `RINKO_ONLY=everyday` for the second. Green: rust-analyzer does
-it by now. With neither needed, delete this folder and the `[patch.crates-io]`.
+the first one, `RINKO_ONLY=everyday` for the second and
+`RINKO_ONLY=constants_among_arguments` for the third. Green: rust-analyzer does
+it by now. With none needed, delete this folder and the `[patch.crates-io]`.

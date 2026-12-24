@@ -252,8 +252,17 @@ pub struct Rlib {
     pub symbols: Vec<Symbol>,
 }
 
+impl Rlib {
+    /// `file`: such as `libserde_json-82250adf0dbdd46f.rlib`.
+    pub fn read(file: &Path, version: Option<String>) -> Result<Rlib, String> {
+        let name: &str = file.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let name: &str = name.strip_prefix("lib").and_then(|name| name.rsplit_once('-')).map_or(name, |(name, _)| name);
+        Ok(Rlib { name: name.to_owned(), version, symbols: symbols_in(file)? })
+    }
+}
+
 /// What an rlib defines for other crates, but for what is generic.
-pub fn symbols_in(rlib: &Path) -> Result<Vec<Symbol>, String> {
+fn symbols_in(rlib: &Path) -> Result<Vec<Symbol>, String> {
     let bytes: Vec<u8> = fs::read(rlib).map_err(|why| format!("can't read `{}`: {why}", rlib.display()))?;
     let broken = |why: object::Error| format!("can't read `{}`: {why}", rlib.display());
     let archive: ArchiveFile<'_> = ArchiveFile::parse(&*bytes).map_err(broken)?;
@@ -283,7 +292,7 @@ fn for_live_code(object: &object::File<'_>, symbol: &object::Symbol<'_, '_>) -> 
         _ => Kind::Function,
     };
     // Where rustc lets other crates use one, it has made the function for it.
-    if kind == Kind::ThreadLocal && !thread_addresses::CAN_ADD {
+    if kind == Kind::ThreadLocal && !thread_addresses::can_add(object.format(), object.architecture()) {
         return None;
     }
     let name: &str = symbol.name().ok()?;

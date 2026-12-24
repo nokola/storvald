@@ -152,15 +152,21 @@ impl Drop for Player {
 /// piped.
 fn last_words(child: &mut Child) -> String {
     let Some(mut errors) = child.stderr.take() else { return String::new() };
-    let (to, words) = mpsc::channel();
+    let (to, parts) = mpsc::channel::<Vec<u8>>();
     // On a thread of its own, because a program that this one started can hold
-    // the pipe open.
+    // the pipe open. What was written until then counts all the same.
     thread::spawn(move || {
-        let mut read: Vec<u8> = Vec::new();
-        _ = errors.read_to_end(&mut read);
-        _ = to.send(String::from_utf8_lossy(&read).trim().to_string());
+        let mut part: [u8; 4096] = [0; 4096];
+        while let Ok(count @ 1..) = errors.read(&mut part)
+            && to.send(part[..count].to_vec()).is_ok()
+        {}
     });
-    words.recv_timeout(Duration::from_secs(1)).unwrap_or_default()
+    let until: Instant = Instant::now() + Duration::from_secs(1);
+    let mut words: Vec<u8> = Vec::new();
+    while let Ok(part) = parts.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        words.extend(part);
+    }
+    String::from_utf8_lossy(&words).trim().to_string()
 }
 
 /// Waits for the player to call. Anything else on this computer that finds
@@ -262,6 +268,26 @@ mod tests {
         command.arg("--no-such-option").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
         let why: String = Player::start(command, |_| {}).err().expect("it can't start").to_string();
         assert!(why.starts_with("the program ended before it started: ") && why.contains("no-such-option"), "{why}");
+    }
+
+    /// Red when nobody hears why a program did not start, because another one
+    /// that it had started holds its output open.
+    #[test]
+    fn what_a_program_wrote_counts_while_its_output_is_held_open() {
+        const FAILS: &str = "RINKO_TEST_FAILS";
+        if std::env::var_os(FAILS).is_some() {
+            // The program, which is this test again.
+            let mut goes_on: Command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
+            goes_on.args(if cfg!(windows) { &["-n", "10", "127.0.0.1"][..] } else { &["9"] }).stdout(std::process::Stdio::null());
+            goes_on.spawn().unwrap();
+            eprintln!("no graphics card");
+            std::process::exit(3);
+        }
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "player::tests::what_a_program_wrote_counts_while_its_output_is_held_open", "--nocapture"]).env(FAILS, "1");
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+        let why: String = Player::start(command, |_| {}).err().expect("it ends").to_string();
+        assert!(why.contains("no graphics card"), "{why}");
     }
 
     #[test]

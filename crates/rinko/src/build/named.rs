@@ -17,6 +17,7 @@ use rustc_hash::FxHashSet;
 use rustc_type_ir::inherent::IntoKind;
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitor};
 
+use super::calls::constants_among_arguments;
 use crate::steps::Names;
 
 pub(super) fn names_in<'db>(store: &ExpressionStore, infer: &InferenceResult<'db>, db: &'db dyn HirDatabase) -> Names {
@@ -27,6 +28,7 @@ pub(super) fn names_in<'db>(store: &ExpressionStore, infer: &InferenceResult<'db
             found.path(path);
         }
     }
+    found.lengths.extend(constant_arguments(store, infer, db));
     // A new constant of that name makes a pattern of the variable.
     found.names.extend(store.bindings().map(|(_, variable)| variable.name.symbol().clone()));
     let mut written = Found::default();
@@ -51,6 +53,20 @@ pub(super) fn names_in<'db>(store: &ExpressionStore, infer: &InferenceResult<'db
     }
     found.names.extend(written.names);
     Names { all: found.names.into_iter().collect(), in_lengths: in_lengths.names.into_iter().collect(), functions: functions_in(store, infer, db), types: types_in(infer, db) }
+}
+
+/// The arguments that are generic parameters of the function in truth.
+fn constant_arguments<'db>(store: &ExpressionStore, infer: &InferenceResult<'db>, db: &'db dyn HirDatabase) -> Vec<ExprId> {
+    let mut found: Vec<ExprId> = Vec::new();
+    for (_, expr) in store.exprs() {
+        if let Expr::Call { callee, args } = expr
+            && let TyKind::FnDef(id, _) = infer.expr_ty(*callee).kind()
+            && let CallableDefId::FunctionId(id) = id.0
+        {
+            found.extend(constants_among_arguments(db, id, args.len()).iter().filter_map(|place| args.get(*place as usize)));
+        }
+    }
+    found
 }
 
 fn functions_in<'db>(store: &ExpressionStore, infer: &InferenceResult<'db>, db: &'db dyn HirDatabase) -> Box<[FunctionId]> {

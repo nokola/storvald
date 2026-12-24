@@ -43,6 +43,9 @@ pub struct TestedProject {
     asked: FxHashSet<usize>,
     /// Beside `tests`: what runs each.
     roots: Vec<KeptInstance>,
+    /// Keeps apart what each test prints (`TestRun::keeps_prints`), with its
+    /// name.
+    keeper: Option<(KeptInstance, String)>,
     /// Beside `programs`: those with an allocator of their own.
     allocators: Vec<Option<AllocatorCode>>,
     /// Programs that a test starts, by their place in `programs`.
@@ -147,7 +150,7 @@ impl TestedProject {
         let not_tests = sources.metadata.programs.iter().filter(|program| !program.is_test);
         let places = not_tests.map(|program| sources.metadata.program_to_start(program).display().to_string());
         let made = Made::looking_for(places.chain(TEST_ARGUMENTS.map(str::to_string)).collect());
-        Ok(TestedProject { sources, test_files, made: Arc::new(made), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), starters: Starters::default(), owed: Redo::everything(), has_code: false })
+        Ok(TestedProject { sources, test_files, made: Arc::new(made), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), keeper: None, allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), starters: Starters::default(), owed: Redo::everything(), has_code: false })
     }
 
     pub fn programs(&self) -> &[RootCrate] {
@@ -248,6 +251,7 @@ impl TestedProject {
                 self.asked.clear();
             }
             (self.tests, self.roots) = (tests, roots);
+            self.keeper = self.sources.find_keeper().map(|keeper| (keeper, self.sources.in_world(|world| world.name(&in_round(keeper))).to_string()));
             self.allocators = self.find_allocators();
         }
         let mut failed: Vec<Failed> = Vec::new();
@@ -292,11 +296,15 @@ impl TestedProject {
         let mains = self.started.iter().filter_map(|program| self.main_of(*program));
         let allocators = self.allocators.iter().flatten().map(|one| one.root);
         let tests = self.roots.iter().enumerate().filter(|(at, _)| self.is_wanted(*at) || self.start_themselves.contains(&self.tests[*at].program)).map(|(_, root)| *root);
-        let roots: Vec<Instance<'_>> = tests.chain(mains).chain(allocators).map(in_round).collect();
+        let keeper = self.keeper.iter().map(|(keeper, _)| *keeper);
+        let roots: Vec<Instance<'_>> = tests.chain(mains).chain(allocators).chain(keeper).map(in_round).collect();
         let round: Round = self.sources.round(&self.made, &roots, redo, broken, false);
         update.made_count += round.made_count;
         let changed: FxHashSet<KeptInstance> = self.made.changed(&round);
-        failed.extend(self.made_mut().keep(round));
+        let kept: Vec<Failed> = self.made_mut().keep(round);
+        // With a Rust that dropped what the keeper needs: no mistake of the
+        // project's.
+        failed.extend(kept.into_iter().filter(|one| self.keeper.as_ref().is_none_or(|(_, name)| *name != one.name)));
         self.starters = self.find_starters();
         changed
     }
@@ -343,11 +351,17 @@ impl TestedProject {
 
     /// `tests`: by their place in `tests()`, all of `program`.
     pub fn code_of(&self, program: usize, tests: &[usize]) -> TestCode {
-        self.code(program, tests.iter().map(|at| self.roots[*at]).collect())
+        let keeper = self.keeper.iter().map(|(keeper, _)| *keeper);
+        self.code(program, tests.iter().map(|at| self.roots[*at]).chain(keeper).collect())
     }
 
     fn code(&self, program: usize, roots: Vec<KeptInstance>) -> TestCode {
         TestCode { made: self.made.clone(), roots, allocator: self.allocators[program].clone() }
+    }
+
+    /// See `TestRun::keeps_prints`.
+    pub fn keeps_prints(&self) -> Option<String> {
+        self.keeper.as_ref().map(|(_, name)| name.clone())
     }
 
     /// The player for this program's tests, under the program's name.

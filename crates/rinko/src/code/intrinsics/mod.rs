@@ -6,6 +6,7 @@
 //!
 //! Follows `intrinsics/` of rustc_codegen_cranelift (MIT or Apache-2.0).
 
+mod aarch64;
 mod atomics;
 mod bits;
 mod control;
@@ -61,6 +62,20 @@ impl<'db> Maker<'_, 'db> {
             }
         }
         Ok(Did::Not)
+    }
+
+    /// One that `core::arch` asks for by LLVM's name.
+    pub fn vector_instruction(&mut self, name: &str, args: &[Argument<'db>], to: &Spot<'db>) -> Done<()> {
+        let held: Vec<Held<'db>> = args.iter().map(|arg| arg.held.clone()).collect();
+        let known: Option<()> = if let Some(short) = name.strip_prefix("llvm.x86.") {
+            self.x86_instruction(short, &held, to)?
+        } else if let Some(short) = name.strip_prefix("llvm.aarch64.") {
+            self.aarch64_instruction(short, &held, to)?
+        } else {
+            // A hint: slower without it, but right.
+            name.starts_with("llvm.prefetch.").then_some(())
+        };
+        known.ok_or_else(|| self.refuse(format!("the instruction `{name}`")))
     }
 
     fn asked_type(&self, ask: &Ask<'_, 'db>, index: usize) -> Done<Ty<'db>> {

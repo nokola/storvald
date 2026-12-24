@@ -43,7 +43,7 @@ impl Tested {
         write_all(&folder, files);
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
-        let settings = Settings { options: Options { folder: folder.clone(), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, ..Settings::default() };
+        let settings = Settings { options: Options { folder: folder.clone(), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, at_once: Some(4), ..Settings::default() };
         let session = std::thread::spawn(move || {
             let to = std::sync::Mutex::new(to);
             testing::run(settings, Some(waiting), move |one| _ = to.lock().unwrap().send(one))
@@ -342,8 +342,77 @@ fn a_test_that_ends_its_player_takes_no_other_with_it() {
     assert!(words_of(&ended["crashes"]).starts_with(if cfg!(windows) { "it crashed (0x" } else { "it crashed|" }), "{ended:#?}");
     assert!(words_of(&ended["crashes"]).contains("about to crash"), "{ended:#?}");
     assert_eq!(words_of(&ended["ends_the_program"]), "it ended its program (exit code 4)||");
-    assert_eq!(words_of(&ended["never_ends"]), "it ran longer than 5 s||runs\n");
+    assert_eq!(words_of(&ended["never_ends"]), "it ran longer than 15 s||runs\n");
     assert!(words_of(&ended["uses_all_of_the_stack"]).contains("it crashed"), "{ended:#?}");
+}
+
+/// Both run at the same time, or none ends.
+const SPEAKERS: &str = r#"
+use std::sync::Barrier;
+
+static BOTH: Barrier = Barrier::new(2);
+
+fn says(words: &'static str) {
+    BOTH.wait();
+    for at in 0..50 {
+        println!("{words} {at}");
+    }
+    std::thread::spawn(move || eprintln!("{words} on another thread")).join().unwrap();
+    BOTH.wait();
+    panic!("{words} at the end");
+}
+
+#[test]
+fn one() {
+    says("one");
+}
+
+#[test]
+fn two() {
+    says("two");
+}
+"#;
+
+/// Each passes alone: it waits in vain.
+const TOGETHER_TOO_MUCH: &str = r#"
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static COUNT: AtomicU32 = AtomicU32::new(0);
+
+fn meets() {
+    if COUNT.fetch_add(1, Ordering::Relaxed) == 1 {
+        std::process::exit(5);
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn one() {
+    meets();
+}
+
+#[test]
+fn two() {
+    meets();
+}
+"#;
+
+/// Red when a new Rust has another way to tell apart what tests print, or none:
+/// then `src/project/all_tests.rs` has to follow it.
+#[test]
+fn tests_share_a_program_as_with_cargo() {
+    let mut project = Tested::start("beside", &[("Cargo.toml", &manifest("beside", "")), ("src/lib.rs", SPEAKERS)], TIME_TO_RUN);
+    let (ended, _) = project.round(TIME_TO_START);
+    for (name, other) in [("one", "two"), ("two", "one")] {
+        let words: String = words_of(&ended[name]);
+        assert_eq!(words.matches(name).count(), 50 + 1 + 3, "{words}");
+        assert!(!words.contains(other) && words.contains(&format!("{name} on another thread\n")), "{words}");
+    }
+
+    project.asks.send(Ask::SetText { file: project.folder.join("src/lib.rs"), text: TOGETHER_TOO_MUCH.to_string() }).unwrap();
+    let (ended, _) = project.round(TIME_TO_RUN);
+    let words: &str = "the program ended (exit code 5) as these tests ran at once: one, two. Alone, this test passes||";
+    assert_eq!((words_of(&ended["one"]).as_str(), words_of(&ended["two"]).as_str()), (words, words));
 }
 
 const COUNTER: &str = r#"

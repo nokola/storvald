@@ -12,7 +12,7 @@ use smallvec::{SmallVec, smallvec};
 
 use super::c_rules;
 use super::shape::{Shape, type_of};
-use super::target::{CRules, Target};
+use super::target::Target;
 use crate::refusal::Refusal;
 use crate::world::{Convention, Signature, TypeLayout, World};
 
@@ -84,21 +84,25 @@ impl<'db> Passing<'db> {
         self
     }
 
-    pub fn signature(&self, target: &Target) -> Result<IrSignature, Refusal> {
+    pub fn signature(&self, target: &Target) -> IrSignature {
+        self.signature_with(&self.params, target)
+    }
+
+    /// Without what is behind `...`.
+    pub fn signature_before_dots(&self, target: &Target) -> IrSignature {
+        self.signature_with(&self.params[..self.fixed_count.unwrap_or(self.params.len())], target)
+    }
+
+    fn signature_with(&self, params: &[(TypeLayout<'db>, Pass)], target: &Target) -> IrSignature {
         let mut signature = IrSignature::new(target.call_conv());
         self.returns.1.add_return_to(&mut signature);
-        for (index, (_, pass)) in self.params.iter().enumerate() {
-            // Apple's C passes everything behind `...` on the stack: fill the
-            // registers up.
-            if self.fixed_count == Some(index) && target.rules == CRules::AppleArm64 {
-                return Err(Refusal::anywhere("a C function with `...` on a Mac"));
-            }
+        for (_, pass) in params {
             pass.add_to(&mut signature);
         }
         if self.takes_location {
             signature.params.push(AbiParam::new(target.pointer));
         }
-        Ok(signature)
+        signature
     }
 
     pub fn is_variadic(&self) -> bool {

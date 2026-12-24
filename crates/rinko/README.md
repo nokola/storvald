@@ -49,8 +49,8 @@ rinko ask "press save, wait 0.5, picture target/look.png"
 
 ## `rinko test [folder] [part of a name]`
 
-Runs your tests, and after each save those that reach what changed. `-p my-crate` takes one package's. `--once` ends after the first round, with the exit code of `cargo test`.
+Runs your tests, and after each save those that reach what changed. `-p my-crate` takes one package's. `--once` ends after the first round, with the exit code of `cargo test`. `--test-threads 1` runs one test at a time.
 
-- A test that runs longer than a minute is stopped.
+- A test that runs longer than a minute counts as failed. In its first round it has three minutes, and a slow one that passed has four times as long as it took.
 - A test that reads a file doesn't run again when the file changes, but for `include_str!`.
 - It runs no doc tests and no benchmarks: `cargo test --doc` does.

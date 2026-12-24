@@ -281,15 +281,8 @@ fn crates_linked(output: &str) -> Result<Vec<Rlib>, String> {
     if rlibs.is_empty() {
         return Err("rustc does not say which crates it links".into());
     }
-    rlibs
-        .par_iter()
-        .map(|rlib| {
-            let file: &str = rlib.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-            // `libserde_json-82250adf0dbdd46f.rlib`
-            let name: &str = file.strip_prefix("lib").and_then(|name| name.rsplit_once('-')).map_or(file, |(name, _)| name);
-            Ok(Rlib { name: name.to_owned(), version: versions.get(file).cloned(), symbols: symbols::symbols_in(rlib)? })
-        })
-        .collect()
+    let version_of = |rlib: &Path| versions.get(rlib.file_name()?.to_str()?).cloned();
+    rlibs.par_iter().map(|rlib| Rlib::read(rlib, version_of(rlib))).collect()
 }
 
 /// The version of each crate cargo built, by its file's name, which no two

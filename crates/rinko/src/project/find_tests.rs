@@ -62,6 +62,17 @@ impl Sources {
         found.into_iter().unzip()
     }
 
+    /// `keep_prints` in `all_tests.rs`.
+    pub fn find_keeper(&self) -> Option<KeptInstance> {
+        let db = &self.loaded.db;
+        let declared = hir::Crate::from(self.loaded.root).root_module(db).declarations(db);
+        let keeper = declared.into_iter().find_map(|item| match item {
+            hir::ModuleDef::Function(function) if function.name(db).as_str() == "keep_prints" => Some(function),
+            _ => None,
+        })?;
+        Some(kept(Instance { what: What::Function(FunctionId::try_from(keeper).ok()?), args: GenericArgs::empty() }))
+    }
+
     /// `None`: a macro of the compiler wrote it.
     fn test_of(&self, program: usize, function: hir::Function, name: String) -> Option<(Test, KeptInstance)> {
         let db = &self.loaded.db;

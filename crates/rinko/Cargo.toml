@@ -66,9 +66,15 @@ salsa = { version = "0.28.7", default-features = false, features = ["macros", "i
 rustc-stable-hash = "0.1.2"
 mimalloc = "3.7.3"
 
-# With two changes of ours: vendor/README.md.
+# With three changes of ours: vendor/README.md.
 [patch.crates-io]
 ra_ap_hir_ty = { path = "vendor/ra_ap_hir_ty" }
+
+[features]
+# Code for a computer that is not this one: `rinko-check --target`, and the test
+# `other_computers`. Not by default, because Cranelift then takes minutes longer
+# to build.
+other-computers = ["cranelift-codegen/arm64"]
 
 [profile.dev.package."*"]
 opt-level = 3

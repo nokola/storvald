@@ -7,7 +7,7 @@
 use std::io::{Error, ErrorKind, Read, Write};
 use std::sync::Arc;
 
-use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, TestRun, ToPlayer, Unwind};
 use crate::name::{Name, NameMap};
 use crate::part::Part;
 
@@ -294,6 +294,7 @@ encoded_structs! {
     Panic { message, file, line, calls }
     NamedTest { name, function, is_ignored, should_panic }
     FileText { path, text }
+    TestRun { number, name, thread, keeps_prints }
 }
 
 /// An enum is the number of its variant, then the variant's fields.
@@ -324,8 +325,8 @@ macro_rules! enums {
 }
 
 enums! {
-    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test { number, name, thread }, 6 Tests(tests), 7 FileText(text) }
-    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic } }
+    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test(test), 6 Tests(tests), 7 FileText(text), 8 TellPrinted { number }, 9 TestsAtOnce { count } }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic, printed, micros }, 6 Printed { number, printed }, 7 TestStarted { number } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
@@ -359,7 +360,9 @@ mod tests {
             ToPlayer::Stop,
             ToPlayer::Quit,
             ToPlayer::Ask(Asked { number: 3, words: vec!["type".into(), "Milk, eggs".into()], folder: "/games".into() }),
-            ToPlayer::Test { number: 3, name: "run app::adds".into(), thread: "adds".into() },
+            ToPlayer::Test(TestRun { number: 3, name: "run app::adds".into(), thread: "adds".into(), keeps_prints: Some("keep".into()) }),
+            ToPlayer::TellPrinted { number: 3 },
+            ToPlayer::TestsAtOnce { count: 15 },
             ToPlayer::Tests(vec![NamedTest { name: "adds".into(), function: "run app::adds".into(), is_ignored: true, should_panic: Some("no".into()) }]),
             ToPlayer::FileText(FileText { path: "ui/a.gogo".into(), text: Some("View a {}".into()) }),
             ToPlayer::FileText(FileText { path: "b".into(), text: None }),
@@ -370,8 +373,10 @@ mod tests {
             FromPlayer::ValuesLost { change: 3, why: "no".into() },
             FromPlayer::Panicked(Panic { message: "no".into(), file: "a.rs".into(), line: 5, calls: vec![("f".into(), "a.rs".into(), 5), ("main".into(), "a.rs".into(), 1)] }),
             FromPlayer::Finished { name: "app::main".into(), code: -1, panicked: true },
-            FromPlayer::Tested { number: 3, code: 0, panic: None },
-            FromPlayer::Tested { number: 4, code: 101, panic: Some(Panic::default()) },
+            FromPlayer::TestStarted { number: 3 },
+            FromPlayer::Tested { number: 3, code: 0, panic: None, printed: String::new(), micros: 1 << 40 },
+            FromPlayer::Tested { number: 4, code: 101, panic: Some(Panic::default()), printed: "one".into(), micros: 0 },
+            FromPlayer::Printed { number: 5, printed: "two".into() },
             FromPlayer::Answer { number: 3, text: "typed".into(), is_done: true },
         ];
         (to, from)
@@ -414,7 +419,7 @@ mod tests {
                 bytes[at] = was;
             }
         }
-        assert_eq!(message_from_bytes::<ToPlayer>(vec![9]), Err(Broken("no such ToPlayer")));
+        assert_eq!(message_from_bytes::<ToPlayer>(vec![255]), Err(Broken("no such ToPlayer")));
         assert_eq!(message_from_bytes::<ToPlayer>(vec![2, 0]), Err(Broken("bytes are left after the message")));
         assert_eq!(read_frame::<ToPlayer>(&mut &[255, 255, 255, 255, 0][..]).unwrap_err().kind(), ErrorKind::InvalidData);
     }

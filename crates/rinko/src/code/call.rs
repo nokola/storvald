@@ -2,7 +2,7 @@
 //!
 //! Follows `abi/` of rustc_codegen_cranelift (MIT or Apache-2.0).
 
-use cranelift_codegen::ir::{self, AbiParam, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature as IrSignature, Value};
+use cranelift_codegen::ir::{self, AbiParam, ArgumentPurpose, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature as IrSignature, Value, types};
 use hir_def::FunctionId;
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rinko_player::message;
@@ -14,6 +14,7 @@ use super::pass::{Pass, Passing};
 use super::pointer::Pointer;
 use super::shape::Shape;
 use super::spot::{Spot, SpotForm};
+use super::target::CRules;
 use crate::steps::{Call, Callee, Operand};
 use crate::world::{Convention, Instance, Resolved, Signature, TypeLayout};
 
@@ -194,12 +195,13 @@ impl<'db> Maker<'_, 'db> {
         if passing.takes_location {
             values.push(self.location_here()?);
         }
-        // C reads a float behind `...` from a number's register, or counts
-        // them in one. Cranelift does neither.
-        if passing.is_variadic() && values.iter().any(|value| self.type_of(*value).is_float()) {
-            return Err(self.refuse("a float in a call of a C function with `...`"));
-        }
-        let signature: IrSignature = passing.signature(self.target)?;
+        let signature: IrSignature = match (passing.is_variadic(), self.target.rules) {
+            (true, CRules::AppleArm64) => self.put_on_stack(passing.signature_before_dots(self.target), &mut values)?,
+            // C reads a float behind `...` from a number's register, or counts
+            // them in one. Cranelift does neither.
+            (true, _) if values.iter().any(|value| self.type_of(*value).is_float()) => return Err(self.refuse("a float in a call of a C function with `...`")),
+            _ => passing.signature(self.target),
+        };
         let results: Vec<Value> = self.emit_call(code, &signature, &values)?;
         if let Some(space) = space {
             return self.store(to, &Held::at(space, returned.clone()));
@@ -209,6 +211,31 @@ impl<'db> Maker<'_, 'db> {
             Pass::Address(_) => Ok(()),
             _ => self.store(to, &held),
         }
+    }
+
+    /// Apple's C has all that is behind `...` on the stack, in 8 bytes each,
+    /// though registers are free. `before`: the signature up to there.
+    ///
+    /// Cranelift knows no such call. So this one fills the registers for
+    /// numbers up, which nobody reads, and has the rest as numbers.
+    fn put_on_stack(&mut self, before: IrSignature, values: &mut Vec<Value>) -> Done<IrSignature> {
+        const REGISTERS: usize = 8;
+        let mut signature: IrSignature = before;
+        let behind: Vec<Value> = values.split_off(signature.params.len());
+        // What comes back through memory has a register of its own.
+        let used: usize = signature.params.iter().filter(|param| param.purpose == ArgumentPurpose::Normal && param.value_type.is_int()).map(|param| param.value_type.bytes().div_ceil(8) as usize).sum();
+        let zero: Value = self.int(types::I64, 0);
+        values.extend(std::iter::repeat_n(zero, REGISTERS.saturating_sub(used)));
+        for value in behind {
+            values.push(match self.type_of(value) {
+                types::I64 => value,
+                types::F64 => self.as_type(value, types::I64),
+                ty if ty.is_int() && ty.bits() < 64 => self.bcx.ins().uextend(types::I64, value),
+                ty => return Err(self.refuse(format!("a value of the kind `{ty}` in a call of a C function with `...`"))),
+            });
+        }
+        signature.params.resize(values.len(), AbiParam::new(types::I64));
+        Ok(signature)
     }
 
     fn emit_call(&mut self, code: Code, signature: &IrSignature, values: &[Value]) -> Done<Vec<Value>> {

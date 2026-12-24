@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 
 use super::*;
 use crate::loader::tests::{ONE_AT_A_TIME, call_at};
-use crate::message::{Asked, DataKind, Function};
+use crate::message::{Asked, DataKind, Function, TestRun};
 use crate::test_code::*;
 
 /// The other end: what Rinko would say and hear.
@@ -269,23 +269,37 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
 fn a_test_says_how_it_ended() {
     let (mut rinko, player) = Rinko::start();
     let main: JoinHandle<i32> = thread::spawn(move || player.serve());
-    let test = |number: u32, name: &str| ToPlayer::Test { number, name: name.into(), thread: format!("tests::{name}") };
+    let test = |number: u32, name: &str| ToPlayer::Test(TestRun { number, name: name.into(), thread: format!("tests::{name}"), keeps_prints: None });
     rinko.sends(1, vec![Asm::new().number(0).end("passes"), Asm::new().loop_until_stopped().end("panics"), Asm::new().number(1).end("fails")]);
     assert_eq!(rinko.hears(), applied(1));
-    rinko.says(test(1, "passes"));
-    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 1, code: 0, panic: None });
-    rinko.says(test(2, "fails"));
-    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 2, code: 1, panic: None });
 
-    rinko.says(test(3, "panics"));
-    thread::sleep(Duration::from_millis(50));
-    rinko.says(ToPlayer::Stop);
-    let FromPlayer::Panicked(panic) = rinko.hears() else { panic!("the panic is news too") };
-    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 3, code: 101, panic: Some(panic) });
+    // One after the other. The next one begins while the player tells of the
+    // last.
+    for (number, name) in [(1, "passes"), (2, "fails"), (3, "nowhere")] {
+        rinko.says(test(number, name));
+    }
+    rinko.says(ToPlayer::TestsAtOnce { count: 1 });
+    let end_of = |one: FromPlayer| match one {
+        FromPlayer::Tested { number, code, panic, .. } => Some((number, code, panic.map(|panic| panic.message))),
+        _ => None,
+    };
+    // Each says that it begins, too.
+    let ends: Vec<(u32, i32, Option<String>)> = (0..6).map(|_| rinko.hears()).filter_map(end_of).collect();
+    assert_eq!(ends, [(1, 0, None), (2, 1, None), (3, 101, Some("there is no live function `nowhere`".to_string()))]);
 
-    rinko.says(test(4, "nowhere"));
-    let panic = Panic { message: "there is no live function `nowhere`".into(), ..Panic::default() };
-    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 4, code: 101, panic: Some(panic) });
+    // Another one passes while the first one runs.
+    rinko.says(test(4, "panics"));
+    rinko.says(test(5, "passes"));
+    assert_eq!(rinko.hears(), FromPlayer::TestStarted { number: 4 });
+    rinko.says(ToPlayer::TestsAtOnce { count: 2 });
+    assert_eq!(rinko.hears(), FromPlayer::TestStarted { number: 5 });
+    assert!(matches!(rinko.hears(), FromPlayer::Tested { number: 5, code: 0, .. }));
+    rinko.says(ToPlayer::TellPrinted { number: 4 });
+    assert_eq!(rinko.hears(), FromPlayer::Printed { number: 4, printed: String::new() });
+    stop::ask(Why::Asked);
+    let FromPlayer::Panicked(told) = rinko.hears() else { panic!("the panic is news too") };
+    let FromPlayer::Tested { number: 4, code: 101, panic, .. } = rinko.hears() else { panic!("it is over") };
+    assert_eq!(panic, Some(told));
     rinko.says(ToPlayer::Quit);
     main.join().unwrap();
 }

@@ -180,6 +180,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
 | RK3: rust-analyzer reads the code | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | As RK2 |
 | RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
+| RK26: The live run has its line in the tree, and builds from the opening on | P1 | <span style='color:red'>TODO</span> | DESIGN | Minutes of waiting after the press, and a tab the tree doesn't know |
 | RK25: Rinko is a part of storvald.exe | P1 | <span style='color:red'>TODO</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
@@ -663,6 +664,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 32 | After a round of `rinko test` up to 4 players wait with its code in them, and the next round starts in those | To start one takes longer than most tests. The answer comes in about half the time. Each takes about the memory of the program | `AT_MOST` in `testing/spare.rs` |
   | 33 | A chat or a terminal shows at once, and Claude Code starts behind it. What you say meanwhile stands as **Queued** | The window stood still for the start, up to 5 s in a Storvald that runs live | - |
   | 34 | A second start leaves out the crates the program does not go by, and reads them beside the first edit | A window that only runs takes 1.0 GB in place of 2.5. The first mistake of a session waits for them, up to 11 s on a full PC | `Project::open_as_it_was` |
+  | 35 | All tests of a program run in one player, each on a thread of its own, as many at once as the PC has cores but one. What each prints is told apart | As `cargo test` has it: tests that take turns by a `Mutex` or share a file by a fixed name work | `testing/running.rs` |
+  | 36 | When a program ends while several tests run, each of them runs again alone. If none ends it then, all of them fail | Nobody knows which one it was, and with cargo none of them passes | `testing/running/crash.rs` |
+  | 37 | A test that runs too long counts as failed and goes on beside the others. The limit is a minute, three for a test that never ran, and four times the last time for a slow one that passed | One thread can't be ended. On a full PC right tests took up to 144 s, with cargo too | `run_of` in `testing/mod.rs` |
+  | 38 | What tests print is told apart by two functions of `std` that are not stable. If a new Rust drops them, tests pass and fail as before, and their prints are mixed | There is no other way without changing the tests | `project/all_tests.rs` |
+  | 39 | One waiting player each for the 4 programs with the longest tests, in place of row 32's up to 4 players for one | A program needs only one now | `AT_MOST` in `testing/spare.rs` |
+  | 40 | A Mac's code is made and checked on Linux too, for each push | GitHub often has no Mac free for hours | `FEATURES` in `rinko.yml` |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -777,9 +784,25 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       the older one was still read after the loop's next round. Checks:
       `same_as_rustc/programs/turn_before.rs`, and the random programs now carry
       values from one round to the next.
+      1,000 of those programs do as rustc's do; without the mend 212 of 500 did
+      not. No speed lost, and rustc's own programs pass as before.
+      The older random programs never met it: they printed each value at the end,
+      a second reader, and `merge` takes values with one. So all kinds of them
+      now come in a second form that reads each value once. In work (w2).
   21. Each new thread waits 8 to 11 ms in the system on the user's PC, 20 to 56
       with 15 at once: something looks at new threads, Defender by guess. It
       slows every test run. The user can see it in Defender's recording.
+  22. A new `mod`, a new file, a new `#[test]` or `#[cfg]` item makes all code
+      again: 26 s in Storvald. In work (w1): 0.2 to 0.8 s. Then the same for
+      another `#[derive]`, `//!` line, `pub use` and `type`.
+  23. A file named by `include_bytes!` is deleted, and the code changed to match,
+      while Rinko does not run: at the next start the program of last time
+      panics with "there is no file …" before the new code comes. In work (w7).
+  24. **Pick** on the running app: with Ctrl held over the app its boxes are
+      outlined, so an app that uses Ctrl+click itself never gets it. In work (w7).
+  25. Code that names a system library the program had not loaded
+      (`#[link(name = "user32")]`) ends with "there is no function in the
+      system's libraries". In work (w4).
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -814,10 +837,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      of the 1,716 s that the crates take. TurboDot has it for updates and
      pictures from the web, so each first `cargo run` pays for it too. `ring`
      does the same in about a tenth. Claude's recommendation: take `ring`.
+     The user, 2026-12-24: "ring - ok". HELD by Claude the same day, for the user
+     to decide again, because Claude's question left out two things:
+     - `aws-lc-rs` was the user's own pick (docs/todo-richtext.md, RT7, 2026-12-13):
+       they had asked for a post-quantum key exchange, which `ring` has not.
+     - rustls marks its `ring` provider old and took it out on its main branch
+       on 2026-12-05, so TurboDot would have to move again.
+     Claude's recommendation now: keep `aws-lc-rs`. With RK26 the crates are
+     built before anyone waits for them.
+     CUT 2026-12-24 (the user): "OK let's not use ring, keep the existing one".
   6. FOR THE USER: Storvald could build the crates quietly as soon as **New
      App** or **New Game** has made a project, with a low priority, so **Run
      live** finds them built. Claude's recommendation: yes, for projects made
      there, not for each folder that is opened.
+     DECIDED 2026-12-24 (the user): "Start building on open", new and existing
+     apps. How: RK26.
   7. No gain: a lower `opt-level` for the crates, fewer codegen units.
   8. A new project learns from another one on the same PC which crates its
      program does without, by crate and version. Today each project finds that
@@ -827,6 +861,43 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      needed for. In work (w3).
   9. For 6, Rinko's half: a command that builds the crates and the player, with
      a low priority, and stops there. In work (w3).
+
+- P1 · <span style='color:red'>TODO</span> · **RK26: The live run has its line in the tree, and builds from the opening on.**
+  The user, 2026-12-24: "show the run live as a tool under new Working On. Start
+  building on open. On new apps, display the Run Live tab automatically so it's
+  clear it's building. The tool line will show "building..." or something like
+  that so new and existing apps have indication. As general rule - every tab on
+  the right has a line item in the tree on the left. aside: I'll make some
+  further changes in the tree design later".
+  - A line **Run live** in "Working on", under the two "+ New session" lines, in
+    each project with a program Rinko runs. At its right what it does: `building
+    12 of 287`, `starting`, `running`, `stopped`, `not responding`, `ended`,
+    `crashed`, a count of mistakes. Nothing while it is ready to start. A press
+    starts the program, or shows its tab.
+  - Opening a project builds its crates with a low priority (`rinko build`, RK24,
+    item 9): no program starts, and no tab opens. **Run live** pressed meanwhile
+    goes on from the crates that are done, with the normal priority.
+  - After **New App** and **New Game** the **Live** tab opens beside Claude's
+    chat and does all of it: it builds, then starts the app, so the person sees
+    it change as Claude works.
+  - Claude's decisions while the user was out, for review:
+    1. The button **Run live** beside the project's name goes: the line does the
+       same, and one thing has one place. The tab is called **Run live** too, no
+       more "Live".
+    2. A project that Storvald did not make, opened for the first time on this
+       PC, builds from its first **Run live** on, and at each opening after
+       that. Needed because a build runs programs that the project names (its
+       crates' `build.rs`, a `rustc-wrapper` in its `.cargo/config.toml`): a
+       downloaded folder could run anything just by being opened. VS Code asks
+       "Do you trust the authors?" for the same reason.
+       DECIDED 2026-12-24 (the user): "Build on open rule - sounds good."
+    3. Only one project builds at a time, the one that shows first.
+  - Of the tabs, only **Live** had no line, and a file outside the project (a
+    crate's source, opened from a panic). Such a file gets one in "Files", under
+    "Outside this project", while its tab is open.
+  - Checks: the line in each state; a new project's tab with nobody pressing; a
+    project opened for the first time runs nothing; every kind of tab has a row
+    that is picked with it.
 
 - P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
   The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.
@@ -864,7 +935,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     So no separate program ("single storvald.exe looks good for now", the
     user). Each update downloads 11 MB more.
   - Found on the way: each call of `storvald.exe` takes 56 ms to end, and cargo
-    calls it for each crate. In work.
+    calls it for each crate. Cause: Windows needs them to end a program that has
+    `opengl32.dll` loaded, which wgpu names. Loaded late, `storvald --version`
+    takes 38 ms in place of 96, and so does each TurboDot program on Windows.
+    In work.
+  - DECIDED 2026-12-24 (Claude), by numbers: a program started as `storvald
+    rinko …` uses the allocator mimalloc, Storvald's own process the system's.
+    Rinko's processor time on the app template, system's against mimalloc: first
+    start 49.8 against 39.1 s, second start with a save 21.4 against 16.5 s. The
+    window gains no time from it and holds 5 MB more.
+  - DECIDED 2026-12-24 (Claude): it comes in three parts. Rinko linked in as a
+    feature, and the download goes. Then `crates/rinko` joins the main workspace
+    and its lock file goes. Then Storvald and Rinko share one definition of the
+    news they send each other.
   - An idea of the user, 2026-12-24: extra packages for Storvald as Godot has
     its export templates, "with rinko potentially becoming one option". Claude's
     recommendation: Rinko stays inside unless the start time speaks against it,
@@ -908,8 +991,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Red on GitHub's Mac, 2026-12-24, the first run there with Rust 1.101: each
     `HashMap` stops at a call whose constant stands among its arguments
     (`rustc_legacy_const_generics`, NEON), and `llvm.aarch64.isb` is not
-    known. In work (w5). Red with Rust 1.102, the beta: no type for
-    `libc::pthread_t` of Linux. In work (w3).
+    known. Red with Rust 1.102, the beta: no type for `libc::pthread_t` of Linux.
+    MENDED 2026-12-24, both. 2,509 of rustc's 2,534 programs get all of their code
+    for a Mac; none of it ran on one yet. Linux on ARM: Rinko has no thread-locals
+    there.
   - Checks: the list with the part, signed with another key, with a changed
     byte; the first press with a web server of the test's own; `rinko run` on
     the app template from an empty folder with no repository beside it.
@@ -966,6 +1051,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Other than with cargo: the tests of one program run in several processes at
     once, so two that share a file by a fixed name, or take turns by a `Mutex`,
     can clash.
+    SHIPPED (2026-12-24, `testing/running.rs`): all tests of a program run in one
+    player, on threads, as with cargo (RK19, 35 to 39). A round after one edit,
+    shortest / middle / longest, on a full PC: turbodot 1.7 / 2.8 / 4.5 s before,
+    1.1 / 1.7 / 2.8 s after; gogo-ui 15 / 20 / 23 s before, 6 / 14 / 22 s after.
+    To measure on a quiet PC: gogo-ui's first round, and the memory.
   - SHIPPED (2026-12-24): the list in Storvald (`live_tests_page.gogo`): a tool
     **Tests** beside **Output** in the **Run live** pane, off until you press
     it. Its first line says "3 of 225 tests done", then "225 passed" or "2

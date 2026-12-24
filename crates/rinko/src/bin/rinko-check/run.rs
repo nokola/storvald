@@ -30,7 +30,8 @@ pub enum Verdict {
     Broken(String),
 }
 
-pub fn check(program: &Program, maker: &mut ProgramMaker, source: &ProgramSource<'_>, player: &Path, folder: &Path, is_shown: bool) -> Outcome {
+/// `player`: without one, only its code is made.
+pub fn check(program: &Program, maker: &mut ProgramMaker, source: &ProgramSource<'_>, player: Option<&Path>, folder: &Path, is_shown: bool) -> Outcome {
     let started: Instant = Instant::now();
     let print = |steps: String| eprintln!("{steps}");
     let made: Result<WholeProgram, String> = maker.make(source, is_shown.then_some(&print));
@@ -39,7 +40,11 @@ pub fn check(program: &Program, maker: &mut ProgramMaker, source: &ProgramSource
     let (verdict, functions): (Verdict, usize) = match made {
         Ok(made) => {
             let functions: usize = made.code.functions.len();
-            (run(program, made, player, folder, is_shown), functions)
+            let verdict: Verdict = match player {
+                Some(player) => run(program, made, player, folder, is_shown),
+                None => made.refused.into_iter().next().map_or(Verdict::Passed, Verdict::Refused),
+            };
+            (verdict, functions)
         }
         Err(why) => (Verdict::Broken(why), 0),
     };

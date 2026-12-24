@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
+use target_lexicon::{Architecture, Environment, OperatingSystem, Triple};
 
 /// One program: a file with a `main` that ends with 0 when all is right.
 pub struct Program {
@@ -41,7 +42,8 @@ const LEFT_OUT: [(&str, &str); 14] = [
     ("incremental", "for one compiler"),
 ];
 
-pub fn find(folder: &Path, words: &[String]) -> Result<Vec<Program>, String> {
+/// `computer`: the one they are for.
+pub fn find(folder: &Path, words: &[String], computer: &Triple) -> Result<Vec<Program>, String> {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut waiting: Vec<PathBuf> = vec![folder.to_path_buf()];
     while let Some(next) = waiting.pop() {
@@ -62,13 +64,13 @@ pub fn find(folder: &Path, words: &[String]) -> Result<Vec<Program>, String> {
             return None;
         }
         let text: String = String::from_utf8(std::fs::read(&path).ok()?).ok()?.replace("\r\n", "\n");
-        program(name, path, text)
+        program(name, path, text, computer)
     });
     Ok(programs.collect())
 }
 
 /// `None`: the test is not about running a program.
-fn program(name: String, path: PathBuf, text: String) -> Option<Program> {
+fn program(name: String, path: PathBuf, text: String, computer: &Triple) -> Option<Program> {
     let mut program = Program { name, path, text: String::new(), edition: "2015".into(), cfgs: Vec::new(), has_debug_assertions: true, args: Vec::new(), env: Vec::new(), prints: None, left_out: None };
     let orders: Vec<(Option<&str>, &str)> = text.lines().filter_map(|line| line.trim_start().strip_prefix("//@")).map(order).collect();
     let revisions = orders.iter().find_map(|(_, order)| order.strip_prefix("revisions:")).map(|names| names.split_whitespace().collect::<Vec<&str>>()).unwrap_or_default();
@@ -83,7 +85,7 @@ fn program(name: String, path: PathBuf, text: String) -> Option<Program> {
     }
     program.cfgs.extend(revision.map(str::to_string));
     for (_, order) in orders.iter().filter(|(of, _)| of.is_none() || *of == revision) {
-        program.take_order(order);
+        program.take_order(order, computer);
     }
     if text.contains("feature(") && text.lines().any(|line| line.trim_start().starts_with("#![") && line.contains("feature(")) || text.contains("#![feature(") || text.contains("#![\n    feature(") {
         program.left_out = Some("only for a nightly rustc");
@@ -117,7 +119,7 @@ fn order(line: &str) -> (Option<&str>, &str) {
 }
 
 impl Program {
-    fn take_order(&mut self, order: &str) {
+    fn take_order(&mut self, order: &str, computer: &Triple) {
         let (name, value): (&str, &str) = order.split_once(':').map_or((order, ""), |(name, value)| (name, value.trim()));
         let name: &str = name.split_whitespace().next().unwrap_or_default();
         if let Some((_, why)) = LEFT_OUT.iter().find(|(start, _)| name.starts_with(start)) {
@@ -129,8 +131,8 @@ impl Program {
             "run-flags" => self.args.extend(value.split_whitespace().map(str::to_string)),
             "exec-env" | "rustc-env" => self.env.extend(value.split_once('=').map(|(name, value)| (name.trim().to_string(), value.to_string()))),
             "check-run-results" => self.prints = Some(String::new()),
-            _ if name.starts_with("only-") && !is_this_computer(&name["only-".len()..]) => self.left_out = Some("for another computer"),
-            _ if name.starts_with("ignore-") && is_this_computer(&name["ignore-".len()..]) => self.left_out = Some("for another computer"),
+            _ if name.starts_with("only-") && !is_for(computer, &name["only-".len()..]) => self.left_out = Some("for another computer"),
+            _ if name.starts_with("ignore-") && is_for(computer, &name["ignore-".len()..]) => self.left_out = Some("for another computer"),
             _ => {}
         }
     }
@@ -169,20 +171,19 @@ impl Program {
     }
 }
 
-fn is_this_computer(words: &str) -> bool {
-    let is_windows: bool = cfg!(windows);
-    match words {
+/// Whether rustc's word for some computers means this one too.
+fn is_for(computer: &Triple, word: &str) -> bool {
+    let is_windows: bool = computer.operating_system == OperatingSystem::Windows;
+    match word {
         "windows" => is_windows,
-        "unix" => cfg!(unix),
-        "linux" => cfg!(target_os = "linux"),
-        "macos" | "apple" => cfg!(target_vendor = "apple"),
-        "msvc" | "windows-msvc" => cfg!(target_env = "msvc"),
-        "gnu" => cfg!(target_env = "gnu"),
-        "x86_64" => cfg!(target_arch = "x86_64"),
-        "aarch64" => cfg!(target_arch = "aarch64"),
+        "unix" => !is_windows,
+        "linux" => computer.operating_system == OperatingSystem::Linux,
+        "macos" | "apple" => computer.operating_system.is_like_darwin(),
+        "msvc" | "windows-msvc" => computer.environment == Environment::Msvc,
+        "gnu" => computer.environment == Environment::Gnu,
+        "x86_64" => computer.architecture == Architecture::X86_64,
+        "aarch64" => matches!(computer.architecture, Architecture::Aarch64(_)),
         "64bit" => true,
-        "x86_64-pc-windows-msvc" => cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")),
-        "x86_64-unknown-linux-gnu" => cfg!(all(target_os = "linux", target_arch = "x86_64")),
-        _ => false,
+        name => computer.to_string() == name,
     }
 }

@@ -2,6 +2,7 @@
 //! `rinko test` runs its tests. `rinko ask` asks the program that runs there.
 
 use std::io::{BufRead, Write};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -20,7 +21,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const HELP: &str = "Runs a Rust project, or its tests, and takes in what you save.
 
     rinko run [folder] [--bin name] [--features a,b] [--talk] [-- arguments for the program]
-    rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--talk]
+    rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--test-threads n] [--talk]
 
 run     The running program goes on with the new code.
 test    After each save, the tests run that reach what changed.
@@ -160,6 +161,8 @@ fn settings_of(args: &[String]) -> Option<Settings> {
 fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
     let mut settings = testing::Settings { skipper: std::env::current_exe().ok(), ends_process: true, ..testing::Settings::default() };
     settings.options.folder = ".".into();
+    // As cargo's tests do.
+    settings.at_once = std::env::var("RUST_TEST_THREADS").ok().and_then(|count| count_of(&count));
     let (mut talks, mut has_folder): (bool, bool) = (false, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -167,6 +170,7 @@ fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
             "-p" => settings.options.packages.push(rest.next()?.clone()),
             "--features" => settings.options.features.extend(rest.next()?.split(',').map(str::to_string)),
             "--once" => settings.runs_once = true,
+            "--test-threads" => settings.at_once = Some(count_of(rest.next()?)?),
             "--talk" => talks = true,
             folder if !has_folder && Path::new(folder).join("Cargo.toml").exists() => (settings.options.folder, has_folder) = (folder.into(), true),
             part if !part.starts_with('-') && settings.part_of_name.is_none() => settings.part_of_name = Some(part.to_string()),
@@ -174,6 +178,10 @@ fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
         }
     }
     Some((settings, talks))
+}
+
+fn count_of(arg: &str) -> Option<usize> {
+    arg.parse::<NonZeroUsize>().ok().map(NonZeroUsize::get)
 }
 
 /// What comes in on standard input. Its end is the end of who runs Rinko.

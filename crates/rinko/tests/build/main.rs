@@ -5,6 +5,8 @@
 
 #[path = "../project/mod.rs"]
 mod project;
+#[cfg(feature = "other-computers")]
+mod other_computers;
 mod source;
 mod sweep;
 mod uses;

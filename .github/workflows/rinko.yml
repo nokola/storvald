@@ -111,13 +111,16 @@ jobs:
       # Random edits in a row (tests/live/many.rs).
       RINKO_EDITS: 200
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+      # A Mac's code is made on Linux too (tests/build/other_computers.rs): a
+      # Mac is often not free for hours.
+      FEATURES: ${{ matrix.os == 'ubuntu-latest' && matrix.rust == 'stable' && 'other-computers' || '' }}
     steps:
       - uses: actions/checkout@v7
       - id: rust
         run: |
           rustup toolchain install ${{ matrix.rust }} --no-self-update
           echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
-      # The crates Rinko is made of: they change with Cargo.lock alone.
+      # The crates Rinko is made of: they change with these two files alone.
       - id: crates
         uses: actions/cache/restore@v6
         with:
@@ -125,8 +128,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             crates/rinko/target
-          key: rinko-tests-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('crates/rinko/Cargo.lock') }}
-      - run: cargo test --locked --no-run
+          key: rinko-tests-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('crates/rinko/Cargo.lock', 'crates/rinko/Cargo.toml') }}
+      - run: cargo test --locked --features "$FEATURES" --no-run
       # Before the tests, so that failed ones cost no second build, and without
       # what they build.
       - if: steps.crates.outputs.cache-hit != 'true'
@@ -140,7 +143,7 @@ jobs:
       - id: tests
         run: |
           set -o pipefail
-          cargo test --locked --no-fail-fast 2>&1 | tee target/tests.txt
+          cargo test --locked --features "$FEATURES" --no-fail-fast 2>&1 | tee target/tests.txt
       # Which tests failed, and the first lines of what each of them said.
       - if: failure() && steps.tests.outcome == 'failure'
         run: |

@@ -110,6 +110,8 @@ impl<'db> World<'db> {
                 TyKind::Dynamic(..) => Ok(Ty::new_ptr(self.interner(), types.types.usize, Mutability::Not)),
                 _ => Err(none()),
             },
+            // The pointer in a `Box` or a `NonNull`, which is never null.
+            TyKind::Pat(pointer, _) => self.field_type(pointer, variant, field),
             _ => Err(none()),
         }
     }

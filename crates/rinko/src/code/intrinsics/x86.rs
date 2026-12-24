@@ -7,25 +7,14 @@ use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
 
 use super::lanes::Lanes;
-use crate::code::call::Argument;
 use crate::code::held::Held;
 use crate::code::maker::{Done, Maker};
 use crate::code::spot::Spot;
 use crate::steps::BinaryOp;
 
 impl<'db> Maker<'_, 'db> {
-    pub fn vector_instruction(&mut self, name: &str, args: &[Argument<'db>], to: &Spot<'db>) -> Done<()> {
-        let held: Vec<Held<'db>> = args.iter().map(|arg| arg.held.clone()).collect();
-        let known: Option<()> = match name.strip_prefix("llvm.x86.") {
-            Some(short) => self.x86_instruction(short, &held, to)?,
-            None if name.starts_with("llvm.prefetch.") => Some(()),
-            None => None,
-        };
-        known.ok_or_else(|| self.refuse(format!("the instruction `{name}`")))
-    }
-
     /// `None`: not known.
-    fn x86_instruction(&mut self, name: &str, args: &[Held<'db>], to: &Spot<'db>) -> Done<Option<()>> {
+    pub(super) fn x86_instruction(&mut self, name: &str, args: &[Held<'db>], to: &Spot<'db>) -> Done<Option<()>> {
         match (name, args) {
             // A hint: slower without it, but right.
             ("sse2.pause" | "sse2.clflush" | "avx.vzeroupper", _) => {}

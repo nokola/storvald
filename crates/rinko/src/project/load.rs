@@ -26,6 +26,9 @@ use super::scripts::Prepared;
 use crate::layouts;
 use crate::world::is_tested;
 
+/// Uses all programs with tests: what a player runs beside them.
+const ALL_TESTS: &str = include_str!("all_tests.rs");
+
 pub struct Loaded {
     pub db: RootDatabase,
     /// The crate of `layouts::TYPES`, when it was asked for.
@@ -33,8 +36,8 @@ pub struct Loaded {
     pub files: Files,
     /// Where the live crates have their source.
     pub live_folders: Vec<Folder>,
-    /// The crate that everything is seen from: the program, or an empty crate
-    /// that uses all programs.
+    /// The crate that everything is seen from: the program, or the crate
+    /// `all_tests`, which uses all programs.
     pub root: Crate,
     /// Those of `Metadata::programs`, in its order.
     pub programs: Vec<Crate>,
@@ -69,8 +72,9 @@ pub struct Before {
 pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
     let Before { mut db, mut files, macros } = before;
     let roots: Vec<FileId> = crates.all.iter().map(|one| files.add(Path::new(&one.root_file), false)).collect();
-    let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.rinko_folder().join("all_tests.rs"), true));
-    let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, empty };
+    // Not as a live one: those are read again from the disk, where it is not.
+    let all_tests: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.rinko_folder().join("all_tests.rs"), false));
+    let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, all_tests };
     let folders: Vec<Folder> = source.folders(known.crates);
     // A build script writes source that is not in its crate's folder.
     let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().flat_map(|one| {
@@ -99,7 +103,7 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
     }
     let layout_types: Option<FileId> = layout_types.map(|path| files.add(path, false));
     found.extend(layout_types.map(|id| (id, layouts::TYPES.to_string())));
-    found.extend(empty.map(|id| (id, String::new())));
+    found.extend(all_tests.map(|id| (id, ALL_TESTS.to_string())));
     if files.has_new_library() {
         change.set_roots(files.source_roots());
     } else {
@@ -128,7 +132,7 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
 
     let Found { crates, programs, live, takers } = source.find_in(&db);
     let of_file = |file: FileId| base_db::all_crates(&db).iter().copied().find(|krate| krate.data(&db).root_file_id == file);
-    let root: Crate = empty.map_or(programs.first().copied(), of_file).ok_or("the project has no program")?;
+    let root: Crate = all_tests.map_or(programs.first().copied(), of_file).ok_or("the project has no program")?;
     let layout_types: Option<Crate> = layout_types.and_then(of_file);
     let live_folders: Vec<Folder> = folders.into_iter().filter(|folder| folder.is_live).collect();
     let mut absent_by: FxHashMap<FileId, Vec<Absent>> = FxHashMap::default();
@@ -175,8 +179,8 @@ struct Source<'a> {
     is_live: Vec<bool>,
     metadata: &'a Metadata,
     prepared: &'a Prepared,
-    /// The file of the crate that uses all programs, where there is one.
-    empty: Option<FileId>,
+    /// The file of the crate `ALL_TESTS`, where there are tests.
+    all_tests: Option<FileId>,
 }
 
 /// The project's crates in the database.
@@ -247,8 +251,8 @@ impl Source<'_> {
         if let Some(file) = layout_types {
             self.add_own(file, None, &mut graph, &ids, &about);
         }
-        if let Some(empty) = self.empty.and_then(|file| self.add_own(file, Some("all_tests"), &mut graph, &ids, &about)) {
-            self.use_programs(empty, &mut graph, &ids);
+        if let Some(all_tests) = self.all_tests.and_then(|file| self.add_own(file, Some("all_tests"), &mut graph, &ids, &about)) {
+            self.use_programs(all_tests, &mut graph, &ids);
         }
         (graph, macros.into_iter().collect())
     }
@@ -268,15 +272,15 @@ impl Source<'_> {
         Some(own)
     }
 
-    /// Has the crate `empty` use every program.
+    /// Has the crate `all_tests` use every program.
     ///
     /// Needed because a trait's implementations are looked up as one crate
     /// sees them, and no program sees those of another.
-    fn use_programs(&self, empty: CrateBuilderId, graph: &mut CrateGraphBuilder, ids: &[CrateBuilderId]) {
+    fn use_programs(&self, all_tests: CrateBuilderId, graph: &mut CrateGraphBuilder, ids: &[CrateBuilderId]) {
         // Several can start in one file.
         let mut seen: FxHashSet<u32> = FxHashSet::default();
         for &at in self.crates.programs.iter().filter(|at| seen.insert(**at)) {
-            let _ = graph.add_dep(empty, DependencyBuilder::with_prelude(CrateName::normalize_dashes(&format!("p{at}")), ids[at as usize], false, false));
+            let _ = graph.add_dep(all_tests, DependencyBuilder::with_prelude(CrateName::normalize_dashes(&format!("p{at}")), ids[at as usize], false, false));
         }
     }
 

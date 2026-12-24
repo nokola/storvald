@@ -32,7 +32,7 @@ fn sweep() {
     let (folder, target) = (parts.next().unwrap(), parts.next().unwrap());
     let names: Vec<&str> = parts.collect();
     let only: Option<String> = std::env::var("RINKO_ONLY").ok();
-    let (db, _vfs) = load(Path::new(folder), Some(target));
+    let (db, _vfs) = load(Path::new(folder), Some(target), None);
     let krates: Vec<(String, Crate)> = hir::attach_db(&db, || {
         let named = Crate::all(&db).into_iter().filter_map(|krate| Some((krate.display_name(&db)?.to_string(), krate)));
         named.filter(|(name, _)| names.contains(&name.as_str())).collect()

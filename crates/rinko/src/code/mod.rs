@@ -201,7 +201,7 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
     let unrolled: Option<Unrolled<'db>> = shorten::unrolled(world, &checks, steps);
     let (steps, first_rare): (&Steps<'db>, usize) = unrolled.as_ref().map_or((steps, steps.blocks.len()), |unrolled| (&unrolled.steps, unrolled.first_rare));
     let mut context = Context::new();
-    context.func = IrFunction::with_name_signature(UserFuncName::default(), passing.signature(target)?);
+    context.func = IrFunction::with_name_signature(UserFuncName::default(), passing.signature(target));
     let mut builder_context = FunctionBuilderContext::new();
     let mut make = Maker {
         world,

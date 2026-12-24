@@ -1,5 +1,6 @@
 //! Talks with Rinko, and keeps the program going between its messages.
 
+mod test_runs;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests;
 
@@ -14,9 +15,11 @@ use std::{env, io, mem, process, thread};
 use crate::encode::{read_frame, write_frame};
 use crate::handles::keep_own_pipes;
 use crate::loader::Program;
-use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
+use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, greeting};
 use crate::stop::{PATIENCE, Why};
+use crate::turn;
 use crate::{panics, stop};
+use test_runs::TestRuns;
 
 /// What rustc's own `main` ends with after a panic.
 pub const PANICKED_CODE: i32 = 101;
@@ -54,12 +57,7 @@ struct Shared {
     state: Mutex<State>,
     /// `state` is not what it was.
     news: Condvar,
-}
-
-/// What the main thread is asked to run.
-enum Wanted {
-    Run(String),
-    Test { number: u32, name: String, thread: String },
+    tests: TestRuns,
 }
 
 #[derive(Default)]
@@ -74,7 +72,8 @@ struct State {
     has_new_code: bool,
     /// The function that ran last, or runs: the program's `main`.
     main: Option<String>,
-    runs: VecDeque<Wanted>,
+    /// What the main thread is asked to run.
+    runs: VecDeque<String>,
     asks: VecDeque<Asked>,
     /// For `take_texts`, oldest first.
     texts: Vec<FileText>,
@@ -114,7 +113,7 @@ impl Player {
         // of the end of the connection only once the last of them ends. The
         // handle that std's `connect` and `accept` give goes to none.
         let from_rinko: Arc<TcpStream> = Arc::new(stream);
-        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(from_rinko.clone()), state: Mutex::default(), news: Condvar::new() }) };
+        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(from_rinko.clone()), state: Mutex::default(), news: Condvar::new(), tests: TestRuns::default() }) };
 
         let reporter: Player = player.clone();
         panics::watch(move |panic| reporter.tell(FromPlayer::Panicked(panic)));
@@ -142,11 +141,11 @@ impl Player {
     }
 
     /// Call it on the main thread before each frame, when no live code runs
-    /// there. Puts every change that waits in place, and runs the tests Rinko
-    /// asked for.
+    /// there. Puts every change that waits in place, and runs what Rinko asked
+    /// for.
     pub fn apply_waiting(&self) -> Applied {
         stop::this_is_the_main_thread();
-        let (changes, runs, shall_quit, mut has_new_code): (Vec<Change>, VecDeque<Wanted>, bool, bool) = {
+        let (changes, runs, shall_quit, mut has_new_code): (Vec<Change>, VecDeque<String>, bool, bool) = {
             let mut state = self.state();
             // What was to be stopped has ended: it ran on this thread. While
             // the state is ours, so that nobody asks again for this change.
@@ -157,8 +156,8 @@ impl Player {
         for change in changes {
             has_new_code |= self.apply(change);
         }
-        for wanted in runs {
-            self.run_wanted(wanted);
+        for name in runs {
+            self.run(&name);
         }
         Applied { has_new_code, shall_quit }
     }
@@ -197,7 +196,7 @@ impl Player {
     pub fn serve(&self) -> i32 {
         stop::this_is_the_main_thread();
         loop {
-            let wanted: Option<Wanted> = {
+            let wanted: Option<String> = {
                 let mut state = self.news_while(|state| state.runs.is_empty() && !state.shall_quit);
                 if state.shall_quit {
                     return state.last_code;
@@ -206,7 +205,7 @@ impl Player {
                 state.has_new_code = false;
                 state.runs.pop_front()
             };
-            let code: i32 = wanted.map_or(0, |wanted| self.run_wanted(wanted));
+            let code: i32 = wanted.map_or(0, |wanted| self.run(&wanted));
             let changes: Vec<Change> = {
                 let mut state = self.state();
                 (state.is_running, state.last_code) = (false, code);
@@ -251,8 +250,10 @@ impl Player {
         while let Some(message) = self.next_message(from_rinko) {
             match message {
                 ToPlayer::Change(change) => self.take_change(change),
-                ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(Wanted::Run(name))),
-                ToPlayer::Test { number, name, thread } => self.change_state(|state| state.runs.push_back(Wanted::Test { number, name, thread })),
+                ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(name)),
+                ToPlayer::Test(test) => self.add_test(test),
+                ToPlayer::TestsAtOnce { count } => self.run_tests_at_once(count as usize),
+                ToPlayer::TellPrinted { number } => self.tell_printed(number),
                 // It stands in a file alone.
                 ToPlayer::Tests(_) => {}
                 ToPlayer::FileText(text) => self.change_state(|state| state.texts.push(text)),
@@ -355,13 +356,6 @@ impl Player {
         Ok(())
     }
 
-    fn run_wanted(&self, wanted: Wanted) -> i32 {
-        match wanted {
-            Wanted::Run(name) => self.run(&name),
-            Wanted::Test { number, name, thread } => self.test(number, &name, thread),
-        }
-    }
-
     /// Runs a live function to its end and answers. Returns the exit code.
     fn run(&self, name: &str) -> i32 {
         self.state().main = Some(name.to_owned());
@@ -379,18 +373,6 @@ impl Player {
             }
         };
         self.tell(FromPlayer::Finished { name: name.to_owned(), code, panicked });
-        code
-    }
-
-    /// The same on a new thread, for a test.
-    fn test(&self, number: u32, name: &str, thread: String) -> i32 {
-        let address: Option<usize> = self.program().function(name);
-        let ended: Result<i32, Panic> = address.map_or_else(|| Err(no_function(name)), |address| call_on_thread(address, thread));
-        let mut out = io::stdout().lock();
-        _ = out.write_all(end_of_output(number).as_bytes()).and_then(|()| out.flush());
-        drop(out);
-        let (code, panic) = ended.map_or_else(|panic| (PANICKED_CODE, Some(panic)), |code| (code, None));
-        self.tell(FromPlayer::Tested { number, code, panic });
         code
     }
 
@@ -426,19 +408,23 @@ impl Player {
 }
 
 /// Calls a live function `extern "C" fn() -> i32`. An error: what ended it.
-fn call(address: usize) -> Result<i32, Panic> {
+pub fn call(address: usize) -> Result<i32, Panic> {
     // SAFETY: Rinko asks only for functions of this shape.
     let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
     panic::catch_unwind(AssertUnwindSafe(|| function())).map_err(panics::of_payload)
 }
 
-/// `call` on a new thread with this name, for a test.
-pub fn call_on_thread(address: usize, name: String) -> Result<i32, Panic> {
-    match thread::Builder::new().name(name).stack_size(TEST_STACK_BYTES).spawn(move || call(address)) {
+/// Runs a test on a new thread with this name, and waits for it.
+pub fn on_new_thread(name: String, test: impl FnOnce() -> Result<i32, Panic> + Send + 'static) -> Result<i32, Panic> {
+    match turn::start_next(thread::Builder::new().name(name).stack_size(TEST_STACK_BYTES), test) {
         // An error: a thread-local panicked as it was dropped.
         Ok(running) => running.join().unwrap_or_else(|_| Err(Panic::default())),
-        Err(why) => Err(Panic { message: format!("the test got no thread: {why}"), ..Panic::default() }),
+        Err(why) => Err(no_thread(&why)),
     }
+}
+
+fn no_thread(why: &io::Error) -> Panic {
+    Panic { message: format!("the test got no thread: {why}"), ..Panic::default() }
 }
 
 pub fn no_function(name: &str) -> Panic {

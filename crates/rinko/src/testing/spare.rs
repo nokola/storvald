@@ -6,59 +6,46 @@
 //! statics are as they were at the start.
 
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use super::players::{Place, TestPlayer, frames_of};
+use super::players::{NewPlayer, Place, frames_of};
 use crate::player::Frame;
 use crate::project::{HeldCode, TestCode};
 
-/// How many of them there are, for all programs. Each takes about as much
-/// memory as the program itself, with its code twice.
+/// How many programs have one. Each takes about as much memory as the program
+/// itself.
 pub const AT_MOST: usize = 4;
 
-/// One more is of no use for tests that take less than this.
-const SHORT_WORK: Duration = Duration::from_millis(200);
+type Coming = Receiver<Result<NewPlayer, String>>;
 
-type Coming = Receiver<Result<TestPlayer, String>>;
-
-/// Those of one program, ready or on their way to that. They end when this is
-/// dropped.
-pub struct Spares {
+/// One program's, ready or on its way to that. It ends when this is dropped.
+pub struct Spare {
     place: Place,
     held: HeldCode,
-    players: Vec<Coming>,
-    /// Closed as soon as nobody reads the project's code for them any more.
+    player: Coming,
+    /// Closed as soon as nobody reads the project's code for it any more.
     reads_code: Receiver<()>,
 }
 
-/// Spare players for a round, and what they lack for it.
+/// A spare player for a round, and what it lacks for it.
 pub struct Taken {
-    players: Mutex<Vec<Coming>>,
+    player: Coming,
     lacks: Vec<Frame>,
 }
 
-impl Spares {
-    /// Starts players with this code, on threads of their own.
-    pub fn prepare(place: Place, code: TestCode, count: usize) -> Spares {
+impl Spare {
+    /// Starts a player with this code, on a thread of its own.
+    pub fn prepare(place: Place, code: TestCode) -> Spare {
         let held: HeldCode = code.held();
-        let (says, players): (Vec<_>, Vec<Coming>) = (0..count).map(|_| mpsc::channel()).unzip();
+        let (say, player) = mpsc::channel();
         let (reads, reads_code) = mpsc::channel::<()>();
-        let of_players: Place = place.clone();
+        let of_player: Place = place.clone();
         std::thread::spawn(move || {
-            let frames: Arc<Vec<Frame>> = Arc::new(frames_of(code.changes()));
+            let frames: Vec<Frame> = frames_of(code.changes());
             drop((code, reads));
-            for say in says {
-                let (place, frames): (Place, Arc<Vec<Frame>>) = (of_players.clone(), frames.clone());
-                // An error: nobody waits for it any more.
-                std::thread::spawn(move || _ = say.send(TestPlayer::start(&place, &frames, &|| false)));
-            }
+            // An error: nobody waits for it any more.
+            _ = say.send(NewPlayer::start(&of_player, &frames, &|| false));
         });
-        Spares { place, held, players, reads_code }
-    }
-
-    pub fn count(&self) -> usize {
-        self.players.len()
+        Spare { place, held, player, reads_code }
     }
 
     /// Waits until the project's code can change: a moment, right after
@@ -67,57 +54,22 @@ impl Spares {
         _ = self.reads_code.recv();
     }
 
-    /// `None`: they are of no use for it.
+    /// `None`: it is of no use for it.
     pub fn take_for(self, place: &Place, code: &TestCode) -> Option<Taken> {
         if self.place != *place || !code.can_follow(&self.held) {
             return None;
         }
         let lacks: Vec<Frame> = frames_of(code.since(&self.held).into_iter().collect());
-        Some(Taken { players: Mutex::new(self.players), lacks })
+        Some(Taken { player: self.player, lacks })
     }
 }
 
 impl Taken {
-    pub fn count(&self) -> usize {
-        self.players.lock().unwrap().len()
-    }
-
-    /// One with all it needs. `None`: none is left, or this one did not start or
-    /// does not take the change. A new one may.
-    pub fn next(&self) -> Option<TestPlayer> {
-        let coming: Coming = self.players.lock().unwrap().pop()?;
-        let mut player: TestPlayer = coming.recv().ok()?.ok()?;
+    /// With all it needs. `None`: it did not start, or does not take the
+    /// change. A new one may.
+    pub fn ready(self) -> Option<NewPlayer> {
+        let mut player: NewPlayer = self.player.recv().ok()?.ok()?;
         player.put_in(&self.lacks, &|| false).ok()?;
         Some(player)
-    }
-}
-
-/// How many each program gets for the next round, which is about the same
-/// tests, most likely. `work`: with each program, how long its tests ran.
-pub fn shares(work: &[(usize, Duration)]) -> Vec<(usize, usize)> {
-    let mut by_work: Vec<(usize, Duration)> = work.to_vec();
-    by_work.sort_by_key(|(_, work)| std::cmp::Reverse(*work));
-    by_work.truncate(AT_MOST);
-    let mut shares: Vec<(usize, usize)> = by_work.iter().map(|(program, _)| (*program, 1)).collect();
-    let left = |at: usize, count: usize| by_work[at].1 / count as u32;
-    for _ in shares.len()..AT_MOST {
-        let Some(most) = (0..shares.len()).max_by_key(|at| left(*at, shares[*at].1)).filter(|at| left(*at, shares[*at].1) > SHORT_WORK) else { break };
-        shares[most].1 += 1;
-    }
-    shares
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_tests_get_more_players() {
-        let after = |work: &[u64]| shares(&work.iter().enumerate().map(|(at, took)| (at, Duration::from_millis(*took))).collect::<Vec<_>>());
-        assert_eq!(after(&[]), []);
-        assert_eq!(after(&[50]), [(0, 1)]);
-        assert_eq!(after(&[1200]), [(0, 4)]);
-        assert_eq!(after(&[100, 1200]), [(1, 3), (0, 1)]);
-        assert_eq!(after(&[10, 40, 20, 50, 30]), [(3, 1), (1, 1), (4, 1), (2, 1)]);
     }
 }

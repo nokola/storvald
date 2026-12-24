@@ -6,7 +6,7 @@
 //! rustc makes such a function (`{shim:tls#0}`), and live code calls that.
 
 use object::write::{Object, Relocation, Symbol, SymbolId, SymbolSection};
-use object::{RelocationFlags, SymbolFlags, SymbolKind, SymbolScope, elf, macho};
+use object::{Architecture, BinaryFormat, RelocationFlags, SymbolFlags, SymbolKind, SymbolScope, elf, macho};
 
 /// Machine code that returns the address.
 struct Code {
@@ -46,16 +46,18 @@ const MAC_ARM64: Code = Code {
 };
 
 /// `None`: rustc makes them, or Rinko can't.
-const CODE: Option<Code> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-    Some(LINUX_X64)
-} else if cfg!(all(target_vendor = "apple", target_arch = "aarch64")) {
-    Some(MAC_ARM64)
-} else {
-    None
-};
+fn code_for(format: BinaryFormat, architecture: Architecture) -> Option<&'static Code> {
+    match (format, architecture) {
+        (BinaryFormat::Elf, Architecture::X86_64) => Some(&LINUX_X64),
+        (BinaryFormat::MachO, Architecture::Aarch64) => Some(&MAC_ARM64),
+        _ => None,
+    }
+}
 
-/// Whether `add` can make them on this system.
-pub const CAN_ADD: bool = CODE.is_some();
+/// Whether `add` can make them for the system of such an object file.
+pub fn can_add(format: BinaryFormat, architecture: Architecture) -> bool {
+    code_for(format, architecture).is_some()
+}
 
 /// The symbol of the function for this thread-local.
 pub fn name_of(thread_local: &str) -> String {
@@ -64,7 +66,7 @@ pub fn name_of(thread_local: &str) -> String {
 
 /// Puts the function for a thread-local of another object file into this one.
 pub fn add(object: &mut Object<'_>, thread_local: &str) -> Result<SymbolId, String> {
-    let code: &Code = CODE.as_ref().ok_or("no thread-locals on this system")?;
+    let code: &Code = code_for(object.format(), object.architecture()).ok_or("no thread-locals on this system")?;
     add_code(object, code, thread_local)
 }
 
@@ -82,7 +84,7 @@ fn add_code(object: &mut Object<'_>, code: &Code, thread_local: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use object::{Architecture, BinaryFormat, Endianness, Object as _, ObjectSection as _, ObjectSymbol as _, RelocationTarget};
+    use object::{Endianness, Object as _, ObjectSection as _, ObjectSymbol as _, RelocationTarget};
 
     use super::*;
 
