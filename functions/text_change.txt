@@ -1,4 +1,4 @@
-# `text_change` at commit e960b29a6cc00afa78d9b13da8aafe8fc76f268d: instructions by function, 67037 in all.
+# `text_change` at commit 1a8738d97393da6197929aaa37b275dcd60de25c: instructions by function, 67039 in all.
 # A function's own code only: what it calls is counted at the called function.
 14099 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -26,9 +26,9 @@
 288 <gogo_ui::layout::Lay>::text_extent
 264 <gogo_ui::runtime::Resolved>::gone_by_id
 256 gogo_text::parley_parts::layout_key
-229 <gogo_ui::runtime::Runtime>::frame_retained
+232 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
-206 <gogo_ui::input::Input>::tick
+204 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
 191 <gogo_ui::draw::DrawCache>::emit
@@ -40,7 +40,7 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
-140 <gogo_ui::layout::Lay>::inner_inset
+138 <gogo_ui::layout::Lay>::inner_inset
 136 <gogo_text::TextEngine>::measured_keyed
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#47}
@@ -78,7 +78,7 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-57 <gogo_ui::runtime::Resolved>::push_override
+56 <gogo_ui::runtime::Resolved>::push_override
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 51 gogo_ui::draw::walk::{closure#3}
 50 <turbodot::pages::PageUi>::root_pose
@@ -100,10 +100,10 @@
 33 <gogo_ui::runtime::Resolved>::text_size
 33 <turbodot::pages::PageStack>::get_mut
 31 gogo_ui::draw::push_shown
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
 28 floorf
 28 gogo_ui::font_style::split_style
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 gogo_ui::layout::sym_diff_nodes
 24 storvald_perf::counts::counted::<storvald_perf::scenarios::text_change::{closure#0}>::{closure#0}
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
