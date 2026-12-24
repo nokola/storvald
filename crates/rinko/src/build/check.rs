@@ -31,7 +31,7 @@ pub fn check<'db>(db: &'db dyn HirDatabase, owner: InferBodyId<'db>, built: &Bui
     all.extend(built.promoted.iter().map(|steps| (steps, true)));
     all.extend(built.coroutine.iter().map(|coroutine| (&coroutine.at_drop, false)));
     for (steps, is_constant) in all {
-        let mut checker = Checker { types: &types, steps, is_constant, faults: Vec::new() };
+        let mut checker = Checker { types: &types, steps, is_constant, taken_apart: taken_apart(steps), faults: Vec::new() };
         checker.run();
         faults.append(&mut checker.faults);
     }
@@ -44,6 +44,9 @@ struct Checker<'a, 'db> {
     types: &'a Types<'db>,
     steps: &'a Steps<'db>,
     is_constant: bool,
+    /// By local: something moves out of a variant of this enum. What is left of
+    /// it then stays behind at a panic.
+    taken_apart: Vec<bool>,
     faults: Vec<String>,
 }
 
@@ -59,6 +62,9 @@ struct Known<'db> {
     gone: Vec<(Place<'db>, u32)>,
     /// Enums that hold a variant with nothing to drop, on some way here.
     empty: Vec<Place<'db>>,
+    /// The place whose old value was dropped right before: `list[at] = new`
+    /// can't panic any more after that.
+    dropped: Option<Place<'db>>,
 }
 
 impl<'db> Checker<'_, 'db> {
@@ -135,7 +141,8 @@ impl<'db> Checker<'_, 'db> {
         let Block { steps, end, end_at_panic, .. } = &self.steps.blocks[block as usize];
         for step in steps {
             let StepKind::Set { to, value } = &step.kind else { continue };
-            if cleanups::can_step_panic(&mut step.kind.clone()) {
+            let is_checked: bool = known.dropped.take().as_ref() == Some(to);
+            if !is_checked && cleanups::can_step_panic(&mut step.kind.clone()) {
                 self.at_panic(step.at_panic, known);
             }
             for_each_operand(value, &mut |operand| self.operand(operand, block, known));
@@ -169,6 +176,7 @@ impl<'db> Checker<'_, 'db> {
                 }
                 known.lose(place, block);
                 self.at_panic(*end_at_panic, known);
+                known.dropped = Some(place.clone());
             }
             End::Return => self.at_return(known),
             End::Goto(_) | End::Unreachable { .. } => {}
@@ -193,31 +201,15 @@ impl<'db> Checker<'_, 'db> {
             let mut touched = known.gone.iter().map(|(gone, _)| gone).chain(&known.empty);
             let is_left: bool = may_hold
                 && known.is_set[index]
+                && !self.taken_apart[index]
+                && self.types.has_effect_when_dropped(self.steps.local(local).ty)
                 && !listed.contains(&local)
-                && !touched.any(|place| place.local == local)
-                && !self.is_taken_apart(local);
-            if is_left && self.types.has_effect_when_dropped(self.steps.local(local).ty) {
+                && !touched.any(|place| place.local == local);
+            if is_left {
                 let place: String = self.text(&Place::of(local));
                 self.faults.push(format!("{place}: a panic leaves it behind"));
             }
         }
-    }
-
-    /// Whether something moves out of a variant of this enum. What is left of
-    /// it then stays behind.
-    fn is_taken_apart(&self, local: LocalId) -> bool {
-        let is_part = |operand: &Operand<'db>| match operand {
-            Operand::Move(place) => place.local == local && place.path.iter().any(|part| matches!(part, Part::Variant(_))),
-            Operand::Copy(_) | Operand::Constant(_) => false,
-        };
-        let steps = self.steps.blocks.iter().flat_map(|block| &block.steps);
-        let mut found: bool = false;
-        for step in steps {
-            if let StepKind::Set { value, .. } = &step.kind {
-                for_each_operand(value, &mut |operand| found |= is_part(operand));
-            }
-        }
-        found
     }
 
     fn operand(&mut self, operand: &Operand<'db>, block: u32, known: &mut Known<'db>) {
@@ -331,6 +323,19 @@ impl<'db> Checker<'_, 'db> {
     }
 }
 
+fn taken_apart(steps: &Steps<'_>) -> Vec<bool> {
+    let mut found: Vec<bool> = vec![false; steps.locals.len()];
+    for step in steps.blocks.iter().flat_map(|block| &block.steps) {
+        let StepKind::Set { value, .. } = &step.kind else { continue };
+        for_each_operand(value, &mut |operand| {
+            if let Operand::Move(place) = operand {
+                found[place.local.0 as usize] |= place.path.iter().any(|part| matches!(part, Part::Variant(_)));
+            }
+        });
+    }
+    found
+}
+
 impl<'db> Known<'db> {
     /// Adds what is true on another way here. Gives whether that was news.
     fn join(&mut self, other: &Known<'db>) -> bool {
@@ -348,6 +353,9 @@ impl<'db> Known<'db> {
                 self.gone.push((place.clone(), *block));
                 is_new = true;
             }
+        }
+        if self.dropped != other.dropped {
+            self.dropped = None;
         }
         for place in &other.empty {
             if !self.empty.contains(place) {
@@ -369,7 +377,7 @@ impl<'db> Known<'db> {
     }
 }
 
-fn locals_of<'a>(place: &'a Place<'_>) -> impl Iterator<Item = LocalId> + 'a {
+pub fn locals_of<'a>(place: &'a Place<'_>) -> impl Iterator<Item = LocalId> + 'a {
     let indexes = place.path.iter().filter_map(|part| match part {
         Part::Index(local) => Some(*local),
         _ => None,
@@ -378,12 +386,12 @@ fn locals_of<'a>(place: &'a Place<'_>) -> impl Iterator<Item = LocalId> + 'a {
 }
 
 /// Whether two places have bytes in common.
-fn overlap(left: &Place<'_>, right: &Place<'_>) -> bool {
+pub fn overlap(left: &Place<'_>, right: &Place<'_>) -> bool {
     left.local == right.local && left.path.iter().zip(&right.path).all(|(left, right)| may_be_same(left, right))
 }
 
 /// Whether all of `place` lies inside `whole`.
-fn is_part_of(place: &Place<'_>, whole: &Place<'_>) -> bool {
+pub fn is_part_of(place: &Place<'_>, whole: &Place<'_>) -> bool {
     place.local == whole.local && place.path.starts_with(&whole.path)
 }
 

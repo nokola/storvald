@@ -5,6 +5,7 @@
 
 mod source;
 mod sweep;
+mod uses;
 
 use rinko::build::check::check;
 use rinko::build::build;

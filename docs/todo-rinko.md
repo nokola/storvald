@@ -150,7 +150,7 @@ Written side by side, each in a copy of the repository under
 
 | Copy | Part | State |
 |---|---|---|
-| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: a value used after it was moved is a mistake, then steps kept from one edit to the next |
+| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
 | w3 | the player and its build | joined, with the check of memory layouts at each start; next: a start with the code of last time, one build folder for all projects, then a faster first start |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
@@ -400,6 +400,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       moved and used again stays: that one crashes.
     - 2026-12-23: that check is not built yet. `take(name)` and then
       `println!("{name}")` runs, and reads freed memory. w1's next.
+    - SHIPPED (2026-12-23, `build/uses.rs`): "`name` was moved on line 7, and
+      is used again", for the project's own functions, at 0.01 ms each. Also a
+      value moved out from behind a reference, a `let` that not every way
+      sets, and a move in a loop. No false one in 49,800 functions of `std`,
+      TurboDot and gogo and in rustc's 2,537 programs. Checks:
+      `tests/build/uses.rs`, `tests/live.rs`.
+    - Still there: a borrow that outlives its value (`let r = &name;
+      drop(name); r.len()`) reads freed memory. To find it takes rustc's whole
+      borrow analysis.
   - *Panic*: the page shows the message, the line and the calls that led
     there. Save a fix and it goes on.
     - Works 2026-12-23. The box names every call with its whole path and

@@ -5,7 +5,7 @@ use hir_def::builtin_derive::BuiltinDeriveImplMethod;
 use hir_def::expr_store::Body;
 use hir_def::signatures::{FnFlags, FunctionSignature};
 use hir_def::src::HasSource;
-use hir_def::{AdtId, BuiltinDeriveImplId, CallableDefId, DefWithBodyId, FunctionId, HasModule, ItemContainerId, Lookup, StaticId, TraitId, VariantId};
+use hir_def::{AdtId, AssocItemId, BuiltinDeriveImplId, CallableDefId, DefWithBodyId, FunctionId, HasModule, ItemContainerId, Lookup, StaticId, TraitId, VariantId};
 use hir_ty::InferBodyId;
 use hir_ty::next_solver::{GenericArgs, Region, Ty, TyKind};
 use either::Either;
@@ -14,6 +14,7 @@ use rustc_ast_ir::Mutability;
 use rustc_type_ir::{ClosureKind, TypeVisitableExt as _};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
+use super::specialized::find_item;
 use super::{ClosureId, CoroutineId, World, source};
 use crate::refusal::Refusal;
 use crate::steps::{ConstBody, NamedConst};
@@ -243,10 +244,24 @@ impl<'db> World<'db> {
             Either::Left(found) if found != id => Ok(self.resolve_plain(found, found_args)),
             Either::Left(_) => match self.resolve_builtin(of, id, this, args)? {
                 Some(found) => Ok(found),
-                None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
-                None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
-                None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
+                None => match self.in_general_impl(of, id, args)? {
+                    Some((found, found_args)) => Ok(self.resolve_plain(found, found_args)),
+                    None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
+                    None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
+                    None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
+                },
             },
+        }
+    }
+
+    /// A trait's function that the `impl` that fits best leaves out, from a
+    /// more general one.
+    fn in_general_impl(&self, of: TraitId, id: FunctionId, args: GenericArgs<'db>) -> Result<Option<(FunctionId, GenericArgs<'db>)>, Refusal> {
+        let name: &str = FunctionSignature::of(self.db, id).name.as_str();
+        let is_it = |other: &str, item: AssocItemId| other == name && matches!(item, AssocItemId::FunctionId(_));
+        match find_item(&self.infcx, self.env.param_env, of, args, is_it) {
+            Some((AssocItemId::FunctionId(found), args)) => Ok(Some((found, self.fill(args, GenericArgs::empty())?))),
+            _ => Ok(None),
         }
     }
 
@@ -352,7 +367,7 @@ impl<'db> World<'db> {
     fn clone_from(&self) -> Option<FunctionId> {
         let of: TraitId = self.lang_items().Clone?;
         of.trait_items(self.db).items.iter().find_map(|(name, item)| match item {
-            hir_def::AssocItemId::FunctionId(id) if name.as_str() == "clone_from" => Some(*id),
+            AssocItemId::FunctionId(id) if name.as_str() == "clone_from" => Some(*id),
             _ => None,
         })
     }
@@ -478,7 +493,7 @@ impl<'db> World<'db> {
             .items
             .iter()
             .find_map(|(one, item)| match item {
-                hir_def::AssocItemId::FunctionId(id) if one.as_str() == name => Some(*id),
+                AssocItemId::FunctionId(id) if one.as_str() == name => Some(*id),
                 _ => None,
             })
             .ok_or_else(|| Refusal::anywhere(format!("a derived function `{name}`")))?;

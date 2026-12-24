@@ -22,6 +22,7 @@ mod only_impl;
 mod places;
 mod shapes;
 mod source;
+mod specialized;
 mod spell;
 mod spell_items;
 mod tables;

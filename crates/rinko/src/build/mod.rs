@@ -41,6 +41,7 @@ mod statements;
 mod states;
 mod tidy;
 mod types;
+mod uses;
 mod values;
 mod visit;
 mod write;
@@ -75,6 +76,12 @@ pub(crate) type Done<T> = Result<T, Refusal>;
 ///
 /// Types in them stay as the function has them, with its own parameters.
 pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>> {
+    build_with(db, of, false)
+}
+
+/// `checks_all`: looks for values that are used after they moved in someone
+/// else's crate too, though rustc has compiled that one. Only a test wants it.
+pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: bool) -> Done<Built<'db>> {
     let owner: InferBodyId<'db> = match of {
         BodyKey::Function(id) => DefWithBodyId::from(id).into(),
         BodyKey::Static(id) => DefWithBodyId::from(id).into(),
@@ -84,6 +91,7 @@ pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>
         BodyKey::Coroutine(id) => id.loc(db).owner,
     };
     let mut builder: Builder<'db> = Builder::new(db, owner);
+    builder.checks_uses = builder.is_own_crate || checks_all;
     builder.refuse_errors()?;
     match of {
         BodyKey::Coroutine(id) => {
@@ -143,6 +151,9 @@ pub(crate) struct Builder<'db> {
     included_lengths: Vec<u64>,
     /// Whether the person can change this source: a crate of the project.
     is_own_crate: bool,
+    /// Whether to look for values that are used after they moved. rustc has
+    /// done that for everyone else's crates.
+    checks_uses: bool,
 }
 
 /// The steps made so far, and what is known at this point of them.
@@ -172,6 +183,8 @@ pub(crate) struct Made<'db> {
     pub cleanups: Vec<Cleanup<'db>>,
     /// Places that a value with something to drop was moved out of.
     pub moved: Vec<Place<'db>>,
+    /// The variables of `let x;`.
+    pub set_later: Vec<LocalId>,
     /// The targets of `(a, b.c) = …`, each with the place of its new value.
     /// `None`: outside of one.
     pub targets: Option<Vec<(ExprId, Place<'db>)>>,
@@ -231,6 +244,7 @@ impl<'db> Made<'db> {
             closures: Vec::new(),
             cleanups: Vec::new(),
             moved: Vec::new(),
+            set_later: Vec::new(),
             targets: None,
             is_constant: false,
             unit: None,
@@ -267,6 +281,7 @@ impl<'db> Builder<'db> {
             promoted_exprs: FxHashMap::default(),
             included_lengths: Vec::new(),
             is_own_crate: krate.data(db).origin.is_local(),
+            checks_uses: false,
         }
     }
 
@@ -386,6 +401,9 @@ impl<'db> Builder<'db> {
     /// really needed.
     pub(crate) fn finish(&mut self) -> Done<Steps<'db>> {
         let mut made: Made<'db> = self.take_made();
+        if self.checks_uses {
+            self.refuse_misuse(&made)?;
+        }
         let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
         self.finished(made, flag_count)
     }

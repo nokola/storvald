@@ -76,6 +76,7 @@ impl<'db> Builder<'db> {
         let mut locals: Vec<LocalId> = Vec::new();
         self.add_variables(pat, &mut locals);
         for local in locals {
+            self.made.set_later.push(local);
             self.drop_at_end_of(self.made.scopes.variables, local);
         }
     }

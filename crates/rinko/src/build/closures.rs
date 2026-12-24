@@ -58,6 +58,21 @@ impl<'db> Builder<'db> {
         Some(place)
     }
 
+    /// The other way round: the variable that a place in the closure is a part
+    /// of, its name and type, and which part.
+    pub fn captured_variable(&self, captures: &Captures<'db>, place: &Place<'db>) -> Option<(Option<String>, Ty<'db>, SmallVec<[Part<'db>; 2]>)> {
+        let count: usize = captures.this.path.len();
+        if place.local != captures.this.local || !place.path.starts_with(&captures.this.path) {
+            return None;
+        }
+        let Some(Part::Field(index)) = place.path.get(count) else { return None };
+        let field: &Capture<'db> = captures.fields.get(*index as usize)?;
+        let from: usize = count + 1 + usize::from(field.is_reference);
+        let mut path: SmallVec<[Part<'db>; 2]> = field.path.clone();
+        path.extend_from_slice(place.path.get(from..).unwrap_or_default());
+        Some((Some(self.store[field.variable].name.as_str().to_owned()), self.infer.binding_ty(field.variable), path))
+    }
+
     /// The body of a closure. Its parameters: the closure itself, by reference
     /// or by value as its kind says, and then its own, one by one.
     pub fn closure(&mut self, id: ClosureId<'db>) -> Done<()> {

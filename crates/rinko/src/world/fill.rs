@@ -12,6 +12,7 @@ use hir_ty::next_solver::{Binder, ClauseKind, Const, ConstKind, DbInterner, Gene
 use rustc_type_ir::inherent::{IntoKind, Term as _};
 use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeSuperFoldable, TypeVisitableExt as _};
 
+use super::specialized::assoc_type;
 use crate::refusal::Refusal;
 
 /// `value` with `args` for the type parameters it names, as `World::fill`.
@@ -170,6 +171,12 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
                     .structurally_normalize_ty(&ObligationCause::dummy(), self.env.param_env, ty)
                     .map_err(|_| Refusal::anywhere(format!("a type it can't work out: {ty:?}")))?
                     .replace_infer_with_error(self.cx());
+                if found == ty
+                    && let TyKind::Alias(alias) = ty.kind()
+                    && let Some(found) = assoc_type(self.infcx, self.env.param_env, alias)
+                {
+                    return self.try_fold_ty(found);
+                }
                 if found == ty || found.references_non_lt_error() {
                     return Err(Refusal::anywhere(format!("a type it can't work out: {ty:?}")));
                 }

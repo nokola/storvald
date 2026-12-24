@@ -25,7 +25,6 @@ use hir_ty::consteval::try_const_usize;
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::infer::DbInternerInferExt;
 use hir_ty::next_solver::{DbInterner, EarlyBinder, GenericArgs, StoredTy, Ty, TyKind, TypingMode};
-use hir_ty::representability::{Representability, representability};
 use hir_ty::traits::StoredParamEnvAndCrate;
 use rustc_index::IndexVec;
 use rustc_index::bit_set::BitMatrix;
@@ -104,6 +103,9 @@ pub fn data_layout_of(db: &dyn HirDatabase, krate: Crate) -> TargetDataLayout {
 
 /// The layout of a type without parameters. Kept by rust-analyzer's database
 /// until something it depends on changes.
+///
+/// Does not ask rust-analyzer whether a type has itself as a field:
+/// `representability` takes hours for enums 20 deep. `endless` finds that too.
 #[salsa::tracked(cycle_result = endless, returns(clone))]
 pub fn layout_of(db: &dyn HirDatabase, ty: StoredTy, env: StoredParamEnvAndCrate) -> Result<Arc<Layout>, NoLayout> {
     let ty: Ty<'_> = ty.as_ref();
@@ -207,9 +209,6 @@ impl<'db> Query<'db> {
     }
 
     fn adt(&self, id: AdtId, args: GenericArgs<'db>) -> Result<Layout, NoLayout> {
-        if representability(self.db, id) == Representability::Infinite {
-            return Err(NoLayout::new("it has itself as a field"));
-        }
         let repr: ReprOptions = repr_of(self.db, id);
         let variants: Vec<VariantId> = match id {
             AdtId::StructId(id) => vec![id.into()],
@@ -275,10 +274,16 @@ impl<'db> Query<'db> {
 
     /// The last field of the last field: what a pointer to `ty` is wide for.
     pub fn tail(&self, mut ty: Ty<'db>) -> Ty<'db> {
+        let mut seen: Vec<Ty<'db>> = Vec::new();
         loop {
+            if seen.contains(&ty) {
+                // It has itself as its last field.
+                return ty;
+            }
+            seen.push(ty);
             let last: Option<Ty<'db>> = match ty.kind() {
                 TyKind::Adt(def, args) => match def.def_id() {
-                    AdtId::StructId(id) if representability(self.db, id.into()) != Representability::Infinite => {
+                    AdtId::StructId(id) => {
                         let types = self.db.field_types(id.into());
                         let interner: DbInterner<'db> = DbInterner::new_no_crate(self.db);
                         types.iter().last().map(|(_, field)| field.ty().instantiate(interner, args).skip_norm_wip())

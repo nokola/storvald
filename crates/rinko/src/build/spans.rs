@@ -27,6 +27,12 @@ impl<'db> Spans<'db> {
         Spans { db, source_map, edition, last: None, macros: FxHashMap::default() }
     }
 
+    /// The line of a place in the file that `expr` is in.
+    pub fn line_of(&self, expr: ExprId, span: Span) -> u32 {
+        let file = self.source_map.expr_syntax(expr).ok().map(|source| source.file_id.original_file(self.db).file_id(self.db));
+        file.map_or(0, |file| location_in(self.db, file, span.start).line)
+    }
+
     /// Whether the source has this expression. One that rust-analyzer added,
     /// such as the `match` of a `?`, can lack a place of its own.
     pub fn has_place(&self, expr: ExprId) -> bool {

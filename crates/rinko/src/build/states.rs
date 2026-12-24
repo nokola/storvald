@@ -47,6 +47,9 @@ impl<'db> Builder<'db> {
     /// has been made so far.
     pub fn finish_coroutine(&mut self, ty: Ty<'db>) -> Done<(Steps<'db>, Coroutine<'db>)> {
         let mut made: Made<'db> = self.take_made();
+        if self.checks_uses {
+            self.refuse_misuse(&made)?;
+        }
         let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
         let flags: Vec<LocalId> = self.copy_flags(&mut made, flag_count);
         let mut never: Vec<LocalId> = vec![RETURNED, ITSELF, CONTEXT];

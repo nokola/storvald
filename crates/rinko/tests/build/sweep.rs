@@ -18,6 +18,8 @@ struct Count {
     refused: BTreeMap<String, Vec<String>>,
     faults: Vec<String>,
     time: Duration,
+    /// Each body with how long rust-analyzer took for its types, and all steps.
+    times: Vec<(Duration, Duration, String)>,
 }
 
 /// Needs `RINKO_SWEEP`: the project's folder, where its scripts are built, and
@@ -50,6 +52,7 @@ fn sweep() {
             sum.steps += count.steps;
             sum.time += count.time;
             sum.faults.extend(count.faults);
+            sum.times.extend(count.times);
             for (why, mut who) in count.refused {
                 sum.refused.entry(why).or_default().append(&mut who);
             }
@@ -65,6 +68,11 @@ fn sweep() {
             count.steps,
             count.time.as_secs_f64() * 1000.0 / count.built.max(1) as f64
         );
+        let mut times: Vec<&(Duration, Duration, String)> = count.times.iter().collect();
+        times.sort_by_key(|(types, steps, _)| std::cmp::Reverse(*types + *steps));
+        for (types, steps, name) in times.iter().take(5) {
+            println!("    {types:.1?} for the types and {steps:.1?} for the steps of {name}");
+        }
         for (why, who) in &count.refused {
             refused.entry(why.clone()).or_default().extend(who.iter().map(|who| format!("{name}::{who}")));
         }
@@ -72,7 +80,7 @@ fn sweep() {
     let mut refused: Vec<(String, Vec<String>)> = refused.into_iter().collect();
     refused.sort_by_key(|(_, who)| std::cmp::Reverse(who.len()));
     for (why, who) in &refused {
-        println!("{:5} {why}   {}", who.len(), who.iter().take(if why.contains("type error") { 100 } else { 3 }).cloned().collect::<Vec<_>>().join("  "));
+        println!("{:5} {why}   {}", who.len(), who.iter().take(if why.contains("assembly") { 3 } else { 100 }).cloned().collect::<Vec<_>>().join("  "));
     }
     for (name, count) in &all {
         for fault in count.faults.iter().take(60) {
@@ -89,9 +97,12 @@ fn build_chunk(db: &RootDatabase, krate: Crate, from: usize, only: Option<&str>)
                 continue;
             }
             let name: String = body.name.clone();
-            // Types first: they take most of the time, and are not measured.
+            // Types first: they take most of the time.
+            let started = Instant::now();
             hir_ty::InferenceResult::of(db, super::source::owner(db, body.key));
+            let types: Duration = started.elapsed();
             let done = catch_unwind(AssertUnwindSafe(|| build_body(db, body, only.is_some(), &mut count)));
+            count.times.push((types, started.elapsed() - types, name.clone()));
             if let Err(why) = done {
                 let why: String = why.downcast_ref::<String>().cloned().or_else(|| why.downcast_ref::<&str>().map(|why| why.to_string())).unwrap_or_default();
                 count.refused.entry(format!("PANIC {why}")).or_default().push(name);

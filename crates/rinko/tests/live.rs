@@ -344,3 +344,61 @@ fn a_file_is_known_by_each_of_its_names() {
     live.asks.send(Ask::SetText { file: "src/main.rs".into(), text: live.source.replace("\"two\"", "\"three\"") }).unwrap();
     live.until_printed("three");
 }
+
+const HOLDERS: &str = r#"
+use std::cell::RefCell;
+use std::sync::{Mutex, MutexGuard};
+
+struct Shared(RefCell<Vec<u32>>);
+unsafe impl Sync for Shared {}
+
+static STARS: Shared = Shared(RefCell::new(Vec::new()));
+static TOTAL: Mutex<u32> = Mutex::new(0);
+
+fn step() -> u32 {
+    let mut stars = STARS.0.borrow_mut();
+    let mut total: MutexGuard<u32> = TOTAL.lock().unwrap_or_else(|left| left.into_inner());
+    stars.push(1);
+    let last = stars.len() - 1;
+    *total += stars[last];
+    *total
+}
+
+/// Goes on after a panic, as TurboDot does.
+fn main() {
+    loop {
+        match std::panic::catch_unwind(step) {
+            Ok(total) => println!("total = {total}"),
+            Err(_) => println!("no total"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+
+/// Red when a panic leaves behind what the functions on its way hold: the
+/// `RefCell` stays borrowed and the lock closed, for as long as the program
+/// runs.
+#[test]
+fn a_panic_gives_back_what_was_borrowed_and_locked() {
+    let mut live = Live::start("live-holders", HOLDERS);
+    let before: u32 = number_in(&live.until_printed("total ="));
+    live.edit("stars[last];", "stars[last + 1];");
+    live.until_printed("no total");
+    live.edit("stars[last + 1];", "stars[last] + 1000;");
+    let after: u32 = number_in(&live.until_printed("total ="));
+    assert!(after > before + 1000, "{after} after {before}");
+}
+
+#[test]
+fn a_value_that_is_used_after_it_moved_is_a_mistake() {
+    let mut live = Live::start("live-moved", "fn line(at: u32) -> String {\n    let name = format!(\"at = {at}\");\n    let long = name.clone();\n    name + &long[..0]\n}\n\nfn main() {\n    let mut at = 0;\n    loop {\n        at += 1;\n        println!(\"{}\", line(at));\n        std::thread::sleep(std::time::Duration::from_millis(5));\n    }\n}\n");
+    live.until_printed("at =");
+    live.edit("let long = name.clone();", "let long = name;");
+    let News::Mistakes { mistakes, .. } = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { .. })) else { unreachable!() };
+    assert_eq!(mistakes.len(), 1, "{mistakes:?}");
+    assert_eq!((mistakes[0].line, mistakes[0].text.as_str()), (4, "`name` was moved on line 3, and is used again"));
+    live.until_printed("at =");
+    live.edit("let long = name;", "let long = name.to_uppercase();");
+    live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
+}

@@ -16,7 +16,7 @@ use load_cargo::{LoadCargoConfig, ProcMacroServerChoice};
 use project_model::{CargoConfig, RustLibSource, TargetDirectoryConfig};
 use rinko::build::check::check;
 use rinko::build::library::readable;
-use rinko::build::{build, show};
+use rinko::build::{build_with, show};
 use rinko::refusal::Refusal;
 use rinko::steps::{Built, ConstBody};
 use rinko::world::BodyKey;
@@ -65,10 +65,10 @@ pub fn load(folder: &Path, target: Option<&str>) -> (RootDatabase, vfs::Vfs) {
 fn fixed_library(db: &RootDatabase, vfs: &vfs::Vfs) -> ChangeWithProcMacros {
     let mut change = ChangeWithProcMacros::default();
     for (id, path) in vfs.iter() {
-        if path.to_string().replace('\\', "/").contains("/library/") {
-            if let Some(fixed) = readable(db.file_text(id).text(db)) {
-                change.change_file(id, Some(fixed));
-            }
+        if path.to_string().replace('\\', "/").contains("/library/")
+            && let Some(fixed) = readable(db.file_text(id).text(db))
+        {
+            change.change_file(id, Some(fixed));
         }
     }
     change
@@ -164,12 +164,16 @@ pub fn owner<'db>(db: &'db RootDatabase, key: BodyKey<'db>) -> InferBodyId<'db> 
     }
 }
 
+/// Gets a body, its steps, what is wrong with them, and how long they took.
+type OnBuilt<'a, 'db> = &'a mut dyn FnMut(&Body<'db>, &Result<Built<'db>, Refusal>, &[String], Duration);
+
 /// The steps of a body and of the closures in it, each with what `check` says.
-pub fn build_all<'db>(db: &'db RootDatabase, body: Body<'db>, each: &mut dyn FnMut(&Body<'db>, &Result<Built<'db>, Refusal>, &[String], Duration)) {
+pub fn build_all<'db>(db: &'db RootDatabase, body: Body<'db>, each: OnBuilt<'_, 'db>) {
     let mut waiting: Vec<Body<'db>> = vec![body];
     while let Some(body) = waiting.pop() {
         let started = Instant::now();
-        let built: Result<Built<'db>, Refusal> = build(db, body.key);
+        // As if all of it were the project's own source.
+        let built: Result<Built<'db>, Refusal> = build_with(db, body.key, true);
         let took: Duration = started.elapsed();
         let mut faults: Vec<String> = Vec::new();
         if let Ok(built) = &built {
@@ -212,8 +216,10 @@ pub fn steps_of_all(text: &str) -> Vec<(String, String)> {
 /// Why `name` in this source has no steps.
 pub fn refusal_of(text: &str, name: &str) -> Refusal {
     in_source(text, |db, krate| {
-        let body = bodies(db, krate).into_iter().find(|body| body.name == name).expect("the body");
-        build(db, body.key).expect_err("a refusal")
+        let body = bodies(db, krate).into_iter().find(|body| body.name.rsplit("::").next() == Some(name)).expect("the body");
+        let mut found: Option<Refusal> = None;
+        build_all(db, body, &mut |_, built, _, _| found = found.take().or_else(|| built.as_ref().err().cloned()));
+        found.expect("a refusal")
     })
 }
 
