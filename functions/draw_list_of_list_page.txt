@@ -1,4 +1,4 @@
-# `draw_list_of_list_page` at commit cc933328fa48cbacd49f96ea219bedb88f36ac6a: instructions by function, 2711356 in all.
+# `draw_list_of_list_page` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 2711117 in all.
 # A function's own code only: what it calls is counted at the called function.
 685017 gogo_ui::draw::walk'2
 557093 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -22,26 +22,24 @@
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 1667 gogo_ui::draw::walk
 438 realloc
-336 _int_realloc
+324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
-200 _int_malloc
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 162 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
-130 _int_free_merge_chunk
+122 _int_malloc
 105 gogo_ui::draw::walk::{closure#2}
-58 _int_free_maybe_trim
+54 _int_free_merge_chunk
 54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
-34 _int_free_chunk
+34 _int_free_maybe_trim
 33 gogo_ui::draw::draw
-30 __memcpy_avx_unaligned_erms
 30 __rustc::__rust_realloc
 23 __libc_malloc2
 22 <turbodot::pages::PageStack>::get
 22 malloc
 20 free
+17 _int_free_chunk
 14 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 9 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
 3 __rustc::__rust_alloc
-2 0x00000000051fc680
 1 __rustc::__rust_no_alloc_shim_is_unstable_v2
 1 storvald_perf_measured

@@ -1,4 +1,4 @@
-# `scroll_step` at commit cc933328fa48cbacd49f96ea219bedb88f36ac6a: instructions by function, 3364631 in all.
+# `scroll_step` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 3364724 in all.
 # A function's own code only: what it calls is counted at the called function.
 711605 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -46,12 +46,12 @@
 1080 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 650 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 461 <gogo_ui::layout::LayoutCache>::patch
-384 <gogo_ui::input::Input>::tell_kept
-304 <gogo_ui::input::Input>::touch_press
+343 <gogo_ui::input::Input>::tell_kept
+308 <gogo_ui::input::Input>::touch_press
 296 <gogo_ui::runtime::Runtime>::tick
 269 <gogo_ui::runtime::Runtime>::frame_retained
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame
-236 <gogo_ui::input::Input>::tick
+234 <gogo_ui::input::Input>::tick
 219 gogo_ui::scroll_bar::bars_of
 216 <gogo_ui::draw::DrawCache>::emit
 208 gogo_ui::layout::rows_box
@@ -59,10 +59,11 @@
 171 <gogo_ui::draw::DrawCache>::remember
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::frame
-153 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
+151 <gogo_ui::input::Input>::touch
 136 __memcmp_avx2_movbe
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
+134 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 116 gogo_ui::layout::scroll_axes_of

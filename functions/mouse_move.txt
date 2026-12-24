@@ -1,4 +1,4 @@
-# `mouse_move` at commit cc933328fa48cbacd49f96ea219bedb88f36ac6a: instructions by function, 117435 in all.
+# `mouse_move` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 117499 in all.
 # A function's own code only: what it calls is counted at the called function.
 16746 gogo_ui::runtime::resolve_into
 15923 gogo_ui::draw::walk'2
@@ -22,7 +22,7 @@
 717 gogo_ui::draw::walk
 510 gogo_ui::draw::shows_a_part
 453 gogo_ui::runtime::settle_seats
-446 <gogo_ui::input::Input>::apply_hover
+445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 402 gogo_ui::runtime::find_rule
 374 gogo_ui::draw::own_opacity
@@ -37,9 +37,9 @@
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 230 <gogo_ui::runtime::Runtime>::frame_retained
-229 <gogo_ui::input::Input>::tick
+227 <gogo_ui::input::Input>::tick
 219 gogo_ui::scroll_bar::bars_of
-213 <gogo_ui::input::Input>::tell_kept
+211 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
 199 <gogo_ui::layout::LayoutCache>::patch
 192 gogo_ui::draw::push_shown
@@ -63,8 +63,8 @@
 115 gogo_ui::input::event_action
 113 <gogo_ui::runtime::Runtime>::resolve_retained
 108 <gogo_ui::layout::LookCopy>::follow
+107 <gogo_ui::input::Input>::hover_sample
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-102 <gogo_ui::input::Input>::hover_sample
 96 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 93 <gogo_ui::runtime::Runtime>::root_pose
@@ -79,6 +79,7 @@
 69 <turbodot::pages::PageStack>::next_autorepeats
 66 <gogo_ui::runtime::Runtime>::compose_motion
 66 gogo_ui::draw::hit_reaching
+64 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 64 <gogo_ui::runtime::Resolved>::num_by_id
 63 gogo_ui::layout::diff_pairs::<f32>
 62 <turbodot::pages::PageStack>::next_settled_arrangements
