@@ -331,6 +331,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - To do (w1): a page's text, an edit in a function with a `const` in it, a
     new parameter and a new `use` still make everything again, 15 to 19 s in
     Storvald.
+    - Tried in w1's copy (2026-12-24): a page's text 0.6 s, a new box in a page
+      2.5 s, a parameter 0.35 s, a `use` 0.13 s. Two of its random edits still
+      end other than a fresh start; not joined before that is understood.
+    - With it each page gets a file of its own in `OUT_DIR/turbodot_pages/`,
+      which `turbodot_pages.rs` includes: rust-analyzer reads one page again,
+      not 1.25 MB.
+  - To do (w7): the build script at a page's save, 0.7 to 2.5 s in Storvald,
+    0.12 to 0.6 s in the app template. Is it built with optimization, and does
+    it make all pages again for one?
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK5: The player and the bridge.**
   The hard part of the whole design: rustc promises nothing about how one
@@ -632,6 +641,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 28 | A Storvald that runs live inside Storvald has a data folder of its own, `target/rinko/player/storvald/data`, empty at first, and takes no part in updates | Two Storvalds that write the same tabs, sessions and settings would lose some of them | `settings::data_folder` |
   | 29 | Pages change in the running app as you type, Rust at the save (RK16) | As decided | - |
   | 30 | A changed `Cargo.toml` or `build.rs` runs cargo beside the running app. A package of your own joins it. For another version of a dependency, or other features, the app starts again and the pane says why | The dependencies run as rustc compiled them; another version is another program | - |
+  | 31 | Rinko's own tests run with the next Rust (beta) too, on GitHub | On 2026-12-24 Rust 1.101 came out and most programs did not run in Rinko that day: `std` had a new name for one intrinsic and for the functions `#[derive(Debug)]` calls. With beta we know it up to six weeks before | the line `rust: beta` in `rinko.yml` |
+  | 32 | After a round of `rinko test` up to 4 players wait with its code in them, and the next round starts in those | To start one takes longer than most tests. The answer comes in about half the time. Each takes about the memory of the program | `AT_MOST` in `testing/spare.rs` |
+  | 33 | A chat or a terminal shows at once, and Claude Code starts behind it. What you say meanwhile stands as **Queued** | The window stood still for the start, up to 5 s in a Storvald that runs live | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -670,8 +682,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      room for it, and the box stays empty. No mistake is shown. Check:
      `day::a_new_font_and_a_new_picture_show`.
      Cause, found 2026-12-24: a `static` made with the value of another one
-     got the value from before the change (`rinko-player/src/loader.rs`). w7
-     mends it.
+     got the value from before the change (`rinko-player/src/loader.rs`).
   2. After Storvald is closed and opened, the **Live** tab is not there.
   3. A changed `Cargo.toml` starts cargo and rustc more often than needed:
      1 s on a calm PC, 12 s on a full one.
@@ -689,6 +700,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       window for 5 s (on a full PC).
   11. **Start again** of a Storvald that runs live ends the programs of its
       chats and terminals.
+  12. A PNG whose pixels are damaged passes the build; the app only logs it.
+
+  1, 2, 5, 9: SHIPPED (2026-12-24). 10, 11: SHIPPED (2026-12-24), and two
+  faults that Storvald itself had: a message right after a restart started a
+  second `claude`, which ended both; a program started by a live one kept
+  the connection open, so **Run live** never heard of its end.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.

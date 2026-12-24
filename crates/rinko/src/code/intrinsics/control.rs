@@ -13,7 +13,7 @@ use crate::world::{Resolved, TypeLayout};
 impl<'db> Maker<'_, 'db> {
     pub(super) fn about_control(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         match ask.name {
-            "abort" | "unreachable" => {
+            "abort" | "abort_immediate" | "unreachable" => {
                 self.trap();
                 return Ok(Did::End);
             }

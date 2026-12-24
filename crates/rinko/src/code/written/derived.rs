@@ -331,20 +331,25 @@ impl<'db> Writer<'_, 'db> {
         let formatter: Ty<'db> = params.get(1).and_then(|it| it.builtin_deref(true)).ok_or_else(|| Refusal::anywhere("a derived `fmt` without a formatter"))?;
         let is_packed: bool = self.is_packed(ty);
         self.each_shape(ty, |write, this, variant| {
-            let name: String = match (variant, ty.kind()) {
+            let mut name: String = match (variant, ty.kind()) {
                 (Some(id), _) => write.world.enum_variant_name(id),
                 (None, TyKind::Adt(adt, _)) => write.world.adt_name(adt.def_id()).rsplit("::").next().unwrap_or_default().to_string(),
                 _ => String::new(),
             };
             let fields: Vec<Ty<'db>> = write.field_types(ty, variant)?;
             let f: Operand<'db> = write.borrow_again(&write.param(1), formatter);
-            let mut args: Vec<Operand<'db>> = vec![f, Operand::Constant(Constant::Str(name.into()))];
             if fields.is_empty() {
                 let write_str: FunctionId = write.world.own_method(formatter, "write_str")?;
-                write.call_function(write_str, &[], args, Place::of(RETURNED));
+                write.call_function(write_str, &[], vec![f, Operand::Constant(Constant::Str(name.into()))], Place::of(RETURNED));
                 return Ok(());
             }
-            let names: Option<Vec<String>> = write.field_names(ty, variant);
+            let mut names: Option<Vec<String>> = write.field_names(ty, variant);
+            // Since Rust 1.101 all names are one text, `Point x y`, and a tuple
+            // is a struct whose fields have none.
+            if write.world.own_method(formatter, "debug_tuple_fields_finish").is_err() {
+                names.replace(Vec::new()).into_iter().flatten().for_each(|field| name = format!("{name} {field}"));
+            }
+            let mut args: Vec<Operand<'db>> = vec![f, Operand::Constant(Constant::Str(name.into()))];
             let kind: &str = if names.is_some() { "struct" } else { "tuple" };
             let count: usize = fields.len();
             let has_own_function: bool = count <= FIELDS_WITH_OWN_FUNCTION;

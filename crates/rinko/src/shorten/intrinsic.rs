@@ -69,7 +69,7 @@ impl<'db> Filler<'_, 'db> {
         let asked = || instance.args.as_slice().first().and_then(|arg| arg.ty()).ok_or_else(missing);
         let number = |number: Constant<'db>| Ok(Became::Value(Value::Use(Operand::Constant(number))));
         match name {
-            "unreachable" | "abort" => Ok(Became::End),
+            "unreachable" | "abort" | "abort_immediate" => Ok(Became::End),
             "assume" | "cold_path" | "forget" => Ok(Became::Nothing),
             "is_val_statically_known" | "ub_checks" => number(self.bool(false)),
             "overflow_checks" => number(self.bool(self.world.has_debug_assertions(self.world.krate))),

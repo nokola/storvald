@@ -70,10 +70,11 @@ impl<'db> Container<'db> {
             "core::cell::Cell" | "core::cell::RefCell" | "core::cell::UnsafeCell" => Container::Around { item, out: INNER },
             "std::sync::poison::mutex::Mutex" | "std::sync::poison::rwlock::RwLock" => Container::Around { item, out: LOCKED },
             "core::cell::once::OnceCell" | "std::sync::once_lock::OnceLock" => Container::Once(item),
-            "alloc::rc::Rc" if is_plain(item) => Container::Shared { item, kind: "::std::rc::Rc" },
-            "alloc::sync::Arc" if is_plain(item) => Container::Shared { item, kind: "::std::sync::Arc" },
-            "alloc::rc::Weak" if is_plain(item) => Container::Weak { item, kind: "::std::rc::Rc" },
-            "alloc::sync::Weak" if is_plain(item) => Container::Weak { item, kind: "::std::sync::Arc" },
+            // Rust 1.101 has them in `rcs`.
+            "alloc::rc::Rc" | "alloc::rcs::rc::Rc" if is_plain(item) => Container::Shared { item, kind: "::std::rc::Rc" },
+            "alloc::sync::Arc" | "alloc::rcs::arc::Arc" if is_plain(item) => Container::Shared { item, kind: "::std::sync::Arc" },
+            "alloc::rc::Weak" | "alloc::rcs::rc::Weak" if is_plain(item) => Container::Weak { item, kind: "::std::rc::Rc" },
+            "alloc::sync::Weak" | "alloc::rcs::arc::Weak" if is_plain(item) => Container::Weak { item, kind: "::std::sync::Arc" },
             "core::marker::PhantomData" => Container::Marker,
             _ => return None,
         })

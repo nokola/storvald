@@ -94,6 +94,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+        rust: [stable]
+        # The next Rust, up to six weeks before people have it: Rinko knows
+        # parts of `std` by name.
+        include:
+          - os: ubuntu-latest
+            rust: beta
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -104,11 +110,12 @@ jobs:
       CARGO_INCREMENTAL: 0
       # Random edits in a row (tests/live/many.rs).
       RINKO_EDITS: 200
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     steps:
       - uses: actions/checkout@v7
       - id: rust
         run: |
-          rustup update stable --no-self-update
+          rustup toolchain install ${{ matrix.rust }} --no-self-update
           echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       # The crates Rinko is made of: they change with Cargo.lock alone.
       - id: crates

@@ -6,8 +6,9 @@
 //! for a struct of its path, its fields and their visibility. This is the same
 //! hash of the same facts.
 //!
-//! WARNING: goes by rustc 1.100. Another version may put in other facts, and
-//! then the two sides differ again. `tests/same_as_rustc/type_ids.rs` compares them.
+//! WARNING: goes by rustc 1.100 and 1.101. Another version may put in other
+//! facts, and then the two sides differ again. `tests/same_as_rustc/type_ids.rs`
+//! compares them.
 //!
 //! Follows `impls_ty.rs`, `adt.rs` and `util.rs` of rustc_middle, `ty_kind.rs`
 //! of rustc_type_ir and `definitions.rs` of rustc_hir_id (MIT or Apache-2.0).
@@ -124,7 +125,7 @@ impl<'db> World<'db> {
             }
             TyKind::Ref(_, target, mutability) => {
                 to.write_isize(12);
-                to.write_isize(ERASED);
+                to.write_isize(self.erased());
                 self.hash_type(target, to)?;
                 to.write_isize(isize::from(mutability == Mutability::Mut));
             }
@@ -150,7 +151,7 @@ impl<'db> World<'db> {
             }
             _ => {
                 to.write_isize(0);
-                to.write_isize(ERASED);
+                to.write_isize(self.erased());
                 Some(())
             }
         }
@@ -334,10 +335,14 @@ impl<'db> World<'db> {
         let number: u64 = self.compiled.crate_number(&self.crate_name(krate))?;
         Some(Print(number, number))
     }
-}
 
-/// `RegionKind::ReErased`.
-const ERASED: isize = 6;
+    /// `RegionKind::ReErased`. Until Rust 1.100 its place in the enum, since
+    /// then its place in a list for the hash alone.
+    fn erased(&self) -> isize {
+        let rust = self.krate.workspace_data(self.db).toolchain.as_ref();
+        if rust.is_some_and(|rust| (rust.major, rust.minor) < (1, 101)) { 6 } else { 0 }
+    }
+}
 
 /// How a variant is made, where that is by its name alone.
 #[derive(Clone, Copy)]
