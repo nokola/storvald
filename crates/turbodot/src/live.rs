@@ -71,15 +71,19 @@ pub fn run() -> ! {
 ///
 /// Returns as `turbodot::start` does.
 pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
-    start_live(options, page_calls::live_program(program), AppFunctions::of::<A>())
+    start_live(options, page_calls::live_program(program), AppFunctions::of::<A>)
 }
 
-/// Runs `program` in a window until the window closes. `functions`: those of
-/// the state it really has.
+/// Runs `program` in a window until the window closes. `functions`: makes those
+/// of the state it really has.
+///
+/// WARNING: it takes a function, and not what that one returns. The project's
+/// code would then call it while it holds the `Program<LiveApp>`, and Rinko
+/// would make all that drops one, for a panic in that call: 11,000 functions.
 ///
 /// Returns as `turbodot::start` does.
-pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: AppFunctions) -> Result<(), String> {
-    app::set_functions(Some(functions));
+pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: fn() -> AppFunctions) -> Result<(), String> {
+    app::set_functions(Some(functions()));
     let _until_it_closes: InWindow = InWindow;
     if let Some(player) = rinko_player::connect() {
         let waker: Waker = program.waker();

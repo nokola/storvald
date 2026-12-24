@@ -681,6 +681,16 @@ fn every_function_of_the_state_goes_through_the_table() {
     }
 }
 
+/// Red when `start` calls something once it has the `Program<LiveApp>`: Rinko
+/// makes `start` anew for each project, and with it, for a panic in that call,
+/// all that drops a program. That was 11,000 functions of 13,000.
+#[test]
+fn start_hands_the_program_on_at_once() {
+    let live: &str = include_str!("../live.rs");
+    let start: &str = live.split("pub fn start<A: App>(").nth(1).and_then(|rest| rest.split("{\n").nth(1)?.split("\n}\n").next()).expect("`start` is there");
+    assert_eq!(start.trim(), "start_live(options, page_calls::live_program(program), AppFunctions::of::<A>)");
+}
+
 thread_local! {
     static HEARD: Cell<Vec<&'static str>> = const { Cell::new(Vec::new()) };
 }

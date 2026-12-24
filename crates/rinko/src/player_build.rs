@@ -193,7 +193,7 @@ fn source(plan: &PlayerPlan) -> String {
 /// number. That is this file's way to build it too.
 fn made_of(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Result<u64, String> {
     let mut made_of: DefaultHasher = DefaultHasher::new();
-    (rustc, manifest, source, include_str!("player_build.rs"), include_str!("symbols.rs")).hash(&mut made_of);
+    (rustc, manifest, source, include_str!("player_build.rs"), include_str!("symbols.rs"), include_str!("thread_addresses.rs")).hash(&mut made_of);
     if let Some(lock) = &plan.lock {
         fs::read(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.hash(&mut made_of);
     }

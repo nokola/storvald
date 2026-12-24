@@ -96,6 +96,7 @@ impl CargoSaid {
         let first: String = ask_cargo(options, &[])?;
         let read: Value = serde_json::from_str(&first).map_err(|why| format!("cargo's answer: {why}"))?;
         check_turbodot(&read)?;
+        check_root_has_turbodot(&read, options)?;
         let mut wanted_features: Vec<String> = live_features(&read, options)?;
         wanted_features.extend(options.features.iter().cloned());
         let json: String = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features)? };
@@ -452,6 +453,25 @@ fn check_turbodot(json: &Value) -> Result<(), String> {
     }
 }
 
+/// An error where only an inner crate of the project uses TurboDot. Cargo turns
+/// on a feature (`turbodot/live`) of what the root package names itself, and of
+/// nothing deeper.
+fn check_root_has_turbodot(json: &Value, options: &Options) -> Result<(), String> {
+    let packages: FxHashMap<&str, Package<'_>> = packages_by_id(json);
+    let root: &str = root_package(json, &packages, options)?;
+    let used_by = |id: &str| dependencies(json, id).into_iter().map(|(_, used)| packages[used].value).find(|used| used["metadata"]["rinko"]["run"].is_string());
+    if used_by(root).is_some() {
+        return Ok(());
+    }
+    match live_packages(json, &packages, root).into_iter().find_map(|id| Some((id, used_by(id)?))) {
+        None => Ok(()),
+        Some((user, used)) => {
+            let [root, user, used] = [packages[root].value, packages[user].value, used].map(|package| text(&package["name"]));
+            Err(format!("Run live needs `{used}` in the Cargo.toml of `{root}` too: only `{user}` has it now"))
+        }
+    }
+}
+
 /// `packages`: as cargo described them, by folder. One that uses the crate
 /// only with a feature that is off counts too.
 fn player_crate_places_of(packages: &FxHashMap<PathBuf, Value>) -> Result<Vec<String>, String> {
@@ -592,6 +612,20 @@ mod tests {
         assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": null })).unwrap_err(), "Run live needs a newer TurboDot: this project has 0.7.0");
         assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": { "rinko": { "run": "live::run" } } })), Ok(()));
         assert_eq!(with(json!({ "name": "serde", "version": "1.0.0", "metadata": null })), Ok(()));
+    }
+
+    #[test]
+    fn turbodot_in_an_inner_crate_alone_is_named() {
+        let package = |name: &str, rinko: Value| json!({ "id": name, "name": name, "source": null, "manifest_path": format!("/{name}/Cargo.toml"), "metadata": { "rinko": rinko } });
+        let check = |of_game: &[&str]| {
+            let uses = |id: &str, used: &[&str]| json!({ "id": id, "deps": used.iter().map(|used| json!({ "name": used, "pkg": used, "dep_kinds": [{ "kind": null }] })).collect::<Vec<_>>() });
+            let packages = [package("game", json!({})), package("rules", json!({})), package("turbodot", json!({ "run": "live::run" }))];
+            let nodes = [uses("game", of_game), uses("rules", &["turbodot"]), uses("turbodot", &[])];
+            check_root_has_turbodot(&json!({ "packages": packages, "resolve": { "root": "game", "nodes": nodes } }), &Options::default())
+        };
+        assert_eq!(check(&["rules"]).unwrap_err(), "Run live needs `turbodot` in the Cargo.toml of `game` too: only `rules` has it now");
+        assert_eq!(check(&["rules", "turbodot"]), Ok(()));
+        assert_eq!(check(&[]), Ok(()));
     }
 
     #[test]

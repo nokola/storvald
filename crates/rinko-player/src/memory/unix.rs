@@ -86,16 +86,31 @@ mod code_pages {
     }
 
     /// `start` 0: anywhere. `None`: not free there.
-    ///
-    /// In two pieces, because only the part for code is of that kind.
     pub fn reserve(start: usize, code_bytes: usize, data_bytes: usize) -> Option<usize> {
+        if start != 0 {
+            return reserve_pieces(start, code_bytes, data_bytes);
+        }
+        // Asked for the first piece alone, the system gives the first place
+        // that is large enough for it, and the second has no room behind it.
+        let free: usize = super::map(0, code_bytes + data_bytes, libc::PROT_NONE, 0)?;
+        unmap(free, code_bytes + data_bytes);
+        reserve_pieces(free, code_bytes, data_bytes).or_else(|| reserve_pieces(0, code_bytes, data_bytes))
+    }
+
+    /// Two, because only the part for code is of that kind.
+    fn reserve_pieces(start: usize, code_bytes: usize, data_bytes: usize) -> Option<usize> {
         let code: usize = super::map(start, code_bytes, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC, libc::MAP_JIT)?;
         let has_data: bool = super::map(code + code_bytes, data_bytes, libc::PROT_NONE, 0).is_some();
         if !has_data {
-            // SAFETY: the piece was mapped a moment ago and nothing is in it.
-            unsafe { libc::munmap(std::ptr::with_exposed_provenance_mut(code), code_bytes) };
+            unmap(code, code_bytes);
         }
         has_data.then_some(code)
+    }
+
+    /// A piece that was mapped a moment ago.
+    fn unmap(start: usize, size: usize) {
+        // SAFETY: nothing is in it.
+        unsafe { libc::munmap(std::ptr::with_exposed_provenance_mut(start), size) };
     }
 
     /// Pages for code, writable until `close_code`.

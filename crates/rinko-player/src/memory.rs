@@ -105,3 +105,14 @@ fn starts_near(program: usize) -> impl Iterator<Item = usize> {
     let above = (PROGRAM_BYTES..=PROGRAM_BYTES + FARTHEST_BYTES - RANGE_BYTES).step_by(STEP_BYTES).map(move |distance| program + distance);
     below.chain(above).filter(|start| *start != 0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As large as in a program that is no test.
+    #[test]
+    fn there_is_room_for_a_whole_range_away_from_the_program() {
+        assert!(system::reserve(0, 1 << 28, 3 << 28).is_some());
+    }
+}

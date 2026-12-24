@@ -6,6 +6,9 @@
 //! first run builds the templates' crates, which takes minutes.
 //! `target/pictures/live_app_*.png` and `live_game_*.png` are for the eye.
 
+#[path = "examples.rs"]
+mod examples;
+
 use super::*;
 use storvald::live_program::find_rinko;
 use storvald::live_run::StartedAgain;
@@ -29,10 +32,15 @@ struct LiveTemplate {
 impl LiveTemplate {
     /// Runs the template in `templates/<template>` in the pane.
     fn run(template: &str, name: &'static str) -> LiveTemplate {
-        let mut place: Place = Place::new(&format!("live_{name}"), &[]);
         // Not in the test's folder: what cargo builds there is for the next run
         // too.
-        place.folder = template_folder(template, name);
+        LiveTemplate::run_in(template_folder(template, name), name)
+    }
+
+    /// Runs the project in this folder in the pane.
+    fn run_in(folder: PathBuf, name: &'static str) -> LiveTemplate {
+        let mut place: Place = Place::new(&format!("live_{name}"), &[]);
+        place.folder = folder;
         let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY)), None).expect("build it first: cargo build --release in crates/rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);
         LiveTemplate::start(place, name)
@@ -41,11 +49,16 @@ impl LiveTemplate {
     /// The same, built by cargo: how it has to look when it runs live.
     fn run_built(template: &str, name: &'static str) -> LiveTemplate {
         let folder: PathBuf = template_folder(template, name);
-        let built = Command::new(env!("CARGO")).arg("build").current_dir(&folder).env_remove("CARGO_TARGET_DIR").status().expect("cargo starts");
-        assert!(built.success(), "the template builds");
+        LiveTemplate::run_built_in(&folder, &folder.join("target/debug/my-project"), name)
+    }
+
+    /// The project in this folder, built by cargo as `program`.
+    fn run_built_in(folder: &Path, program: &Path, name: &'static str) -> LiveTemplate {
+        let built = Command::new(env!("CARGO")).arg("build").current_dir(folder).env_remove("CARGO_TARGET_DIR").status().expect("cargo starts");
+        assert!(built.success(), "`{name}` builds");
         let place: Place = Place::new(&format!("built_{name}"), &[]);
         let rinko: FakeRinko = FakeRinko::on(&place);
-        rinko.say(&format!("!runs {}", folder.join(format!("target/debug/my-project{}", std::env::consts::EXE_SUFFIX)).display()));
+        rinko.say(&format!("!runs {}", program.with_extension(std::env::consts::EXE_EXTENSION).display()));
         rinko.say(r#"{"started":{"seconds":2.5}}"#);
         LiveTemplate::start(place, name)
     }
@@ -143,7 +156,10 @@ impl LiveTemplate {
     /// Presses the program's page this far from its middle.
     fn press_near_middle(&mut self, x: f32, y: f32) {
         let middle: PointEpx = live_rect(&self.drawn.program, LIVE.app).center();
-        let at = PointEpx { x: middle.x + Epx(x), y: middle.y + Epx(y) };
+        self.press_at(PointEpx { x: middle.x + Epx(x), y: middle.y + Epx(y) });
+    }
+
+    fn press_at(&mut self, at: PointEpx) {
         let t: f64 = program_clock();
         self.drawn.program.mouse_moved(at, t, Mods::NONE);
         self.drawn.program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
@@ -153,9 +169,15 @@ impl LiveTemplate {
 
     /// Into a corner of the program's page, so that no button is under it.
     fn move_mouse_away(&mut self) {
-        let page: RectEpx = live_rect(&self.drawn.program, LIVE.app);
-        self.drawn.program.mouse_moved(PointEpx { x: page.x + Epx(4.0), y: page.y + Epx(4.0) }, program_clock(), Mods::NONE);
+        let corner: PointEpx = self.corner();
+        self.drawn.program.mouse_moved(corner, program_clock(), Mods::NONE);
         frame(&mut self.drawn.program);
+    }
+
+    /// Of the program's page, a little inside.
+    fn corner(&self) -> PointEpx {
+        let page: RectEpx = live_rect(&self.drawn.program, LIVE.app);
+        PointEpx { x: page.x + Epx(4.0), y: page.y + Epx(4.0) }
     }
 }
 

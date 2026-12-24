@@ -4,7 +4,7 @@ use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,8 @@ impl Player {
             Ok(stream) => stream,
             Err(why) => {
                 _ = child.kill();
-                return Err(why);
+                let words: String = last_words(&mut child);
+                return Err(if words.is_empty() { why } else { io::Error::other(format!("{why}\n{words}")) });
             }
         };
         let mut from: TcpStream = stream.try_clone()?;
@@ -105,6 +106,21 @@ impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.to.shutdown(std::net::Shutdown::Both);
     }
+}
+
+/// What a program that has ended wrote as errors, where its command had them
+/// piped.
+fn last_words(child: &mut Child) -> String {
+    let Some(mut errors) = child.stderr.take() else { return String::new() };
+    let (to, words) = mpsc::channel();
+    // On a thread of its own, because a program that this one started can hold
+    // the pipe open.
+    thread::spawn(move || {
+        let mut read: Vec<u8> = Vec::new();
+        _ = errors.read_to_end(&mut read);
+        _ = to.send(String::from_utf8_lossy(&read).trim().to_string());
+    });
+    words.recv_timeout(Duration::from_secs(1)).unwrap_or_default()
 }
 
 /// Waits for the player to call. Anything else on this computer that finds
@@ -197,6 +213,15 @@ mod tests {
         let saved = std::fs::read_to_string(&file);
         _ = std::fs::remove_file(&file);
         assert_eq!(saved.unwrap_or_default(), "saved");
+    }
+
+    /// Ends before it says hello, as a program that can't run here does.
+    #[test]
+    fn a_program_that_never_starts_says_why() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("--no-such-option").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+        let why: String = Player::start(command, |_| {}).err().expect("it can't start").to_string();
+        assert!(why.starts_with("the program ended before it started: ") && why.contains("no-such-option"), "{why}");
     }
 
     #[test]
