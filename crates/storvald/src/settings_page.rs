@@ -9,6 +9,7 @@ use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::about_page::AboutPage;
+use crate::cannot::cannot;
 use crate::home_page::project_name;
 use crate::key_folder;
 use crate::needed::{self, Needed};
@@ -31,7 +32,7 @@ pub struct SettingsPage {
 impl SettingsPage {
     /// Says under the settings why one was not kept, or nothing.
     fn say(host: &mut Host<AppState>, kept: Result<(), String>) {
-        let note: String = kept.err().map(|why| format!("Storvald could not keep this setting for the next start: {why}")).unwrap_or_default();
+        let note: String = kept.err().map(|why| cannot("save this setting", why)).unwrap_or_default();
         host.ui.set_text(NAMES.note, &note);
     }
 
@@ -183,7 +184,7 @@ impl Page<AppState> for SettingsPage {
                     turbodot::updates::restart_when_closed();
                     host.platform.close_window();
                 }
-                Err(why) => host.ui.set_text(NAMES.note, &format!("Storvald could not go back: {why}")),
+                Err(why) => host.ui.set_text(NAMES.note, &cannot("go back to the earlier version", why)),
             },
             Handler::NeededGot => needed::get(host, needed_for(host.app.updates_from())),
             Handler::NeededLookedFor => host.app.look_for_needed(true),

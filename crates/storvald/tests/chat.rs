@@ -1084,7 +1084,7 @@ fn the_model_and_its_effort_are_picked_from_a_list() {
     frame(&mut program);
     assert_eq!(model_list(&program, &session), rows(&[("Opus 5.6", false), ("Haiku 5.5", true), ("Gone 1", false)]), "it has no efforts");
     pick_model(&mut program, &session, "Gone 1");
-    until(&mut program, |program| label(program, &session, CHAT.problem) == "Couldn't change the model: It is not available.");
+    until(&mut program, |program| label(program, &session, CHAT.problem) == "Cannot change the model. It is not available.");
     says(&mut program, "Haiku 5.5");
 
     // At rest the list opens at once, and the pick waits for the next words.
@@ -1299,7 +1299,7 @@ fn an_agent_in_the_background_is_stopped() {
     assert_eq!(label(&program, &session, CHAT.agents_count), "Agents: 1");
     // An older Claude Code knows no such request.
     claude.say(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "storvald-stop-task", "error": "Unknown request" } }));
-    until(&mut program, |program| label(program, &session, CHAT.problem) == "Couldn't stop it: Unknown request");
+    until(&mut program, |program| label(program, &session, CHAT.problem) == "Cannot stop the agent. Unknown request.");
 }
 
 /// The switch turns Remote Control on and off, and says when it cannot; what
@@ -1325,7 +1325,7 @@ fn remote_control_is_turned_on_and_off() {
     assert_eq!((is_on(&program), label(&program, &session, CHAT.remote_state)), (true, "Connecting…".to_string()));
     claude.say(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "You are not signed in to claude.ai." } }));
     until(&mut program, |program| !is_on(program));
-    assert_eq!(label(&program, &session, CHAT.problem), "Couldn't turn Remote Control on: You are not signed in to claude.ai.");
+    assert_eq!(label(&program, &session, CHAT.problem), "Cannot turn on Remote Control. You are not signed in to claude.ai.");
 
     press(&mut program, &session, CHAT.remote_control.root);
     assert_eq!(label(&program, &session, CHAT.problem), "");
@@ -1457,7 +1457,7 @@ fn picture_files_are_added_and_one_shows_large() {
     let on_talk: PointEpx = place_of(&program, &session, CHAT.talk).center();
     assert!(program.give_files(&[boss.clone(), notes], Some(on_talk)));
     until(&mut program, |program| count(program, CHAT.pasted.node()) == 1 && !label(program, &session, CHAT.problem).is_empty());
-    assert_eq!(label(&program, &session, CHAT.problem), "Couldn't add notes.txt: it isn't a PNG, JPEG, WebP or BMP picture.");
+    assert_eq!(label(&program, &session, CHAT.problem), "Cannot add `notes.txt`. Use a PNG, JPEG, WebP or BMP picture.");
     assert!(program.give_files(&[boss], None), "pasted into the box, which has the keyboard");
     until(&mut program, |program| count(program, CHAT.pasted.node()) == 2);
     assert_eq!((label(&program, &session, CHAT.problem), kept_pictures(&place, &session).len()), (String::new(), 2));

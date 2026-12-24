@@ -2,12 +2,13 @@
 //! be a name, what the disk is asked, and the paths of the open files after
 //! it. The page's part is `project_page/file_menu.rs`.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use turbodot::gogo::{SavedBox, SavedLayout, SavedPart};
 
+use crate::cannot::{cannot, name_at};
 use crate::project_files::{folder_of, is_in};
-use crate::text_file::in_words;
 
 /// What Windows takes for a device, with any ending: `nul.txt` too.
 const DEVICES: [&str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
@@ -85,7 +86,7 @@ pub fn make(project: &Path, path: &str, made: Made) -> Result<(), String> {
         Made::Folder => std::fs::create_dir_all(&place),
         Made::File => place.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::File::create_new(&place).map(drop)),
     };
-    done.map_err(|why| format!("Storvald can't make it: {}.", in_words(&why)))
+    done.map_err(|why| cannot(format!("create `{}`", name_at(&place)), why))
 }
 
 /// Gives the file or the folder at `from` the path `to`, both in the project
@@ -106,7 +107,9 @@ pub fn rename(project: &Path, from: &str, to: &str) -> Result<(), String> {
         return Err(taken(to));
     }
     let done: std::io::Result<()> = new.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(&old, &new));
-    done.map_err(|why| format!("Storvald can't rename it: {}.", in_words(&why)))
+    // The folder too, when it goes to another one.
+    let new_name: Cow<'_, str> = if folder_of(from) == folder_of(to) { name_at(&new) } else { to.into() };
+    done.map_err(|why| cannot(format!("rename `{}` to `{new_name}`", name_at(&old)), why))
 }
 
 fn taken(path: &str) -> String {
@@ -155,7 +158,7 @@ pub fn stem_len(path: &str) -> usize {
 /// Returns why it is still there, all of it or a part.
 pub fn delete_for_good(place: &Path) -> Result<(), String> {
     let is_folder: bool = place.symlink_metadata().is_ok_and(|is| is.is_dir());
-    if is_folder { std::fs::remove_dir_all(place) } else { std::fs::remove_file(place) }.map_err(|why| format!("Storvald can't delete it: {}.", in_words(&why)))
+    if is_folder { std::fs::remove_dir_all(place) } else { std::fs::remove_file(place) }.map_err(|why| cannot(format!("delete `{}`", name_at(place)), why))
 }
 
 #[cfg(test)]

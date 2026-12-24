@@ -17,7 +17,9 @@ What changed in Storvald for the people who use it, newest first.
   values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
   pane, any other program beside Storvald. The first press gets Rinko, the
   part that does it: 13 MB, once. A mistake's file opens beside your
-  app, and the pane says why the app had to start again. Go to another branch,
+  app, and the pane says why the app had to start again. Add a case to an enum,
+  and your app runs on while the pane names the lines that still need code for
+  that case. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
   built. New pictures and changed ones show too. The middle of the pane
   says how far a start is, and why the app stopped. After you open Storvald again its **Live** tab is there: press
@@ -73,6 +75,8 @@ What changed in Storvald for the people who use it, newest first.
 - **After a crash** Storvald says so at its next start. **Show why** opens what
   went wrong, to read or copy. A power cut leaves your settings and open tabs
   whole.
+- **Messages** name the file or the setting, then the reason: "Cannot save file
+  `notes.md`. The disk is full."
 
 ## 0.6.0
 

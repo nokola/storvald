@@ -2,9 +2,12 @@
 //! file in the session's folder (`pictures/`), so the chat shows it again at
 //! the next start (docs/todo-claude.md/CL66).
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
+
+use crate::cannot::{cannot, name_at};
 
 /// Their folder, in the session's.
 const FOLDER: &str = "pictures";
@@ -28,16 +31,16 @@ pub const LINK: &str = "picture:";
 ///
 /// WARNING: reads the disk, and decodes the picture: call it on a thread.
 pub fn read(file: &Path) -> Result<Picture, String> {
-    let name: String = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
-    let failed = |why: &str| format!("Couldn't add {name}: {why}");
+    let name: Cow<'_, str> = name_at(file);
+    let failed = |why: &str| cannot(format!("add `{name}`"), why);
     match std::fs::metadata(file) {
         Err(why) => return Err(failed(&why.to_string())),
-        Ok(is) if is.is_dir() => return Err(failed("it's a folder.")),
-        Ok(is) if is.len() > MOST_READ => return Err(failed("it's larger than 100 MB.")),
+        Ok(is) if is.is_dir() => return Err(cannot(format!("add folder `{name}`"), "Drop pictures instead.")),
+        Ok(is) if is.len() > MOST_READ => return Err(failed("The picture is larger than 100 MB.")),
         Ok(_) => {}
     }
     let bytes: Vec<u8> = std::fs::read(file).map_err(|why| failed(&why.to_string()))?;
-    let (size, pixels) = turbodot::pictures::decode_picture(&bytes).map_err(|_| failed("it isn't a PNG, JPEG, WebP or BMP picture."))?;
+    let (size, pixels) = turbodot::pictures::decode_picture(&bytes).map_err(|_| failed("Use a PNG, JPEG, WebP or BMP picture."))?;
     Ok(Picture { width: size.w, height: size.h, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: pixels.into_boxed_slice() } })
 }
 
@@ -61,7 +64,7 @@ pub fn keep(picture: Picture, session_folder: &Path) -> Result<String, String> {
     let now = jiff::ZonedDateTime::now();
     let path: String = format!("{FOLDER}/{}-{:03}.png", now.strftime("%Y-%m-%d-%H%M%S"), now.millisecond());
     let file: PathBuf = session_folder.join(&path);
-    std::fs::create_dir_all(session_folder.join(FOLDER)).and_then(|()| std::fs::write(&file, png)).map_err(|why| format!("Couldn't keep the picture in {}: {why}", file.display()))?;
+    std::fs::create_dir_all(session_folder.join(FOLDER)).and_then(|()| std::fs::write(&file, png)).map_err(|why| cannot(format!("save picture `{}`", file.display()), why))?;
     Ok(path)
 }
 
@@ -178,9 +181,9 @@ mod tests {
         std::fs::write(folder.join("notes.txt"), "notes").unwrap();
         let read = |name: &str| read(&folder.join(name)).map(|picture| (picture.width, picture.height, picture.at(2, 1)));
         assert_eq!(read("boss.dat"), Ok((3, 2, [200; 4])));
-        assert_eq!(read("notes.txt"), Err("Couldn't add notes.txt: it isn't a PNG, JPEG, WebP or BMP picture.".to_string()));
-        assert_eq!(read("levels"), Err("Couldn't add levels: it's a folder.".to_string()));
-        assert!(read("gone.png").is_err_and(|why| why.starts_with("Couldn't add gone.png: ")));
+        assert_eq!(read("notes.txt"), Err("Cannot add `notes.txt`. Use a PNG, JPEG, WebP or BMP picture.".to_string()));
+        assert_eq!(read("levels"), Err("Cannot add folder `levels`. Drop pictures instead.".to_string()));
+        assert!(read("gone.png").is_err_and(|why| why.starts_with("Cannot add `gone.png`. ")));
         std::fs::remove_dir_all(&folder).expect("deleted");
     }
 

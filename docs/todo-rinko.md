@@ -183,7 +183,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK25: Rinko is a part of storvald.exe | P1 | <span style='color:red'>TODO</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
-| RK7: Mistakes | P1 | <span style='color:red'>TODO</span>, a case a `match` leaves out | DESIGN | One typo stops the whole loop, as it does with cargo |
+| RK7: Mistakes | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | One typo stops the whole loop, as it does with cargo |
 | RK8: Pages and Rust change together | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A new button does nothing until a build |
 | RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span>, **Pick** on the running app | DESIGN | You switch windows for each look |
 | RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span>, values and Play again | DESIGN | You write `log::info!`, build, and play back to the same place |
@@ -431,7 +431,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Other than above: where there is no `Default` to take, or a thread holds
     a value of the changed type, the program starts again, and says why.
 
-- P1 · <span style='color:red'>TODO</span> · **RK7: Mistakes.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK7: Mistakes.**
   - *Does not compile*: that function keeps its last good version. A new one
     that never compiled panics when it is called, and says why.
   - *Moved and used again*: Rinko checks this itself. It is the one slip
@@ -469,6 +469,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     to do, it marks the line. The change runs all the same: a new button in
     a page would wait for its Rust otherwise (RK8). So a mistake gets one more
     kind, "runs, but": "no code for `Handler::Saved` yet".
+    - SHIPPED (2026-12-24, `build/gaps.rs`): RK23, item 4.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK8: Pages and Rust change together.**
   Rinko calls gogo's compiler itself, on the text in the editor, and hands
@@ -706,6 +707,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      1 s on a calm PC, 12 s on a full one.
   4. A `match` that leaves a case out runs, and panics when that case comes.
      rust-analyzer has a check for it, which Rinko doesn't ask yet.
+     SHIPPED (2026-12-24, `build/gaps.rs`): the change goes in, and the pane
+     names the lines to fill in. "Your last change is in the program. The
+     program panics at a value that has no code yet."
   5. `include_bytes!` of a file that isn't there shows no mistake.
   6. A save while `rinko test` opens the project is missed.
   7. A Claude session that is older than the project's first program gets the
@@ -746,6 +750,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       acts, and no "it" whose noun is not in the same sentence. Rinko's steps say
       "checking which crates your app uses", so Storvald, a terminal and Claude
       read the same words.
+      The same for all of Storvald ("Cannot save file `path\to\file.txt`. Disk is
+      full", the user, 2026-12-24): SHIPPED, 24 older messages, all approved.
+      `cannot.rs` writes them: what Storvald cannot do, with the thing's name,
+      then the reason as a sentence of its own.
   17. "Clicking Tests in the live run seems to hang the UI for a bit". SHIPPED:
       the start and the end of the tests' Rinko are off the window's thread. Not
       seen by Claude, so the user looks again.
@@ -761,6 +769,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       app stopped, ended or crashed stand in the box in the center; what a
       change waits for over the lower edge of the running app. At the top right
       only the short ones stay: "App is running", "App updated in 27 ms".
+  20. Wrong code, found 2026-12-24 by Storvald's own tests in Rinko: in a loop,
+      `let old = over; over = Some(new); if old != …` (also `Option::replace`
+      and `mem::replace`) compares the new value. In main since the optimizer
+      of 2026-12-24.
+      SHIPPED (2026-12-24): `shorten/merge.rs` put two names in one place though
+      the older one was still read after the loop's next round. Checks:
+      `same_as_rustc/programs/turn_before.rs`, and the random programs now carry
+      values from one round to the next.
+  21. Each new thread waits 8 to 11 ms in the system on the user's PC, 20 to 56
+      with 15 at once: something looks at new threads, Defender by guess. It
+      slows every test run. The user can see it in Defender's recording.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -784,7 +803,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      part. CUT (2026-12-24): a sample said so; built and timed, a lock for
      readers saves 0.3 of 57 s, so it is not worth a second crate in `vendor/`.
   3. Syntax trees are dropped after the names are found and made again for the
-     code, 39 % of the template's code part. In work: kept until the first code
+     code, 39 % of the template's code part. SHIPPED (2026-12-24): kept until the first code
      is made, the template's code takes 2.2 s of the processor in place of 4.9.
      A project with more than 100 source files of its own drops them as before:
      Storvald would hold 1 GB more all day for 3 s at a start.
@@ -800,6 +819,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      live** finds them built. Claude's recommendation: yes, for projects made
      there, not for each folder that is opened.
   7. No gain: a lower `opt-level` for the crates, fewer codegen units.
+  8. A new project learns from another one on the same PC which crates its
+     program does without, by crate and version. Today each project finds that
+     out itself: 33 of the 51 s of a new project go into the names of 287
+     crates. About 74 -> 40 s to the first picture on a full PC. A wrong guess
+     costs time and makes no mistake: Rinko finds what a crate left out is
+     needed for. In work (w3).
+  9. For 6, Rinko's half: a command that builds the crates and the player, with
+     a low priority, and stops there. In work (w3).
 
 - P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
   The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.
@@ -823,8 +850,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     crate on crates.io". So `storvald` depends on `rinko` itself, as a feature
     that is on by default, and needs no second package.
   - The user: "curious how start time would get affected. if affected
-    negatively, I'd like to discuss separate .exe". Measured first, before the
-    rest is built.
+    negatively, I'd like to discuss separate .exe". Measured 2026-12-24 on a
+    quiet PC, release builds in turn, 25 starts each, shortest / median:
+
+    | | Without Rinko | With Rinko |
+    |---|---|---|
+    | First picture in the window | 45.9 / 50.8 ms | 46.6 / 51.5 ms |
+    | First start of a new file, Defender reads it | 569 / 591 ms | 582 / 598 ms |
+    | First start of a new file, Defender doesn't | 94 / 102 ms | 103 / 113 ms |
+    | Working set | 113.4 MB | 114.0 MB |
+    | `storvald.exe`, its zip | 40.4, 19.3 MB | 72.9, 30.3 MB |
+
+    So no separate program ("single storvald.exe looks good for now", the
+    user). Each update downloads 11 MB more.
+  - Found on the way: each call of `storvald.exe` takes 56 ms to end, and cargo
+    calls it for each crate. In work.
   - An idea of the user, 2026-12-24: extra packages for Storvald as Godot has
     its export templates, "with rinko potentially becoming one option". Claude's
     recommendation: Rinko stays inside unless the start time speaks against it,

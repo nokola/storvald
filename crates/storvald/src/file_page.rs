@@ -17,6 +17,7 @@ mod editing;
 mod names;
 mod replace;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -26,6 +27,7 @@ use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
 use turbodot::{ClipboardAct, FindBar, FindBarEvent};
 use turbodot::prelude::*;
 
+use crate::cannot::{cannot, name_at};
 use crate::{AppState, UnsavedFile};
 use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
@@ -37,7 +39,7 @@ use crate::project_page::ProjectPage;
 use crate::project_page::jumps::Place;
 use crate::sessions::stamp_now;
 use crate::system_set::{SETS, UPDATES_PATH, carried_text, copy_to_own, is_carried, own_version, write_rules_again};
-use crate::text_file::{Stamp, TextFile, in_words};
+use crate::text_file::{Stamp, TextFile};
 use crate::ui::file_page::{Handler, NAMES, PAGE};
 use crate::zoom_parts;
 use completing::Completing;
@@ -163,6 +165,7 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
     let stamp: Option<Stamp> = Stamp::of(path);
     let ending: String = ending_of(path);
     let size: String = size_in_words(length);
+    let name: Cow<'_, str> = name_at(path);
     let is: String = if ending.is_empty() { size.clone() } else { format!("{} file, {size}", ending.to_uppercase()) };
     let is_picture: bool = matches!(ending.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp");
     let is_svg: bool = ending == "svg";
@@ -172,19 +175,20 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
     }
     let bytes: Vec<u8> = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(why) => return note(format!("{is}\nCan't read file: {}", in_words(&why))),
+        Err(why) => return note(format!("{is}\n{}", cannot(format!("read file `{name}`"), why))),
     };
     let settings = || import_settings_text(project, path).map(|text| markdown.read_markdown(text));
     if is_picture {
         return match turbodot::pictures::decode_picture(&bytes) {
             Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
-            Err(why) => note(format!("{is}\nCannot be shown: {why}")),
+            Err(why) => note(format!("{is}\n{}", cannot(format!("show picture `{name}`"), why))),
         };
     }
     if is_svg {
         return match svg_drawn(path, &bytes) {
             Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
-            Err(why) => note(format!("{is}\nCannot be shown: {}", why.to_text(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))),
+            // The reason names the file and its line first.
+            Err(why) => note(format!("{is}\nCannot show picture `{name}`.\n{}", why.to_text(&name))),
         };
     }
     match TextFile::of(bytes) {
@@ -739,7 +743,7 @@ impl FilePage {
             },
             Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => return,
-            Err(RecvTimeoutError::Disconnected) => Answer::Content(Box::new(FileContent::Note("Storvald can't read this file now.".to_string(), None))),
+            Err(RecvTimeoutError::Disconnected) => Answer::Content(Box::new(FileContent::Note(cannot(format!("read file `{}`", name_at(Path::new(&self.path))), "Close the tab and open the file again."), None))),
         };
         self.reading = None;
         self.waits_for_typing = false;
@@ -851,7 +855,7 @@ impl FilePage {
                 self.show_offer_bar(host);
                 host.with_parent_page(|project: &mut ProjectPage, host| project.open_own_file(host, path, true));
             }
-            Err(why) => self.say_in_offer_bar(host, &format!("It could not be copied. {why}"), ""),
+            Err(why) => self.say_in_offer_bar(host, &cannot(format!("copy `{}`", name_at(Path::new(&self.path))), why), ""),
         }
     }
 
@@ -864,7 +868,7 @@ impl FilePage {
                 self.is_read_due = true;
                 self.show_offer_bar(host);
             }
-            Err(why) => self.say_in_offer_bar(host, &format!("Storvald could not go back. {why}"), ""),
+            Err(why) => self.say_in_offer_bar(host, &cannot("go back to the earlier version", why), ""),
         }
     }
 
@@ -909,7 +913,7 @@ impl FilePage {
         let Some(offer) = self.offer.take() else { return };
         let words: String = match offer.copy() {
             Ok(()) => format!("Copied to `{}` in `{}`. Look at the change there, then commit it.", offer.path, path_text(&offer.repository)),
-            Err(why) => format!("It could not be copied. {why}"),
+            Err(why) => cannot(format!("copy `{}`", name_at(Path::new(&offer.path))), why),
         };
         self.say_in_offer_bar(host, &words, "");
         host.ui.set_text(NAMES.close_offer, "OK");
@@ -931,13 +935,13 @@ impl FilePage {
                 self.is_read_due = true;
                 let again: Result<(), String> = host.app.claude_folder.as_deref().map_or(Ok(()), write_rules_again);
                 let words: String = match again {
-                    Err(why) => format!("Moved to `{}`. Storvald's could not be written. {why}", path_text(&to)),
+                    Err(why) => format!("Moved yours to `{}`. {}", path_text(&to), cannot(format!("save Storvald's version of `{}`", name_at(Path::new(&self.path))), why)),
                     Ok(()) if is_storvalds_back => format!("Claude uses Storvald's again. Yours is now `{}`.", path_text(&to)),
                     Ok(()) => format!("Moved to `{}`.", path_text(&to)),
                 };
                 self.say_in_offer_bar(host, &words, "");
             }
-            Err(why) => self.say_in_offer_bar(host, &format!("It could not be moved. {why}"), ""),
+            Err(why) => self.say_in_offer_bar(host, &cannot(format!("move `{}`", name_at(Path::new(&self.path))), why), ""),
         }
     }
 

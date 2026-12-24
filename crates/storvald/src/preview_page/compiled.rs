@@ -13,6 +13,7 @@ use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Kind, NO_STR, Severity, WordLines, compile_with};
 
 use super::{BoxLine, BoxLines};
+use crate::cannot::{cannot, name_at};
 use crate::gogo_names::GogoNames;
 use crate::project_files::folder_of;
 use crate::typed_gogo::Texts;
@@ -409,7 +410,7 @@ pub(crate) fn compile_file(folder: &Path, path: &str, typed: &Texts, has_longer_
     };
     let text: String = match read(path) {
         Ok(text) => text,
-        Err(why) => return Preview::without_page(format!("Can't read file: {why}"), Vec::new(), 0),
+        Err(why) => return Preview::without_page(cannot(format!("read file `{}`", name_at(Path::new(path))), why), Vec::new(), 0),
     };
     let stamp: RefCell<DefaultHasher> = RefCell::new(DefaultHasher::new());
     (text.as_str(), has_longer_texts).hash(&mut *stamp.borrow_mut());

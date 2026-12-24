@@ -11,6 +11,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::cannot::cannot;
+
 /// The command that says the folder, or keeps another.
 pub const KEY_FOLDER: &str = "key-folder";
 
@@ -33,7 +35,7 @@ pub fn keep(data_folder: &Path, folder: &Path) -> Result<(), String> {
     if !folder.is_absolute() {
         return Err(format!("{} is no whole path", folder.display()));
     }
-    std::fs::create_dir_all(folder).map_err(|why| format!("Couldn't make {}: {why}", folder.display()))?;
+    std::fs::create_dir_all(folder).map_err(|why| cannot(format!("create folder `{}`", folder.display()), why))?;
     let file: PathBuf = data_folder.join(FILE_NAME);
     turbodot::write_whole(&file, folder.display().to_string()).map_err(|why| format!("{}: {why}", file.display()))
 }

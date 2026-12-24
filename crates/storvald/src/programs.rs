@@ -13,6 +13,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use turbodot::recycle_bin::{self, NotPut};
 
+use crate::cannot::{cannot, name_at};
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
 use crate::live_program::find_rinko;
 use crate::needed::{self, Needed};
@@ -381,7 +382,7 @@ impl Programs for OsPrograms {
     fn put_in_bin(&self, place: &Path) -> Result<(), String> {
         recycle_bin::put(place).map_err(|why| match why {
             NotPut::SaidNo => String::new(),
-            NotPut::Refused(why) => format!("Storvald can't delete it: {why}."),
+            NotPut::Refused(why) => cannot(format!("delete `{}`", name_at(place)), why),
         })
     }
 

@@ -11,6 +11,7 @@ use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, Draw};
 use turbodot::prelude::*;
 
 use crate::AppState;
+use crate::cannot::cannot;
 use crate::needed::{self, Needed};
 use crate::new_project::ProjectKind;
 use crate::new_project_page::NewProjectPage;
@@ -141,8 +142,8 @@ impl HomePage {
         let note: String = match (is_in_a_tab, kept) {
             (true, Ok(())) => String::new(),
             (false, Ok(())) => format!("{name} {OPENED_NOTE}"),
-            (true, Err(why)) => format!("The list of recent projects could not be kept for the next start: {why}"),
-            (false, Err(why)) => format!("{name} {OPENED_NOTE} The list could not be kept for the next start: {why}"),
+            (true, Err(why)) => cannot("save the list of recent projects", why),
+            (false, Err(why)) => format!("{name} {OPENED_NOTE} {}", cannot("save the list of recent projects", why)),
         };
         host.ui.set_text(NAMES.note, &note);
     }
@@ -217,7 +218,7 @@ impl Page<AppState> for HomePage {
                 }
                 let note: String = match host.app.set_music_on(is_on) {
                     Ok(()) => String::new(),
-                    Err(why) => format!("The switch's side could not be kept for the next start: {why}"),
+                    Err(why) => cannot("save this setting", why),
                 };
                 host.ui.set_text(NAMES.note, &note);
             }

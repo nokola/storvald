@@ -1059,7 +1059,7 @@ fn an_open_file_shows_what_it_holds() {
     assert_eq!(shows(&mut program, "none.txt"), ("code", String::new()), "an empty file is there to type in");
     assert_eq!(shows(&mut program, "tool.exe"), ("note", "EXE file, 2 KB\nStorvald does not show this kind of file.".to_string()));
     let (kind, words) = shows(&mut program, "broken.png");
-    assert!(kind == "note" && words.starts_with("PNG file, 40 bytes\nCannot be shown: "), "{words}");
+    assert!(kind == "note" && words.starts_with("PNG file, 40 bytes\nCannot show picture `broken.png`. "), "{words}");
     // No larger than it is, in a pane with more room.
     assert_eq!(shows(&mut program, "art.png").0, "picture");
     let picture: RectEpx = in_file(&mut program, "art.png", |_, host| rect(host.ui, FILE.picture));
@@ -4262,5 +4262,5 @@ fn an_opened_svg_shows_drawn_with_its_import_settings() {
     assert!(sound.as_deref().is_some_and(|words| words.contains("No setting is used for a sound yet")), "{sound:?}");
     tap_file(&mut program, "blurred.svg", 5.0);
     let (kind, words) = file_shows(&mut program, "blurred.svg");
-    assert!(kind == "note" && words.contains("Cannot be shown: blurred.svg:3: error A0002:"), "{words}");
+    assert!(kind == "note" && words.contains("Cannot show picture `blurred.svg`.\nblurred.svg:3: error A0002:"), "{words}");
 }

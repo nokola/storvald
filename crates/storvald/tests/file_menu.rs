@@ -482,11 +482,11 @@ fn a_delete_asks_first() {
     assert_eq!(open.place.programs.deleted.lock().unwrap().last(), Some(&("docs".to_string(), true)));
 
     // What cannot be deleted stays, and the side pane says why.
-    *open.place.programs.no_delete.lock().unwrap() = "Storvald can't delete it: another program may have it open.".to_string();
+    *open.place.programs.no_delete.lock().unwrap() = "Cannot delete `c.md`. Another program may have it open.".to_string();
     open.pick(&file("c.md"), "Delete");
     open.key(Key::Enter);
     open.until(|open| !open.notice().is_empty());
-    assert!(open.notice().contains("another program") && open.has_row("c.md"));
+    assert!(open.notice().contains("Another program") && open.has_row("c.md"));
 }
 
 #[test]

@@ -177,7 +177,7 @@ fn without_the_template_nothing_is_made() {
     press(&mut program, NEW.svelte);
     press(&mut program, NEW.create);
     wait(&mut program, |program| is_shown(program, NEW.trouble));
-    assert_eq!(words(&program, NEW.trouble), "Couldn't get the template: Could not resolve host: github.com");
+    assert_eq!(words(&program, NEW.trouble), "Cannot download the template. Could not resolve host: github.com.");
     assert_eq!((words(&program, NEW.create), can_create(&program), folder.exists()), ("Create".to_string(), true, false));
 
     place.programs.no_template.lock().unwrap().clear();

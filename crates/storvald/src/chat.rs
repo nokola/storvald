@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, ToolCall};
+use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, short_number, used};
 use crate::claude_code::ProgramStart;
@@ -301,11 +302,11 @@ impl State {
                     (task.uses, task.last_tool) = (uses, last_tool);
                 }
             }
-            AgentEvent::StopTaskFailed(why) => self.trouble = format!("Couldn't stop it: {}", why.trim()),
+            AgentEvent::StopTaskFailed(why) => self.trouble = cannot("stop the agent", why),
             AgentEvent::RemoteControl(news) => self.remote_control.hear(news),
             AgentEvent::RemoteControlFailed(why) if self.remote_control == RemoteControl::Connecting => {
                 self.remote_control = RemoteControl::Off;
-                self.trouble = format!("Couldn't turn Remote Control on: {}", why.trim());
+                self.trouble = cannot("turn on Remote Control", why);
             }
             _ => {}
         }
@@ -955,7 +956,7 @@ impl Chat {
                 if let Err(why) = went {
                     // What answers goes on, now and at the next start.
                     let kept: Result<(), String> = before.map_or(Ok(()), |before| before.write(self.folder()));
-                    state.trouble = format!("Couldn't change the model: {}", kept.err().unwrap_or(why).trim());
+                    state.trouble = cannot("change the model", kept.err().unwrap_or(why));
                 }
                 if let Some(agent) = &mut state.agent {
                     agent.tell_about_itself();
@@ -968,7 +969,7 @@ impl Chat {
                 self.keep(&mut state, Author::Storvald, format!("Compacted {} tokens: Claude goes on from a summary of the conversation.", short_number(tokens)));
                 state.doing = THINKING.to_string();
             }
-            AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, format!("Couldn't compact the conversation: {}", why.trim())),
+            AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, cannot("compact the conversation", why)),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
@@ -1111,7 +1112,7 @@ impl Chat {
         };
         if let Err(why) = write() {
             begin(&mut state.markdown, &mut state.last, Author::Storvald);
-            state.markdown.push_str(&format!("*{}*", plain(&format!("This could not be kept in {}: {why}", self.file.display()))));
+            state.markdown.push_str(&format!("*{}*", plain(&cannot(format!("save this message in `{}`", self.file.display()), why))));
         }
     }
 }

@@ -610,7 +610,7 @@ fn a_file_that_cannot_be_saved_says_why() {
     assert_eq!(open.program.app().tabs.projects.len(), 1, "the project's tab stays");
     frame(&mut open.program);
     assert_eq!(content(&open.program).picked_tab(PROJECT.panes), Some(project_page::Pane::File(ItemKey::from("a.txt"))), "and shows the file");
-    assert_eq!(open.bar("a.txt"), "Storvald can't save this file: The file is read-only. What you typed is only here.");
+    assert_eq!(open.bar("a.txt"), "Cannot save file `a.txt`. The file is read-only. Your changes are only in this window.");
     open.press("a.txt", FILE.save_again);
     assert_ne!(open.bar("a.txt"), "");
     set_read_only(false);
@@ -690,7 +690,7 @@ fn typing_outlives_a_storvald_that_is_ended() {
 /// the typing of a file that is gone.
 #[test]
 fn kept_typing_meets_what_another_program_wrote_meanwhile() {
-    const GONE: &str = " What you typed is only here.";
+    const GONE: &str = " Your changes are only in this window.";
     /// A name, what the other program wrote (`None`: it deleted the file),
     /// the text that shows, what the bar starts with, and whether it waits to
     /// be saved.
@@ -839,7 +839,7 @@ fn a_deleted_file_is_not_made_again_by_itself() {
     open.type_at_start("a.txt", "x");
     std::fs::remove_file(&a).expect("the file can be deleted");
     open.tell("a.txt");
-    assert_eq!(open.bar("a.txt"), "Another program deleted this file. What you typed is only here.");
+    assert_eq!(open.bar("a.txt"), "Another program deleted this file. Your changes are only in this window.");
     open.program.focus_lost();
     assert!(!a.exists(), "a checkout took it: no save brings it back");
     open.press("a.txt", FILE.save_again);

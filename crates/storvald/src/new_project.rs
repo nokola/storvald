@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ai_files::is_in_git;
+use crate::cannot::cannot;
 use crate::file_names::path_named;
 use crate::programs::Programs;
 use crate::sessions::slug;
@@ -138,7 +139,7 @@ impl NewProject {
     /// Returns the folder, or why there is none, in words for the person.
     pub fn make_folder(&self, programs: &dyn Programs) -> Result<PathBuf, String> {
         let folder: PathBuf = self.check_folder()?;
-        std::fs::create_dir_all(&folder).map_err(|why| format!("Couldn't make {}: {why}", folder.display()))?;
+        std::fs::create_dir_all(&folder).map_err(|why| cannot(format!("create folder `{}`", folder.display()), why))?;
         if !is_in_git(&folder) {
             programs.make_repository(&folder)?;
         }

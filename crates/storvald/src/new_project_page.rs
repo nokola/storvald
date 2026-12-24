@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use turbodot::gogo::runtime::DISABLED;
 use turbodot::prelude::*;
 
+use crate::cannot::cannot;
 use crate::{AppState, NO_CLAUDE_NOTE};
 use crate::needed::{self, Needed};
 use crate::new_project::{MadeWith, NewProject, ProjectKind};
@@ -119,7 +120,7 @@ impl Page<AppState> for NewProjectPage {
             Err(TryRecvError::Disconnected) => Err("The PC has no thread to give.".to_string()),
             Ok(fetched) => fetched,
         };
-        let made: Result<(), String> = fetched.map_err(|why| format!("Couldn't get the template: {why}")).and_then(|template| NewProjectPage::make(host, project, &template));
+        let made: Result<(), String> = fetched.map_err(|why| cannot("download the template", why)).and_then(|template| NewProjectPage::make(host, project, &template));
         self.creating = None;
         self.follow(host);
         if let Err(why) = made {

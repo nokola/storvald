@@ -12,6 +12,7 @@ use turbodot::prelude::*;
 
 use super::ProjectPage;
 use crate::AppState;
+use crate::cannot::cannot;
 use crate::file_icons::icon_of;
 use crate::file_names::{Made, is_free, make, on_disk, path_named, rename, renamed, renamed_in_layout, stem_len};
 use crate::file_page::{FilePage, PlaceLeft};
@@ -458,7 +459,7 @@ impl ProjectPage {
         self.deleting.retain(|deleting| {
             let answer: Result<(), String> = match deleting.answer.try_recv() {
                 Err(TryRecvError::Empty) => return true,
-                Err(TryRecvError::Disconnected) => Err("Storvald can't delete it now.".to_string()),
+                Err(TryRecvError::Disconnected) => Err(cannot(format!("delete `{}`", name_of(&deleting.path)), "Try again.")),
                 Ok(answer) => answer,
             };
             ended.push((deleting.path.clone(), answer));

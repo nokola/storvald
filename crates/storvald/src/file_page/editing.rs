@@ -17,6 +17,7 @@ use turbodot::gogo::SourceByte;
 use turbodot::prelude::*;
 
 use super::{FilePage, MAX_TEXT_BYTES, NAMES};
+use crate::cannot::{cannot, name_at};
 use crate::kept_typing::Kept;
 use crate::merge::{Clash, Keep, Merged, merge};
 use crate::preview_page::is_gogo;
@@ -371,8 +372,8 @@ impl FilePage {
     /// Shows the bar that says what is wrong with the file, or hides it.
     pub(super) fn show_trouble(&self, host: &mut Host<AppState>) {
         let (words, again): (String, &str) = match &self.trouble {
-            Some(Trouble::NotWritten(why)) => (format!("Storvald can't save this file: {why}. What you typed is only here."), "Try again"),
-            Some(Trouble::Gone(why)) => (format!("{why} What you typed is only here."), "Save it again"),
+            Some(Trouble::NotWritten(why)) => (format!("{} Your changes are only in this window.", cannot(format!("save file `{}`", name_at(Path::new(&self.path))), why)), "Try again"),
+            Some(Trouble::Gone(why)) => (format!("{why} Your changes are only in this window."), "Save it again"),
             Some(Trouble::Clash(theirs)) => {
                 let clashes: Vec<Clash> = self.disk.as_ref().map(|disk| merge(&disk.text, self.text(host), &theirs.text, None).clashes).unwrap_or_default();
                 (clash_text(&clashes), "")
