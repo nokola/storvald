@@ -1,23 +1,23 @@
-# `dock_drag_step` at commit a27a73a7c580d2c37f3dc4f3c9d5a936378c9927: instructions by function, 541905 in all.
+# `dock_drag_step` at commit 3e17989ae28568fb99c1faadc0f5b87b865c2438: instructions by function, 546719 in all.
 # A function's own code only: what it calls is counted at the called function.
+89740 <gogo_ui::layout::LookCopy>::diff
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
-85008 <gogo_ui::layout::LookCopy>::diff
 57358 <gogo_ui::runtime::Resolved>::override_of_by_id
 54926 <gogo_ui::runtime::Resolved>::prop_as_written
 48140 gogo_ui::runtime::resolve_into
 45525 <gogo_ui::page::Page>::prop_by_id
 28210 gogo_ui::runtime::resolve_into::{closure#47}
 26594 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-16756 <gogo_ui::draw::DrawCache>::patch
+16754 <gogo_ui::draw::DrawCache>::patch
 14502 <gogo_ui::runtime::Resolved>::follow
 12141 <gogo_ui::runtime::Resolved>::push_override
 10828 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9744 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 8798 <gogo_ui::layout::LookCopy>::follow
-6653 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+6681 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 6177 gogo_ui::runtime::push_tail
 4216 __memcpy_avx_unaligned_erms
-3348 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1813 gogo_ui::runtime::settle_seats
 1728 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1426 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>

@@ -1,4 +1,4 @@
-# `mouse_move` at commit a27a73a7c580d2c37f3dc4f3c9d5a936378c9927: instructions by function, 117089 in all.
+# `mouse_move` at commit 3e17989ae28568fb99c1faadc0f5b87b865c2438: instructions by function, 117110 in all.
 # A function's own code only: what it calls is counted at the called function.
 16748 gogo_ui::runtime::resolve_into
 15708 gogo_ui::draw::walk'2
@@ -10,11 +10,11 @@
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
 3000 __memcpy_avx_unaligned_erms
-1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1740 gogo_ui::draw::hit_under_splitters
-1341 <gogo_ui::draw::DrawCache>::patch
+1338 <gogo_ui::draw::DrawCache>::patch
 924 <gogo_ui::runtime::Resolved>::gone_by_id
-906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 900 gogo_ui::draw::clips
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
@@ -57,9 +57,9 @@
 135 gogo_ui::input::scroll_range_grown
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+118 <gogo_ui::layout::LookCopy>::diff
 118 <gogo_ui::runtime::Resolved>::kind_default_of
 115 gogo_ui::input::event_action
-114 <gogo_ui::layout::LookCopy>::diff
 113 <gogo_ui::runtime::Runtime>::resolve_retained
 104 <gogo_ui::layout::LookCopy>::follow
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left

@@ -1,4 +1,4 @@
-# `many_carets_down` at commit a27a73a7c580d2c37f3dc4f3c9d5a936378c9927: instructions by function, 3356075635 in all.
+# `many_carets_down` at commit 3e17989ae28568fb99c1faadc0f5b87b865c2438: instructions by function, 3356075636 in all.
 # A function's own code only: what it calls is counted at the called function.
 286329252 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 268018976 parley_engine::analysis::analyze_text
@@ -214,7 +214,7 @@
 4539 harfrust::ot::gpos::position_finish_offsets
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
-3886 0x000000000520b680
+3886 0x000000000520c680
 3760 floorf
 3738 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 3561 <gogo_ui::document::DocumentView>::mark
@@ -244,7 +244,7 @@
 823 __rustc::__rust_no_alloc_shim_is_unstable_v2
 741 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
 704 gogo_ui::draw::walk
-657 <gogo_ui::draw::DrawCache>::patch
+654 <gogo_ui::draw::DrawCache>::patch
 576 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 504 <alloc::raw_vec::RawVec<usize>>::grow_one
 489 <gogo_ui::runtime::Resolved>::written_from
@@ -279,7 +279,7 @@
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 120 <alloc::raw_vec::RawVec<char>>::grow_one
-114 <gogo_ui::layout::LookCopy>::diff
+118 <gogo_ui::layout::LookCopy>::diff
 113 <gogo_ui::runtime::Runtime>::resolve_retained
 112 <gogo_ui::runtime::Runtime>::edit_document::<<gogo_ui::input::Input>::key_in_document::{closure#0}>
 111 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
