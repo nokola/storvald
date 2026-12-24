@@ -1,6 +1,6 @@
-# `line_typed` at commit 391cc90fdbc63702a71070fbac06b90ca584a48e: instructions by function, 520706 in all.
+# `line_typed` at commit 1e83a665bb35701b169ef9c6173e9eabedfc2135: instructions by function, 520694 in all.
 # A function's own code only: what it calls is counted at the called function.
-67728 __memcpy_avx_unaligned_erms
+67716 __memcpy_avx_unaligned_erms
 26820 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
