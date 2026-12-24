@@ -1,9 +1,11 @@
 //! Many edits in a row of one running program, picked at random: a rule, a
 //! function, a field, a mistake. It never starts again, keeps what it holds,
-//! and its memory stops growing.
+//! and its memory stops growing. Each edit is a save of its file.
 //!
 //! `RINKO_EDITS=1000`: how many, and `RINKO_SEED`: which. A failure names both,
 //! and leaves the program's source in its folder.
+
+use std::collections::BTreeSet;
 
 use super::*;
 
@@ -225,7 +227,7 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
     let (count, seed): (u32, u32) = (from_env("RINKO_EDITS", EDITS), from_env("RINKO_SEED", 1));
     let mut dice = Dice(0x9E37_79B9_7F4A_7C15 ^ u64::from(seed));
     let mut source = Source { version: 0, words: 1, rules: vec![Rule { kind: 0, by: 1 }], enemy: Vec::new(), game: Vec::new(), has_mistake: false };
-    let mut live = Live::start_in_window("live-many", &source.text());
+    let live = Live::start_in_window("live-many", &source.text());
     live.until_printed("version = 0 ");
 
     let mut frame: u64 = 0;
@@ -235,9 +237,7 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
     for edit in 1..=count {
         let what: &str = source.change(&mut dice);
         let place = || format!("edit {edit} of seed {seed}, {what}");
-        live.source = source.text();
-        std::fs::write(live.folder.join("src/main.rs"), &live.source).unwrap();
-        live.asks.send(Ask::SetText { file: live.folder.join("src/main.rs"), text: live.source.clone() }).unwrap();
+        std::fs::write(live.folder.join("src/main.rs"), source.text()).unwrap();
         let news: News = live.until_news();
         let line: String = match (news, source.has_mistake) {
             (News::Mistakes { .. }, true) => live.until_printed("version = "),
@@ -258,10 +258,14 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
         memory.push((number_after(&line, "memory"), memory::own_bytes()));
     }
 
-    took.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let kinds: BTreeSet<&str> = took.iter().map(|(_, what)| *what).collect();
+    for kind in kinds {
+        let mut of_kind: Vec<f32> = took.iter().filter(|(_, what)| *what == kind).map(|(milliseconds, _)| *milliseconds).collect();
+        of_kind.sort_by(f32::total_cmp);
+        println!("{} times {kind}: half of them within {:.1} ms, the slowest {:.1} ms", of_kind.len(), of_kind[of_kind.len() / 2], of_kind[of_kind.len() - 1]);
+    }
     let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let at = |part: usize| memory[(memory.len() - 1) * part / 4];
-    println!("{count} edits: half of the changes within {:.1} ms, the slowest {:.1} ms ({})", took[took.len() / 2].0, took[took.len() - 1].0, took[took.len() - 1].1);
     for part in 0..=4 {
         println!("after {part}/4: the program has {:.1} MiB, Rinko {:.1} MiB", mib(at(part).0), mib(at(part).1));
     }
