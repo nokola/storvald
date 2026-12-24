@@ -2726,7 +2726,10 @@ View home {
   lines that place a widget by its outermost box (`Card first`), and
   `widget_depth(node)` in how many widgets' bodies a box's own line is:
   with the two, Pick goes from a tile's label to the line of the View
-  that places the tile.
+  that places the tile. `turbodot::box_lines::BoxLines` does that:
+  `picks_at(page, at)` gives the boxes at a place with their lines, the
+  one a person means first. Of a program that runs live,
+  `rinko ask "at 120,300"` tells the same.
 - **Where a name is written.** The same switch keeps
   `Compiled::written_names`, also for a file with a mistake:
   `written_names.at(text, byte)` says what the name at that place of the

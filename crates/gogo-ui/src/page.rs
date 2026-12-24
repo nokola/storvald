@@ -4689,6 +4689,18 @@ impl Page {
         self.drivers.iter().any(|driver| driver.root == root && driver.is_reversed)
     }
 
+    /// The box of a repeat's template that `node`, a box of a row, was copied
+    /// from; every other box itself. A row is a copy of the whole template, in
+    /// the same order.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) fn in_template(&self, node: NodeId) -> NodeId {
+        let template_of = |row: NodeId| self.repeats.iter().find(|repeat| repeat.node == self.nodes[row].parent).map(|repeat| (row, repeat.template));
+        match self.node_and_around(node).take_while(|at| at.index() != 0).find_map(template_of) {
+            Some((row, template)) => NodeId::from_index(template.index() + node.index() - row.index()),
+            None => node,
+        }
+    }
+
     /// Whether `node` is `root` or sits anywhere under it in the DECLARED
     /// tree (see `declared_parent`; the placed one is
     /// `Resolved::placed_is_under`) — a parent walk, because the arena's

@@ -52,6 +52,8 @@ struct Asker {
     pictures: Vec<PathBuf>,
     /// The pages move all the time, as a game's do.
     is_a_game: bool,
+    /// Where who asks works.
+    folder: String,
 }
 
 impl Asker {
@@ -60,7 +62,7 @@ impl Asker {
         let answers: Rc<RefCell<Vec<(u32, Answer)>>> = Rc::default();
         let (from, to) = (asked.clone(), answers.clone());
         let asks: Asks = Asks::new(move || from.borrow_mut().pop(), move |number, answer| to.borrow_mut().push((number, answer)));
-        Asker { program, asks, asked, answers, pictures: Vec::new(), is_a_game: false }
+        Asker { program, asks, asked, answers, pictures: Vec::new(), is_a_game: false, folder: "/games".to_string() }
     }
 
     /// The form, with three made-up notes.
@@ -79,7 +81,7 @@ impl Asker {
 
     /// Asks, and draws frames until the answer is there. Returns it.
     fn ask(&mut self, words: &[&str]) -> Answer {
-        self.asked.borrow_mut().push(Asked { number: 7, words: words.iter().map(|word| word.to_string()).collect(), folder: "/games".to_string() });
+        self.asked.borrow_mut().push(Asked { number: 7, words: words.iter().map(|word| word.to_string()).collect(), folder: self.folder.clone() });
         for _ in 0..1000 {
             let is_moving: bool = frame(&mut self.program) || self.is_a_game;
             if self.asks.is_busy() {
@@ -267,4 +269,48 @@ fn code_that_panicked_is_not_pressed() {
     assert!(asker.told(&["page"]).contains("no star number"), "the box over the page is told too");
     assert!(asker.refused(&["press", &name]).contains("until your next change"));
     asker.program.key(gogo_ui::Key::Enter, Mods::NONE);
+}
+
+/// `at` names the line that places a widget first, then the others there, from
+/// the top box down. While the file has a mistake, the page shows an older text.
+#[test]
+fn a_place_is_told_with_the_lines_that_wrote_it() {
+    let folder: PathBuf = std::env::temp_dir().join(format!("turbodot_at_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    let save = |file: &str, text: &str| std::fs::write(folder.join("ui").join(file), text).expect("the file can be written");
+    let own: &str = include_str!("../../../tests/loop_page/loop_test_page.gogo");
+    let line_of = |text: &str, words: &str| text.lines().position(|line| line.contains(words)).expect("the text has it") + 1;
+    let with_tile: String = format!("uses \"parts.gogo\"\n{}", own.replace("        gap 120\n", "        Tile first width=200, height=60\n        gap 40\n"));
+    save("parts.gogo", "widget Tile {\n    Row {\n        Button go text=\"Go\", width=80, height=40\n    }\n}\n");
+    save("loop_test_page.gogo", &with_tile);
+
+    let (mut program, _) = started::<Panics<1>>();
+    program.follow_page_files_in(&folder.join("ui"));
+    let mut asker: Asker = Asker::of(program);
+    asker.folder = folder.display().to_string();
+    (0..3).for_each(|_| _ = frame(&mut asker.program));
+
+    let placed: String = format!("ui/loop_test_page.gogo:{} Row first 8,8 200x60", line_of(&with_tile, "Tile first"));
+    let at_button: String = asker.told(&["at", "20,20"]);
+    let lines: Vec<&str> = at_button.lines().collect();
+    assert_eq!(lines[..3], [placed.as_str(), "ui/parts.gogo:3 Button first/go 8,8 80x40", "ui/parts.gogo:2 Row first 8,8 200x60"], "{at_button}");
+    assert_eq!(asker.told(&["at", "150,20"]).lines().next(), Some(placed.as_str()), "the widget, where its row is empty");
+    let field: String = asker.told(&["at", "20,130"]);
+    assert_eq!(field.lines().next(), Some(format!("ui/loop_test_page.gogo:{} Input field 8,124 320x40", line_of(&with_tile, "Input field")).as_str()), "{field}");
+    assert_eq!(asker.refused(&["at", "here"]), "`at here`: name a place, as `at 120,300`.");
+    assert_eq!(asker.refused(&["at", "9000,20"]), "Nothing is at 9000,20.");
+    asker.program.set_px_per_epx(gogo_ui::PxPerEpx(1.5));
+    (0..3).for_each(|_| _ = frame(&mut asker.program));
+    let in_pixels: String = asker.told(&["at", "30,195", "px"]);
+    assert_eq!(in_pixels.lines().next(), Some(format!("ui/loop_test_page.gogo:{} Input field 12,186 480x60 px", line_of(&with_tile, "Input field")).as_str()), "{in_pixels}");
+    assert_eq!(asker.refused(&["at", "9000,20px"]), "Nothing is at 9000,20 px.");
+    asker.program.set_px_per_epx(gogo_ui::PxPerEpx(1.0));
+    (0..3).for_each(|_| _ = frame(&mut asker.program));
+
+    save("loop_test_page.gogo", &with_tile.replace("        Tile first", "\n\n        Til first"));
+    assert_eq!(asker.told(&["at", "20,20"]), at_button, "the lines of the text the page shows");
+    let mut asker: Asker = Asker::of(asker.program);
+    assert_eq!(asker.told(&["at", "20,20"]), "Button first/go 8,8 80x40", "nobody read that text while it was in the file");
+    let _ = std::fs::remove_dir_all(&folder);
 }

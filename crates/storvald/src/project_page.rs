@@ -49,6 +49,7 @@ use crate::file_names::Made;
 use crate::file_page::{FilePage, PlaceLeft, PlaceToShow};
 use crate::home_page::project_name;
 use crate::kept_terminals::OpenTerminal;
+use crate::live_line::LiveLine;
 use crate::live_page::LivePage;
 use crate::live_program::LiveProgram;
 use crate::needed::{self, Needed};
@@ -62,7 +63,7 @@ use crate::session_watch::{Look, SessionWatch};
 use crate::sessions::{Session, chat_path, make_session, session_of_chat, sessions_of, stamp_now};
 use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
-use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
+use crate::side_rows::{List, RUN_LIVE, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
 use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
@@ -172,18 +173,22 @@ fn item_of(row: &SideRow, progress: Option<&Progress>, private: usize) -> Item {
         }
         // The last one has no row but with a field in it (`Naming::item`).
         RowKey::NewSession | RowKey::NewSessionInTerminal | RowKey::NewTerminal | RowKey::NewName => "action",
-        RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) => {
-            let icon: ImageKey = if matches!(row.key, RowKey::Terminal(_)) { icons::TERMINAL } else { icons::CLAUDE };
+        RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_) | RowKey::Terminal(_) | RowKey::LiveRun => {
+            let icon: ImageKey = match row.key {
+                RowKey::Terminal(_) => icons::TERMINAL,
+                RowKey::LiveRun => icons::LIVE,
+                _ => icons::CLAUDE,
+            };
             fields.push(("icon".to_string(), ItemValue::Picture(icon)));
             // What waits for the person stands out.
-            let (status, warning): (&str, &str) = if row.status == "asks" { ("", &row.status) } else { (&row.status, "") };
+            let (status, warning): (&str, &str) = if row.is_warning { ("", &row.status) } else { (&row.status, "") };
             fields.push(("status".to_string(), ItemValue::Str(status.to_string())));
             fields.push(("warning".to_string(), ItemValue::Str(warning.to_string())));
             "session"
         }
         RowKey::PrivateNote => "note",
         RowKey::Words(_) => "words",
-        RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) => {
+        RowKey::File(path) | RowKey::Todo(path) | RowKey::AiFile(path) | RowKey::Elsewhere(path) => {
             let name: &str = path.rsplit('/').next().unwrap_or(path);
             fields.push(("icon".to_string(), ItemValue::Picture(icon_of(name, row.is_leaf, progress.filter(|_| row.is_leaf)))));
             // A file that is there twice says that in the percent's place: one
@@ -305,6 +310,10 @@ pub struct ProjectPage {
     run_terminal: Option<u32>,
     /// Its program that can run live, for "Run live".
     live_program: Option<LiveProgram>,
+    /// What "Run live" says in the tree. `None`: it has no row.
+    live_line: Option<LiveLine>,
+    /// The open files that Files has under "Other open files".
+    files_elsewhere: Vec<String>,
     /// The rows the side pane has, in its order: every list's, whether it
     /// is open or not.
     side_rows: Vec<SideRow>,
@@ -433,6 +442,8 @@ impl ProjectPage {
             run_command: None,
             run_terminal: None,
             live_program: None,
+            live_line: None,
+            files_elsewhere: Vec::new(),
             side_rows: Vec::new(),
             reads_of_rows: 0,
             counted: HashMap::new(),
@@ -632,19 +643,25 @@ impl ProjectPage {
         let mut rows: Vec<SideRow> = Vec::new();
         if host.app.programs.is_some() {
             let running: Vec<&str> = self.terminals.iter().filter(|terminal| !terminal.is_asleep()).filter_map(|terminal| terminal.session.as_deref()).collect();
-            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }));
+            rows.append(&mut work_rows(Sessions { live: &self.live, saved: &self.sessions, kept: &self.kept, running: &running, chats: &self.chats, looks: &self.made_for_a_look }, self.live_line.as_ref()));
             rows.append(&mut terminal_rows(self.terminals.iter().filter(|terminal| terminal.session.is_none()).map(|terminal| (terminal.id, terminal.title.as_str(), terminal.opened.as_str()))));
         }
         self.are_todo_rows_stale = false;
         rows.append(&mut todo_rows(self.todo_paths().into_iter(), &self.done_todos, if self.todo_files.is_none() { LOOKING_NOTE } else { NO_TODO_NOTE }));
         rows.append(&mut ai_rows(&self.ai_files, self.is_private_ignored()));
-        let mut files: Vec<SideRow> = project_file_rows(&self.rows, self.files_note);
+        let elsewhere: Vec<String> = self.open_elsewhere(&rows);
+        let are_first_elsewhere: bool = self.files_elsewhere.is_empty() && !elsewhere.is_empty();
+        self.files_elsewhere = elsewhere;
+        let mut files: Vec<SideRow> = project_file_rows(&self.rows, &self.files_elsewhere, self.files_note);
         if let Some(naming) = &self.naming {
             naming.put_row(&mut files);
         }
         rows.append(&mut files);
         self.side_rows = rows;
         self.open_empty_earlier(host);
+        if are_first_elsewhere {
+            host.ui.set_opened(NAMES.lists, &ItemKey::from(&RowKey::other_open_files()), true);
+        }
         let items: Vec<Item> = self.side_rows.iter().map(|row| self.item(row)).collect();
         keeping_its_place(host, |host| {
             host.ui.set_items(NAMES.rows, &items).expect("each row has a key of its own");
@@ -982,8 +999,9 @@ impl ProjectPage {
     }
 
     /// In a new project, starts the session that makes it, in a chat
-    /// (`AppState::first_message`). The project is set up for Claude first, as
-    /// the new one it is: only its template is in it.
+    /// (`AppState::first_message`), and runs its program beside it. The project
+    /// is set up for Claude first, as the new one it is: only its template is in
+    /// it.
     ///
     /// Gotcha: only once the page's first rows are read. The sessions come with
     /// them, and one started before would not be among them.
@@ -994,6 +1012,7 @@ impl ProjectPage {
         }
         if let Some(session) = self.start_session(host, ShownIn::Chat) {
             host.app.chat(&self.folder, &session).say(message.as_str());
+            self.run_live_beside(host, &chat_path(&session));
         }
     }
 
@@ -1097,10 +1116,29 @@ impl ProjectPage {
         self.show_terminal(host, terminal.id);
     }
 
-    /// Shows "Run live" while the project has a program for it. The first press
-    /// gets what runs it.
-    fn show_run_live(&self, host: &mut Host<AppState>) {
-        host.ui.set_visible(NAMES.run_live, self.live_program.is_some() && host.app.programs.is_some());
+    /// What "Run live" says now. `None`: the project has no program for it, and
+    /// none that still runs.
+    fn live_line_now(&self, host: &Host<AppState>) -> Option<LiveLine> {
+        match host.app.live_run(&self.folder) {
+            Some(run) => Some(LiveLine::of(&run.borrow())),
+            None => (self.live_program.is_some() && host.app.programs.is_some()).then(LiveLine::default),
+        }
+    }
+
+    /// Has "Run live" say what the program does now.
+    ///
+    /// Needed beside `show_rows`: while crates are built it says another count
+    /// many times a second, in one row of thousands.
+    fn follow_live_run(&mut self, host: &mut Host<AppState>) {
+        let now: Option<LiveLine> = self.live_line_now(host);
+        if now == self.live_line {
+            return;
+        }
+        self.live_line = now;
+        let row: Option<&mut SideRow> = self.side_rows.iter_mut().find(|row| row.key == RowKey::LiveRun);
+        let Some((row, line)) = row.zip(self.live_line.as_ref()) else { return self.show_rows(host) };
+        row.show_live_line(line);
+        host.ui.set_item(NAMES.rows, &item_of(row, None, 0)).expect("a row as `show_rows` hands it");
     }
 
     /// Runs the project's program live in a pane of its own. One that runs
@@ -1117,6 +1155,32 @@ impl ProjectPage {
         self.open_file(host, LIVE_PATH.to_string());
         self.keep_file(host, LIVE_PATH);
         self.give_keyboard(host, LIVE_PATH);
+    }
+
+    /// Runs the program of a project that was just made, in a pane beside the
+    /// chat at `chat`, which keeps the keyboard. So the person sees that its
+    /// crates are built, and then the app change as Claude works.
+    fn run_live_beside(&mut self, host: &mut Host<AppState>, chat: &str) {
+        if self.live_program.is_none() || self.open_files.iter().any(|path| path == LIVE_PATH) {
+            return;
+        }
+        self.start_live(host);
+        self.open_files.push(LIVE_PATH.to_string());
+        self.show_open_files(host);
+        self.move_beside(host, LIVE_PATH, chat);
+        self.show_file_pages(host, false);
+        host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::from(chat)));
+    }
+
+    /// Moves the pane of `path` into a new group of tabs beside `beside`: at its
+    /// right, or under it in a room that is higher than wide.
+    fn move_beside(&self, host: &mut Host<AppState>, path: &str, beside: &str) {
+        let pane_of = |path: &str| ProjectPage::box_of(host, path).map(|(pane, _)| pane);
+        if let (Some(pane), Some(beside)) = (pane_of(path), pane_of(beside)) {
+            // The chat of a new project has no place on the screen yet.
+            let is_wide: bool = host.ui.layout().and_then(|layout| layout.try_rect(beside)).is_none_or(|room| room.w >= room.h);
+            host.ui.move_pane_beside(pane, beside, if is_wide { Side::Right } else { Side::Bottom });
+        }
     }
 
     /// Starts the live run of the project's program, or the one that is asleep.
@@ -1281,7 +1345,7 @@ impl ProjectPage {
 
     /// Says beside the project's name how much of all of it is done, and in
     /// each open file's pane what that one tracks.
-    fn show_totals(&self, host: &mut Host<AppState>) {
+    fn show_totals(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(NAMES.project_percent, &percent_text(self.progress("")));
         self.show_open_files(host);
     }
@@ -1298,7 +1362,7 @@ impl ProjectPage {
     }
 
     /// Hands the Dock a pane for each open file.
-    fn show_open_files(&self, host: &mut Host<AppState>) {
+    fn show_open_files(&mut self, host: &mut Host<AppState>) {
         // A chat and a terminal are called by their session: no name of theirs
         // is a file's.
         let files: Vec<&str> = self.open_files.iter().map(String::as_str).filter(|path| PaneKind::of(path) == PaneKind::File).collect();
@@ -1321,7 +1385,7 @@ impl ProjectPage {
                 let session: Option<&str> = session_of_chat(path).or_else(|| terminal?.session.as_deref());
                 let runs = |folder: &str| terminal.is_some_and(|terminal| !terminal.is_asleep()) || host.app.chats_of(&self.folder).any(|chat| chat.session == folder && chat.is_running());
                 let title_of = |folder: &str| self.sessions.iter().find(|session| session.folder == folder).map_or_else(|| folder.to_string(), if runs(folder) { Session::title_while_it_runs } else { Session::title });
-                let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| "Live".to_string()));
+                let title: Option<String> = session.map(title_of).or_else(|| Some(terminal?.title.clone())).or_else(|| is_live.then(|| RUN_LIVE.to_string()));
                 let path_line: &str = if title.is_some() { "gone" } else { "visible" };
                 // Small beside the name on the tab.
                 let folder: &str = if title.is_some() { "" } else { folder_beside(path, &files, self.shows_folder_names) };
@@ -1336,6 +1400,17 @@ impl ProjectPage {
             })
             .collect();
         host.ui.set_items(NAMES.open_files, &items).expect("each open file has a path of its own");
+        // Before the first rows nothing says which lists have them.
+        if self.left.is_none() && self.open_elsewhere(&self.side_rows) != self.files_elsewhere {
+            self.show_rows(host);
+        }
+    }
+
+    /// The open files that no list has a row of, when `rows` are those of the
+    /// lists but Files.
+    fn open_elsewhere(&self, rows: &[SideRow]) -> Vec<String> {
+        let is_elsewhere = |path: &&String| PaneKind::of(path) == PaneKind::File && !is_carried(path) && (Path::new(path).is_absolute() || is_in(path, LEFT_OUT)) && !rows.iter().any(|row| matches!(&row.key, RowKey::AiFile(file) if file == *path));
+        self.open_files.iter().filter(is_elsewhere).cloned().collect()
     }
 
     /// Gives each pane that shows and has no page yet its file's page.
@@ -1612,8 +1687,8 @@ impl ProjectPage {
         self.show_file_pages(host, false);
     }
 
-    /// Opens the file at `path`, at `line` when there is one, and gives it the
-    /// keyboard: where a name in another file leads.
+    /// Opens the file at `path`, at `line` when there is one, picks its row and
+    /// gives it the keyboard: where a name in another file leads.
     pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: Option<PlaceToShow>) {
         if !self.open_files.contains(&path) && !self.can_open(&path) {
             return;
@@ -1625,6 +1700,7 @@ impl ProjectPage {
             Some(line) => self.open_at(host, path.clone(), line),
             None => self.open_file(host, path.clone()),
         }
+        self.show_in_tree(host, &path);
         if has_page {
             self.give_keyboard(host, &path);
         }
@@ -1653,10 +1729,7 @@ impl ProjectPage {
                 self.temporary_files.push(path.clone());
                 self.show_open_files(host);
             }
-            if let (Some(pane), Some(beside)) = (pane_of(host, &path), pane_of(host, beside)) {
-                let is_wide: bool = host.ui.layout().map(|layout| layout.rect(beside)).is_none_or(|room| room.w >= room.h);
-                host.ui.move_pane_beside(pane, beside, if is_wide { Side::Right } else { Side::Bottom });
-            }
+            self.move_beside(host, &path, beside);
         }
         self.go_to(host, path, line);
     }
@@ -1706,9 +1779,8 @@ impl ProjectPage {
     /// the person closed stays closed: with none, no row is picked.
     fn show_in_tree(&mut self, host: &mut Host<AppState>, path: &str) {
         self.use_file(host, path.to_string());
-        if PaneKind::of(path) == PaneKind::Live {
-            // It has no row. An error: more than one key, which this is not.
-            let _ = host.ui.set_selected(NAMES.lists, &[]);
+        if PaneKind::of(path) == PaneKind::Live && ProjectPage::is_open(host, &RowKey::List(List::WorkingOn)) && self.has_row(&RowKey::LiveRun) {
+            self.pick_row(host, &RowKey::LiveRun);
             return;
         }
         let terminal: Option<&Arc<Terminal>> = terminal_of_path(path).and_then(|id| self.terminals.iter().find(|terminal| terminal.id == id));
@@ -1721,11 +1793,12 @@ impl ProjectPage {
             return;
         }
         let mut keys: Vec<RowKey> = host.ui.selected_keys(NAMES.lists).iter().filter_map(RowKey::of).filter(|key| key.path() == Some(path)).collect();
-        keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::AiFile(path.to_string())]);
+        keys.extend([RowKey::File(path.to_string()), RowKey::Todo(path.to_string()), RowKey::Elsewhere(path.to_string()), RowKey::AiFile(path.to_string())]);
         let shown: Option<RowKey> = keys.into_iter().find(|key| match key {
             // Its row may not be there yet: it lies in a closed folder.
             RowKey::File(_) => ProjectPage::is_open(host, &RowKey::List(List::Files)) && !Path::new(path).is_absolute() && !is_carried(path),
             RowKey::Todo(_) => ProjectPage::is_open(host, &RowKey::List(List::Todos)) && self.has_row(key),
+            RowKey::Elsewhere(_) => ProjectPage::is_open(host, &RowKey::List(List::Files)) && self.has_row(key),
             _ => ProjectPage::is_open(host, &RowKey::List(List::SkillsAndRules)) && self.has_row(key),
         });
         let Some(key) = shown else {
@@ -1885,7 +1958,7 @@ impl ProjectPage {
         self.to_count.retain(|path| !counted.contains_key(path) || saved_since.contains(path));
         self.show_run(host, read.run_command);
         self.live_program = read.live_program;
-        self.show_run_live(host);
+        self.live_line = self.live_line_now(host);
         if let Some(todo_files) = read.todo_files {
             self.todo_files = Some(todo_files);
             self.sum_folders();
@@ -2115,6 +2188,7 @@ impl Page<AppState> for ProjectPage {
             self.follow_sessions(host);
             self.follow_terminals(host);
             self.follow_chats(host);
+            self.follow_live_run(host);
         }
     }
 
@@ -2199,7 +2273,6 @@ impl Page<AppState> for ProjectPage {
             }
             if LiveProgram::is_told_by(&key) {
                 self.live_program = LiveProgram::of(&self.folder);
-                self.show_run_live(host);
             }
             let folder: &str = folder_of(&key);
             let is_looked_into: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.folders.contains(folder));
@@ -2376,6 +2449,7 @@ impl Page<AppState> for ProjectPage {
                     Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
+                    Some(RowKey::LiveRun) => self.run_live(host),
                     Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
                     Some(key) => {
                         if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {
@@ -2399,7 +2473,6 @@ impl Page<AppState> for ProjectPage {
             }
             Handler::SettingsOpened => host.nav.go(SettingsPage::default()),
             Handler::RunPressed => self.run(host),
-            Handler::RunLivePressed => self.run_live(host),
             Handler::NeededGot => needed::get(host, self.needed(host.app)),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::MemoryKeptInside => self.keep_memory(host),

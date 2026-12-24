@@ -261,8 +261,20 @@ impl LiveTemplate {
 
     /// Presses the program's page this far from its middle.
     pub fn press_near_middle(&mut self, x: f32, y: f32) {
+        let at: PointEpx = self.near_middle(x, y);
+        self.press_at(at);
+    }
+
+    /// Moves the mouse there.
+    pub fn point_near_middle(&mut self, x: f32, y: f32) {
+        let at: PointEpx = self.near_middle(x, y);
+        self.drawn.program.mouse_moved(at, program_clock(), Mods::NONE);
+        frame(&mut self.drawn.program);
+    }
+
+    fn near_middle(&self, x: f32, y: f32) -> PointEpx {
         let middle: PointEpx = live_rect(&self.drawn.program, LIVE.app).center();
-        self.press_at(PointEpx { x: middle.x + Epx(x), y: middle.y + Epx(y) });
+        PointEpx { x: middle.x + Epx(x), y: middle.y + Epx(y) }
     }
 
     fn press_at(&mut self, at: PointEpx) {
@@ -393,7 +405,19 @@ fn the_app_template_changes_while_it_runs() {
 
     // The new button does what its code says.
     app.press_near_middle(0.0, 18.0);
-    app.picture("forgotten", &field);
+    let forgotten: Vec<[u8; 4]> = app.picture("forgotten", &field);
+
+    // Pick outlines it, and a click opens its line, in a page that got it while
+    // it ran.
+    press(&mut app.drawn.program, LIVE.pick);
+    app.point_near_middle(0.0, 18.0);
+    app.wait(TIME_TO_CHANGE, |app| (Epx(20.0)..Epx(120.0)).contains(&live_rect(&app.drawn.program, LIVE.under_mouse).w));
+    app.picture("pick", &forgotten);
+    app.press_near_middle(0.0, 18.0);
+    let page: String = std::fs::read_to_string(app.folder.join("ui/home_page.gogo")).expect("the file is there");
+    let line: usize = page.find("Button forget").expect("it was saved");
+    app.wait(TIME_TO_CHANGE, |live| caret_in(&live.drawn.program, "ui/home_page.gogo") == Some(SourceByte(line)));
+    app.picture("picked", &forgotten);
 }
 
 /// Red when live code computes, lays out or hands on anything else than what

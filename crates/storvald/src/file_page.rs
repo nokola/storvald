@@ -24,6 +24,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use turbodot::gogo::{Key, Mods, NodeId, SourceByte, Syntax, WholeSizePx};
+use turbodot::box_lines::BoxLine;
 use turbodot::{ClipboardAct, FindBar, FindBarEvent};
 use turbodot::prelude::*;
 
@@ -31,7 +32,7 @@ use crate::cannot::{cannot, name_at};
 use crate::{AppState, UnsavedFile};
 use crate::merge::Keep;
 use crate::offer::{Offer, OwnFile, OwnKind, names_of_person, storvald_among};
-use crate::preview_page::{BoxLine, PreviewPage, is_gogo};
+use crate::preview_page::{PreviewPage, is_gogo};
 use crate::ai_files::path_text;
 use crate::kept_typing::Kept;
 use crate::project_files::{folder_of, is_in};

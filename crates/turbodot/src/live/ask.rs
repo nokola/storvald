@@ -1,5 +1,6 @@
 //! What somebody asks of a program that runs live (`rinko ask`): what its
-//! pages show, a press, letters, a key, a picture of its window.
+//! pages show, a press, letters, a key, a picture of its window, and which line
+//! wrote what is at a place of it.
 //!
 //! Needed so an AI agent, and a person in a terminal, tries a change in the
 //! program that is open, in milliseconds and with no eye on the screen.
@@ -14,11 +15,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gogo_ui::access::{AccessAsk, AccessNode, AccessRole, AccessValue, outline};
-use gogo_ui::{Epx, Key, Kind, Mods, NO_NODE, NO_STR, NodeId, Phase, PointEpx, RectEpx, drawn_box};
+use gogo_ui::{Epx, Key, Kind, Mods, NO_NODE, NO_STR, NodeId, Phase, PointEpx, PointPx, PxPerEpx, RectEpx, drawn_box};
+use gogo_ui::reload::WrittenPage;
 use rinko_player::Asked;
 
 use super::{LiveApp, is_code_stopped};
 use crate::Program;
+use crate::access::PageToRead;
+use crate::box_lines::{BoxLine, BoxLines};
 use crate::pages::{PageId, PageUi};
 
 /// A page that moves for longer than this after a press moves for good, as a
@@ -40,7 +44,7 @@ const MOST_LETTERS: usize = 80;
 const MOST_NAMES: usize = 30;
 
 /// What there is to ask.
-const KNOWN: &str = "`page`, `page <name>`, `press <name>`, `press <x>,<y>`, `type <text>`, `key <key>` and `picture <file.png>`";
+const KNOWN: &str = "`page`, `page <name>`, `press <name>`, `press <x>,<y>`, `at <x>,<y>`, `type <text>`, `key <key>` and `picture <file.png>`";
 
 /// What the loop does for an ask, with the keyboard's own way in and the
 /// window's GPU. It says when it is done (`Asks::is_done`).
@@ -60,6 +64,8 @@ enum Wish {
     Page(Option<String>),
     Press(String),
     PressAt(PointEpx),
+    /// Which boxes are there, for who works in this folder.
+    At(PlaceAsked, PathBuf),
     Type(String),
     /// With its name as it was written.
     Key(String, Key, Mods),
@@ -85,6 +91,8 @@ pub(crate) struct Asks {
     /// drawn since, or since this ask came.
     touched_at: Option<Instant>,
     frames: u32,
+    /// Where the boxes of the pages were written that `at` was asked of.
+    written: Vec<(PageId, WrittenPage)>,
     /// Where answers go.
     answer: Box<dyn Fn(u32, Result<String, String>)>,
     take: Box<dyn Fn() -> Option<Asked>>,
@@ -104,7 +112,7 @@ impl Asks {
     /// `take`: the next thing that is asked. `answer`: gets what there is to say
     /// to an ask, by its number, or why it is not done.
     pub(super) fn new(take: impl Fn() -> Option<Asked> + 'static, answer: impl Fn(u32, Result<String, String>) + 'static) -> Asks {
-        Asks { now: None, is_busy: false, touched_at: None, frames: 0, answer: Box::new(answer), take: Box::new(take) }
+        Asks { now: None, is_busy: false, touched_at: None, frames: 0, written: Vec::new(), answer: Box::new(answer), take: Box::new(take) }
     }
 
     /// Whether something is asked: the loop draws on until nothing is. Takes the
@@ -135,6 +143,12 @@ impl Asks {
     ///
     /// Returns what is left for the loop to do.
     pub(crate) fn go_on(&mut self, program: &mut Program<LiveApp>, is_moving: bool, can_draw: bool) -> Option<ForLoop> {
+        if let Some(Open { wish: Wish::At(at, folder), .. }) = &self.now {
+            // At once: who points with a mouse asks again and again.
+            let answer: Result<String, String> = boxes_text(program, &mut self.written, *at, folder);
+            self.close(answer);
+            return None;
+        }
         let open: &Open = self.now.as_ref()?;
         self.frames += 1;
         let has_shown: bool = self.frames >= FRAMES_TO_SHOW;
@@ -156,6 +170,7 @@ impl Asks {
                 return None;
             }
             Wish::Picture(_, file) => return Some(ForLoop::Picture(file)),
+            Wish::At(..) => return None,
             _ if is_code_stopped() => {
                 self.close(Err("The program's code panicked and hears nothing until your next change.".to_string()));
                 return None;
@@ -205,13 +220,48 @@ fn wish_of(asked: &Asked) -> Result<Wish, String> {
     match (what, rest.as_str()) {
         ("page", "") => Ok(Wish::Page(None)),
         ("page", name) => Ok(Wish::Page(Some(name.to_string()))),
-        ("press" | "type" | "key" | "picture", "") => Err(format!("`{what}` needs a word behind it. There is {KNOWN}.")),
+        ("press" | "at" | "type" | "key" | "picture", "") => Err(format!("`{what}` needs a word behind it. There is {KNOWN}.")),
         ("press", name) => Ok(place_of(name).map_or_else(|| Wish::Press(name.to_string()), Wish::PressAt)),
+        ("at", place) => PlaceAsked::of(place).map(|at| Wish::At(at, PathBuf::from(&asked.folder))).ok_or_else(|| format!("`at {place}`: name a place, as `at 120,300`.")),
         ("type", text) => Ok(Wish::Type(text.to_string())),
         ("key", name) => key_of(name).map(|(key, mods)| Wish::Key(name.to_string(), key, mods)),
         ("picture", file) if !Path::new(file).extension().is_some_and(|end| end.eq_ignore_ascii_case("png")) => Err(format!("`picture {file}`: name a .png file.")),
         ("picture", file) => Ok(Wish::Picture(file.to_string(), Path::new(&asked.folder).join(file))),
         _ => Err(format!("`{}` is nothing this program knows. There is {KNOWN}.", words.join(" "))),
+    }
+}
+
+/// A place in the window, from its top left corner, in the unit the answer is
+/// to have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PlaceAsked {
+    /// `120,300`.
+    Epx(PointEpx),
+    /// `120,300 px`: device pixels, as a picture of the window has them.
+    Px(PointPx),
+}
+
+impl PlaceAsked {
+    fn of(words: &str) -> Option<PlaceAsked> {
+        match words.strip_suffix("px") {
+            None => place_of(words).map(PlaceAsked::Epx),
+            Some(place) => place_of(place.trim_end()).map(|at| PlaceAsked::Px(PointPx::new(at.x.0, at.y.0))),
+        }
+    }
+
+    fn words(self) -> String {
+        match self {
+            PlaceAsked::Epx(at) => format!("{},{}", at.x.0, at.y.0),
+            PlaceAsked::Px(at) => format!("{},{} px", at.x.0, at.y.0),
+        }
+    }
+
+    /// `rect`, in the unit asked in: `48,253 264x52`, `72,380 396x78 px`.
+    fn rect_words(self, rect: &RectEpx, px_per_epx: PxPerEpx) -> String {
+        match self {
+            PlaceAsked::Epx(_) => rect_words(rect),
+            PlaceAsked::Px(_) => format!("{} px", rect_words(&RectEpx::new(rect.x.0 * px_per_epx.0, rect.y.0 * px_per_epx.0, rect.w.0 * px_per_epx.0, rect.h.0 * px_per_epx.0))),
+        }
     }
 }
 
@@ -277,6 +327,11 @@ fn rect_in_window(page: &PageUi, rect: &RectEpx) -> RectEpx {
     let from: PointEpx = page.to_window(PointEpx { x: rect.x, y: rect.y });
     let to: PointEpx = page.to_window(PointEpx { x: rect.right(), y: rect.bottom() });
     RectEpx { x: from.x + pose.x, y: from.y + pose.y, w: to.x - from.x, h: to.y - from.y }
+}
+
+/// `48,253 264x52`.
+fn rect_words(rect: &RectEpx) -> String {
+    format!("{},{} {}x{}", rect.x.0.round(), rect.y.0.round(), rect.w.0.round(), rect.h.0.round())
 }
 
 /// A box that is told of, one line.
@@ -391,7 +446,7 @@ fn page_text(program: &Program<LiveApp>, name: Option<&str>) -> Result<String, S
             _ => place_in_window(page, line.node),
         };
         let _ = match rect {
-            Some(rect) => write!(out, "{},{} {}x{}", rect.x.0.round(), rect.y.0.round(), rect.w.0.round(), rect.h.0.round()),
+            Some(rect) => write!(out, "{}", rect_words(&rect)),
             None => write!(out, "out of view"),
         };
         if focus == Some((line.page, line.node)) && line.read.as_ref().is_some_and(|node| node.takes_keys) {
@@ -403,6 +458,64 @@ fn page_text(program: &Program<LiveApp>, name: Option<&str>) -> Result<String, S
         let _ = writeln!(out, "… and {left_out} more. `page <name>` tells of one box and what is in it.");
     }
     Ok(out.trim_end().to_string())
+}
+
+/// What is at `at`, a line for each box, the one a person means first
+/// (`BoxLines::picks_at`): `ui/home_page.gogo:12 Button newGame 48,253 264x52`.
+/// `written`: what is known of the pages already.
+fn boxes_text(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage)>, asked: PlaceAsked, folder: &Path) -> Result<String, String> {
+    let at: PointEpx = match asked {
+        PlaceAsked::Epx(at) => at,
+        PlaceAsked::Px(at) => at / program.px_per_epx(),
+    };
+    let mut lines: Vec<String> = Vec::new();
+    // The topmost page first, and a child page before the box it is in.
+    for PageToRead { id, parent } in program.pages_to_read().into_iter().rev() {
+        let page: &PageUi = program.stack.get(id);
+        if page.box_at(at).is_none() {
+            continue;
+        }
+        let line_of = |node: NodeId, place: Option<String>| {
+            let name: Option<&str> = name_of(page, node);
+            let rect: Option<String> = place_in_window(page, node).map(|rect| asked.rect_words(&rect, program.px_per_epx()));
+            [place.as_deref(), Some(&format!("{:?}", page.page.nodes[node.index()].kind)), name, rect.as_deref()].into_iter().flatten().collect::<Vec<&str>>().join(" ")
+        };
+        match lines_of_page(program, written, id) {
+            Some((file, boxes)) => lines.extend(boxes.picks_at(page, at).into_iter().map(|(node, BoxLine { file: used, line })| {
+                line_of(node, Some(format!("{}:{line}", shown_path(program, used.as_deref().unwrap_or(&file), folder))))
+            })),
+            // Its file says something else for the moment.
+            None => {
+                let mut under: Vec<NodeId> = Vec::new();
+                page.boxes_at(at, &mut under);
+                lines.extend(under.iter().find(|node| page.shows_itself(**node)).map(|node| line_of(*node, None)));
+            }
+        }
+        if parent.is_none() && !lines.is_empty() {
+            break;
+        }
+    }
+    if lines.is_empty() { Err(format!("Nothing is at {}.", asked.words())) } else { Ok(lines.join("\n")) }
+}
+
+/// The file of page `id`, and where its boxes were written. Compiles the file
+/// unless `written` has it as the page shows it.
+fn lines_of_page(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage)>, id: PageId) -> Option<(String, BoxLines)> {
+    let page: &gogo_ui::Page = &program.stack.get(id).page;
+    let (files, _) = program.page_files();
+    if !written.iter().any(|(of, known)| *of == id && files.is_written_so(page, known)) {
+        written.retain(|(of, _)| *of != id);
+        written.push((id, files.written(page)?));
+    }
+    let (_, known) = written.iter().find(|(of, _)| *of == id)?;
+    let line_in = |file: Option<&str>, line: u32| Some(BoxLine { file: file.map(str::to_string), line });
+    Some((known.file.clone(), BoxLines::of(page.nodes.len(), &known.compiled, |node| known.node(page, node), line_in)))
+}
+
+/// The page file `name` as who works in `folder` writes it: `ui/menu.gogo`.
+fn shown_path(program: &Program<LiveApp>, name: &str, folder: &Path) -> String {
+    let file: PathBuf = program.page_files().1.map_or_else(|| PathBuf::from(name), |pages| pages.join(name));
+    file.strip_prefix(folder).unwrap_or(&file).display().to_string().replace('\\', "/")
 }
 
 /// `node`, with its texts cut unless they are asked for whole (`is_whole`), and

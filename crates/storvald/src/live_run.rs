@@ -5,6 +5,7 @@
 //!   Storvald                                rinko run --talk <folder>
 //!   LiveRun  -- "start_again", "stop" -->   starts the program, changes it,
 //!            -- {"set_text":{…}} ------->   shows a page as it is typed,
+//!            -- {"ask":{…}} ------------>   asks it what is at a place,
 //!     Said  <-- {"changed":{…}} ---------   says what happens, a line each
 //!     GuestBox <---- its pictures ------    the program
 //! ```
@@ -65,6 +66,17 @@ enum News {
     Panicked(Panic),
     Ended { code: Option<i32> },
     Failed(String),
+    Answered(Answer),
+}
+
+/// What the program answered to `LiveRun::ask`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Answer {
+    /// As the question had it.
+    pub number: u32,
+    pub text: String,
+    /// `false`: it has no answer, or ended before it had one.
+    pub is_done: bool,
 }
 
 /// How far a build is: so many of its steps are done.
@@ -162,13 +174,17 @@ pub struct Said {
     pub trouble: Option<String>,
     /// What the program printed, and what Rinko said as it failed.
     pub lines: VecDeque<String>,
+    /// The last answer to `LiveRun::ask`.
+    pub answer: Option<Answer>,
     /// How often any of this changed.
     pub version: u64,
+    /// How often that was an answer: nothing else is new then.
+    pub answer_count: u64,
 }
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
+        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), answer: None, version: 0, answer_count: 0 }
     }
 }
 
@@ -207,6 +223,10 @@ impl Heard for Said {
             News::Panicked(panic) => self.panic = Some(panic),
             News::Ended { code } => self.stage = Stage::Ended(code),
             News::Failed(why) => self.trouble = Some(why),
+            News::Answered(answer) => {
+                self.answer = Some(answer);
+                self.answer_count += 1;
+            }
         }
     }
 
@@ -455,6 +475,12 @@ impl LiveRun {
         }
     }
 
+    /// Asks the program that runs `words`, of `rinko ask`: `Said::answer` has what
+    /// it says, one for each `number`.
+    pub fn ask(&self, number: u32, words: &[&str]) {
+        self.talk.ask(&json!({ "ask": { "number": number, "words": words, "folder": self.on_disk.display().to_string() } }));
+    }
+
     /// The file `file` of the project says `text`, which nobody saved yet, and
     /// the running program shows it. `None`: it says what is on the disk again.
     /// Rinko keeps it for a program that starts again.
@@ -517,6 +543,8 @@ mod tests {
         assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reading your app's source")));
         waits.take(r#"{"changes_wait":null}"#);
         assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
+        let answered: Said = said(&[r#"{"answered":{"is_done":true,"number":7,"text":"ui/a.gogo:1 View"}}"#]);
+        assert_eq!((answered.answer, answered.answer_count), (Some(Answer { number: 7, text: "ui/a.gogo:1 View".to_string(), is_done: true }), 1));
         assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);
         assert_eq!(said(&["Compiling moon", r#"{"new_news":1}"#]).stage, Stage::Prepares(String::new()), "passed over");
     }

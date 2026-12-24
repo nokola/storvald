@@ -52,7 +52,7 @@
 
 use std::cell::RefCell;
 
-use crate::compile::{BuiltNumbers, CompileOptions, Loader, compile_keeping_numbers};
+use crate::compile::{BuiltNumbers, CompileOptions, Compiled, Loader, compile_keeping_numbers};
 use crate::diag::{Diagnostic, Severity, has_errors};
 #[cfg(feature = "hot-reload")]
 use crate::input::Input;
@@ -208,9 +208,11 @@ fn tables_of(baked: &BuildTables<'_>) -> (RefCell<Keys>, RefCell<Images>) {
 
 /// `recompile`, also handing back the files the compile read through
 /// `uses`.
-fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>) -> Result<(Page, Vec<String>), Vec<Diagnostic>> {
+///
+/// `keeps_word_lines`: see `CompileOptions`.
+fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>, keeps_word_lines: bool) -> Result<Compiled, Vec<Diagnostic>> {
     let (keys, images): (RefCell<Keys>, RefCell<Images>) = tables_of(baked);
-    let options = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), require_keys: baked.require_keys, source_name, refuse_new_keys_and_pictures: true, built_widget_code: Some(baked.widgets_with_code), ..CompileOptions::default() };
+    let options = CompileOptions { behaviors: baked.behaviors, keys: Some(&keys), images: Some(&images), require_keys: baked.require_keys, source_name, refuse_new_keys_and_pictures: true, built_widget_code: Some(baked.widgets_with_code), keeps_word_lines, ..CompileOptions::default() };
     // Built page of this file: its strings and arrangements keep their
     // numbers, which program's code holds (`Anim`, `Theme`,
     // `Arrangement`, `<Widget>Arrangement`, `<Widget>Anim`).
@@ -219,7 +221,7 @@ fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &
     if has_errors(&compiled.diags) {
         return Err(compiled.diags.into_iter().filter(|d| d.severity == Severity::Error).collect());
     }
-    Ok((compiled.page, compiled.uses))
+    Ok(compiled)
 }
 
 /// Compiles `source` (called `source_name` in diagnostics, e.g.
@@ -229,7 +231,7 @@ fn compile_against(source: &str, source_name: &str, loader: Loader<'_>, baked: &
 /// `/key` not in the build (G8004), a picture not in the build (G2021) or
 /// an `atlas` line that is not the build's (G2022).
 pub fn recompile(source: &str, source_name: &str, loader: Loader<'_>, baked: &BuildTables<'_>) -> Result<Page, Vec<Diagnostic>> {
-    compile_against(source, source_name, loader, baked).map(|(page, _)| page)
+    compile_against(source, source_name, loader, baked, false).map(|compiled| compiled.page)
 }
 
 /// Why two pages are not the same list of nodes (`same_shape`,
@@ -1019,6 +1021,45 @@ impl Reloader {
         let _ = (page, runtime);
         Ok(false)
     }
+
+    /// Where the boxes of `page` were written: compiles its file once more.
+    /// `None`: it follows no file, or the file says something else than the
+    /// page shows, as after a save with a mistake.
+    ///
+    /// Needed by a tool that goes from a box of a program that runs to the line
+    /// that wrote it: a built page has each box's line and not its file.
+    #[cfg(feature = "hot-reload")]
+    pub fn written(&self, page: &Page) -> Option<WrittenPage> {
+        self.live.as_ref()?.written(page)
+    }
+
+    /// Whether `written` is what this page shows now.
+    #[cfg(feature = "hot-reload")]
+    pub fn is_written_so(&self, page: &Page, written: &WrittenPage) -> bool {
+        written.follows == (page.follows.file, page.follows.text)
+    }
+}
+
+/// Where the boxes of a page were written (`Reloader::written`).
+#[cfg(feature = "hot-reload")]
+pub struct WrittenPage {
+    /// The page's file, as the `ui` folder names it.
+    pub file: String,
+    /// The file as compiled again, with where each box was written. It numbers
+    /// the boxes in its own order (`node`).
+    pub compiled: Compiled,
+    numbers: NewNumbers,
+    /// `Follows::file` and `Follows::text` of the page.
+    follows: (u32, u64),
+}
+
+#[cfg(feature = "hot-reload")]
+impl WrittenPage {
+    /// Which box of `compiled` the box `node` of `page` is: of a row that of the
+    /// template it was copied from. `None`: the page made it itself.
+    pub fn node(&self, page: &Page, node: NodeId) -> Option<NodeId> {
+        self.numbers.of(page.in_template(node))
+    }
 }
 
 #[cfg(feature = "hot-reload")]
@@ -1029,9 +1070,10 @@ mod live {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
-    use super::{BuildTables, BuiltPage, Follows, Refused, Sources, TextStamp, Why, bring_in_step, compile_against, numbered_as, same_shape};
-    use crate::compile::{CompileOptions, compile_with};
+    use super::{BuildTables, BuiltPage, Follows, Refused, Sources, TextStamp, Why, WrittenPage, bring_in_step, compile_against, numbered_as, same_shape};
+    use crate::compile::{Compiled, CompileOptions, compile_with};
     use crate::diag::{Severity, has_errors};
+    use crate::new_numbers::NewNumbers;
     use crate::page::{BehaviorSpec, Page, StaticPage};
     use crate::runtime::Runtime;
 
@@ -1306,8 +1348,8 @@ mod live {
             let sources: Sources = self.sources.clone();
             let loader = move |rel: &str| sources.read(rel);
             let (result, uses): (Result<Page, Why>, Option<Vec<String>>) = match (self.build, self.files[at].built.is_some()) {
-                (Some(build), true) => match compile_against(&text, &name, &loader, build) {
-                    Ok((page, uses)) => (Ok(page), Some(uses)),
+                (Some(build), true) => match compile_against(&text, &name, &loader, build, false) {
+                    Ok(compiled) => (Ok(compiled.page), Some(compiled.uses)),
                     Err(errors) => (Err(Why::Errors(errors)), None),
                 },
                 // A page the host compiled itself: no build to index, so
@@ -1372,6 +1414,25 @@ mod live {
                 None => 0,
             };
             page.follows = Follows { file: at as u32 + 1, text: stamp, seen: self.count(), ..Follows::default() };
+        }
+
+        pub(super) fn written(&self, page: &Page) -> Option<WrittenPage> {
+            let at: usize = (page.follows.file as usize).checked_sub(1)?;
+            if self.stamp_now(at) != Some(page.follows.text) {
+                return None;
+            }
+            let file: &File = &self.files[at];
+            let text: String = self.sources.read(&file.name)?;
+            let loader = |rel: &str| self.sources.read(rel);
+            let compiled: Compiled = match self.build {
+                Some(build) if file.built.is_some() => compile_against(&text, &file.name, &loader, build, true).ok()?,
+                _ => {
+                    let options = CompileOptions { source_name: &file.name, behaviors: &self.host.behaviors, require_keys: self.host.require_keys, keeps_word_lines: true, ..CompileOptions::default() };
+                    Some(compile_with(&text, &loader, options)).filter(|compiled| !has_errors(&compiled.diags))?
+                }
+            };
+            let numbers: NewNumbers = crate::reshape::new_numbers(page, &compiled.page);
+            Some(WrittenPage { file: file.name.clone(), compiled, numbers, follows: (page.follows.file, page.follows.text) })
         }
 
         pub(super) fn refresh(&mut self, page: &mut Page, runtime: &mut Runtime) -> Result<bool, Refused> {

@@ -85,9 +85,10 @@ fn with_own_files(name: &str, rule: &str) -> (Place, Program<AppState>) {
     (place, program)
 }
 
-/// What the rows with the name `name` say beside it, from the first on.
+/// What the rows of "Skills & rules" with the name `name` say beside it, from the
+/// first on. An open file that is in no list any more has a row elsewhere.
 fn beside(program: &Program<AppState>, name: &str) -> Vec<String> {
-    page(program).side_rows().iter().filter(|row| row.title == name).map(|row| row.status.clone()).collect()
+    page(program).side_rows().iter().filter(|row| row.title == name && matches!(row.key, RowKey::AiFile(_))).map(|row| row.status.clone()).collect()
 }
 
 /// What the line over the open file at `path` says in the place of a path.
@@ -173,6 +174,7 @@ fn the_persons_own_rule_is_used_and_can_go() {
     assert_eq!(std::fs::read_to_string(removed.join("rules/human/treat-repos-as-public.md")).expect("kept"), "# My own words");
     program.files_changed(&[PathBuf::from(&rule)]);
     until(&mut program, |program| beside(program, NAME) == [""]);
+    assert!(page(&program).side_rows().iter().any(|row| row.key == RowKey::Elsewhere(rule.clone())), "its tab is still open");
 
     // The same words, as when a new version came with theirs: there is nothing
     // more to offer.

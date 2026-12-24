@@ -27,7 +27,7 @@ pub fn show(news: News) {
                 eprintln!("    {name} ({}:{line})", shown::path(Path::new(file)));
             }
         }
-        News::CargoSays(_) | News::Builds { .. } | News::Ended { code: Some(0) } => {}
+        News::CargoSays(_) | News::Builds { .. } | News::Ended { code: Some(0) } | News::Answered { .. } => {}
         News::Ended { code } => eprintln!("rinko: your app ended{}. Save a change to start your app again.", code.map(|code| format!(" with {code}")).unwrap_or_default()),
         News::Failed(why) => eprintln!("rinko: {why}"),
         News::LostConnection => eprintln!("rinko lost the connection to your app. Save a change to start your app again."),

@@ -75,7 +75,7 @@ impl Naming {
         let Named::New(_, folder) = &self.named else { return };
         let folder: RowKey = row_of(folder);
         let Some(at) = files.iter().position(|row| row.key == folder) else { return };
-        files.insert(at + 1, SideRow { key: RowKey::NewName, level: files[at].level + 1, is_leaf: true, title: String::new(), count: None, status: String::new() });
+        files.insert(at + 1, SideRow::leaf(RowKey::NewName, files[at].level + 1, ""));
     }
 
     /// The row `row` as the tree takes it, with the field. `None`: another row
@@ -137,7 +137,7 @@ pub(super) fn menu_fields(key: &RowKey) -> Vec<(String, ItemValue)> {
     match key {
         RowKey::List(list) => vec![("can_make".to_string(), shown(*list == List::Files))],
         // A file Storvald carries lies nowhere the person could go.
-        RowKey::File(_) | RowKey::Todo(_) | RowKey::AiFile(_) => vec![("can_change".to_string(), shown(matches!(key, RowKey::File(_)))), ("has_path".to_string(), shown(key.path().is_some_and(|path| !is_carried(path))))],
+        RowKey::File(_) | RowKey::Todo(_) | RowKey::AiFile(_) | RowKey::Elsewhere(_) => vec![("can_change".to_string(), shown(matches!(key, RowKey::File(_)))), ("has_path".to_string(), shown(key.path().is_some_and(|path| !is_carried(path))))],
         _ => Vec::new(),
     }
 }

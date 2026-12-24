@@ -1197,6 +1197,12 @@ impl<A: App> Program<A> {
         }
     }
 
+    /// What keeps the pages in step with their files, and the folder of those.
+    #[cfg(feature = "live")]
+    pub(crate) fn page_files(&self) -> (&Reloader, Option<&Path>) {
+        (&self.reload, self.page_folder.as_deref())
+    }
+
     /// Calls `wake`, from another thread, each time a picture a text
     /// named by address lands (Markdown's `![words](address)`).
     ///

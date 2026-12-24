@@ -14,17 +14,21 @@ use std::rc::Rc;
 
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
+use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx, SizeEpx};
 use turbodot::inside::GuestPlace;
+use turbodot::MarkLook;
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
+use crate::live_pick::{LiveBox, LivePick};
+use crate::live_run::{Answer, Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
 use crate::live_words::Words;
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
+use crate::pick_tool::Picking;
 use crate::project_files::key_of;
 use crate::project_page::ProjectPage;
 use crate::screen_size::{fit_in, picks_are_settings, screen_of};
@@ -53,8 +57,9 @@ picks_are_settings!(Size, Orientation);
 /// What the page shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
-    /// `Said::version`.
+    /// `Said::version`, without the answers.
     version: u64,
+    is_running: bool,
     /// The person has not started it since Storvald did (`LiveRun::is_asleep`).
     is_asleep: bool,
     place: Option<GuestPlace>,
@@ -62,6 +67,7 @@ struct Look {
     is_console: bool,
     /// The program can't be shown here (`LiveRun::is_of_another_version`).
     is_of_another_version: bool,
+    has_shown_itself: bool,
     picks: LiveLook,
     missing: Missing,
 }
@@ -83,13 +89,25 @@ pub struct LivePage {
     waits_for_window: bool,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
+    pick: LivePick,
+    /// Pick's cover lies over the program and takes the mouse.
+    has_cover: bool,
+    /// How large the program's box was when it was laid out last.
+    app_size: SizeEpx,
+}
+
+impl Look {
+    /// The program is here and answers what is at a place of it.
+    fn can_pick(&self) -> bool {
+        self.is_running && self.has_shown_itself && !self.is_of_another_version && self.place == Some(GuestPlace::Inside)
+    }
 }
 
 impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due }
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, pick: LivePick::default(), has_cover: false, app_size: SizeEpx::ZERO }
     }
 
     /// Gives the program the keyboard: its pane was picked.
@@ -128,7 +146,7 @@ impl LivePage {
         let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
         let is_console: bool = is_ready && has_output && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
-        let look: Look = Look { version: said.version, is_asleep: run.is_asleep(), place: run.place(), is_console, is_of_another_version, picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -151,15 +169,76 @@ impl LivePage {
                 host.ui.set_visible(NAMES.needed.root, false);
             }
             show(host, &said, &look);
+            self.pick.boxes_move();
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
         self.log_end.keep_of_new_text(host.ui, NAMES.build_log, is_news);
     }
 
+    /// Whether the program can be picked in now.
+    fn can_pick(&self) -> bool {
+        self.look.is_some_and(|look| look.can_pick())
+    }
+
+    /// Turns Pick on or off, whose cover over the program takes the mouse.
+    fn set_picking(&mut self, host: &mut Host<AppState>, picking: Picking) {
+        self.pick.set(picking);
+        host.ui.set_checked(NAMES.pick, self.pick.tool.is_on());
+    }
+
+    /// Pick is on while Ctrl is held with the mouse over the program, unless its
+    /// button has it on (`PickTool::follow_ctrl`).
+    fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick());
+        if let Some(picking) = self.pick.tool.follow_ctrl(host.device.mods().ctrl, over_app, dt_sec) {
+            self.set_picking(host, picking);
+        }
+    }
+
+    /// Takes in what the program said is at a place of it, asks the next
+    /// question, and draws the outlines.
+    fn follow_pick(&mut self, host: &mut Host<AppState>) {
+        let can_pick: bool = self.can_pick();
+        let has_cover: bool = can_pick && self.pick.tool.is_on();
+        host.ui.set_visible(NAMES.picker, has_cover);
+        if !std::mem::replace(&mut self.has_cover, has_cover) && has_cover {
+            // The mouse may be at rest: no hover says where it is.
+            self.pick.point(mouse_over_app(host).map(|at| self.run.borrow().app.place_in_guest(at)));
+        }
+        if !can_pick {
+            self.pick.forget_questions();
+        }
+        let answer: Option<Answer> = self.run.borrow().said().answer.clone();
+        let picked: Option<LiveBox> = answer.and_then(|answer| self.pick.hear(&answer).cloned());
+        let run = self.run.borrow();
+        if can_pick && let Some((number, at)) = self.pick.next_question() {
+            run.ask(number, &["at", &format!("{},{}", at.x.0, at.y.0), "px"]);
+        }
+        let whole: RectEpx = RectEpx::new(0.0, 0.0, self.app_size.w.0, self.app_size.h.0);
+        let outlines = self.pick.outlines(|rect| run.app.rect_in_box(rect).intersect(&whole));
+        let mut marks: Vec<(NodeId, MarkLook)> = Vec::new();
+        for (node, outline) in [NAMES.picked, NAMES.under_mouse].into_iter().zip(outlines) {
+            host.ui.set_visible(node, outline.is_some());
+            let Some((rect, look)) = outline else { continue };
+            for (key, value) in [(prop::MARGIN_LEFT, rect.x), (prop::MARGIN_TOP, rect.y)] {
+                host.ui.runtime.set_prop(node, key, value);
+            }
+            host.ui.runtime.set_prop(node, prop::WIDTH, Sizing::Exact(rect.w));
+            host.ui.runtime.set_prop(node, prop::HEIGHT, Sizing::Exact(rect.h));
+            marks.push((node, look));
+        }
+        host.ui.set_marks(&marks);
+        let place: Option<(String, u32)> = picked.map(|picked| (place_in_project(&run.on_disk, &picked.file).0, picked.line));
+        drop(run);
+        if let Some((path, line)) = place {
+            self.go_to(host, path, line);
+        }
+    }
+
     /// Gives the program the size picked: that of its room, or a screen's. A
     /// screen is drawn as many pixels large as it takes here, so the program
     /// draws each of them itself and nothing is blurred.
-    fn size_app(&self, host: &mut Host<AppState>) {
+    fn size_app(&mut self, host: &mut Host<AppState>) {
         let LiveLook { size, orientation, .. } = host.app.settings.live;
         let Some(room) = host.ui.layout().map(|layout| layout.rect(NAMES.room)).filter(|room| room.w > Epx::ZERO && room.h > Epx::ZERO) else { return };
         let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
@@ -169,16 +248,24 @@ impl LivePage {
             let px = |side: Epx| (side.0 * of_screen.0).round() as u32;
             (WholeSizePx::new(px(screen.w), px(screen.h)).at_least_one(), of_screen)
         });
-        let rt = &mut host.ui.runtime;
-        match on_screen {
-            None => {
-                rt.set_prop(NAMES.app, prop::WIDTH, Sizing::Fill(1.0));
-                rt.set_prop(NAMES.app, prop::HEIGHT, Sizing::Fill(1.0));
+        if let Some(app) = host.ui.layout().map(|layout| layout.rect(NAMES.app)) {
+            let size: SizeEpx = SizeEpx { w: app.w, h: app.h };
+            if std::mem::replace(&mut self.app_size, size) != size {
+                self.pick.boxes_move();
             }
+        }
+        let rt = &mut host.ui.runtime;
+        let mut size_boxes = |width: Sizing, height: Sizing| {
+            for node in [NAMES.app.node(), NAMES.picker] {
+                rt.set_prop(node, prop::WIDTH, width);
+                rt.set_prop(node, prop::HEIGHT, height);
+            }
+        };
+        match on_screen {
+            None => size_boxes(Sizing::Fill(1.0), Sizing::Fill(1.0)),
             Some((size, _)) => {
                 let [w, h]: [Epx; 2] = [size.w, size.h].map(|side| Epx(side as f32 / px_per_epx.0));
-                rt.set_prop(NAMES.app, prop::WIDTH, Sizing::Exact(w));
-                rt.set_prop(NAMES.app, prop::HEIGHT, Sizing::Exact(h));
+                size_boxes(Sizing::Exact(w), Sizing::Exact(h));
                 rt.set_prop(NAMES.edge, prop::WIDTH, Sizing::Exact(w + EDGE * 2.0));
                 rt.set_prop(NAMES.edge, prop::HEIGHT, Sizing::Exact(h + EDGE * 2.0));
             }
@@ -196,6 +283,12 @@ impl LivePage {
     }
 }
 
+/// Where the mouse is in the program's box.
+fn mouse_over_app(host: &Host<AppState>) -> Option<PointEpx> {
+    let app: RectEpx = host.ui.layout()?.rect(NAMES.app);
+    host.device.mouse_at().filter(|at| app.contains(*at)).map(|at| at - app.origin())
+}
+
 /// Shows how far the run is, what can be done with it, and what it printed.
 fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     let Look { is_asleep, place, is_console, is_of_another_version, picks, .. } = *look;
@@ -207,13 +300,14 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     show_words(host, &words, said, is_console);
     host.ui.set_text(NAMES.start_again, if is_asleep { "Run live" } else { "Start again" });
     host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
-    let off: [(NodeId, bool); 5] = [
+    let off: [(NodeId, bool); 6] = [
         (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
         (NAMES.start_again, is_prepared),
         (NAMES.stop, !runs && !is_prepared),
         // It shows whatever the button says.
         (NAMES.output, is_console || is_asleep),
         (NAMES.tests, is_asleep),
+        (NAMES.pick, !look.can_pick()),
     ];
     let of_screen = NAMES.orientation.radios().iter().map(|radio| (*radio, picks.size == PreviewSize::Fill));
     for (node, is_off) in off.into_iter().chain(of_screen) {
@@ -222,6 +316,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.pick(NAMES.size, Size::from(picks.size));
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
+    host.ui.set_visible(NAMES.pick, look.has_shown_itself && !is_of_another_version);
 
     let why_again: String = said.started_again.as_ref().filter(|_| runs).map(start_in_markdown).unwrap_or_default();
     if host.ui.source_of(NAMES.why_again) != Some(&why_again) {
@@ -365,7 +460,7 @@ impl Page<AppState> for LivePage {
     type Handler = Handler;
 
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        for node in [NAMES.app.node(), NAMES.edge] {
+        for node in [NAMES.app.node(), NAMES.picker, NAMES.edge] {
             host.ui.runtime.set_prop(node, prop::HALIGN, Halign::Center);
             host.ui.runtime.set_prop(node, prop::VALIGN, Valign::Center);
         }
@@ -378,13 +473,15 @@ impl Page<AppState> for LivePage {
         self.follow(host);
     }
 
-    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+    fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         self.is_output_new = false;
         self.follow(host);
+        self.follow_ctrl(host, dt_sec);
+        self.follow_pick(host);
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.waits_for_window || self.is_output_new
+        self.waits_for_window || self.is_output_new || self.pick.needs_frames()
     }
 
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
@@ -400,7 +497,35 @@ impl Page<AppState> for LivePage {
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::App => self.run.borrow_mut().app.handle(event.kind),
+            Handler::App => {
+                if let EventKind::Key { .. } = event.kind {
+                    self.pick.tool.typed(mouse_over_app(host));
+                }
+                self.run.borrow_mut().app.handle(event.kind);
+            }
+            Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
+            Handler::PickHovered => {
+                let EventKind::Hover(phase, sample) = event.kind else { return };
+                self.pick.point((phase == HoverPhase::Over).then(|| self.run.borrow().app.place_in_guest(sample.at)));
+            }
+            // The box there, and at the next click the one under it. Pick stays on
+            // until it is turned off, for one box after another.
+            Handler::PickPressed => {
+                let EventKind::Pointer(Phase::Up, sample) = event.kind else { return };
+                let on_it: PointPx = self.run.borrow().app.place_in_guest(sample.at);
+                self.pick.click(sample.at, on_it);
+            }
+            // The program scrolls under the cover, or zooms: Ctrl turned Pick on as
+            // it went down, before the wheel turned.
+            Handler::PickTurned => {
+                let EventKind::Wheel { mods, .. } = event.kind else { return };
+                self.run.borrow_mut().app.handle(event.kind);
+                self.pick.scrolls();
+                if mods.ctrl {
+                    self.pick.tool.ctrl_zooms();
+                    self.follow_ctrl(host, 0.0);
+                }
+            }
             Handler::SizePicked(size) => {
                 LivePage::keep_pick(host, |picks| picks.size = size.into());
                 self.size_app(host);
@@ -432,6 +557,7 @@ impl Page<AppState> for LivePage {
         }
         // What the press did shows in this frame.
         self.follow(host);
+        self.follow_pick(host);
     }
 }
 

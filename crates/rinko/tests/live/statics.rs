@@ -89,10 +89,12 @@ fn main() {
 #[test]
 fn live_and_compiled_code_share_the_statics_in_generic_functions() {
     write_all(&folder_of("live-statics/counts"), &[("Cargo.toml", &package("counts")), ("src/lib.rs", COUNTS)]);
-    let live = Live::start_with("live-statics", PROGRAM, "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]");
+    // Not `start_with`: the program of this test's last run has printed all it
+    // prints before the project is read.
+    let live = Live::begin("live-statics", PROGRAM, "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]");
     for counts in ["[1, 2, 100, 1] [1, 3] [1, 1, 1]", "[2, 4, 101, 2] [2, 7] [2, 2, 2]", "[3, 6, 102, 3] [3, 11] [3, 3, 3]"] {
-        let printed: String = live.until_printed("counts =");
-        assert_eq!(printed, format!("counts = {counts}"));
+        let printed: News = live.until(TIME_TO_START, |news| matches!(news, News::Printed { .. }));
+        assert!(matches!(&printed, News::Printed { line, .. } if *line == format!("counts = {counts}")), "{printed:?}");
     }
 }
 

@@ -67,6 +67,9 @@ pub enum News {
     Ended { code: Option<i32> },
     /// Something went wrong that is no mistake in the source.
     Failed(String),
+    /// The answer to `Ask::Question`, or that there is none (`is_done`): the
+    /// program is gone, or does not know.
+    Answered { number: u32, text: String, is_done: bool },
     /// The program runs, and hears and says nothing any more.
     LostConnection,
 }
@@ -94,6 +97,9 @@ pub enum Ask {
     Stop,
     /// Words for the program (`ask`). The door hears the answer.
     ToProgram(Asked),
+    /// As `ToProgram`, and the answer is news (`News::Answered`), one for each.
+    /// It waits for no edit: who points with a mouse asks again and again.
+    Question(Asked),
     /// The door hears of this number when everything before it is done.
     Echo(u32),
     /// Ends the program and the session.
@@ -173,7 +179,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -190,6 +196,10 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
 pub(crate) fn give_memory_back() {
     mimalloc::collect(true);
 }
+
+/// In the number of an ask the program gets: it is a question (`Ask::Question`),
+/// and none of the door's, which counts from 1.
+const IS_QUESTION: u32 = 1 << 31;
 
 /// A panic is on its way to ending the program for a moment, and that moment
 /// is long enough for a change to come in.
@@ -232,6 +242,8 @@ struct Session<N> {
     waits_for_left_out: bool,
     /// The numbers of `Ask::Echo` that wait with it.
     echoes: Vec<u32>,
+    /// The numbers of `Ask::Question` the program has not answered yet.
+    questions: Vec<u32>,
     /// How many times in a row a change made Rinko panic.
     panics: u32,
     /// An editor's texts that wait for the project.
@@ -385,7 +397,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         sent.map_err(|why| why.to_string())?;
         self.player = Some(player);
-        self.door.program_changed(true);
+        self.program_changed(true);
         Ok(())
     }
 
@@ -514,6 +526,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     edited.add_file(file);
                 }
             },
+            Event::Ask(Ask::Question(asked)) => self.ask_program(asked),
             Event::Ask(ask) => {
                 // Whoever saves and then asks means the saved code.
                 if let Some(files) = edited.take() {
@@ -528,10 +541,36 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         Ok(None)
     }
 
+    /// Hands the program a question whose answer is news.
+    fn ask_program(&mut self, asked: Asked) {
+        let number: u32 = asked.number;
+        match &mut self.player {
+            Some(player) => {
+                self.questions.push(number);
+                _ = player.send(&ToPlayer::Ask(Asked { number: number | IS_QUESTION, ..asked }));
+            }
+            None => (self.on_news)(News::Answered { number, text: String::new(), is_done: false }),
+        }
+    }
+
+    /// The program is gone, with what it was asked. `is_new_one_there`: another
+    /// one runs in its place.
+    fn program_changed(&mut self, is_new_one_there: bool) {
+        self.door.program_changed(is_new_one_there);
+        self.drop_questions();
+    }
+
+    /// Whoever asked hears that no answer comes.
+    fn drop_questions(&mut self) {
+        for number in mem::take(&mut self.questions) {
+            (self.on_news)(News::Answered { number, text: String::new(), is_done: false });
+        }
+    }
+
     /// Returns whether everything is over.
     fn answer(&mut self, ask: Ask) -> Result<bool, String> {
         match ask {
-            Ask::SetText { .. } | Ask::ForgetText { .. } => {}
+            Ask::SetText { .. } | Ask::ForgetText { .. } | Ask::Question(_) => {}
             Ask::StartAgain => self.start()?,
             Ask::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
             Ask::ToProgram(asked) => match &mut self.player {
@@ -719,7 +758,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             Said::Message(FromPlayer::Applied { why_not: Some(_), .. }) if self.last.take().is_some() => {
                 self.player.take().into_iter().for_each(Player::end);
                 self.player_count += 1;
-                self.door.program_changed(false);
+                self.program_changed(false);
                 (self.on_news)(News::Step("reading your app's source".into()));
             }
             Said::Message(FromPlayer::Applied { change, why_not }) => {
@@ -745,19 +784,27 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     player.end();
                 }
                 self.player_count += 1;
-                self.door.program_changed(false);
+                self.program_changed(false);
                 (self.on_news)(News::Ended { code: Some(code) });
                 if panicked && self.after_panic == AfterPanic::HasChange {
                     self.start_again();
                 }
                 return (!panicked && !self.settings.outlives_program).then_some(code);
             }
-            Said::Cut => (self.on_news)(News::LostConnection),
+            Said::Cut => {
+                self.drop_questions();
+                (self.on_news)(News::LostConnection);
+            }
             Said::Ended(status) => {
                 self.forget_untaken();
                 self.player = None;
-                self.door.program_changed(false);
+                self.program_changed(false);
                 (self.on_news)(News::Ended { code: status.code() });
+            }
+            Said::Message(FromPlayer::Answer { number, text, is_done }) if number & IS_QUESTION != 0 => {
+                let number: u32 = number & !IS_QUESTION;
+                self.questions.retain(|open| *open != number);
+                (self.on_news)(News::Answered { number, text, is_done });
             }
             Said::Message(FromPlayer::Answer { number, text, is_done }) => self.door.answered(number, text, is_done),
             Said::Message(_) => {}

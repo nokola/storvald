@@ -14,8 +14,8 @@
 //!   [`template`]: the template, from GitHub.
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`run_command`]: the command that runs a project, for its button "Run".
-//! - [`live_run`]: a project's program that changes while it runs, for its
-//!   button "Run live"; [`live_page`]: its pane (`ui/live_page.gogo`);
+//! - [`live_run`]: a project's program that changes while it runs, for the
+//!   line "Run live" of its tree ([`live_line`]); [`live_page`]: its pane (`ui/live_page.gogo`);
 //!   [`live_program`]: which program that is, and what runs it; [`kept_rinko`]:
 //!   what runs it, from GitHub; [`rinko_talk`]: what that says.
 //! - [`live_tests`]: the project's tests beside it, and [`live_tests_page`]:
@@ -109,7 +109,9 @@ pub mod kept_terminals;
 pub mod key_folder;
 pub mod kept_typing;
 pub mod known_models;
+pub mod live_line;
 pub mod live_page;
+mod live_pick;
 pub mod live_program;
 pub mod live_run;
 pub mod live_tests;
@@ -125,6 +127,7 @@ pub mod own_build;
 pub mod file_icons;
 pub mod page_commands;
 pub mod pane_kind;
+mod pick_tool;
 pub mod preview_page;
 pub mod programs;
 pub mod rinko_talk;

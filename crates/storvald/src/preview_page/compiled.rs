@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use turbodot::PageWithFiles;
+use turbodot::box_lines::{BoxLine, BoxLines};
 use turbodot::gogo::compile::WidgetInfo;
 use turbodot::gogo::{CompileOptions, Compiled, Diagnostic, Kind, NO_STR, Severity, WordLines, compile_with};
 
-use super::{BoxLine, BoxLines};
 use crate::cannot::{cannot, name_at};
 use crate::gogo_names::GogoNames;
 use crate::project_files::folder_of;
@@ -160,18 +160,7 @@ fn box_lines(compiled: &Compiled, path: &str, asked: &[(String, String)], is_wid
         };
         Some(BoxLine { file, line })
     };
-    let mut lines: BoxLines = BoxLines::default();
-    for node in compiled.page.node_ids() {
-        let line: u32 = compiled.page.nodes[node.index()].line;
-        lines.own.push(if line == 0 { None } else { line_in(compiled.file_of(node), line) });
-        lines.depths.push(compiled.word_lines.widget_depth(node));
-        for placing in compiled.word_lines.placing_lines(node) {
-            if let Some(at) = line_in(Some(placing.file).filter(|file| !file.is_empty()), placing.line) {
-                lines.placings.push((node, at, placing.depth));
-            }
-        }
-    }
-    lines
+    BoxLines::of(compiled.page.nodes.len(), compiled, Some, line_in)
 }
 
 /// gogo's error catalog, `docs/gogo-errors.md` (a copy the program

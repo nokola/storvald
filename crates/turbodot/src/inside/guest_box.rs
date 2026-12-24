@@ -104,6 +104,18 @@ impl GuestBox {
         self.guest_size = size;
     }
 
+    /// Where `at`, a place in the Surface, is in the guest's window. With
+    /// `rect_in_box`, for what a page draws over the guest: a line around a part
+    /// of it.
+    pub fn place_in_guest(&self, at: PointEpx) -> PointPx {
+        place_in_guest(at, self.box_size, self.guest_size_px)
+    }
+
+    /// Where `part` of the guest's window is in the Surface.
+    pub fn rect_in_box(&self, part: &RectPx) -> RectEpx {
+        place_in_box(part, self.box_size, self.guest_size_px)
+    }
+
     /// Hands the guest an event of the Surface. Call it from `Page::handle` for
     /// each one the page's file wires.
     pub fn handle(&mut self, kind: EventKind) {

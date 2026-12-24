@@ -308,7 +308,8 @@ impl Programs for StandIn {
         if !why_not.is_empty() {
             return Err(why_not);
         }
-        for (file, text) in [("recipe.md", folder), (".gitignore", "/target/\n"), (".storvald/run.txt", "cargo run\n")] {
+        let of_rust: &[(&str, &str)] = if folder.contains("turbodot") { &[("Cargo.toml", "[package]\nname = \"my-project\"\n"), ("src/main.rs", "fn main() {}\n")] } else { &[] };
+        for (file, text) in [("recipe.md", folder), (".gitignore", "/target/\n"), (".storvald/run.txt", "cargo run\n")].iter().chain(of_rust) {
             let file: PathBuf = into.join(folder).join(file);
             std::fs::create_dir_all(file.parent().unwrap()).map_err(|why| why.to_string())?;
             std::fs::write(file, text).map_err(|why| why.to_string())?;

@@ -426,3 +426,39 @@ fn a_files_reloader_does_not_read_an_atlas_picture() {
     assert!(refused.to_string().starts_with("sheet.gogo:1: error G2012: "), "{refused}");
     assert_eq!(rt.text_of(&page, page.find("note").unwrap()), Some("Volume"), "the page stays as it was");
 }
+
+const PARTS: &str = "widget Meter {\n    Row {\n        Label cap text=\"cap\"/_\n    }\n}\n";
+
+const METERS: &str = "uses \"parts.gogo\"\nView root {\n    Column col {\n        Meter speed\n        repeat rows {\n            Row line {\n                Label word text=\"x\"/_\n            }\n        }\n    }\n}\n";
+
+/// Of a page that a save gave other nodes, a box is found where the file has
+/// it now: one of a widget in the widget's file, one of a row in the row's body.
+#[test]
+fn a_box_is_found_where_it_was_written() {
+    let kit = build(&[("page.gogo", METERS)], &[("parts.gogo", PARTS)], &[]);
+    let mut reload = Reloader::new(kit.tables, kit.sources());
+    let mut page: Page = reload.open(kit.built("page.gogo"));
+    let mut rt = Runtime::new(&page);
+    kit.edit("page.gogo", "        Meter speed\n", "        Label top text=\"Top\"/_\n        Meter speed\n");
+    reload.mark_changed();
+    assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
+    let rows = page.find("rows").unwrap();
+    rt.set_count(&mut page, rows, 3);
+
+    let written = reload.written(&page).expect("the file says what the page shows");
+    assert_eq!(written.file, "page.gogo");
+    let place = |node: gogo_ui::NodeId| {
+        let node = written.node(&page, node)?;
+        Some((written.compiled.file_of(node), written.compiled.page.nodes[node.index()].line))
+    };
+    assert_eq!(place(page.find("top").unwrap()), Some((None, 4)));
+    assert_eq!(place(page.find("speed/cap").unwrap()), Some((Some("parts.gogo"), 3)));
+    let words: Vec<_> = page.node_ids().filter(|node| page.str(page.nodes[node.index()].name).ends_with("/word")).map(place).collect();
+    // The template's, and one a row.
+    assert_eq!(words, vec![Some((None, 8)); 4]);
+
+    // The page shows the last good text, and the file has other lines.
+    assert!(reload.is_written_so(&page, &written));
+    kit.edit("page.gogo", "    Column col {", "\n\n    Colum col {");
+    assert!(reload.written(&page).is_none());
+}

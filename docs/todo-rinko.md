@@ -186,7 +186,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
 | RK7: Mistakes | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | One typo stops the whole loop, as it does with cargo |
 | RK8: Pages and Rust change together | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A new button does nothing until a build |
-| RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span>, **Pick** on the running app | DESIGN | You switch windows for each look |
+| RK9: Inside Storvald, or in its own window | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | You switch windows for each look |
 | RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span>, values and Play again | DESIGN | You write `log::info!`, build, and play back to the same place |
 | RK11: What Claude gets | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Claude waits for cargo too |
 | RK16: A change runs at the save, or as you type | P2 | <span style='color:deepskyblue'>DECIDED</span> Rust at the save | DESIGN | Half a line of Rust runs before you finish it |
@@ -492,7 +492,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     it. Checks: `turbodot/src/live/tests/`, `gogo-ui/tests/kept_numbers.rs`,
     `rinko/tests/live/texts.rs`, `storvald/tests/live/templates.rs`.
 
-- P1 · <span style='color:red'>TODO</span> · **RK9: Inside Storvald, or in its own window.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK9: Inside Storvald, or in its own window.**
   Always a program of its own, the player. So a hang or crash of the app
   never takes Storvald along, and moving it between the two places keeps
   the app running.
@@ -802,7 +802,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   23. A file named by `include_bytes!` is deleted, and the code changed to match,
       while Rinko does not run: at the next start the program of last time
       panics with "there is no file …" before the new code comes. In work (w7).
-  24. **Pick** on the running app: with Ctrl held over the app its boxes are
+  24. **Pick** on the running app (SHIPPED 2026-12-24, `live_pick.rs`): with Ctrl held over the app its boxes are
       outlined, so an app that uses Ctrl+click itself never gets it. In work (w7).
   25. Code that names a system library the program had not loaded
       (`#[link(name = "user32")]`) ends with "there is no function in the
@@ -904,6 +904,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Checks: the line in each state; a new project's tab with nobody pressing; a
     project opened for the first time runs nothing; every kind of tab has a row
     that is picked with it.
+  - SHIPPED (2026-12-24): the line (`live_line.rs`), the tab of a new project,
+    "Other open files", and a jump to a file picks its row. Left: the build at
+    the opening (`rinko build` by w3, then `quiet_build.rs`).
+  - A new app has TurboDot 0.7.0 from crates.io, and **Run live** needs 0.7.1:
+    its tab says so until 0.7.1 is published, which is the user's to do.
 
 - P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
   The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.

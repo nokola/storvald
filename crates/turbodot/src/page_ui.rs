@@ -48,9 +48,17 @@ pub struct Layout<'a> {
 
 impl Layout<'_> {
     /// Where `node` sat at that layout, in epx of the page.
+    ///
+    /// WARNING: panics for a node made since then, such as a row that
+    /// `set_items` just added: `try_rect` is for those.
     #[inline]
     pub fn rect(&self, node: impl NodeName) -> RectEpx {
         self.rects[node.node().index()]
+    }
+
+    /// As `rect`. `None`: `node` was made after that layout.
+    pub fn try_rect(&self, node: impl NodeName) -> Option<RectEpx> {
+        self.rects.get(node.node().index()).copied()
     }
 }
 

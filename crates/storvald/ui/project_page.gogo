@@ -69,9 +69,6 @@ View projectPage background=$back {
                             // While the project says what runs it, in
                             // `.storvald/run.txt` (`src/run_command.rs`).
                             Button run .QuietButton, text="Run", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunPressed
-                            // In a Rust project: its program in a pane here,
-                            // changed at each save (`src/live_run.rs`).
-                            Button runLive .QuietButton, text="Run live", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunLivePressed
                         }
                         // As over a file: in a narrow pane the path loses folders
                         // from its middle, so the project's own folder and "Copy"
@@ -144,9 +141,10 @@ View projectPage background=$back {
                             when selected background=$pick
                             when held background=$pick
                         }
-                        // A session of Claude Code with what it does now, or a
-                        // terminal with when it was opened. A chat that asks
-                        // the person something stands out. 30: where a file's
+                        // A session of Claude Code or the program that runs live
+                        // with what it does now, or a terminal with when it was
+                        // opened. A chat that asks the person something stands
+                        // out, and a program with a mistake. 30: where a file's
                         // icon starts.
                         template TreeItem for_type=session, $title="", $icon="", $status="", $warning="" {
                             Row width=fill, padding=4, padding_left=30, padding_right=14 {

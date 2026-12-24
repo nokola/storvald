@@ -275,6 +275,8 @@ mod access_kit;
 mod access_kit;
 #[cfg(feature = "ads")]
 mod ads;
+#[cfg(feature = "ui")]
+pub mod box_lines;
 pub mod alloc_count;
 #[cfg(feature = "ui")]
 mod app;

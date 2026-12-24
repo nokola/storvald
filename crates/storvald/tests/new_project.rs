@@ -13,12 +13,14 @@ use storvald::home_page::HomePage;
 use storvald::needed::Needed;
 use storvald::new_project::ProjectKind;
 use storvald::new_project_page::{NewProjectPage, PLACE_TITLE};
+use storvald::pane_kind::LIVE_PATH;
 use storvald::settings::Settings;
 use storvald::template::RECIPE;
 use storvald::ui::{home_page, new_project_page};
 use storvald::{AppState, run_command};
 use turbodot::gogo::{AccessValue, Key, Mods, NodeId, NodeName};
 use turbodot::gogo::runtime::DISABLED;
+use turbodot::prelude::{Epx, ItemKey, RectEpx};
 use turbodot::{PlatformAsk, Program};
 
 const HOME: home_page::Names = home_page::NAMES;
@@ -111,7 +113,12 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     assert_eq!(std::fs::read_to_string(folder.join(RECIPE)).expect("the recipe is there"), "templates/turbodot-game");
     assert!(!folder.join("recipe.md").exists() && is_shown(&program, PROJECT.run), "the template says what runs it");
     assert_eq!(program.app().tabs.picked.as_ref(), Some(&folder));
-    assert_eq!(page(&program).open_files().len(), 1, "its chat shows");
+    // Its chat, and beside it its program, which is built and run.
+    wait(&mut program, |program| page(program).open_files().len() == 2);
+    let shown: Vec<RectEpx> = page(&program).open_files().iter().map(|path| content(&program).row_for_key(PROJECT.panes, &ItemKey::from(path.as_str())).expect("a pane")).map(|pane| rect(&program, pane)).collect();
+    assert_eq!(page(&program).open_files()[1], LIVE_PATH);
+    assert!(shown[1].w > Epx(200.0) && shown[1].x >= shown[0].right(), "{shown:?}");
+    assert!(program.app().live_run(&folder).is_some_and(|run| !run.borrow().is_asleep()));
     assert!(folder.join(".git").is_dir());
     assert!(!is_shown(&program, PROJECT.memory_question));
     let ignored: String = std::fs::read_to_string(folder.join(".gitignore")).expect("the file is there");

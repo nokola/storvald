@@ -36,6 +36,8 @@ Commands in one pair of quotes, with commas between:
 - `page`: every box of the open page with its name in the `.gogo` file, its words
   and its place. `page <name>`: one box, and its text in full.
 - `press <name>`: by that name or by the words on it. `press 120,300`: a place.
+- `at 120,300`: the `.gogo` file and line of the box there, then of those under
+  it. `at 120,300 px`: a place in a picture.
 - `type <text>`, after a press on a field. Quotes hold a comma:
   `'type "Milk, eggs"'`. `key Enter`, `key Ctrl+S`.
 - `wait <seconds>`, for what takes longer than half a second.

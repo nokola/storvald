@@ -12,8 +12,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Run** beside a project's name starts it in a terminal, which stays open when
   the program ends. The command is one line of `.storvald/run.txt`: write it, or
   have Claude do it.
-- **Run live** beside the name of a Rust project runs its program, and changes
-  it while it runs: save a file, and it goes on with the new code and the
+- **Run live**, under **Working on** in a Rust project, runs its program, and
+  changes it while it runs: save a file, and it goes on with the new code and the
   values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
   pane, any other program beside Storvald. The first press gets Rinko, the
   part that does it: 13 MB, once. A mistake's file opens beside your
@@ -22,10 +22,14 @@ What changed in Storvald for the people who use it, newest first.
   that case. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
   built. New pictures and changed ones show too. The middle of the pane
-  says how far a start is, and why the app stopped. After you open Storvald again its **Live** tab is there: press
-  **Run live** to start your app. **Tests**
+  says how far a start is, and why the app stopped; the line under **Working
+  on** says it in a word or two. A new app or game made with TurboDot runs live
+  from the start, beside Claude's chat. After you open Storvald again the tab is
+  there: press **Run live** to start your app. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
+- **Pick** in the **Run live** tab: click a box of your running app, and its
+  line in the `.gogo` file opens beside the app. Or hold Ctrl and click.
 - **Claude can use your running app**: it reads the open page, presses, types
   and takes a picture, without a build.
 - **Copy** beside a project's folder puts its path on the clipboard.

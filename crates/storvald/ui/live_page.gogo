@@ -34,6 +34,10 @@ View livePage background=$back {
                 Button ownWindow .ToolPick, text="Own window", font_size=12, font_color=$ink, on:activate=WindowPressed
                 Button startAgain .ToolPick, text="Start again", font_size=12, font_color=$ink, on:activate=StartPressed
                 Button stop .ToolPick, text="Stop", font_size=12, font_color=$ink, on:activate=StopPressed
+                // On: the mouse points at the program's boxes and presses none;
+                // a click opens the line of a box (`src/live_pick.rs`). For a
+                // program with TurboDot.
+                Button pick .ToolPick, text="Pick", font_size=12, font_color=$ink, toggle=true, visibility=gone, on:change=PickToggled
                 // On: what the program prints shows under it. Kept between
                 // runs.
                 Button output .ToolPick, text="Output", font_size=12, font_color=$ink, toggle=true, on:change=OutputToggled
@@ -69,6 +73,13 @@ View livePage background=$back {
             Surface app draw=picture, width=fill, height=fill, interactive=true, mouse_buttons=any,
                 accessibility_name="The running app",
                 on:pointer_multi=App, on:hover=App, on:wheel=App, on:key=App
+            // Over the program while Pick is on, and as large: the mouse points
+            // at its boxes, and the wheel scrolls it. The code writes where the
+            // outlines are.
+            Layers picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned {
+                Rectangle picked width=0, height=0, color=#00000000, visibility=gone
+                Rectangle underMouse width=0, height=0, color=#00000000, visibility=gone
+            }
             // While it starts: what cargo writes, dim, behind the message.
             Document buildLog width=fill, height=fill, padding=12, padding_left=16, padding_right=16, wrap=true,
                 font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$dim, opacity=0.5, visibility=gone
