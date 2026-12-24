@@ -235,6 +235,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     project first runs live, and updates it with itself.
   - Storvald's editor asks the same program for names to complete, types,
     errors while you type and "Go to definition".
+    - LATER: running live needs none of it.
+  - Measured 2026-12-23 with the PC at 100 %: the second start of an empty
+    project takes 17 to 22 s, before anything shows. To do (w3): keep the
+    last code with what it was made of, start with it when nothing differs,
+    and read the source behind it.
   - It expands macros itself, and runs derives such as `serde`'s as rustc
     would. For `#[derive(Clone, Debug, PartialEq)]` and the like it knows
     the types but gives no MIR: Rinko writes those functions.
@@ -349,8 +354,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       compile, a save stays free of cargo's work, and Claude, the tests on
       GitHub and a release all run rustc. The check for a value that was
       moved and used again stays: that one crashes.
+    - 2026-12-23: that check is not built yet. `take(name)` and then
+      `println!("{name}")` runs, and reads freed memory. w1's next.
   - *Panic*: the page shows the message, the line and the calls that led
     there. Save a fix and it goes on.
+    - Works 2026-12-23. The box names every call with its whole path and
+      type: too much to read. w4 makes it short.
   - *Crash*: only the player ends. It starts again on the same page.
   - *Rinko itself can't run something*: it names the line and offers
     **Build instead**, today's way. It never runs it wrong in silence.
@@ -361,6 +370,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   the build script's file. A new `on:press=` is a new `Handler` a moment
   later. A `match` that lacks it still compiles: that one press says "no
   code for `Handler::Saved` yet", with a button that writes the arm.
+  - Built 2026-12-23 in a simpler way: at a save the project's own build
+    script runs (120 ms) and Rinko takes in what it wrote. A new button, its
+    `Handler` and its code come live in both templates.
+  - While you type (w4, Claude's design 2026-12-23): Storvald sends the
+    page's unsaved text through Rinko straight to TurboDot, which swaps the
+    page as hot reload does, in about 1 ms. No build script and no Rust. Text
+    that does not compile leaves the last good page. A new handler works from
+    the save on.
 
 - P1 · <span style='color:red'>TODO</span> · **RK9: Inside Storvald, or in its own window.**
   Always a program of its own, the player. So a hang or crash of the app
@@ -499,6 +516,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 16 | `turbodot` names `rinko-player` as a dependency (only its feature `live` uses it), so the next release on crates.io publishes `rinko-player` before `turbodot` | crates.io takes no crate that names one it does not have | - |
   | 17 | **Run live** on a run that is over starts it again. **Stop** ends the app and Rinko; when the app hangs, the first press ends only the function that hangs | - | `live_run.rs` |
   | 18 | The line about **Run live** in `CHANGELOG.md` waits until Storvald comes with Rinko; until then no button shows on a PC without it | People would look for a button they don't have | - |
+  | 19 | A future that waits goes on with its old code to its end when an edit changed what it keeps; one that keeps a value of a changed struct starts the program again | Nobody can reach into it to convert the value | - |
+  | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder (being built) | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
