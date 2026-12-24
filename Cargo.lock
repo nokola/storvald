@@ -3823,6 +3823,7 @@ dependencies = [
  "jni",
  "kira",
  "log",
+ "memmap2",
  "notify",
  "png",
  "pollster",
@@ -3857,12 +3858,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbodot-example-inside"
+version = "0.7.0"
+dependencies = [
+ "pollster",
+ "turbodot",
+ "turbodot-example-notes",
+]
+
+[[package]]
 name = "turbodot-example-notes"
 version = "0.7.0"
 dependencies = [
  "gogo-text",
  "gogo-wgpu",
  "png",
+ "pollster",
  "serde",
  "turbodot",
 ]

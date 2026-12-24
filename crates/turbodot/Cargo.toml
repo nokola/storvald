@@ -27,7 +27,7 @@ gpu = ["ui", "dep:gogo-wgpu", "dep:image", "dep:log", "dep:png", "dep:pollster",
 # Pages in a window: the loop (`Loop`) and `start`; on a phone the
 # engine's Android side (`android`, `panic`) and `start_on_android`.
 # Takes `gpu` with it.
-window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:windows-sys", "dep:windows"]
+window = ["gpu", "dep:winit", "dep:jni", "dep:jiff", "dep:arboard", "dep:android_logger", "dep:memmap2", "dep:windows-sys", "dep:windows"]
 # A text's pictures from the web (Markdown's `![words](https://…)`) load:
 # a web client (`ureq` on `rustls` with `aws-lc-rs`, its key exchange
 # post-quantum) with its own certificates. Without it a web
@@ -169,6 +169,10 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jiff = { version = "1.1.0", optional = true }
 # Says why a GPU start changed course (`gpu_start`).
 log = { version = "0.4.34", optional = true }
+# The memory a program and the one inside its window share (`inside`), where
+# they can share no texture. The version the text engine reads fonts with, so
+# one copy is built.
+memmap2 = { version = "0.9.12", optional = true }
 # Writes a page's picture as a PNG file.
 png = { version = "0.18.1", optional = true }
 pollster = { version = "1.0.1", optional = true }
@@ -228,15 +232,17 @@ winit = { version = "0.30.13", features = ["android-game-activity"], optional = 
 vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"], optional = true }
 # The color a Direct3D 12 swapchain shows where its last frame does not
 # cover the window (`window_color::color_behind_frames`): one call on the
-# swapchain wgpu hands out, which is this crate's type. Version: the one
+# swapchain wgpu hands out, which is this crate's type. And the textures and
+# fences two programs share (`inside`). Version: the one
 # turbodot-wgpu builds with, so the types are the same and no second copy
 # is compiled.
-windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"], optional = true }
+windows = { version = "0.62", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Security", "Win32_System_Threading"], optional = true }
 # The window's color before its first frame (`window_color`), a window whose
 # page draws its title bar (`title_bar`), how fast a double click is
-# (`DeviceFacts::double_click_time`), the Recycle Bin (`recycle_bin`). Version: the one winit
+# (`DeviceFacts::double_click_time`), the Recycle Bin (`recycle_bin`), the end
+# of a program inside this one (`inside`). Version: the one winit
 # builds with, so no second copy is compiled.
-windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 # Says what a window holds to the system's screen reader (`access_kit`). Its
 # versions go together: the first is the one the second takes.

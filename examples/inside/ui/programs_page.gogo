@@ -1,0 +1,23 @@
+// Two programs of this repository, one of them running at the right.
+uses "look.gogo"
+
+View programsPage background=$back {
+    Row width=fill, height=fill {
+        Column side width=200, min_width=160, max_width=400, height=fill, padding=12, spacing=8, background=$side {
+            Label title text="Programs", font_size=20, font_color=$ink
+            List programList width=fill, height=fill, select=one, spacing=2, on:activate=OpenProgram {
+                empty { }
+                repeat programs as $program by $program.file {
+                    ListItem padding=8 { Label text=$program.name, font_color=$ink }
+                }
+            }
+            Label news text="", width=fill, wrap=true, font_color=$dim
+            Button ownWindow .Plain text="Own window", width=fill
+        }
+        Splitter bar
+        // The program draws this box, and hears the mouse and the keys over it.
+        Surface app draw=picture, width=fill, min_width=200, height=fill, interactive=true, mouse_buttons=any,
+            accessibility_name="The program",
+            on:pointer=App, on:hover=App, on:wheel=App, on:key=App
+    }
+}

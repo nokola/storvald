@@ -300,6 +300,8 @@ pub mod gpu_start;
 pub mod gpu_wait;
 #[cfg(feature = "window")]
 pub mod hooks;
+#[cfg(feature = "window")]
+pub mod inside;
 #[cfg(feature = "ui")]
 mod language;
 #[cfg(all(feature = "window", not(target_os = "android")))]

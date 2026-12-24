@@ -1,0 +1,31 @@
+//! Other TurboDot programs inside this one's window: a list of two at the
+//! left, the chosen one running at the right, a resize bar between.
+//!
+//! Each program is a process of its own, built the normal way: it opens a
+//! window when it is started by itself. "Own window" moves the running program
+//! into one, and back.
+//!
+//! - `programs_page`: the page. `GuestBox` does the work: it starts a program,
+//!   shows its picture and hands it the mouse and the keys.
+//!
+//! Run it with
+//!
+//!     cargo build -p turbodot-example-notes -p turbodot-example-world
+//!     cargo run -p turbodot-example-inside
+
+mod programs_page;
+
+turbodot::built_pages!();
+
+use programs_page::ProgramsPage;
+use turbodot::gogo::SizeEpx;
+use turbodot::{Program, StartOptions};
+
+/// Opens window on the page, stays until window is closed. Debug build: the
+/// page follows its `.gogo` file.
+///
+/// Returns why page or window could not show.
+fn main() -> Result<(), String> {
+    let program: Program<()> = Program::following_page_files(&ui::BUILT, (), ProgramsPage::new())?;
+    turbodot::start(StartOptions::window("Programs", SizeEpx::new(1100.0, 700.0)), program)
+}

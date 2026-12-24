@@ -80,6 +80,16 @@ save (10 ms of it Rinko's), same state; a new field in `Kept` started the
 program again (w6 mends that); a panic in `Page::show` left the window open,
 and the next save went on.
 
+The game template does too, with the PC at 100 % (the times are 3 to 10 times
+those of a quiet PC): how fast stars fall, a new button in the `.gogo` page
+with its new `Handler`, the arm for it in Rust, a new field with its mistake
+(`missing structure fields: lives`) and its mend. The new `Handler` and the
+new field started the program again; w6 mends that.
+
+rustc's own programs: 2,409 of 2,630 pass at the first full run (3 minutes);
+92 refused (32 `asm!`, 15 `async`), 70 print something else, 1 crash, 1 hang,
+57 never start (most need a C library of rustc's own).
+
 Written side by side, each in a copy of the repository under
 `target/w<n>/repo`, and joined here by hand when its checks pass:
 
@@ -89,7 +99,7 @@ Written side by side, each in a copy of the repository under
 | w2 | `crates/rinko/src/code`: machine code | joined, `tests/live.rs` passes; now rustc's own run-and-compare programs (`rinko-check`; 152 of 169 in `ui/traits` at the first try), then the best code for functions that run often |
 | w3 | the player and its build | joined; next: names several crates share, old code freed, an installed Rinko carries the player's source, `#[link]` libraries |
 | w4 | TurboDot's feature `live` | works with the app template, in its tests |
-| w5 | `turbodot::inside`: a program's picture in another's window | written, in its tests |
+| w5 | `turbodot::inside`: a program's picture in another's window | joined: `examples/inside`, a mouse move shows 0.4 ms later (Windows, shared texture), 1.2 to 4.3 ms through memory; next: its first picture (450 ms), Linux and Mac |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | written, in its tests |
 | w7 | Storvald's **Run live** (RK9) | shows a running program, in its tests |
 
@@ -459,6 +469,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 9 | The crates a project uses run with debug checks on, at full optimization, as `cargo run` has them in the templates | Same behavior as today's Run | `PROFILE` in `player_build.rs` |
   | 10 | A changed struct keeps its values through Rust source that Rinko writes (RK6) | One way to read memory, not two | - |
   | 11 | Rinko reaches other people as a part of its own in Storvald's releases, as the rules and skills do: Storvald fetches it at the first **Run live** | It is a large program that many never need, and it changes on other days than Storvald | put it into Storvald's zip |
+  | 12 | The app inside Storvald is its own process that draws into textures both programs hold (Windows) or into memory both see (everywhere else); it takes mouse and keys as messages. Any TurboDot program can do this for another one: `turbodot::inside` | A crash or hang stays in the app, zoom and menus work over it | the player's window placed into Storvald's (RK9) |
+  | 13 | A program inside another uses the system's clipboard itself, and draws 10 times a second when nobody looks at it | Nothing to pass on; a hidden game costs little | `inside/guest.rs` |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if

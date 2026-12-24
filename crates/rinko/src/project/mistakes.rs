@@ -88,6 +88,10 @@ fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
     /// A longer piece of source says less than its place does.
     const LONGEST: usize = 40;
     let text: &str = db.file_text(from.range.file_id).text(db);
+    if let Some((what, list)) = from.message.split_once('\n') {
+        let list: Vec<&str> = list.lines().map(|line| line.trim_start_matches("- ")).filter(|line| !line.is_empty()).collect();
+        return format!("{what} {}", list.join(", "));
+    }
     match text.get(from.range.range.start().into()..from.range.range.end().into()) {
         Some(word) if !from.message.contains('`') && word.len() <= LONGEST && !word.contains('\n') => format!("{}: `{word}`", from.message),
         _ => from.message.clone(),

@@ -168,38 +168,43 @@ impl Gpu {
             });
         }
         self.queue.submit([encoder.finish()]);
-        let mut bytes: Vec<u8> = self.read_back(&texture, size.w, size.h)?;
+        let mut bytes: Vec<u8> = read_back(&self.device, &self.queue, &texture, size)?;
         straight_from_premul(&mut bytes);
         Ok(Picture { width: size.w, height: size.h, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
     }
+}
 
-    /// The bytes of a texture of `w` x `h` pixels, row by row, still
-    /// multiplied by alpha.
-    fn read_back(&self, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>, String> {
-        // The GPU copies rows at a fixed byte step, wider than the row.
-        let padded: u32 = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("a page's picture"), size: (padded * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(10)) }).map_err(|e| format!("the GPU did not answer within ten seconds: {e}"))?;
-        let mut bytes: Vec<u8> = Vec::with_capacity((w * h * 4) as usize);
-        {
-            let data = slice.get_mapped_range().map_err(|e| format!("the picture's bytes cannot be read: {e}"))?;
-            for y in 0..h as usize {
-                let start: usize = y * padded as usize;
-                bytes.extend_from_slice(&data[start..start + (w * 4) as usize]);
-            }
+/// The bytes of the top left `size` pixels of `texture`, row by row, as they
+/// are in it.
+///
+/// WARNING: waits for the GPU.
+///
+/// Returns why the GPU did not hand them back.
+pub(crate) fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, size: WholeSizePx) -> Result<Vec<u8>, String> {
+    let WholeSizePx { w, h } = size;
+    // The GPU copies rows at a fixed byte step, wider than the row.
+    let padded: u32 = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("a page's picture"), size: (padded * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(10)) }).map_err(|e| format!("the GPU did not answer within ten seconds: {e}"))?;
+    let mut bytes: Vec<u8> = Vec::with_capacity((w * h * 4) as usize);
+    {
+        let data = slice.get_mapped_range().map_err(|e| format!("the picture's bytes cannot be read: {e}"))?;
+        for y in 0..h as usize {
+            let start: usize = y * padded as usize;
+            bytes.extend_from_slice(&data[start..start + (w * 4) as usize]);
         }
-        buffer.unmap();
-        Ok(bytes)
     }
+    buffer.unmap();
+    Ok(bytes)
 }
 
 /// Divides each pixel's color by its alpha, in place.
@@ -207,7 +212,7 @@ impl Gpu {
 /// Needed because the renderer's tile holds colors multiplied by alpha and
 /// a PNG holds them as they are: saved unchanged, every half-transparent
 /// edge would come out too dark.
-fn straight_from_premul(bytes: &mut [u8]) {
+pub(crate) fn straight_from_premul(bytes: &mut [u8]) {
     for pixel in bytes.as_chunks_mut::<4>().0 {
         let alpha: u32 = pixel[3] as u32;
         if alpha == 0 || alpha == 255 {

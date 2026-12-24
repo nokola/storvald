@@ -82,6 +82,7 @@ pub const OVERSCROLL_GIVE: f32 = 0.5;
 const VELOCITY_SAMPLES: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Phase {
     Down,
     Move,
@@ -116,6 +117,7 @@ impl Phase {
 /// select words, move a bar. A host with a window shows the system's own
 /// cursor of that shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum MouseCursor {
     /// The system's arrow: over everything but these.
     #[default]
@@ -237,6 +239,7 @@ impl DeadZone {
 /// Needed so a program tells a pen from a palm. Platform says which;
 /// gogo never guesses it from pressure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Tool {
     #[default]
     Finger,
@@ -254,6 +257,7 @@ pub enum Tool {
 /// Finger: always `PRIMARY`. Mouse: left, right, middle. Pen: tip,
 /// first side button, second side button.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Buttons(u8);
 
 impl Buttons {
@@ -454,6 +458,7 @@ pub const MOUSE_ID: u64 = u64::MAX;
 /// Modifier keys as they stood at the keystroke — the shell reads them
 /// from the platform and passes them with every key.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mods {
     pub shift: bool,
     pub ctrl: bool,
@@ -1176,6 +1181,7 @@ impl<T: Copy> Held<T> {
 /// One keyboard event, in gogo's vocabulary — the shell maps the OS
 /// keys here and the focused `Input` control consumes them (GPAR112).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Key {
     Char(char),
     Backspace,
@@ -1446,6 +1452,9 @@ pub struct Input {
     tab_drag: Option<TabDrag>,
     /// The cursor the mouse shows where it hovers (`mouse_cursor`).
     mouse_cursor: MouseCursor,
+    /// The cursor the code of a Surface asked for over it
+    /// (`set_surface_cursor`).
+    surface_cursors: Vec<(NodeId, MouseCursor)>,
     /// Device pixels per epx (`set_px_per_epx`).
     px_per_epx: PxPerEpx,
     /// The editor of the field a person typed in last, with its undo, and
@@ -4241,7 +4250,20 @@ impl Input {
     /// Needed by a host with a window: it shows the system's cursor of
     /// this shape (TurboDot's `start` does).
     pub fn mouse_cursor(&self) -> MouseCursor {
-        self.mouse_cursor
+        let of_surface = self.hover.and_then(|under| self.surface_cursors.iter().find(|(surface, _)| *surface == under));
+        of_surface.map_or(self.mouse_cursor, |(_, cursor)| *cursor)
+    }
+
+    /// Says which cursor the mouse shows over `surface`, from now on.
+    ///
+    /// Needed because gogo does not know what the code of a Surface drew:
+    /// a link there, or words, look to it like the rest.
+    pub fn set_surface_cursor(&mut self, surface: impl NodeName, cursor: MouseCursor) {
+        let node: NodeId = surface.node();
+        match self.surface_cursors.iter_mut().find(|(surface, _)| *surface == node) {
+            Some((_, shown)) => *shown = cursor,
+            None => self.surface_cursors.push((node, cursor)),
+        }
     }
 
     /// Looks again what a mouse that stands still is over, after a frame

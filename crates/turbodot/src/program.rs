@@ -282,8 +282,6 @@ pub struct Program<A = ()> {
     captured: Option<CapturedBy>,
     /// What the mouse's middle button drags while it is down.
     middle_drag: Option<MiddleDrag>,
-    /// As `set_window_focused` was told. True until told otherwise.
-    is_window_focused: bool,
     /// The window has the title bar its system draws: the pages' own buttons
     /// for it are gone (`keep_systems_title_bar`).
     pub(crate) has_systems_title_bar: bool,
@@ -489,7 +487,7 @@ impl<A: App> Program<A> {
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, is_window_focused: true, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -1635,7 +1633,7 @@ impl<A: App> Program<A> {
     /// pressed is cancelled, and nothing is hovered.
     fn update_mouse_capture(&mut self) {
         let top: PageId = self.top();
-        let wanted: Option<NodeId> = if self.is_window_focused { self.stack.get(top).runtime.mouse_capture() } else { None };
+        let wanted: Option<NodeId> = if self.facts.is_window_focused { self.stack.get(top).runtime.mouse_capture() } else { None };
         if wanted.map(|surface| (top, surface)) == self.captured.map(|by| (by.page, by.surface)) {
             return;
         }
@@ -1724,8 +1722,8 @@ impl<A: App> Program<A> {
     /// Needed so a user who goes to another window has their cursor
     /// there. A host that never calls it is taken to have the keyboard.
     pub fn set_window_focused(&mut self, is_focused: bool) {
-        if self.is_window_focused != is_focused {
-            self.is_window_focused = is_focused;
+        if self.facts.is_window_focused != is_focused {
+            self.facts.is_window_focused = is_focused;
             self.assets.note_mouse_capture_news();
         }
         if !is_focused {
