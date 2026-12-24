@@ -117,9 +117,16 @@ functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
 names would. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
-rustc's own programs: 2,451 of the 2,539 that build here pass (2026-12-23,
-evening), none crashes. The rest needs `asm!`, or prints what a panic does to
-the values in the functions it passes (being written now).
+rustc's own programs: 2,494 of the 2,537 that build here pass (2026-12-23,
+evening). 29 are refused (most need `asm!`), 11 print something else, 2 crash
+(an array larger than its thread's stack; what is left of an array in an
+`async` block), 1 never ends (28 enums in one another).
+
+`tests/same_as_rustc/everyday.rs`, 100 lines of the `std` that apps use:
+all as with rustc.
+
+The app template looks the same live as built, pixel by pixel
+(`the_app_template_looks_live_as_it_does_built`).
 
 Written side by side, each in a copy of the repository under
 `target/w<n>/repo`, and joined here by hand when its checks pass:
@@ -439,6 +446,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | Whether types lie in memory as THIS rustc lays them. Rinko carries the rules of rustc 1.100.1; an older copy had the bits of an empty `Option` wrong (a crash, found 2026-12-23) | the player's build writes size, places and bits of about 100 types, as rustc made them; Rinko works out the same and compares at each start | says "Rinko doesn't know this Rust yet", with the versions, and runs nothing |
   | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
   | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
+  | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that mended (w1, being joined); until then Rinko empties that memory before each of its own questions |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
   | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
 
@@ -538,6 +546,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 18 | The line about **Run live** in `CHANGELOG.md` waits until Storvald comes with Rinko; until then no button shows on a PC without it | People would look for a button they don't have | - |
   | 19 | A future that waits goes on with its old code to its end when an edit changed what it keeps; one that keeps a value of a changed struct starts the program again | Nobody can reach into it to convert the value | - |
   | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder (being built) | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
+  | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two mends of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |
+  | 22 | Each push that changes Rinko publishes it into the pre-release, for each system where it passed its trial (`rinko.yml`) | As Storvald itself; people with **Pre-release** picked try it first | the job `publish` in `rinko.yml` |
+  | 23 | One way to make machine code, the best one, in place of a quick first one and a better one behind it | A round takes 0.1 ms a function longer, which nobody feels, and there is one thing to maintain | - |
+  | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own that only ever adds functions (being built) | Else each new TurboDot would lock older apps out of **Run live** | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
