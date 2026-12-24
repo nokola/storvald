@@ -467,7 +467,9 @@ impl OwnStorvald {
     fn run() -> OwnStorvald {
         let folder: PathBuf = storvald_folder();
         let place: PathBuf = std::path::absolute(Path::new(env!("CARGO_TARGET_TMPDIR")).join("live_storvald")).expect("it is a path");
-        let (data, project, claude, programs): (PathBuf, PathBuf, PathBuf, PathBuf) = (folder.join("target/rinko/player/storvald/data"), place.join("Moon"), place.join("claude"), place.join("programs"));
+        // As cargo, which its Rinko asks for the place.
+        let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from);
+        let (data, project, claude, programs): (PathBuf, PathBuf, PathBuf, PathBuf) = (target.join("rinko/player/storvald/data"), place.join("Moon"), place.join("claude"), place.join("programs"));
         // Of the last run of this test.
         for old in [&data, &place] {
             let _ = std::fs::remove_dir_all(old);
