@@ -273,6 +273,28 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A thread goes on with the code it began with. When a type it shares
     changed, the app restarts with its state kept.
 
+  How a changed struct keeps its values (decided 2026-12-23):
+  - Rinko writes Rust source for it, and makes it like any other live code:
+    a copy of the old struct in a hidden module beside the new one, and
+    ```rust
+    fn convert(old: old::Game) -> Game {
+        Game { score: old.score, enemies: old.enemies.into_iter().map(convert_enemy).collect(), lives: Default::default() }
+    }
+    ```
+    So moves, drops and types are right by the same rules as everywhere, and
+    there is no second way to read memory.
+  - It covers fields that are structs, enums, tuples, arrays, `Option`, `Box`,
+    `Vec`, `VecDeque`, maps, sets, `Cell`, `RefCell`, `Mutex`, `Rc`, `Arc` of
+    a changed type. Anything else with a changed type in it (`Box<dyn …>`, a
+    struct with type parameters): the program starts again, and Rinko says
+    which field was the reason.
+  - The program puts the new values in place. TurboDot has one function for
+    it, `turbodot::live::convert(name, convert)`: any other library with a
+    window can have the same, named in its `Cargo.toml`
+    (`[package.metadata.rinko]`).
+  - A closure's name holds what it captures. So a boxed closure from before
+    the edit keeps its old code, when an edit changed what it captures.
+
 - P1 · <span style='color:red'>TODO</span> · **RK7: Mistakes.**
   - *Does not compile*: that function keeps its last good version. A new one
     that never compiled panics when it is called, and says why.
@@ -314,6 +336,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   Storvald sends it the mouse, the keys and the size. The preview's sizes
   (Fill, Phone, Tablet) and Pick work on the running app: a click on a box
   opens its line, in the page or in the Rust that filled it.
+
+  How it looks in Storvald (Claude's design, 2026-12-23, the user looks at it
+  after):
+  - **Run live** stands beside **Run** in a project that is a Rust program.
+    It opens a pane with the tab "Live", one for each project.
+  - The pane's tools: Fill, Phone, Tablet, Portrait, Landscape, as over a
+    page's preview; "Own window" (then "Bring back"); "Start again"; "Stop";
+    "Output" for what the program prints. At their right, what happens now:
+    "Builds the crates it uses, once", "Runs", "Changed in 12 ms".
+  - Under the tools, each mistake with its file and line, a link that opens
+    it there. "The app runs on as it was until this is fixed." when a change
+    waits.
+  - The app is in the rest of the pane. It has the keyboard after a press on
+    it. A program with no window shows its output there.
+  - Storvald runs `rinko run --talk <folder>` for it and reads its lines
+    (`crates/rinko/src/talk.rs`).
 
 - P1 · <span style='color:red'>TODO</span> · **RK14: What could still sink it.**
   Each gets its own short trial before anything is built on it.
@@ -408,6 +446,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
   | 5 | A panic in live code does not drop the values of the functions it passes | Cleanup code doubles the machine code, and the page starts again at the next save anyway | later, if a lock left behind hurts |
   | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
+  | 7 | An edit inside one function's body makes that function again and nothing else. Any other edit makes all code again that has to do with the project, and sends what differs | Simple, and sure: nothing has to know which function reads which field | finer rules in `project/change.rs` |
+  | 8 | A change that reaches further than one function goes in whole or waits: with a mistake anywhere in it the program runs on as it was | A new parameter without its new argument would crash | one `if` in `Project::update` |
+  | 9 | The crates a project uses run with debug checks on, at full optimization, as `cargo run` has them in the templates | Same behavior as today's Run | `PROFILE` in `player_build.rs` |
+  | 10 | A changed struct keeps its values through Rust source that Rinko writes (RK6) | One way to read memory, not two | - |
+  | 11 | Rinko reaches other people as a part of its own in Storvald's releases, as the rules and skills do: Storvald fetches it at the first **Run live** | It is a large program that many never need, and it changes on other days than Storvald | put it into Storvald's zip |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -450,6 +493,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     tests do. Storvald keeps the last 30 seconds of them and the state
     they began with, and plays them into the new code. A jump that is a
     little too short is fixed without playing up to it again.
+
+  How tests run (Claude's design, 2026-12-23):
+  - `rinko test [folder] [part of a name]` runs them once and then after each
+    save; in Storvald they are a list beside the output of **Run live**.
+  - A package has several programs with tests: its library with `cfg(test)`,
+    each program of it, each file in `tests/`. `Project` holds them side by
+    side over one database, each with its own `Made` and its own player.
+  - `Made` knows what each test needs. After an edit it follows that the other
+    way, from what changed to the tests that reach it: those run, no others.
+  - The players run one test after the other each, as many players as there
+    are cores to spare. A test that crashes its player counts as failed, and
+    another player goes on. One that runs longer than a minute is stopped.
 
 - P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press
