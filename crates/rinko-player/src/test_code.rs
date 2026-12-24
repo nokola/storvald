@@ -116,24 +116,26 @@ impl Asm {
 
     pub fn end(self, name: &str) -> Function {
         let Asm { code, links, call_at } = self.bytes(&[0x48, 0x83, 0xc4, 0x28, 0xc3]);
-        Function { name: name.into(), code, links, unwind: unwind(), file: format!("{name}.rs"), lines: vec![(0, 10), (call_at, 11)] }
+        let unwind: Unwind = unwind(code.len());
+        Function { name: name.into(), code, links, unwind, file: format!("{name}.rs"), lines: vec![(0, 10), (call_at, 11)] }
     }
 }
 
 /// Says that the first instruction, 4 bytes long, took 40 bytes of stack.
 #[cfg(windows)]
-fn unwind() -> Unwind {
+fn unwind(_code_bytes: usize) -> Unwind {
     Unwind::Windows(vec![0x01, 0x04, 0x01, 0x00, 0x04, 0x42, 0x00, 0x00])
 }
 
 #[cfg(unix)]
-fn unwind() -> Unwind {
+fn unwind(code_bytes: usize) -> Unwind {
     let common: [u8; 20] = [16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0x78, 16, 0x0c, 7, 8, 0x90, 1, 0, 0];
     let mut bytes: Vec<u8> = common.to_vec();
     bytes.extend_from_slice(&[28, 0, 0, 0, 24, 0, 0, 0]);
     bytes.extend_from_slice(&[0; 8]);
-    // Longer than any function here.
-    bytes.extend_from_slice(&200u64.to_ne_bytes());
+    // Exactly: Linux keeps these ranges in a tree and loses a function whose
+    // range another one's reaches into. A panic then ends the program.
+    bytes.extend_from_slice(&(code_bytes as u64).to_ne_bytes());
     bytes.extend_from_slice(&[0x44, 0x0e, 48, 0, 0, 0, 0, 0]);
     Unwind::EhFrame { bytes, function_at: 28 }
 }
