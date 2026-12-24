@@ -1,10 +1,10 @@
-# `dock_bar_step` at commit 83ddd18a04296eb4fcfe216ad8b17c501d6d5334: instructions by function, 8627869 in all.
+# `dock_bar_step` at commit e3087cb39f1d60f83dcfd9b3b90f1e3829a72ceb: instructions by function, 8628271 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
 1085768 <gogo_ui::page::Page>::prop_by_id
 935656 <gogo_ui::runtime::Resolved>::prop_as_written
-792335 gogo_ui::draw::walk'2
+791696 gogo_ui::draw::walk'2
 351996 <gogo_ui::runtime::Resolved>::written_from
 202170 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 183125 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -13,10 +13,10 @@
 115687 <gogo_ui::layout::Lay>::place_stack'2
 108451 <gogo_ui::layout::Lay>::stack_min
 89448 <gogo_ui::layout::LookCopy>::diff
+80080 <gogo_ui::layout::Lay>::inner_inset
 79548 <gogo_ui::layout::Lay>::stack_min'2
-78936 <gogo_ui::layout::Lay>::inner_inset
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-70787 __memcpy_avx_unaligned_erms
+70799 __memcpy_avx_unaligned_erms
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 67450 <gogo_ui::layout::Lay>::content_min'2
 61615 <gogo_ui::layout::Lay>::size_at_flag
@@ -76,7 +76,7 @@
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1953 parley::layout::line_break::hanging_whitespace::<()>
 1813 gogo_ui::runtime::settle_seats
-1800 gogo_ui::draw::walk
+1799 gogo_ui::draw::walk
 1789 gogo_ui::input::event_action
 1720 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1620 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
@@ -89,9 +89,9 @@
 1120 <gogo_ui::runtime::Runtime>::write_prop_by_id
 975 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 702 gogo_ui::layout::written_rows_kind
-543 <gogo_ui::page::Placement>::write
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-448 __memcmp_avx2_movbe
+455 __memcmp_avx2_movbe
+429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
@@ -103,8 +103,8 @@
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 296 <gogo_ui::runtime::Runtime>::tick
 280 parley::layout::alignment::align::<u16>
-244 <gogo_ui::runtime::Runtime>::frame_retained
 243 <gogo_text::TextEngine>::take_long
+241 <gogo_ui::runtime::Runtime>::frame_retained
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
 216 <gogo_ui::input::Input>::tell_kept
 206 <gogo_ui::draw::DrawCache>::emit
@@ -194,10 +194,10 @@
 31 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 31 <harfrust::buffer::Buffer>::new
 30 gogo_ui::font_style::split_lines
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 27 gogo_text::parley_parts::takes_lines_of_a_look
 26 core::slice::sort::unstable::ipnsort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <parley::layout::line_break::BreakerState as core::default::Default>::default
 25 <std::time::Instant>::elapsed
 24 <alloc::raw_vec::RawVec<u16>>::grow_one

@@ -1,6 +1,6 @@
-# `slider_drag_step` at commit 83ddd18a04296eb4fcfe216ad8b17c501d6d5334: instructions by function, 61480 in all.
+# `slider_drag_step` at commit e3087cb39f1d60f83dcfd9b3b90f1e3829a72ceb: instructions by function, 61479 in all.
 # A function's own code only: what it calls is counted at the called function.
-14135 gogo_ui::draw::walk'2
+14130 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -13,17 +13,17 @@
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 738 <gogo_ui::draw::DrawCache>::patch
 730 gogo_ui::input::event_action
-720 gogo_ui::draw::walk
+719 gogo_ui::draw::walk
 466 gogo_ui::runtime::settle_seats
 381 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
-327 <gogo_ui::input::Input>::touch_press
+332 <gogo_ui::input::Input>::touch_press
 312 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-281 __memcmp_avx2_movbe
+288 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
-232 <gogo_ui::runtime::Runtime>::frame_retained
+229 <gogo_ui::runtime::Runtime>::frame_retained
 213 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
@@ -93,8 +93,8 @@
 34 gogo_ui::zoom::settle
 32 <gogo_ui::runtime::Resolved>::num_by_id
 32 gogo_ui::input::value_of
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 core::iter::traits::iterator::Iterator::any::check::<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
