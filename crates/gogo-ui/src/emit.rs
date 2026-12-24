@@ -2104,6 +2104,9 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     // The large tables in statics of their own. Needed for a save of a page
     // while its program runs live: Rinko makes only those again whose text is
     // another one, and another word of the page changes `strings` alone.
+    //
+    // Each type with its path: a variant that the `use` over it brings in can
+    // have the same name (`Value`).
     let mut tables = String::new();
     let mut table = |name: &str, ty: &str, items: String| -> String {
         if items == "&[]" {
@@ -2113,13 +2116,13 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
         name.to_string()
     };
     let [nodes, strings, props, values, whens, handlers, theme] = [
-        table("NODES", "Node", node_slice(&page.nodes)),
+        table("NODES", "gogo_ui::page::Node", node_slice(&page.nodes)),
         table("STRINGS", "&str", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())),
-        table("PROPS", "Prop", slice(&page.props)),
-        table("VALUES", "Value", slice(&page.values)),
-        table("WHENS", "When", slice_with_states(&page.whens)),
-        table("HANDLERS", "OnHandler", slice(&page.handlers)),
-        table("THEME", "ThemeEntry", slice(&page.theme)),
+        table("PROPS", "gogo_ui::page::Prop", slice(&page.props)),
+        table("VALUES", "gogo_ui::page::Value", slice(&page.values)),
+        table("WHENS", "gogo_ui::page::When", slice_with_states(&page.whens)),
+        table("HANDLERS", "gogo_ui::page::OnHandler", slice(&page.handlers)),
+        table("THEME", "gogo_ui::page::ThemeEntry", slice(&page.theme)),
     ];
     out.push_str(&tables);
     out.push_str("        pub static PAGE: StaticPage = StaticPage {\n");
@@ -3190,6 +3193,16 @@ mod tests {
         assert!(src.contains("pub save_button: NodeId"));
         assert!(src.contains("kind: Button"));
         assert!(src.contains("static STRINGS: &[&str] = &[\"\", \"dark\", \"View\", \"v\""), "the well-known variant name is interned on every page (GPAR111)");
+    }
+
+    /// Red when a page's table names a type by a word that a variant has too:
+    /// that page doesn't build.
+    #[test]
+    fn a_table_names_its_type_with_its_path() {
+        let c = compile("View v { Panel p width=10 }\nwhen wide { p.width = 20 }\narrangement wide\n", &|_| None);
+        let src = emit_rust(&c.page, "main").unwrap();
+        let tables: Vec<&str> = src.lines().filter(|line| line.starts_with("        static ") && !line.contains(" STRINGS:")).collect();
+        assert!(tables.len() > 1 && tables.iter().all(|line| line.contains(": &[gogo_ui::page::")), "{tables:#?}");
     }
 
     #[test]

@@ -175,6 +175,14 @@ impl ProjectPage {
         let naming: Naming = Naming { named, typed, trouble: String::new(), is_focus_due: true };
         let row: ItemKey = ItemKey::from(&naming.row());
         self.naming = Some(naming);
+        // A file that was made a moment ago is still read, and would take the
+        // keyboard from this name.
+        self.typing_due = None;
+        for path in &self.open_files {
+            if let Some((_, content)) = ProjectPage::box_of(host, path) {
+                host.with_child_page(content, |file: &mut FilePage, _| file.leave_keyboard());
+            }
+        }
         if is_folder_opened { self.read_rows(host) } else { self.show_rows(host) }
         host.ui.scroll_to_key(NAMES.lists, &row);
     }

@@ -454,6 +454,12 @@ impl FilePage {
             self.is_text_focus_due = true;
         }
     }
+
+    /// Leaves the keyboard where it is when the text shows: the person types
+    /// something else by now.
+    pub fn leave_keyboard(&mut self) {
+        (self.is_typing_due, self.is_text_focus_due) = (false, false);
+    }
 }
 
 #[cfg(test)]
