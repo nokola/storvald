@@ -7,14 +7,14 @@
 
 use hir_def::{EnumVariantId, VariantId};
 use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
-use rinko_player::message::{Data, DataKind, Link, LinkKind, Target};
+use rinko_player::message::{Data, Link, LinkKind, Target};
 use rustc_index::Idx;
 use rustc_layout::{TagEncoding, Variants};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
 use super::fold::{calculated, cast_number};
 use super::Bodies;
-use super::constant::{bytes_as_data, bytes_name};
+use super::constant::{bytes_as_data, bytes_name, plain_as_data};
 use crate::steps::*;
 use crate::world::{BodyKey, Instance, TypeLayout, What, World};
 
@@ -99,6 +99,7 @@ impl<'db> Work<'_, 'db> {
             }
             for step in &now.steps {
                 match &step.kind {
+                    StepKind::Intrinsic(_) => return None,
                     StepKind::SetFlag { flag, to } => *self.flags.get_mut(flag.0 as usize)? = *to,
                     StepKind::Set { to, value } => {
                         let to: Found<'db> = self.find(to)?;
@@ -125,7 +126,7 @@ impl<'db> Work<'_, 'db> {
                     }
                     *then
                 }
-                End::Call(_) | End::Unreachable { .. } => return None,
+                End::Call(_) | End::Unreachable { .. } | End::Refused(_) => return None,
             };
         }
     }
@@ -215,12 +216,14 @@ impl<'db> Work<'_, 'db> {
                 let plain: Plain = of_constant_at(self.world, self.bodies, &instance, self.depth + 1)?;
                 let ty: Ty<'db> = self.world.fill(*ty, self.args).ok()?;
                 let align: u64 = self.world.layout(ty.builtin_deref(true)?).ok()?.align_bytes();
-                let name: String = self.world.name(&instance);
-                self.data.extend(plain.data);
-                self.data.push(Data { name: name.clone(), kind: DataKind::Constant, bytes: plain.bytes, align: align as u32, links: plain.links, init: None });
+                let is_only_read: bool = matches!(ty.kind(), TyKind::Ref(_, _, rustc_ast_ir::Mutability::Not));
+                let (own, others): (Data, Vec<Data>) = plain_as_data(self.world, &instance, plain, align as u32, is_only_read);
+                let name: String = own.name.clone();
+                self.data.extend(others);
+                self.data.push(own);
                 Some((address_of(name, None), ty))
             }
-            Constant::CStr(_) | Constant::Static { .. } => None,
+            Constant::CStr(_) | Constant::Static { .. } | Constant::PromotedOf { .. } => None,
         }
     }
 

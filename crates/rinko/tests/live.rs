@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use rinko::project::Options;
 use rinko::session::{self, Ask, News, Settings};
 
+#[path = "live/copied.rs"]
+mod copied;
 #[path = "live/many.rs"]
 mod many;
 #[path = "live/memory.rs"]

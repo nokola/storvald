@@ -9,6 +9,7 @@ use hir_ty::db::HirDatabase;
 
 use super::moves::for_each_operand;
 use crate::steps::*;
+use crate::world::{Resolved, What};
 
 pub fn show(db: &dyn HirDatabase, built: &Built<'_>) -> String {
     let mut text: String = Shown { db, what: &built.steps }.to_string();
@@ -19,6 +20,11 @@ pub fn show(db: &dyn HirDatabase, built: &Built<'_>) -> String {
         text.push_str(&format!("\nto drop it: {}\nkeeps {kept:?}", Shown { db, what: at_drop }));
     }
     shorten(&text)
+}
+
+/// The steps of one function alone, such as `shorten` makes them.
+pub fn show_steps(db: &dyn HirDatabase, steps: &Steps<'_>) -> String {
+    shorten(&Shown { db, what: steps }.to_string())
 }
 
 /// Takes out what rust-analyzer's own text of a type says too much: lifetimes,
@@ -97,6 +103,7 @@ impl Display for Shown<'_, '_, StepKind<'_>> {
         match self.what {
             StepKind::Set { to, value } => write!(f, "{} = {}", self.with(to), self.with(value)),
             StepKind::SetFlag { flag, to } => write!(f, "flag{} = {to}", flag.0),
+            StepKind::Intrinsic(call) => self.with(call).fmt(f),
         }
     }
 }
@@ -144,6 +151,7 @@ impl Display for Shown<'_, '_, Constant<'_>> {
             Constant::Param { value, .. } => write!(f, "{value:?}"),
             Constant::Static { id, .. } => write!(f, "&{id:?}"),
             Constant::Promoted { index, .. } => write!(f, "&promoted{index}"),
+            Constant::PromotedOf { instance, .. } => write!(f, "&{:?}", instance.what),
         }
     }
 }
@@ -197,6 +205,7 @@ impl Display for Shown<'_, '_, End<'_>> {
             End::Return => write!(f, "return"),
             End::Unreachable { why: None } => write!(f, "unreachable"),
             End::Unreachable { why: Some(why) } => write!(f, "unreachable: {why}"),
+            End::Refused(why) => write!(f, "refused: {why}"),
             End::Drop { place, what, flag, then } => {
                 write!(f, "drop({})", self.with(place))?;
                 if *what == DropWhat::BoxMemory {
@@ -207,19 +216,10 @@ impl Display for Shown<'_, '_, End<'_>> {
                 }
                 write!(f, " -> b{}", then.0)
             }
-            End::Call(Call { what, args, to, then }) => {
-                write!(f, "{} = ", self.with(to))?;
-                match what {
-                    Callee::Function { id, args } => write!(f, "{}{args:?}", function_name(self.db, *id))?,
-                    Callee::Pointer(pointer) => write!(f, "({})", self.with(pointer))?,
-                }
-                write!(f, "(")?;
-                self.list(f, args)?;
-                match then {
-                    Some(then) => write!(f, ") -> b{}", then.0),
-                    None => write!(f, ") -> never"),
-                }
-            }
+            End::Call(call) => match call.then {
+                Some(then) => write!(f, "{} -> b{}", self.with(call), then.0),
+                None => write!(f, "{} -> never", self.with(call)),
+            },
         }
     }
 }
@@ -236,5 +236,32 @@ fn function_name(db: &dyn HirDatabase, id: FunctionId) -> String {
             format!("{}::{name}", hir_def::signatures::TraitSignature::of(db, of).name.as_str())
         }
         _ => name.to_owned(),
+    }
+}
+
+impl Display for Shown<'_, '_, Call<'_>> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let Call { what, args, to, .. } = self.what;
+        write!(f, "{} = ", self.with(to))?;
+        match what {
+            Callee::Function { id, args } => write!(f, "{}{args:?}", function_name(self.db, *id))?,
+            Callee::Known(resolved) => write!(f, "{}", target_name(self.db, resolved))?,
+            Callee::Pointer(pointer) => write!(f, "({})", self.with(pointer))?,
+        }
+        write!(f, "(")?;
+        self.list(f, args)?;
+        write!(f, ")")
+    }
+}
+
+fn target_name(db: &dyn HirDatabase, of: &Resolved<'_>) -> String {
+    match of {
+        Resolved::Made(instance) | Resolved::ThroughTable { instance, .. } => match instance.what {
+            What::Function(id) => format!("{}{:?}", function_name(db, id), instance.args),
+            what => format!("{what:?}{:?}", instance.args),
+        },
+        Resolved::Compiled { symbol: name, .. } | Resolved::Foreign { name, .. } => name.clone(),
+        Resolved::Intrinsic { name, instance, .. } => format!("{name}{:?}", instance.args),
+        Resolved::Nothing => "nothing".to_owned(),
     }
 }

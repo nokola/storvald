@@ -179,7 +179,7 @@ impl<'db> Checker<'_, 'db> {
                 known.dropped = Some(place.clone());
             }
             End::Return => self.at_return(known),
-            End::Goto(_) | End::Unreachable { .. } => {}
+            End::Goto(_) | End::Unreachable { .. } | End::Refused(_) => {}
         }
     }
 

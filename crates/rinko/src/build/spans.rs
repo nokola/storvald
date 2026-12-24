@@ -72,7 +72,7 @@ impl<'db> Spans<'db> {
             Some(ast::Expr::IndexExpr(index)) => index.l_brack_token().map(|bracket| bracket.text_range()),
             _ => None,
         };
-        range.map_or_else(|| self.of_expr(call), |range| Span { start: range.start().into() })
+        range.map_or_else(|| self.of_expr(call), |range| Span::at(range.start().into()))
     }
 
     /// The edition whose rules an expression follows: a macro's own, for code
@@ -107,12 +107,12 @@ impl<'db> Spans<'db> {
     }
 
     fn in_file(&mut self, file: HirFileId, start: TextSize) -> Span {
-        let HirFileId::MacroFile(call) = file else { return Span { start: start.into() } };
+        let HirFileId::MacroFile(call) = file else { return Span::at(start.into()) };
         let (range, context) = hir_expand::span_for_offset(self.db, call.expansion_span_map(self.db), start);
         // A person wrote this part, and the macro only passed it on.
-        let Some(maker) = context.outer_expn(self.db) else { return Span { start: range.range.start().into() } };
+        let Some(maker) = context.outer_expn(self.db) else { return Span::at(range.range.start().into()) };
         let (db, maker) = (self.db, MacroCallId::from(maker));
-        *self.macros.entry(maker).or_insert_with(|| Span { start: written_at(db, maker).range.start().into() })
+        *self.macros.entry(maker).or_insert_with(|| Span::at(written_at(db, maker).range.start().into()))
     }
 
     /// The place that a macro's `line!()`, `column!()` and `file!()` name.

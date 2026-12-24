@@ -12,6 +12,7 @@ use ide_db::RootDatabase;
 use rinko::build;
 use rinko::code::{self, Bodies, Need, Target};
 use rinko::refusal::{Refusal, caught};
+use rinko::shorten::Short;
 use rinko::steps::Built;
 use rinko::symbols::Compiled;
 use rinko::world::{BodyKey, Instance, What, World};
@@ -32,6 +33,9 @@ pub struct Makings<'a> {
 #[derive(Default)]
 pub struct Shared {
     bodies: Mutex<FxHashMap<BodyKey<'static>, KnownBody>>,
+    /// With whether the program has debug assertions: `core`'s checks for `+`
+    /// go by that.
+    shorts: Mutex<FxHashMap<(bool, Instance<'static>), KnownShort>>,
     pieces: Mutex<FxHashMap<Instance<'static>, Arc<Piece>>>,
     pub made_count: AtomicUsize,
     pub build_nanoseconds: AtomicU64,
@@ -39,6 +43,7 @@ pub struct Shared {
 }
 
 type KnownBody = Result<Arc<Built<'static>>, Refusal>;
+type KnownShort = Option<Arc<Short<'static>>>;
 
 pub struct Piece {
     pub function: Function,
@@ -119,6 +124,12 @@ impl Makings<'_> {
             let started: Instant = Instant::now();
             let made = code::make(world, self.target, &bodies, instance, body.as_deref());
             self.shared.code_nanoseconds.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            if self.is_shown
+                && let Some(Some(short)) = bodies.short(&instance)
+                && (matches!(instance.what, What::Main(_)) || world.crate_of(&instance).is_some_and(|krate| world.is_live(krate)))
+            {
+                eprintln!("{} shortened:\n{}", world.name(&instance), build::show_steps(self.db, &short.steps));
+            }
             made
         });
         let (made, refused) = match made {
@@ -164,6 +175,18 @@ impl<'db> SharedBodies<'_, 'db> {
 impl<'db> Bodies<'db> for SharedBodies<'_, 'db> {
     fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
         self.find(of).ok()
+    }
+
+    fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>> {
+        let known: Option<KnownShort> = self.shared.shorts.lock().unwrap().get(&(self.world.has_debug_assertions(self.world.krate), kept(*of))).cloned();
+        // SAFETY: as `in_round`.
+        known.map(|short| unsafe { mem::transmute::<KnownShort, Option<Arc<Short<'db>>>>(short) })
+    }
+
+    fn keep_short(&self, of: Instance<'db>, short: &Option<Arc<Short<'db>>>) {
+        // SAFETY: as `kept`.
+        let short: KnownShort = unsafe { mem::transmute::<Option<Arc<Short<'db>>>, KnownShort>(short.clone()) };
+        self.shared.shorts.lock().unwrap().insert((self.world.has_debug_assertions(self.world.krate), kept(of)), short);
     }
 }
 

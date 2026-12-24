@@ -13,7 +13,8 @@ use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
 use smallvec::SmallVec;
 
-use crate::world::BodyKey;
+use crate::refusal::Refusal;
+use crate::world::{BodyKey, Instance, Resolved};
 
 /// A function, a closure, or what gives a constant or a static its value.
 #[derive(Clone, Debug)]
@@ -31,6 +32,23 @@ pub struct Steps<'db> {
     pub closures: Vec<BodyKey<'db>>,
     /// What steps and calls name as `at_panic`.
     pub cleanups: Vec<Cleanup<'db>>,
+    /// The functions whose steps `shorten` copied in (`ScopeId`).
+    pub scopes: Vec<Scope<'db>>,
+}
+
+/// Which function a step was written in: 0 for the one that has it, `n` for
+/// the one that `Steps::scopes` has at `n - 1`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ScopeId(pub u32);
+
+/// A function whose steps are a part of another one's.
+///
+/// Needed so that a panic still says where it is, and a `#[track_caller]`
+/// function who called it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope<'db> {
+    pub instance: Instance<'db>,
+    pub called_at: Span,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -97,6 +115,14 @@ impl<'db> Cleanup<'db> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Span {
     pub start: u32,
+    pub scope: ScopeId,
+}
+
+impl Span {
+    /// In the function itself.
+    pub fn at(start: u32) -> Span {
+        Span { start, scope: ScopeId::default() }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -116,12 +142,14 @@ impl<'db> Step<'db> {
 }
 
 #[derive(Clone, Debug)]
-#[expect(clippy::large_enum_variant, reason = "nearly every step is the large one")]
 pub enum StepKind<'db> {
     /// Works `value` out and writes it over the bytes of `to`. Drops nothing:
     /// what was there before was dropped by an `End::Drop`, or was never set.
     Set { to: Place<'db>, value: Value<'db> },
     SetFlag { flag: FlagId, to: bool },
+    /// A call of an intrinsic that machine code does on the spot and that goes
+    /// on after it. Only `shorten` writes it: it need not end a block.
+    Intrinsic(Call<'db>),
 }
 
 /// A place in memory: a local, or a part of what it holds or points at.
@@ -193,6 +221,9 @@ pub enum Constant<'db> {
     /// lives as long as the program. The number is its place in
     /// `Built::promoted`.
     Promoted { index: u32, ty: Ty<'db> },
+    /// The same of any function, for one whose steps were copied into another
+    /// (`shorten`).
+    PromotedOf { instance: Instance<'db>, ty: Ty<'db> },
 }
 
 /// A constant that has steps of its own to work out its value.
@@ -302,6 +333,9 @@ pub enum End<'db> {
     /// No way leads here. Machine code stops the program if one does, and
     /// says what the source lacks: `why`.
     Unreachable { why: Option<Box<str>> },
+    /// What comes here can't be made into code. The whole function is refused
+    /// for it when a way still leads here at the end.
+    Refused(Box<Refusal>),
     /// Drops what `place` holds, when `flag` says that it still holds it.
     Drop { place: Place<'db>, what: DropWhat, flag: Option<FlagId>, then: BlockId },
     Call(Call<'db>),
@@ -331,6 +365,8 @@ pub enum Callee<'db> {
     /// A function by name. Of a trait's function `World::resolve` finds the
     /// impl's, once the types are known.
     Function { id: FunctionId, args: GenericArgs<'db> },
+    /// The same with the types known: where `World::resolve` sends it.
+    Known(Box<Resolved<'db>>),
     /// A function pointer.
     Pointer(Operand<'db>),
 }

@@ -44,7 +44,7 @@ pub fn can_end_panic(end: &mut End<'_>) -> bool {
             places_of_end(end, &mut |place, _| has_index |= is_index_checked(place));
             has_index
         }
-        End::Goto(_) | End::Return | End::Unreachable { .. } => false,
+        End::Goto(_) | End::Return | End::Unreachable { .. } | End::Refused(_) => false,
     }
 }
 

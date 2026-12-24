@@ -100,7 +100,6 @@ impl<'db> Maker<'_, 'db> {
                 Ok(Spot { form: spot.form, of, variant: Some(id) })
             }
             Part::As(ty) => {
-                let ty: Ty<'db> = self.fill(ty)?;
                 let of: TypeLayout<'db> = self.world.layout(ty)?;
                 self.part_of_spot(&spot, 0, of)
             }
@@ -298,7 +297,7 @@ impl<'db> Maker<'_, 'db> {
     }
 
     fn check_index(&mut self, index: Value, count: Value) -> Done<()> {
-        if self.is_written {
+        if self.checks.is_written(self.span) {
             return Ok(());
         }
         let is_outside: Value = self.bcx.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, index, count);

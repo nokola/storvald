@@ -4,33 +4,28 @@ use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{DebugTag, ExternalName, Function as IrFunction, LibCall, StackSlot};
 use cranelift_codegen::isa::unwind::UnwindInfo;
 use cranelift_codegen::{CompiledCode, Context, MachBufferFrameLayout, MachDebugTagPos, MachReloc, RelocTarget};
-use rinko_player::message::{self, AtPanic, DropAtPanic, Function, Link, LinkKind, Unwind};
+use rinko_player::message::{self, AtPanic, DropAtPanic, Function, LineAt, Link, LinkKind, Unwind};
 
 use super::cleanup::DropInFrame;
+use super::lines::Lines;
 use super::target::Target;
 use crate::refusal::Refusal;
-use crate::steps::Span;
-use crate::world::LineTable;
 
 type Done<T> = Result<T, Refusal>;
 
 /// Makes the machine code of what is in `context`.
 ///
-/// `lines`: for a function of the project itself, whose lines a panic's trace
-/// names.
-pub(crate) fn finish(target: &Target, context: &mut Context, name: String, drops: Vec<DropInFrame>, lines: Option<&LineTable>) -> Done<Function> {
+pub(crate) fn finish(target: &Target, context: &mut Context, name: String, drops: Vec<DropInFrame>, lines: Lines) -> Done<Function> {
     if let Err(why) = context.compile(&*target.isa, &mut Default::default()) {
         return Err(Refusal::anywhere(format!("this: Cranelift says {}", cranelift_codegen::print_errors::pretty_error(why.func, why.inner))));
     }
     let made: &CompiledCode = context.compiled_code().ok_or_else(|| Refusal::anywhere("this: Cranelift gave no code"))?;
     let links: Vec<Link> = made.buffer.relocs().iter().map(|reloc| link(target, &context.func, reloc)).collect::<Done<_>>()?;
-    let mut places: Vec<(u32, u32)> = Vec::new();
-    if let Some(table) = lines {
-        for place in made.buffer.get_srclocs_sorted() {
-            let line: u32 = table.line(Span { start: place.loc.as_abs().bits() });
-            if places.last().is_none_or(|(_, last)| *last != line) {
-                places.push((place.start, line));
-            }
+    let mut places: Vec<LineAt> = Vec::new();
+    for source in made.buffer.get_srclocs_sorted() {
+        let Some((within, line)) = lines.places.get(source.loc.as_abs().bits() as usize).copied() else { continue };
+        if line > 0 && places.last().is_none_or(|last| (last.within, last.line) != (within, line)) {
+            places.push(LineAt { from: source.start, within, line });
         }
     }
     let calls: Vec<(u32, u32)> = calls_with_drops(made);
@@ -41,8 +36,9 @@ pub(crate) fn finish(target: &Target, context: &mut Context, name: String, drops
         links,
         at_panic: at_panic(made, &unwind, calls, drops)?,
         unwind,
-        file: lines.map(|table| table.file().to_string()).unwrap_or_default(),
+        file: lines.file,
         lines: places,
+        copied: lines.copied,
     })
 }
 

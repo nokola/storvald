@@ -9,6 +9,7 @@
 use std::hash::{Hash, Hasher};
 use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread::Scope;
 
 use hir_def::{FunctionId, StaticId};
 use ide_db::RootDatabase;
@@ -17,8 +18,9 @@ use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use smallvec::SmallVec;
 
 use crate::build;
-use crate::code::{self, Bodies, Boxed, Need, Target};
+use crate::code::{self, Bodies, Boxed, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
+use crate::shorten::Short;
 use crate::steps::Built;
 use crate::world::{BodyKey, Compiled, Instance, Mentions, OwnType, What, World};
 
@@ -33,7 +35,9 @@ pub struct Source<'a> {
 }
 
 /// Which pieces an edit can have changed.
+#[derive(Clone, Default)]
 pub enum Redo {
+    #[default]
     Nothing,
     /// Those made of these functions' bodies.
     Bodies(FxHashSet<FunctionId>),
@@ -44,6 +48,9 @@ pub enum Redo {
 #[derive(Default)]
 pub struct Made {
     pieces: FxHashMap<KeptInstance, Piece>,
+    /// The short steps of the functions that others call. They are copied into
+    /// each new caller.
+    shorts: FxHashMap<KeptInstance, KeptShort>,
     /// Every piece of data the player has, by name.
     data: FxHashMap<String, KnownData>,
     /// The project's own types as the player's values have them.
@@ -69,6 +76,11 @@ struct KnownData {
 /// is the same value in every round.
 type KeptInstance = Instance<'static>;
 
+struct KeptShort {
+    short: Arc<Short<'static>>,
+    source: Sources,
+}
+
 struct Piece {
     function: Arc<Function>,
     /// Of `function`, but for its lines.
@@ -77,16 +89,21 @@ struct Piece {
     boxed: Vec<Boxed<'static>>,
     /// The names of the data it reads.
     data: Box<[String]>,
-    /// The functions whose bodies it is made of: its own, and those of the
-    /// closures its types name.
-    bodies: SmallVec<[FunctionId; 1]>,
-    /// Nothing of the project is in it, so no edit changes it.
-    is_settled: bool,
+    source: Sources,
     /// The last version that compiled, where the source has a newer one that
     /// does not.
     is_old: bool,
     /// It only says why there is no code: Rinko can't make any.
     is_refused: bool,
+}
+
+/// What of the source something is made of.
+struct Sources {
+    /// The functions: its own, those that were copied into it, and those of
+    /// the closures its types name.
+    bodies: SmallVec<[FunctionId; 1]>,
+    /// Nothing of the project is in it, so no edit changes it.
+    is_settled: bool,
 }
 
 /// What a round found.
@@ -98,11 +115,12 @@ pub struct Round {
     /// Pieces that could not be made.
     pub failed: Vec<Failed>,
     pieces: FxHashMap<KeptInstance, Piece>,
+    shorts: FxHashMap<KeptInstance, KeptShort>,
+    redo: Redo,
     /// Everything the program needs, made in this round or before.
     needed: FxHashSet<KeptInstance>,
     digests: FxHashMap<String, u64>,
     types: Types<'static>,
-    is_whole: bool,
     /// How many pieces were made, for measuring.
     pub made_count: usize,
 }
@@ -122,18 +140,19 @@ impl Made {
     /// Makes what `roots` need and the edit can have changed. Changes nothing
     /// in `self`: `keep` does.
     pub fn round(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
-        let round = Making {
+        let making = Making {
             made: self,
             source,
             redo,
             bodies: SharedBodies::default(),
-            work: Mutex::new(Work { waiting: Vec::new(), seen: FxHashSet::default(), busy: 0, round: Round { is_whole: redo.is_live(), ..Round::default() } }),
+            work: Mutex::new(Work { waiting: Vec::new(), seen: FxHashSet::default(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
             changed: Condvar::new(),
         };
-        round.work.lock().unwrap().add(roots.iter().map(|root| kept(*root)));
-        round.run(db);
-        let Work { round: mut found, seen, .. } = round.work.into_inner().unwrap();
+        making.work.lock().unwrap().add(roots.iter().map(|root| kept(*root)));
+        making.run(db);
+        let Work { round: mut found, seen, .. } = making.work.into_inner().unwrap();
         found.needed = seen;
+        found.shorts = making.bodies.shorts.into_inner().unwrap().into_iter().filter_map(|(instance, short)| Some((instance, short?))).collect();
         // The order in which threads finished says nothing to anyone.
         found.functions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         found.failed.sort_unstable_by(|a, b| a.name.cmp(&b.name));
@@ -154,12 +173,14 @@ impl Made {
         // What nothing needs any more is made anew when something does again:
         // rounds in between do not look whether an edit changed it.
         self.pieces.retain(|instance, _| round.needed.contains(instance));
+        self.shorts.retain(|_, short| !round.redo.changes(&short.source));
+        self.shorts.extend(round.shorts);
         for one in round.data {
             let digest: u64 = round.digests[&one.name];
             let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
             self.data.insert(one.name.clone(), KnownData { data: one, digest, order });
         }
-        if round.is_whole {
+        if round.redo.is_live() {
             self.types_in_source.clear();
         }
         self.types_in_source.extend(round.types.keys().cloned());
@@ -258,10 +279,14 @@ impl Redo {
     }
 
     fn has(&self, piece: &Piece) -> bool {
+        self.changes(&piece.source) || ((piece.is_old || piece.is_refused) && !self.is_live())
+    }
+
+    fn changes(&self, source: &Sources) -> bool {
         match self {
-            Redo::Nothing => piece.is_old || piece.is_refused,
-            Redo::Bodies(changed) => piece.is_old || piece.is_refused || piece.bodies.iter().any(|id| changed.contains(id)),
-            Redo::Live => !piece.is_settled,
+            Redo::Nothing => false,
+            Redo::Bodies(changed) => source.bodies.iter().any(|id| changed.contains(id)),
+            Redo::Live => !source.is_settled,
         }
     }
 }
@@ -299,21 +324,32 @@ impl Work {
 /// started.
 const PIECES_FOR_THREADS: usize = 6;
 
+/// `shorten` looks into the functions that a function calls, and into those
+/// that they call.
+const STACK_BYTES: usize = 64 << 20;
+
+fn start<'scope>(scope: &'scope Scope<'scope, '_>, work: impl FnOnce() + Send + 'scope) {
+    std::thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, work).expect("the system has room for a thread");
+}
+
 impl Making<'_> {
     fn run(&self, db: &RootDatabase) {
+        // A database of its own for each thread: they share all that is known
+        // already.
+        let (first, others): (RootDatabase, RootDatabase) = (db.clone(), db.clone());
         std::thread::scope(|scope| {
-            let mut is_alone: bool = true;
-            self.work_until_done(db.clone(), |waiting| {
-                if is_alone && waiting > PIECES_FOR_THREADS {
-                    is_alone = false;
-                    let count: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(2);
-                    for _ in 1..count {
-                        // A database of its own for each: they share all
-                        // that is known already.
-                        let db: RootDatabase = db.clone();
-                        scope.spawn(move || self.work_until_done(db, |_| {}));
+            start(scope, move || {
+                let mut is_alone: bool = true;
+                self.work_until_done(first, |waiting| {
+                    if is_alone && waiting > PIECES_FOR_THREADS {
+                        is_alone = false;
+                        let count: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(2);
+                        for _ in 1..count {
+                            let db: RootDatabase = others.clone();
+                            start(scope, move || self.work_until_done(db, |_| {}));
+                        }
                     }
-                }
+                });
             });
         });
     }
@@ -368,11 +404,14 @@ impl Making<'_> {
     fn make<'db>(&self, world: &World<'db>, instance: Instance<'db>) -> Outcome {
         let about = About::of(world, &instance);
         let old: Option<&Piece> = self.made.pieces.get(&kept(instance));
-        let bodies = RoundBodies { world, shared: &self.bodies };
+        let bodies = RoundBodies { world, making: self };
         let broken: Option<Refusal> = about.own.and_then(|own| self.source.broken.get(&own).cloned());
         let made = broken.map_or(Ok(()), Err).and_then(|()| bodies.of(&instance)).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref())));
         let (made, failed) = match made {
-            Ok(made) => (Ok(made), None),
+            Ok(made) => match old.and_then(|old| bodies.lost_copy(old, &made, &about)) {
+                Some((name, function, why)) => (Err(()), Some(Failed { name, why, function: Some(function), is_live: true, has_old: true, instance: kept(instance) })),
+                None => (Ok(made), None),
+            },
             Err(why) => {
                 let failed = Failed { name: world.name(&instance), why, function: about.own, is_live: about.is_live, has_old: old.is_some(), instance: kept(instance) };
                 let stand_in = match old {
@@ -385,7 +424,8 @@ impl Making<'_> {
         let piece = made.ok().map(|made| {
             let needs: Vec<KeptInstance> = made.needs.iter().map(|Need::Code(instance)| kept(*instance)).collect();
             let boxed: Vec<Boxed<'static>> = made.boxed.into_iter().map(kept_boxed).collect();
-            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: false, is_refused: failed.is_some() };
+            let source: Sources = about.source.with_copied(world, &made.copied);
+            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), source, is_old: false, is_refused: failed.is_some() };
             let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
             let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
             (piece, is_new, data)
@@ -434,9 +474,8 @@ struct Outcome {
 /// What a piece has to do with the project.
 struct About {
     own: Option<FunctionId>,
-    bodies: SmallVec<[FunctionId; 1]>,
     is_live: bool,
-    is_settled: bool,
+    source: Sources,
 }
 
 impl About {
@@ -446,7 +485,22 @@ impl About {
         let mentions: Mentions = world.mentions(instance);
         let mut bodies: SmallVec<[FunctionId; 1]> = mentions.closures_of;
         bodies.extend(own.filter(|own| !bodies.contains(own)));
-        About { own, bodies, is_live, is_settled: !is_live && !mentions.has_live }
+        About { own, is_live, source: Sources { bodies, is_settled: !is_live && !mentions.has_live } }
+    }
+}
+
+impl Sources {
+    /// `copied`: the functions whose steps are in it too.
+    fn with_copied<'db>(mut self, world: &World<'db>, copied: &[Instance<'db>]) -> Sources {
+        for one in copied {
+            let Sources { bodies, is_settled } = About::of(world, one).source;
+            self.is_settled &= is_settled;
+            // No edit changes the others.
+            if !is_settled {
+                self.bodies.extend(bodies.into_iter().filter(|id| !self.bodies.contains(id)).collect::<Vec<_>>());
+            }
+        }
+        self
     }
 }
 
@@ -455,13 +509,15 @@ impl About {
 #[derive(Default)]
 struct SharedBodies {
     known: Mutex<FxHashMap<BodyKey<'static>, KnownBody>>,
+    /// Those that this round made. `None`: the function has none.
+    shorts: Mutex<FxHashMap<KeptInstance, Option<KeptShort>>>,
 }
 
 type KnownBody = Result<Arc<Built<'static>>, Refusal>;
 
 struct RoundBodies<'a, 'db> {
     world: &'a World<'db>,
-    shared: &'a SharedBodies,
+    making: &'a Making<'a>,
 }
 
 impl<'db> RoundBodies<'_, 'db> {
@@ -470,16 +526,33 @@ impl<'db> RoundBodies<'_, 'db> {
         instance.what.body().map(|key| self.find(key)).transpose()
     }
 
+    /// A function that the old version has a copy of, and that does not
+    /// compile now: its name and why.
+    ///
+    /// Needed because the new version would call it, and there is no older
+    /// version of its own to call. The old version still has it as it was.
+    fn lost_copy(&self, old: &Piece, made: &MadeCode<'db>, about: &About) -> Option<(String, FunctionId, Refusal)> {
+        made.needs.iter().find_map(|Need::Code(need)| {
+            let own: FunctionId = About::of(self.world, need).own.filter(|own| Some(*own) != about.own && old.source.bodies.contains(own))?;
+            let why: Refusal = self.of(need).err()?;
+            Some((self.world.name(need), own, why))
+        })
+    }
+
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
+        let own: Option<FunctionId> = self.world.body_id(key.into()).and_then(|body| self.world.function_of(body));
+        if let Some(why) = own.and_then(|own| self.making.source.broken.get(&own)) {
+            return Err(why.clone());
+        }
         // SAFETY: as `kept`.
         let kept_key: BodyKey<'static> = unsafe { mem::transmute::<BodyKey<'db>, BodyKey<'static>>(key) };
-        let known: Option<KnownBody> = self.shared.known.lock().unwrap().get(&kept_key).cloned();
+        let known: Option<KnownBody> = self.making.bodies.known.lock().unwrap().get(&kept_key).cloned();
         // Two threads may both build it: that costs less than one waiting for
         // the other.
         let found: KnownBody = known.unwrap_or_else(|| {
             // SAFETY: as `kept`.
             let built: KnownBody = caught(|| build::build(self.world.db, key)).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
-            self.shared.known.lock().unwrap().insert(kept_key, built.clone());
+            self.making.bodies.known.lock().unwrap().insert(kept_key, built.clone());
             built
         });
         // SAFETY: as `in_round`.
@@ -490,6 +563,25 @@ impl<'db> RoundBodies<'_, 'db> {
 impl<'db> Bodies<'db> for RoundBodies<'_, 'db> {
     fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
         self.find(of).ok()
+    }
+
+    fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>> {
+        let of: KeptInstance = kept(*of);
+        let kept_one: Option<Arc<Short<'static>>> = match self.making.made.shorts.get(&of).filter(|kept| !self.making.redo.changes(&kept.source)) {
+            Some(kept) => Some(kept.short.clone()),
+            None => self.making.bodies.shorts.lock().unwrap().get(&of)?.as_ref().map(|kept| kept.short.clone()),
+        };
+        // SAFETY: as `in_round`.
+        Some(kept_one.map(|short| unsafe { mem::transmute::<Arc<Short<'static>>, Arc<Short<'db>>>(short) }))
+    }
+
+    fn keep_short(&self, of: Instance<'db>, short: &Option<Arc<Short<'db>>>) {
+        let new: Option<KeptShort> = short.clone().map(|short| KeptShort {
+            source: About::of(self.world, &of).source.with_copied(self.world, &short.copied),
+            // SAFETY: as `kept`.
+            short: unsafe { mem::transmute::<Arc<Short<'db>>, Arc<Short<'static>>>(short) },
+        });
+        self.making.bodies.shorts.lock().unwrap().insert(kept(of), new);
     }
 }
 

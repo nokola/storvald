@@ -1,5 +1,5 @@
-//! Work of the kinds a project's own code does. Prints how long each took: the
-//! best of many times, so that a busy PC changes little.
+//! Work of the kinds a project's own code does. Prints how long each took, the
+//! best of many times, so that a busy PC changes little, and what came out.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -157,7 +157,7 @@ fn grid() -> usize {
     cells.iter().map(|cell| *cell as usize).sum()
 }
 
-fn best_of<T>(name: &str, mut work: impl FnMut() -> T) {
+fn best_of<T: std::fmt::Debug>(name: &str, mut work: impl FnMut() -> T) {
     let started: Instant = Instant::now();
     let mut best: Duration = Duration::MAX;
     let mut count: u32 = 0;
@@ -167,7 +167,7 @@ fn best_of<T>(name: &str, mut work: impl FnMut() -> T) {
         best = best.min(one.elapsed());
         count += 1;
     }
-    println!("{name} {}", best.as_nanos());
+    println!("{name} {} {:?}", best.as_nanos(), work());
 }
 
 fn main() {

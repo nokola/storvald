@@ -173,7 +173,7 @@ impl Project {
             is_asked_anew,
             prepared,
             compiled,
-            target: Target::host(code::Options { speed: Speed::Quick, is_checked: false, has_stop_checks: true })?,
+            target: Target::host(code::Options { speed: Speed::Best, is_checked: false, has_stop_checks: true })?,
             made: Made::default(),
             held: FxHashSet::default(),
             paths: Paths::new(&loaded.live),
@@ -454,7 +454,7 @@ impl Project {
             for (range, mistake) in wrong {
                 let within = functions.iter().position(|function| function.body().is_some_and(|body| body.syntax().text_range().contains_range(*range)));
                 match within.and_then(|at| functions_at(db, *id, &[at]).next()) {
-                    Some(function) => _ = broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span { start: range.start().into() }), mistake.clone())),
+                    Some(function) => _ = broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span::at(range.start().into())), mistake.clone())),
                     None => outside.push(mistake.clone()),
                 }
             }

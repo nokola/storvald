@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use cranelift_codegen::ir::immediates::{Ieee32, Ieee64};
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types};
 use hir_def::StaticId;
-use hir_ty::next_solver::{Const, ConstKind, GenericArgs, Ty, TyKind};
+use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
@@ -17,7 +17,7 @@ use super::plain::{self, Plain};
 use super::pointer::Pointer;
 use super::shape::Shape;
 use crate::steps::{Constant, NamedConst, Operand};
-use crate::world::{BodyKey, Instance, ResolvedStatic, TypeLayout, What};
+use crate::world::{Instance, ResolvedStatic, TypeLayout, What, World};
 
 impl<'db> Maker<'_, 'db> {
     pub fn operand(&mut self, operand: &Operand<'db>) -> Done<Held<'db>> {
@@ -57,7 +57,6 @@ impl<'db> Maker<'_, 'db> {
             }
             Constant::Named(named) => self.named(named),
             Constant::Param { value, ty } => {
-                let value: Const<'db> = self.world.fill(*value, self.args).map_err(|why| self.at_span(why))?;
                 let of: TypeLayout<'db> = self.layout(*ty)?;
                 let ConstKind::Value(value) = value.kind() else { return Err(self.refuse(format!("a constant it can't work out: {value:?}"))) };
                 let Some(number) = value.value.inner().try_to_leaf() else { return Err(self.refuse_type("a constant parameter of", &of)) };
@@ -68,13 +67,13 @@ impl<'db> Maker<'_, 'db> {
                 let address: Value = self.static_address(*id)?;
                 Ok(Held::one(address, of))
             }
-            Constant::Promoted { index, ty } => {
+            Constant::Promoted { .. } => Err(self.refuse("a borrowed constant that no function has")),
+            Constant::PromotedOf { instance, ty } => {
                 let of: TypeLayout<'db> = self.layout(*ty)?;
-                let key: BodyKey<'db> = self.instance.what.body().ok_or_else(|| self.refuse("a borrowed constant without a function"))?;
                 let to: Ty<'db> = of.ty.builtin_deref(true).ok_or_else(|| self.refuse_type("a borrowed constant as", &of))?;
                 // Behind a `&mut` a constant's own code writes its value.
                 let is_only_read: bool = matches!(of.ty.kind(), TyKind::Ref(_, _, Mutability::Not));
-                let address: Value = self.constant_address(Instance::new(What::Promoted { of: key, index: *index }, self.args), to, is_only_read)?;
+                let address: Value = self.constant_address(*instance, to, is_only_read)?;
                 Ok(Held::one(address, of))
             }
         }
@@ -138,9 +137,7 @@ impl<'db> Maker<'_, 'db> {
         if self.shape(&of) == Shape::Nothing {
             return Ok(Held { form: Form::Nothing, of });
         }
-        let args: GenericArgs<'db> = self.world.fill(named.args, self.args).map_err(|why| self.at_span(why))?;
-        let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ..*named }).map_err(|why| self.at_span(why))?;
-        let instance: Instance<'db> = Instance::new(What::Const(found.id), found.args);
+        let instance: Instance<'db> = Instance::new(What::Const(named.id), named.args);
         // A plain number is in the code itself. This is what makes a loop with
         // `FALL_PER_SEC` in it fast.
         if let (Shape::One(ty), Some(plain)) = (self.shape(&of), plain::of_constant(self.world, self.bodies, &instance))
@@ -176,15 +173,14 @@ impl<'db> Maker<'_, 'db> {
     fn constant_data(&mut self, instance: Instance<'db>, of: &TypeLayout<'db>, is_only_read: bool) -> String {
         let align: u32 = of.align_bytes() as u32;
         let data: Data = match plain::of_constant(self.world, self.bodies, &instance) {
-            // Equal ones share an address, as rustc has it.
-            Some(Plain { bytes, links, .. }) if is_only_read && links.is_empty() => Data { name: format!("{} at {align}", bytes_name(&bytes)), kind: DataKind::Constant, bytes, align, links, init: None },
-            Some(Plain { bytes, links, data }) => {
-                for one in data {
+            Some(plain) => {
+                let (own, others): (Data, Vec<Data>) = plain_as_data(self.world, &instance, plain, align, is_only_read);
+                for one in others {
                     if self.links.is_new_data(&one.name) {
                         self.links.data.push(one);
                     }
                 }
-                Data { name: self.world.name(&instance), kind: DataKind::Constant, bytes, align, links, init: None }
+                own
             }
             None => {
                 self.links.need(instance);
@@ -236,6 +232,19 @@ impl<'db> Maker<'_, 'db> {
             false => address,
         })
     }
+}
+
+/// A constant's value as data, and what it has the addresses of.
+///
+/// Equal ones share an address, as rustc has it. `is_only_read`: nothing writes
+/// to it.
+pub(crate) fn plain_as_data<'db>(world: &World<'db>, instance: &Instance<'db>, plain: Plain, align: u32, is_only_read: bool) -> (Data, Vec<Data>) {
+    let Plain { bytes, links, data } = plain;
+    let name: String = match is_only_read && links.is_empty() {
+        true => format!("{} at {align}", bytes_name(&bytes)),
+        false => world.name(instance),
+    };
+    (Data { name, kind: DataKind::Constant, bytes, align, links, init: None }, data)
 }
 
 /// The same bytes have the same name in every function.

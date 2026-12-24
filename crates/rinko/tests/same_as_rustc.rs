@@ -8,6 +8,11 @@
 //!
 //! `RINKO_PROGRAMS`: another folder, and `RINKO_ONLY`: a part of a file's
 //! name. `RINKO_SHOW=1` prints everything both printed.
+//!
+//! A few more are made up. `RINKO_RANDOM=200`: how many, and `RINKO_SEED`: the
+//! first one's number.
+
+mod random;
 
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -22,6 +27,9 @@ use rinko_player::message::{Change, FromPlayer, ToPlayer};
 
 /// A program that prints this long has a loop that never ends.
 const TIME_TO_END: Duration = Duration::from_secs(20);
+
+/// How many made-up programs run.
+const RANDOM: u32 = 4;
 
 struct Program {
     name: String,
@@ -85,6 +93,9 @@ fn programs() -> Vec<Program> {
         }
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
+    let number = |name: &str, or: u32| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let first: u32 = number("RINKO_SEED", 1);
+    found.extend((first..first + number("RINKO_RANDOM", RANDOM)).map(|seed| Program { name: format!("random-{seed}"), text: random::random_program(seed), edition: "2024" }).filter(|program| program.name.contains(&only)));
     found.into_iter().flat_map(with_its_edits).collect()
 }
 

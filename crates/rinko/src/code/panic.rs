@@ -8,8 +8,8 @@ use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
 use super::held::Held;
 use super::maker::{Done, Maker};
 use crate::refusal::Refusal;
-use crate::steps::{BinaryOp, Span};
-use crate::world::{Location, TypeLayout, What};
+use crate::steps::{BinaryOp, ScopeId, Span};
+use crate::world::{Instance, Location, TypeLayout, What};
 
 impl<'db> Maker<'_, 'db> {
     /// Panics with this text when `is_wrong`.
@@ -58,18 +58,29 @@ impl<'db> Maker<'_, 'db> {
     /// A `&'static Location`: where the function was called, for one that asks
     /// to know, or else where in the source this is.
     pub fn location_here(&mut self) -> Done<Value> {
+        let mut span: Span = self.span;
+        // A function that was copied in asks for the place of its call too.
+        while let Some(scope) = (span.scope.0 as usize).checked_sub(1).map(|index| self.steps.scopes[index])
+            && self.world.takes_location(&scope.instance)
+        {
+            span = scope.called_at;
+        }
         match self.caller {
-            Some(caller) => Ok(caller),
-            None => self.location_at(self.span),
+            Some(caller) if span.scope == ScopeId::default() => Ok(caller),
+            _ => self.location_at(span),
         }
     }
 
     fn location_at(&mut self, span: Span) -> Done<Value> {
         let nowhere = || Location { file: "".into(), line: 0, column: 0 };
-        let at: Location = match self.instance.what {
+        let within: Instance<'db> = match span.scope.0 {
+            0 => self.instance,
+            number => self.steps.scopes[number as usize - 1].instance,
+        };
+        let at: Location = match within.what {
             // Who calls through a pointer does not say from where.
             What::WithoutLocation(id) => self.world.location_of_function(id),
-            _ => self.world.location(&self.instance, span).unwrap_or_else(nowhere),
+            _ => self.world.location(&within, span).unwrap_or_else(nowhere),
         };
         let name: String = format!("location {}:{}:{}", at.file, at.line, at.column);
         if self.links.is_new_data(&name) {

@@ -11,6 +11,7 @@ mod player_source;
 pub mod project;
 pub mod refusal;
 pub mod session;
+pub mod shorten;
 pub mod steps;
 pub mod symbols;
 pub mod talk;

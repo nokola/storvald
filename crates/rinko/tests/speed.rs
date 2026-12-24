@@ -19,8 +19,8 @@ const WORK: &str = include_str!("speed/work.rs");
 /// The slowest that live code may be, in times of a release.
 const LIMIT: f64 = 3.0;
 
-/// How long each kind of work took, in nanoseconds.
-type Times = HashMap<String, f64>;
+/// How long each kind of work took, in nanoseconds, and what came out.
+type Times = HashMap<String, (f64, String)>;
 
 #[test]
 #[ignore = "takes half a minute, and says little in a debug build"]
@@ -38,8 +38,11 @@ fn live_code_takes_at_most_three_times_as_long_as_a_release() {
     println!("{:<10}{:>12}{:>12}{:>12}{:>18}", "", "release", "live", "debug", "live to release");
     let mut slow: Vec<&str> = Vec::new();
     for name in names {
-        let times: f64 = live[name] / release[name];
-        println!("{name:<10}{:>9.1} µs{:>9.1} µs{:>9.1} µs{times:>18.1}", release[name] / 1000.0, live[name] / 1000.0, debug[name] / 1000.0);
+        let [(release, right), (live, out), (debug, _)] = [&release[name], &live[name], &debug[name]];
+        // Work that is left out is fast too.
+        assert_eq!(out, right, "`{name}`");
+        let times: f64 = live / release;
+        println!("{name:<10}{:>9.1} µs{:>9.1} µs{:>9.1} µs{times:>18.1}", release / 1000.0, live / 1000.0, debug / 1000.0);
         if times > LIMIT {
             slow.push(name);
         }
@@ -71,8 +74,9 @@ fn live(folder: &Path) -> Times {
     times
 }
 
-/// `game 5210`.
-fn time_in(line: &str) -> Option<(String, f64)> {
-    let (name, nanoseconds) = line.split_once(' ')?;
-    Some((name.to_string(), nanoseconds.parse().ok()?))
+/// `game 5210 47`.
+fn time_in(line: &str) -> Option<(String, (f64, String))> {
+    let (name, rest) = line.split_once(' ')?;
+    let (nanoseconds, out) = rest.split_once(' ')?;
+    Some((name.to_string(), (nanoseconds.parse().ok()?, out.to_string())))
 }

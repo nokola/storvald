@@ -117,8 +117,31 @@ pub struct Function {
     pub at_panic: AtPanic,
     /// The source file, for a panic's trace. Empty: none.
     pub file: String,
-    /// From this place in the code on, the source line. Sorted.
-    pub lines: Vec<(u32, u32)>,
+    /// Which source line each part of the code comes from. Sorted.
+    pub lines: Vec<LineAt>,
+    /// The functions whose code was copied into this one, for the trace.
+    pub copied: Vec<Copied>,
+}
+
+/// From this byte of the code on, the source line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineAt {
+    pub from: u32,
+    pub within: Within,
+    pub line: u32,
+}
+
+/// Which function a part of the code was written in: 0 for the one that has
+/// it, `n` for the one that `Function::copied` has at `n - 1`.
+pub type Within = u32;
+
+/// A function that was copied into the one that calls it. A trace names both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    pub name: String,
+    pub file: String,
+    /// The line of the call, and the function that has it: one copied before.
+    pub called_at: (u32, Within),
 }
 
 /// How the operating system gets out of a function when a panic passes it.

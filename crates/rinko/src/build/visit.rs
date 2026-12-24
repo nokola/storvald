@@ -33,7 +33,7 @@ pub fn places_of_step<'db>(kind: &mut StepKind<'db>, each: Each<'_, 'db>) {
 
 pub fn places_of_end<'db>(end: &mut End<'db>, each: Each<'_, 'db>) {
     match end {
-        End::Goto(_) | End::Return | End::Unreachable { .. } => {}
+        End::Goto(_) | End::Return | End::Unreachable { .. } | End::Refused(_) => {}
         End::Switch { value, .. } => place_of_operand(value, each),
         End::Drop { place, .. } => each(place, Access::Read),
         End::Call(Call { what, args, to, .. }) => {

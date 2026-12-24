@@ -422,7 +422,7 @@ impl<'db> World<'db> {
                 if let (What::SelfByAddress(_), Some(this)) = (instance.what, params.first_mut()) {
                     *this = Ty::new_ptr(interner, *this, Mutability::Mut);
                 }
-                let takes_location: bool = !matches!(instance.what, What::WithoutLocation(_)) && self.is_track_caller(id);
+                let takes_location: bool = self.takes_location(instance);
                 Signature { params, returns: *returns, convention: self.convention(declared.abi()), takes_location, is_variadic: declared.c_variadic() }
             }
             What::Closure(_) | What::ClosureByValue(_) => {
@@ -465,6 +465,14 @@ impl<'db> World<'db> {
             What::Derived { id, method } => self.signature_of_derived(id, method, instance.args)?,
             What::Const(_) | What::Static(_) | What::Promoted { .. } => rust(vec![Ty::new_ptr(interner, types.u8, Mutability::Mut)], types.unit),
         })
+    }
+
+    /// Whether a call of it says where it is.
+    pub fn takes_location(&self, instance: &Instance<'db>) -> bool {
+        match instance.what {
+            What::Function(id) | What::CallThroughTable { id, .. } | What::SelfByAddress(id) => self.is_track_caller(id),
+            _ => false,
+        }
     }
 
     /// The closure's own type.

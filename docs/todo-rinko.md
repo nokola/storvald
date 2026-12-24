@@ -95,31 +95,23 @@ times in a row (evening of 2026-12-23): 18 and 20 ms between other people's
 builds, 250 and 590 ms during them, always for one function made anew. So
 the numbers above are worth little until they are taken on a quiet PC.
 
-**Live code is far too slow (found 2026-12-23, the first time it was
-measured, `crates/rinko/tests/speed.rs`).** RK18 wants at most 3 times a
-release:
+**How fast live code runs** (`crates/rinko/tests/speed.rs`). RK18 wants at
+most 3 times a release. Since 2026-12-24 Rinko copies small functions into
+their callers and keeps fields in registers (`src/shorten`):
 
-| Work | release | live | debug | live to release |
-|---|---|---|---|---|
-| the game's rules, 1,000 stars | 79 µs | 3,897 µs | 502 µs | 50 |
-| 200 bodies that pull each other, by index | 130 µs | 31,660 µs | 4,946 µs | 243 |
-| one step of Life, 128 by 128 | 26 µs | 25,412 µs | 3,930 µs | 977 |
-| a chain of iterators | 79 µs | 2,970 µs | 837 µs | 38 |
-| words into a `HashMap` | 17 µs | 1,011 µs | 216 µs | 59 |
-| sorting 1,000 pairs | 121 µs | 2,345 µs | 816 µs | 19 |
-| `write!` of numbers | 57 µs | 670 µs | 190 µs | 12 |
-| `Box<dyn Shape>` | 52 µs | 424 µs | 111 µs | 8 |
+| Work | release | live | debug | live to release | before that |
+|---|---|---|---|---|---|
+| the game's rules, 1,000 stars | 78 µs | 130 µs | 501 µs | 1.7 | 51 |
+| 200 bodies that pull each other, by index | 129 µs | 311 µs | 4,722 µs | 2.4 | 246 |
+| one step of Life, 128 by 128 | 26 µs | 275 µs | 4,001 µs | 10.5 | 995 |
+| a chain of iterators | 79 µs | 21 µs | 849 µs | 0.3 | 34 |
+| words into a `HashMap` | 17 µs | 33 µs | 208 µs | 2.0 | 60 |
+| sorting 1,000 pairs | 114 µs | 215 µs | 733 µs | 1.9 | 21 |
+| `write!` of numbers | 58 µs | 70 µs | 180 µs | 1.2 | 12 |
+| `Box<dyn Shape>` | 53 µs | 74 µs | 97 µs | 1.4 | 9 |
 
-Each small function is a call today: `stars[at]` is several. To do (w2, first
-of all): small functions copied into their callers and Cranelift's best code,
-always, not only behind the first code. Making that costs 0.17 ms a function
-in place of 0.07, which nobody feels.
-
-Measured in w2's copy with that done (`src/shorten`, not joined yet, the night
-of 2026-12-23): bodies 2.4 times a release, chain 0.3, game 1.7, shapes 1.4,
-sorting 1.9, text 1.2, words 2.0, and grid 10.5, the only one over 3. What is
-left in grid: checks of bounds and overflow, which a release leaves out, and
-sums worked out more than once.
+What is left in Life: checks of bounds and overflow, which a release leaves
+out, and sums worked out more than once (w2, 6.6 in its copy).
 
 1,000 random edits of one running program (`tests/live/many.rs`, seed 2): no
 new start, no wrong answer. Its memory grew from 23 to 26 MiB over the last
@@ -155,7 +147,7 @@ Written side by side, each in a copy of the repository under
 | Copy | Part | State |
 |---|---|---|
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
-| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
+| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; next: that folder is cleared by itself, a start with the old code when files changed since, and reading the source sooner (35 s of processor time for the app template) |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |

@@ -22,7 +22,16 @@ impl<'db> Maker<'_, 'db> {
         for block in &steps.blocks {
             for step in &block.steps {
                 self.span = step.span;
-                let StepKind::Set { to, value } = &step.kind else { continue };
+                let (to, value): (&Place<'db>, &Value<'db>) = match &step.kind {
+                    StepKind::Set { to, value } => (to, value),
+                    StepKind::SetFlag { .. } => continue,
+                    StepKind::Intrinsic(call) => {
+                        for place in call.args.iter().filter_map(place_of).chain([&call.to]) {
+                            self.see_place(place, layouts, &mut in_memory, &mut checked)?;
+                        }
+                        continue;
+                    }
+                };
                 self.see_place(to, layouts, &mut in_memory, &mut checked)?;
                 if let Value::Address(place) = value
                     && !place.path.contains(&Part::Deref)
@@ -44,7 +53,7 @@ impl<'db> Maker<'_, 'db> {
                     vec![place]
                 }
                 End::Call(call) => call.args.iter().filter_map(place_of).chain([&call.to]).collect(),
-                End::Goto(_) | End::Return | End::Unreachable { .. } => Vec::new(),
+                End::Goto(_) | End::Return | End::Unreachable { .. } | End::Refused(_) => Vec::new(),
             };
             for place in places {
                 self.see_place(place, layouts, &mut in_memory, &mut checked)?;

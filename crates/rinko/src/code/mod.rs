@@ -17,6 +17,7 @@ mod finish;
 mod fold;
 mod held;
 mod intrinsics;
+mod lines;
 mod locals;
 mod maker;
 mod number;
@@ -29,7 +30,7 @@ mod spot;
 mod table;
 mod target;
 mod variant;
-mod written;
+pub(crate) mod written;
 
 use std::sync::Arc;
 
@@ -37,25 +38,39 @@ use base_db::Crate;
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::{Function as IrFunction, UserFuncName};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
+use hir_ty::next_solver::{GenericArgs, Ty};
 use rinko_player::message::{Data, Function};
-use rustc_type_ir::inherent::IntoKind;
 
 use crate::refusal::Refusal;
+use crate::shorten::{Checks, Short, Shortener, own_steps};
 use crate::steps::{Block, Built, End, Local, Span, Steps};
-use crate::world::{BodyKey, Instance, LineTable, Signature, What, World};
+use crate::world::{BodyKey, Instance, Signature, TypeLayout, World};
+use lines::Lines;
 use maker::{Links, Maker};
 use pass::Passing;
+use shape::Shape;
 
+pub(crate) use fold::{calculated, cast_number};
 pub use target::{Options, Speed, Target};
 
 /// Finds the steps of another function.
 ///
-/// Needed for constants: a simple one is worked out where it is used.
+/// Needed for constants, where a simple one is worked out where it is used,
+/// and for small functions, which are copied into those that call them.
 pub trait Bodies<'db> {
     /// `None`: it can't be run. Whoever uses it finds out why when it asks for
     /// that function itself.
     fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>>;
+
+    /// What `keep_short` was given for this function. `None`: nothing yet.
+    fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>>;
+
+    /// Keeps a function's short steps for the next one that calls it. `short`:
+    /// `None` when it has none.
+    ///
+    /// WARNING: without it each function is made anew for each of its callers,
+    /// with all that it calls.
+    fn keep_short(&self, of: Instance<'db>, short: &Option<Arc<Short<'db>>>);
 }
 
 /// The machine code of one function.
@@ -67,6 +82,8 @@ pub struct Made<'db> {
     pub data: Vec<Data>,
     pub needs: Vec<Need<'db>>,
     pub boxed: Vec<Boxed<'db>>,
+    /// The functions whose code is in it too: an edit of one changes it.
+    pub copied: Vec<Instance<'db>>,
 }
 
 /// A value the code puts behind a `Box<dyn Trait>`, an `Rc<dyn Trait>` or the
@@ -91,21 +108,28 @@ pub enum Need<'db> {
 /// Of a borrowed constant (`What::Promoted`) `body` is the function's that has
 /// it.
 pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, body: Option<&Built<'db>>) -> Result<Made<'db>, Refusal> {
-    match (instance.what, body) {
-        (What::Promoted { index, .. }, Some(body)) => {
-            let steps: &Steps<'db> = body.promoted.get(index as usize).ok_or_else(|| Refusal::anywhere("a borrowed constant that is not there"))?;
-            make_steps(world, target, bodies, instance, steps, false)
+    let shorten = Shortener::new(world, bodies);
+    let written: Steps<'db>;
+    let (steps, args): (&Steps<'db>, GenericArgs<'db>) = match body {
+        Some(body) => own_steps(&instance, body)?,
+        None => {
+            written = written::steps(world, &instance)?;
+            (&written, GenericArgs::empty())
         }
-        (What::Drop(ty), Some(Built { coroutine: Some(coroutine), .. })) => {
-            // Its steps name the parameters of the function around the block.
-            let args: GenericArgs<'db> = match ty.kind() {
-                TyKind::Coroutine(_, args) => args,
-                _ => instance.args,
-            };
-            make_steps(world, target, bodies, Instance { args, ..instance }, &coroutine.at_drop, false)
+    };
+    let short: Arc<Short<'db>> = match bodies.short(&instance).flatten() {
+        Some(known) => known,
+        None => {
+            let short: Arc<Short<'db>> = Arc::new(shorten.short(instance, steps, args, true)?);
+            bodies.keep_short(instance, &Some(short.clone()));
+            short
         }
-        (_, Some(body)) => make_steps(world, target, bodies, instance, &body.steps, false),
-        (_, None) => make_steps(world, target, bodies, instance, &written::steps(world, &instance)?, true),
+    };
+    match make_steps(world, target, bodies, instance, &short.steps) {
+        // Something in a function that was copied in. Alone it is only refused
+        // when it is called.
+        Err(_) if !short.copied.is_empty() => make_steps(world, target, bodies, instance, &shorten.short(instance, steps, args, false)?.steps),
+        made => Ok(Made { copied: short.copied.clone(), ..made? }),
     }
 }
 
@@ -123,8 +147,24 @@ pub fn make_refused<'db>(world: &World<'db>, target: &Target, instance: Instance
         flag_count: 0,
         closures: Vec::new(),
         cleanups: Vec::new(),
+        scopes: Vec::new(),
     };
-    make_steps(world, target, &NoBodies, instance, &steps, true)
+    make_steps(world, target, &NoBodies, instance, &steps)
+}
+
+/// The bits of a constant that is a number. `None`: it takes code to know.
+pub(crate) fn number_of_constant<'db>(world: &World<'db>, bodies: &dyn Bodies<'db>, instance: &Instance<'db>) -> Option<u128> {
+    let plain = plain::of_constant(world, bodies, instance).filter(|plain| plain.links.is_empty() && plain.bytes.len() <= 16)?;
+    let mut bits: [u8; 16] = [0; 16];
+    bits[..plain.bytes.len()].copy_from_slice(&plain.bytes);
+    Some(u128::from_le_bytes(bits))
+}
+
+/// Whether a value of one type is the other one's in the same registers, or
+/// both are in memory.
+pub(crate) fn is_same_in_registers<'db>(world: &World<'db>, one: &TypeLayout<'db>, other: &TypeLayout<'db>) -> bool {
+    let (one, other): (Shape, Shape) = (Shape::of(&one.layout, world.data_layout()), Shape::of(&other.layout, world.data_layout()));
+    one == Shape::Memory || one.piece(0, other).is_some()
 }
 
 struct NoBodies;
@@ -133,12 +173,17 @@ impl<'db> Bodies<'db> for NoBodies {
     fn built(&self, _: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
         None
     }
+
+    fn short(&self, _: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>> {
+        None
+    }
+
+    fn keep_short(&self, _: Instance<'db>, _: &Option<Arc<Short<'db>>>) {}
 }
 
-fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>, is_written: bool) -> Result<Made<'db>, Refusal> {
+fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>) -> Result<Made<'db>, Refusal> {
     let signature: Signature<'db> = world.signature(&instance)?;
     let passing: Passing<'db> = Passing::new(world, target, &signature, &[])?;
-    let checks_overflow: bool = world.checks_overflow(&instance);
     let mut context = Context::new();
     context.func = IrFunction::with_name_signature(UserFuncName::default(), passing.signature(target)?);
     let mut builder_context = FunctionBuilderContext::new();
@@ -147,7 +192,6 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         target,
         bodies,
         instance,
-        args: if is_written { GenericArgs::empty() } else { instance.args },
         steps,
         bcx: FunctionBuilder::new(&mut context.func, &mut builder_context),
         locals: Vec::with_capacity(steps.locals.len()),
@@ -156,18 +200,17 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         is_reached: Vec::new(),
         caller: None,
         stop_byte: None,
-        is_written,
-        checks_overflow,
+        checks: Checks::of(world, &instance, &steps.scopes),
         span: Span::default(),
+        lines: Lines::default(),
         links: Links::default(),
-        filled: Default::default(),
         cleanups: Default::default(),
         constant_names: Default::default(),
     };
+    make.find_lines();
     make.body(&passing).map_err(|why| make.at_span(why))?;
-    let lines: Option<LineTable> = if make.is_live() { world.line_table(&instance) } else { None };
-    let Maker { bcx, links, cleanups, .. } = make;
+    let Maker { bcx, links, lines, cleanups, .. } = make;
     bcx.finalize(target.config);
-    let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines.as_ref())?;
-    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed })
+    let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines)?;
+    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed, copied: Vec::new() })
 }

@@ -14,8 +14,9 @@ use super::maker::{Done, Flag, Maker};
 use super::pass::{Pass, Passing};
 use super::pointer::Pointer;
 use super::spot::{Spot, SpotForm};
+use crate::refusal::Refusal;
 use crate::steps::{BlockId, DropWhat, End, FlagId, Operand, RETURNED, START, Step, StepKind, Value};
-use crate::world::{TypeLayout, What};
+use crate::world::{Instance, TypeLayout, What};
 
 /// The ways through a function: in which order its blocks are made, and which
 /// jumps go back.
@@ -91,7 +92,8 @@ impl<'db> Maker<'_, 'db> {
 
     fn at(&mut self, span: crate::steps::Span) {
         self.span = span;
-        self.bcx.set_srcloc(SourceLoc::new(span.start));
+        let source: SourceLoc = self.source_of(span);
+        self.bcx.set_srcloc(source);
     }
 
     /// Puts the parameters into their locals, and makes the other locals.
@@ -181,7 +183,7 @@ impl<'db> Maker<'_, 'db> {
     // ---- loops that never end
 
     fn load_stop_byte(&mut self, ways: &Ways) {
-        if !ways.back.is_empty() && self.target.options.has_stop_checks && !self.is_written && self.is_live() {
+        if !ways.back.is_empty() && self.target.options.has_stop_checks && self.has_live_steps() {
             self.stop_byte = Some(self.address_of_name(message::Target::Foreign("rinko_stop".to_string())));
         }
     }
@@ -216,6 +218,10 @@ impl<'db> Maker<'_, 'db> {
                 let to: Spot<'db> = self.spot(to)?;
                 self.set(&to, value)
             }
+            StepKind::Intrinsic(call) => match self.call_in_place(call)? {
+                false => Ok(()),
+                true => Err(self.refuse("a step that nothing comes after")),
+            },
         }
     }
 
@@ -249,7 +255,6 @@ impl<'db> Maker<'_, 'db> {
     fn repeat(&mut self, to: &Spot<'db>, item: &Operand<'db>, count: hir_ty::next_solver::Const<'db>) -> Done<()> {
         /// Up to here each item is written by an instruction of its own.
         const WRITTEN_OUT: u64 = 8;
-        let count = self.world.fill(count, self.args).map_err(|why| self.at_span(why))?;
         let count: u64 = self.world.usize_of(count).map_err(|why| self.at_span(why))?;
         let held: Held<'db> = self.operand(item)?;
         let size: u64 = held.of.size_bytes();
@@ -324,6 +329,7 @@ impl<'db> Maker<'_, 'db> {
             }
             End::Unreachable { why: Some(why) } => self.stop_here(why)?,
             End::Unreachable { why: None } => self.trap(),
+            End::Refused(why) => return Err(Refusal::clone(why)),
             End::Switch { value, targets, otherwise } => self.switch(value, targets, *otherwise)?,
             End::Drop { place, what, flag, then } => {
                 let next: ir::Block = self.way_to(*then);
@@ -401,25 +407,17 @@ impl<'db> Maker<'_, 'db> {
         Ok(())
     }
 
-    /// Whether the function is of one of the project's own crates.
-    pub fn is_live(&self) -> bool {
-        self.instance_crate().is_some_and(|krate| self.world.is_live(krate))
-    }
-
-    fn instance_crate(&self) -> Option<base_db::Crate> {
-        use hir_def::HasModule;
-        use hir_ty::InferBodyId;
-        Some(match self.world.body_id(self.instance.what)? {
-            InferBodyId::DefWithBodyId(id) => id.krate(self.world.db),
-            InferBodyId::AnonConstId(id) => id.krate(self.world.db),
-        })
+    /// Whether any of its steps is of one of the project's own crates.
+    fn has_live_steps(&self) -> bool {
+        let is_live = |instance: &Instance<'db>| instance.what.body().is_some() && self.world.crate_of(instance).is_some_and(|krate| self.world.is_live(krate));
+        is_live(&self.instance) || self.steps.scopes.iter().any(|scope| is_live(&scope.instance))
     }
 }
 
 fn next_blocks(end: &End<'_>) -> Vec<BlockId> {
     match end {
         End::Goto(next) => vec![*next],
-        End::Return | End::Unreachable { .. } => Vec::new(),
+        End::Return | End::Unreachable { .. } | End::Refused(_) => Vec::new(),
         End::Switch { targets, otherwise, .. } => targets.iter().map(|(_, next)| *next).chain([*otherwise]).collect(),
         End::Drop { then, .. } => vec![*then],
         End::Call(call) => call.then.into_iter().collect(),

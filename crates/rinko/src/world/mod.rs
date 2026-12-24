@@ -54,7 +54,7 @@ pub use layout::TypeLayout;
 pub use layout_query::{FieldIndex, Layout, VariantIndex};
 pub use mentions::Mentions;
 pub use shapes::{FieldShape, OwnType, Shape, VariantShape};
-pub use source::{LineTable, Location, location_in};
+pub use source::{Inlining, LineTable, Location, location_in};
 pub use tables::TableEntry;
 
 pub type ClosureId<'db> = InternedClosureId<'db>;
@@ -79,6 +79,8 @@ pub struct World<'db> {
     names: names::Names<'db>,
     marks: marks::Marks<'db>,
     track_caller: RefCell<FxHashMap<FunctionId, bool>>,
+    inlining: RefCell<FxHashMap<FunctionId, Inlining>>,
+    overflow: RefCell<FxHashMap<Instance<'db>, bool>>,
     files: source::Files,
     known: known::Known,
     exported: OnceCell<exported::Exported>,
@@ -113,6 +115,8 @@ impl<'db> World<'db> {
             names: names::Names::default(),
             marks: marks::Marks::default(),
             track_caller: RefCell::default(),
+            inlining: RefCell::default(),
+            overflow: RefCell::default(),
             files: source::Files::default(),
             known: known::Known::default(),
             exported: OnceCell::new(),

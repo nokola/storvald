@@ -36,7 +36,7 @@ impl<'db> Maker<'_, 'db> {
             Operand::Constant(Constant::Bits { bits, .. }) => Some(*bits),
             _ => None,
         };
-        let overflow: Overflow = if self.checks_overflow { Overflow::Panics } else { Overflow::Wraps };
+        let overflow: Overflow = if self.checks.are_for_overflow(self.span) { Overflow::Panics } else { Overflow::Wraps };
         self.calculate(op, &one, &other, overflow, known)
     }
 
@@ -328,7 +328,7 @@ impl<'db> Maker<'_, 'db> {
         if ty.is_float() {
             return Ok(Held::one(self.bcx.ins().fneg(value), held.of));
         }
-        if self.checks_overflow && !matches!(operand, Operand::Constant(_)) {
+        if self.checks.are_for_overflow(self.span) && !matches!(operand, Operand::Constant(_)) {
             let smallest: Value = self.int(ty, 1 << (ty.bits() - 1));
             let is_smallest: Value = self.bcx.ins().icmp(IntCC::Equal, value, smallest);
             self.panic_if(is_smallest, "attempt to negate with overflow")?;

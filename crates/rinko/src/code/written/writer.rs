@@ -38,7 +38,7 @@ impl<'a, 'db> Writer<'a, 'db> {
     pub fn finish(mut self) -> Steps<'db> {
         self.end(End::Return);
         let blocks = self.blocks.into_iter().map(|open| Block { steps: open.steps, end: open.end.unwrap_or(End::Unreachable { why: None }), end_span: Span::default(), end_at_panic: open.at_panic });
-        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new(), cleanups: self.cleanups }
+        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new(), cleanups: self.cleanups, scopes: Vec::new() }
     }
 
     /// Parameter `index`, from 0.

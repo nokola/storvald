@@ -63,6 +63,7 @@ impl<'db> Builder<'db> {
             flag_count: 0,
             closures: Vec::new(),
             cleanups: Vec::new(),
+            scopes: Vec::new(),
         });
         self.promoted_memory(self.promoted.len() as u32 - 1, ty, Mutability::Mut)
     }

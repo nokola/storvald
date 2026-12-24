@@ -426,7 +426,7 @@ pub fn for_each_target(end: &End<'_>, mut each: impl FnMut(BlockId)) {
             each(*otherwise);
         }
         End::Call(call) => call.then.into_iter().for_each(each),
-        End::Return | End::Unreachable { .. } => {}
+        End::Return | End::Unreachable { .. } | End::Refused(_) => {}
     }
 }
 

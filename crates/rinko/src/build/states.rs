@@ -106,7 +106,7 @@ impl<'db> Builder<'db> {
             for step in std::mem::take(&mut block.steps) {
                 let copy: Option<Step<'db>> = match step.kind {
                     StepKind::SetFlag { flag, to } => Some(set(flag.0, to)),
-                    StepKind::Set { .. } => None,
+                    StepKind::Set { .. } | StepKind::Intrinsic(_) => None,
                 };
                 block.steps.push(step);
                 block.steps.extend(copy);

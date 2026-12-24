@@ -5,7 +5,7 @@
 
 use std::io::{Error, ErrorKind, Read, Write};
 
-use crate::message::{Asked, AtPanic, Change, Data, DataKind, DropAtPanic, FromPlayer, Function, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FromPlayer, Function, LineAt, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -215,7 +215,9 @@ macro_rules! encoded_structs {
 
 encoded_structs! {
     Change { number, libraries, functions, data, convert }
-    Function { name, code, links, unwind, at_panic, file, lines }
+    Function { name, code, links, unwind, at_panic, file, lines, copied }
+    LineAt { from, within, line }
+    Copied { name, file, called_at }
     AtPanic { calls, drops }
     DropAtPanic { at, behind, extra_at, flag_at, function, then }
     Data { name, kind, bytes, align, links, init }
@@ -271,8 +273,8 @@ mod tests {
             number: 9,
             libraries: vec!["winmm".into()],
             functions: vec![
-                Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![(0, 3), (2, 4)] },
-                Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: String::new(), lines: vec![] },
+                Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![LineAt { from: 0, within: 0, line: 3 }, LineAt { from: 2, within: 1, line: 4 }], copied: vec![Copied { name: "app::draw".into(), file: "src/draw.rs".into(), called_at: (9, 0) }] },
+                Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: String::new(), lines: vec![], copied: vec![] },
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16], align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],

@@ -1,6 +1,6 @@
 //! Small functions in x64 machine code, written by hand, for the tests.
 
-use crate::message::{AtPanic, Change, Data, DataKind, DropAtPanic, Function, Link, LinkKind, Target, Unwind};
+use crate::message::{AtPanic, Change, Data, DataKind, DropAtPanic, Function, LineAt, Link, LinkKind, Target, Unwind};
 
 /// The registers a function gets its first two arguments in, as the bits of
 /// the instructions below: Windows has its own.
@@ -151,7 +151,7 @@ impl Asm {
         }
         let Asm { code, links, call_at, at_panic } = self.bytes(&[0x48, 0x83, 0xc4, 0x28, 0xc3]);
         let unwind: Unwind = unwind(code.len(), !at_panic.calls.is_empty());
-        Function { name: name.into(), code, links, unwind, at_panic, file: format!("{name}.rs"), lines: vec![(0, 10), (call_at, 11)] }
+        Function { name: name.into(), code, links, unwind, at_panic, file: format!("{name}.rs"), lines: vec![LineAt { from: 0, within: 0, line: 10 }, LineAt { from: call_at, within: 0, line: 11 }], copied: vec![] }
     }
 }
 

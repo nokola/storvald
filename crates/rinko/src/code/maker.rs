@@ -2,15 +2,17 @@
 
 use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, Signature, StackSlot, Type, UserExternalNameRef, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
-use hir_ty::next_solver::{GenericArgs, Ty};
+use hir_ty::next_solver::Ty;
 use rinko_player::message::{self, Data};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::cleanup::Cleanups;
+use super::lines::Lines;
 use super::spot::Spot;
 use super::target::Target;
 use super::{Bodies, Boxed, Need};
 use crate::refusal::Refusal;
+use crate::shorten::Checks;
 use crate::steps::{Span, Steps};
 use crate::world::{Instance, TypeLayout, World};
 
@@ -21,8 +23,7 @@ pub(crate) struct Maker<'a, 'db> {
     pub target: &'a Target,
     pub bodies: &'a dyn Bodies<'db>,
     pub instance: Instance<'db>,
-    /// What the type parameters in `steps` stand for.
-    pub args: GenericArgs<'db>,
+    /// With every type in them known (`shorten`).
     pub steps: &'a Steps<'db>,
     pub bcx: FunctionBuilder<'a>,
     /// By `LocalId`.
@@ -37,13 +38,11 @@ pub(crate) struct Maker<'a, 'db> {
     pub caller: Option<Value>,
     /// The address of `rinko_stop`, in a function with a loop to stop.
     pub stop_byte: Option<Value>,
-    /// Its steps are Rinko's own (`written`): an index in them is never wrong.
-    pub is_written: bool,
-    pub checks_overflow: bool,
+    pub checks: Checks,
     /// Of the step whose code is made now.
     pub span: Span,
+    pub lines: Lines,
     pub links: Links<'db>,
-    pub filled: FxHashMap<Ty<'db>, Ty<'db>>,
     pub cleanups: Cleanups<'db>,
     /// The data of the constants this function has used.
     pub constant_names: FxHashMap<Instance<'db>, String>,
@@ -91,20 +90,16 @@ impl<'db> Maker<'_, 'db> {
         self.refuse(format!("{what}: `{}`", self.world.type_name(of.ty)))
     }
 
-    /// A type in the steps with the real types for its parameters.
-    pub fn fill(&mut self, ty: Ty<'db>) -> Done<Ty<'db>> {
-        if let Some(known) = self.filled.get(&ty) {
-            return Ok(*known);
-        }
-        let found: Ty<'db> = self.world.fill(ty, self.args).map_err(|why| self.at_span(why))?;
-        self.filled.insert(ty, found);
-        Ok(found)
+    pub fn layout(&self, ty: Ty<'db>) -> Done<TypeLayout<'db>> {
+        self.world.layout(ty).map_err(|why| self.at_span(why))
     }
 
-    /// The layout of a type in the steps.
-    pub fn layout(&mut self, ty: Ty<'db>) -> Done<TypeLayout<'db>> {
-        let ty: Ty<'db> = self.fill(ty)?;
-        self.world.layout(ty).map_err(|why| self.at_span(why))
+    /// The function that the step whose code is made now was written in.
+    pub fn scope(&self) -> &Instance<'db> {
+        match self.span.scope.0 {
+            0 => &self.instance,
+            number => &self.steps.scopes[number as usize - 1].instance,
+        }
     }
 
     /// The refusal with the place in the source it is about.

@@ -232,6 +232,9 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
 
     let mut frame: u64 = 0;
     let mut took: Vec<(f32, &str)> = Vec::new();
+    // With how many functions were new for the program.
+    let mut slowest: Vec<(f32, usize, String)> = Vec::new();
+    let mut before: &str = "the start";
     // After each edit: the program's and Rinko's.
     let mut memory: Vec<(u64, u64)> = Vec::new();
     for edit in 1..=count {
@@ -241,8 +244,9 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
         let news: News = live.until_news();
         let line: String = match (news, source.has_mistake) {
             (News::Mistakes { .. }, true) => live.until_printed("version = "),
-            (News::Changed { milliseconds, .. }, false) => {
+            (News::Changed { milliseconds, functions }, false) => {
                 took.push((milliseconds, what));
+                slowest.push((milliseconds, functions, format!("{}, after {before}", place())));
                 live.until_printed(&format!("version = {} ", source.version))
             }
             (news, _) => panic!("{}: {news:?}", place()),
@@ -255,6 +259,7 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
         let now: u64 = number_after(&line, "frame");
         assert!(now > frame, "{}: {line} after frame {frame}", place());
         frame = now;
+        before = what;
         memory.push((number_after(&line, "memory"), memory::own_bytes()));
     }
 
@@ -263,6 +268,10 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
         let mut of_kind: Vec<f32> = took.iter().filter(|(_, what)| *what == kind).map(|(milliseconds, _)| *milliseconds).collect();
         of_kind.sort_by(f32::total_cmp);
         println!("{} times {kind}: half of them within {:.1} ms, the slowest {:.1} ms", of_kind.len(), of_kind[of_kind.len() / 2], of_kind[of_kind.len() - 1]);
+    }
+    slowest.sort_by(|one, other| other.0.total_cmp(&one.0));
+    for (milliseconds, functions, edit) in slowest.iter().take(5) {
+        println!("among the slowest: {milliseconds:.1} ms and {functions} functions, {edit}");
     }
     let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let at = |part: usize| memory[(memory.len() - 1) * part / 4];

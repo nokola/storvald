@@ -78,6 +78,17 @@ fn path_of(db: &dyn HirDatabase, file: FileId) -> Arc<str> {
     Arc::from(root.path_for_file(&file).map(|path| path.to_string()).unwrap_or_default())
 }
 
+/// `#[inline]`, and what else decides whether a function is copied into those
+/// that call it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inlining {
+    /// `#[inline(never)]` or `#[cold]`.
+    Never,
+    Unsaid,
+    Asked,
+    Always,
+}
+
 impl<'db> World<'db> {
     /// `None`: no source has the function.
     pub fn line_table(&self, instance: &Instance<'db>) -> Option<LineTable> {
@@ -164,10 +175,42 @@ impl<'db> World<'db> {
         of.trait_items(self.db).method_by_name(&hir_def::signatures::FunctionSignature::of(self.db, id).name)
     }
 
+    /// What a function says about being copied into those that call it.
+    pub fn inlining(&self, id: FunctionId) -> Inlining {
+        if let Some(known) = self.inlining.borrow().get(&id) {
+            return *known;
+        }
+        let source = id.lookup(self.db).source(self.db);
+        let mut found: Inlining = Inlining::Unsaid;
+        for attribute in source.value.attrs().filter_map(|attr| attr.meta()) {
+            let text: String = attribute.to_string().replace(' ', "");
+            found = match text.as_str() {
+                "inline" => Inlining::Asked,
+                "inline(always)" => Inlining::Always,
+                "inline(never)" | "cold" | "rustc_no_mir_inline" => {
+                    found = Inlining::Never;
+                    break;
+                }
+                _ => found,
+            };
+        }
+        self.inlining.borrow_mut().insert(id, found);
+        found
+    }
+
     /// Whether arithmetic in this piece panics when a number grows too large.
     /// As rustc has it: in the crates of a debug build, and there also in the
     /// parts of `core` that ask to be treated like their caller.
     pub fn checks_overflow(&self, instance: &Instance<'db>) -> bool {
+        if let Some(known) = self.overflow.borrow().get(instance) {
+            return *known;
+        }
+        let checks: bool = self.finds_overflow_checked(instance);
+        self.overflow.borrow_mut().insert(*instance, checks);
+        checks
+    }
+
+    fn finds_overflow_checked(&self, instance: &Instance<'db>) -> bool {
         const ASKS: &str = "rustc_inherit_overflow_checks";
         let goes_by_caller: bool = match instance.what {
             What::Function(id) => self.has_attribute(id, ASKS),

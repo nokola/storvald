@@ -47,24 +47,7 @@ pub(crate) fn foreign_name(name: &str) -> &str {
 impl<'db> Maker<'_, 'db> {
     /// Ends the block.
     pub fn call(&mut self, call: &Call<'db>) -> Done<()> {
-        let to: Spot<'db> = self.spot(&call.to)?;
-        let mut args: Vec<Argument<'db>> = Vec::with_capacity(call.args.len());
-        for arg in &call.args {
-            args.push(Argument { held: self.operand(arg)?, is_moved: matches!(arg, Operand::Move(_)) });
-        }
-        let is_over: bool = match &call.what {
-            Callee::Pointer(function) => {
-                let function: Held<'db> = self.operand(function)?;
-                self.call_pointer(&function, args, &to)?;
-                false
-            }
-            Callee::Function { id, args: types } => {
-                let types: GenericArgs<'db> = self.world.fill(*types, self.args).map_err(|why| self.at_span(why))?;
-                let resolved: Resolved<'db> = self.world.resolve(*id, types).map_err(|why| self.at_span(why))?;
-                self.call_resolved(&resolved, args, &to)?
-            }
-        };
-        if is_over {
+        if self.call_in_place(call)? {
             return Ok(());
         }
         match call.then {
@@ -76,6 +59,23 @@ impl<'db> Maker<'_, 'db> {
 
     /// Whether the block is over: what was called never comes back, and said
     /// so itself.
+    pub fn call_in_place(&mut self, call: &Call<'db>) -> Done<bool> {
+        let to: Spot<'db> = self.spot(&call.to)?;
+        let mut args: Vec<Argument<'db>> = Vec::with_capacity(call.args.len());
+        for arg in &call.args {
+            args.push(Argument { held: self.operand(arg)?, is_moved: matches!(arg, Operand::Move(_)) });
+        }
+        match &call.what {
+            Callee::Pointer(function) => {
+                let function: Held<'db> = self.operand(function)?;
+                self.call_pointer(&function, args, &to).map(|()| false)
+            }
+            Callee::Known(resolved) => self.call_resolved(resolved, args, &to),
+            Callee::Function { .. } => Err(self.refuse("a call of a function that is not known yet")),
+        }
+    }
+
+    /// As `call_in_place`.
     pub fn call_resolved(&mut self, resolved: &Resolved<'db>, args: Vec<Argument<'db>>, to: &Spot<'db>) -> Done<bool> {
         match resolved {
             Resolved::Nothing => Ok(false),

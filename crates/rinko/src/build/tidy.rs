@@ -128,6 +128,6 @@ fn for_each_target_mut(end: &mut End<'_>, mut each: impl FnMut(&mut BlockId)) {
             each(otherwise);
         }
         End::Call(call) => call.then.iter_mut().for_each(each),
-        End::Return | End::Unreachable { .. } => {}
+        End::Return | End::Unreachable { .. } | End::Refused(_) => {}
     }
 }

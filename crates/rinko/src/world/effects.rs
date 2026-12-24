@@ -17,7 +17,9 @@ use super::World;
 
 /// Types whose own `Drop` only gives memory back, and drops what is in it: by
 /// crate and name.
-const HOLDS_MEMORY: [(&str, &str); 14] = [
+const HOLDS_MEMORY: [(&str, &str); 16] = [
+    ("core", "IntoIter"),
+    ("core", "PolymorphicIter"),
     ("alloc", "Box"),
     ("alloc", "Vec"),
     ("alloc", "RawVec"),
@@ -49,7 +51,8 @@ fn has_effect<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>, seen
         TyKind::Bool | TyKind::Char | TyKind::Int(_) | TyKind::Uint(_) | TyKind::Float(_) | TyKind::Str | TyKind::Never => false,
         TyKind::RawPtr(..) | TyKind::Ref(..) | TyKind::FnDef(..) | TyKind::FnPtr(..) | TyKind::Foreign(_) => false,
         TyKind::Tuple(items) => items.iter().any(has),
-        TyKind::Array(item, _) | TyKind::Slice(item) => has(item),
+        // A pattern type: the address in a `NonNull`.
+        TyKind::Array(item, _) | TyKind::Slice(item) | TyKind::Pat(item, _) => has(item),
         TyKind::Closure(_, args) => has(args.as_closure().tupled_upvars_ty()),
         TyKind::Adt(adt, args) => {
             if !seen.insert(ty) {
