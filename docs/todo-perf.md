@@ -1978,6 +1978,12 @@ ideas, and what the code says:
     against `f46124ae`: one count, a frame of a page that slides +0.49 %, 14
     instructions of 2,853, all in `memcmp`. The dock drop above fell back. The
     run of `3a973e25` after it holds both. Nothing to repair.
+  - RED 2026-12-23, GitHub's run of `02a5be91` (a program inside another one
+    takes an input method's letters), against `5a54b690`: a frame of a page
+    that slides +0.24 %, 7 instructions of 2,908, and a megabyte of code
+    colored +0.23 %. Neither runs code of that push: by where things lie. A
+    press or a key now looks first whether another program shows in the box.
+    Nothing to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

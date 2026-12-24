@@ -74,17 +74,21 @@ has the command) and `crates/rinko-player` (the half inside the running
 program) are in the repository, with their tests: `cargo test` in
 `crates/rinko`, with `CARGO_TARGET_DIR` set to `target/rinko`.
 
-The app template runs live (2026-12-23, in a joined copy with w4's TurboDot,
-eight other builds running): a text in a page's code showed 39 ms after the
-save (10 ms of it Rinko's), same state; a new field in `Kept` started the
-program again (w6 mends that); a panic in `Page::show` left the window open,
-and the next save went on.
+Both templates run live in Storvald's pane, end to end, with no hand on the
+mouse and no new start (2026-12-23, `crates/storvald/tests/live/templates.rs`,
+seven other builds running):
 
-The game template does too, with the PC at 100 % (the times are 3 to 10 times
-those of a quiet PC): how fast stars fall, a new button in the `.gogo` page
-with its new `Handler`, the arm for it in Rust, a new field with its mistake
-(`missing structure fields: lives`) and its mend. The new `Handler` and the
-new field started the program again; w6 mends that.
+| Edit | App template | Game template |
+|---|---|---|
+| a function's body | 49 to 277 ms | 10 to 21 ms |
+| a line of a `.gogo` page, a new button in it | 214 to 331 ms (its build script runs) | - |
+| a new field, with the values kept | 390 ms | 13 to 191 ms |
+| a mistake, then its mend | the app runs on | - |
+| a panic, then its mend | the picture stays, with a box over it | - |
+
+1,000 random edits of one running program (`tests/live/many.rs`, seed 2): no
+new start, no wrong answer. Its memory grew from 23 to 26 MiB over the last
+500, Rinko's from 509 to 516.
 
 A start of the app template with its crates built (release Rinko, PC at
 100 %): 20 s, of which cargo 2 s, build scripts 3 s, reading 1.5 s, all

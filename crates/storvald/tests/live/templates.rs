@@ -131,6 +131,13 @@ impl LiveTemplate {
         self.drawn.program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
         frame(&mut self.drawn.program);
     }
+
+    /// Into a corner of the program's page, so that no button is under it.
+    fn move_mouse_away(&mut self) {
+        let page: RectEpx = live_rect(&self.drawn.program, LIVE.app);
+        self.drawn.program.mouse_moved(PointEpx { x: page.x + Epx(4.0), y: page.y + Epx(4.0) }, program_clock(), Mods::NONE);
+        frame(&mut self.drawn.program);
+    }
 }
 
 /// The pixels of `picture` in `rect`, row by row.
@@ -210,6 +217,7 @@ fn the_app_template_changes_while_it_runs() {
     app.wait(TIME_TO_CHANGE, |live| live.said().contains("too often"));
     let panicked: Vec<[u8; 4]> = app.picture("panic", &field);
     app.change("src/home_page.rs", "                assert!(host.app.kept.presses < 2, \"too often\");\n", "");
+    app.move_mouse_away();
     assert!(app.picture("mended", &panicked) == field, "as before the panic, with its two presses");
 
     // The new button does what its code says.
