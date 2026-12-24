@@ -36,10 +36,10 @@ use crate::ui::live_page::NAMES;
 const LINES_KEPT: usize = 1000;
 
 /// The step before Rinko's own: it comes from GitHub (`kept_rinko`).
-pub const GETS_RINKO: &str = "gets Rinko";
+pub const GETS_RINKO: &str = "downloading Rinko";
 
 /// The step of Rinko that takes long, in its own words.
-pub const BUILDS_THE_CRATES: &str = "builds the crates the project uses";
+pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 
 /// How long a program that runs may take to show itself. One that has not by
 /// then has no window.
@@ -95,10 +95,10 @@ pub struct Panic {
     pub line: u32,
 }
 
-/// A step of Rinko's as a line of its own.
-pub fn capitalized(step: &str) -> String {
+/// A step of Rinko's as a line of its own: "Reading your app's source…".
+pub fn step_in_words(step: &str) -> String {
     let mut letters = step.chars();
-    letters.next().map_or_else(String::new, |first| format!("{}{}", first.to_uppercase(), letters.as_str()))
+    letters.next().map_or_else(String::new, |first| format!("{}{}…", first.to_uppercase(), letters.as_str()))
 }
 
 /// How far a live run is.
@@ -499,8 +499,8 @@ mod tests {
     /// Every line `rinko/src/session/talk.rs` writes.
     #[test]
     fn each_line_of_rinko_is_understood() {
-        let start: Said = said(&[r#"{"step":"reads the source"}"#]);
-        assert_eq!((start.stage, start.has_run), (Stage::Prepares("reads the source".to_string()), false));
+        let start: Said = said(&[r#"{"step":"reading your app's source"}"#]);
+        assert_eq!((start.stage, start.has_run), (Stage::Prepares("reading your app's source".to_string()), false));
         let runs: Said = said(&[
             r#"{"started":{"seconds":3.5}}"#,
             r#"{"mistakes":{"is_held":true,"all":[{"file":"C:\\moon\\src\\main.rs","line":2,"column":5,"text":"expected `u32`","function":null,"is_limit":false}]}}"#,
@@ -513,8 +513,8 @@ mod tests {
         assert_eq!((panicked.panic, panicked.stage), (Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9 }), Stage::Ended(None)));
         assert_eq!(said(&[r#"{"failed":"the disk is full"}"#]).trouble.as_deref(), Some("the disk is full"));
         // The program runs all the time.
-        let mut waits: Said = said(&[r#"{"started":{"seconds":0.4}}"#, r#"{"changes_wait":"reads the source"}"#]);
-        assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reads the source")));
+        let mut waits: Said = said(&[r#"{"started":{"seconds":0.4}}"#, r#"{"changes_wait":"reading your app's source"}"#]);
+        assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reading your app's source")));
         waits.take(r#"{"changes_wait":null}"#);
         assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
         assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);

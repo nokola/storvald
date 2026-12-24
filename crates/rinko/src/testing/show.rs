@@ -8,7 +8,7 @@ use crate::shown;
 /// Prints the news. `tests`: the last list of them, which this keeps.
 pub fn show(news: News, tests: &Mutex<Vec<ShownTest>>) {
     match news {
-        News::Step(step) => eprintln!("rinko {step}"),
+        News::Step(step) => eprintln!("rinko: {step}…"),
         News::Tests(list) => *tests.lock().unwrap() = list,
         News::Mistakes { mistakes, is_held } => shown::mistakes(&mistakes, is_held, "runs no tests"),
         News::Runs { tests } => println!("\nrunning {}", counted(tests.len(), "test")),

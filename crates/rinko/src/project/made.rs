@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use hir_def::StaticId;
 use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
+use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::bodies::{BodyNames, SharedBodies, Shorts};
@@ -22,7 +23,7 @@ pub struct Made {
     /// made.
     pieces: Vec<Option<Piece>>,
     /// Every piece of data the player has, by name.
-    data: FxHashMap<String, KnownData>,
+    data: NameMap<KnownData>,
     /// The project's own types as the player's values have them.
     types: Types<'static>,
     /// Those the newest source has: the others are gone from it, but the
@@ -40,8 +41,6 @@ pub struct Made {
     /// Bodies that could not be made. Any edit can mend one, or change what is
     /// made of it.
     pub(super) broken: Vec<Read>,
-    /// How many rounds are in it.
-    rounds: u64,
     /// What `that_name` can be asked for.
     words: Vec<String>,
     /// By `PieceId`, the pieces that need it. Empty until somebody asks.
@@ -59,8 +58,6 @@ struct KnownData {
     order: usize,
     /// Which of `Made::words` are in it.
     words: Box<[usize]>,
-    /// In which round it was made.
-    round: u64,
 }
 
 /// An instance that outlives a round. Rust-analyzer gives each type and each
@@ -91,7 +88,7 @@ pub struct Piece {
     pub needs: Box<[PieceId]>,
     pub boxed: Vec<Boxed<'static>>,
     /// The names of the data it reads.
-    pub data: Box<[String]>,
+    pub data: Box<[Name]>,
     pub origin: Origin,
     /// The last version that compiled, where the source has a newer one that
     /// does not.
@@ -104,12 +101,9 @@ pub struct Piece {
 
 /// Which code a player has.
 pub struct HeldCode {
-    /// How many rounds there were.
-    round: u64,
     /// Each with its digest.
     pieces: FxHashMap<PieceId, u64>,
-    /// By `hash_of` the name, each with its digest.
-    data: FxHashMap<u64, u64>,
+    data: NameMap<u64>,
 }
 
 impl PieceId {
@@ -141,8 +135,8 @@ impl Made {
         self.pieces.get(id.index())?.as_ref()
     }
 
-    pub fn has_data(&self, name: &str, digest: u64) -> bool {
-        self.data.get(name).is_some_and(|known| known.digest == digest)
+    pub fn has_data(&self, name: Name, digest: u64) -> bool {
+        self.data.get(&name).is_some_and(|known| known.digest == digest)
     }
 
     /// The names in each of the project's own bodies.
@@ -177,7 +171,6 @@ impl Made {
     /// What the round made is what there is: the next one starts from here.
     pub fn keep(&mut self, round: Round) -> Vec<Failed> {
         self.users.take();
-        self.rounds += 1;
         for failed in &round.failed {
             if let Some(Some(old)) = self.pieces.get_mut(failed.id.index()) {
                 (old.is_old, old.has_mistake) = (!old.is_refused, failed.why.is_mistake);
@@ -210,7 +203,7 @@ impl Made {
         for one in round.data {
             let digest: u64 = round.digests[&one.name];
             let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
-            self.data.insert(one.name.clone(), KnownData { words: words_in(&one, &self.words), data: one, digest, order, round: self.rounds });
+            self.data.insert(one.name, KnownData { words: words_in(&one, &self.words), data: one, digest, order });
         }
         if round.redo.is_everything {
             self.types_in_source.clear();
@@ -308,9 +301,9 @@ impl Made {
         let new = || round.pieces.iter().map(|(id, piece)| (*id, piece));
         let is_other = |(id, piece): &(PieceId, &Piece)| self.piece(*id).is_none_or(|old| (old.meaning, old.is_refused) != (piece.meaning, piece.is_refused));
         let mut found: FxHashSet<PieceId> = new().filter(is_other).map(|(id, _)| id).collect();
-        let data: FxHashSet<&str> = round.data.iter().map(|data| data.name.as_str()).filter(|name| self.data.contains_key(*name)).collect();
+        let data: NameSet = round.data.iter().map(|data| data.name).filter(|name| self.data.contains_key(name)).collect();
         if !data.is_empty() {
-            let reads = self.all().chain(new()).filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name.as_str())));
+            let reads = self.all().chain(new()).filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name)));
             found.extend(reads.map(|(id, _)| id));
         }
         self.instances_of(found)
@@ -320,11 +313,11 @@ impl Made {
     /// among those of `looking_for`.
     pub fn that_name(&self, words: &[&str]) -> FxHashSet<KeptInstance> {
         let has_one = |known: &KnownData| known.words.iter().any(|at| words.contains(&self.words[*at].as_str()));
-        let data: FxHashSet<&str> = self.data.iter().filter(|(_, known)| has_one(known)).map(|(name, _)| name.as_str()).collect();
+        let data: NameSet = self.data.iter().filter(|(_, known)| has_one(known)).map(|(name, _)| *name).collect();
         if data.is_empty() {
             return FxHashSet::default();
         }
-        self.instances_of(self.all().filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name.as_str()))).map(|(id, _)| id))
+        self.instances_of(self.all().filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name))).map(|(id, _)| id))
     }
 
     /// The pieces that call this function of a compiled crate, or are it.
@@ -348,14 +341,14 @@ impl Made {
     pub fn held(&self, roots: impl Iterator<Item = KeptInstance>) -> HeldCode {
         let pieces: FxHashMap<PieceId, u64> = self.reach(self.ids(roots)).into_iter().filter_map(|id| Some((id, self.piece(id)?.digest))).collect();
         let names = pieces.keys().filter_map(|id| self.piece(*id)).flat_map(|piece| &piece.data);
-        let data = names.filter_map(|name| Some((hash_of(name), self.data.get(name)?.digest))).collect();
-        HeldCode { round: self.rounds, pieces, data }
+        let data = names.filter_map(|name| Some((*name, self.data.get(name)?.digest))).collect();
+        HeldCode { pieces, data }
     }
 
     /// Whether a player has the newest version of all that `roots` need.
     pub fn is_held(&self, held: &HeldCode, roots: impl Iterator<Item = KeptInstance>) -> bool {
         self.reach(self.ids(roots)).iter().filter_map(|id| Some((id, self.piece(*id)?))).all(|(id, piece)| {
-            let is_same = |name: &String| self.data.get(name).is_none_or(|known| held.data.get(&hash_of(name)) == Some(&known.digest));
+            let is_same = |name: &Name| self.data.get(name).is_none_or(|known| held.data.get(name) == Some(&known.digest));
             held.pieces.get(id) == Some(&piece.digest) && piece.data.iter().all(is_same)
         })
     }
@@ -371,9 +364,8 @@ impl Made {
         let is_new = |id: &PieceId| self.piece(*id).filter(|piece| held.pieces.get(id) != Some(&piece.digest));
         let pieces: Vec<&Piece> = wanted.iter().filter_map(is_new).collect();
         let functions: Vec<Function> = pieces.iter().map(|piece| Function::clone(&piece.function)).collect();
-        // Most of the rest is as old as `held`: no need to look at the names.
-        let changed = self.data.iter().filter(|(name, known)| known.round > held.round && held.data.contains_key(&hash_of(name))).map(|(_, known)| known);
-        let mut data: Vec<&KnownData> = changed.chain(self.data_of(&pieces)).filter(|one| held.data.get(&hash_of(&one.data.name)) != Some(&one.digest)).collect();
+        let of_held = self.data.values().filter(|one| held.data.contains_key(&one.data.name));
+        let mut data: Vec<&KnownData> = of_held.chain(self.data_of(&pieces)).filter(|one| held.data.get(&one.data.name) != Some(&one.digest)).collect();
         data.sort_unstable_by_key(|one| one.order);
         data.dedup_by_key(|one| one.order);
         (functions, data.into_iter().map(|one| Data::clone(&one.data)).collect())
@@ -390,16 +382,16 @@ impl Made {
 
     /// What they read: each after those it is made of.
     fn data_of(&self, pieces: &[&Piece]) -> Vec<&KnownData> {
-        let read: FxHashSet<&str> = pieces.iter().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
-        let mut data: Vec<&KnownData> = read.iter().filter_map(|name| self.data.get(*name)).collect();
+        let read: NameSet = pieces.iter().flat_map(|piece| &piece.data).copied().collect();
+        let mut data: Vec<&KnownData> = read.iter().filter_map(|name| self.data.get(name)).collect();
         data.sort_unstable_by_key(|one| one.order);
         data
     }
 
     /// Drops the data that no piece reads any more.
     pub fn forget_unread_data(&mut self) {
-        let read: FxHashSet<&str> = self.pieces.iter().flatten().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
-        self.data.retain(|name, _| read.contains(name.as_str()));
+        let read: NameSet = self.pieces.iter().flatten().flat_map(|piece| &piece.data).copied().collect();
+        self.data.retain(|name, _| read.contains(name));
     }
 
     /// Whether the player runs something that the source has a newer version
@@ -415,12 +407,6 @@ impl Made {
         found.sort_unstable();
         found
     }
-}
-
-fn hash_of(name: &str) -> u64 {
-    let mut hash = FxHasher::default();
-    name.hash(&mut hash);
-    hash.finish()
 }
 
 /// Which words are in a text. One of more than 4 KB is taken for something else.
@@ -467,7 +453,7 @@ pub fn digest_of_function(function: &Function, hash_target: &HashTarget) -> u64 
 
 pub fn digest_of_data(data: &Data) -> u64 {
     let mut digest = FxHasher::default();
-    (data.kind as u8, data.align, &data.bytes, &data.init).hash(&mut digest);
+    (data.kind as u8, data.align, &*data.bytes, &data.init).hash(&mut digest);
     digest_of_links(&data.links, &message::Target::hash, &mut digest);
     digest.finish()
 }

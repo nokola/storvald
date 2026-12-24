@@ -16,7 +16,7 @@ What changed in Storvald for the people who use it, newest first.
   it while it runs: save a file, and it goes on with the new code and the
   values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
   pane, any other program beside Storvald. The first press gets Rinko, the
-  part that does it: about 10 MB, once. A mistake's file opens beside your
+  part that does it: 13 MB, once. A mistake's file opens beside your
   app, and the pane says why the app had to start again. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
   built. New pictures and changed ones show too. The first start shows its

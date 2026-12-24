@@ -64,7 +64,7 @@ impl Layouts {
         let unlike: Vec<String> = hir::attach_db(db, || unlike(db, types, compiled, from_rustc));
         if !unlike.is_empty() {
             let rust: String = self.rust.split('.').take(2).collect::<Vec<_>>().join(".");
-            return Err(format!("Rinko {} doesn't know Rust {rust} yet: install a newer Rinko, or use an older Rust for this project.\n{}", env!("CARGO_PKG_VERSION"), unlike.join("\n")));
+            return Err(format!("Rinko {} doesn't support Rust {rust} yet. Install a newer Rinko, or use an older Rust for this project.\n{}", env!("CARGO_PKG_VERSION"), unlike.join("\n")));
         }
         written::note(&self.note(), self.made_of, &[], SystemTime::now()).map_err(|why| format!("can't write `{}`: {why}", self.note().display()))
     }

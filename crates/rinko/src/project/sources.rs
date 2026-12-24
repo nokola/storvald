@@ -84,7 +84,7 @@ impl Sources {
         let built = CratesBuilt::make(options, skipper, texts.is_none(), on_step)?;
         let crates = CratesState::new(&built);
         let CratesBuilt { answers, are_answers_new, metadata, player, prepared } = built;
-        on_step(Opening::Step("reads the source"));
+        on_step(Opening::Step("reading your app's source"));
         let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.workspace_root), &player.rustc);
         let layout_types: Option<PathBuf> = layouts.ask()?;
         let places: Option<Vec<u32>> = texts.and_then(|_| answers.needed_for(&player.program)).map(<[u32]>::to_vec);
@@ -387,12 +387,12 @@ mod tests {
         std::fs::write(folder.join("Cargo.toml"), "[workspace]\n[package]\nname = \"layouts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").unwrap();
         std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
         let options = Options { folder: folder.clone(), ..Options::default() };
-        let metadata: Metadata = Metadata::read(&options).unwrap();
+        let (metadata, crates) = Crates::read(&options).unwrap();
         let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap(), &BuildFolder::of_user(&|_| ()).unwrap()).unwrap();
         let layouts = Layouts::new(&folder, &player.rustc);
         let types: PathBuf = layouts.ask().unwrap().unwrap();
         let from_rustc: String = layouts::ask_rustc(&types).unwrap();
-        let loaded: Loaded = load::load(Before::default(), &Crates::ask(&options, &metadata).unwrap(), &metadata, &Prepared::default(), Some(&types), &Known::default()).unwrap();
+        let loaded: Loaded = load::load(Before::default(), &crates, &metadata, &Prepared::default(), Some(&types), &Known::default()).unwrap();
         let compiled = symbols::Compiled::read(&player.names).unwrap();
         let compare = |from_rustc: &str| layouts.compare(&loaded.db, loaded.layout_types.unwrap(), &compiled, from_rustc);
 
@@ -405,7 +405,7 @@ mod tests {
         ] {
             assert!(from_rustc.contains(old), "{old}");
             let why: String = compare(&from_rustc.replace(old, new)).unwrap_err();
-            assert!(why.contains(" doesn't know Rust 1.") && why.lines().count() > 1, "{why}");
+            assert!(why.contains(" doesn't support Rust 1.") && why.lines().count() > 1, "{why}");
             assert!(layouts.ask().unwrap().is_some(), "asks again after `{new}`");
         }
         compare(&from_rustc).unwrap();

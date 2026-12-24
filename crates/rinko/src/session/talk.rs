@@ -22,6 +22,8 @@ pub fn line_of(news: &News) -> String {
         News::Panicked(panic) => json!({ "panicked": of_panic(panic) }),
         News::Ended { code } => json!({ "ended": { "code": code } }),
         News::Failed(why) => json!({ "failed": why }),
+        // For whoever has a button that says `start_again`.
+        News::LostConnection => json!({ "failed": "Rinko lost the connection to your app. Press Start again." }),
     };
     value.to_string()
 }

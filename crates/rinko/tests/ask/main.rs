@@ -75,7 +75,7 @@ fn ask_in(folder: &Path, words: &[&str]) -> Result<Answer, String> {
 fn an_ask_finds_the_session_and_hears_of_a_save() {
     let live = Live::begin("asked-of", COUNTS, "");
     live.until_ready();
-    assert_eq!(ask(&live, &["status"]), Answer { text: "It runs. No change since the start.\nNo mistakes.".into(), is_done: true });
+    assert_eq!(ask(&live, &["status"]), Answer { text: "The program runs. No change since the start.\nNo mistakes.".into(), is_done: true });
 
     // Asked in the same moment as the save, the answer is about the new code.
     save(&live, "at + 1", "at + STEP");
@@ -85,12 +85,12 @@ fn an_ask_finds_the_session_and_hears_of_a_save() {
     assert!(from_src.contains("\nmain.rs:2:"), "from a folder of the project, with places from there: {from_src}");
     save(&live, "at + 1", "at + 2");
     let told: String = ask(&live, &["status"]).text;
-    assert!(told.starts_with("It runs. Last change ") && told.ends_with("No mistakes."), "{told}");
+    assert!(told.starts_with("The program runs. Last change ") && told.ends_with("No mistakes."), "{told}");
 
     save(&live, "    at + 1", "    let list = [1, 2, 3];\n    list[at as usize + 3]");
     live.until(TIME_TO_START, |news| matches!(news, News::Panicked(_)));
     let told: String = ask(&live, &["status"]).text;
-    assert!(told.contains("\nIt panicked at src/main.rs:3: index out of bounds"), "{told}");
+    assert!(told.contains("\nThe program panicked at src/main.rs:3: index out of bounds"), "{told}");
 
     save(&live, "at + 1", "at + 1000");
     assert_eq!(ask(&live, &["start", "again,", "wait", "0.2,", "status"]).text.lines().next(), Some("Started again."));
@@ -102,11 +102,11 @@ fn an_ask_finds_the_session_and_hears_of_a_save() {
     // The loop of the old `main` never ends.
     ask(&live, &["start", "again"]);
     live.until(TIME_TO_START, |news| matches!(news, News::Printed { line, .. } if line.starts_with("game at")));
-    let starts_again: &str = "\nThe program started again, because `asked_of::Game` changed and it couldn't keep its values: ";
+    let starts_again: &str = "\nThe program started again, because `asked_of::Game` changed and Rinko couldn't keep the program's values: ";
     assert!(!ask(&live, &["status"]).text.contains(starts_again));
     std::fs::write(live.folder.join("src/main.rs"), GAME.replace("at: u32", "at: u64")).unwrap();
     let told: String = ask(&live, &["status"]).text;
-    assert!(told.starts_with("It runs. Last change ") && told.contains(starts_again) && told.ends_with("No mistakes."), "{told}");
+    assert!(told.starts_with("The program runs. Last change ") && told.contains(starts_again) && told.ends_with("No mistakes."), "{told}");
     std::fs::write(live.folder.join("src/main.rs"), GAME.replace("at: u32", "at: u64").replace("game at", "game is at")).unwrap();
     let told: String = ask(&live, &["status"]).text;
     assert!(!told.contains("started again"), "{told}");
@@ -151,14 +151,14 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
     let live = Live::begin("asked-of-words", COUNTS, "");
     live.until_ready();
     let write = |words: &str| std::fs::write(live.folder.join("words.txt"), words).unwrap();
-    let refused: &str = "\nwords.txt:1:1: bad words\nThe program runs on as it was before that.";
+    let refused: &str = "\nwords.txt:1:1: bad words\nThe program runs on with its old code.";
     write("bad");
     let told: String = ask(&live, &["status"]).text;
     assert!(told.ends_with(refused) && !told.contains("No mistakes."), "{told}");
 
     save(&live, "at + 1", "at + 2");
     let told: String = ask(&live, &["status"]).text;
-    assert!(told.starts_with("It runs. Last change ") && told.ends_with(refused), "{told}");
+    assert!(told.starts_with("The program runs. Last change ") && told.ends_with(refused), "{told}");
 
     write("good");
     let told: String = ask(&live, &["status"]).text;
@@ -171,7 +171,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     live.until(TIME_TO_START, |news| matches!(news, News::ChangesWait(None)));
     let told: String = ask(&live, &["status"]).text;
-    assert!(told.starts_with("It runs. ") && told.ends_with(refused), "{told}");
+    assert!(told.starts_with("The program runs. ") && told.ends_with(refused), "{told}");
 }
 
 /// While the project is opened there is an answer too: how far it is.
@@ -179,7 +179,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
 fn a_session_that_starts_says_what_it_is_at() {
     let live = Live::begin("asked-early", COUNTS, "");
     let answer: Answer = ask_early(&live, &["status"]);
-    let is_from_last_time: bool = answer.text.contains("\nIt has the code of its last run: Rinko ");
+    let is_from_last_time: bool = answer.text.contains("\nThe program has the code of its last run: Rinko is ");
     assert!(answer.is_done && (is_from_last_time || answer.text.starts_with("The program does not run yet: Rinko ")), "{answer:?}");
     assert!(!ask(&live, &["page"]).is_done);
 }
@@ -193,7 +193,7 @@ fn a_program_from_last_time_is_asked_while_the_project_is_read() {
     let live = Live::begin("asked-again", COUNTS, "");
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     let answer: Answer = ask_early(&live, &["status"]);
-    assert!(answer.is_done && answer.text.starts_with("It runs.") && answer.text.contains("\nIt has the code of its last run: Rinko "), "{answer:?}");
+    assert!(answer.is_done && answer.text.starts_with("The program runs.") && answer.text.contains("\nThe program has the code of its last run: Rinko is "), "{answer:?}");
 
     // The program gets the words, and does not know them: it is there until it
     // starts again.
@@ -205,7 +205,7 @@ fn a_program_from_last_time_is_asked_while_the_project_is_read() {
         live.asks.send(Ask::StartAgain).unwrap();
     }
     let answer: Answer = asks.join().unwrap().unwrap();
-    assert!(answer.text.starts_with("The program started again before it answered.\nThis is the code of its last run: Rinko "), "{answer:?}");
+    assert!(answer.text.starts_with("The program started again before it answered.\nThis is the code of its last run: Rinko is "), "{answer:?}");
 }
 
 /// A session that crashed leaves its file. The next ask deletes it.

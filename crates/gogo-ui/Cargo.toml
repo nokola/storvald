@@ -92,6 +92,11 @@ path = "tests/vscode_grammar.rs"
 name = "static_mask_equivalence"
 path = "tests/static_mask_equivalence.rs"
 
+# Rinko runs an app's build script again at each save of a page, and that
+# compiles every page with this crate: in half the time when it is optimized.
+[package.metadata.rinko]
+optimize_in_build_scripts = true
+
 [dependencies]
 gogo-edit = { version = "0.7.0", path = "../gogo-edit" }
 pulldown-cmark = { version = "0.13.6", default-features = false, optional = true }

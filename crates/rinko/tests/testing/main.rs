@@ -438,6 +438,28 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
     project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
 }
 
+/// Red when a save is missed that comes after the project was read and before its
+/// files are watched. A macro of the project does the save: it runs in between.
+#[test]
+fn a_save_while_the_project_opens_counts() {
+    const SAVER: &str = "use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn save(file: TokenStream) -> TokenStream {\n    let file = file.to_string();\n    let text = std::fs::read_to_string(file.trim_matches('\"')).unwrap();\n    std::fs::write(file.trim_matches('\"'), text.replace(\"= 3;\", \"= 4;\")).unwrap();\n    TokenStream::new()\n}\n";
+    let file: String = folder_of("saved_early").join("src/lib.rs").display().to_string().replace('\\', "/");
+    let library: String = format!("saver::save!(\"{file}\");\n\npub const SIDES: u32 = 3;\n\n#[test]\nfn has_four_sides() {{\n    assert_eq!(SIDES, 4);\n}}\n");
+    let files: [(&str, &str); 4] = [
+        ("Cargo.toml", &manifest("saved_early", "saver = { path = \"saver\" }\n")),
+        ("saver/Cargo.toml", "[package]\nname = \"saver\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n"),
+        ("saver/src/lib.rs", SAVER),
+        ("src/lib.rs", &library),
+    ];
+    let mut project = Tested::start("saved_early", &files, TIME_TO_RUN);
+    let mut summary: Summary = project.round(TIME_TO_START).1;
+    // A round may have begun with the text from before.
+    while summary.passed == 0 {
+        summary = project.round(TIME_TO_RUN).1;
+    }
+    assert!(std::fs::read_to_string(file).unwrap().contains("SIDES: u32 = 4"));
+}
+
 /// Cargo turns on for `part` alone what `part` asks for, not what the rest of
 /// the workspace wants of it.
 #[test]

@@ -6,6 +6,7 @@ use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types
 use hir_def::StaticId;
 use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
+use rinko_player::name::Name;
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
@@ -117,16 +118,16 @@ impl<'db> Maker<'_, 'db> {
     }
 
     pub fn bytes_address(&mut self, bytes: &[u8]) -> (Value, Value) {
-        let name: String = self.bytes_data(bytes);
+        let name: Name = self.bytes_data(bytes);
         let address: Value = self.address_of_name(message::Target::Data(name));
         (address, self.usize(bytes.len() as u64))
     }
 
     /// The name of data with these bytes.
-    pub fn bytes_data(&mut self, bytes: &[u8]) -> String {
-        let name: String = bytes_name(bytes);
-        if self.links.is_new_data(&name) {
-            self.links.data.push(bytes_as_data(name.clone(), bytes));
+    pub fn bytes_data(&mut self, bytes: &[u8]) -> Name {
+        let name: Name = bytes_name(bytes);
+        if self.links.is_new_data(name) {
+            self.links.data.push(bytes_as_data(name, bytes));
         }
         name
     }
@@ -157,11 +158,11 @@ impl<'db> Maker<'_, 'db> {
         if of.has_no_bytes() {
             return Ok(self.usize(of.align_bytes()));
         }
-        let name: String = match self.constant_names.get(&instance) {
-            Some(known) => known.clone(),
+        let name: Name = match self.constant_names.get(&instance) {
+            Some(known) => *known,
             None => {
-                let name: String = self.constant_data(instance, &of, is_only_read);
-                self.constant_names.insert(instance, name.clone());
+                let name: Name = self.constant_data(instance, &of, is_only_read);
+                self.constant_names.insert(instance, name);
                 name
             }
         };
@@ -169,13 +170,13 @@ impl<'db> Maker<'_, 'db> {
     }
 
     /// Brings the constant's data along, and answers its name.
-    fn constant_data(&mut self, instance: Instance<'db>, of: &TypeLayout<'db>, is_only_read: bool) -> String {
+    fn constant_data(&mut self, instance: Instance<'db>, of: &TypeLayout<'db>, is_only_read: bool) -> Name {
         let align: u32 = of.align_bytes() as u32;
         let data: Data = match plain::of_constant(self.world, self.bodies, &instance) {
             Some(plain) => {
                 let (own, others): (Data, Vec<Data>) = plain_as_data(self.world, &instance, plain, align, is_only_read);
                 for one in others {
-                    if self.links.is_new_data(&one.name) {
+                    if self.links.is_new_data(one.name) {
                         self.links.data.push(one);
                     }
                 }
@@ -183,12 +184,12 @@ impl<'db> Maker<'_, 'db> {
             }
             None => {
                 self.links.need(instance);
-                let name: String = self.world.name(&instance);
-                Data { name: name.clone(), kind: DataKind::Constant, bytes: vec![0; of.size_bytes() as usize], align, links: Vec::new(), init: Some(name) }
+                let name: Name = self.world.name(&instance);
+                Data { name, kind: DataKind::Constant, bytes: vec![0; of.size_bytes() as usize].into(), align, links: Vec::new(), init: Some(name) }
             }
         };
-        let name: String = data.name.clone();
-        if self.links.is_new_data(&name) {
+        let name: Name = data.name;
+        if self.links.is_new_data(name) {
             self.links.data.push(data);
         }
         name
@@ -198,29 +199,29 @@ impl<'db> Maker<'_, 'db> {
     fn call_for_address(&mut self, symbol: String) -> Value {
         let mut signature = Signature::new(self.target.call_conv());
         signature.returns.push(AbiParam::new(self.target.pointer));
-        let function = self.function(message::Target::Compiled(symbol), &signature);
+        let function = self.function(message::Target::Compiled(symbol.into()), &signature);
         let call = self.bcx.ins().call(function, &[]);
         self.bcx.inst_results(call)[0]
     }
 
     fn static_address(&mut self, id: StaticId) -> Done<Value> {
-        let name: String = match self.world.resolve_static(id).map_err(|why| self.at_span(why))? {
+        let name: Name = match self.world.resolve_static(id).map_err(|why| self.at_span(why))? {
             ResolvedStatic::CompiledThreadLocal(symbol) => return Ok(self.call_for_address(symbol)),
-            ResolvedStatic::Compiled(symbol) => return Ok(self.address_of_name(message::Target::Compiled(symbol))),
-            ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::ForeignStatic(name))),
-            ResolvedStatic::Made(name) => name,
+            ResolvedStatic::Compiled(symbol) => return Ok(self.address_of_name(message::Target::Compiled(symbol.into()))),
+            ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::ForeignStatic(name.into()))),
+            ResolvedStatic::Made(name) => name.into(),
         };
         let is_thread_local: bool = self.world.is_thread_local(id);
-        if self.links.is_new_data(&name) {
+        if self.links.is_new_data(name) {
             let ty: Ty<'db> = self.world.db.type_for_static(id).instantiate_identity().skip_norm_wip();
             let of: TypeLayout<'db> = self.world.layout(self.world.fill(ty, GenericArgs::empty())?)?;
             self.links.need(Instance::whole(What::Static(id)));
             self.links.data.push(match is_thread_local {
-                false => Data { name: name.clone(), kind: DataKind::Static, bytes: vec![0; of.size_bytes() as usize], align: of.align_bytes() as u32, links: Vec::new(), init: Some(name.clone()) },
+                false => Data { name, kind: DataKind::Static, bytes: vec![0; of.size_bytes() as usize].into(), align: of.align_bytes() as u32, links: Vec::new(), init: Some(name) },
                 true => {
                     let words: [u64; 3] = [of.size_bytes(), of.align_bytes(), 0];
-                    let fill = Link { at: 16, kind: LinkKind::Absolute64, to: message::Target::Function(name.clone()), add: 0 };
-                    Data { name: name.clone(), kind: DataKind::ThreadLocal, bytes: words.iter().flat_map(|word| word.to_le_bytes()).collect(), align: 8, links: vec![fill], init: None }
+                    let fill = Link { at: 16, kind: LinkKind::Absolute64, to: message::Target::Function(name), add: 0 };
+                    Data { name, kind: DataKind::ThreadLocal, bytes: words.map(u64::to_le_bytes).concat().into(), align: 8, links: vec![fill], init: None }
                 }
             });
         }
@@ -239,18 +240,18 @@ impl<'db> Maker<'_, 'db> {
 /// to it.
 pub(crate) fn plain_as_data<'db>(world: &World<'db>, instance: &Instance<'db>, plain: Plain, align: u32, is_only_read: bool) -> (Data, Vec<Data>) {
     let Plain { bytes, links, data } = plain;
-    let name: String = match is_only_read && links.is_empty() {
-        true => format!("{} at {align}", bytes_name(&bytes)),
+    let name: Name = match is_only_read && links.is_empty() {
+        true => format!("{} at {align}", bytes_name(&bytes)).into(),
         false => world.name(instance),
     };
-    (Data { name, kind: DataKind::Constant, bytes, align, links, init: None }, data)
+    (Data { name, kind: DataKind::Constant, bytes: bytes.into(), align, links, init: None }, data)
 }
 
 /// The same bytes have the same name in every function.
-pub(crate) fn bytes_name(bytes: &[u8]) -> String {
-    format!("bytes {:016x} {}", number_of(bytes), bytes.len())
+pub(crate) fn bytes_name(bytes: &[u8]) -> Name {
+    format!("bytes {:016x} {}", number_of(bytes), bytes.len()).into()
 }
 
-pub(crate) fn bytes_as_data(name: String, bytes: &[u8]) -> Data {
-    Data { name, kind: DataKind::Constant, bytes: bytes.to_vec(), align: 1, links: Vec::new(), init: None }
+pub(crate) fn bytes_as_data(name: Name, bytes: &[u8]) -> Data {
+    Data { name, kind: DataKind::Constant, bytes: bytes.to_vec().into(), align: 1, links: Vec::new(), init: None }
 }

@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
-use rinko_player::encode::{Encoded, message_from_bytes};
+use rinko_player::encode::{Encoded, bytes_from_message, message_from_bytes};
 
 use super::files;
 use super::metadata::Options;
@@ -16,17 +16,16 @@ use crate::written::{Stamp, number_of};
 /// What was kept as `kind` for these options. Looked for without asking cargo,
 /// which takes a second.
 pub fn read<T: Encoded>(options: &Options, kind: &str) -> Option<T> {
-    let bytes: Vec<u8> = target_dirs(&options.folder).into_iter().find_map(|folder| fs::read(file_in(&folder.join("rinko"), options, kind)).ok())?;
-    let (checked, bytes) = bytes.split_first_chunk::<8>()?;
-    (u64::from_le_bytes(*checked) == number_of(bytes)).then(|| message_from_bytes(bytes).ok()).flatten()
+    let mut bytes: Vec<u8> = target_dirs(&options.folder).into_iter().find_map(|folder| fs::read(file_in(&folder.join("rinko"), options, kind)).ok())?;
+    let checked: u64 = u64::from_le_bytes(*bytes.last_chunk()?);
+    bytes.truncate(bytes.len() - size_of::<u64>());
+    (checked == number_of(bytes.as_slice())).then(|| message_from_bytes(bytes).ok()).flatten()
 }
 
 /// `rinko_folder`: `Metadata::rinko_folder`.
 pub fn write(rinko_folder: &Path, options: &Options, kind: &str, what: &impl Encoded) -> io::Result<()> {
-    let mut bytes: Vec<u8> = vec![0; 8];
-    what.write(&mut bytes);
-    let checked: u64 = number_of(&bytes[8..]);
-    bytes[..8].copy_from_slice(&checked.to_le_bytes());
+    let mut bytes: Vec<u8> = bytes_from_message(what);
+    bytes.extend(number_of(bytes.as_slice()).to_le_bytes());
     let to: PathBuf = file_in(rinko_folder, options, kind);
     fs::create_dir_all(to.parent().unwrap_or(rinko_folder))?;
     // In one step: two sessions of one project may end at once.

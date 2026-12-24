@@ -20,7 +20,7 @@ use crate::project::crates::Crates;
 use crate::project::files::Known;
 use crate::project::load::{self, Before, Loaded};
 use crate::project::made::kept_type;
-use crate::project::metadata::{Metadata, Options};
+use crate::project::metadata::Options;
 use crate::project::scripts::Prepared;
 use crate::world::{BodyKey, Compiled};
 
@@ -51,8 +51,7 @@ static PROJECT: LazyLock<Mutex<Project>> = LazyLock::new(|| {
         std::fs::write(folder.join(path), text).unwrap();
     }
     let options = Options { folder: folder.clone(), ..Options::default() };
-    let metadata: Metadata = Metadata::read(&options).unwrap();
-    let crates = Crates::ask(&options, &metadata).unwrap();
+    let (metadata, crates) = Crates::read(&options).unwrap();
     let loaded: Loaded = load::load(Before::default(), &crates, &metadata, &Prepared::default(), None, &Known::default()).unwrap();
     let paths = Paths::new(&loaded.live);
     Mutex::new(Project { loaded, folder, paths })

@@ -210,6 +210,17 @@ impl TestedProject {
         if self.sources.has_other_crates() { Err(format!("{} changed", path.display())) } else { Ok(()) }
     }
 
+    /// See `Sources::look_again`. An error: as from `file_changed`.
+    pub fn look_again(&mut self) -> Result<Vec<PathBuf>, String> {
+        let changed: Vec<PathBuf> = self.sources.look_again();
+        if self.sources.answers.has_same_programs() { Ok(changed) } else { Err("the project has other files with tests".to_string()) }
+    }
+
+    /// See `Sources::unsaved`.
+    pub fn unsaved(&self) -> Vec<(PathBuf, String)> {
+        self.sources.unsaved()
+    }
+
     /// See `Sources::has_edits`.
     pub fn has_edits(&self) -> bool {
         self.sources.has_edits()
@@ -357,7 +368,7 @@ impl TestedProject {
 
     fn write_program(&self, program: usize) -> io::Result<()> {
         let Some(main) = self.main_of(program) else { return Ok(()) };
-        let name: String = self.sources.in_world(|world| world.name(&in_round(main)));
+        let name: String = self.sources.in_world(|world| world.name(&in_round(main))).to_string();
         player_build::write_alone(self.player(), &self.place(program), self.code(program, vec![main]).changes(), name)
     }
 
@@ -406,7 +417,7 @@ impl TestedProject {
         let in_program = |krate: &base_db::Crate| krate.transitive_deps(db).into_iter().filter(live).find_map(|one| allocator_in(db, one));
         let code_of = |id: StaticId| {
             let instance: Instance<'_> = Instance::whole(What::Allocator(id));
-            AllocatorCode { root: kept(instance), name: self.sources.in_world(|world| world.name(&instance)) }
+            AllocatorCode { root: kept(instance), name: self.sources.in_world(|world| world.name(&instance)).to_string() }
         };
         self.sources.loaded.programs.iter().map(|krate| in_program(krate).map(code_of)).collect()
     }

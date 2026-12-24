@@ -4,6 +4,7 @@ use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, 
 use cranelift_frontend::{FunctionBuilder, Variable};
 use hir_ty::next_solver::Ty;
 use rinko_player::message::{self, Data};
+use rinko_player::name::{Name, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::cleanup::Cleanups;
@@ -45,7 +46,7 @@ pub(crate) struct Maker<'a, 'db> {
     pub links: Links<'db>,
     pub cleanups: Cleanups<'db>,
     /// The data of the constants this function has used.
-    pub constant_names: FxHashMap<Instance<'db>, String>,
+    pub constant_names: FxHashMap<Instance<'db>, Name>,
 }
 
 /// Where a drop flag is.
@@ -60,7 +61,7 @@ pub(crate) enum Flag {
 #[derive(Default)]
 pub(crate) struct Links<'db> {
     pub data: Vec<Data>,
-    data_names: FxHashSet<String>,
+    data_names: NameSet,
     pub needs: Vec<Need<'db>>,
     pub boxed: Vec<Boxed<'db>>,
     needed: FxHashSet<Instance<'db>>,
@@ -76,8 +77,8 @@ impl<'db> Links<'db> {
     }
 
     /// Whether the data is not there yet. Data of one name is the same.
-    pub fn is_new_data(&mut self, name: &str) -> bool {
-        !self.data_names.contains(name) && self.data_names.insert(name.to_string())
+    pub fn is_new_data(&mut self, name: Name) -> bool {
+        self.data_names.insert(name)
     }
 }
 
@@ -179,7 +180,7 @@ impl<'db> Maker<'_, 'db> {
         let mut signature = Signature::new(self.target.call_conv());
         signature.params.extend(args.iter().map(|arg| AbiParam::new(self.bcx.func.dfg.value_type(*arg))));
         signature.returns.extend(returns.iter().map(|ty| AbiParam::new(*ty)));
-        let function: FuncRef = self.function(message::Target::Foreign(name.to_string()), &signature);
+        let function: FuncRef = self.function(message::Target::Foreign(name.into()), &signature);
         let call = self.bcx.ins().call(function, args);
         if name.starts_with("rinko_") {
             self.may_panic(call);

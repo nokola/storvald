@@ -4,6 +4,9 @@
 //! the running program, puts it in place and answers. Both are of one version
 //! (`VERSION`), so nothing here has to stay readable by an older one.
 
+use crate::name::Name;
+use crate::part::Part;
+
 /// Which messages there are, and how they become bytes, as one number: both
 /// sides have to have the same.
 ///
@@ -165,13 +168,13 @@ pub struct Function {
     /// The same for the same function in every change. Callers reach it by a
     /// jump at a fixed address, so a new version takes effect at the next
     /// call.
-    pub name: String,
-    pub code: Vec<u8>,
+    pub name: Name,
+    pub code: Part,
     pub links: Vec<Link>,
     pub unwind: Unwind,
     pub at_panic: AtPanic,
     /// The source file, for a panic's trace. Empty: none.
-    pub file: String,
+    pub file: Name,
     /// Which source line each part of the code comes from. Sorted.
     pub lines: Vec<LineAt>,
     /// The functions whose code was copied into this one, for the trace.
@@ -193,8 +196,8 @@ pub type Within = u32;
 /// A function that was copied into the one that calls it. A trace names both.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Copied {
-    pub name: String,
-    pub file: String,
+    pub name: Name,
+    pub file: Name,
     /// The line of the call, and the function that has it: one copied before.
     pub called_at: (u32, Within),
 }
@@ -241,7 +244,7 @@ pub struct DropAtPanic {
     /// Where a byte is that is 0 when there is no value now.
     pub flag_at: Option<i32>,
     /// A live function `extern "C" fn(*mut u8, usize)`, or without the second.
-    pub function: String,
+    pub function: Name,
     /// The one after it: an earlier one in the list.
     pub then: Option<u32>,
 }
@@ -249,15 +252,15 @@ pub struct DropAtPanic {
 /// Bytes the code reads or writes: a constant, a static, a table of functions.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Data {
-    pub name: String,
+    pub name: Name,
     pub kind: DataKind,
     /// Zeros where `init` fills them.
-    pub bytes: Vec<u8>,
+    pub bytes: Part,
     pub align: u32,
     pub links: Vec<Link>,
     /// A live function `extern "C" fn(*mut u8)` that writes the value into the
     /// bytes. Runs once, before any new code does.
-    pub init: Option<String>,
+    pub init: Option<Name>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +280,7 @@ pub enum DataKind {
 }
 
 /// A place in code or data that needs an address.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Link {
     pub at: u32,
     pub kind: LinkKind,
@@ -300,20 +303,20 @@ pub enum LinkKind {
     ArmLow12,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Target {
     /// A live function, by its fixed address.
-    Function(String),
-    Data(String),
+    Function(Name),
+    Data(Name),
     /// A function or a static rustc compiled into the player, by its symbol.
-    Compiled(String),
+    Compiled(Name),
     /// A function of the operating system or C's library, or one of the
     /// player's own (`helpers`). One that is not there panics when it is
     /// called (`missing`).
-    Foreign(String),
+    Foreign(Name),
     /// A static of theirs. One that is not there refuses the change: nobody
     /// would notice that its value is wrong.
-    ForeignStatic(String),
+    ForeignStatic(Name),
 }
 
 /// What a panic in live code said.

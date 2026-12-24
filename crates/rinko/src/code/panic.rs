@@ -4,6 +4,7 @@ use cranelift_codegen::ir::Value;
 use hir_def::FunctionId;
 use hir_ty::next_solver::{GenericArgs, Ty};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
+use rinko_player::name::Name;
 
 use super::held::Held;
 use super::maker::{Done, Maker};
@@ -82,16 +83,16 @@ impl<'db> Maker<'_, 'db> {
             What::WithoutLocation(id) => self.world.location_of_function(id),
             _ => self.world.location(&within, span).unwrap_or_else(nowhere),
         };
-        let name: String = format!("location {}:{}:{}", at.file, at.line, at.column);
-        if self.links.is_new_data(&name) {
-            let data: Data = self.location_data(&name, &at)?;
+        let name: Name = format!("location {}:{}:{}", at.file, at.line, at.column).into();
+        if self.links.is_new_data(name) {
+            let data: Data = self.location_data(name, &at)?;
             self.links.data.push(data);
         }
         Ok(self.address_of_name(message::Target::Data(name)))
     }
 
     /// `core::panic::Location`, field by field.
-    fn location_data(&mut self, name: &str, at: &Location) -> Done<Data> {
+    fn location_data(&mut self, name: Name, at: &Location) -> Done<Data> {
         let of = self.world.lang_items().PanicLocation.ok_or_else(|| self.refuse("a panic without `core`"))?;
         let erased = hir_ty::next_solver::Region::new_erased(self.world.interner());
         let ty: Ty<'db> = Ty::new_adt(self.world.interner(), of.into(), GenericArgs::new_from_slice(&[erased.into()]));
@@ -109,9 +110,9 @@ impl<'db> Maker<'_, 'db> {
         put(2, 0, &at.column.to_le_bytes())?;
         // `Location::file_as_c_str` reads one 0 after the end.
         let with_end: Vec<u8> = at.file.bytes().chain([0]).collect();
-        let file: String = self.bytes_data(&with_end);
+        let file: Name = self.bytes_data(&with_end);
         let link = Link { at: layout.field_offset_bytes(0) as u32, kind: LinkKind::Absolute64, to: message::Target::Data(file), add: 0 };
-        Ok(Data { name: name.to_string(), kind: DataKind::Constant, bytes, align: layout.align_bytes() as u32, links: vec![link], init: None })
+        Ok(Data { name, kind: DataKind::Constant, bytes: bytes.into(), align: layout.align_bytes() as u32, links: vec![link], init: None })
     }
 }
 

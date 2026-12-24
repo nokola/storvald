@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use rinko::project::{Options, Project};
 use rinko_player::message::Function;
+use rinko_player::name::Name;
 
 use project::{folder_of, manifest, write_all};
 
@@ -33,17 +34,17 @@ fn made(first: &str, second: &str) -> Vec<Function> {
     functions.retain(|one| one.name.contains("even") || one.name.contains("odd"));
     // Each program has a folder of its own.
     for one in &mut functions {
-        one.file.clear();
-        one.copied.iter_mut().for_each(|copied| copied.file.clear());
+        one.file = Name::default();
+        one.copied.iter_mut().for_each(|copied| copied.file = Name::default());
     }
-    functions.sort_by(|a, b| a.name.cmp(&b.name));
+    functions.sort_by_key(|one| one.name);
     functions
 }
 
 #[test]
 fn functions_that_call_each_other_are_the_same_whichever_comes_first() {
     let (even_first, odd_first) = (made("even", "odd"), made("odd", "even"));
-    let names = |functions: &[Function]| functions.iter().map(|one| one.name.clone()).collect::<Vec<String>>();
+    let names = |functions: &[Function]| functions.iter().map(|one| one.name).collect::<Vec<Name>>();
     assert_eq!(names(&even_first), names(&odd_first));
     for (one, other) in even_first.iter().zip(&odd_first) {
         assert_eq!(one, other, "{}", one.name);

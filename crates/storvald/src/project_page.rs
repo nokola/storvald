@@ -738,7 +738,7 @@ impl ProjectPage {
     /// first.
     fn needed(&self, app: &AppState) -> &'static [Needed] {
         let builds_storvald: bool = app.own_sources.as_ref() == Some(&self.folder) && app.updates_from() == UpdatesFrom::LocalBuild;
-        if builds_storvald { &[Needed::Git, Needed::ClaudeCode, Needed::Rust] } else { &[Needed::Git, Needed::ClaudeCode] }
+        if builds_storvald { &[Needed::Git, Needed::ClaudeCode, Needed::RustForStorvald] } else { &[Needed::Git, Needed::ClaudeCode] }
     }
 
     /// Says under the project's name what of it is missing. The window's page

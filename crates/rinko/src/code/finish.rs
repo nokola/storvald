@@ -5,6 +5,7 @@ use cranelift_codegen::ir::{DebugTag, ExternalName, Function as IrFunction, LibC
 use cranelift_codegen::isa::unwind::UnwindInfo;
 use cranelift_codegen::{CompiledCode, Context, MachBufferFrameLayout, MachDebugTagPos, MachReloc, RelocTarget};
 use rinko_player::message::{self, AtPanic, DropAtPanic, Function, LineAt, Link, LinkKind, Unwind};
+use rinko_player::name::Name;
 
 use super::cleanup::DropInFrame;
 use super::lines::Lines;
@@ -15,7 +16,7 @@ type Done<T> = Result<T, Refusal>;
 
 /// Makes the machine code of what is in `context`.
 ///
-pub(crate) fn finish(target: &Target, context: &mut Context, name: String, drops: Vec<DropInFrame>, lines: Lines) -> Done<Function> {
+pub(crate) fn finish(target: &Target, context: &mut Context, name: Name, drops: Vec<DropInFrame>, lines: Lines) -> Done<Function> {
     if let Err(why) = context.compile(&*target.isa, &mut Default::default()) {
         return Err(Refusal::anywhere(format!("this: Cranelift says {}", cranelift_codegen::print_errors::pretty_error(why.func, why.inner))));
     }
@@ -32,7 +33,7 @@ pub(crate) fn finish(target: &Target, context: &mut Context, name: String, drops
     let unwind: Unwind = unwind(target, made, !calls.is_empty())?;
     Ok(Function {
         name,
-        code: made.code_buffer().to_vec(),
+        code: made.code_buffer().to_vec().into(),
         links,
         at_panic: at_panic(made, &unwind, calls, drops)?,
         unwind,
@@ -53,7 +54,7 @@ fn link(target: &Target, function: &IrFunction, reloc: &MachReloc) -> Done<Link>
     };
     let to: Option<message::Target> = match &reloc.target {
         RelocTarget::ExternalName(ExternalName::User(name)) => function.params.user_named_funcs().get(*name).and_then(|name| target.names.of_number(name.index)),
-        RelocTarget::ExternalName(ExternalName::LibCall(call)) => library_name(*call).map(|name| message::Target::Foreign(name.to_string())),
+        RelocTarget::ExternalName(ExternalName::LibCall(call)) => library_name(*call).map(|name| message::Target::Foreign(name.into())),
         // An address inside the function's own code.
         RelocTarget::Label(_) | RelocTarget::ExternalName(_) => None,
     };

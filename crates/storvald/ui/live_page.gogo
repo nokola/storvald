@@ -54,7 +54,7 @@ View livePage background=$back {
         // then it scrolls.
         Document mistakes width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
             font_size=12, font_color=$warn, text_theme=MistakeText, visibility=gone, on:run_activate=MistakePressed
-        Label held text="The app runs on as it was until this is fixed.", width=fill, wrap=true, padding_bottom=8, padding_left=16, padding_right=16,
+        Label held text="App keeps running with the old code until you fix this.", width=fill, wrap=true, padding_bottom=8, padding_left=16, padding_right=16,
             font_size=12, font_color=$dim, visibility=gone
         // What the person did in the program is gone: this says why.
         Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,

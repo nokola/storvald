@@ -555,7 +555,7 @@ impl AppState {
         }
         match self.rinko().map_or_else(|| self.get_rinko(), Coming::Here) {
             Coming::Asked => waiting.iter().for_each(|run| run.borrow().says_it_waits(GETS_RINKO, false)),
-            Coming::Downloads(bytes) => waiting.iter().for_each(|run| run.borrow().says_it_waits(&format!("{GETS_RINKO}, {} MB, once", bytes.div_ceil(1_000_000)), false)),
+            Coming::Downloads(bytes) => waiting.iter().for_each(|run| run.borrow().says_it_waits(&format!("{GETS_RINKO}, {} MB (one time)", bytes.div_ceil(1_000_000)), false)),
             Coming::Failed(why) => waiting.iter().for_each(|run| run.borrow().fail(&why.says, &why.detail)),
             Coming::Here(rinko) => {
                 let typed: Texts = self.typed_gogo.texts();

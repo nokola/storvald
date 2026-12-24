@@ -186,7 +186,7 @@ impl Sources {
             None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)),
         };
         if name.starts_with("rust-toolchain") {
-            tools::forget_versions();
+            tools::forget_rustc();
         }
         self.crates.may_differ |= counts;
     }
@@ -210,22 +210,25 @@ fn looked_in(said: &str) -> Vec<(PathBuf, bool)> {
     folders.collect()
 }
 
+/// Why the program starts again where no crate came, left or has another
+/// version.
+pub const CRATES_REBUILT: &str = "the crates your app uses were rebuilt";
+
 /// Why the program can't take what the crates changed, for a person.
 fn why_new(old: &[CompiledPackage], new: &[CompiledPackage]) -> String {
     let same = |one: &CompiledPackage, all: &[CompiledPackage]| all.iter().find(|other| other.package == one.package).cloned();
     let mut why: Vec<String> = Vec::new();
     for now in new {
         match same(now, old) {
-            None => why.push(format!("it uses `{}` now", now.package)),
-            Some(before) if before.version != now.version => why.push(format!("`{}` is {} now", now.package, now.version)),
-            Some(before) if before.features != now.features => why.push(format!("`{}` has other features now", now.package)),
+            None => why.push(format!("your app now uses `{}`", now.package)),
+            Some(before) if before.version != now.version => why.push(format!("`{}` is now {}", now.package, now.version)),
+            Some(before) if before.features != now.features => why.push(format!("`{}` now has other features", now.package)),
             Some(_) => {}
         }
     }
-    why.extend(old.iter().filter(|before| same(before, new).is_none()).map(|before| format!("it uses `{}` no more", before.package)));
+    why.extend(old.iter().filter(|before| same(before, new).is_none()).map(|before| format!("your app no longer uses `{}`", before.package)));
     why.dedup();
-    let why: String = if why.is_empty() { "the crates it uses are built anew".into() } else { why.join(", ") };
-    format!("{why}, so it is another program")
+    if why.is_empty() { CRATES_REBUILT.to_string() } else { why.join(", ") }
 }
 
 #[cfg(test)]
@@ -238,11 +241,11 @@ mod tests {
         let old = [package("log", "0.4.29", &[]), package("rand", "0.9.2", &["std"]), package("serde", "1.0.230", &[])];
         let why = |new: &[CompiledPackage]| why_new(&old, new);
         let with = |at: usize, one: CompiledPackage| old.iter().enumerate().map(|(index, old)| if index == at { one.clone() } else { old.clone() }).collect::<Vec<_>>();
-        assert_eq!(why(&[old.as_slice(), &[package("itoa", "1.0.19", &[])]].concat()), "it uses `itoa` now, so it is another program");
-        assert_eq!(why(&with(1, package("rand", "0.10.0", &["std"]))), "`rand` is 0.10.0 now, so it is another program");
-        assert_eq!(why(&with(1, package("rand", "0.9.2", &[]))), "`rand` has other features now, so it is another program");
-        assert_eq!(why(&old[..2]), "it uses `serde` no more, so it is another program");
-        assert_eq!(why(&old), "the crates it uses are built anew, so it is another program");
+        assert_eq!(why(&[old.as_slice(), &[package("itoa", "1.0.19", &[])]].concat()), "your app now uses `itoa`");
+        assert_eq!(why(&with(1, package("rand", "0.10.0", &["std"]))), "`rand` is now 0.10.0");
+        assert_eq!(why(&with(1, package("rand", "0.9.2", &[]))), "`rand` now has other features");
+        assert_eq!(why(&old[..2]), "your app no longer uses `serde`");
+        assert_eq!(why(&old), CRATES_REBUILT);
     }
 
     #[test]

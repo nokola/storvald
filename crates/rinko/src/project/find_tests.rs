@@ -74,7 +74,7 @@ impl Sources {
         let test = Test {
             program,
             name,
-            function: self.in_world(|world| world.name(&instance)),
+            function: self.in_world(|world| world.name(&instance)).to_string(),
             place: line.map(|line| (self.loaded.files.get(place).path.clone(), line)),
             ignored,
             should_panic,

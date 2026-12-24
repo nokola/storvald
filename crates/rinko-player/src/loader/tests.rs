@@ -57,10 +57,10 @@ fn a_static_of_another_size_gets_new_memory_and_its_users_follow() {
     let count: Function = Asm::new().add_to(data("COUNT"), 1).load(data("COUNT")).end("count");
     program.apply(change(vec![count, writes("init", 5)], vec![made_by("COUNT", DataKind::Static, "init")])).unwrap();
     assert_eq!(call(&program, "count"), 6);
-    let address: usize = program.known.data["COUNT"].address;
+    let address: usize = program.known.data[&"COUNT".into()].address;
 
-    program.apply(change(vec![], vec![Data { bytes: vec![0; 8], ..made_by("COUNT", DataKind::Static, "init") }])).unwrap();
-    assert_ne!(program.known.data["COUNT"].address, address);
+    program.apply(change(vec![], vec![Data { bytes: vec![0; 8].into(), ..made_by("COUNT", DataKind::Static, "init") }])).unwrap();
+    assert_ne!(program.known.data[&"COUNT".into()].address, address);
     assert_eq!([call(&program, "count"), call(&program, "count")], [6, 7]);
 }
 
@@ -133,7 +133,7 @@ fn a_constant_does_not_wait_for_what_a_function_uses_that_it_only_names() {
     let mut program: Program = Program::new().unwrap();
     let init_key: Function = Asm::new().keep_arg().store_address_at_kept_arg(function("copy")).end("init of KEY");
     let init_copy: Function = Asm::new().keep_arg().load(data("KEY")).store_at_kept_arg().end("init of COPY");
-    let key: Data = Data { bytes: vec![0; 8], align: 8, ..made_by("KEY", DataKind::Constant, "init of KEY") };
+    let key: Data = Data { bytes: vec![0; 8].into(), align: 8, ..made_by("KEY", DataKind::Constant, "init of KEY") };
     let functions: Vec<Function> = vec![init_key, init_copy, Asm::new().load(data("COPY")).end("copy")];
     program.apply(change(functions, vec![key, made_by("COPY", DataKind::Constant, "init of COPY")])).unwrap();
     assert_eq!(call(&program, "copy"), program.function("copy").unwrap() as i32);
@@ -145,11 +145,11 @@ fn a_table_is_written_over_in_place() {
     let functions: Vec<Function> = vec![Asm::new().call_first_of(data("table")).end("main"), Asm::new().number(1).end("one"), Asm::new().number(2).end("two")];
     program.apply(change(functions, vec![table("table", &[function("one")])])).unwrap();
     assert_eq!(call(&program, "main"), 1);
-    let address: usize = program.known.data["table"].address;
+    let address: usize = program.known.data[&"table".into()].address;
 
     program.apply(change(vec![], vec![table("table", &[function("two"), function("one")])])).unwrap();
     assert_eq!(call(&program, "main"), 2);
-    assert_eq!(program.known.data["table"].address, address);
+    assert_eq!(program.known.data[&"table".into()].address, address);
 
     let too_long: Vec<Target> = vec![function("one"); 40];
     let why_not: String = program.apply(change(vec![], vec![table("table", &too_long)])).unwrap_err();
@@ -184,7 +184,7 @@ fn a_refused_change_changes_nothing() {
     assert_eq!(program.known.functions.len(), 3);
     assert_eq!((program.function("new"), program.function("init of BAD")), (None, None));
     // SAFETY: the table has one word, the function's address.
-    let in_table: usize = unsafe { *ptr::with_exposed_provenance::<usize>(program.known.data["table"].address) };
+    let in_table: usize = unsafe { *ptr::with_exposed_provenance::<usize>(program.known.data[&"table".into()].address) };
     assert_eq!(Some(in_table), program.function("seven"));
 }
 
@@ -222,7 +222,7 @@ fn a_panic_drops_what_the_functions_on_its_way_hold() {
     };
     let inner: Function = Asm::new().keep_arg().refuse("why", 3).then_drops("drop", 32, Some(4), None).end("inner");
     let functions: Vec<Function> = vec![outer(2), inner, Asm::new().end("nothing"), Asm::new().keep_arg().append_to("DROPPED").end("drop"), Asm::new().load(data("DROPPED")).end("dropped")];
-    let [three, dropped] = [([9, 3], "THREE"), ([0, 0], "DROPPED")].map(|(values, name)| Data { bytes: values.map(i32::to_ne_bytes).concat(), init: None, ..made_by(name, DataKind::Static, "") });
+    let [three, dropped] = [([9, 3], "THREE"), ([0, 0], "DROPPED")].map(|(values, name)| Data { bytes: values.map(i32::to_ne_bytes).concat().into(), init: None, ..made_by(name, DataKind::Static, "") });
     program.apply(change(functions, vec![three, dropped, text("why", "why")])).unwrap();
     crate::panics::watch(|_| ());
     catch_unwind(AssertUnwindSafe(|| call(&program, "outer"))).unwrap_err();
@@ -305,7 +305,7 @@ fn each_thread_has_its_own_copy_of_a_thread_local() {
     let mut copy: Data = table("COPY", &[function("fill"), function("fill"), function("fill")]);
     copy.kind = DataKind::ThreadLocal;
     copy.links.drain(..2);
-    (copy.bytes[0], copy.bytes[8]) = (4, 4);
+    copy.bytes = [4_u64, 4, 0].map(u64::to_ne_bytes).concat().into();
     program.apply(change(vec![count, writes("fill", 50)], vec![copy])).unwrap();
     assert_eq!([call(&program, "count"), call(&program, "count")], [51, 52]);
     let count: usize = program.function("count").unwrap();

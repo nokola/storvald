@@ -188,8 +188,8 @@ impl<'db> Maker<'_, 'db> {
                 self.links.need(*instance);
                 message::Target::Function(self.world.name(instance))
             }
-            Resolved::Compiled { symbol, .. } => message::Target::Compiled(symbol.clone()),
-            Resolved::Foreign { name, .. } => message::Target::Foreign(super::call::foreign_name(name).to_string()),
+            Resolved::Compiled { symbol, .. } => message::Target::Compiled(symbol.into()),
+            Resolved::Foreign { name, .. } => message::Target::Foreign(super::call::foreign_name(name).into()),
             Resolved::Intrinsic { name, .. } => return Err(self.refuse(format!("the address of `{name}`"))),
             Resolved::ThroughTable { .. } | Resolved::Nothing => return Err(self.refuse("the address of a function that has none")),
         })

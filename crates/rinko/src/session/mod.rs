@@ -26,7 +26,7 @@ use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
-use crate::project::{CargoNews, Last, LiveTexts, Mistake, NewCrates, Opening, Options, Project, Start, Update, Values};
+use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, Mistake, NewCrates, Opening, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
 use crate::watch::{Gathered, Watch};
 
@@ -36,7 +36,7 @@ pub use talk::{ask_of, line_of};
 /// What a session says.
 #[derive(Clone, Debug)]
 pub enum News {
-    /// What opening the project is at: "reads the source".
+    /// What opening the project is at: "reading your app's source".
     Step(String),
     /// A line cargo wrote on the way: `Compiling serde v1.0.228`.
     CargoSays(String),
@@ -67,6 +67,8 @@ pub enum News {
     Ended { code: Option<i32> },
     /// Something went wrong that is no mistake in the source.
     Failed(String),
+    /// The program runs, and hears and says nothing any more.
+    LostConnection,
 }
 
 impl News {
@@ -125,7 +127,7 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 
 /// `News::ChangesWait` says this when an edit may have to do with a crate that
 /// was not read, because the program did not go by it.
-pub const READS_LEFT_OUT: &str = "reads the crates it had left out";
+pub const READS_LEFT_OUT: &str = "reading more of the crates your app uses";
 
 /// How long nothing happens before the session does what nobody waits for: it
 /// keeps the program for the next start and frees memory.
@@ -324,7 +326,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             (Some(Some(_)), Some(_)) if self.is_kept => {}
             (Some(Some(lacks)), Some(_)) => self.send_change(lacks),
             (Some(None), Some(_)) => {
-                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: "the crates it uses are built anew".into() });
+                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: CRATES_REBUILT.into() });
                 // It starts with what changed since: the old source may call
                 // what the new crates no longer have.
                 self.end_program();
@@ -718,14 +720,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.player.take().into_iter().for_each(Player::end);
                 self.player_count += 1;
                 self.door.program_changed(false);
-                (self.on_news)(News::Step("reads the source".into()));
+                (self.on_news)(News::Step("reading your app's source".into()));
             }
             Said::Message(FromPlayer::Applied { change, why_not }) => {
                 if self.untaken.as_ref().is_some_and(|untaken| untaken.number <= change) {
                     self.forget_untaken();
                 }
                 if let Some(why) = why_not {
-                    (self.on_news)(News::Failed(format!("the program did not take the change: {why}")));
+                    (self.on_news)(News::Failed(format!("App couldn't load your change: {why}")));
                 }
             }
             Said::Message(FromPlayer::ValuesLost { why, .. }) => {
@@ -749,7 +751,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 return (!panicked && !self.settings.outlives_program).then_some(code);
             }
-            Said::Cut => (self.on_news)(News::Failed("the connection with the program was cut. Save a change, or start it again".into())),
+            Said::Cut => (self.on_news)(News::LostConnection),
             Said::Ended(status) => {
                 self.forget_untaken();
                 self.player = None;

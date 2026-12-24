@@ -8,6 +8,7 @@
 use cranelift_codegen::ir::{DebugTag, Inst, StackSlot};
 use hir_def::EnumVariantId;
 use hir_ty::next_solver::{Ty, TyKind};
+use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
@@ -59,7 +60,7 @@ pub(crate) struct DropInFrame {
     pub behind: Option<u32>,
     pub extra_at: Option<(StackSlot, i32)>,
     pub flag: Option<StackSlot>,
-    pub function: String,
+    pub function: Name,
     pub then: Option<u32>,
 }
 

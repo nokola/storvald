@@ -47,7 +47,7 @@ impl LiveTemplate {
         *place.programs.rinko.lock().unwrap() = Some(rinko);
         let pressed: Instant = Instant::now();
         let mut live: LiveTemplate = LiveTemplate::start(place, name);
-        // "Runs" shows for a moment before Rinko says that it has not read the
+        // "App is running" shows for a moment before Rinko says that it has not read the
         // source yet.
         while !live.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
             assert!(pressed.elapsed() < TIME_TO_START, "{}", live.said());
@@ -97,7 +97,7 @@ impl LiveTemplate {
     /// a change.
     pub fn is_up_to_date(&self) -> bool {
         let now: String = now(&self.drawn.program);
-        now == "Runs" || now.starts_with("Changed in") || now.starts_with("Started again")
+        now == "App is running" || now.starts_with("App updated in") || now.starts_with("App restarted")
     }
 
     /// Frames until `is_it`. What was said tells why not.

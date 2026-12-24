@@ -148,7 +148,7 @@ fn a_day_with_the_app_template() {
     // Stop, a save, and Run live.
     press(&mut app.drawn.program, LIVE.stop);
     app.write("src/kept.rs", &format!("{}\n// Saved while nothing ran.\n", app.read("src/kept.rs")));
-    app.wait(TIME_TO_CHANGE, |live| now(&live.drawn.program) == "Stopped");
+    app.wait(TIME_TO_CHANGE, |live| now(&live.drawn.program) == "App stopped");
     press(&mut app.drawn.program, LIVE.start_again);
     app.wait(TIME_TO_START, |live| live.is_up_to_date() && live.mistakes().is_empty());
 }

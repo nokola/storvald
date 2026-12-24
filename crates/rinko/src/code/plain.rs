@@ -8,6 +8,7 @@
 use hir_def::{EnumVariantId, VariantId};
 use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{Data, Link, LinkKind, Target};
+use rinko_player::name::Name;
 use rustc_index::Idx;
 use rustc_layout::{TagEncoding, Variants};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
@@ -176,7 +177,7 @@ impl<'db> Work<'_, 'db> {
         let local: &Bytes = self.locals.get(from.local)?;
         let end: usize = from.at + from.of.size_bytes() as usize;
         let links = local.links.iter().filter(|link| (from.at..end).contains(&(link.at as usize)));
-        Some(Bytes { bytes: local.bytes.get(from.at..end)?.to_vec(), links: links.map(|link| Link { at: link.at - from.at as u32, ..link.clone() }).collect() })
+        Some(Bytes { bytes: local.bytes.get(from.at..end)?.to_vec(), links: links.map(|link| Link { at: link.at - from.at as u32, ..*link }).collect() })
     }
 
     fn operand(&mut self, operand: &Operand<'db>) -> Option<(Bytes, Ty<'db>)> {
@@ -218,7 +219,7 @@ impl<'db> Work<'_, 'db> {
                 let align: u64 = self.world.layout(ty.builtin_deref(true)?).ok()?.align_bytes();
                 let is_only_read: bool = matches!(ty.kind(), TyKind::Ref(_, _, rustc_ast_ir::Mutability::Not));
                 let (own, others): (Data, Vec<Data>) = plain_as_data(self.world, &instance, plain, align as u32, is_only_read);
-                let name: String = own.name.clone();
+                let name: Name = own.name;
                 self.data.extend(others);
                 self.data.push(own);
                 Some((address_of(name, None), ty))
@@ -233,8 +234,8 @@ impl<'db> Work<'_, 'db> {
     }
 
     fn bytes(&mut self, bytes: &[u8], length: Option<usize>) -> Bytes {
-        let name: String = bytes_name(bytes);
-        self.data.push(bytes_as_data(name.clone(), bytes));
+        let name: Name = bytes_name(bytes);
+        self.data.push(bytes_as_data(name, bytes));
         address_of(name, length)
     }
 
@@ -250,7 +251,7 @@ impl<'db> Work<'_, 'db> {
                 }
                 for at in (0..to.of.size_bytes() as usize).step_by(size) {
                     all.bytes.extend(&item.bytes);
-                    all.links.extend(item.links.iter().map(|link| Link { at: link.at + at as u32, ..link.clone() }));
+                    all.links.extend(item.links.iter().map(|link| Link { at: link.at + at as u32, ..*link }));
                 }
                 Some(all)
             }
@@ -347,7 +348,7 @@ impl<'db> Work<'_, 'db> {
     }
 }
 
-fn address_of(data: String, length: Option<usize>) -> Bytes {
+fn address_of(data: Name, length: Option<usize>) -> Bytes {
     let mut bytes: Vec<u8> = vec![0; 8];
     bytes.extend(length.into_iter().flat_map(|length| (length as u64).to_le_bytes()));
     Bytes { bytes, links: vec![Link { at: 0, kind: LinkKind::Absolute64, to: Target::Data(data), add: 0 }] }

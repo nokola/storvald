@@ -2,20 +2,25 @@
 //!
 //! rust-analyzer starts cargo and rustc eleven times to find out: a second on
 //! a computer that has nothing else to do, and ten on one that is busy. So
-//! `asked` keeps the answer, which is why nothing in it is rust-analyzer's.
+//! `asked` keeps the answer, which is why nothing in it is rust-analyzer's. When
+//! a `Cargo.toml` changes, what is known of Rust is taken from the last answer.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use base_db::target::{Arch, TargetData as TargetLayout, TargetLoadResult};
 use base_db::{CrateBuilderId, CrateDisplayName, CrateGraphBuilder, CrateOrigin, DependencyBuilder, Env, LangCrateOrigin, TargetKind};
 use cfg::{CfgAtom, CfgOptions};
 use intern::Symbol;
-use project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspace, RustLibSource};
+use project_model::{CargoConfig, CargoFeatures, CargoMetadataConfig, CargoWorkspace, ManifestPath, ProjectManifest, ProjectWorkspace, ProjectWorkspaceKind, RustLibSource, RustSourceWorkspaceConfig, Sysroot, WorkspaceBuildScripts};
 use rinko_player::encoded_structs;
 use rustc_hash::{FxHashMap, FxHashSet};
+use serde_json::Value;
 
 use super::files;
+#[cfg(test)]
+use super::metadata::CargoSaid;
 use super::metadata::{Metadata, Options};
 use super::targets::{Kind, RootCrate};
 
@@ -25,6 +30,8 @@ pub struct Crates {
     pub all: Vec<CrateFacts>,
     /// Which of them are the programs (`Metadata::programs`), in that order.
     pub programs: Vec<u32>,
+    /// Rust's own folder.
+    rust_folder: Option<String>,
     /// Where the source of the standard library is.
     pub library_source: Option<String>,
     /// The program that comes with Rust and runs procedural macros.
@@ -34,6 +41,10 @@ pub struct Crates {
     pub data_layout: String,
     /// Rust's version. Empty: not known.
     pub rust: String,
+    /// What `rustc --print cfg` says.
+    cfg: Vec<String>,
+    /// `[env]` of cargo's settings.
+    env: Vec<(String, String)>,
 }
 
 /// A library with tests is there twice: built with `cfg(test)` it is the
@@ -74,15 +85,19 @@ pub struct Use {
 }
 
 encoded_structs! {
-    Crates { all, programs, library_source, macro_server, data_layout, rust }
+    Crates { all, programs, rust_folder, library_source, macro_server, data_layout, rust, cfg, env }
     CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses }
     Use { name, which, is_prelude, is_from_rust }
 }
 
 impl Crates {
-    /// Asks cargo and rustc, through rust-analyzer.
-    pub fn ask(options: &Options, metadata: &Metadata) -> Result<Crates, String> {
-        let workspace: ProjectWorkspace = workspace(options, &metadata.wanted_features)?;
+    /// Asks cargo and rustc, through rust-analyzer. `said`: what cargo says of
+    /// the whole workspace. `before`: those of an earlier answer by the same
+    /// Rust, with the same settings of cargo. With them nobody is asked again
+    /// what no `Cargo.toml` decides.
+    pub fn ask(options: &Options, metadata: &Metadata, said: Value, before: Option<&Crates>) -> Result<Crates, String> {
+        let workspace: Option<ProjectWorkspace> = before.and_then(|before| before.workspace_of(said, &metadata.host));
+        let workspace: ProjectWorkspace = workspace.map_or_else(|| workspace_anew(options, &metadata.wanted_features), Ok)?;
         let mut roots: Vec<PathBuf> = Vec::new();
         let (graph, _) = workspace.to_crate_graph(
             &mut |path| {
@@ -96,11 +111,58 @@ impl Crates {
         Ok(Crates {
             all,
             programs,
+            rust_folder: workspace.sysroot.root().map(ToString::to_string),
             library_source: workspace.sysroot.rust_lib_src_root().map(|path| path.to_string()),
             macro_server: server.map(|path| path.to_string()),
             data_layout: workspace.target.as_ref().map(|target| target.data_layout.to_string()).unwrap_or_default(),
             rust: workspace.toolchain.as_ref().map(ToString::to_string).unwrap_or_default(),
+            cfg: workspace.rustc_cfg.iter().map(ToString::to_string).collect(),
+            env: match &workspace.kind {
+                ProjectWorkspaceKind::Cargo { cargo, .. } => sorted(Vec::from(cargo.env().clone())),
+                _ => Vec::new(),
+            },
         })
+    }
+
+    /// The workspace that cargo describes in `said`, with the Rust that these
+    /// crates have. `None`: not enough is known.
+    fn workspace_of(&self, said: Value, host: &str) -> Option<ProjectWorkspace> {
+        let said: project_model::Metadata = serde_json::from_value(said).ok()?;
+        let manifest: ManifestPath = files::absolute(&said.workspace_root.join("Cargo.toml").into_std_path_buf()).try_into().ok()?;
+        Some(ProjectWorkspace {
+            kind: ProjectWorkspaceKind::Cargo {
+                cargo: CargoWorkspace::new(said, manifest, self.env.iter().cloned().collect(), false),
+                error: None,
+                build_scripts: WorkspaceBuildScripts::default(),
+                rustc: Err(None),
+            },
+            sysroot: self.sysroot(host)?,
+            rustc_cfg: self.cfg.iter().map(|words| atom_of(words)).collect(),
+            toolchain: self.rust.parse().ok(),
+            target: self.layout(),
+            cfg_overrides: Default::default(),
+            extra_includes: Vec::new(),
+            set_test: false,
+        })
+    }
+
+    /// The standard library's crates. Asks cargo about them once.
+    fn sysroot(&self, host: &str) -> Option<Sysroot> {
+        /// With the Rust it is of: its folder and its version.
+        static KNOWN: Mutex<Option<(String, String, Sysroot)>> = Mutex::new(None);
+        let (folder, source): (&String, &String) = (self.rust_folder.as_ref()?, self.library_source.as_ref()?);
+        let mut known = KNOWN.lock().unwrap();
+        if let Some((of, version, sysroot)) = &*known
+            && (of, version) == (folder, &self.rust)
+        {
+            return Some(sysroot.clone());
+        }
+        let mut sysroot: Sysroot = Sysroot::new(Some(files::absolute(Path::new(folder))), Some(files::absolute(Path::new(source))));
+        let config = CargoMetadataConfig { targets: vec![host.to_string()], toolchain_version: self.rust.parse().ok(), ..CargoMetadataConfig::default() };
+        let library = sysroot.load_workspace(&RustSourceWorkspaceConfig::CargoMetadata(config), false, &|_| {})?;
+        sysroot.set_workspace(library);
+        *known = Some((folder.clone(), self.rust.clone(), sysroot.clone()));
+        Some(sysroot)
     }
 
     /// Only these, by their places in `all`: all programs are among them. `None`:
@@ -135,6 +197,17 @@ impl Crates {
             true => Err("rustc does not say it".into()),
             false => Ok(TargetLayout { data_layout: self.data_layout.as_str().into(), arch: Arch::Other }),
         }
+    }
+}
+
+#[cfg(test)]
+impl Crates {
+    /// Asks for everything.
+    pub fn read(options: &Options) -> Result<(Metadata, Crates), String> {
+        let (said, all) = CargoSaid::ask(options, None, &|_| ())?;
+        let metadata: Metadata = Metadata::of(&said, options)?;
+        let crates: Crates = Crates::ask(options, &metadata, all, None)?;
+        Ok((metadata, crates))
     }
 }
 
@@ -194,7 +267,7 @@ pub fn atom_of(words: &str) -> CfgAtom {
     }
 }
 
-fn workspace(options: &Options, features: &[String]) -> Result<ProjectWorkspace, String> {
+fn workspace_anew(options: &Options, features: &[String]) -> Result<ProjectWorkspace, String> {
     let config = CargoConfig {
         sysroot: Some(RustLibSource::Discover),
         features: CargoFeatures::Selected { features: features.to_vec(), no_default_features: false },
@@ -343,4 +416,35 @@ fn sorted<T: Ord>(all: impl IntoIterator<Item = T>) -> Vec<T> {
     let mut all: Vec<T> = all.into_iter().collect();
     all.sort_unstable();
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With crates of a registry, a feature, a build script and macros.
+    #[test]
+    fn what_is_known_of_rust_gives_the_same_crates() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-crates-{}", std::process::id()));
+        let write = |file: &str, text: &str| {
+            std::fs::create_dir_all(folder.join(file).parent().unwrap()).unwrap();
+            std::fs::write(folder.join(file), text).unwrap();
+        };
+        write("Cargo.toml", "[workspace]\n[package]\nname = \"moon\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[features]\nstars = []\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n");
+        write(".cargo/config.toml", "[env]\nSKY = \"dark\"\n");
+        write("src/main.rs", "fn main() {}\n");
+        let options = Options { folder: folder.clone(), features: vec!["stars".to_string()], ..Options::default() };
+        let (said, all) = CargoSaid::ask(&options, None, &|_| ()).unwrap();
+        let metadata: Metadata = Metadata::of(&said, &options).unwrap();
+        let anew: Crates = Crates::ask(&options, &metadata, all.clone(), None).unwrap();
+        assert!(anew.env.contains(&("SKY".to_string(), "dark".to_string())) && anew.cfg.len() > 10 && anew.all.len() > 10);
+        // Once with cargo asked about the standard library, and once without.
+        for _ in 0..2 {
+            assert!(anew.workspace_of(all.clone(), &metadata.host).is_some());
+            assert_eq!(Crates::ask(&options, &metadata, all.clone(), Some(&anew)).unwrap(), anew);
+        }
+        let again: CargoSaid = CargoSaid::ask(&options, Some(&said), &|_| ()).unwrap().0;
+        assert_eq!(again, said);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

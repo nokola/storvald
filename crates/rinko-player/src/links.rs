@@ -119,6 +119,19 @@ pub fn write_link(bytes: &mut [u8], at: usize, address: usize, kind: LinkKind, t
     Ok(())
 }
 
+/// Puts zeros where `write_link` wrote: the bytes are as Rinko sent them.
+pub fn clear_link(bytes: &mut [u8], at: usize, kind: LinkKind) {
+    let kept_bits: u32 = match kind {
+        LinkKind::Absolute64 | LinkKind::Relative32 => return bytes[at..][..link_bytes(kind)].fill(0),
+        LinkKind::ArmCall26 => !((1 << 26) - 1),
+        LinkKind::ArmPage21 => !(3 << 29 | ((1 << 19) - 1) << 5),
+        LinkKind::ArmLow12 => !(0xfff << 10),
+    };
+    let instruction: &mut [u8] = &mut bytes[at..][..4];
+    let was: u32 = u32::from_le_bytes([instruction[0], instruction[1], instruction[2], instruction[3]]);
+    instruction.copy_from_slice(&(was & kept_bits).to_le_bytes());
+}
+
 /// How long a link is. A link past its function's end would write into the
 /// next one.
 pub fn link_bytes(kind: LinkKind) -> usize {
@@ -167,6 +180,18 @@ mod tests {
     fn written(instruction: u32, address: usize, kind: LinkKind, target: usize) -> Result<u32, TooFar> {
         let mut bytes: [u8; 4] = instruction.to_le_bytes();
         write_link(&mut bytes, 0, address, kind, target).map(|()| u32::from_le_bytes(bytes))
+    }
+
+    #[test]
+    fn a_link_is_cleared_and_the_rest_of_its_instruction_stays() {
+        let instructions: [(u32, LinkKind); 4] = [(0x9400_0000, LinkKind::ArmCall26), (0x9000_001f, LinkKind::ArmPage21), (0x9100_03ff, LinkKind::ArmLow12), (0, LinkKind::Relative32)];
+        for (instruction, kind) in instructions {
+            let mut bytes: [u8; 4] = instruction.to_le_bytes();
+            write_link(&mut bytes, 0, 0x10_0000, kind, 0x7_8abc).unwrap();
+            assert_ne!(u32::from_le_bytes(bytes), instruction);
+            clear_link(&mut bytes, 0, kind);
+            assert_eq!(u32::from_le_bytes(bytes), instruction);
+        }
     }
 
     /// Against what an assembler makes of the same instructions.

@@ -306,7 +306,7 @@ impl Programs for OsPrograms {
         match needed {
             Needed::Git => needed::find_git().is_some(),
             Needed::ClaudeCode => self.claude().is_some(),
-            Needed::Rust => own_build::find_cargo().is_some(),
+            Needed::Rust | Needed::RustForStorvald => own_build::find_cargo().is_some(),
         }
     }
 

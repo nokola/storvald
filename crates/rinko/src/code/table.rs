@@ -10,6 +10,7 @@ use hir_def::HasModule;
 use hir_def::attrs::AttrFlags;
 use hir_ty::next_solver::{TraitRef, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
+use rinko_player::name::Name;
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
@@ -27,18 +28,19 @@ impl<'db> Maker<'_, 'db> {
     /// The table of `ty` as `dyn Trait`. `of`: the trait, `None` for a `dyn
     /// Send`.
     fn table_address(&mut self, ty: Ty<'db>, of: Option<TraitRef<'db>>) -> Done<Value> {
-        let name: String = self.table(ty, of)?;
+        let name: Name = self.table(ty, of)?;
         Ok(self.address_of_name(message::Target::Data(name)))
     }
 
     /// The table's name. The first code that uses it brings it along.
-    fn table(&mut self, ty: Ty<'db>, of: Option<TraitRef<'db>>) -> Done<String> {
+    fn table(&mut self, ty: Ty<'db>, of: Option<TraitRef<'db>>) -> Done<Name> {
         let of: Option<TraitRef<'db>> = of.map(|of| of.with_replaced_self_ty(self.world.interner(), ty));
         let name: String = match of {
             Some(of) => format!("table of `{}` as {}", self.world.type_name(ty), self.world.trait_ref_name(of)),
             None => format!("table of `{}`", self.world.type_name(ty)),
         };
-        if !self.links.is_new_data(&name) {
+        let name: Name = name.into();
+        if !self.links.is_new_data(name) {
             return Ok(name);
         }
         let layout: TypeLayout<'db> = self.world.layout(ty)?;
@@ -69,7 +71,7 @@ impl<'db> Maker<'_, 'db> {
             bytes.extend(&number.to_le_bytes()[..word]);
             links.extend(to.map(|to| Link { at, kind: LinkKind::Absolute64, to, add: 0 }));
         }
-        self.links.data.push(Data { name: name.clone(), kind: DataKind::Table, bytes, align: word as u32, links, init: None });
+        self.links.data.push(Data { name, kind: DataKind::Table, bytes: bytes.into(), align: word as u32, links, init: None });
         Ok(name)
     }
 

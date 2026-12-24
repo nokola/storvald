@@ -11,20 +11,20 @@ mod code;
 pub mod tests;
 
 use std::alloc::{self, GlobalAlloc, Layout};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{mem, ptr};
 
 use crate::compiled::Found;
 use crate::memory::Memory;
 use crate::message::{Change, Data, DataKind, Function, Panic, Target};
+use crate::name::{MapByName, Name, NameMap, NameSet};
 use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
 use crate::{allocator, calls, links, missing, panics};
 
-use choice::{Choice, ChosenData, Known, room_bytes};
+use choice::{Choice, ChosenData, Known, KnownFunction, can_stay, room_bytes};
 use code::{Code, PlacedFunction};
 
 pub struct Program {
@@ -41,7 +41,7 @@ pub struct Program {
 #[derive(Default)]
 struct Places {
     /// The fixed addresses of functions that had none.
-    slots: HashMap<String, Slot>,
+    slots: NameMap<Slot>,
     /// Functions that make a value of this change call one another through
     /// slots of their own, which lead to copies of the new code (`Early`:
     /// before the change is in place).
@@ -49,10 +49,10 @@ struct Places {
     /// Needed when such a function has an old version, `const fn size()` in
     /// `const AREA: u32 = size() * 2`: its fixed address must lead to the
     /// old code until the whole change goes in.
-    early: HashMap<String, Slot>,
-    data: HashMap<String, usize>,
+    early: NameMap<Slot>,
+    data: NameMap<usize>,
     /// What is no live code: compiled, or the system's.
-    outside: HashMap<Target, Found>,
+    outside: MapByName<Target, Found>,
 }
 
 impl Program {
@@ -63,7 +63,7 @@ impl Program {
 
     /// The fixed address of a live function.
     pub fn function(&self, name: &str) -> Option<usize> {
-        self.slots.address_of(name)
+        self.slots.address_of(name.into())
     }
 
     /// How many changes went in.
@@ -107,21 +107,21 @@ impl Program {
         }
         let mut choice: Choice = self.known.choose(change)?;
         self.free_old_code(&mut choice);
-        let early: HashSet<String> = self.early_functions(&choice);
+        let early: NameSet = self.early_functions(&choice);
         let mut places: Places = Places { outside: self.outside_of(&choice, &early)?, ..Places::default() };
         for name in choice.functions.keys() {
-            if self.slots.address_of(name).is_none() {
-                places.slots.insert(name.clone(), self.slots.take(&mut self.memory, &mut self.regions)?);
+            if self.slots.address_of(*name).is_none() {
+                places.slots.insert(*name, self.slots.take(&mut self.memory, &mut self.regions)?);
             }
         }
         for name in early {
-            let slot: Slot = self.slots.early(&name).map_or_else(|| self.slots.take(&mut self.memory, &mut self.regions), Ok)?;
+            let slot: Slot = self.slots.early(name).map_or_else(|| self.slots.take(&mut self.memory, &mut self.regions), Ok)?;
             places.early.insert(name, slot);
         }
         for data in &choice.data {
-            places.data.insert(data.message.name.clone(), self.place_of(data)?);
+            places.data.insert(data.message.name, self.place_of(data)?);
         }
-        let ended: Result<(), String> = self.place_code(&choice, &places).and_then(|functions| {
+        let ended: Result<(), String> = self.place_code(&mut choice, &places).and_then(|functions| {
             let values: Vec<Vec<u8>> = self.make_values(&choice.data, &places)?;
             self.put_in_use(choice, &places, functions, values);
             self.change_count += 1;
@@ -129,7 +129,7 @@ impl Program {
         });
         // On an error too: they lead to code that is not in use now.
         for (name, slot) in places.early {
-            self.slots.keep_early(&name, slot);
+            self.slots.keep_early(name, slot);
         }
         ended
     }
@@ -148,11 +148,11 @@ impl Program {
     /// Finds everything outside of live code that the change names, or an
     /// `early` function that gets a copy. A name that is nowhere refuses the
     /// change before it has taken any memory, but for a C function's.
-    fn outside_of(&self, choice: &Choice, early: &HashSet<String>) -> Result<HashMap<Target, Found>, String> {
-        let data: HashSet<&str> = choice.data.iter().map(|data| data.message.name.as_str()).collect();
-        let mut outside: HashMap<Target, Found> = HashMap::new();
-        let copied = early.iter().filter_map(|name| self.known.functions.get(name)).map(|known| &known.function);
-        let is_live = |function: &str| choice.functions.contains_key(function) || self.known.functions.contains_key(function);
+    fn outside_of(&self, choice: &Choice, early: &NameSet) -> Result<MapByName<Target, Found>, String> {
+        let data: NameSet = choice.data.iter().map(|data| data.message.name).collect();
+        let mut outside: MapByName<Target, Found> = MapByName::default();
+        let copied = early.iter().filter_map(|name| self.known.functions.get(name)).map(|known| &*known.function);
+        let is_live = |function: &Name| choice.functions.contains_key(function) || self.known.functions.contains_key(function);
         if let Some(drop) = choice.functions.values().flat_map(|function| &function.at_panic.drops).find(|drop| !is_live(&drop.function)) {
             return Err(format!("there is no live function `{}`", drop.function));
         }
@@ -161,28 +161,28 @@ impl Program {
             let (found, what, name) = match &link.to {
                 to if outside.contains_key(to) => continue,
                 Target::Function(name) if is_live(name) => continue,
-                Target::Data(name) if data.contains(name.as_str()) || self.known.data.contains_key(name) => continue,
+                Target::Data(name) if data.contains(name) || self.known.data.contains_key(name) => continue,
                 Target::Function(name) => (None, "live function", name),
                 Target::Data(name) => (None, "live data", name),
                 Target::Compiled(name) => (links::find_compiled(name), "compiled function or static", name),
                 Target::Foreign(name) => (links::find_foreign(name).or_else(|| Some(Found { address: missing::stand_in_for(name)?, is_function: true })), "function in the system's libraries", name),
                 Target::ForeignStatic(name) => (links::find_foreign(name), "static in the system's libraries", name),
             };
-            outside.insert(link.to.clone(), found.ok_or_else(|| format!("there is no {what} `{name}`"))?);
+            outside.insert(link.to, found.ok_or_else(|| format!("there is no {what} `{name}`"))?);
         }
         Ok(outside)
     }
 
     /// `Places::early`: all functions that make values, when one of them has
     /// an old version.
-    fn early_functions(&self, choice: &Choice) -> HashSet<String> {
-        let making: HashSet<String> = choice.data.iter().filter(|data| data.message.init.is_some()).flat_map(|data| data.uses.functions.iter().cloned()).collect();
+    fn early_functions(&self, choice: &Choice) -> NameSet {
+        let making: NameSet = choice.data.iter().filter(|data| data.message.init.is_some()).flat_map(|data| data.uses.functions.iter().copied()).collect();
         let has_old_version: bool = making.iter().any(|name| choice.functions.contains_key(name) && self.known.functions.contains_key(name));
-        if has_old_version { making } else { HashSet::new() }
+        if has_old_version { making } else { NameSet::default() }
     }
 
-    fn newest<'a>(&'a self, choice: &'a Choice, name: &str) -> Option<&'a Arc<Function>> {
-        choice.functions.get(name).or_else(|| self.known.functions.get(name).map(|known| &known.function))
+    fn newest(&self, choice: &Choice, name: Name) -> Option<Function> {
+        choice.functions.get(&name).cloned().or_else(|| self.known.functions.get(&name).map(KnownFunction::whole))
     }
 
     fn place_of(&mut self, data: &ChosenData) -> Result<usize, String> {
@@ -195,16 +195,18 @@ impl Program {
 
     /// Puts the code into its memory. Only new functions and early copies can
     /// be reached after it, and nothing that runs knows those.
-    fn place_code(&mut self, choice: &Choice, places: &Places) -> Result<Vec<PlacedFunction>, String> {
-        let early: Vec<(Slot, Arc<Function>)> = places.early.iter().filter_map(|(name, slot)| Some((*slot, self.newest(choice, name)?.clone()))).collect();
+    ///
+    /// Takes the functions out of `choice`.
+    fn place_code(&mut self, choice: &mut Choice, places: &Places) -> Result<Vec<PlacedFunction>, String> {
+        let early: Vec<(Slot, Function)> = places.early.iter().filter_map(|(name, slot)| Some((*slot, self.newest(choice, *name)?))).collect();
         let size_limit: usize = Code::size_limit(choice.functions.values().chain(early.iter().map(|(_, function)| function)));
         if size_limit == 0 {
             return Ok(Vec::new());
         }
-        let mut code: Code = Code::new(self.regions.next(Kind::Functions, size_limit)?);
-        for (name, function) in &choice.functions {
-            let address: usize = code.add(function.clone(), false)?;
-            places.slots.get(name).inspect(|slot| slot.point_at(address));
+        let mut code: Code = Code::new(self.regions.next(Kind::Functions, size_limit)?, size_limit);
+        for (name, function) in mem::take(&mut choice.functions) {
+            let address: usize = code.add(function, false)?;
+            places.slots.get(&name).inspect(|slot| slot.point_at(address));
         }
         for (slot, function) in early {
             slot.point_at(code.add(function, true)?);
@@ -212,13 +214,13 @@ impl Program {
         code.link(|target, is_early| self.find(target, places, is_early))?;
 
         self.regions.put(Kind::Functions, &code.bytes, &code.with_unwind_data(), &self.memory)?;
-        calls::add(code.functions.iter().map(|one| calls::Placed { start: one.address, function: one.function.clone() }));
+        calls::add(code.functions.iter().map(|one| calls::Placed { start: one.address, code_bytes: one.code_bytes, function: one.function.clone() }));
         Ok(code.functions)
     }
 
     fn find(&self, target: &Target, places: &Places, is_early: bool) -> Result<Found, String> {
         let address: Option<usize> = match target {
-            Target::Function(name) => places.early.get(name).filter(|_| is_early).or_else(|| places.slots.get(name)).map(|slot| slot.address).or_else(|| self.slots.address_of(name)),
+            Target::Function(name) => places.early.get(name).filter(|_| is_early).or_else(|| places.slots.get(name)).map(|slot| slot.address).or_else(|| self.slots.address_of(*name)),
             Target::Data(name) => places.data.get(name).copied().or_else(|| self.known.data.get(name).map(|placed| placed.address)),
             Target::Compiled(_) | Target::Foreign(_) | Target::ForeignStatic(_) => return places.outside.get(target).copied().ok_or_else(|| format!("{target:?} was not looked for")),
         };
@@ -227,7 +229,8 @@ impl Program {
 
     /// Works out each value, in order. The next one may be made with it, so it
     /// is in its place at once: also that of a static in use, which gets what it
-    /// held back when a later value can't be made.
+    /// held back when a later value can't be made. Returns the values of what
+    /// `can_stay`, and an empty one for each of the others.
     fn make_values(&self, data: &[ChosenData], places: &Places) -> Result<Vec<Vec<u8>>, String> {
         let mut held: Vec<(usize, Vec<u8>)> = Vec::new();
         let values: Result<Vec<Vec<u8>>, String> = self.make_each_value(data, places, &mut held);
@@ -240,12 +243,12 @@ impl Program {
     /// `held`: gets the statics in use that were written over, each with what
     /// was there.
     fn make_each_value(&self, data: &[ChosenData], places: &Places, held: &mut Vec<(usize, Vec<u8>)>) -> Result<Vec<Vec<u8>>, String> {
-        let is_read: HashSet<&str> = data.iter().filter(|one| one.message.init.is_some()).flat_map(|one| &one.uses.data).map(String::as_str).collect();
+        let is_read: NameSet = data.iter().filter(|one| one.message.init.is_some()).flat_map(|one| &one.uses.data).copied().collect();
         let mut values: Vec<Vec<u8>> = Vec::with_capacity(data.len());
         for one in data {
             let Data { name, bytes, align, links, init, .. } = &one.message;
             let address: usize = places.data[name];
-            let mut value: Vec<u8> = bytes.clone();
+            let mut value: Vec<u8> = bytes.to_vec();
             for link in links {
                 if link.at as usize + links::link_bytes(link.kind) > value.len() {
                     return Err(format!("a link of `{name}` is outside of its bytes"));
@@ -254,21 +257,21 @@ impl Program {
                 links::write_link(&mut value, link.at as usize, address, link.kind, to).map_err(|_| format!("{:?} is too far away for `{name}`", link.to))?;
             }
             if let Some(init) = init {
-                let init: usize = self.find(&Target::Function(init.clone()), places, true)?.address;
+                let init: usize = self.find(&Target::Function(*init), places, true)?.address;
                 run_init(init, &mut value, *align as usize).map_err(|panic| format!("`{name}` has no value: {} ({}:{})", panic.message, panic.file, panic.line))?;
             }
             if one.stays_at.is_none() {
                 // SAFETY: `place_of` gave it this memory, and nothing reads it
                 // yet.
                 unsafe { ptr::copy_nonoverlapping(value.as_ptr(), ptr::with_exposed_provenance_mut(address), value.len()) };
-            } else if one.message.kind == DataKind::Static && is_read.contains(name.as_str()) && self.known.data[name].first_value != value {
+            } else if one.message.kind == DataKind::Static && is_read.contains(name) && self.known.data[name].first_value != value {
                 let mut was: Vec<u8> = vec![0; value.len()];
                 // SAFETY: a static stays only where its size does.
                 unsafe { ptr::copy_nonoverlapping(ptr::with_exposed_provenance(address), was.as_mut_ptr(), was.len()) };
                 held.push((address, was));
                 write_over(address, &value);
             }
-            values.push(value);
+            values.push(if can_stay(one.message.kind) { value } else { Vec::new() });
         }
         Ok(values)
     }
@@ -283,10 +286,10 @@ impl Program {
             }
             self.known.insert_data(data, address, value);
         }
-        for PlacedFunction { function, address, room_bytes, is_early, .. } in functions {
+        for PlacedFunction { function, address, code_bytes, room_bytes, is_early, .. } in functions {
             if !is_early {
-                self.slots.point_at(&function.name, address, places.slots.get(&function.name).copied());
-                self.known.insert_function(function, address, room_bytes);
+                self.slots.point_at(function.name, address, places.slots.get(&function.name).copied());
+                self.known.insert_function(KnownFunction { function, code: address, code_bytes, room_bytes });
             }
         }
     }

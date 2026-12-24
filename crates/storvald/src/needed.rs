@@ -21,8 +21,10 @@ pub enum Needed {
     Git,
     /// For a session.
     ClaudeCode,
-    /// For "Local build" (`own_build`), and for a project made with TurboDot.
+    /// For a project made with TurboDot, and one that runs live.
     Rust,
+    /// Rust too, for "Local build" (`own_build`): the person builds Storvald.
+    RustForStorvald,
 }
 
 impl Needed {
@@ -34,7 +36,7 @@ impl Needed {
         match self {
             Needed::Git => "https://git-scm.com/downloads",
             Needed::ClaudeCode => "https://claude.com/product/claude-code",
-            Needed::Rust => "https://rustup.rs",
+            Needed::Rust | Needed::RustForStorvald => "https://rustup.rs",
         }
     }
 
@@ -45,8 +47,9 @@ impl Needed {
             (Needed::Git, true) => "Storvald still can't find Git.",
             (Needed::ClaudeCode, false) => "Sessions need Claude Code.",
             (Needed::ClaudeCode, true) => "Storvald still can't find Claude Code.",
-            (Needed::Rust, false) => "Building needs Rust.",
-            (Needed::Rust, true) => "Storvald still can't find Rust.",
+            (Needed::Rust, false) => "Storvald needs Rust to build your app.",
+            (Needed::RustForStorvald, false) => "A local build of Storvald needs Rust.",
+            (Needed::Rust | Needed::RustForStorvald, true) => "Storvald still can't find Rust.",
         }
     }
 
@@ -54,7 +57,7 @@ impl Needed {
         match self {
             Needed::Git => "Get Git",
             Needed::ClaudeCode => "Get Claude Code",
-            Needed::Rust => "Get Rust",
+            Needed::Rust | Needed::RustForStorvald => "Get Rust",
         }
     }
 }
@@ -74,7 +77,7 @@ impl Missing {
         match needed {
             Needed::Git => self.git,
             Needed::ClaudeCode => self.claude_code,
-            Needed::Rust => self.rust,
+            Needed::Rust | Needed::RustForStorvald => self.rust,
         }
     }
 }

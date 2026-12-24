@@ -1984,6 +1984,11 @@ ideas, and what the code says:
     colored +0.23 %. Neither runs code of that push: by where things lie. A
     press or a key now looks first whether another program shows in the box.
     Nothing to repair.
+  - RED 2026-12-24, GitHub's run of `1a8738d9` (open files keep their text
+    after a page's save, a save makes only what it reaches), against
+    `e960b29a`: a megabyte of code colored +0.31 %, and no other count moved.
+    None of it runs code of that push: by where things lie, as on 2026-12-23.
+    Nothing to repair.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

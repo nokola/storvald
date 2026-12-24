@@ -43,7 +43,7 @@ impl PublishedRinko {
     /// The zip for this system.
     fn for_this_system(&self) -> Result<&PublishedFile, WhyNot> {
         let system: String = this_system();
-        self.programs.get(&system).ok_or_else(|| WhyNot { says: format!("There is no Rinko for {system} yet."), detail: String::new() })
+        self.programs.get(&system).ok_or_else(|| WhyNot { says: format!("Rinko, which runs your app live, isn't available for {system} yet."), detail: String::new() })
     }
 }
 
@@ -59,7 +59,7 @@ pub struct WhyNot {
 impl WhyNot {
     /// A download that failed, or that brought something else.
     fn download(detail: String) -> WhyNot {
-        WhyNot { says: "Couldn't get Rinko. Check the network, then press Start again.".to_string(), detail }
+        WhyNot { says: "Storvald couldn't download Rinko. Check your network, then press Start again.".to_string(), detail }
     }
 }
 
@@ -110,7 +110,7 @@ impl KeptRinko {
     /// Returns its file.
     fn get(&self, release: &Release, is_coming: impl FnOnce(u64)) -> Result<PathBuf, WhyNot> {
         let list: Published = release.download_list().map_err(WhyNot::download)?;
-        let none = || WhyNot { says: "This release has no Rinko. Pick Pre-release in Settings, Updates.".to_string(), detail: String::new() };
+        let none = || WhyNot { says: "This Storvald release comes without Rinko. In Settings, Updates, pick Pre-release.".to_string(), detail: String::new() };
         let rinko: PublishedRinko = PublishedRinko::read(list.parts.get(RINKO).ok_or_else(none)?).map_err(WhyNot::download)?;
         is_coming(rinko.for_this_system()?.size);
         self.take(&rinko, release)
@@ -118,7 +118,7 @@ impl KeptRinko {
 
     fn take(&self, rinko: &PublishedRinko, release: &Release) -> Result<PathBuf, WhyNot> {
         let program: Vec<u8> = release.download_program(rinko.for_this_system()?).map_err(WhyNot::download)?;
-        self.keep(rinko.version, &program).map_err(|e| WhyNot { says: format!("Couldn't write Rinko into {}.", self.0.display()), detail: e.to_string() })
+        self.keep(rinko.version, &program).map_err(|e| WhyNot { says: format!("Storvald couldn't save Rinko in {}.", self.0.display()), detail: e.to_string() })
     }
 
     /// Deletes every version but the newest, and those whose program is one of

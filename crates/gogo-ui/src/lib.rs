@@ -377,6 +377,12 @@ pub const EDIT_BAR_MODULE: &str = "gogo_edit_bar";
 
 pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<(), String> {
     let res_root: &Path = options.res_root;
+    // Beside the pages: long documents take as long as they do.
+    #[cfg(feature = "markdown")]
+    let in_markdown = {
+        let (root, marker) = (res_root.to_path_buf(), options.ignore_marker.map(str::to_string));
+        std::thread::spawn(move || markdown_pictures(&root, marker.as_deref()))
+    };
     // One key table for the whole build (`options.compile.keys` from the
     // host is honored; else this one).
     let kept: Option<String> = options.numbers.filter(|numbers| numbers.is_program_running).and_then(|numbers| std::fs::read_to_string(numbers.path).ok());
@@ -623,7 +629,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // (`![words](res://…)`) join the table too: code shows the file
     // (`set_markdown`), and its pictures show in the file's first frame.
     #[cfg(feature = "markdown")]
-    for (path, file) in markdown_pictures(res_root, options.ignore_marker) {
+    for (path, file) in in_markdown.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)) {
         let rel: &str = path.strip_prefix("res://").unwrap_or(&path);
         if !res_root.join(rel).is_file() {
             println!("cargo:rerun-if-changed={}", res_root.join(rel).display());
@@ -721,8 +727,10 @@ fn markdown_pictures(root: &Path, marker: Option<&str>) -> Vec<(String, PathBuf)
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         for entry in entries.flatten() {
             let path: PathBuf = entry.path();
-            let name: String = entry.file_name().to_string_lossy().into_owned();
-            if path.is_dir() {
+            // Of a link it says only that it is one.
+            let is_folder: bool = entry.file_type().is_ok_and(|kind| if kind.is_symlink() { path.is_dir() } else { kind.is_dir() });
+            if is_folder {
+                let name: String = entry.file_name().to_string_lossy().into_owned();
                 if !name.starts_with('.') && name != "target" {
                     folders.push(path);
                 }
@@ -732,6 +740,11 @@ fn markdown_pictures(root: &Path, marker: Option<&str>) -> Vec<(String, PathBuf)
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            // Most files name none, and to read one as Markdown takes far
+            // longer than to look.
+            if !text.contains("res://") {
+                continue;
+            }
             for event in pulldown_cmark::Parser::new_ext(&text, pulldown_cmark::Options::ENABLE_TABLES) {
                 if let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image { dest_url, .. }) = event
                     && dest_url.starts_with("res://")

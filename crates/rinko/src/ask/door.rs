@@ -196,7 +196,7 @@ impl Shared {
         let words: Vec<&str> = command.iter().map(String::as_str).collect();
         if let Some(step) = self.state().status.step.clone() {
             // Its session still opens the project, and hears nothing.
-            return Answer { text: format!("The program does not run yet: Rinko {step}."), is_done: words == ["status"] };
+            return Answer { text: format!("The program does not run yet: Rinko is {step}."), is_done: words == ["status"] };
         }
         match words.as_slice() {
             ["status"] => {
@@ -239,8 +239,8 @@ impl Shared {
         }
         if let Some(step) = &status.changes_wait {
             _ = match status.is_read {
-                true => write!(text, "\nThis is without a change that waits: Rinko {step} for it."),
-                false => write!(text, "\nThis is the code of its last run: Rinko {step}, and your changes come after that."),
+                true => write!(text, "\nThis is without your last change: Rinko is {step} first."),
+                false => write!(text, "\nThis is the code of its last run: Rinko is {step}, and your changes come after that."),
             };
         }
         // What Rinko can't run stays so, and `status` tells of it.
@@ -322,12 +322,12 @@ mod tests {
 
         hear(starts_again(&["app::Game"]));
         hear(change());
-        assert_eq!([ask(), ask()], ["Pressed.\nThe program started again, because `app::Game` changed and it couldn't keep its values: `Instant` has no `Default`.", "Pressed."]);
+        assert_eq!([ask(), ask()], ["Pressed.\nThe program started again, because `app::Game` changed and Rinko couldn't keep the program's values: `Instant` has no `Default`.", "Pressed."]);
         // The values were lost after the change was told of.
         hear(change());
         hear(starts_again(&[]));
         let told = || door.shared.state().status.told(Path::new(""));
-        assert!(told().contains("\nThe program started again, because it couldn't keep its values: "), "{}", told());
+        assert!(told().contains("\nThe program started again, because Rinko couldn't keep the program's values: "), "{}", told());
         assert_eq!(ask(), "Pressed.", "told already");
         hear(change());
         assert!(!told().contains("started again"), "{}", told());

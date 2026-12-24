@@ -27,25 +27,31 @@ impl CratesBuilt {
     /// What is as it was at an earlier start is not done again. `runs_scripts`:
     /// also the build scripts whose files alone changed since they ran.
     pub fn make(options: &Options, skipper: Option<&Path>, runs_scripts: bool, on_step: OnStep<'_>) -> Result<CratesBuilt, String> {
-        on_step(Opening::Step("asks cargo"));
+        on_step(Opening::Step("checking which crates your app uses"));
         let started: SystemTime = SystemTime::now();
         let rust: String = tools::rustc_version(&options.folder)?;
-        let answers: Option<Answers> = Answers::find(options).filter(|answers| answers.rust == rust);
-        let are_answers_new: bool = answers.is_none();
-        let said: CargoSaid = answers.as_ref().map_or_else(|| CargoSaid::ask(options, &|news| on_step(Opening::Cargo(news))), |answers| Ok(answers.said.clone()))?;
-        let metadata: Metadata = Metadata::of(&said, options)?;
-        let mut answers: Answers = answers.unwrap_or_else(|| Answers::new(options, said, &metadata, started));
+        let last: Option<Answers> = Answers::last(options, &rust);
+        let are_answers_new: bool = !last.as_ref().is_some_and(Answers::is_up_to_date);
+        let (metadata, mut answers, said, before) = match last {
+            Some(last) if !are_answers_new => (Metadata::of(&last.said, options)?, last, None, None),
+            last => {
+                let (said, all) = CargoSaid::ask(options, last.as_ref().map(|last| &last.said), &|news| on_step(Opening::Cargo(news)))?;
+                let metadata: Metadata = Metadata::of(&said, options)?;
+                let answers: Answers = Answers::new(options, said, &metadata, started);
+                (metadata, answers, Some(all), last)
+            }
+        };
         let (crates, built) = std::thread::scope(|scope| {
-            let crates = are_answers_new.then(|| scope.spawn(|| Crates::ask(options, &metadata)));
+            let crates = said.map(|said| scope.spawn(|| Crates::ask(options, &metadata, said, before.as_ref().and_then(Answers::crates_of_same_rust))));
             let built = (|| {
                 let tells = |news: BuildNews<'_>| on_step(match news {
-                    BuildNews::Waits => Opening::Step("waits until another project's crates are built"),
+                    BuildNews::Waits => Opening::Step("waiting for another project's build to finish"),
                     BuildNews::Cargo(news) => Opening::Cargo(news),
                 });
                 let build_folder = BuildFolder::of_user(&tells)?;
-                on_step(Opening::Step("builds the crates the project uses"));
+                on_step(Opening::Step("building the crates your app uses"));
                 let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &build_folder)?;
-                on_step(Opening::Step("runs build scripts"));
+                on_step(Opening::Step("running your app's build scripts"));
                 let mut prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &build_folder)?;
                 if runs_scripts {
                     prepared.run_outdated(&metadata)?;

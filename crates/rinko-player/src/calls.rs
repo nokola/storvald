@@ -19,6 +19,8 @@ const MAX_FRAMES: usize = 10_000;
 /// One version of a function, where it lies.
 pub struct Placed {
     pub start: usize,
+    pub code_bytes: usize,
+    /// Without its code.
     pub function: Arc<Function>,
 }
 
@@ -51,9 +53,9 @@ pub fn live_calls() -> Vec<(String, String, u32)> {
 /// The live function that has code at this address, after those that were
 /// copied into it and are running there.
 fn calls_at(placed: &[Placed], address: usize) -> Vec<(String, String, u32)> {
-    let Some(Placed { start, function }) = placed.partition_point(|one| one.start <= address).checked_sub(1).map(|index| &placed[index]) else { return Vec::new() };
+    let Some(Placed { start, code_bytes, function }) = placed.partition_point(|one| one.start <= address).checked_sub(1).map(|index| &placed[index]) else { return Vec::new() };
     let at: usize = address - start;
-    if at >= function.code.len() {
+    if at >= *code_bytes {
         return Vec::new();
     }
     let known = function.lines.partition_point(|line| line.from as usize <= at).checked_sub(1).map(|index| function.lines[index]);
@@ -61,11 +63,11 @@ fn calls_at(placed: &[Placed], address: usize) -> Vec<(String, String, u32)> {
     let mut calls: Vec<(String, String, u32)> = Vec::new();
     // Each was copied into one before it.
     while let Some(copied) = (within as usize).checked_sub(1).and_then(|index| function.copied.get(index)) {
-        calls.push((copied.name.clone(), copied.file.clone(), line));
+        calls.push((copied.name.to_string(), copied.file.to_string(), line));
         let outer: Within = copied.called_at.1;
         line = copied.called_at.0;
         within = if outer < within { outer } else { 0 };
     }
-    calls.push((function.name.clone(), function.file.clone(), line));
+    calls.push((function.name.to_string(), function.file.to_string(), line));
     calls
 }

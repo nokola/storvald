@@ -14,6 +14,7 @@ use hir_expand::ErasedAstId;
 use hir_ty::next_solver::StoredTy;
 use ide_db::RootDatabase;
 use rinko_player::message::{Data, Function};
+use rinko_player::name::{Name, NameMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
@@ -51,7 +52,7 @@ pub struct Round {
     pub(super) pieces: Vec<(PieceId, Piece)>,
     /// By `PieceId`, whether the program needs it.
     pub(super) needed: Vec<bool>,
-    pub(super) digests: FxHashMap<String, u64>,
+    pub(super) digests: NameMap<u64>,
     pub(super) types: Types<'static>,
     /// `None`: the function has none.
     pub(super) shorts: RoundShorts,
@@ -127,7 +128,7 @@ impl Made {
         }
         found.shorts = round.shorts.into_inner().unwrap();
         // The order in which threads finished says nothing to anyone.
-        found.functions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        found.functions.sort_unstable_by_key(|function| function.name);
         found.failed.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         found
     }
@@ -313,7 +314,7 @@ impl Making<'_> {
             let body = world.body_id(of.what);
             let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
-            Failed { name: world.name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
+            Failed { name: world.name(of).to_string(), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
         };
         let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));
@@ -335,7 +336,7 @@ impl Making<'_> {
 
     /// `failed`: why this code only says that there is none.
     fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
-        let data: Box<[String]> = made.data.iter().map(|data| data.name.clone()).collect();
+        let data: Box<[Name]> = made.data.iter().map(|data| data.name).collect();
         let piece = Piece {
             digest: made::digest_of_named(&made.function),
             meaning: made::digest_of_function(&made.function, &made::hash_without_line),
@@ -349,7 +350,7 @@ impl Making<'_> {
             has_mistake: failed.is_some_and(|failed| failed.why.is_mistake),
         };
         let is_new: bool = self.made.piece(id).is_none_or(|old| old.digest != piece.digest);
-        let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(&data.name, *digest));
+        let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(data.name, *digest));
         MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect() }
     }
 
@@ -367,7 +368,7 @@ impl Making<'_> {
                 }
                 work.round.pieces.push((id, piece));
                 for (data, digest) in data {
-                    if work.round.digests.insert(data.name.clone(), digest).is_none() {
+                    if work.round.digests.insert(data.name, digest).is_none() {
                         work.round.data.push(Arc::new(data));
                     }
                 }

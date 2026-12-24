@@ -1,11 +1,15 @@
 //! Messages as bytes, and back.
 //!
 //! Written by hand, so that the player brings no crate into the program it is
-//! in. Numbers are little-endian; a list or a text starts with its length.
+//! in. Numbers are little-endian; a list or a text starts with its length. A
+//! name has its text once in a message, and a number wherever it comes again.
 
 use std::io::{Error, ErrorKind, Read, Write};
+use std::sync::Arc;
 
 use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, ToPlayer, Unwind};
+use crate::name::{Name, NameMap};
+use crate::part::Part;
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -16,8 +20,9 @@ pub struct Broken(pub &'static str);
 
 /// Sends a message as one frame: its length in 4 bytes, then its bytes.
 pub fn write_frame(to: &mut impl Write, message: &impl Encoded) -> Result<(), Error> {
-    let mut frame: Vec<u8> = vec![0; 4];
+    let mut frame: Written = Written { bytes: vec![0; 4], ..Written::default() };
     message.write(&mut frame);
+    let mut frame: Vec<u8> = frame.bytes;
     let length: u32 = u32::try_from(frame.len() - 4).ok().filter(|length| *length <= MAX_FRAME_BYTES).ok_or_else(|| Error::new(ErrorKind::InvalidData, "the message is too long"))?;
     frame[..4].copy_from_slice(&length.to_le_bytes());
     to.write_all(&frame)
@@ -40,46 +45,69 @@ pub fn read_frame<T: Encoded>(from: &mut impl Read) -> Result<Option<T>, Error> 
     if bytes.len() < length as usize {
         return Err(ErrorKind::UnexpectedEof.into());
     }
-    message_from_bytes(&bytes).map(Some).map_err(broken)
+    message_from_bytes(bytes).map(Some).map_err(broken)
+}
+
+pub fn bytes_from_message(message: &impl Encoded) -> Vec<u8> {
+    let mut written = Written::default();
+    message.write(&mut written);
+    written.bytes
 }
 
 /// The message that `bytes` hold, all of them.
-pub fn message_from_bytes<T: Encoded>(bytes: &[u8]) -> Result<T, Broken> {
-    let mut from: Bytes<'_> = Bytes(bytes);
+pub fn message_from_bytes<T: Encoded>(bytes: Vec<u8>) -> Result<T, Broken> {
+    let mut from = Bytes { whole: Arc::new(bytes), at: 0, names: Vec::new() };
     let message: T = T::read(&mut from)?;
-    if from.0.is_empty() { Ok(message) } else { Err(Broken("bytes are left after the message")) }
+    if from.left() == 0 { Ok(message) } else { Err(Broken("bytes are left after the message")) }
 }
 
 fn broken(why: Broken) -> Error {
     Error::new(ErrorKind::InvalidData, why.0)
 }
 
-/// Bytes not read yet.
-pub struct Bytes<'a>(&'a [u8]);
+/// The part of a message that is written.
+#[derive(Default)]
+pub struct Written {
+    bytes: Vec<u8>,
+    /// Each that is in it, with how many there were with it.
+    names: NameMap<u32>,
+}
 
-impl<'a> Bytes<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8], Broken> {
-        let (taken, rest) = self.0.split_at_checked(count).ok_or(Broken("the message ends too early"))?;
-        self.0 = rest;
+/// A message that is read up to `at`.
+pub struct Bytes {
+    whole: Arc<Vec<u8>>,
+    at: usize,
+    /// Those that are read, in the order they came in.
+    names: Vec<Name>,
+}
+
+impl Bytes {
+    fn left(&self) -> usize {
+        self.whole.len() - self.at
+    }
+
+    fn take(&mut self, count: usize) -> Result<&[u8], Broken> {
+        let taken: &[u8] = self.whole[self.at..].get(..count).ok_or(Broken("the message ends too early"))?;
+        self.at += count;
         Ok(taken)
     }
 }
 
 /// What can be sent.
 pub trait Encoded: Sized {
-    fn write(&self, to: &mut Vec<u8>);
-    fn read(from: &mut Bytes<'_>) -> Result<Self, Broken>;
+    fn write(&self, to: &mut Written);
+    fn read(from: &mut Bytes) -> Result<Self, Broken>;
 
     /// Many of them. `u8` has its own way, which copies them all at once.
-    fn write_all(all: &[Self], to: &mut Vec<u8>) {
+    fn write_all(all: &[Self], to: &mut Written) {
         for one in all {
             one.write(to);
         }
     }
 
-    fn read_all(count: usize, from: &mut Bytes<'_>) -> Result<Vec<Self>, Broken> {
+    fn read_all(count: usize, from: &mut Bytes) -> Result<Vec<Self>, Broken> {
         // Each takes a byte at least: a broken count takes no memory.
-        let mut all: Vec<Self> = Vec::with_capacity(count.min(from.0.len()));
+        let mut all: Vec<Self> = Vec::with_capacity(count.min(from.left()));
         for _ in 0..count {
             all.push(Self::read(from)?);
         }
@@ -88,19 +116,19 @@ pub trait Encoded: Sized {
 }
 
 impl Encoded for u8 {
-    fn write(&self, to: &mut Vec<u8>) {
-        to.push(*self);
+    fn write(&self, to: &mut Written) {
+        to.bytes.push(*self);
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<u8, Broken> {
+    fn read(from: &mut Bytes) -> Result<u8, Broken> {
         Ok(from.take(1)?[0])
     }
 
-    fn write_all(all: &[u8], to: &mut Vec<u8>) {
-        to.extend_from_slice(all);
+    fn write_all(all: &[u8], to: &mut Written) {
+        to.bytes.extend_from_slice(all);
     }
 
-    fn read_all(count: usize, from: &mut Bytes<'_>) -> Result<Vec<u8>, Broken> {
+    fn read_all(count: usize, from: &mut Bytes) -> Result<Vec<u8>, Broken> {
         Ok(from.take(count)?.to_vec())
     }
 }
@@ -108,11 +136,11 @@ impl Encoded for u8 {
 macro_rules! numbers {
     ($($number:ty)*) => { $(
         impl Encoded for $number {
-            fn write(&self, to: &mut Vec<u8>) {
-                to.extend_from_slice(&self.to_le_bytes());
+            fn write(&self, to: &mut Written) {
+                to.bytes.extend_from_slice(&self.to_le_bytes());
             }
 
-            fn read(from: &mut Bytes<'_>) -> Result<$number, Broken> {
+            fn read(from: &mut Bytes) -> Result<$number, Broken> {
                 let mut bytes: [u8; size_of::<$number>()] = Default::default();
                 bytes.copy_from_slice(from.take(size_of::<$number>())?);
                 Ok(<$number>::from_le_bytes(bytes))
@@ -124,11 +152,11 @@ macro_rules! numbers {
 numbers!(u32 i32 u64 i64);
 
 impl Encoded for bool {
-    fn write(&self, to: &mut Vec<u8>) {
-        to.push(*self as u8);
+    fn write(&self, to: &mut Written) {
+        to.bytes.push(*self as u8);
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<bool, Broken> {
+    fn read(from: &mut Bytes) -> Result<bool, Broken> {
         match u8::read(from)? {
             0 => Ok(false),
             1 => Ok(true),
@@ -138,60 +166,100 @@ impl Encoded for bool {
 }
 
 impl<T: Encoded> Encoded for Vec<T> {
-    fn write(&self, to: &mut Vec<u8>) {
+    fn write(&self, to: &mut Written) {
         (self.len() as u32).write(to);
         T::write_all(self, to);
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<Vec<T>, Broken> {
+    fn read(from: &mut Bytes) -> Result<Vec<T>, Broken> {
         let count: u32 = u32::read(from)?;
         T::read_all(count as usize, from)
     }
 }
 
 impl Encoded for String {
-    fn write(&self, to: &mut Vec<u8>) {
+    fn write(&self, to: &mut Written) {
         (self.len() as u32).write(to);
-        to.extend_from_slice(self.as_bytes());
+        to.bytes.extend_from_slice(self.as_bytes());
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<String, Broken> {
+    fn read(from: &mut Bytes) -> Result<String, Broken> {
         String::from_utf8(Vec::read(from)?).map_err(|_| Broken("a text is not UTF-8"))
     }
 }
 
+impl Encoded for Part {
+    fn write(&self, to: &mut Written) {
+        (self.len() as u32).write(to);
+        to.bytes.extend_from_slice(self);
+    }
+
+    fn read(from: &mut Bytes) -> Result<Part, Broken> {
+        let count: u32 = u32::read(from)?;
+        let start: usize = from.at;
+        from.take(count as usize)?;
+        Ok(Part::of(&from.whole, start..from.at))
+    }
+}
+
+impl Encoded for Name {
+    fn write(&self, to: &mut Written) {
+        let next: u32 = to.names.len() as u32 + 1;
+        let number: u32 = *to.names.entry(*self).or_insert(next);
+        if number < next {
+            return number.write(to);
+        }
+        0_u32.write(to);
+        (self.len() as u32).write(to);
+        to.bytes.extend_from_slice(self.as_bytes());
+    }
+
+    fn read(from: &mut Bytes) -> Result<Name, Broken> {
+        match (u32::read(from)? as usize).checked_sub(1) {
+            Some(known) => from.names.get(known).copied().ok_or(Broken("a name comes before its text")),
+            None => {
+                let length: u32 = u32::read(from)?;
+                let text: &str = std::str::from_utf8(from.take(length as usize)?).map_err(|_| Broken("a name is not UTF-8"))?;
+                let name: Name = text.into();
+                from.names.push(name);
+                Ok(name)
+            }
+        }
+    }
+}
+
 impl<T: Encoded> Encoded for Option<T> {
-    fn write(&self, to: &mut Vec<u8>) {
+    fn write(&self, to: &mut Written) {
         self.is_some().write(to);
         if let Some(value) = self {
             value.write(to);
         }
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<Option<T>, Broken> {
+    fn read(from: &mut Bytes) -> Result<Option<T>, Broken> {
         Ok(if bool::read(from)? { Some(T::read(from)?) } else { None })
     }
 }
 
 impl<A: Encoded, B: Encoded> Encoded for (A, B) {
-    fn write(&self, to: &mut Vec<u8>) {
+    fn write(&self, to: &mut Written) {
         self.0.write(to);
         self.1.write(to);
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<(A, B), Broken> {
+    fn read(from: &mut Bytes) -> Result<(A, B), Broken> {
         Ok((A::read(from)?, B::read(from)?))
     }
 }
 
 impl<A: Encoded, B: Encoded, C: Encoded> Encoded for (A, B, C) {
-    fn write(&self, to: &mut Vec<u8>) {
+    fn write(&self, to: &mut Written) {
         self.0.write(to);
         self.1.write(to);
         self.2.write(to);
     }
 
-    fn read(from: &mut Bytes<'_>) -> Result<(A, B, C), Broken> {
+    fn read(from: &mut Bytes) -> Result<(A, B, C), Broken> {
         Ok((A::read(from)?, B::read(from)?, C::read(from)?))
     }
 }
@@ -202,11 +270,11 @@ impl<A: Encoded, B: Encoded, C: Encoded> Encoded for (A, B, C) {
 macro_rules! encoded_structs {
     ($($name:ident { $($field:ident),* $(,)? })*) => { $(
         impl $crate::encode::Encoded for $name {
-            fn write(&self, to: &mut Vec<u8>) {
+            fn write(&self, to: &mut $crate::encode::Written) {
                 $($crate::encode::Encoded::write(&self.$field, to);)*
             }
 
-            fn read(from: &mut $crate::encode::Bytes<'_>) -> Result<$name, $crate::encode::Broken> {
+            fn read(from: &mut $crate::encode::Bytes) -> Result<$name, $crate::encode::Broken> {
                 Ok($name { $($field: $crate::encode::Encoded::read(from)?),* })
             }
         }
@@ -232,17 +300,17 @@ encoded_structs! {
 macro_rules! enums {
     ($($name:ident { $($number:literal $variant:ident $(($inside:ident))? $({ $($field:ident),* })?),* })*) => { $(
         impl Encoded for $name {
-            fn write(&self, to: &mut Vec<u8>) {
+            fn write(&self, to: &mut Written) {
                 match self {
                     $($name::$variant $(($inside))? $({ $($field),* })? => {
-                        to.push($number);
+                        to.bytes.push($number);
                         $($inside.write(to);)?
                         $($($field.write(to);)*)?
                     })*
                 }
             }
 
-            fn read(from: &mut Bytes<'_>) -> Result<$name, Broken> {
+            fn read(from: &mut Bytes) -> Result<$name, Broken> {
                 Ok(match u8::read(from)? {
                     $($number => {
                         $(let $inside = Encoded::read(from)?;)?
@@ -275,10 +343,10 @@ mod tests {
             number: 9,
             libraries: vec!["winmm".into()],
             functions: vec![
-                Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![LineAt { from: 0, within: 0, line: 3 }, LineAt { from: 2, within: 1, line: 4 }], copied: vec![Copied { name: "app::draw".into(), file: "src/draw.rs".into(), called_at: (9, 0) }] },
-                Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: String::new(), lines: vec![], copied: vec![] },
+                Function { name: "app::main".into(), code: vec![1, 2, 3].into(), links: vec![link], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![LineAt { from: 0, within: 0, line: 3 }, LineAt { from: 2, within: 1, line: 4 }], copied: vec![Copied { name: "app::draw".into(), file: "src/draw.rs".into(), called_at: (9, 0) }] },
+                Function { name: "b".into(), code: Part::default(), links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] },
             ],
-            data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16], align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
+            data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16].into(), align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],
             allocator: Some("allocator COUNTING".into()),
         })
@@ -338,17 +406,16 @@ mod tests {
     /// message, and never a panic or a gigabyte of memory.
     #[test]
     fn a_broken_frame_is_an_error_and_never_a_panic() {
-        let mut bytes: Vec<u8> = Vec::new();
-        change().write(&mut bytes);
+        let mut bytes: Vec<u8> = bytes_from_message(&change());
         for at in 0..bytes.len() {
             for value in [0, 1, 5, 127, 128, 255] {
                 let was: u8 = std::mem::replace(&mut bytes[at], value);
-                let _ = message_from_bytes::<ToPlayer>(&bytes);
+                let _ = message_from_bytes::<ToPlayer>(bytes.clone());
                 bytes[at] = was;
             }
         }
-        assert_eq!(message_from_bytes::<ToPlayer>(&[9]), Err(Broken("no such ToPlayer")));
-        assert_eq!(message_from_bytes::<ToPlayer>(&[2, 0]), Err(Broken("bytes are left after the message")));
+        assert_eq!(message_from_bytes::<ToPlayer>(vec![9]), Err(Broken("no such ToPlayer")));
+        assert_eq!(message_from_bytes::<ToPlayer>(vec![2, 0]), Err(Broken("bytes are left after the message")));
         assert_eq!(read_frame::<ToPlayer>(&mut &[255, 255, 255, 255, 0][..]).unwrap_err().kind(), ErrorKind::InvalidData);
     }
 }

@@ -313,8 +313,8 @@ impl<'db> World<'db> {
             return self.drop_of(ty);
         }
         if !self.is_live(id.krate(self.db)) && !has_types_or_consts(args) && !self.returns_future(id, args) {
-            let name: String = self.name(&instance);
-            let compiled: &str = SAME_AS.iter().find(|(inline, _)| *inline == name).map_or(name.as_str(), |(_, compiled)| compiled);
+            let name: &str = self.name(&instance).as_str();
+            let compiled: &str = SAME_AS.iter().find(|(inline, _)| *inline == name).map_or(name, |(_, compiled)| compiled);
             if let Some(symbol) = self.compiled.symbol(compiled) {
                 return Resolved::Compiled { symbol: symbol.to_string(), instance };
             }

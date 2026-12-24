@@ -70,7 +70,7 @@ pub fn program_to_run(package: &Value, features: &[String], options: &Options) -
     match (wanted, if own.is_empty() { &programs } else { &own }.as_slice()) {
         (Some(name), _) => programs.iter().find(|one| one.name == name).cloned().ok_or_else(|| format!("no program is called `{name}`")),
         (None, [one]) => Ok(one.clone()),
-        (None, []) => Err(format!("`{}` is a library: it has no program to run", package["name"].as_str().unwrap_or_default())),
+        (None, []) => Err(format!("`{}` is a library, so there is no app to run.", package["name"].as_str().unwrap_or_default())),
         (None, all) => Err(format!("which program? {}", all.iter().map(|one| format!("`{}`", one.name)).collect::<Vec<_>>().join(", "))),
     }
 }

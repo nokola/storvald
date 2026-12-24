@@ -26,7 +26,7 @@ pub use talk::{ask_of, line_of};
 /// What a session says.
 #[derive(Clone, Debug)]
 pub enum News {
-    /// What opening the project is at: "reads the source".
+    /// What opening the project is at: "reading your app's source".
     Step(String),
     /// Every test there is. Again when an edit made it another list. A number
     /// for a test is always its place in the last one.
@@ -128,6 +128,8 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
     let mut watch: Option<Watch> = None;
+    // An editor's texts, which the disk has not.
+    let mut unsaved: Vec<(PathBuf, String)> = Vec::new();
     loop {
         let project = match TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) }) {
             Ok(project) => project,
@@ -146,8 +148,16 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
             watch = Some(Watch::new(move |path| _ = events.send(Event::File(path)))?);
         }
         let mut session = Session::new(project, watch.take(), &settings, &events, &on_news);
-        session.update();
-        match session.serve(&waiting) {
+        let is_up_to_date: Result<(), String> = session.watch();
+        unsaved.drain(..).for_each(|(file, text)| session.project.set_text(&file, text));
+        let over: Over = match is_up_to_date {
+            Ok(()) => {
+                session.update();
+                session.serve(&waiting)
+            }
+            Err(why) => Over::OpenAgain(why),
+        };
+        match over {
             Over::Quit => {
                 let has_passed: bool = session.last.has_passed() && !session.is_wrong;
                 if settings.ends_process {
@@ -155,8 +165,11 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
                 }
                 return Ok(has_passed);
             }
-            // Its `Cargo.toml` is another, or it has another program.
-            Over::OpenAgain => watch = session.watch.take(),
+            Over::OpenAgain(why) => {
+                on_news(News::Failed(why));
+                session.cancel();
+                (watch, unsaved) = (session.watch.take(), session.project.unsaved());
+            }
         }
     }
 }
@@ -174,7 +187,8 @@ fn hears_of_save(waiting: &Receiver<Event>) -> bool {
 
 enum Over {
     Quit,
-    OpenAgain,
+    /// Its `Cargo.toml` is another, or it has another program. For a person.
+    OpenAgain(String),
 }
 
 struct Session<'a> {
@@ -216,6 +230,15 @@ impl<'a> Session<'a> {
         Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, started: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
     }
 
+    /// Watches the project's files, and takes in what was saved while it was
+    /// opened. An error: it has to be opened again.
+    fn watch(&mut self) -> Result<(), String> {
+        let Some(watch) = &mut self.watch else { return Ok(()) };
+        watch.follow(self.project.watched());
+        let changed: Vec<PathBuf> = self.project.look_again()?;
+        changed.iter().try_for_each(|path| self.project.file_changed(path))
+    }
+
     fn serve(&mut self, waiting: &Receiver<Event>) -> Over {
         while !(self.settings.runs_once && self.running.is_none()) {
             let event = match self.is_at_rest {
@@ -254,12 +277,8 @@ impl<'a> Session<'a> {
                 }
                 next = edited.next(waiting);
             }
-            for path in edited.take().unwrap_or_default() {
-                if let Err(why) = self.project.file_changed(&path) {
-                    (self.on_news)(News::Failed(why));
-                    self.cancel();
-                    return Over::OpenAgain;
-                }
+            if let Err(why) = edited.take().unwrap_or_default().iter().try_for_each(|path| self.project.file_changed(path)) {
+                return Over::OpenAgain(why);
             }
             // Not for a file that is no source: a test can write one, and its
             // round would never end.

@@ -5,6 +5,7 @@
 
 use cranelift_codegen::ir::SourceLoc;
 use rinko_player::message::{Copied, Within};
+use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 
 use super::maker::Maker;
@@ -14,7 +15,7 @@ use crate::world::{Instance, LineTable};
 #[derive(Default)]
 pub(crate) struct Lines {
     /// Of the function itself. Empty: it is not the project's.
-    pub file: String,
+    pub file: Name,
     /// The project's functions among `Steps::scopes`.
     pub copied: Vec<Copied>,
     /// What Cranelift's numbers for a place in the source stand for.
@@ -33,7 +34,7 @@ impl<'db> Maker<'_, 'db> {
                 lines.scopes.push(None);
                 continue;
             };
-            let file: String = table.file().to_string();
+            let file: Name = Name::of(table.file());
             let within: Within = match index.checked_sub(1).map(|index| self.steps.scopes[index]) {
                 None => {
                     lines.file = file;

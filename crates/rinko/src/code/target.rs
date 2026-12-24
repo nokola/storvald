@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{Type, UserExternalName};
 use cranelift_codegen::isa::{self, CallConv, TargetFrontendConfig, TargetIsa};
 use cranelift_codegen::settings::{self, Configurable};
 use rinko_player::message;
-use rustc_hash::FxHashMap;
+use rinko_player::name::MapByName;
 use target_lexicon::{Architecture, OperatingSystem, Triple};
 
 #[derive(Clone, Copy, Debug)]
@@ -101,7 +101,7 @@ pub(crate) struct Names {
 
 #[derive(Default)]
 struct Known {
-    numbers: FxHashMap<message::Target, u32>,
+    numbers: MapByName<message::Target, u32>,
     all: Vec<message::Target>,
 }
 
@@ -112,12 +112,12 @@ impl Names {
             return UserExternalName::new(0, *number);
         }
         let number: u32 = known.all.len() as u32;
-        known.all.push(of.clone());
+        known.all.push(of);
         known.numbers.insert(of, number);
         UserExternalName::new(0, number)
     }
 
     pub fn of_number(&self, number: u32) -> Option<message::Target> {
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).all.get(number as usize).cloned()
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).all.get(number as usize).copied()
     }
 }

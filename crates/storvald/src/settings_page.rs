@@ -118,7 +118,7 @@ impl SettingsPage {
 
 /// What updates from `from` need on the PC.
 fn needed_for(from: UpdatesFrom) -> &'static [Needed] {
-    if from == UpdatesFrom::LocalBuild { &[Needed::Rust] } else { &[] }
+    if from == UpdatesFrom::LocalBuild { &[Needed::RustForStorvald] } else { &[] }
 }
 
 impl Page<AppState> for SettingsPage {

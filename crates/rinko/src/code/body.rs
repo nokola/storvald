@@ -184,7 +184,7 @@ impl<'db> Maker<'_, 'db> {
 
     fn load_stop_byte(&mut self, ways: &Ways) {
         if !ways.back.is_empty() && self.target.options.has_stop_checks && self.has_live_steps() {
-            self.stop_byte = Some(self.address_of_name(message::Target::ForeignStatic("rinko_stop".to_string())));
+            self.stop_byte = Some(self.address_of_name(message::Target::ForeignStatic("rinko_stop".into())));
         }
     }
 

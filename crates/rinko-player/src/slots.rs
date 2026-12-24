@@ -7,10 +7,10 @@
 //! The jump itself never changes. It reads where to go from a word in data
 //! memory, which is written in one piece while other threads jump.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::memory::Memory;
+use crate::name::{Name, NameMap};
 use crate::regions::{Kind, Regions};
 
 const SLOTS_IN_BLOCK: usize = 4096;
@@ -25,7 +25,7 @@ pub struct Slots {
     jumps: usize,
     words: usize,
     taken: usize,
-    by_name: HashMap<String, SlotsOfFunction>,
+    by_name: NameMap<SlotsOfFunction>,
 }
 
 struct SlotsOfFunction {
@@ -49,13 +49,13 @@ impl Slot {
 
 impl Slots {
     /// The function's fixed address, once it has code.
-    pub fn address_of(&self, function: &str) -> Option<usize> {
-        self.by_name.get(function).map(|slots| slots.fixed.address)
+    pub fn address_of(&self, function: Name) -> Option<usize> {
+        self.by_name.get(&function).map(|slots| slots.fixed.address)
     }
 
     /// The slot for the function's early copies, once it had one.
-    pub fn early(&self, function: &str) -> Option<Slot> {
-        self.by_name.get(function)?.early
+    pub fn early(&self, function: Name) -> Option<Slot> {
+        self.by_name.get(&function)?.early
     }
 
     /// A slot of no function yet.
@@ -72,11 +72,11 @@ impl Slots {
 
     /// From now on every call of the function runs this code. `fixed`: its
     /// slot, when it is new.
-    pub fn point_at(&mut self, function: &str, code: usize, fixed: Option<Slot>) {
+    pub fn point_at(&mut self, function: Name, code: usize, fixed: Option<Slot>) {
         if let Some(fixed) = fixed {
-            self.by_name.entry(function.to_owned()).or_insert(SlotsOfFunction { fixed, early: None });
+            self.by_name.entry(function).or_insert(SlotsOfFunction { fixed, early: None });
         }
-        if let Some(slots) = self.by_name.get(function) {
+        if let Some(slots) = self.by_name.get(&function) {
             slots.fixed.point_at(code);
             slots.early.inspect(|early| early.point_at(code));
         }
@@ -84,8 +84,8 @@ impl Slots {
 
     /// The early copy is done: its slot leads to the function's own code from
     /// now on, and serves the next early copy.
-    pub fn keep_early(&mut self, function: &str, early: Slot) {
-        if let Some(slots) = self.by_name.get_mut(function) {
+    pub fn keep_early(&mut self, function: Name, early: Slot) {
+        if let Some(slots) = self.by_name.get_mut(&function) {
             early.point_at(slots.fixed.word.load(Ordering::Relaxed));
             slots.early = Some(early);
         }

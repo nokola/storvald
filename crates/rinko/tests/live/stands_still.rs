@@ -90,8 +90,14 @@ fn a_cut_connection_ends_the_program_and_a_change_starts_it() {
     // Every socket the program has. Another handle is none, and nothing happens
     // to it.
     live.edit("    println!(\"counted", "    (3..4000).for_each(|handle| _ = unsafe { shutdown(handle, 2) });\n    println!(\"counted");
-    live.until(TIME_TO_CHANGE, |news| matches!(news, News::Failed(why) if why.contains("was cut")));
-    live.until(TIME_TO_CHANGE, |news| matches!(news, News::Ended { .. }));
+    // On Linux and macOS the program notices, and ends by itself. On Windows it
+    // doesn't, so Rinko says `LostConnection` and ends it.
+    let mut is_told: bool = false;
+    live.until(TIME_TO_CHANGE, |news| {
+        is_told |= matches!(news, News::LostConnection);
+        matches!(news, News::Ended { .. })
+    });
+    assert!(is_told || cfg!(unix), "nobody says why");
     live.edit("    (3..4000).for_each(|handle| _ = unsafe { shutdown(handle, 2) });\n", "");
     live.edit("counted =", "started =");
     let now: String = live.until_printed("started =");

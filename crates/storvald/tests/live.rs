@@ -191,10 +191,10 @@ fn the_pane_follows_the_run_and_ends_it() {
     wait(&mut program, |program| live_ui(program).is_some());
     assert_eq!(page(&program).open_files(), [LIVE_PATH]);
     wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
-    assert_eq!((now(&program).as_str(), is_off(&program, LIVE.start_again), is_off(&program, LIVE.stop), is_off(&program, LIVE.own_window)), ("Starts", true, false, true));
+    assert_eq!((now(&program).as_str(), is_off(&program, LIVE.start_again), is_off(&program, LIVE.stop), is_off(&program, LIVE.own_window)), ("Starting your app…", true, false, true));
 
-    rinko.say(r#"{"step":"builds the crates the project uses"}"#);
-    wait_for_now(&mut program, "Builds the crates it uses, once");
+    rinko.say(r#"{"step":"building the crates your app uses"}"#);
+    wait_for_now(&mut program, "Building the crates your app uses…");
     // Why it takes so long, and how far it is, over what cargo writes.
     assert!(shows(&program, LIVE.starting) && !shows(&program, LIVE.built_so_far));
     assert_eq!(live(&program).text_of(LIVE.starting_note), Some("First start can take a minute or more. Afterwards, hot reload is instant."));
@@ -207,17 +207,17 @@ fn the_pane_follows_the_run_and_ends_it() {
     let (room, start): (RectEpx, RectEpx) = (live_rect(&program, LIVE.room), live_rect(&program, LIVE.starting));
     assert!((room.center().x - start.center().x).abs() < Epx(1.0) && (room.center().y - start.center().y).abs() < Epx(1.0), "{start:?} in {room:?}");
     // A step that builds nothing.
-    rinko.say(r#"{"step":"reads the source"}"#);
-    wait_for_now(&mut program, "Reads the source");
+    rinko.say(r#"{"step":"reading your app's source"}"#);
+    wait_for_now(&mut program, "Reading your app's source…");
     assert!(shows(&program, LIVE.starting) && !shows(&program, LIVE.built_so_far));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
     assert!(!shows(&program, LIVE.starting) && !shows(&program, LIVE.build_log) && !is_off(&program, LIVE.start_again));
     // It runs with the code of last time, while Rinko reads what is new.
-    rinko.say(r#"{"changes_wait":"reads the source"}"#);
-    wait_for_now(&mut program, "Runs. Changes show in a moment");
+    rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
+    wait_for_now(&mut program, "App is running. Your changes will show in a moment");
     rinko.say(r#"{"changes_wait":null}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
 
     // A program with no window: what it prints has all the room.
     rinko.say(r#"{"printed":{"line":"Hello from the moon","is_error":false}}"#);
@@ -225,22 +225,22 @@ fn the_pane_follows_the_run_and_ends_it() {
     wait(&mut program, |program| !shows(program, LIVE.room) && live_rect(program, LIVE.printed).h > Epx(400.0));
 
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
-    wait_for_now(&mut program, "Changed in 12 ms");
+    wait_for_now(&mut program, "App updated in 12 ms");
     assert!(!shows(&program, LIVE.why_again));
     rinko.say(STARTS_AGAIN);
     rinko.say(r#"{"changed":{"functions":2,"milliseconds":80.0}}"#);
-    wait_for_now(&mut program, "Started again in 80 ms");
-    let why: &str = "The app started again, because `moon::Star` changed and it couldn't keep its values: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
+    wait_for_now(&mut program, "App restarted in 80 ms");
+    let why: &str = "App restarted because `moon::Star` changed and Rinko couldn't keep the app's values: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
     assert!(shows(&program, LIVE.why_again) && live(&program).source_of(LIVE.why_again) == Some(why), "{:?}", live(&program).source_of(LIVE.why_again));
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
-    wait_for_now(&mut program, "Changed in 7 ms");
+    wait_for_now(&mut program, "App updated in 7 ms");
     assert!(!shows(&program, LIVE.why_again), "the app ran on with this one");
     rinko.say(r#"{"ended":{"code":3}}"#);
-    wait_for_now(&mut program, "Ended with code 3");
+    wait_for_now(&mut program, "App ended with code 3");
     assert!(is_off(&program, LIVE.stop));
     press(&mut program, LIVE.start_again);
     wait(&mut program, |_| rinko.heard().last().is_some_and(|line| line == "\"start_again\""));
-    assert_eq!((now(&program).as_str(), live(&program).source_of(LIVE.printed)), ("Runs", Some("")));
+    assert_eq!((now(&program).as_str(), live(&program).source_of(LIVE.printed)), ("App is running", Some("")));
 
     // Another press shows the pane there is.
     press_run_live(&mut program);
@@ -310,10 +310,10 @@ fn the_first_press_gets_what_is_missing() {
 
     press_run_live(&mut program);
     wait(&mut program, |program| live_ui(program).is_some());
-    wait_for_now(&mut program, "Waits for Rust");
+    wait_for_now(&mut program, "Waiting for you to install Rust");
     let says = |program: &Program<AppState>| live(program).text_of(LIVE.needed.says).unwrap_or_default().to_string();
     assert!(shows(&program, LIVE.needed.root) && !is_off(&program, LIVE.stop) && !shows(&program, LIVE.printed));
-    assert_eq!(says(&program), "Building needs Rust.");
+    assert_eq!(says(&program), "Storvald needs Rust to build your app.");
     press(&mut program, LIVE.needed.get);
     let opened: Option<String> = std::iter::from_fn(|| program.take_platform_ask()).find_map(|ask| if let PlatformAsk::OpenUrl { url } = ask { Some(url) } else { None });
     assert_eq!(opened.as_deref(), Some("https://rustup.rs"));
@@ -324,13 +324,13 @@ fn the_first_press_gets_what_is_missing() {
     place.programs.missing.lock().unwrap().clear();
     press(&mut program, LIVE.needed.check);
     // How large the stand-in is depends on the system.
-    wait(&mut program, |program| now(program).starts_with("Gets Rinko, ") && now(program).ends_with(" MB, once"));
+    wait(&mut program, |program| now(program).starts_with("Downloading Rinko, ") && now(program).ends_with(" MB (one time)…"));
     assert!(shows(&program, LIVE.starting) && live(&program).text_of(LIVE.starting_note).is_some_and(|note| note.starts_with("Rinko runs your app")), "what Rinko is");
     assert!(!shows(&program, LIVE.needed.root) && KeptRinko::in_data(&place.data).newest().is_none());
     release.hold_zip(false);
     wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
     let zip: String = format!("pre-release/rinko-12-{}.zip", turbodot::updates::this_system());
     assert_eq!(release.asked(), ["pre-release/latest.jsonl", &zip]);
 
@@ -361,8 +361,8 @@ fn a_rinko_that_does_not_come_is_asked_for_again() {
     let trouble = |program: &Program<AppState>| live(program).source_of(LIVE.trouble).unwrap_or_default().to_string();
     press_run_live(&mut program);
     wait(&mut program, |program| live_ui(program).is_some());
-    wait_for_now(&mut program, "Couldn't start");
-    assert_eq!(trouble(&program), "Couldn't get Rinko. Check the network, then press Start again.");
+    wait_for_now(&mut program, "App couldn't start");
+    assert_eq!(trouble(&program), "Storvald couldn't download Rinko. Check your network, then press Start again.");
     let printed = |program: &Program<AppState>| live(program).source_of(LIVE.printed).unwrap_or_default().to_string();
     assert!(printed(&program).contains("latest.jsonl") && printed(&program).contains("404"), "{}", printed(&program));
 
@@ -388,7 +388,7 @@ fn a_rinko_signed_with_another_key_is_not_downloaded() {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     wait(&mut program, |program| live_ui(program).is_some());
-    wait_for_now(&mut program, "Couldn't start");
+    wait_for_now(&mut program, "App couldn't start");
     assert_eq!(live(&program).source_of(LIVE.printed), Some("latest.jsonl is signed with another key"));
     assert_eq!(release.asked(), ["pre-release/latest.jsonl"]);
     assert!(KeptRinko::in_data(&place.data).newest().is_none());
@@ -498,10 +498,10 @@ fn an_app_of_another_turbodot_is_told_of() {
     press_run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     rinko.say("!connects 100000");
-    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("another version of TurboDot"))));
+    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("different TurboDot versions"))));
     assert!(shows(&program, LIVE.note) && !shows(&program, LIVE.printed));
     press(&mut program, LIVE.stop);
-    wait_for_now(&mut program, "Stopped");
+    wait_for_now(&mut program, "App stopped");
     assert!(!shows(&program, LIVE.note));
 }
 
@@ -514,34 +514,34 @@ fn a_run_that_fails_says_why_and_can_start_again() {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say("!fails error: could not compile `moon`");
-    wait_for_now(&mut program, "Couldn't start");
+    wait_for_now(&mut program, "App couldn't start");
     assert_eq!(live(&program).source_of(LIVE.printed), Some("error: could not compile `moon`"));
     assert!(shows(&program, LIVE.printed) && !shows(&program, LIVE.room));
     std::fs::remove_file(&rinko.says).expect("it is there");
     press(&mut program, LIVE.start_again);
     wait(&mut program, |_| rinko.heard().len() == 2);
     rinko.say(r#"{"started":{"seconds":0.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
     press(&mut program, LIVE.stop);
-    wait_for_now(&mut program, "Stopped");
+    wait_for_now(&mut program, "App stopped");
     assert!(is_off(&program, LIVE.stop) && !is_off(&program, LIVE.start_again) && program.app().live_run(&place.folder).is_some());
     // "Run live" runs what was stopped.
     press_run_live(&mut program);
     wait(&mut program, |_| rinko.heard().iter().filter(|line| line.starts_with("run ")).count() == 3);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
 }
 
 /// Red when the person has to look for the reason among what programs print.
 #[test]
 fn why_an_app_can_not_run_live_stands_by_itself() {
-    const WHY: &str = "Run live needs a newer TurboDot: this project has 0.7.0";
+    const WHY: &str = "Run live needs TurboDot 0.7.1 or newer. This project uses 0.7.0.";
     let place: Place = Place::new("live_too_old", &["notes.md"]);
     let rinko: FakeRinko = FakeRinko::on(&place);
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say(&serde_json::json!({ "failed": WHY }).to_string());
     rinko.say("!fails ");
-    wait_for_now(&mut program, "Couldn't start");
+    wait_for_now(&mut program, "App couldn't start");
     assert_eq!(live(&program).source_of(LIVE.trouble), Some(WHY));
     assert!(shows(&program, LIVE.trouble) && !shows(&program, LIVE.printed) && !shows(&program, LIVE.mistakes));
 }
@@ -555,7 +555,7 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
     let run = program.app().live_run(&place.folder).expect("it runs");
     program.tap(SHELL.home, 40.0);
     frame(&mut program);
@@ -564,7 +564,7 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     let tab: NodeId = program.ui().rows(SHELL.projects)[0];
     program.tap(tab, 50.0);
     frame(&mut program);
-    wait_for_now(&mut program, "Changed in 7 ms");
+    wait_for_now(&mut program, "App updated in 7 ms");
 
     let tab: PointEpx = program.ui().layout().expect("laid out").rect(tab).center();
     program.mouse_button(Buttons::MIDDLE, true, tab, 60.0, Mods::NONE);
@@ -583,7 +583,7 @@ fn the_pane_comes_back_and_starts_nothing() {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
 
     for by_the_pane in [true, false] {
         program.focus_lost();
@@ -599,7 +599,7 @@ fn the_pane_comes_back_and_starts_nothing() {
         let off: Vec<bool> = [LIVE.start_again, LIVE.stop, LIVE.output, LIVE.tests, LIVE.own_window].map(|tool| is_off(&program, tool)).into();
         assert_eq!(off, [false, true, true, true, true]);
         if by_the_pane { press(&mut program, LIVE.start_again) } else { press_run_live(&mut program) }
-        wait_for_now(&mut program, "Runs");
+        wait_for_now(&mut program, "App is running");
         assert_eq!(live(&program).text_of(LIVE.start_again), Some("Start again"));
     }
 
@@ -711,15 +711,15 @@ fn pictures_of_a_first_run() {
     drawn.program.app().look_for_needed(false);
     until(&mut drawn.program, |program| program.app().missing.rust);
     press_run_live(&mut drawn.program);
-    drawn.save("needs_rust", |program| live_ui(program).is_some_and(|_| now(program) == "Waits for Rust"));
+    drawn.save("needs_rust", |program| live_ui(program).is_some_and(|_| now(program) == "Waiting for you to install Rust"));
     place.programs.missing.lock().unwrap().clear();
     release.publish(12, &vec![7; 5_000]);
     release.hold_zip(true);
     drawn.press(LIVE.needed.check);
-    drawn.save("gets_rinko", |program| now(program).starts_with("Gets Rinko, "));
+    drawn.save("gets_rinko", |program| now(program).starts_with("Downloading Rinko, "));
     release.change_zip();
     release.hold_zip(false);
-    drawn.save("no_rinko", |program| now(program) == "Couldn't start");
+    drawn.save("no_rinko", |program| now(program) == "App couldn't start");
     let Drawn { gpu, mut program } = drawn;
     program.focus_lost();
     drop(program);
@@ -736,7 +736,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     let rinko: FakeRinko = FakeRinko::on(&place);
     let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
     press_run_live(&mut drawn.program);
-    rinko.say(r#"{"step":"builds the crates the project uses"}"#);
+    rinko.say(r#"{"step":"building the crates your app uses"}"#);
     for built in 0..120 {
         rinko.say(&serde_json::json!({ "cargo_says": format!("Compiling windows-sys-{built} v0.61.2") }).to_string());
         rinko.say(&serde_json::json!({ "builds": { "done": built + 1, "of": 287 } }).to_string());
@@ -745,7 +745,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
 
     rinko.say(&format!("!runs {}", notes_program().display()));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    drawn.save("running", |program| now(program) == "Runs" && is_at_rest(program));
+    drawn.save("running", |program| now(program) == "App is running" && is_at_rest(program));
 
     // The button "Add note" of the example, then letters into its new note.
     let app: RectEpx = live_rect(&drawn.program, LIVE.app);
@@ -773,7 +773,7 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
 
     drawn.press(LIVE.size.radios()[1]);
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
-    drawn.save("phone", |program| now(program) == "Changed in 12 ms" && is_at_rest(program));
+    drawn.save("phone", |program| now(program) == "App updated in 12 ms" && is_at_rest(program));
     drawn.press(LIVE.size.radios()[0]);
     rinko.say(STARTS_AGAIN);
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
@@ -797,10 +797,10 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
 
     rinko.say(r#"{"panicked":{"message":"index out of bounds: the len is 3 but the index is 3","file":"src/main.rs","line":2,"calls":[]}}"#);
     rinko.say(r#"{"ended":{"code":null}}"#);
-    drawn.save("crashed", |program| now(program) == "Crashed" && shows(program, LIVE.mistakes));
+    drawn.save("crashed", |program| now(program) == "App crashed" && shows(program, LIVE.mistakes));
     drawn.press(LIVE.start_again);
     drawn.press(LIVE.stop);
-    drawn.save("stopped", |program| now(program) == "Stopped" && matches!(place_of(program), None | Some(GuestPlace::Ended { .. })));
+    drawn.save("stopped", |program| now(program) == "App stopped" && matches!(place_of(program), None | Some(GuestPlace::Ended { .. })));
 }
 
 /// The pane of a program with no window, and of one that cannot start, for a
@@ -818,5 +818,5 @@ fn pictures_of_a_run_with_no_window() {
     }
     drawn.save("console", |program| !shows(program, LIVE.room) && live(program).source_of(LIVE.printed).is_some_and(|text| text.contains("Star 59")));
     rinko.say("!fails error[E0308]: mismatched types");
-    drawn.save("ended_by_itself", |program| now(program) == "Ended");
+    drawn.save("ended_by_itself", |program| now(program) == "App ended");
 }

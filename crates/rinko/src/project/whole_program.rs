@@ -9,6 +9,7 @@ use hir_def::FunctionId;
 use hir_ty::next_solver::GenericArgs;
 use ide_db::RootDatabase;
 use rinko_player::message::Change;
+use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 
 use super::made::{KeptInstance, Made, in_round, kept};
@@ -62,7 +63,7 @@ impl ProgramMaker {
             let refused: Vec<String> = failed.iter().map(|failed| why_with_place(&world, &self.made, failed)).collect();
             self.made.forget_unread_data();
             let (functions, data) = self.made.everything();
-            Ok(WholeProgram { main: world.name(&main), code: Change { number: 1, functions, data, ..Change::default() }, refused })
+            Ok(WholeProgram { main: world.name(&main).to_string(), code: Change { number: 1, functions, data, ..Change::default() }, refused })
         })
     }
 }
@@ -95,7 +96,7 @@ fn show_steps(world: &World<'_>, made: &Made, round: &Round, on_steps: &dyn Fn(S
         if !is_live {
             continue;
         }
-        let name: String = world.name(&instance);
+        let name: Name = world.name(&instance);
         if let Some(built) = instance.what.body().and_then(|key| caught(|| build::build(world.db, key)).ok()) {
             on_steps(format!("{name}:\n{}", build::show(world.db, &built)));
         }

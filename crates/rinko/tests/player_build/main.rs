@@ -64,13 +64,13 @@ impl Running {
 fn calls(name: &str, symbol: &str) -> Function {
     let link: Link = Link { at: 5, kind: LinkKind::Relative32, to: Target::Compiled(symbol.into()), add: -4 };
     let code: Vec<u8> = vec![0x48, 0x83, 0xec, 0x28, 0xe8, 0, 0, 0, 0, 0x48, 0x83, 0xc4, 0x28, 0xc3];
-    Function { name: name.into(), code, links: vec![link], unwind: Unwind::None, at_panic: AtPanic::default(), file: String::new(), lines: vec![], copied: vec![] }
+    Function { name: name.into(), code: code.into(), links: vec![link], unwind: Unwind::None, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] }
 }
 
 /// The addresses of these.
 fn table(symbols: &[&str]) -> Data {
     let links: Vec<Link> = symbols.iter().enumerate().map(|(at, symbol)| Link { at: at as u32 * 8, kind: LinkKind::Absolute64, to: Target::Compiled((*symbol).into()), add: 0 }).collect();
-    Data { name: "all".into(), kind: DataKind::Constant, bytes: vec![0; symbols.len() * 8], align: 8, links, init: None }
+    Data { name: "all".into(), kind: DataKind::Constant, bytes: vec![0; symbols.len() * 8].into(), align: 8, links, init: None }
 }
 
 /// Builds the player, and again. Then runs a function in it that calls a

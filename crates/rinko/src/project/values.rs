@@ -108,7 +108,7 @@ impl Project {
             return Err(GiveUp::new(format!("`{}`: {}", failed.name, failed.why)));
         }
         plan.check(round.types())?;
-        let names: Vec<String> = self.sources.in_world(|world| roots.iter().map(|root| world.name(root)).collect());
+        let names: Vec<String> = self.sources.in_world(|world| roots.iter().map(|root| world.name(root).to_string()).collect());
         Ok((round, names))
     }
 

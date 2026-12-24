@@ -51,16 +51,22 @@ encoded_structs! {
 }
 
 impl Answers {
-    /// `None`: cargo has to be asked. It has to be, too, when `rust` is not
+    /// The last answer that was kept, if it was for the same question. `rust`:
     /// what `rustc -vV` says now.
-    pub fn find(options: &Options) -> Option<Answers> {
-        let answers: Answers = kept::read(options, KIND)?;
-        let is_same: bool = answers.maker == kept::maker_of(options)
-            && answers.changed().is_none()
-            && answers.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
-            // They are in cargo's own folders, which a person can empty.
-            && answers.crates.are_there();
-        is_same.then_some(answers)
+    pub fn last(options: &Options, rust: &str) -> Option<Answers> {
+        kept::read(options, KIND).filter(|answers: &Answers| answers.maker == kept::maker_of(options) && answers.rust == rust)
+    }
+
+    /// Whether cargo would say the same now.
+    pub fn is_up_to_date(&self) -> bool {
+        // The crates are in cargo's own folders, which a person can empty.
+        self.changed().is_none() && self.has_same_programs() && self.crates.are_there()
+    }
+
+    /// Its crates, when all but a `Cargo.toml` or a `Cargo.lock` is the same.
+    pub fn crates_of_same_rust(&self) -> Option<&Crates> {
+        let settings: Seen = self.deciders.iter().filter(|(file, _)| !file.ends_with("Cargo.toml") && !file.ends_with("Cargo.lock")).cloned().collect();
+        kept::changed(&settings).is_none().then_some(&self.crates)
     }
 
     /// What cargo has just said. `started`: when it was asked. `crates` come
@@ -88,6 +94,11 @@ impl Answers {
     pub fn still_holds(&self) -> bool {
         let has_script = |programs: &[String]| programs.iter().any(|one| one == SCRIPT);
         self.changed().is_none() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
+    }
+
+    /// Whether cargo would find the same programs in the project's folders.
+    pub fn has_same_programs(&self) -> bool {
+        self.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
     }
 
     /// A file for which cargo has to be asked again.

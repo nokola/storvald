@@ -510,10 +510,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The pane's tools: Fill, Phone, Tablet, Portrait, Landscape, as over a
     page's preview; "Own window" (then "Bring back"); "Start again"; "Stop";
     "Output" for what the program prints. At their right, what happens now:
-    "Builds the crates it uses, once", "Runs", "Changed in 12 ms".
+    "Building the crates your app uses…", "App is running", "App updated in
+    12 ms".
   - Under the tools, each mistake with its file and line, a link that opens
-    it there. "The app runs on as it was until this is fixed." when a change
-    waits.
+    it there. "App keeps running with the old code until you fix this." when a
+    change waits.
   - The app is in the rest of the pane. It has the keyboard after a press on
     it. A program with no window shows its output there.
   - Storvald runs `rinko run --talk <folder>` for it and reads its lines
@@ -722,6 +723,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   second `claude`, which ended both; a program started by a live one kept
   the connection open, so **Run live** never heard of its end.
 
+  3, 6: SHIPPED (2026-12-24): three starts of cargo in place of five, and a
+  save while the project opens counts.
+
   Seen by the user as they tried it (2026-12-24):
   13. "Run live needs a newer TurboDot: this project has 0.7.0" does not stand
       out: "make this red". SHIPPED: why an app can't run live is red, by
@@ -734,6 +738,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       Rinko's: gogo left behind the texts that code wrote on a `Document`, in
       every app that follows its page files. SHIPPED: they move to the new
       page, with the carets, the undo, the selection and the place that shows.
+  16. "Asks cargo" at the top right: "who is asking?" SHIPPED (2026-12-24):
+      Claude put 41 texts of the pane, its tests and what can't run live into a
+      table, before and after, and the user approved them all. The rule: say who
+      acts, and no "it" whose noun is not in the same sentence. Rinko's steps say
+      "checking which crates your app uses", so Storvald, a terminal and Claude
+      read the same words.
+  17. "Clicking Tests in the live run seems to hang the UI for a bit". SHIPPED:
+      the start and the end of the tests' Rinko are off the window's thread. Not
+      seen by Claude, so the user looks again.
+  18. "Can we bundle rinko with storvald as one exe?" ASKED, answered: yes,
+      `rinko.exe` is 33 MB beside Storvald's 41. Claude's recommendation: keep
+      the two, and let Storvald download Rinko quietly when a TurboDot project
+      is made or opened. FOR THE USER.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -752,11 +769,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   its code is made: 37 s for the template, 22 s of the processor.
   1. Build scripts take 580 to 650 s of the processor, and need about 100:
      cargo is asked with `turbodot/live` there too, so a `build.rs` builds
-     windows and graphics. In work.
+     windows and graphics. SHIPPED (2026-12-24): 53 crates in place of 213.
   2. Threads wait for each other in rust-analyzer's `intern`, 27 % of the code
-     part. In work.
+     part. CUT (2026-12-24): a sample said so; built and timed, a lock for
+     readers saves 0.3 of 57 s, so it is not worth a second crate in `vendor/`.
   3. Syntax trees are dropped after the names are found and made again for the
-     code, 39 % of the template's code part. In work.
+     code, 39 % of the template's code part. In work: kept until the first code
+     is made, the template's code takes 2.2 s of the processor in place of 4.9.
+     A project with more than 100 source files of its own drops them as before:
+     Storvald would hold 1 GB more all day for 3 s at a start.
   4. A second start makes all code again, though the program has it: 60 s for
      Storvald. The kept program would have to say what each function was made
      of. LATER.
@@ -773,7 +794,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.
   - **Run live** shows for every Rust program, Rinko there or not. The first
-    press gets it: the pane says "Gets Rinko, 8 MB, once", then goes on. With
+    press gets it: the pane says "Downloading Rinko, 13 MB (one time)…", then goes on. With
     no Rust on the PC it asks for Rust first, as **New App** does.
   - A release has one more part, as the rules and skills are one:
     `latest.jsonl` gets a line `rinko` with a version (the count of commits
@@ -792,6 +813,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - SHIPPED (2026-12-23 for Windows and Linux, 2026-12-24 for macOS).
     Rinko's own tests run on GitHub on all three systems (job `tests` of
     `rinko.yml`), when it has a machine free.
+  - Red on GitHub's Mac, 2026-12-24, the first run there with Rust 1.101: each
+    `HashMap` stops at a call whose constant stands among its arguments
+    (`rustc_legacy_const_generics`, NEON), and `llvm.aarch64.isb` is not
+    known. In work (w5). Red with Rust 1.102, the beta: no type for
+    `libc::pthread_t` of Linux. In work (w3).
   - Checks: the list with the part, signed with another key, with a changed
     byte; the first press with a web server of the test's own; `rinko run` on
     the app template from an empty folder with no repository beside it.
@@ -842,16 +868,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 
     In gogo-ui the edit made all code again, for the sake of one much used
     `const fn` that was copied into it: being mended (w1).
-  - Tried (w6): each name once in what a player gets, code and constants not
-    twice. Storvald's code is in its place after 193 ms in place of 471, and
-    takes 67 MB in place of 138. Comes after w1's piece.
+  - SHIPPED (2026-12-24): each name once in what a player gets, code and
+    constants not twice. Storvald's code is in its place after 193 ms in place
+    of 471, and takes 67 MB in place of 138.
   - Other than with cargo: the tests of one program run in several processes at
     once, so two that share a file by a fixed name, or take turns by a `Mutex`,
     can clash.
   - SHIPPED (2026-12-24): the list in Storvald (`live_tests_page.gogo`): a tool
     **Tests** beside **Output** in the **Run live** pane, off until you press
-    it. Its first line says "Runs 3 of 225", then "225 pass" or "2 fail, 223
-    pass". Under it only what needs you: each test that fails, with a link to
+    it. Its first line says "3 of 225 tests done", then "225 passed" or "2
+    failed, 223 passed". Under it only what needs you: each test that fails, with a link to
     its place and what its panic said, and the last round's others, dim. **All**
     lists every test, **Run** runs one again. A second Rinko runs them, because
     tests have other crates and features than the program; it costs memory, so

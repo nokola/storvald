@@ -67,7 +67,7 @@ use whole_program::main_of;
 use values::Planned;
 
 pub use crate::tools::CargoNews;
-pub use again::{NewCrates, Question};
+pub use again::{CRATES_REBUILT, NewCrates, Question};
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};
@@ -120,7 +120,7 @@ pub struct Update {
 /// How far opening a project has come, for a person who waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opening<'a> {
-    /// What Rinko is at: "reads the source".
+    /// What Rinko is at: "reading your app's source".
     Step(&'a str),
     /// What cargo is at in that step.
     Cargo(CargoNews<'a>),
@@ -364,7 +364,7 @@ impl Project {
     /// The name to run (`ToPlayer::Run`). `None`: the program has no `main`.
     pub fn main(&self) -> Option<String> {
         let main: Instance<'_> = *self.roots().first()?;
-        Some(self.sources.in_world(|world| world.name(&main)))
+        Some(self.sources.in_world(|world| world.name(&main)).to_string())
     }
 
     /// What the program starts with.

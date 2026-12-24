@@ -106,7 +106,7 @@ pub struct Use {
 }
 
 /// The answer of `cargo metadata`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CargoSaid {
     json: String,
     /// `Metadata::wanted_features`, with which it was asked.
@@ -122,27 +122,45 @@ impl CargoSaid {
     /// `features` it wants in a program that runs live: those are asked for in
     /// a second round. Tests get what cargo gives them.
     ///
+    /// `before`: an earlier answer. The features it was asked with are most
+    /// often still the wanted ones, and one round is enough.
+    ///
     /// `on_news`: what cargo gets from the network on the way.
-    pub fn ask(options: &Options, on_news: &dyn Fn(CargoNews<'_>)) -> Result<CargoSaid, String> {
-        let first: Value = ask_cargo(options, &[], on_news)?;
-        let mut wanted_features: Vec<String> = Vec::new();
-        if options.purpose == Purpose::Run {
-            check_turbodot(&first)?;
-            check_root_has_turbodot(&first, options)?;
-            wanted_features = live_features(&first, options)?;
-        }
-        wanted_features.extend(options.features.iter().cloned());
-        let mut json: Value = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features, on_news)? };
+    ///
+    /// Returns with it what cargo says of the whole workspace.
+    pub fn ask(options: &Options, before: Option<&CargoSaid>, on_news: &dyn Fn(CargoNews<'_>)) -> Result<(CargoSaid, Value), String> {
+        let as_before = before.map(|before| before.wanted_features.clone()).filter(|wanted| !wanted.is_empty()).and_then(|wanted| Some((ask_cargo(options, &wanted, on_news).ok()?, wanted)));
+        let as_before = as_before.filter(|(json, wanted)| wanted_features(json, options).is_ok_and(|now| now == *wanted));
+        let (json, wanted_features) = as_before.map_or_else(|| ask_twice(options, on_news), Ok)?;
         let roots: Vec<String> = root_packages(&json, &packages_by_id(&json), options)?.into_iter().map(str::to_string).collect();
-        features::narrow(&mut json, &roots, options, &wanted_features)?;
-        Ok(CargoSaid { json: json.to_string(), wanted_features })
+        let mut narrow: Value = json.clone();
+        features::narrow(&mut narrow, &roots, options, &wanted_features)?;
+        Ok((CargoSaid { json: narrow.to_string(), wanted_features }, json))
     }
+}
+
+/// `Metadata::wanted_features`, by what cargo says with or without them.
+fn wanted_features(json: &Value, options: &Options) -> Result<Vec<String>, String> {
+    let mut wanted: Vec<String> = Vec::new();
+    if options.purpose == Purpose::Run {
+        check_turbodot(json)?;
+        check_root_has_turbodot(json, options)?;
+        wanted = live_features(json, options)?;
+    }
+    wanted.extend(options.features.iter().cloned());
+    Ok(wanted)
+}
+
+fn ask_twice(options: &Options, on_news: &dyn Fn(CargoNews<'_>)) -> Result<(Value, Vec<String>), String> {
+    let first: Value = ask_cargo(options, &[], on_news)?;
+    let wanted: Vec<String> = wanted_features(&first, options)?;
+    Ok((if wanted.is_empty() { first } else { ask_cargo(options, &wanted, on_news)? }, wanted))
 }
 
 impl Metadata {
     #[cfg(test)]
     pub fn read(options: &Options) -> Result<Metadata, String> {
-        Metadata::of(&CargoSaid::ask(options, &|_| ())?, options)
+        Metadata::of(&CargoSaid::ask(options, None, &|_| ())?.0, options)
     }
 
     pub fn of(said: &CargoSaid, options: &Options) -> Result<Metadata, String> {
@@ -298,7 +316,9 @@ impl Metadata {
 
     /// The environment cargo gives a package's build script, but for
     /// `OUT_DIR`.
-    pub fn script_env(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
+    ///
+    /// `cfg`: what `rustc --print cfg` says.
+    pub fn script_env(&self, folder: &Path, cfg: &str) -> Result<Vec<(String, String)>, String> {
         let host: String = self.host.clone();
         let name_of = |words: &str| words.to_uppercase().replace(['-', '.'], "_");
         let mut env: Vec<(String, String)> = self.package_env(folder)?;
@@ -314,7 +334,7 @@ impl Metadata {
         for feature in self.features.get(folder).into_iter().flatten() {
             set(&format!("CARGO_FEATURE_{}", name_of(feature)), "1".into());
         }
-        for (name, values) in cfg_values()? {
+        for (name, values) in cfg_values(cfg) {
             set(&format!("CARGO_CFG_{}", name_of(&name)), values.join(","));
         }
         Ok(env)
@@ -345,16 +365,15 @@ impl Metadata {
     }
 }
 
-/// `rustc --print cfg`: each name with its values.
-fn cfg_values() -> Result<BTreeMap<String, Vec<String>>, String> {
-    let output = Command::new("rustc").args(["--print", "cfg"]).output().map_err(|why| format!("rustc did not start: {why}"))?;
+/// Each name that `rustc --print cfg` says, with its values.
+fn cfg_values(cfg: &str) -> BTreeMap<String, Vec<String>> {
     let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in cfg.lines() {
         let (name, value) = line.split_once('=').unwrap_or((line, ""));
         let values: &mut Vec<String> = all.entry(name.to_string()).or_default();
         values.extend(Some(value.trim_matches('"').to_string()).filter(|it| !it.is_empty()));
     }
-    Ok(all)
+    all
 }
 
 fn ask_cargo(options: &Options, features: &[String], on_news: &dyn Fn(CargoNews<'_>)) -> Result<Value, String> {
@@ -455,13 +474,16 @@ fn live_features(json: &Value, options: &Options) -> Result<Vec<String>, String>
     Ok(found)
 }
 
+/// The first release of TurboDot whose programs run live.
+const FIRST_TURBODOT: &str = "0.7.1";
+
 /// An error for a TurboDot from before a program could run live: with it the
 /// program would open a window of its own, and never take a change.
 fn check_turbodot(json: &Value) -> Result<(), String> {
     let mut packages = json["packages"].as_array().into_iter().flatten();
     match packages.find(|one| one["name"] == "turbodot" && one["metadata"]["rinko"]["run"].is_null()) {
         None => Ok(()),
-        Some(old) => Err(format!("Run live needs a newer TurboDot: this project has {}", text(&old["version"]))),
+        Some(old) => Err(format!("Run live needs TurboDot {FIRST_TURBODOT} or newer. This project uses {}.", text(&old["version"]))),
     }
 }
 
@@ -480,7 +502,7 @@ fn check_root_has_turbodot(json: &Value, options: &Options) -> Result<(), String
         None => Ok(()),
         Some((user, used)) => {
             let [root, user, used] = [packages[root].value, packages[user].value, used].map(|package| text(&package["name"]));
-            Err(format!("Run live needs `{used}` in the Cargo.toml of `{root}` too: only `{user}` has it now"))
+            Err(format!("To use Run live, add `{used}` to the Cargo.toml of `{root}`. Only `{user}` lists `{used}` now."))
         }
     }
 }
@@ -494,7 +516,7 @@ mod tests {
     #[test]
     fn a_turbodot_that_cannot_run_live_is_named() {
         let with = |about: Value| check_turbodot(&json!({ "packages": [{ "name": "log", "version": "0.4.1" }, about] }));
-        assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": null })).unwrap_err(), "Run live needs a newer TurboDot: this project has 0.7.0");
+        assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": null })).unwrap_err(), "Run live needs TurboDot 0.7.1 or newer. This project uses 0.7.0.");
         assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": { "rinko": { "run": "live::run" } } })), Ok(()));
         assert_eq!(with(json!({ "name": "serde", "version": "1.0.0", "metadata": null })), Ok(()));
     }
@@ -508,7 +530,7 @@ mod tests {
             let nodes = [uses("game", of_game), uses("rules", &["turbodot"]), uses("turbodot", &[])];
             check_root_has_turbodot(&json!({ "packages": packages, "resolve": { "root": "game", "nodes": nodes } }), &Options::default())
         };
-        assert_eq!(check(&["rules"]).unwrap_err(), "Run live needs `turbodot` in the Cargo.toml of `game` too: only `rules` has it now");
+        assert_eq!(check(&["rules"]).unwrap_err(), "To use Run live, add `turbodot` to the Cargo.toml of `game`. Only `rules` lists `turbodot` now.");
         assert_eq!(check(&["rules", "turbodot"]), Ok(()));
         assert_eq!(check(&[]), Ok(()));
     }

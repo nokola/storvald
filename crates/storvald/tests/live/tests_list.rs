@@ -94,20 +94,20 @@ fn run_with_tests(place: &Place) -> (FakeRinko, FakeRinko, Program<AppState>) {
     let mut program: Program<AppState> = place.start();
     press_run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
-    wait_for_now(&mut program, "Runs");
+    wait_for_now(&mut program, "App is running");
     assert!(list_ui(&program).is_none() && tests.heard().is_empty(), "nobody asked for them");
     press(&mut program, LIVE.tests);
     wait(&mut program, |_| tests.heard() == ["test --talk <folder>"]);
-    assert_eq!(standing(&program), "Starts");
-    tests.say(r#"{"step":"reads the source"}"#);
-    wait(&mut program, |program| standing(program) == "Reads the source");
+    assert_eq!(standing(&program), "Starting tests…");
+    tests.say(r#"{"step":"reading your app's source"}"#);
+    wait(&mut program, |program| standing(program) == "Reading your app's source…");
     for line in [&list(place), r#"{"runs":{"tests":[0,2]}}"#, &fails(0)] {
         tests.say(line);
     }
-    wait(&mut program, |program| standing(program) == "Runs 1 of 2");
+    wait(&mut program, |program| standing(program) == "1 of 2 tests done");
     tests.say(&passes(2));
     tests.say(RAN);
-    wait(&mut program, |program| standing(program) == "1 fails, 1 passes");
+    wait(&mut program, |program| standing(program) == "1 failed, 1 passed");
     (rinko, tests, program)
 }
 
@@ -133,7 +133,7 @@ fn what_needs_the_person_is_listed_and_runs_again() {
     for line in [r#"{"runs":{"tests":[0]}}"#, &passes(0), RAN] {
         tests.say(line);
     }
-    wait(&mut program, |program| standing(program) == "2 pass");
+    wait(&mut program, |program| standing(program) == "2 passed");
     assert_rows(&program, &["test/0"]);
     press_row(&mut program, "test/0");
     wait(&mut program, |program| page(program).open_files().iter().any(|open| open == "src/sky.rs"));
@@ -150,7 +150,7 @@ fn a_mistake_in_a_test_shows_in_its_list_alone() {
     let of_tests: Value = json!({ "file": as_rinko_names(&place, "src/sky.rs"), "line": 1, "column": 1, "text": "no `star`", "function": null, "is_limit": false });
     rinko.say(&json!({ "mistakes": { "is_held": true, "all": [of_both] } }).to_string());
     tests.say(&json!({ "mistakes": { "is_held": true, "all": [of_both, of_tests] } }).to_string());
-    wait(&mut program, |program| standing(program) == "They wait until this is fixed");
+    wait(&mut program, |program| standing(program) == "Tests will run once you fix this");
     wait(&mut program, |program| live(program).source_of(LIVE.mistakes) == Some("[src/main.rs:2](place:0) expected `u32`"));
     assert_eq!(list_ui(&program).and_then(|ui| ui.source_of(TESTS.mistakes)), Some("[src/sky.rs:1](place:0) no `star`"));
 }
@@ -191,6 +191,6 @@ fn pictures_of_the_tests() {
     let at: PointEpx = list_rect(&drawn.program, TESTS.all).center();
     tap_at(&mut drawn.program, at);
     drawn.save("tests_all", |program| live(program).source_of(LIVE.printed) == Some("Hello from the moon"));
-    tests.say(r#"{"step":"builds the crates the project uses"}"#);
-    drawn.save("tests_building", |program| standing(program).starts_with("Builds"));
+    tests.say(r#"{"step":"building the crates your app uses"}"#);
+    drawn.save("tests_building", |program| standing(program).starts_with("Building"));
 }

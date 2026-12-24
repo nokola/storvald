@@ -14,6 +14,7 @@ use hir_def::nameres::DefMap;
 use hir_def::signatures::{EnumSignature, StructSignature, UnionSignature};
 use hir_def::{AdtId, AssocItemId, BlockIdLt, DefWithBodyId, EnumVariantId, ExpressionStoreOwnerId, HasModule, Lookup, ModuleDefId, ModuleIdLt, StaticId, TraitId};
 use hir_ty::next_solver::{GenericArgs, SolverDefId, TraitRef, Ty};
+use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::GenericArgs as _;
 
@@ -23,7 +24,7 @@ use super::{Instance, What, World, live_crates};
 
 #[derive(Default)]
 pub(super) struct Names<'db> {
-    of: RefCell<FxHashMap<Instance<'db>, String>>,
+    of: RefCell<FxHashMap<Instance<'db>, Name>>,
     modules: RefCell<FxHashMap<ModuleIdLt<'db>, String>>,
     /// Which function a block with items of its own is in.
     block_owners: RefCell<FxHashMap<BlockIdLt<'db>, DefWithBodyId>>,
@@ -37,13 +38,13 @@ impl<'db> World<'db> {
     }
 
     /// The instance's name. The same in every change, and no two share one.
-    pub fn name(&self, instance: &Instance<'db>) -> String {
+    pub fn name(&self, instance: &Instance<'db>) -> Name {
         if let Some(known) = self.names.of.borrow().get(instance) {
-            return known.clone();
+            return *known;
         }
-        let name: String = self.make_name(instance);
+        let name: Name = self.make_name(instance).into();
         if !self.marks.is_inside() {
-            self.names.of.borrow_mut().insert(*instance, name.clone());
+            self.names.of.borrow_mut().insert(*instance, name);
         }
         name
     }

@@ -30,7 +30,7 @@ impl StartedAgain {
         self.is_told = true;
         let names: Vec<String> = self.changed.iter().map(|name| format!("`{name}`")).collect();
         let types: String = if names.is_empty() { String::new() } else { format!("{} changed and ", names.join(", ")) };
-        format!("The program started again, because {types}it couldn't keep its values: {}.", self.why)
+        format!("The program started again, because {types}Rinko couldn't keep the program's values: {}.", self.why)
     }
 }
 
@@ -88,6 +88,7 @@ impl Status {
             }
             News::Ended { code } => self.ended = Some(*code),
             News::Failed(why) => self.failed = Some(why.clone()),
+            News::LostConnection => self.failed = Some("Rinko lost the connection to the program. Ask `start again`".to_string()),
             News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } => {}
         }
     }
@@ -95,9 +96,9 @@ impl Status {
     /// In a few lines, for who works in `folder`.
     pub fn told(&mut self, folder: &Path) -> String {
         let mut out: String = match (self.runs, self.ended) {
-            (true, _) => "It runs".to_string(),
-            (false, Some(Some(code))) => format!("It ended with {code}. Save a change or ask `start again`"),
-            (false, _) => "It crashed. Save a change or ask `start again`".to_string(),
+            (true, _) => "The program runs".to_string(),
+            (false, Some(Some(code))) => format!("The program ended with {code}. Save a change or ask `start again`"),
+            (false, _) => "The program crashed. Save a change or ask `start again`".to_string(),
         };
         match self.changed {
             Some((functions, at)) => _ = writeln!(out, ". Last change {} s ago, {functions} functions.", at.elapsed().as_secs()),
@@ -108,23 +109,23 @@ impl Status {
         }
         if let Some(step) = &self.changes_wait {
             _ = match self.is_read {
-                true => writeln!(out, "Rinko {step}. A change that needs it is not in the program yet."),
-                false => writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that."),
+                true => writeln!(out, "Rinko is {step}. A change that needs that is not in the program yet."),
+                false => writeln!(out, "The program has the code of its last run: Rinko is {step}. Your changes come after that."),
             };
         }
         if self.is_behind {
-            out.push_str("The program does not answer, and your last change is not in it yet. It goes in when the program does, or ask `start again`.\n");
+            out.push_str("The program does not answer. Your last change goes in when the program answers again, or ask `start again`.\n");
         }
         for Mistake { file, line, column, text, is_limit, .. } in &self.mistakes {
             let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };
             let _ = writeln!(out, "{place}{}{text}", if *is_limit { "Rinko can't run " } else { "" });
         }
         if self.is_held {
-            out.push_str("Your last change is not in the program: it waits until these are fixed.\n");
+            out.push_str("Your last change is not in the program: Rinko waits until these mistakes are fixed.\n");
         } else if self.mistakes.iter().any(|mistake| mistake.function.is_some()) {
-            out.push_str("A function with a mistake runs on as it was.\n");
+            out.push_str("A function with a mistake runs with its old code.\n");
         } else if !self.mistakes.is_empty() {
-            out.push_str("The program runs on as it was before that.\n");
+            out.push_str("The program runs on with its old code.\n");
         } else if self.failed.is_none() && self.changes_wait.is_none() {
             out.push_str("No mistakes.\n");
         }
@@ -142,7 +143,7 @@ impl Status {
 }
 
 pub fn told_panic(panic: &Panic, folder: &Path) -> String {
-    let mut out: String = format!("It panicked at {}:{}: {}", from_folder(Path::new(&panic.file), folder), panic.line, panic.message);
+    let mut out: String = format!("The program panicked at {}:{}: {}", from_folder(Path::new(&panic.file), folder), panic.line, panic.message);
     for (name, file, line) in panic.calls.iter().take(6) {
         _ = write!(out, "\n  in {name}, {}:{line}", from_folder(Path::new(file), folder));
     }
@@ -156,11 +157,11 @@ mod tests {
     /// The code of before the last save is not taken for the new one.
     #[test]
     fn a_change_that_waits_is_told_of() {
-        let mut status = Status { runs: true, changes_wait: Some("reads the source".to_string()), ..Status::default() };
-        assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nIt has the code of its last run: Rinko reads the source. Your changes come after that.");
+        let mut status = Status { runs: true, changes_wait: Some("reading your app's source".to_string()), ..Status::default() };
+        assert_eq!(status.told(Path::new("")), "The program runs. No change since the start.\nThe program has the code of its last run: Rinko is reading your app's source. Your changes come after that.");
         status.hear(&News::ChangesWait(None));
-        assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nNo mistakes.");
-        status.hear(&News::ChangesWait(Some("asks cargo".into())));
-        assert!(status.told(Path::new("")).contains("Rinko asks cargo. A change that needs it is not in the program yet."));
+        assert_eq!(status.told(Path::new("")), "The program runs. No change since the start.\nNo mistakes.");
+        status.hear(&News::ChangesWait(Some("checking which crates your app uses".into())));
+        assert!(status.told(Path::new("")).contains("Rinko is checking which crates your app uses. A change that needs that is not in the program yet."));
     }
 }

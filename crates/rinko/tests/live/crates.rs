@@ -65,7 +65,7 @@ fn a_new_dependency_is_built_and_the_program_starts_again_with_it() {
         waits += u32::from(matches!(news, News::ChangesWait(Some(_))));
         matches!(news, News::StartsAgain { .. } | News::Mistakes { .. } | News::Failed(_))
     });
-    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "it uses `itoa` now, so it is another program"), "{news:?}");
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "your app now uses `itoa`"), "{news:?}");
     assert!(waits > 0);
     project.until_shown("at = 1 1001");
     project.save("Cargo.toml", &manifest(name, "no-such-crate-of-ours = \"1\"\n"));
@@ -107,7 +107,7 @@ fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
     assert!(mistakes[0].file.ends_with("units/src/lib.rs") && mistakes[0].line == 2 && mistakes[0].text == "mismatched types", "{mistakes:?}");
     project.save("units/src/lib.rs", &engine("two"));
     let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Failed(_)));
-    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates it uses are built anew, so it is another program"), "{news:?}");
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
     project.until_shown("two");
 }
 

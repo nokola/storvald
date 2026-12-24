@@ -95,11 +95,11 @@ mod tests {
     use super::*;
 
     fn function(name: &str, code: u8) -> Function {
-        Function { name: name.into(), code: vec![code], links: Vec::new(), unwind: Unwind::None, at_panic: AtPanic::default(), file: String::new(), lines: Vec::new(), copied: Vec::new() }
+        Function { name: name.into(), code: vec![code].into(), links: Vec::new(), unwind: Unwind::None, at_panic: AtPanic::default(), file: "".into(), lines: Vec::new(), copied: Vec::new() }
     }
 
     fn data(name: &str, byte: u8) -> Data {
-        Data { name: name.into(), kind: DataKind::Constant, bytes: vec![byte], align: 1, links: Vec::new(), init: None }
+        Data { name: name.into(), kind: DataKind::Constant, bytes: vec![byte].into(), align: 1, links: Vec::new(), init: None }
     }
 
     #[test]

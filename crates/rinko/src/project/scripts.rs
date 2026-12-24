@@ -6,6 +6,7 @@
 //! build script runs again by itself when a file it watches changes: a tenth
 //! of the time.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -15,6 +16,7 @@ use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
 use super::metadata::{Metadata, Options, Purpose};
+use super::quick::Quick;
 use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
 use crate::{tools, written};
@@ -33,6 +35,9 @@ pub struct Prepared {
     pub scripts: FxHashMap<PathBuf, Script>,
     /// Procedural macros: the library each package became.
     pub macros: FxHashMap<PathBuf, PathBuf>,
+    /// What `rustc --print cfg` says, for a script that runs again: to ask then
+    /// would take as long as the script. Empty when the project has none.
+    pub cfg: String,
     /// Whether cargo had to run for it.
     pub has_asked_cargo: bool,
     /// The same for the project's own packages, kept for the next start.
@@ -88,6 +93,7 @@ impl Prepared {
         prepared.take_all(&said, metadata);
         fs::write(folder.join(SAID), &said).map_err(|why| format!("{}: {why}", folder.join(SAID).display()))?;
         prepared.has_asked_cargo = true;
+        prepared.cfg = tools::rustc_cfg(&options.folder)?;
         if let Some(folder) = prepared.missing(metadata) {
             return Err(format!("cargo did not prepare {}:\n{}", folder.display(), mistakes.trim()));
         }
@@ -152,7 +158,7 @@ impl Prepared {
         let mut has_run: bool = false;
         for folder in &self.live_part.folders {
             if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched_time() != script.ran_for) {
-                script.run(folder, metadata)?;
+                script.run(folder, metadata, &self.cfg)?;
                 has_run = true;
             }
         }
@@ -169,7 +175,7 @@ impl Prepared {
     pub fn save(&self) -> Result<(), String> {
         let scripts = self.live_part.folders.iter().filter_map(|folder| Some((folder.display().to_string(), self.scripts.get(folder)?.to_json()))).collect::<serde_json::Map<_, _>>();
         let macros = self.live_part.folders.iter().filter_map(|folder| Some((folder.display().to_string(), json!(self.macros.get(folder)?)))).collect::<serde_json::Map<_, _>>();
-        let text: String = json!({ "scripts": scripts, "macros": macros }).to_string();
+        let text: String = json!({ "scripts": scripts, "macros": macros, "cfg": self.cfg }).to_string();
         fs::write(&self.live_part.file, text).map_err(|why| format!("{}: {why}", self.live_part.file.display()))
     }
 
@@ -185,6 +191,7 @@ impl Prepared {
             let library: PathBuf = library.as_str()?.into();
             self.macros.insert(folder.into(), library.exists().then_some(library)?);
         }
+        self.cfg = kept["cfg"].as_str()?.to_string();
         Some(())
     }
 }
@@ -203,7 +210,7 @@ struct LivePart {
 /// What cargo's answer depends on, but for the files in `sources`.
 fn made_of(metadata: &Metadata, options: &Options, build_folder: &BuildFolder<'_>) -> u64 {
     let Options { purpose, folder, program: _, packages: _, features, cargo_args } = options;
-    written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.wanted_features, build_folder.path(), &metadata.host, include_str!("scripts.rs")))
+    written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.quick.for_saves, build_folder.path(), &metadata.rust, include_str!("scripts.rs")))
 }
 
 /// The files that make cargo's answer another when they change: the scripts
@@ -255,7 +262,9 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, bui
         command.args(["--lib", "--bins", "--tests"]);
     }
     command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).env(IS_PROGRAM_RUNNING, "1");
-    for feature in &metadata.wanted_features {
+    // Not what a dependency wants in a program that runs live: cargo turns that on
+    // for the build script too, and builds all of TurboDot for it.
+    for feature in &options.features {
         command.args(["--features", feature]);
     }
     if let Some(skipper) = skipper {
@@ -277,13 +286,12 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, bui
 /// has no other effect: rustc makes as many as the crate has modules.
 fn settings_of(metadata: &Metadata) -> String {
     let units: u64 = 1_000 + written::number_of(&metadata.workspace_root) % 1_000_000_000;
-    let packages: Vec<String> = metadata.workspace_packages();
-    let (quick, others): (Vec<String>, Vec<String>) = metadata.quick.for_scripts.iter().cloned().partition(|package| packages.contains(package));
-    let settings = packages.iter().map(|package| {
-        let level: &str = if quick.contains(package) { "opt-level = 0\n" } else { "" };
-        format!("[profile.dev.package.\"{package}\"]\n{level}codegen-units = {units}\n")
-    });
-    player_build::quick_settings(&others) + &settings.collect::<String>()
+    let Quick { for_scripts, for_saves, .. } = &metadata.quick;
+    let mut lines: BTreeMap<String, String> = BTreeMap::new();
+    for_scripts.iter().for_each(|package| *lines.entry(package.clone()).or_default() += "opt-level = 0\n");
+    for_saves.iter().for_each(|package| *lines.entry(package.clone()).or_default() += "opt-level = 1\n");
+    metadata.workspace_packages().into_iter().for_each(|package| *lines.entry(package).or_default() += &format!("codegen-units = {units}\n"));
+    lines.iter().map(|(package, lines)| format!("[profile.dev.package.\"{package}\"]\n{lines}")).collect()
 }
 
 impl Script {
@@ -297,12 +305,12 @@ impl Script {
         self.watched.iter().max_by_key(|path| newest_in(path))
     }
 
-    /// Runs the script again, as cargo does.
-    pub fn run(&mut self, folder: &Path, metadata: &Metadata) -> Result<(), String> {
+    /// Runs the script again, as cargo does. `cfg`: see `Prepared`.
+    pub fn run(&mut self, folder: &Path, metadata: &Metadata, cfg: &str) -> Result<(), String> {
         let program: &PathBuf = self.program.as_ref().ok_or("cargo did not say where the build script is")?;
         let ran_for: Option<SystemTime> = self.watched_time();
         let mut command = Command::new(program);
-        command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder)?).env(IS_PROGRAM_RUNNING, "1");
+        command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder, cfg)?).env(IS_PROGRAM_RUNNING, "1");
         let output = command.output().map_err(|why| format!("the build script did not start: {why}"))?;
         let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
         if !output.status.success() {
@@ -417,12 +425,14 @@ mod tests {
             let folder: PathBuf = std::env::temp_dir().join(format!("rinko-{name}-{}", std::process::id()));
             _ = fs::remove_dir_all(&folder);
             let fixture = Fixture { folder };
-            fixture.write("app/Cargo.toml", "[workspace]\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nshout = { path = \"../shout\" }\n");
+            fixture.write("app/Cargo.toml", "[workspace]\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nshout = { path = \"../shout\" }\nengine = { path = \"../engine\" }\n[build-dependencies]\nengine = { path = \"../engine\" }\n");
             fixture.write("app/src/main.rs", "fn main() {}\n");
             fixture.write("app/build.rs", BUILD_SCRIPT);
             fixture.write("app/words.txt", "one");
             fixture.write("shout/Cargo.toml", "[package]\nname = \"shout\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n");
             fixture.write("shout/src/lib.rs", "");
+            fixture.write("engine/Cargo.toml", "[package]\nname = \"engine\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[features]\nlive = []\n[package.metadata.rinko]\nfeatures = [\"live\"]\n");
+            fixture.write("engine/src/lib.rs", "pub const IS_LIVE: bool = cfg!(feature = \"live\");\n");
             fixture
         }
 
@@ -455,6 +465,8 @@ mod tests {
     const BUILD_SCRIPT: &str = r#"fn main() {
     println!("cargo::rerun-if-changed=words.txt");
     println!("cargo::rustc-env=WORD_COUNT=3");
+    println!("cargo::rustc-env=SYSTEM={}", std::env::var("CARGO_CFG_TARGET_OS").unwrap());
+    println!("cargo::rustc-env=HAS_LIVE={}", engine::IS_LIVE);
     let words = std::fs::read_to_string("words.txt").unwrap();
     std::fs::write(std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("words.rs"), words).unwrap();
 }
@@ -495,7 +507,8 @@ mod tests {
         assert!(first.has_asked_cargo);
         assert_eq!((first.scripts.len(), first.macros.len(), written(&first).as_str()), (1, 1, "one"));
         let script: &Script = first.scripts.values().next().unwrap();
-        assert_eq!(script.env, [("WORD_COUNT".to_string(), "3".to_string())]);
+        // What the program gets of `engine`, its script does not.
+        assert_eq!(script.env, [("WORD_COUNT", "3"), ("SYSTEM", std::env::consts::OS), ("HAS_LIVE", "false")].map(|(name, value)| (name.to_string(), value.to_string())));
         assert!(script.watched.iter().eq([&first.live_part.folders.iter().find(|folder| folder.ends_with("app")).unwrap().join("words.txt")]), "{:?}", script.watched);
 
         let second: Prepared = fixture.prepare();
@@ -507,6 +520,7 @@ mod tests {
         let third: Prepared = fixture.prepare();
         assert!(!third.has_asked_cargo);
         assert_eq!(written(&third), "two");
+        assert_eq!(third.scripts.values().next().unwrap().env, script.env);
         assert_eq!(fixture.prepare().scripts, third.scripts);
 
         fixture.write("shout/src/lib.rs", "// another\n");

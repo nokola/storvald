@@ -82,7 +82,7 @@ impl Sources {
             let Some(script) = self.prepared.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
             let before: (Vec<String>, Vec<(String, String)>) = (script.cfgs.clone(), script.env.clone());
             let file: PathBuf = folder.join("build.rs");
-            if let Err(why) = script.run(folder, &self.metadata) {
+            if let Err(why) = script.run(folder, &self.metadata, &self.prepared.cfg) {
                 said.push((file.clone(), mistakes::of_cargo(&why, folder, &file)));
                 continue;
             }

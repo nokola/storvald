@@ -28,24 +28,35 @@ impl fmt::Display for CargoNews<'_> {
     }
 }
 
-/// What `rustc -vV` said, by the folder it was asked in.
-static KNOWN: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+/// What rustc said, by the folder it was asked in and the question.
+static KNOWN: Mutex<Option<HashMap<(PathBuf, &str), String>>> = Mutex::new(None);
 
 /// A `rust-toolchain.toml` changed: rustc has to be asked again.
-pub fn forget_versions() {
+pub fn forget_rustc() {
     *KNOWN.lock().unwrap() = None;
 }
 
-/// What `rustc -vV` says in this folder: a `rust-toolchain.toml` can choose
-/// another Rust there. Asks once: starting rustc takes up to half a second.
+/// What `rustc -vV` says in this folder.
 pub fn rustc_version(folder: &Path) -> Result<String, String> {
+    rustc_says("-vV", folder)
+}
+
+/// What `rustc --print=cfg` says in this folder: what `#[cfg(…)]` finds true.
+pub fn rustc_cfg(folder: &Path) -> Result<String, String> {
+    rustc_says("--print=cfg", folder)
+}
+
+/// In this folder: a `rust-toolchain.toml` can choose another Rust there. Asks
+/// once: starting rustc takes up to half a second.
+fn rustc_says(question: &'static str, folder: &Path) -> Result<String, String> {
     let folder: PathBuf = std::path::absolute(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-    if let Some(known) = KNOWN.lock().unwrap().as_ref().and_then(|known| known.get(&folder)) {
+    let asked: (PathBuf, &str) = (folder, question);
+    if let Some(known) = KNOWN.lock().unwrap().as_ref().and_then(|known| known.get(&asked)) {
         return Ok(known.clone());
     }
-    let version: String = output_of(Command::new("rustc").arg("-vV").current_dir(&folder))?;
-    KNOWN.lock().unwrap().get_or_insert_default().insert(folder, version.clone());
-    Ok(version)
+    let answer: String = output_of(Command::new("rustc").arg(question).current_dir(&asked.0))?;
+    KNOWN.lock().unwrap().get_or_insert_default().insert(asked, answer.clone());
+    Ok(answer)
 }
 
 /// The computer's own target, such as `x86_64-pc-windows-msvc`. `version`:

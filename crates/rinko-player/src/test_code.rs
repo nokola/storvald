@@ -151,7 +151,7 @@ impl Asm {
         }
         let Asm { code, links, call_at, at_panic } = self.bytes(&[0x48, 0x83, 0xc4, 0x28, 0xc3]);
         let unwind: Unwind = unwind(code.len(), !at_panic.calls.is_empty());
-        Function { name: name.into(), code, links, unwind, at_panic, file: format!("{name}.rs"), lines: vec![LineAt { from: 0, within: 0, line: 10 }, LineAt { from: call_at, within: 0, line: 11 }], copied: vec![] }
+        Function { name: name.into(), code: code.into(), links, unwind, at_panic, file: format!("{name}.rs").into(), lines: vec![LineAt { from: 0, within: 0, line: 10 }, LineAt { from: call_at, within: 0, line: 11 }], copied: vec![] }
     }
 }
 
@@ -202,18 +202,18 @@ fn end_part(bytes: &mut Vec<u8>, start: usize) -> usize {
 }
 
 pub fn text(name: &str, text: &str) -> Data {
-    Data { name: name.into(), kind: DataKind::Constant, bytes: text.into(), align: 1, links: Vec::new(), init: None }
+    Data { name: name.into(), kind: DataKind::Constant, bytes: text.as_bytes().to_vec().into(), align: 1, links: Vec::new(), init: None }
 }
 
 /// 4 bytes that `init` fills.
 pub fn made_by(name: &str, kind: DataKind, init: &str) -> Data {
-    Data { name: name.into(), kind, bytes: vec![0; 4], align: 4, links: Vec::new(), init: Some(init.into()) }
+    Data { name: name.into(), kind, bytes: vec![0; 4].into(), align: 4, links: Vec::new(), init: Some(init.into()) }
 }
 
 /// Words with the addresses of these.
 pub fn table(name: &str, of: &[Target]) -> Data {
-    let links = of.iter().enumerate().map(|(at, to)| Link { at: at as u32 * 8, kind: LinkKind::Absolute64, to: to.clone(), add: 0 }).collect();
-    Data { name: name.into(), kind: DataKind::Table, bytes: vec![0; of.len() * 8], align: 8, links, init: None }
+    let links = of.iter().enumerate().map(|(at, to)| Link { at: at as u32 * 8, kind: LinkKind::Absolute64, to: *to, add: 0 }).collect();
+    Data { name: name.into(), kind: DataKind::Table, bytes: vec![0; of.len() * 8].into(), align: 8, links, init: None }
 }
 
 /// `extern "C" fn(to: *mut i32)` that writes this number.

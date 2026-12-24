@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime};
 
 use rinko::project::{Last, Opening, Options, Project, Start};
 use rinko_player::message::Change;
+use rinko_player::name::Name;
 
 /// As in the program people run.
 #[global_allocator]
@@ -52,7 +53,7 @@ fn a_second_start_builds_nothing_and_makes_the_same_code() {
     let ((first, files), (second, files_then)) = (open(&folder), open(&folder));
     assert_eq!(files, files_then);
     let lacks: Change = first.lacks_of(&second).unwrap();
-    let names: Vec<&String> = lacks.functions.iter().map(|one| &one.name).chain(lacks.data.iter().map(|one| &one.name)).take(20).collect();
+    let names: Vec<&Name> = lacks.functions.iter().map(|one| &one.name).chain(lacks.data.iter().map(|one| &one.name)).take(20).collect();
     assert!(is_empty(&lacks), "{} functions and {} pieces of data are not the same: {names:#?}", lacks.functions.len(), lacks.data.len());
 }
 

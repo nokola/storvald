@@ -24,7 +24,7 @@ use turbodot::Waker;
 
 use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
 use crate::live_program::LiveProgram;
-use crate::live_run::{BUILDS_THE_CRATES, Mistake, Panic, capitalized};
+use crate::live_run::{BUILDS_THE_CRATES, Mistake, Panic, step_in_words};
 use crate::own_build::{at_low_priority, end_behind, path_with_rust};
 use crate::rinko_talk::{Heard, Pipes, Talk};
 
@@ -201,28 +201,28 @@ impl Known {
     /// How the tests stand, in a few words.
     pub fn in_words(&self) -> String {
         if self.is_over {
-            return "The tests don't run".to_string();
+            return "Tests stopped".to_string();
         }
         if let Some(step) = &self.step {
-            return if step == BUILDS_THE_CRATES { "Builds the crates the tests use, once".to_string() } else { capitalized(step) };
+            return if step == BUILDS_THE_CRATES { "Building the crates your tests use…".to_string() } else { step_in_words(step) };
         }
         if self.is_running {
-            return format!("Runs {} of {}", self.ended_count, self.round.len());
+            return format!("{} of {} tests done", self.ended_count, self.round.len());
         }
         if self.is_held {
-            return "They wait until this is fixed".to_string();
+            return "Tests will run once you fix this".to_string();
         }
         if !self.has_list {
-            return "Starts".to_string();
+            return "Starting tests…".to_string();
         }
         if self.tests.is_empty() {
             return "No tests yet".to_string();
         }
         let failed: usize = self.failed_count();
         let passed: usize = self.tests.iter().filter(|test| matches!(test.ended, Some(Ended::Passed { .. }))).count();
-        let counts = [(failed, if failed == 1 { "fails" } else { "fail" }), (self.broken_count, if self.broken_count == 1 { "doesn't compile" } else { "don't compile" }), (passed, if passed == 1 { "passes" } else { "pass" })];
+        let counts = [(failed, "failed"), (self.broken_count, if self.broken_count == 1 { "doesn't compile" } else { "don't compile" }), (passed, "passed")];
         let parts: Vec<String> = counts.iter().filter(|(count, _)| *count > 0).map(|(count, what)| format!("{count} {what}")).collect();
-        if parts.is_empty() { "None has run".to_string() } else { parts.join(", ") }
+        if parts.is_empty() { "No test has run yet".to_string() } else { parts.join(", ") }
     }
 }
 
@@ -280,10 +280,9 @@ impl RinkoProcess {
     /// Ends it, and waits for nothing: neither its start nor its end.
     fn end(self: Arc<RinkoProcess>) {
         let end = |how_far: &mut HowFar| if let HowFar::Runs(rinko) = std::mem::replace(how_far, HowFar::IsOver) { end_behind(rinko) };
-        match self.0.try_lock() {
-            Ok(mut how_far) => return end(&mut how_far),
-            // It is being started.
-            Err(_) => {}
+        // One that is locked is being started.
+        if let Ok(mut how_far) = self.0.try_lock() {
+            return end(&mut how_far);
         }
         std::thread::spawn(move || end(&mut self.how_far()));
     }
@@ -372,11 +371,11 @@ mod tests {
     fn a_round_is_followed_from_its_start_to_its_end() {
         let mut now: Known = known(&[]);
         let mut says: Vec<String> = vec![now.in_words()];
-        for line in [r#"{"step":"builds the crates the project uses"}"#, r#"{"step":"reads the source"}"#, LIST, r#"{"runs":{"tests":[0,2]}}"#, FAILS, r#"{"tested":{"test":2,"has_passed":true,"seconds":0.25}}"#, RAN] {
+        for line in [r#"{"step":"building the crates your app uses"}"#, r#"{"step":"reading your app's source"}"#, LIST, r#"{"runs":{"tests":[0,2]}}"#, FAILS, r#"{"tested":{"test":2,"has_passed":true,"seconds":0.25}}"#, RAN] {
             now.take(line);
             says.push(now.in_words());
         }
-        assert_eq!(says, ["Starts", "Builds the crates the tests use, once", "Reads the source", "None has run", "Runs 0 of 2", "Runs 1 of 2", "Runs 2 of 2", "1 fails, 1 passes"]);
+        assert_eq!(says, ["Starting tests…", "Building the crates your tests use…", "Reading your app's source…", "No test has run yet", "0 of 2 tests done", "1 of 2 tests done", "2 of 2 tests done", "1 failed, 1 passed"]);
         assert_eq!(now.tests.iter().map(Test::name).collect::<Vec<&str>>(), ["a_star", "all_stars", "it_lands"]);
         assert_eq!(now.tests[0].ended, Some(Ended::Failed { words: "counts\n\nthread 'sky::tests::a_star' panicked at src/sky.rs:14:9:\n3 stars".to_string(), place: Some(("src/sky.rs".into(), 14)) }));
         assert_eq!((&now.tests[1].ended, &now.tests[2].ended), (&None, &Some(Ended::Passed { seconds: 0.25 })));
@@ -397,13 +396,13 @@ mod tests {
         assert_eq!(known(&[r#"{"tests":[]}"#, RAN]).in_words(), "No tests yet");
         let mistake = r#"{"file":"src/sky.rs","line":3,"column":1,"text":"no `star`","function":null,"is_limit":false}"#;
         let held: Known = known(&[LIST, &format!(r#"{{"mistakes":{{"is_held":true,"all":[{mistake}]}}}}"#)]);
-        assert_eq!((held.in_words().as_str(), held.mistakes.len()), ("They wait until this is fixed", 1));
+        assert_eq!((held.in_words().as_str(), held.mistakes.len()), ("Tests will run once you fix this", 1));
         let broken: Known = known(&[LIST, r#"{"ran":{"passed":0,"failed":0,"still_failing":0,"broken":2,"ignored":1,"left_alone":0,"made_seconds":0.1,"ran_seconds":0.0}}"#]);
         assert_eq!(broken.in_words(), "2 don't compile");
-        let mut gone: Known = known(&[r#"{"step":"asks cargo"}"#]);
+        let mut gone: Known = known(&[r#"{"step":"checking which crates your app uses"}"#]);
         gone.keep_line("error: no `Cargo.toml`".to_string());
         gone.end();
-        assert_eq!((gone.in_words().as_str(), gone.trouble.as_deref()), ("The tests don't run", Some("error: no `Cargo.toml`")));
+        assert_eq!((gone.in_words().as_str(), gone.trouble.as_deref()), ("Tests stopped", Some("error: no `Cargo.toml`")));
     }
 
     #[test]
