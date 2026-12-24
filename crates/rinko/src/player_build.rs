@@ -64,6 +64,8 @@ pub struct PlayerBuilt {
     /// What cargo said about the crates: a line of JSON for each one it built,
     /// and for each build script it ran.
     pub messages: PathBuf,
+    /// What `rustc -vV` says: which Rust the crates are built with.
+    pub rustc: String,
     /// How long each step took. Empty: the player was there already.
     pub steps: Vec<(&'static str, Duration)>,
 }
@@ -74,22 +76,27 @@ const PROGRAM: &str = "rinko-program";
 /// Where the crate `rinko-player` goes when Rinko brings it.
 const PLAYER_FOLDER: &str = "rinko-player";
 
-/// What a dependency is built with, whatever the project says for its own
-/// crates: at full speed, for nobody steps through it. Its checks (`debug_assert!`,
-/// overflow) stay as the project has them.
+/// What Rinko has cargo build, whatever the project says for its own crates.
+/// Nobody steps through it. Its checks (`debug_assert!`, overflow) stay as the
+/// project has them.
 const PROFILE: [&str; 5] = ["incremental=false", "lto=\"off\"", "panic=\"unwind\"", "package.\"*\".opt-level=3", "package.\"*\".debug=false"];
 
 /// The player's own few lines, and `rinko-player`.
 const OWN_PROFILE: [&str; 2] = ["opt-level=3", "debug=false"];
 
-/// How cargo builds dependencies for a player, as arguments. With the same
-/// ones, and in the same folder, cargo finds what it has built already.
+/// How cargo builds for a player, as arguments. With the same ones, and in the
+/// same folder, cargo finds what it has built already.
 ///
 /// `host`: this computer's own target. Named even so, because cargo then keeps
 /// what a program is made of apart from build scripts and derives.
 pub fn cargo_arguments(host: &str) -> Vec<String> {
     let settings = PROFILE.iter().flat_map(|setting| ["--config".to_owned(), format!("profile.dev.{setting}")]);
     ["--target".to_owned(), host.to_owned()].into_iter().chain(settings).collect()
+}
+
+/// Settings for cargo that build these packages soonest (`metadata::Quick`).
+pub fn quick_settings(packages: &[String]) -> String {
+    packages.iter().map(|package| format!("[profile.dev.package.\"{package}\"]\nopt-level = 0\n")).collect()
 }
 
 /// Builds the player, unless the one in `plan.folder` was made of the same.
@@ -99,7 +106,7 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     let host: &str = rustc.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
     let (manifest, source): (String, String) = (manifest(plan), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), rustc: rustc.clone(), steps: Vec::new() };
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
     let note: PathBuf = file("made-of.txt");
@@ -221,7 +228,7 @@ fn cargo(plan: &PlayerPlan, host: &str, table: &Path) -> Command {
 }
 
 /// What the command prints. When it fails: what it says about it.
-fn output_of(command: &mut Command) -> Result<String, String> {
+pub fn output_of(command: &mut Command) -> Result<String, String> {
     let name: String = command.get_program().to_string_lossy().into_owned();
     let output: Output = command.stdin(Stdio::null()).output().map_err(|error| format!("can't start `{name}`: {error}"))?;
     if !output.status.success() {

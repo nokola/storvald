@@ -262,3 +262,67 @@ fn a_future_that_waits_gets_new_code_or_keeps_its_old_code_to_its_end() {
     let last: u32 = number_in(&live.until_printed("number 0 runs ="));
     assert!(last > after, "{last} after {after}");
 }
+
+/// Each of these asks what `<Ship as Shape>::Out` is.
+const SHAPES: &str = r#"
+trait Shape {
+    type Out;
+    fn make(&self) -> Self::Out;
+}
+
+struct Ship;
+
+impl Shape for Ship {
+    type Out = u8;
+    fn make(&self) -> Self::Out {
+        200
+    }
+}
+
+struct Kept<S: Shape> {
+    made: S::Out,
+    end: u8,
+}
+
+fn first() -> usize {
+    let made = Ship.make();
+    size_of_val(&made)
+}
+
+fn second() -> usize {
+    let made = Ship.make();
+    size_of_val(&made)
+}
+
+fn hidden() -> impl Sized {
+    Ship.make()
+}
+
+fn kept() -> usize {
+    let kept = Kept::<Ship> { made: Ship.make(), end: 1 };
+    size_of_val(&kept) + usize::from(kept.end)
+}
+
+fn size_of_made<S: Shape>(shape: &S) -> usize {
+    size_of_val(&shape.make())
+}
+
+fn main() {
+    loop {
+        println!("sizes = {} {} {} {} {}", first(), second(), size_of_val(&hidden()), size_of_made(&Ship), kept());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+
+/// Red when a function is kept that another one's answer was good enough for
+/// (`solver::forget_solved`): it goes on with the type from before the edit.
+#[test]
+fn every_function_knows_of_another_associated_type() {
+    let mut live = Live::start("live-shapes", SHAPES);
+    live.until_printed("sizes = 1 1 1 1 3");
+    live.edit("type Out = u8;", "type Out = u32;");
+    live.until_printed("sizes = 4 4 4 4 9");
+    live.edit("type Out = u32;", "type Out = u64;");
+    live.until_printed("sizes = 8 8 8 8 17");
+}

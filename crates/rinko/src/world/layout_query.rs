@@ -37,6 +37,7 @@ use super::fill::fill;
 use super::futures::{CoroutineId, kept_of};
 use super::layout_plain;
 use crate::build::{FIRST_WAIT, state_type};
+use crate::solver::forget_solved;
 use crate::steps::Kept;
 
 /// A variant's place among its enum's, from 0.
@@ -295,6 +296,7 @@ impl<'db> Query<'db> {
 
     /// With the types that `T::Item` and the like stand for.
     fn without_aliases(&self, ty: Ty<'db>) -> Ty<'db> {
+        forget_solved(self.db);
         let infcx = DbInterner::new_with(self.db, self.env.krate).infer_ctxt().build(TypingMode::PostAnalysis);
         fill(&infcx, self.env.as_ref(self.db), ty, GenericArgs::empty()).unwrap_or(ty)
     }

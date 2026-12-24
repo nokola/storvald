@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use base_db::{Crate, CrateBuilderId, CrateGraphBuilder, CrateWorkspaceData, DependencyBuilder, Env, ProcMacroLoadingError, TargetKind};
+use base_db::{Crate, CrateBuilderId, CrateGraphBuilder, CrateOrigin, CrateWorkspaceData, DependencyBuilder, Env, ProcMacroLoadingError, TargetKind};
 use cfg::{CfgAtom, CfgDiff, CfgOptions};
 use hir_expand::proc_macro::ProcMacrosBuilder;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
@@ -14,15 +14,19 @@ use intern::Symbol;
 use proc_macro_api::client::ProcMacroClient;
 use project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspace, RustLibSource};
 use rustc_hash::{FxHashMap, FxHashSet};
+use span::Edition;
 use triomphe::Arc;
 
 use super::convert::Taker;
 use super::files::{self, Files, Folder, Texts};
 use super::metadata::{Metadata, Options};
 use super::scripts::Prepared;
+use crate::layouts;
 
 pub struct Loaded {
     pub db: RootDatabase,
+    /// The crate of `layouts::TYPES`, when it was asked for.
+    pub layout_types: Option<Crate>,
     pub files: Files,
     /// The crate with `main`.
     pub program: Crate,
@@ -46,7 +50,9 @@ pub fn workspace(options: &Options, features: &[String]) -> Result<ProjectWorksp
     ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))
 }
 
-pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepared) -> Result<Loaded, String> {
+/// `layout_types`: the file with `layouts::TYPES`, to have them as a crate
+/// beside the project's.
+pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>) -> Result<Loaded, String> {
     let mut files = Files::default();
     let (graph, _) = workspace.to_crate_graph(&mut |path| Some(files.add(path.as_ref(), false)), &FxHashMap::default());
     let kept = Kept::choose(&graph, &files, metadata)?;
@@ -68,12 +74,14 @@ pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepar
     for (path, is_live, text) in texts {
         found.push((files.add(&path, is_live), text));
     }
+    let layout_types: Option<vfs::FileId> = layout_types.map(|path| files.add(path, false));
+    found.extend(layout_types.map(|id| (id, layouts::TYPES.to_string())));
     change.set_roots(files.source_roots());
     for (id, text) in found {
         // Only the standard library has any of the places it looks for.
         change.change_file(id, Some(crate::build::library::readable(&text).unwrap_or(text)));
     }
-    let (built, loaded_macros) = kept.build(&graph, workspace, prepared, macros.as_ref());
+    let (built, loaded_macros) = kept.build(&graph, workspace, prepared, macros.as_ref(), layout_types);
     change.set_crate_graph(built);
     change.set_proc_macros(loaded_macros);
 
@@ -82,7 +90,8 @@ pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepar
     db.apply_change(change);
 
     let (program, live, takers) = kept.find_in(&db, &graph, metadata);
-    Ok(Loaded { db, files, program, live, takers, _macros: macros })
+    let layout_types: Option<Crate> = layout_types.and_then(|file| base_db::all_crates(&db).iter().copied().find(|krate| krate.data(&db).root_file_id == file));
+    Ok(Loaded { db, layout_types, files, program, live, takers, _macros: macros })
 }
 
 fn start_macros(workspace: &ProjectWorkspace) -> Result<ProcMacroClient, String> {
@@ -178,8 +187,9 @@ impl Kept {
         folders
     }
 
-    /// The same crates in a graph of their own.
-    fn build(&self, graph: &CrateGraphBuilder, workspace: &ProjectWorkspace, prepared: &Prepared, server: Option<&ProcMacroClient>) -> (CrateGraphBuilder, ProcMacrosBuilder) {
+    /// The same crates in a graph of their own, and one of the file
+    /// `layout_types`, which uses the standard library alone.
+    fn build(&self, graph: &CrateGraphBuilder, workspace: &ProjectWorkspace, prepared: &Prepared, server: Option<&ProcMacroClient>, layout_types: Option<vfs::FileId>) -> (CrateGraphBuilder, ProcMacrosBuilder) {
         let about = Arc::new(CrateWorkspaceData { target: workspace.target.clone(), toolchain: workspace.toolchain.clone() });
         let mut built = CrateGraphBuilder::default();
         let mut new_ids: FxHashMap<CrateBuilderId, CrateBuilderId> = FxHashMap::default();
@@ -213,6 +223,15 @@ impl Kept {
                 let edge = DependencyBuilder::with_prelude(edge.name.clone(), new_ids[&edge.crate_id], is_prelude, is_sysroot);
                 // Cargo has refused a circle already.
                 let _ = built.add_dep(new_ids[from], edge);
+            }
+        }
+        if let Some(file) = layout_types {
+            let program = &graph[self.program];
+            let cfg: CfgOptions = self.cfg_of(&program.cfg_options, false, &[]);
+            let origin = CrateOrigin::Local { repo: None, name: None };
+            let types: CrateBuilderId = built.add_crate_root(file, Edition::Edition2024, None, None, cfg, None, Env::default(), origin, Vec::new(), TargetKind::Lib { is_proc_macro: false }, program.basic.proc_macro_cwd.clone(), about);
+            for edge in self.edges[&self.program].iter().filter(|edge| Flags::of(edge).is_sysroot) {
+                let _ = built.add_dep(types, DependencyBuilder::with_prelude(edge.name.clone(), new_ids[&edge.crate_id], Flags::of(edge).is_prelude, true));
             }
         }
         (built, macros.into_iter().collect())

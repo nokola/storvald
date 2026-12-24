@@ -46,6 +46,7 @@ pub struct Metadata {
     /// Features that dependencies want in a live program: `turbodot/live`.
     /// Every call of cargo gets them.
     pub wanted_features: Vec<String>,
+    pub quick: Quick,
     /// Every package's folder, by cargo's id for it.
     pub folders: FxHashMap<String, PathBuf>,
     /// What each live package's code may name, by its folder: not what only
@@ -114,6 +115,7 @@ impl Metadata {
             package: text(&packages[root].value["name"]),
             program,
             wanted_features,
+            quick: Quick::of(json, &packages, &live),
             folders: packages.iter().map(|(id, package)| (id.to_string(), package.folder.clone())).collect(),
             names: live.iter().map(|id| (folder_of(id), dependencies(json, id).into_iter().map(|(name, _)| name).collect())).collect(),
             described: packages.values().map(|package| (package.folder.clone(), package.value.clone())).collect(),
@@ -289,10 +291,16 @@ fn root_package<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>,
 /// Each dependency a program has when it runs: the name its code uses, and
 /// the package.
 fn dependencies<'a>(json: &'a Value, id: &str) -> Vec<(String, &'a str)> {
+    dependencies_of_kind(json, id, "null")
+}
+
+/// `kind`: `build`, or `null` for those the package's own code uses, as cargo
+/// has it.
+fn dependencies_of_kind<'a>(json: &'a Value, id: &str, kind: &str) -> Vec<(String, &'a str)> {
     let nodes = json["resolve"]["nodes"].as_array().into_iter().flatten();
     let Some(node) = nodes.into_iter().find(|node| node["id"].as_str() == Some(id)) else { return Vec::new() };
     let all = node["deps"].as_array().into_iter().flatten();
-    all.filter(|one| one["dep_kinds"].as_array().into_iter().flatten().any(|kind| kind["kind"].is_null()))
+    all.filter(|one| one["dep_kinds"].as_array().into_iter().flatten().any(|one| one["kind"].as_str().unwrap_or("null") == kind))
         .filter_map(|one| Some((text(&one["name"]), one["pkg"].as_str()?)))
         .collect()
 }
@@ -315,6 +323,54 @@ fn live_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>
         next += 1;
     }
     live
+}
+
+/// Packages whose build needs no `opt-level`, as `serde_derive@1.0.228`: they
+/// are done sooner without, and are not in the program.
+///
+/// cargo builds a package's crate and its build script with one level, and
+/// tells the script which. So what both builds have must have the same level
+/// in both, or cargo builds it, or runs the script, again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Quick {
+    /// In the player's build.
+    pub for_player: Vec<String>,
+    /// In the build of the project's own scripts and macros.
+    pub for_scripts: Vec<String>,
+}
+
+impl Quick {
+    fn of(json: &Value, packages: &FxHashMap<&str, Package<'_>>, live: &[&str]) -> Quick {
+        let has = |id: &str, kind: &str| packages.get(id).is_some_and(|package| package.value["targets"].as_array().into_iter().flatten().any(|target| target["kind"][0] == kind));
+        // All that `from` uses, with itself.
+        let closure = |from: Vec<String>, uses: &dyn Fn(&str) -> Vec<String>| {
+            let mut seen: FxHashSet<String> = from.iter().cloned().collect();
+            let mut left: Vec<String> = from;
+            while let Some(id) = left.pop() {
+                left.extend(uses(&id).into_iter().filter(|id| seen.insert(id.clone())));
+            }
+            seen
+        };
+        let runs_with = |id: &str| dependencies(json, id).into_iter().map(|(_, id)| id.to_string()).collect::<Vec<_>>();
+        let is_built_with = |id: &str| dependencies_of_kind(json, id, "build").into_iter().map(|(_, id)| id.to_string()).collect::<Vec<_>>();
+        let live: Vec<String> = live.iter().map(|id| id.to_string()).collect();
+        // What macros are made of runs in rustc.
+        let program: FxHashSet<String> = closure(live.clone(), &|id| runs_with(id).into_iter().filter(|id| !has(id, "proc-macro")).collect());
+        let players: Vec<String> = program.iter().filter(|id| !live.contains(id)).cloned().collect();
+        let builds_player: FxHashSet<String> = closure(
+            players.iter().flat_map(|id| is_built_with(id).into_iter().chain(runs_with(id).into_iter().filter(|id| has(id, "proc-macro")))).collect(),
+            &|id| [runs_with(id), is_built_with(id)].concat(),
+        );
+        let named = |is_quick: &dyn Fn(&str) -> bool| {
+            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| format!("{}@{}", text(&package.value["name"]), text(&package.value["version"]))).collect();
+            names.sort();
+            names
+        };
+        Quick {
+            for_player: named(&|id| builds_player.contains(id) && !program.contains(id)),
+            for_scripts: named(&|id| !program.contains(id) || !(builds_player.contains(id) || has(id, "custom-build"))),
+        }
+    }
 }
 
 fn program_of(package: &Value, options: &Options) -> Result<(String, PathBuf), String> {
@@ -504,6 +560,28 @@ mod tests {
         assert_eq!(short.starts_with(std::env::temp_dir()), cfg!(windows));
         assert_eq!(short, short_folder(folder(120)));
         assert_ne!(short, short_folder(folder(121)));
+    }
+
+    /// The program is `app` and `engine`. `engine` has a build script, made
+    /// with `cc`, and a derive, made with `syn`. `bits` is in the program and
+    /// in `cc`; `plain` is in the program and in the script of `app`, which
+    /// uses `painter` too.
+    #[test]
+    fn what_is_not_in_the_program_is_built_quickly_in_both_builds() {
+        let package = |name: &str, kinds: &[&str]| json!({ "id": name, "name": name, "version": "1.0.0", "manifest_path": format!("/{name}/Cargo.toml"), "targets": kinds.iter().map(|kind| json!({ "kind": [kind] })).collect::<Vec<_>>() });
+        let uses = |id: &str, runs_with: &[&str], is_built_with: &[&str]| {
+            let named = |names: &[&str], kind: Value| names.iter().map(|name| json!({ "name": name, "pkg": name, "dep_kinds": [{ "kind": kind }] })).collect::<Vec<_>>();
+            let all: Vec<Value> = [named(runs_with, Value::Null), named(is_built_with, json!("build"))].concat();
+            json!({ "id": id, "deps": all })
+        };
+        let json: Value = json!({
+            "packages": [package("app", &["bin", "custom-build"]), package("engine", &["lib", "custom-build"]), package("derive", &["proc-macro"]), package("syn", &["lib"]), package("cc", &["lib"]), package("bits", &["lib"]), package("plain", &["lib"]), package("painter", &["lib"])],
+            "resolve": { "nodes": [uses("app", &["engine", "plain"], &["plain", "painter"]), uses("engine", &["bits", "derive"], &["cc"]), uses("derive", &["syn"], &[]), uses("cc", &["bits"], &[])] },
+        });
+        let versions = |names: &[&str]| names.iter().map(|name| format!("{name}@1.0.0")).collect::<Vec<_>>();
+        let quick: Quick = Quick::of(&json, &packages_by_id(&json), &["app"]);
+        assert_eq!(quick.for_player, versions(&["cc", "derive", "syn"]));
+        assert_eq!(quick.for_scripts, versions(&["cc", "derive", "painter", "plain", "syn"]));
     }
 
     #[test]

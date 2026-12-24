@@ -35,6 +35,7 @@ use syntax::{SourceFile, TextRange};
 use vfs::FileId;
 
 use crate::code::{self, Speed, Target};
+use crate::layouts::{self, Layouts};
 use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::refusal::Refusal;
 use crate::steps::Span;
@@ -114,9 +115,18 @@ impl Project {
         });
         let ((player, prepared), workspace) = (built?, workspace?);
         on_step("reads the source");
-        let loaded: Loaded = load::load(&workspace, &metadata, &prepared)?;
+        let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.root), &player.rustc);
+        let layout_types: Option<PathBuf> = layouts.ask()?;
+        let (loaded, from_rustc) = std::thread::scope(|scope| {
+            let from_rustc = scope.spawn(|| layout_types.as_deref().map(layouts::ask_rustc).transpose());
+            (load::load(&workspace, &metadata, &prepared, layout_types.as_deref()), from_rustc.join().expect("asking rustc does not panic"))
+        });
+        let (loaded, from_rustc): (Loaded, Option<String>) = (loaded?, from_rustc?);
         prime::prime(&loaded.db, &base_db::all_crates(&loaded.db));
         let compiled = symbols::Compiled::read(&player.names).map_err(|why| format!("{}: {why}", player.names.display()))?;
+        if let (Some(types), Some(from_rustc)) = (loaded.layout_types, &from_rustc) {
+            layouts.compare(&loaded.db, types, &compiled, from_rustc)?;
+        }
         Ok(Project {
             metadata,
             prepared,
@@ -363,11 +373,50 @@ fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
     let own: PathBuf = metadata.own_dir();
     Ok(PlayerPlan {
         dependencies: metadata.compiled.iter().enumerate().map(|(at, package)| package.manifest_line(&format!("d{at}"))).collect(),
-        extra_tables: metadata.extra_tables.clone(),
+        extra_tables: format!("{}\n{}", metadata.extra_tables, player_build::quick_settings(&metadata.quick.for_player)),
         lock: Some(metadata.workspace_root.join("Cargo.lock")).filter(|lock| lock.exists()),
         run: metadata.compiled.iter().enumerate().find_map(|(at, package)| Some(format!("d{at}::{}", package.run.as_ref()?))),
         player_crate: metadata.player_crate()?,
         folder: own.join("player").join(&metadata.package),
         target_dir: metadata.build_dir(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With this rustc, and with one that puts some things elsewhere.
+    #[test]
+    fn a_rust_with_other_layouts_is_noticed() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-layouts-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("Cargo.toml"), "[workspace]\n[package]\nname = \"layouts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").unwrap();
+        std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
+        let options = Options { folder: folder.clone(), ..Options::default() };
+        let metadata: Metadata = Metadata::read(&options).unwrap();
+        let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap()).unwrap();
+        let layouts = Layouts::new(&folder, &player.rustc);
+        let types: PathBuf = layouts.ask().unwrap().unwrap();
+        let from_rustc: String = layouts::ask_rustc(&types).unwrap();
+        let loaded: Loaded = load::load(&load::workspace(&options, &[]).unwrap(), &metadata, &Prepared::default(), Some(&types)).unwrap();
+        let compiled = symbols::Compiled::read(&player.names).unwrap();
+        let compare = |from_rustc: &str| layouts.compare(&loaded.db, loaded.layout_types.unwrap(), &compiled, from_rustc);
+
+        assert!(from_rustc.lines().count() > 150);
+        for (old, new) in [
+            ("size\tInC\t24 8", "size\tInC\t32 8"),
+            ("small=4 big=0 value=5", "small=0 big=4 value=8"),
+            ("variant\tOption<High>\t1 1 None\t1 ", "variant\tOption<High>\t1 1 None\t2 "),
+            ("closure\tsmall_last\t16 8", "closure\tsmall_last\t24 8"),
+        ] {
+            assert!(from_rustc.contains(old), "{old}");
+            let why: String = compare(&from_rustc.replace(old, new)).unwrap_err();
+            assert!(why.contains(" doesn't know Rust 1.") && why.lines().count() > 1, "{why}");
+            assert!(layouts.ask().unwrap().is_some(), "asks again after `{new}`");
+        }
+        compare(&from_rustc).unwrap();
+        assert_eq!(layouts.ask().unwrap(), None);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

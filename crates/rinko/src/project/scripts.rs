@@ -74,7 +74,7 @@ impl Prepared {
             return Ok(prepared);
         }
         let begun: SystemTime = SystemTime::now();
-        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper)?;
+        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, &folder.join("scripts-settings.toml"))?;
         prepared.take_all(&said, metadata);
         prepared.has_asked_cargo = true;
         if let Some(folder) = prepared.missing(metadata) {
@@ -224,13 +224,16 @@ fn is_built(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "target" || name == ".git")
 }
 
-/// What cargo said, and the mistakes it found. With the player's own
-/// arguments and in its folder: what that build has made, such as `syn`, is
-/// there already.
-fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>) -> Result<(String, String), String> {
+/// What cargo said, and the mistakes it found. In the player's build folder:
+/// what that build has made, such as `syn`, is there already.
+///
+/// `quick_settings`: a file to write them to. They are too many for a command
+/// line.
+fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, quick_settings: &Path) -> Result<(String, String), String> {
+    fs::write(quick_settings, player_build::quick_settings(&metadata.quick.for_scripts)).map_err(|why| format!("{}: {why}", quick_settings.display()))?;
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.args(["check", "--quiet", "--message-format=json", "--package", &metadata.package, "--target-dir"]).arg(metadata.build_dir());
-    command.args(player_build::cargo_arguments(&metadata::host()?)).args(&options.cargo_args).current_dir(&options.folder);
+    command.args(player_build::cargo_arguments(&metadata::host()?)).arg("--config").arg(quick_settings).args(&options.cargo_args).current_dir(&options.folder);
     for feature in &metadata.wanted_features {
         command.args(["--features", feature]);
     }

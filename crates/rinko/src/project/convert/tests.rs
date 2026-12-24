@@ -51,7 +51,7 @@ static PROJECT: LazyLock<Mutex<Project>> = LazyLock::new(|| {
     let options = Options { folder: folder.clone(), ..Options::default() };
     let metadata: Metadata = Metadata::read(&options).unwrap();
     let workspace = load::workspace(&options, &[]).unwrap();
-    let loaded: Loaded = load::load(&workspace, &metadata, &Prepared::default()).unwrap();
+    let loaded: Loaded = load::load(&workspace, &metadata, &Prepared::default(), None).unwrap();
     let paths = Paths::new(&loaded.live);
     Mutex::new(Project { loaded, folder, paths })
 });
