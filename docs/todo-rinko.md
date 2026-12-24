@@ -86,6 +86,10 @@ seven other builds running):
 | a mistake, then its mend | the app runs on | - |
 | a panic, then its mend | the picture stays, with a box over it | - |
 
+A second start with nothing changed shows the program after 0.1 to 0.3 s,
+with the code of last time; what you save meanwhile comes in once Rinko has
+read the source behind it (2026-12-24, `project/last.rs`).
+
 How busy the PC is decides these. The same edit of a function's body, five
 times in a row (evening of 2026-12-23): 18 and 20 ms between other people's
 builds, 250 and 590 ms during them, always for one function made anew. So
@@ -126,8 +130,8 @@ A start of the app template with its crates built (release Rinko, PC at
 names and trait implementations of 287 crates 12 s, machine code of 1,869
 functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
 names would. Since a panic drops what it passes (`143a1fd0`) a start makes
-12,923 pieces in place of 1,869, most of them drops of types that compiled
-crates own: w3 looks at calling the compiled ones. Before all cores did the names it took 40 to 62 s. A new
+12,923 pieces in place of 1,869. 11,135 of them hang on one line of TurboDot,
+which holds the whole `Program` while live code can panic: being mended. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
 Rinko runs a project live on Linux too (GitHub's first run of `rinko.yml`,
@@ -152,7 +156,7 @@ Written side by side, each in a copy of the repository under
 |---|---|---|
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
-| w3 | the player and its build | joined, with the check of memory layouts at each start; next: a start with the code of last time, one build folder for all projects, then a faster first start |
+| w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; next: that folder is cleared by itself, a start with the old code when files changed since, and reading the source sooner (35 s of processor time for the app template) |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
@@ -571,7 +575,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 17 | **Run live** on a run that is over starts it again. **Stop** ends the app and Rinko; when the app hangs, the first press ends only the function that hangs | - | `live_run.rs` |
   | 18 | The line about **Run live** in `CHANGELOG.md` waited until Storvald comes with Rinko, which it does since 2026-12-23 | People would have looked for a button they don't have | - |
   | 19 | A future that waits goes on with its old code to its end when an edit changed what it keeps; one that keeps a value of a changed struct starts the program again | Nobody can reach into it to convert the value | - |
-  | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder (being built) | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
+  | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder. Built 2026-12-24 | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
   | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two mends of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |
   | 22 | Each push that changes Rinko publishes it into the pre-release, for each system where it passed its trial (`rinko.yml`) | As Storvald itself; people with **Pre-release** picked try it first | the job `publish` in `rinko.yml` |
   | 23 | One way to make machine code, the best one, in place of a quick first one and a better one behind it | A round takes 0.1 ms a function longer, which nobody feels, and there is one thing to maintain | - |

@@ -1,0 +1,106 @@
+//! The folder cargo builds other people's crates in: one for all projects of
+//! this computer, so that the second project has them at once.
+//!
+//! Everything in it can be made again: it may be deleted at any time.
+
+use std::cell::RefCell;
+use std::fs::{self, File, TryLockError};
+use std::path::{Path, PathBuf};
+
+/// Names another place for it.
+///
+/// WARNING: a short one on Windows. Microsoft's linker and C compiler open no
+/// file whose path is longer than 260 characters, and cargo's names in a build
+/// folder take up to 150.
+const MOVED_TO: &str = "RINKO_BUILD";
+
+/// The build folder in the hands of one Rinko.
+pub struct BuildFolder<'a> {
+    path: PathBuf,
+    /// Runs when another Rinko builds in it: this one waits until that is
+    /// done.
+    on_wait: &'a dyn Fn(),
+    held: RefCell<Option<File>>,
+}
+
+impl<'a> BuildFolder<'a> {
+    /// The one of this computer's user.
+    pub fn of_user(on_wait: &'a dyn Fn()) -> Result<BuildFolder<'a>, String> {
+        let from = |name: &str| std::env::var_os(name).filter(|path| !path.is_empty()).map(PathBuf::from);
+        let caches = || match std::env::consts::OS {
+            "windows" => from("LOCALAPPDATA"),
+            "macos" => Some(from("HOME")?.join("Library/Caches")),
+            _ => from("XDG_CACHE_HOME").or_else(|| Some(from("HOME")?.join(".cache"))),
+        };
+        let is_writable = |folder: &PathBuf| fs::create_dir_all(folder).is_ok();
+        let usual = || caches().map(|caches| caches.join("rinko/build")).filter(is_writable);
+        let path: PathBuf = from(MOVED_TO).or_else(usual).unwrap_or_else(|| std::env::temp_dir().join("rinko/build"));
+        let path: PathBuf = std::path::absolute(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        Ok(BuildFolder::at(path, on_wait))
+    }
+
+    pub fn at(path: PathBuf, on_wait: &'a dyn Fn()) -> BuildFolder<'a> {
+        BuildFolder { path, on_wait, held: RefCell::default() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Keeps every other Rinko from building in the folder until `self` is
+    /// dropped.
+    ///
+    /// Needed although cargo has a lock of its own: that one ends with cargo.
+    /// Rinko reads the crates after it, while another project's cargo could
+    /// write them again, and cargo has one name for the finished program of
+    /// every project.
+    pub fn hold(&self) -> Result<(), String> {
+        let mut held = self.held.borrow_mut();
+        if held.is_none() {
+            let lock: PathBuf = self.path.join("rinko.lock");
+            let file: File = lock_file(&lock, self.on_wait).map_err(|why| format!("can't lock `{}`: {why}", lock.display()))?;
+            *held = Some(file);
+        }
+        Ok(())
+    }
+}
+
+fn lock_file(path: &Path, on_wait: &dyn Fn()) -> std::io::Result<File> {
+    fs::create_dir_all(path.parent().unwrap_or(path))?;
+    let file: File = File::options().create(true).truncate(false).write(true).open(path)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            on_wait();
+            file.lock()?;
+        }
+        Err(TryLockError::Error(why)) => return Err(why),
+    }
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn one_waits_for_the_other_and_says_so() {
+        let path: PathBuf = std::env::temp_dir().join(format!("rinko-hold-{}", std::process::id()));
+        let nobody = || panic!("nobody is in it");
+        let first = BuildFolder::at(path.clone(), &nobody);
+        first.hold().unwrap();
+        first.hold().unwrap();
+        let (waits, is_waiting) = mpsc::channel();
+        let second = std::thread::spawn({
+            let path: PathBuf = path.clone();
+            move || BuildFolder::at(path, &|| waits.send(()).unwrap()).hold().unwrap()
+        });
+        is_waiting.recv().unwrap();
+        assert!(!second.is_finished());
+        drop(first);
+        second.join().unwrap();
+        fs::remove_dir_all(&path).unwrap();
+    }
+}

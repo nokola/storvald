@@ -25,17 +25,46 @@ pub fn note(note: &Path, made_of: u64, files: &[PathBuf], begun: SystemTime) -> 
 /// Whether the note is there, was written for the same, and no file of it
 /// changed.
 pub fn still_holds(note: &Path, made_of: u64) -> bool {
-    let Ok(text) = fs::read_to_string(note) else { return false };
-    let mut lines = text.lines();
+    fs::read_to_string(note).is_ok_and(|text| text.lines().next() == Some(&format!("{made_of:016x}")) && have_same_times(&text))
+}
+
+/// Whether the note is there, whatever it was written for, and no file of it
+/// changed.
+pub fn files_hold(note: &Path) -> bool {
+    fs::read_to_string(note).is_ok_and(|text| have_same_times(&text))
+}
+
+/// `text`: a note.
+fn have_same_times(text: &str) -> bool {
     let is_same_file = |line: &str| line.split_once(' ').is_some_and(|(time, file)| time_of(Path::new(file)).is_some_and(|now| now.to_string() == time));
-    lines.next() == Some(&format!("{made_of:016x}")) && lines.all(is_same_file)
+    text.lines().skip(1).all(is_same_file)
+}
+
+/// Which version of a file this is, told without reading it: how long it is,
+/// and when it was written, in nanoseconds since 1970.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Stamp {
+    pub bytes: u64,
+    pub nanoseconds: u64,
+}
+
+rinko_player::encoded_structs! {
+    Stamp { bytes, nanoseconds }
+}
+
+impl Stamp {
+    /// `None`: there is no such file.
+    pub fn of(file: &Path) -> Option<Stamp> {
+        let about = fs::metadata(file).ok()?;
+        Some(Stamp { bytes: about.len(), nanoseconds: nanoseconds(about.modified().ok()?) as u64 })
+    }
 }
 
 fn time_of(file: &Path) -> Option<u128> {
     fs::metadata(file).and_then(|about| about.modified()).ok().map(nanoseconds)
 }
 
-fn nanoseconds(time: SystemTime) -> u128 {
+pub fn nanoseconds(time: SystemTime) -> u128 {
     time.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos())
 }
 

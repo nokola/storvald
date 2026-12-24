@@ -63,6 +63,7 @@ cranelift-native = "0.139.1"
 gimli = { version = "0.33", default-features = false, features = ["write", "std"] }
 salsa = { version = "0.28.7", default-features = false, features = ["macros", "inventory"] }
 rustc-stable-hash = "0.1.2"
+mimalloc = "3.7.3"
 
 # With two changes of ours: vendor/README.md.
 [patch.crates-io]

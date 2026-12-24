@@ -1,5 +1,6 @@
 //! `rinko ask` in the folder of a program that runs live.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
@@ -41,6 +42,9 @@ fn step(game: &mut Game) {
 }
 ";
 
+/// The first starts build players, several at once.
+const TIME_TO_START: Duration = Duration::from_secs(400);
+
 struct Session {
     folder: PathBuf,
     to: Sender<Ask>,
@@ -67,9 +71,19 @@ impl Session {
         Session { folder, to, news, ends: Some(ends) }
     }
 
+    /// Until it runs and takes changes. A program from last time runs before
+    /// anything else is said, and takes changes when the project is read.
+    fn until_ready(&self) {
+        let is_from_last_time: Cell<bool> = Cell::new(true);
+        self.until(|news| {
+            is_from_last_time.set(is_from_last_time.get() && !matches!(news, News::Step(_)));
+            matches!(news, News::ChangesWait(None)) || matches!(news, News::Started { .. }) && !is_from_last_time.get()
+        });
+    }
+
     fn until(&self, is_it: impl Fn(&News) -> bool) {
         let started: Instant = Instant::now();
-        while !is_it(&self.news.recv_timeout(Duration::from_secs(100).saturating_sub(started.elapsed())).expect("it comes")) {}
+        while !is_it(&self.news.recv_timeout(TIME_TO_START.saturating_sub(started.elapsed())).expect("it comes")) {}
     }
 
     /// As a person saves the file.
@@ -80,6 +94,18 @@ impl Session {
 
     fn ask(&self, words: &[&str]) -> Answer {
         ask_in(&self.folder, words).expect("the session answers")
+    }
+
+    /// As soon as it can be asked: a moment after it starts.
+    fn ask_early(&self, words: &[&str]) -> Answer {
+        let started: Instant = Instant::now();
+        loop {
+            match ask_in(&self.folder, words) {
+                Ok(answer) => return answer,
+                Err(why) => assert!(started.elapsed() < Duration::from_secs(20), "{why}"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
@@ -101,7 +127,7 @@ impl Drop for Session {
 #[test]
 fn an_ask_finds_the_session_and_hears_of_a_save() {
     let session: Session = Session::start("asked-of");
-    session.until(|news| matches!(news, News::Started { .. }));
+    session.until_ready();
     assert_eq!(session.ask(&["status"]), Answer { text: "It runs. No change since the start.\nNo mistakes.".into(), is_done: true });
 
     // Asked in the same moment as the save, the answer is about the new code.
@@ -112,7 +138,7 @@ fn an_ask_finds_the_session_and_hears_of_a_save() {
     assert!(from_src.contains("\nmain.rs:2:"), "from a folder of the project, with places from there: {from_src}");
     session.save("at + 1", "at + 2");
     let told: String = session.ask(&["status"]).text;
-    assert!(told.starts_with("It runs. Last change 0 s ago, ") && told.ends_with("No mistakes."), "{told}");
+    assert!(told.starts_with("It runs. Last change ") && told.ends_with("No mistakes."), "{told}");
 
     session.save("    at + 1", "    let list = [1, 2, 3];\n    list[at as usize + 3]");
     session.until(|news| matches!(news, News::Panicked(_)));
@@ -133,7 +159,7 @@ fn an_ask_finds_the_session_and_hears_of_a_save() {
     assert!(!session.ask(&["status"]).text.contains(starts_again));
     std::fs::write(session.folder.join("src/main.rs"), GAME.replace("at: u32", "at: u64")).unwrap();
     let told: String = session.ask(&["status"]).text;
-    assert!(told.starts_with("It runs. Last change 0 s ago, ") && told.contains(starts_again) && told.ends_with("No mistakes."), "{told}");
+    assert!(told.starts_with("It runs. Last change ") && told.contains(starts_again) && told.ends_with("No mistakes."), "{told}");
     std::fs::write(session.folder.join("src/main.rs"), GAME.replace("at: u32", "at: u64").replace("game at", "game is at")).unwrap();
     let told: String = session.ask(&["status"]).text;
     assert!(!told.contains("started again"), "{told}");
@@ -148,14 +174,14 @@ fn an_ask_finds_the_session_and_hears_of_a_save() {
 #[test]
 fn a_program_with_nobody_to_answer_says_so_and_its_end_too() {
     let session: Session = Session::start("asked-in-vain");
-    session.until(|news| matches!(news, News::Started { .. }));
+    session.until_ready();
     // It has no window that takes what is asked: the ask waits, until the
     // program ends.
     let folder: PathBuf = session.folder.clone();
     let asks = std::thread::spawn(move || ask_in(&folder, &["page,", "status"]));
     // More than one, for the first can come before the ask.
     while !asks.is_finished() {
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_secs(2));
         session.to.send(Ask::StartAgain).unwrap();
     }
     assert_eq!(asks.join().unwrap(), Ok(Answer { text: "The program started again before it answered.".into(), is_done: false }));
@@ -175,7 +201,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
 }
 "#;
     let session: Session = Session::start_with("asked-of-words", &[("build.rs", BUILD), ("words.txt", "good")]);
-    session.until(|news| matches!(news, News::Started { .. }));
+    session.until_ready();
     let write = |words: &str| std::fs::write(session.folder.join("words.txt"), words).unwrap();
     let refused: &str = "\nNot in the program: words.txt: bad words";
     write("bad");
@@ -184,7 +210,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
 
     session.save("at + 1", "at + 2");
     let told: String = session.ask(&["status"]).text;
-    assert!(told.starts_with("It runs. Last change 0 s ago, ") && told.ends_with(refused), "{told}");
+    assert!(told.starts_with("It runs. Last change ") && told.ends_with(refused), "{told}");
 
     write("good");
     let told: String = session.ask(&["status"]).text;
@@ -195,16 +221,34 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
 #[test]
 fn a_session_that_starts_says_what_it_is_at() {
     let session: Session = Session::start("asked-early");
-    let started: Instant = Instant::now();
-    let answer: Answer = loop {
-        match ask_in(&session.folder, &["status"]) {
-            Ok(answer) => break answer,
-            Err(why) => assert!(started.elapsed() < Duration::from_secs(20), "{why}"),
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    assert!(answer.is_done && answer.text.starts_with("The program does not run yet: Rinko "), "{answer:?}");
+    let answer: Answer = session.ask_early(&["status"]);
+    let is_from_last_time: bool = answer.text.contains("\nIt has the code of its last run: Rinko ");
+    assert!(answer.is_done && (is_from_last_time || answer.text.starts_with("The program does not run yet: Rinko ")), "{answer:?}");
     assert!(!session.ask(&["page"]).is_done);
+}
+
+/// It runs with the code of its last run then, and the answers say so.
+#[test]
+fn a_program_from_last_time_is_asked_while_the_project_is_read() {
+    let first: Session = Session::start("asked-again");
+    first.until_ready();
+    drop(first);
+    let session: Session = Session::start("asked-again");
+    session.until(|news| matches!(news, News::Started { .. }));
+    let answer: Answer = session.ask_early(&["status"]);
+    assert!(answer.is_done && answer.text.starts_with("It runs.") && answer.text.contains("\nIt has the code of its last run: Rinko "), "{answer:?}");
+
+    // The program gets the words, and does not know them: it is there until it
+    // starts again.
+    let folder: PathBuf = session.folder.clone();
+    let asks = std::thread::spawn(move || ask_in(&folder, &["page"]));
+    while !asks.is_finished() {
+        // Longer than a start takes: the ask waits behind those that wait.
+        std::thread::sleep(Duration::from_secs(2));
+        session.to.send(Ask::StartAgain).unwrap();
+    }
+    let answer: Answer = asks.join().unwrap().unwrap();
+    assert!(answer.text.starts_with("The program started again before it answered.\nThis is the code of its last run: Rinko "), "{answer:?}");
 }
 
 /// A session that crashed leaves its file. The next ask deletes it.

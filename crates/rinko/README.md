@@ -9,7 +9,9 @@ crates/rinko/target/release/rinko run path/to/your/project
 
 Storvald gets Rinko itself, at the first press on **Run live**. To run it without building it, download `rinko-<number>-<your system>.zip` from [Storvald's releases](https://github.com/nokola/storvald/releases). It needs Rust.
 
-The first run builds the crates your project uses, once. After that, cargo runs again only when a `Cargo.toml` or `Cargo.lock` changes.
+The first run builds the crates your project uses, once. After that, cargo runs again only when a `Cargo.toml` or `Cargo.lock` changes. Close the program and start it again with nothing changed, and it is there at once; a change you save shows a few seconds later, when Rinko has read the project behind it.
+
+All your projects share the crates Rinko builds, so the second one starts much sooner. They are in `%LOCALAPPDATA%\rinko\build` on Windows, `~/.cache/rinko/build` on Linux, `~/Library/Caches/rinko/build` on macOS. Delete the folder whenever you want the space back: Rinko builds what it needs again. `RINKO_BUILD` names another place; on Windows, one with a short path.
 
 ## What changes while it runs
 

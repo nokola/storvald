@@ -2,16 +2,14 @@
 //! dependencies the player has to hold.
 
 use std::collections::BTreeMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use semver::{Version, VersionReq};
 use serde_json::Value;
 
-use crate::player_source;
+use crate::{player_source, tools};
 
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
@@ -30,6 +28,10 @@ pub struct Options {
 #[derive(Clone, Debug)]
 pub struct Metadata {
     pub root: PathBuf,
+    /// What `rustc -vV` says in the project's folder.
+    pub rust: String,
+    /// The computer's own target, such as `x86_64-pc-windows-msvc`.
+    pub host: String,
     /// The package whose program runs.
     pub package: String,
     /// The program's name and the file with its `main`.
@@ -74,6 +76,33 @@ pub struct CompiledPackage {
     pub run: Option<String>,
 }
 
+/// The answer of `cargo metadata`.
+#[derive(Clone, Debug, Default)]
+pub struct CargoSaid {
+    json: String,
+    /// `Metadata::wanted_features`, with which it was asked.
+    wanted_features: Vec<String>,
+}
+
+rinko_player::encoded_structs! {
+    CargoSaid { json, wanted_features }
+}
+
+impl CargoSaid {
+    /// Asks cargo. `[package.metadata.rinko]` of a dependency may name
+    /// `features` it wants in a live program: those are asked for in a second
+    /// round.
+    pub fn ask(options: &Options) -> Result<CargoSaid, String> {
+        let first: String = ask_cargo(options, &[])?;
+        let read: Value = serde_json::from_str(&first).map_err(|why| format!("cargo's answer: {why}"))?;
+        check_turbodot(&read)?;
+        let mut wanted_features: Vec<String> = live_features(&read, options)?;
+        wanted_features.extend(options.features.iter().cloned());
+        let json: String = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features)? };
+        Ok(CargoSaid { json, wanted_features })
+    }
+}
+
 /// One package of `cargo metadata`.
 struct Package<'a> {
     value: &'a Value,
@@ -81,18 +110,14 @@ struct Package<'a> {
 }
 
 impl Metadata {
-    /// Asks cargo. `[package.metadata.rinko]` of a dependency may name
-    /// `features` it wants in a live program: those are asked for in a second
-    /// round.
+    #[cfg(test)]
     pub fn read(options: &Options) -> Result<Metadata, String> {
-        let first: Value = ask_cargo(options, &[])?;
-        check_turbodot(&first)?;
-        let mut wanted: Vec<String> = live_features(&first, options)?;
-        wanted.extend(options.features.iter().cloned());
-        match wanted.is_empty() {
-            true => Metadata::from_json(&first, options, wanted),
-            false => Metadata::from_json(&ask_cargo(options, &wanted)?, options, wanted),
-        }
+        Metadata::of(&CargoSaid::ask(options)?, options)
+    }
+
+    pub fn of(said: &CargoSaid, options: &Options) -> Result<Metadata, String> {
+        let json: Value = serde_json::from_str(&said.json).map_err(|why| format!("cargo's answer: {why}"))?;
+        Metadata::from_json(&json, options, said.wanted_features.clone())
     }
 
     fn from_json(json: &Value, options: &Options, wanted_features: Vec<String>) -> Result<Metadata, String> {
@@ -110,9 +135,12 @@ impl Metadata {
             }
         }
         let workspace_root: PathBuf = PathBuf::from(text(&json["workspace_root"]));
+        let rust: String = tools::rustc_version(&options.folder)?;
         let folder_of = |id: &str| packages[id].folder.clone();
         Ok(Metadata {
             root: folder_of(root),
+            host: tools::host_of(&rust)?.to_string(),
+            rust,
             package: text(&packages[root].value["name"]),
             program,
             wanted_features,
@@ -143,22 +171,34 @@ impl Metadata {
         self.target_dir.join("rinko")
     }
 
-    /// Where cargo works for Rinko: one folder for the player and for the
-    /// project's build scripts and macros, so that nothing is built twice.
-    pub fn build_dir(&self) -> PathBuf {
-        short_folder(self.own_dir().join("build"))
-    }
-
     /// Where the project's packages have the crate `rinko-player` from
     /// (`patch_name`). An error: one needs a newer one than Rinko brings.
     pub fn player_crate_places(&self) -> Result<Vec<String>, String> {
         player_crate_places_of(&self.described)
     }
 
+    /// Folders of the packages that are neither from a registry nor from a
+    /// repository.
+    pub fn own_folders(&self) -> impl Iterator<Item = &PathBuf> {
+        self.described.iter().filter(|(_, about)| about["source"].is_null()).map(|(folder, _)| folder)
+    }
+
+    /// The packages in the folder of the workspace, as `app@0.1.0`.
+    pub fn workspace_packages(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.own_folders().filter(|folder| folder.starts_with(&self.workspace_root)).map(|folder| name_and_version(&self.described[folder])).collect();
+        names.sort();
+        names
+    }
+
+    /// Whether the package in this folder is one of them.
+    pub fn is_own(&self, folder: &Path) -> bool {
+        self.described.get(folder).is_some_and(|about| about["source"].is_null())
+    }
+
     /// Folders of the packages on this computer that Rinko does not make code
     /// of. A build script can be made with them.
     pub fn other_folders(&self) -> impl Iterator<Item = &PathBuf> {
-        self.described.iter().filter(|(folder, about)| about["source"].is_null() && !self.live_folders.contains(folder)).map(|(folder, _)| folder)
+        self.own_folders().filter(|folder| !self.live_folders.contains(folder))
     }
 
     /// The source file of the package's build script (`custom-build`) or
@@ -173,7 +213,7 @@ impl Metadata {
     /// `OUT_DIR`.
     pub fn script_env(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
         let package: &Value = self.described.get(folder).ok_or("no such package")?;
-        let host: String = host()?;
+        let host: String = self.host.clone();
         let name_of = |words: &str| words.to_uppercase().replace(['-', '.'], "_");
         let mut env: Vec<(String, String)> = Vec::new();
         let mut set = |name: &str, value: String| env.push((name.to_string(), value));
@@ -222,48 +262,23 @@ fn cfg_values() -> Result<BTreeMap<String, Vec<String>>, String> {
     Ok(all)
 }
 
-fn ask_cargo(options: &Options, features: &[String]) -> Result<Value, String> {
+fn ask_cargo(options: &Options, features: &[String]) -> Result<String, String> {
+    let rust: String = tools::rustc_version(&options.folder)?;
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.args(["metadata", "--format-version", "1", "--filter-platform", &host()?]).args(&options.cargo_args).current_dir(&options.folder);
+    command.args(["metadata", "--format-version", "1", "--filter-platform", tools::host_of(&rust)?]).args(&options.cargo_args).current_dir(&options.folder);
     for feature in features {
         command.args(["--features", feature]);
     }
     let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
     match output.status.success() {
-        true => serde_json::from_slice(&output.stdout).map_err(|why| format!("cargo's answer: {why}")),
+        true => String::from_utf8(output.stdout).map_err(|why| format!("cargo's answer: {why}")),
         false => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
     }
 }
 
-/// The folder, or one among the temporary files where its path is long on
-/// Windows.
-///
-/// Needed because Microsoft's linker and C compiler open no file whose path is
-/// longer than 260 characters, and cargo's names in a build folder take up to
-/// 150. A link to the folder does not help: rustc goes back to the long path.
-fn short_folder(folder: PathBuf) -> PathBuf {
-    /// Leaves 160 characters for what cargo puts inside.
-    const SHORT_ENOUGH: usize = 98;
-
-    if !cfg!(windows) || folder.as_os_str().len() <= SHORT_ENOUGH {
-        return folder;
-    }
-    let mut number: DefaultHasher = DefaultHasher::new();
-    folder.hash(&mut number);
-    std::env::temp_dir().join("rinko").join(format!("{:016x}", number.finish()))
-}
-
-/// The computer's own target, such as `x86_64-pc-windows-msvc`. Asks rustc once:
-/// starting it takes up to half a second.
-pub fn host() -> Result<String, String> {
-    static HOST: OnceLock<String> = OnceLock::new();
-    if let Some(host) = HOST.get() {
-        return Ok(host.clone());
-    }
-    let output = Command::new("rustc").arg("-vV").output().map_err(|why| format!("rustc did not start: {why}"))?;
-    let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
-    let host: &str = words.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
-    Ok(HOST.get_or_init(|| host.to_string()).clone())
+/// As cargo's settings name a package: `serde_derive@1.0.228`.
+fn name_and_version(package: &Value) -> String {
+    format!("{}@{}", text(&package["name"]), text(&package["version"]))
 }
 
 fn text(value: &Value) -> String {
@@ -363,7 +378,7 @@ impl Quick {
             &|id| [runs_with(id), is_built_with(id)].concat(),
         );
         let named = |is_quick: &dyn Fn(&str) -> bool| {
-            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| format!("{}@{}", text(&package.value["name"]), text(&package.value["version"]))).collect();
+            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| name_and_version(package.value)).collect();
             names.sort();
             names
         };
@@ -586,16 +601,6 @@ mod tests {
             assert_eq!(folder_address(r"D:\my code\engine"), "file:///D:/my code/engine");
             assert_eq!(folder_address(r"\\server\code\engine"), "file://server/code/engine");
         }
-    }
-
-    #[test]
-    fn a_deep_project_is_built_in_a_short_folder() {
-        let folder = |length: usize| PathBuf::from("d".repeat(length));
-        assert_eq!(short_folder(folder(98)), folder(98));
-        let short: PathBuf = short_folder(folder(120));
-        assert_eq!(short.starts_with(std::env::temp_dir()), cfg!(windows));
-        assert_eq!(short, short_folder(folder(120)));
-        assert_ne!(short, short_folder(folder(121)));
     }
 
     /// The program is `app` and `engine`. `engine` has a build script, made

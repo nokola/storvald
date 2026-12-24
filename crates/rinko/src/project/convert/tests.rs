@@ -16,6 +16,8 @@ use rustc_type_ir::inherent::IntoKind;
 use super::changed::any_in;
 use super::*;
 use crate::build::{build, show};
+use crate::project::crates::Crates;
+use crate::project::files::{Files, Known};
 use crate::project::load::{self, Loaded};
 use crate::project::made::kept_type;
 use crate::project::metadata::{Metadata, Options};
@@ -50,8 +52,8 @@ static PROJECT: LazyLock<Mutex<Project>> = LazyLock::new(|| {
     }
     let options = Options { folder: folder.clone(), ..Options::default() };
     let metadata: Metadata = Metadata::read(&options).unwrap();
-    let workspace = load::workspace(&options, &[]).unwrap();
-    let loaded: Loaded = load::load(&workspace, &metadata, &Prepared::default(), None).unwrap();
+    let crates = Crates::ask(&options, &metadata).unwrap();
+    let loaded: Loaded = load::load(ide_db::RootDatabase::new(None), Files::default(), &crates, &metadata, &Prepared::default(), None, &Known::default()).unwrap();
     let paths = Paths::new(&loaded.live);
     Mutex::new(Project { loaded, folder, paths })
 });

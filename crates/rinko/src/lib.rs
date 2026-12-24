@@ -2,6 +2,7 @@
 
 pub mod ask;
 pub mod build;
+pub mod build_folder;
 pub mod code;
 mod layouts;
 pub mod player;
@@ -14,5 +15,6 @@ pub mod steps;
 pub mod symbols;
 pub mod talk;
 mod thread_addresses;
+mod tools;
 pub mod world;
 mod written;

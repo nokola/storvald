@@ -85,6 +85,8 @@ struct Piece {
     /// The last version that compiled, where the source has a newer one that
     /// does not.
     is_old: bool,
+    /// It only says why there is no code: Rinko can't make any.
+    is_refused: bool,
 }
 
 /// What a round found.
@@ -145,7 +147,7 @@ impl Made {
         let data: Vec<Data> = round.data.iter().map(|one| Data::clone(one)).collect();
         for failed in &round.failed {
             if let Some(old) = self.pieces.get_mut(&failed.instance) {
-                old.is_old = true;
+                old.is_old = !old.is_refused;
             }
         }
         self.pieces.extend(round.pieces);
@@ -196,16 +198,23 @@ impl Made {
             waiting.extend(needs.copied().filter(|need| used.insert(*need)));
         }
         self.pieces.retain(|instance, _| used.contains(instance));
+        // What older versions of the source read. It can name functions that
+        // are gone.
+        let read: FxHashSet<&str> = self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
+        self.data.retain(|name, _| read.contains(name.as_str()));
         self.types.retain(|name, _| self.types_in_source.contains(name));
     }
 
+    /// Whether the player runs something that the source has a newer version
+    /// of.
+    pub fn has_old(&self) -> bool {
+        self.pieces.values().any(|piece| piece.is_old)
+    }
+
     /// Everything the program needs, for a new player.
-    pub fn everything(&mut self) -> (Vec<Function>, Vec<Data>) {
-        // The player so far has more: what older versions of the source read.
-        // It can name functions that are gone.
+    pub fn everything(&self) -> (Vec<Function>, Vec<Data>) {
         let read: FxHashSet<&str> = self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
-        self.data.retain(|name, _| read.contains(name.as_str()));
-        let mut data: Vec<&KnownData> = self.data.values().collect();
+        let mut data: Vec<&KnownData> = self.data.values().filter(|one| read.contains(one.data.name.as_str())).collect();
         data.sort_unstable_by_key(|one| one.order);
         (self.pieces.values().map(|piece| Function::clone(&piece.function)).collect(), data.into_iter().map(|one| Data::clone(&one.data)).collect())
     }
@@ -250,8 +259,8 @@ impl Redo {
 
     fn has(&self, piece: &Piece) -> bool {
         match self {
-            Redo::Nothing => piece.is_old,
-            Redo::Bodies(changed) => piece.is_old || piece.bodies.iter().any(|id| changed.contains(id)),
+            Redo::Nothing => piece.is_old || piece.is_refused,
+            Redo::Bodies(changed) => piece.is_old || piece.is_refused || piece.bodies.iter().any(|id| changed.contains(id)),
             Redo::Live => !piece.is_settled,
         }
     }
@@ -374,9 +383,9 @@ impl Making<'_> {
             }
         };
         let piece = made.ok().map(|made| {
-            let needs: Vec<KeptInstance> = made.needs.iter().filter_map(|need| match need { Need::Code(instance) => Some(kept(*instance)) }).collect();
+            let needs: Vec<KeptInstance> = made.needs.iter().map(|Need::Code(instance)| kept(*instance)).collect();
             let boxed: Vec<Boxed<'static>> = made.boxed.into_iter().map(kept_boxed).collect();
-            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
+            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: false, is_refused: failed.is_some() };
             let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
             let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
             (piece, is_new, data)
@@ -411,9 +420,13 @@ impl Making<'_> {
     }
 }
 
+/// Whether the player lacks it, and the data that the player lacks, each with
+/// its digest.
+type NewPiece = (Piece, bool, Vec<(Data, u64)>);
+
 struct Outcome {
     /// `None`: the player keeps what it has.
-    piece: Option<(Piece, bool, Vec<(Data, u64)>)>,
+    piece: Option<NewPiece>,
     failed: Option<Failed>,
     old_needs: Vec<KeptInstance>,
 }

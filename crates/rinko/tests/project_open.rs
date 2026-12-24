@@ -4,25 +4,72 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime};
 
-use rinko::project::{Options, Project};
+use rinko::project::{Last, Options, Project, Start};
+use rinko_player::message::Change;
 
-/// Returns when each file beside the player was written.
-fn open(folder: &Path) -> Vec<(PathBuf, SystemTime)> {
+/// As in the program people run.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// Returns what its program starts with, and when each file beside the player
+/// was written.
+fn open(folder: &Path) -> (Start, Vec<(PathBuf, SystemTime)>) {
     let options = Options { folder: folder.to_path_buf(), ..Options::default() };
-    let begun: Instant = Instant::now();
+    let (begun, before): (Instant, f32) = (Instant::now(), processor_seconds());
     let steps: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let on_step = |step: &str| steps.lock().unwrap().push(format!("{:.2} s: {step}", begun.elapsed().as_secs_f32()));
-    let project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &on_step).unwrap();
-    println!("{}\n{:.2} s: open, watches {:?}", steps.into_inner().unwrap().join("\n"), begun.elapsed().as_secs_f32(), project.watched());
-    let mut files: Vec<(PathBuf, SystemTime)> = std::fs::read_dir(project.player().parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()).map(|path| (path.clone(), path.metadata().unwrap().modified().unwrap())).collect();
+    let on_step = |step: &str| steps.lock().unwrap().push(format!("{:6.2} s, {:6.2} s of the processors: {step}", begun.elapsed().as_secs_f32(), processor_seconds() - before));
+    let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &on_step).unwrap();
+    on_step("makes the code");
+    let made: usize = project.update().made_count;
+    on_step(&format!("done, {made} functions"));
+    println!("{}", steps.into_inner().unwrap().join("\n"));
+
+    let time = |what: &str, begun: Instant| println!("{:8.1} ms: {what}", begun.elapsed().as_secs_f32() * 1000.0);
+    let begun: Instant = Instant::now();
+    project.keep().unwrap();
+    time("keeps the program", begun);
+    let begun: Instant = Instant::now();
+    let last: Last = Last::find(&options).expect("the program was kept");
+    time("finds it", begun);
+    let start: Start = project.start().unwrap();
+    assert!(last.start.lacks_of(&start).is_some_and(|lacks| is_empty(&lacks)));
+
+    let mut files: Vec<(PathBuf, SystemTime)> = std::fs::read_dir(start.player().parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()).map(|path| (path.clone(), path.metadata().unwrap().modified().unwrap())).collect();
     files.sort();
-    files
+    (start, files)
+}
+
+fn is_empty(change: &Change) -> bool {
+    change.functions.is_empty() && change.data.is_empty()
 }
 
 /// `RINKO_TEST_PROJECT`: its folder.
 #[test]
 #[ignore = "compiles a whole project's crates: minutes"]
-fn a_second_start_builds_nothing() {
+fn a_second_start_builds_nothing_and_makes_the_same_code() {
     let folder: PathBuf = std::env::var("RINKO_TEST_PROJECT").unwrap().into();
-    assert_eq!(open(&folder), open(&folder));
+    let ((first, files), (second, files_then)) = (open(&folder), open(&folder));
+    assert_eq!(files, files_then);
+    let lacks: Change = first.lacks_of(&second).unwrap();
+    let names: Vec<&String> = lacks.functions.iter().map(|one| &one.name).chain(lacks.data.iter().map(|one| &one.name)).take(20).collect();
+    assert!(is_empty(&lacks), "{} functions and {} pieces of data are not the same: {names:#?}", lacks.functions.len(), lacks.data.len());
+}
+
+/// How long this process has kept processors busy.
+#[cfg(windows)]
+fn processor_seconds() -> f32 {
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn GetProcessTimes(process: isize, made: *mut u64, ended: *mut u64, system: *mut u64, own: *mut u64) -> i32;
+    }
+    let (mut made, mut ended, mut system, mut own) = (0, 0, 0, 0);
+    // SAFETY: each place has room for a `FILETIME`, 8 bytes.
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut ended, &mut system, &mut own) };
+    (system + own) as f32 / 10_000_000.0
+}
+
+/// Not known here.
+#[cfg(not(windows))]
+fn processor_seconds() -> f32 {
+    0.0
 }

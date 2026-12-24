@@ -196,22 +196,24 @@ impl<A: Encoded, B: Encoded, C: Encoded> Encoded for (A, B, C) {
     }
 }
 
-/// A struct is its fields, one after the other.
-macro_rules! structs {
-    ($($name:ident { $($field:ident),* })*) => { $(
-        impl Encoded for $name {
+/// A struct is its fields, one after the other. Also for what Rinko writes
+/// to disk.
+#[macro_export]
+macro_rules! encoded_structs {
+    ($($name:ident { $($field:ident),* $(,)? })*) => { $(
+        impl $crate::encode::Encoded for $name {
             fn write(&self, to: &mut Vec<u8>) {
-                $(self.$field.write(to);)*
+                $($crate::encode::Encoded::write(&self.$field, to);)*
             }
 
-            fn read(from: &mut Bytes<'_>) -> Result<$name, Broken> {
-                Ok($name { $($field: Encoded::read(from)?),* })
+            fn read(from: &mut $crate::encode::Bytes<'_>) -> Result<$name, $crate::encode::Broken> {
+                Ok($name { $($field: $crate::encode::Encoded::read(from)?),* })
             }
         }
     )* };
 }
 
-structs! {
+encoded_structs! {
     Change { number, libraries, functions, data, convert }
     Function { name, code, links, unwind, at_panic, file, lines }
     AtPanic { calls, drops }

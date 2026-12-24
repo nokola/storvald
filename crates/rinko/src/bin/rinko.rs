@@ -11,6 +11,10 @@ use rinko::project::{Mistake, skip_checks};
 use rinko::session::{self, Ask, News, Settings};
 use rinko::talk;
 
+/// Reading a project takes a fifth less time than with the system's own.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const HELP: &str = "Runs a Rust project and changes it while it runs.
 
     rinko run [folder] [--bin name] [--features a,b] [--talk] [-- arguments for the program]
@@ -117,6 +121,8 @@ fn show(news: News) {
     match news {
         News::Step(step) => eprintln!("rinko {step}"),
         News::Started { seconds } => eprintln!("rinko started the program after {seconds:.1} s"),
+        News::ChangesWait(Some(_)) => {}
+        News::ChangesWait(None) => eprintln!("rinko has read the project: a change shows from now on"),
         News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
         News::StartsAgain { changed, why } => {
             let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };

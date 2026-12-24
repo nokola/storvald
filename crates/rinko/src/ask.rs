@@ -557,6 +557,7 @@ impl Status {
         match news {
             News::Step(step) => self.step = Some(step.clone()),
             News::Started { .. } => self.step = None,
+            News::ChangesWait(step) => self.changes_wait = step.clone(),
             News::Changed { functions, .. } => {
                 (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
                 if !self.started_again.as_mut().is_some_and(|again| std::mem::take(&mut again.is_change_due)) {

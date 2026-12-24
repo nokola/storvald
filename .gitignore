@@ -1,5 +1,7 @@
 # Rust
 /target/
+# Rinko is a workspace of its own, and its tests build players there.
+/crates/rinko/target/
 # A template is built elsewhere (scripts/test-templates.sh).
 /templates/*/target/
 /templates/*/Cargo.lock

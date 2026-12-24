@@ -79,8 +79,7 @@ pub fn write(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// All of it, for a number that changes when a file does.
-pub fn files_of_crate() -> impl Iterator<Item = (&'static str, String)> {
+fn files_of_crate() -> impl Iterator<Item = (&'static str, String)> {
     FILES.into_iter().map(|(path, text)| (path, if path == "Cargo.toml" { manifest_alone(text) } else { text.to_owned() }))
 }
 

@@ -14,6 +14,8 @@ use rinko::session::{self, Ask, News, Settings};
 mod many;
 #[path = "live/memory.rs"]
 mod memory;
+#[path = "live/start.rs"]
+mod start;
 #[path = "live/statics.rs"]
 mod statics;
 #[path = "live/values.rs"]
@@ -28,6 +30,9 @@ struct Live {
     session: Cell<Option<JoinHandle<Result<i32, String>>>>,
 }
 
+/// What a session says first when it has no program from last time.
+const FIRST_STEP: &str = "asks cargo";
+
 /// The first starts build players, several at once.
 const TIME_TO_START: Duration = Duration::from_secs(400);
 const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
@@ -39,6 +44,17 @@ impl Live {
 
     /// `dependencies`: lines for its `Cargo.toml`.
     fn start_with(name: &str, source: &str, dependencies: &str) -> Live {
+        let live = Live::begin(name, source, dependencies);
+        let is_from_last_time: bool = matches!(live.until(TIME_TO_START, |news| !matches!(news, News::Step(step) if step != FIRST_STEP)), News::Started { .. });
+        match is_from_last_time {
+            true => live.until_read(),
+            false => _ = live.until(TIME_TO_START, |news| matches!(news, News::Started { .. })),
+        }
+        live
+    }
+
+    /// Starts it, and waits for nothing.
+    fn begin(name: &str, source: &str, dependencies: &str) -> Live {
         let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::create_dir_all(folder.join("src")).unwrap();
         std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n")).unwrap();
@@ -47,9 +63,12 @@ impl Live {
         let (to, news) = mpsc::channel();
         let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
         let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
-        let live = Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) };
-        live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
-        live
+        Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
+    }
+
+    /// Waits until a program from last time takes changes.
+    fn until_read(&self) {
+        self.until(TIME_TO_START, |news| matches!(news, News::ChangesWait(None)));
     }
 
     /// Waits for the first news that `is_it` says yes to.

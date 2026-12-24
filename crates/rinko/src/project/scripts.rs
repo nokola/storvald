@@ -16,9 +16,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
-use super::metadata::{self, Metadata, Options};
+use super::metadata::{Metadata, Options};
+use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
-use crate::written;
+use crate::{tools, written};
 
 /// Set for rustc's stand-in (`skip_checks`).
 const SKIPS_CHECKS: &str = "RINKO_SKIPS_CHECKS";
@@ -46,7 +47,7 @@ pub struct Script {
     /// The files and folders it asked cargo to watch.
     pub watched: Vec<PathBuf>,
     /// The newest time one of them was written, when the script ran last.
-    ran_for: Option<SystemTime>,
+    pub ran_for: Option<SystemTime>,
 }
 
 impl Prepared {
@@ -56,8 +57,8 @@ impl Prepared {
     ///
     /// `skipper`: a program whose `main` starts with `skip_checks`. With it
     /// cargo builds only what this needs. Without it cargo checks every
-    /// dependency too.
-    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt) -> Result<Prepared, String> {
+    /// dependency too. `cargos`: where cargo works.
+    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt, cargos: &BuildFolder<'_>) -> Result<Prepared, String> {
         let mut prepared = Prepared::default();
         let said: String = fs::read_to_string(&player.messages).map_err(|why| format!("{}: {why}", player.messages.display()))?;
         prepared.take_all(&said, metadata);
@@ -68,13 +69,14 @@ impl Prepared {
         }
         let folder: &Path = player.messages.parent().unwrap_or(&metadata.root);
         prepared.kept = Kept { folders: own, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
-        prepared.kept.made_of = made_of(metadata, options);
+        prepared.kept.made_of = made_of(metadata, options, cargos);
         if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
             prepared.run_outdated(metadata)?;
             return Ok(prepared);
         }
+        cargos.hold()?;
         let begun: SystemTime = SystemTime::now();
-        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, &folder.join("scripts-settings.toml"))?;
+        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, cargos, &folder.join("scripts-settings.toml"))?;
         prepared.take_all(&said, metadata);
         prepared.has_asked_cargo = true;
         if let Some(folder) = prepared.missing(metadata) {
@@ -98,7 +100,7 @@ impl Prepared {
     }
 
     fn take_all(&mut self, said: &str, metadata: &Metadata) {
-        for message in player_build::messages(said) {
+        for message in tools::messages(said) {
             self.take(&message, metadata);
         }
     }
@@ -148,6 +150,12 @@ impl Prepared {
         if has_run { self.save() } else { Ok(()) }
     }
 
+    /// The note that says whether cargo has to build the project's own scripts
+    /// and macros again. `None`: it has none.
+    pub fn note(&self) -> Option<&Path> {
+        (!self.kept.folders.is_empty()).then_some(&self.kept.note)
+    }
+
     /// Writes down what the project's own packages have, for the next start.
     pub fn save(&self) -> Result<(), String> {
         let scripts = self.kept.folders.iter().filter_map(|folder| Some((folder.display().to_string(), self.scripts.get(folder)?.to_json()))).collect::<serde_json::Map<_, _>>();
@@ -184,10 +192,10 @@ struct Kept {
 }
 
 /// What cargo's answer depends on, but for the files in `sources`.
-fn made_of(metadata: &Metadata, options: &Options) -> u64 {
+fn made_of(metadata: &Metadata, options: &Options, cargos: &BuildFolder<'_>) -> u64 {
     let mut made_of: DefaultHasher = DefaultHasher::new();
     let Options { folder, program: _, features, cargo_args } = options;
-    (folder, features, cargo_args, &metadata.wanted_features, &metadata.target_dir, metadata::host().ok(), include_str!("scripts.rs")).hash(&mut made_of);
+    (folder, features, cargo_args, &metadata.wanted_features, cargos.path(), &metadata.host, include_str!("scripts.rs")).hash(&mut made_of);
     made_of.finish()
 }
 
@@ -227,13 +235,12 @@ fn is_built(path: &Path) -> bool {
 /// What cargo said, and the mistakes it found. In the player's build folder:
 /// what that build has made, such as `syn`, is there already.
 ///
-/// `quick_settings`: a file to write them to. They are too many for a command
-/// line.
-fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, quick_settings: &Path) -> Result<(String, String), String> {
-    fs::write(quick_settings, player_build::quick_settings(&metadata.quick.for_scripts)).map_err(|why| format!("{}: {why}", quick_settings.display()))?;
+/// `settings`: a file for `settings_of`, which is too long for a command line.
+fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, cargos: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
+    fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.args(["check", "--quiet", "--message-format=json", "--package", &metadata.package, "--target-dir"]).arg(metadata.build_dir());
-    command.args(player_build::cargo_arguments(&metadata::host()?)).arg("--config").arg(quick_settings).args(&options.cargo_args).current_dir(&options.folder);
+    command.args(["check", "--quiet", "--message-format=json-render-diagnostics", "--package", &metadata.package, "--target-dir"]).arg(cargos.path());
+    command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).current_dir(&options.folder);
     for feature in &metadata.wanted_features {
         command.args(["--features", feature]);
     }
@@ -242,15 +249,40 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, qui
     }
     // Not an error when cargo fails: mistakes in the project's source come
     // later, with their lines.
-    let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
+    let output = tools::run(&mut command)?;
     let words = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     Ok((words(&output.stdout), words(&output.stderr)))
+}
+
+/// Settings for cargo that build each package soonest, and the project's own
+/// ones apart from every other project's.
+///
+/// Needed because cargo names what it builds of a package by its place in the
+/// workspace: two clones of a repository would have one build script and one
+/// `OUT_DIR`. The number of codegen units is part of the name too. A high one
+/// has no other effect: rustc makes as many as the crate has modules.
+fn settings_of(metadata: &Metadata) -> String {
+    let mut number: DefaultHasher = DefaultHasher::new();
+    metadata.workspace_root.hash(&mut number);
+    let units: u64 = 1_000 + number.finish() % 1_000_000_000;
+    let own: Vec<String> = metadata.workspace_packages();
+    let (own_quick, others): (Vec<String>, Vec<String>) = metadata.quick.for_scripts.iter().cloned().partition(|package| own.contains(package));
+    let own = own.iter().map(|package| {
+        let level: &str = if own_quick.contains(package) { "opt-level = 0\n" } else { "" };
+        format!("[profile.dev.package.\"{package}\"]\n{level}codegen-units = {units}\n")
+    });
+    player_build::quick_settings(&others) + &own.collect::<String>()
 }
 
 impl Script {
     /// The newest time a watched file was written.
     pub fn watched_time(&self) -> Option<SystemTime> {
-        self.watched.iter().filter_map(|path| newest_in(path)).max()
+        newest_of(self.watched.iter().map(PathBuf::as_path))
+    }
+
+    /// The watched file, or folder, that was written last.
+    pub fn newest_watched(&self) -> Option<&PathBuf> {
+        self.watched.iter().max_by_key(|path| newest_in(path))
     }
 
     /// Runs the script again, as cargo does.
@@ -311,6 +343,11 @@ fn watched_by(out_dir: &Path, folder: &Path) -> Vec<PathBuf> {
     watched_in(&printed.unwrap_or_default(), folder)
 }
 
+/// The newest time any of these files was written, or one in these folders.
+pub fn newest_of<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<SystemTime> {
+    paths.filter_map(newest_in).max()
+}
+
 fn newest_in(path: &Path) -> Option<SystemTime> {
     let about = fs::metadata(path).ok()?;
     let own: Option<SystemTime> = about.modified().ok();
@@ -364,8 +401,8 @@ mod tests {
     }
 
     impl Fixture {
-        fn new() -> Fixture {
-            let folder: PathBuf = std::env::temp_dir().join(format!("rinko-scripts-{}", std::process::id()));
+        fn new(name: &str) -> Fixture {
+            let folder: PathBuf = std::env::temp_dir().join(format!("rinko-{name}-{}", std::process::id()));
             _ = fs::remove_dir_all(&folder);
             let fixture = Fixture { folder };
             fixture.write("app/Cargo.toml", "[workspace]\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nshout = { path = \"../shout\" }\n");
@@ -390,8 +427,9 @@ mod tests {
         fn try_to_prepare(&self) -> Result<Prepared, String> {
             let options = Options { folder: self.folder.join("app"), ..Options::default() };
             let metadata: Metadata = Metadata::read(&options).unwrap();
-            let player: PlayerBuilt = player_build::build(&super::super::plan_of(&metadata).unwrap()).unwrap();
-            Prepared::make(&metadata, &options, None, &player)
+            let cargos = BuildFolder::of_user(&|| {}).unwrap();
+            let player: PlayerBuilt = player_build::build(&super::super::plan_of(&metadata).unwrap(), &cargos).unwrap();
+            Prepared::make(&metadata, &options, None, &player, &cargos)
         }
     }
 
@@ -421,10 +459,24 @@ mod tests {
         fs::remove_file(&file).unwrap();
     }
 
+    /// The file the build script wrote.
+    fn written(prepared: &Prepared) -> String {
+        fs::read_to_string(prepared.scripts.values().next().unwrap().out_dir.join("words.rs")).unwrap()
+    }
+
+    /// Two clones of one repository.
+    #[test]
+    fn projects_of_one_name_have_scripts_of_their_own() {
+        let (one, two) = (Fixture::new("clone-1"), Fixture::new("clone-2"));
+        two.write("app/words.txt", "two");
+        let (first, second): (Prepared, Prepared) = (one.prepare(), two.prepare());
+        assert_eq!((written(&first).as_str(), written(&second).as_str()), ("one", "two"));
+        assert_ne!(first.macros, second.macros);
+    }
+
     #[test]
     fn cargo_runs_only_when_a_script_or_a_macro_is_another() {
-        let fixture = Fixture::new();
-        let written = |prepared: &Prepared| fs::read_to_string(prepared.scripts.values().next().unwrap().out_dir.join("words.rs")).unwrap();
+        let fixture = Fixture::new("scripts");
 
         let first: Prepared = fixture.prepare();
         assert!(first.has_asked_cargo);

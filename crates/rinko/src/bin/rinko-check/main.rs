@@ -27,6 +27,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use ide_db::RootDatabase;
+use rinko::build_folder::BuildFolder;
 use rinko::code::{Options, Speed, Target};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
@@ -106,7 +107,7 @@ fn check(asked: &Asked) -> Result<bool, String> {
     let (left_out, programs): (Vec<Program>, Vec<Program>) = programs.into_iter().partition(|program| program.left_out.is_some());
     eprintln!("{} programs, {} left out", programs.len(), left_out.len());
 
-    let player: PlayerBuilt = player_build::build(&PlayerPlan { folder: own.join("player"), target_dir: own.join("build"), ..PlayerPlan::default() })?;
+    let player: PlayerBuilt = player_build::build(&PlayerPlan { folder: own.join("player"), ..PlayerPlan::default() }, &BuildFolder::at(own.join("build"), &|| {}))?;
     let compiled: Compiled = Compiled::read(&player.names).map_err(|why| why.to_string())?;
     let started: Instant = Instant::now();
     let Loaded { db, crates } = load::load(&own.join("empty"), &programs)?;

@@ -1,0 +1,126 @@
+//! What cargo and rustc said about the project at an earlier start. It holds
+//! until a file changes that they said it for: a `Cargo.toml`, cargo's
+//! settings, or which programs a package has.
+
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use rinko_player::encoded_structs;
+
+use super::crates::Crates;
+use super::kept::{self, Seen};
+use super::metadata::{CargoSaid, Metadata, Options};
+use crate::written::Stamp;
+
+/// How `kept` calls it.
+const KIND: &str = "crates";
+
+#[derive(Clone, Debug, Default)]
+pub struct Asked {
+    pub said: CargoSaid,
+    pub crates: Crates,
+    /// The files of other people's crates, and of the standard library, that
+    /// rust-analyzer read. Very many others belong to parts that are switched
+    /// off.
+    library_files: Vec<String>,
+    /// The player they were read for: build scripts can switch parts on.
+    library_of: Option<Stamp>,
+    /// `kept::maker_of`.
+    maker: u64,
+    /// What `rustc -vV` said.
+    pub rust: String,
+    /// The files that decide which crates there are.
+    deciders: Seen,
+    /// The files that cargo takes for programs of a package although no
+    /// `Cargo.toml` names them, by the package's folder.
+    programs: Vec<(String, Vec<String>)>,
+}
+
+encoded_structs! {
+    Asked { said, crates, library_files, library_of, maker, rust, deciders, programs }
+}
+
+impl Asked {
+    /// `None`: cargo has to be asked. It has to be, too, when `rust` is not
+    /// what `rustc -vV` says now.
+    pub fn find(options: &Options) -> Option<Asked> {
+        let asked: Asked = kept::read(options, KIND)?;
+        let is_same: bool = asked.maker == kept::maker_of(options)
+            && asked.changed().is_none()
+            && asked.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
+            // They are in cargo's own folders, which a person can empty.
+            && asked.crates.are_there();
+        is_same.then_some(asked)
+    }
+
+    /// What cargo has just said. `begun`: when it was asked. `crates` come
+    /// later: rust-analyzer asks for them while the player is built.
+    pub fn new(options: &Options, said: CargoSaid, metadata: &Metadata, begun: SystemTime) -> Asked {
+        let mut deciders: Seen = kept::see(deciders(metadata, options));
+        // One that was written since may have been read before. It counts as
+        // changed at the next start.
+        let lock: String = kept::text(&metadata.workspace_root.join("Cargo.lock"));
+        let is_newer = |file: &str| fs::metadata(file).and_then(|about| about.modified()).is_ok_and(|time| time >= begun);
+        deciders.iter_mut().filter(|(file, _)| *file != lock && is_newer(file)).for_each(|(_, number)| *number = None);
+        Asked {
+            said,
+            maker: kept::maker_of(options),
+            rust: metadata.rust.clone(),
+            deciders,
+            programs: metadata.own_folders().map(|folder| (kept::text(folder), programs_in(folder))).collect(),
+            ..Asked::default()
+        }
+    }
+
+    /// A file for which cargo has to be asked again.
+    pub fn changed(&self) -> Option<&str> {
+        kept::changed(&self.deciders)
+    }
+
+    /// Another for every other answer.
+    pub fn number(&self) -> u64 {
+        let mut number: DefaultHasher = DefaultHasher::new();
+        (self.maker, &self.rust, &self.deciders, &self.programs).hash(&mut number);
+        number.finish()
+    }
+
+    /// The files to read for this player. Empty: not known.
+    pub fn library_for(&self, player: &Path) -> &[String] {
+        if self.library_of.is_some() && self.library_of == Stamp::of(player) { &self.library_files } else { &[] }
+    }
+
+    pub fn set_library(&mut self, files: Vec<String>, player: &Path) {
+        (self.library_files, self.library_of) = (files, Stamp::of(player));
+    }
+
+    pub fn keep(&self, own_dir: &Path, options: &Options) -> Result<(), String> {
+        kept::write(own_dir, options, KIND, self).map_err(|why| why.to_string())
+    }
+}
+
+/// Files that decide which crates there are, and how they are built. Also
+/// those that are not there: cargo looks for them.
+fn deciders(metadata: &Metadata, options: &Options) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = metadata.own_folders().map(|folder| folder.join("Cargo.toml")).collect();
+    all.extend([metadata.workspace_root.join("Cargo.toml"), metadata.workspace_root.join("Cargo.lock")]);
+    all.extend(kept::cargo_configs(&options.folder));
+    all.extend(kept::folders_up(&options.folder).iter().flat_map(|folder| ["rust-toolchain.toml", "rust-toolchain"].map(|name| folder.join(name))));
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// What cargo finds by itself in a package: `src/main.rs`, `src/lib.rs`,
+/// `build.rs`, and whatever is in some folders.
+fn programs_in(package: &Path) -> Vec<String> {
+    let files = ["src/main.rs", "src/lib.rs", "build.rs"].into_iter().filter(|file| package.join(file).is_file()).map(str::to_string);
+    let in_folders = ["src/bin", "examples", "tests", "benches"].into_iter().flat_map(|folder| {
+        let entries = fs::read_dir(package.join(folder)).into_iter().flatten().flatten();
+        entries.map(move |entry| format!("{folder}/{}", entry.file_name().to_string_lossy()))
+    });
+    let mut all: Vec<String> = files.chain(in_folders).collect();
+    all.sort_unstable();
+    all
+}

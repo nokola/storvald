@@ -1,21 +1,27 @@
 //! A project that runs live: starts its program, sends each change into it,
 //! and says what happens.
 //!
+//! Where the last session kept the program (`Last`) and nothing has changed
+//! since, it runs within a moment, and the project is read behind it. Changes
+//! wait until then.
+//!
 //! `rinko run` prints what it says for a person, or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
 
 use std::io::{BufRead, BufReader, Read};
+use std::mem;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
-use rinko_player::message::{Asked, FromPlayer, Panic, ToPlayer};
+use rinko_player::message::{Asked, Change, FromPlayer, Panic, ToPlayer};
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
-use crate::project::{Mistake, Options, Project, Update, Values};
+use crate::project::{Last, LiveTexts, Mistake, Options, Project, Start, Update, Values};
+use crate::refusal::caught;
 
 /// What a session says.
 #[derive(Clone, Debug)]
@@ -24,6 +30,9 @@ pub enum News {
     Step(String),
     /// The program runs.
     Started { seconds: f32 },
+    /// The program runs, and shows no change before the project is read: what
+    /// that is at. `None`: it is read.
+    ChangesWait(Option<String>),
     /// The running program has new code.
     Changed { functions: usize, milliseconds: f32 },
     /// The program starts again, because an edit changed these types and it
@@ -80,9 +89,14 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 /// Several saves come together, and one save as several events.
 const TIME_TO_GATHER: Duration = Duration::from_millis(10);
 
+/// How long nothing changes before the program is kept for the next start.
+const TIME_TO_KEEP: Duration = Duration::from_secs(5);
+
 enum Event {
     File(PathBuf),
     Ask(Ask),
+    /// The project is read, and its code made. Or why not.
+    Read(Result<Box<(Project, Update)>, String>),
     /// From the player with this number: what an earlier one still says is out
     /// of date.
     Player(u32, Said),
@@ -91,25 +105,25 @@ enum Event {
 /// Runs the project until its program ends, or `asks` says `Quit`. Returns
 /// the program's exit code.
 pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Send + Sync + Clone + 'static) -> Result<i32, String> {
-    let started: Instant = Instant::now();
+    let begun: Instant = Instant::now();
     let (events, waiting) = mpsc::channel();
     let to_session: Sender<Event> = events.clone();
     let door = Door::open(&settings.options.folder, move |ask| _ = to_session.send(Event::Ask(ask)));
     let on_news = door.listening(on_news);
-    let project = Project::open(&settings.options, settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
-    let _watcher = watch(&project, events.clone())?;
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project, settings, events, on_news, door, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic };
-    let update: Update = session.project.update();
-    session.tell_mistakes(&update);
-    session.start()?;
-    (session.on_news)(News::Started { seconds: started.elapsed().as_secs_f32() });
-    session.serve(&waiting)
+    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic };
+    let texts: Option<LiveTexts> = session.start_last();
+    session.read_project(texts);
+    let code: Result<i32, String> = session.serve(&waiting);
+    session.keep();
+    code
 }
 
+/// Tells of every file of the project that changes, as long as the result is
+/// held.
 fn watch(project: &Project, events: Sender<Event>) -> Result<notify::RecommendedWatcher, String> {
     let on_event = move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event
@@ -136,12 +150,24 @@ enum AfterPanic {
 }
 
 struct Session<N> {
-    project: Project,
+    /// `None`: it is not read yet.
+    project: Option<Opened>,
     settings: Settings,
     events: Sender<Event>,
     on_news: N,
     /// Where `rinko ask` comes in.
     door: Door,
+    begun: Instant,
+    /// What the program that runs started with, as long as the project is not
+    /// read.
+    last: Option<Start>,
+    /// Whether that was so when reading the project began: `ChangesWait` tells
+    /// about it, and not `Step`.
+    is_read_behind: bool,
+    /// An editor's texts that wait for the project.
+    texts: Vec<(PathBuf, String)>,
+    /// Whether the program as it is has been kept for the next start.
+    is_kept: bool,
     player: Option<Player>,
     player_count: u32,
     has_mistakes: bool,
@@ -152,17 +178,101 @@ struct Session<N> {
     after_panic: AfterPanic,
 }
 
+struct Opened {
+    project: Project,
+    _watcher: notify::RecommendedWatcher,
+}
+
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
+    /// Starts the program as the last session kept it, where it still is what
+    /// the source says. Returns that source.
+    fn start_last(&mut self) -> Option<LiveTexts> {
+        let Last { start, texts } = Last::find(&self.settings.options)?;
+        self.last = Some(start);
+        if self.start().is_err() {
+            self.last = None;
+            return None;
+        }
+        (self.on_news)(News::Started { seconds: self.begun.elapsed().as_secs_f32() });
+        Some(texts)
+    }
+
+    /// Reads the project on another thread, up to `Event::Read`. `texts`: the
+    /// source of the program that runs.
+    fn read_project(&mut self, texts: Option<LiveTexts>) {
+        let (settings, events, on_news) = (self.settings.clone(), self.events.clone(), self.on_news.clone());
+        let runs: bool = self.player.is_some();
+        self.is_read_behind = runs;
+        std::thread::spawn(move || {
+            let on_step = |step: &str| {
+                on_news(match runs {
+                    true => News::ChangesWait(Some(step.to_string())),
+                    false => News::Step(step.to_string()),
+                })
+            };
+            let read = || {
+                let mut project = Project::open_as_it_was(&settings.options, settings.skipper.as_deref(), texts.as_ref(), &on_step)?;
+                let update: Update = project.update();
+                Ok(Box::new((project, update)))
+            };
+            // After a panic the session would wait for the project for ever.
+            _ = events.send(Event::Read(caught(|| Ok(read())).unwrap_or_else(|why| Err(why.to_string()))));
+        });
+    }
+
+    /// The project is read: from now on changes show.
+    fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
+        self.tell_mistakes(&update);
+        let watcher = watch(&project, self.events.clone())?;
+        let last: Option<Start> = self.last.take();
+        // `Some(None)`: the program that runs is of another player.
+        let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;
+        // From here on `watcher` tells what changes.
+        let changed: Vec<PathBuf> = project.look_again();
+        self.texts.drain(..).for_each(|(file, text)| project.set_text(&file, text));
+        let has_edits: bool = project.has_edits();
+        self.project = Some(Opened { project, _watcher: watcher });
+        self.is_kept = lacks.as_ref().is_some_and(|lacks| lacks.as_ref().is_some_and(|lacks| lacks.functions.is_empty() && lacks.data.is_empty()));
+        match (lacks, &mut self.player) {
+            (None, _) => {
+                self.start()?;
+                (self.on_news)(News::Started { seconds: self.begun.elapsed().as_secs_f32() });
+            }
+            // It ended before.
+            (Some(_), None) => {}
+            (Some(Some(_)), Some(_)) if self.is_kept => {}
+            (Some(Some(lacks)), Some(player)) => _ = player.change(lacks),
+            (Some(None), Some(_)) => {
+                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: "the crates it uses are built anew".into() });
+                self.start()?;
+            }
+        }
+        if has_edits || !changed.is_empty() { self.take_files(&changed) } else { Ok(()) }
+    }
+
+    /// Keeps the program as it is for the next start.
+    fn keep(&mut self) {
+        if let Some(Opened { project, .. }) = self.project.as_mut().filter(|_| !self.is_kept) {
+            _ = project.keep();
+        }
+        self.is_kept = true;
+    }
+
     /// Starts the program, in place of the one that runs.
     fn start(&mut self) -> Result<(), String> {
         if let Some(old) = self.player.take() {
             old.end();
         }
-        let main: String = self.project.main().ok_or("the program has no `main`")?;
+        let start: Start = match (&mut self.project, &self.last) {
+            (Some(Opened { project, .. }), _) => project.start()?,
+            (None, Some(last)) => last.clone(),
+            // It starts when the project is read.
+            (None, None) => return Ok(()),
+        };
         self.player_count += 1;
         self.after_panic = AfterPanic::NoPanic;
         let (number, events) = (self.player_count, self.events.clone());
-        let mut command = player::command(self.project.player(), &self.settings.options.folder, &self.settings.program_args);
+        let mut command = player::command(start.player(), &self.settings.options.folder, &self.settings.program_args);
         if self.settings.reads_output {
             command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         }
@@ -170,7 +280,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let (out, errors) = player.take_output();
         self.read_lines(out, false);
         self.read_lines(errors, true);
-        let sent = player.change(self.project.everything()).and_then(|()| player.send(&ToPlayer::Run { name: main }));
+        let sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
         sent.map_err(|why| why.to_string())?;
         self.player = Some(player);
         self.door.program_changed(true);
@@ -198,7 +308,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
-        while let Ok(event) = waiting.recv() {
+        loop {
+            let event = match self.is_kept {
+                true => waiting.recv().map_err(RecvTimeoutError::from),
+                false => waiting.recv_timeout(TIME_TO_KEEP),
+            };
+            let event: Event = match event {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.keep();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+            };
             let mut next: Option<Event> = Some(event);
             let mut files: Vec<PathBuf> = Vec::new();
             let mut has_text: bool = false;
@@ -207,11 +329,24 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 match event {
                     Event::File(path) if !files.contains(&path) => files.push(path),
                     Event::File(_) => {}
-                    Event::Ask(Ask::SetText { file, text }) => {
-                        self.project.set_text(&file, text);
-                        has_text = true;
+                    Event::Read(read) => {
+                        self.take_project(*read?)?;
+                        if self.is_read_behind {
+                            (self.on_news)(News::ChangesWait(None));
+                        }
                     }
+                    Event::Ask(Ask::SetText { file, text }) => match &mut self.project {
+                        Some(Opened { project, .. }) => {
+                            project.set_text(&file, text);
+                            has_text = true;
+                        }
+                        None => self.texts.push((file, text)),
+                    },
                     Event::Ask(ask) => {
+                        // Whoever saves and then asks means the saved code.
+                        if !files.is_empty() || mem::take(&mut has_text) {
+                            self.take_files(&mem::take(&mut files))?;
+                        }
                         if self.answer(ask)? {
                             return Ok(0);
                         }
@@ -232,7 +367,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.take_files(&files)?;
             }
         }
-        Ok(0)
     }
 
     /// Returns whether everything is over.
@@ -260,12 +394,13 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        let mut read: Vec<PathBuf> = std::mem::take(&mut self.failed_files);
+        let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
+        let mut read: Vec<PathBuf> = mem::take(&mut self.failed_files);
         let had_failed: bool = !read.is_empty();
         read.extend(paths.iter().filter(|path| !read.contains(path)).cloned().collect::<Vec<PathBuf>>());
         let mut failed: Vec<String> = Vec::new();
         for path in read {
-            if let Err(why) = self.project.file_changed(&path) {
+            if let Err(why) = project.file_changed(&path) {
                 self.failed_files.push(path);
                 failed.push(why);
             }
@@ -280,7 +415,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     /// `is_mended`: a file that had something wrong in it is well now.
     fn take_edits(&mut self, is_mended: bool) -> Result<(), String> {
-        let update: Update = self.project.update();
+        let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
+        let update: Update = project.update();
+        self.is_kept = false;
         self.has_mistakes |= is_mended;
         self.tell_mistakes(&update);
         let Some(change) = update.change else { return Ok(()) };
@@ -316,6 +453,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             return None;
         }
         match said {
+            // The kept code does not fit into it: it starts when the project
+            // is read.
+            Said::Message(FromPlayer::Applied { why_not: Some(_), .. }) if self.last.take().is_some() => {
+                self.player.take().into_iter().for_each(Player::end);
+                self.player_count += 1;
+                self.door.program_changed(false);
+                (self.on_news)(News::Step("reads the source".into()));
+            }
             Said::Message(FromPlayer::Applied { why_not: Some(why), .. }) => (self.on_news)(News::Failed(format!("the program did not take the change: {why}"))),
             Said::Message(FromPlayer::ValuesLost { why, .. }) => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why });

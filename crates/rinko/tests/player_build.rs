@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use rinko::player_build::{PlayerBuilt, PlayerPlan, build};
+use rinko::build_folder::BuildFolder;
+use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
 use rinko_player::encode::{read_frame, write_frame};
 use rinko_player::message::{AtPanic, Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Target, ToPlayer, Unwind, WHERE, greeting};
@@ -102,7 +103,19 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
 
 fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
     let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    PlayerPlan { dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), target_dir: folder.join("target"), folder, ..PlayerPlan::default() }
+    PlayerPlan { dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
+}
+
+/// In the folder that all projects share.
+fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
+    player_build::build(plan, &BuildFolder::of_user(&|| println!("{} waits", plan.folder.display())).unwrap())
+}
+
+/// The names of the crates that cargo compiled for it, in the last run.
+fn compiled_for(built: &PlayerBuilt) -> Vec<String> {
+    let said: String = std::fs::read_to_string(&built.messages).unwrap();
+    let messages = said.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
+    messages.filter(|message| message["reason"] == "compiler-artifact" && message["fresh"] == false).map(|message| message["target"]["name"].as_str().unwrap().to_string()).collect()
 }
 
 #[test]
@@ -123,41 +136,114 @@ fn live_code_reaches_a_crate_the_player_has() {
     assert_eq!(compiled.find(path), Some(symbol));
 }
 
-/// A crate that runs the program itself, from a folder of this computer, and a
-/// `Cargo.lock` that lists far more than the player needs. An edit in the
-/// crate makes the player anew. It has a `rinko-player` of its own from a
-/// folder, which `Cargo.lock` names: the player holds the one Rinko brings, and
-/// no second.
-#[test]
-fn a_crate_can_run_the_program() {
-    let mut plan: PlayerPlan = plan("own_run", &[]);
-    // Beside the player, as a project's crates are.
-    let crates: PathBuf = plan.folder.with_file_name("own run crates");
-    let (runner, old_player): (PathBuf, PathBuf) = (crates.join("runner"), crates.join("old player"));
+/// A player that a crate of its own runs, from a folder of this computer. That
+/// one has a `rinko-player` of its own beside it, an old one.
+fn plan_with_runner(name: &str) -> PlayerPlan {
+    let mut plan: PlayerPlan = plan(name, &[]);
+    let (runner, old_player): (PathBuf, PathBuf) = (crates_of(&plan).join("runner"), crates_of(&plan).join("old player"));
     for (folder, manifest) in [(&runner, "name = \"runner\"\n\n[dependencies]\nrinko-player = { path = \"../old player\" }"), (&old_player, "name = \"rinko-player\"\nversion = \"0.0.9\"")] {
         std::fs::create_dir_all(folder.join("src")).unwrap();
         std::fs::write(folder.join("Cargo.toml"), format!("[package]\nedition = \"2024\"\n{manifest}\n")).unwrap();
     }
     std::fs::write(old_player.join("src/lib.rs"), "pub fn connect() -> Option<()> {\n    std::process::exit(9)\n}\n").unwrap();
-    let write_source = |code: i32| std::fs::write(runner.join("src/lib.rs"), format!("pub mod live {{\n    pub fn run() {{\n        assert!(rinko_player::connect().is_none());\n        std::process::exit({code})\n    }}\n}}\n")).unwrap();
-    write_source(42);
     plan.dependencies = vec![format!("d1 = {{ package = \"runner\", path = '{}' }}", runner.display())];
     plan.run = Some("d1::live::run".into());
     plan.player_crate_places = vec![format!("file:///{}", old_player.display().to_string().trim_start_matches('/').replace('\\', "/"))];
+    plan
+}
+
+/// Outside of the player's folder, as a project's crates are. Cargo takes two
+/// crates for one that have the same place in their workspaces.
+fn crates_of(plan: &PlayerPlan) -> PathBuf {
+    plan.folder.with_extension("crates")
+}
+
+/// Has the program end with this code.
+fn write_runner(plan: &PlayerPlan, code: i32) {
+    write_runner_that(plan, &format!("std::process::exit({code})"));
+}
+
+fn write_runner_that(plan: &PlayerPlan, does: &str) {
+    let source: String = format!("pub mod live {{\n    pub fn run() {{\n        assert!(rinko_player::connect().is_none());\n        {does}\n    }}\n}}\n");
+    std::fs::write(crates_of(plan).join("runner/src/lib.rs"), source).unwrap();
+}
+
+fn code_of(built: &PlayerBuilt) -> i32 {
+    Command::new(&built.program).status().unwrap().code().unwrap()
+}
+
+/// With a `Cargo.lock` that lists far more than the player needs. An edit in
+/// the crate makes the player anew. `Cargo.lock` names its old `rinko-player`:
+/// the player holds the one Rinko brings, and no second.
+#[test]
+fn a_crate_can_run_the_program() {
+    let mut plan: PlayerPlan = plan_with_runner("own_run");
     let lock: String = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
     let own_line: String = lock[lock.find("name = \"rinko-player\"\n").unwrap()..].lines().take(2).collect::<Vec<&str>>().join("\n");
-    let old_lock: PathBuf = crates.join("Cargo.lock");
+    let old_lock: PathBuf = crates_of(&plan).join("Cargo.lock");
     std::fs::write(&old_lock, lock.replace(&own_line, "name = \"rinko-player\"\nversion = \"0.0.9\"")).unwrap();
     plan.lock = Some(old_lock);
-    let code_of = |built: &PlayerBuilt| Command::new(&built.program).status().unwrap().code();
-    assert_eq!(code_of(&build(&plan).unwrap()), Some(42));
+    write_runner(&plan, 42);
+    assert_eq!(code_of(&build(&plan).unwrap()), 42);
     assert!(build(&plan).unwrap().steps.is_empty(), "nothing changed");
-    write_source(43);
+    write_runner(&plan, 43);
     let built: PlayerBuilt = build(&plan).unwrap();
-    assert_eq!(code_of(&built), Some(43));
+    assert_eq!(code_of(&built), 43);
     let said: String = std::fs::read_to_string(&built.messages).unwrap();
     let count_of = |name: &str| said.lines().filter(|line| line.contains("compiler-artifact") && line.contains(&format!("\"name\":\"{name}\""))).count();
     assert_eq!([count_of("runner"), count_of("rinko_player")], [1, 1], "{said}");
+}
+
+/// While it runs, the next one takes its place, and other projects get theirs.
+#[test]
+fn a_player_that_runs_is_in_nobodys_way() {
+    let (first, second): (PlayerPlan, PlayerPlan) = (plan_with_runner("runs_1"), plan_with_runner("runs_2"));
+    for round in 0..2 {
+        write_runner_that(&first, &format!("std::thread::sleep(std::time::Duration::from_secs(900 + {round}))"));
+        let mut running: Child = Command::new(&build(&first).unwrap().program).spawn().unwrap();
+        write_runner(&second, 5 + round);
+        write_runner(&first, 7 + round);
+        let codes: [Result<i32, String>; 2] = [&second, &first].map(|plan| build(plan).map(|built| code_of(&built)));
+        let has_ended: bool = running.try_wait().unwrap().is_some();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert!(!has_ended, "it ran all the time");
+        assert_eq!(codes, [Ok(5 + round), Ok(7 + round)]);
+    }
+}
+
+/// Three projects opened at once, with a crate that all of them use and that
+/// changes meanwhile: each cargo builds it anew, in the same place.
+#[test]
+fn players_built_at_once_do_not_mix() {
+    let mut plans: Vec<PlayerPlan> = ["at_once_1", "at_once_2", "at_once_3"].map(plan_with_runner).into();
+    let shared: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("at_once_shared");
+    std::fs::create_dir_all(shared.join("src")).unwrap();
+    std::fs::write(shared.join("Cargo.toml"), "[package]\nname = \"shared\"\nedition = \"2024\"\n").unwrap();
+    plans.iter_mut().for_each(|plan| plan.dependencies.push(format!("d2 = {{ package = \"shared\", path = '{}' }}", shared.display())));
+    for round in 0..4 {
+        plans.iter().zip(1..).for_each(|(plan, number)| write_runner(plan, round * 10 + number));
+        let open = |plan: &PlayerPlan| {
+            std::fs::write(shared.join("src/lib.rs"), format!("// {:?}\n", Instant::now())).unwrap();
+            build(plan).map(|built| code_of(&built))
+        };
+        let codes: Vec<Result<i32, String>> = std::thread::scope(|scope| {
+            let builds: Vec<_> = plans.iter().map(|plan| scope.spawn(move || open(plan))).collect();
+            builds.into_iter().map(|build| build.join().unwrap()).collect()
+        });
+        assert_eq!(codes, [1, 2, 3].map(|number| Ok(round * 10 + number)), "round {round}");
+    }
+}
+
+/// Neither the crates they share nor `rinko-player`, which Rinko brings.
+#[test]
+fn a_second_project_compiles_nothing_but_its_program() {
+    let plans: [PlayerPlan; 2] = ["shares_1", "shares_2"].map(|name| plan(name, &["d1 = { package = \"semver\", version = \"1\" }"]));
+    plans.iter().for_each(|plan| _ = std::fs::remove_dir_all(&plan.folder));
+    build(&plans[0]).unwrap();
+    let second: PlayerBuilt = build(&plans[1]).unwrap();
+    let compiled: Vec<String> = compiled_for(&second);
+    assert!(matches!(compiled.as_slice(), [one] if one.starts_with("rinko-program")), "{compiled:?}");
 }
 
 /// For a project of your own: `RINKO_TEST_DEPENDENCIES` names a file with its

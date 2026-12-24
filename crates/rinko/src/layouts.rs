@@ -20,7 +20,8 @@ use rustc_type_ir::inherent::IntoKind;
 
 use crate::refusal::Refusal;
 use crate::world::{Compiled, Instance, TypeLayout, What, World};
-use crate::{player_build, written};
+use crate::tools::output_of;
+use crate::written;
 
 /// About 190 types and values: every kind of rule there is.
 pub const TYPES: &str = include_str!("layouts/types.rs");
@@ -78,8 +79,8 @@ pub fn ask_rustc(file: &Path) -> Result<String, String> {
     let folder: &Path = file.parent().unwrap_or(file);
     let program: PathBuf = file.with_extension(std::env::consts::EXE_EXTENSION);
     // In the project, so that a `rust-toolchain.toml` above counts.
-    player_build::output_of(Command::new("rustc").current_dir(folder).args(["--edition=2024", "-Awarnings", "-Cdebuginfo=0", "-o"]).arg(&program).arg(file))?;
-    player_build::output_of(&mut Command::new(&program))
+    output_of(Command::new("rustc").current_dir(folder).args(["--edition=2024", "-Awarnings", "-Cdebuginfo=0", "-o"]).arg(&program).arg(file))?;
+    output_of(&mut Command::new(&program))
 }
 
 /// The types that lie in another way here than in rustc's lines: up to five.

@@ -11,15 +11,18 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io};
 
 use rayon::prelude::*;
 use serde_json::Value;
 
+use crate::build_folder::BuildFolder;
+use crate::player_source;
 use crate::symbols::{self, Rlib, Symbol};
-use crate::{player_source, written};
+use crate::tools::{self, messages, output_of};
+use crate::written::{self, Stamp};
 
 /// What the player is made of.
 #[derive(Clone, Debug, Default)]
@@ -44,8 +47,6 @@ pub struct PlayerPlan {
     pub player_crate_places: Vec<String>,
     /// Where the player's source goes, and the finished program.
     pub folder: PathBuf,
-    /// Where cargo works. Several players may share it.
-    pub target_dir: PathBuf,
 }
 
 /// The finished player.
@@ -57,6 +58,8 @@ pub struct PlayerBuilt {
     /// What cargo said about the crates: a line of JSON for each one it built,
     /// and for each build script it ran.
     pub messages: PathBuf,
+    /// Says whether the player still holds (`written`).
+    pub note: PathBuf,
     /// What `rustc -vV` says: which Rust the crates are built with.
     pub rustc: String,
     /// How long each step took. Empty: the player was there already.
@@ -95,23 +98,28 @@ pub fn quick_settings(packages: &[String]) -> String {
 }
 
 /// Builds the player, unless the one in `plan.folder` was made of the same.
-pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
+/// `cargos`: where cargo works.
+pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt, String> {
     fs::create_dir_all(&plan.folder).map_err(|error| format!("can't make `{}`: {error}", plan.folder.display()))?;
-    let rustc: String = output_of(command("rustc", plan).arg("-vV"))?;
-    let host: &str = rustc.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
-    let player_crate: PathBuf = player_source::folder_in(&plan.target_dir);
+    let rustc: String = tools::rustc_version(&plan.folder)?;
+    let host: &str = tools::host_of(&rustc)?;
+    let player_crate: PathBuf = player_source::folder_in(cargos.path());
     let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), rustc: rustc.clone(), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
-    let note: PathBuf = file("made-of.txt");
-    let is_there: bool = [&built.program, &built.names, &built.messages].iter().all(|file| file.exists());
-    if is_there && written::still_holds(&note, made_of) {
+    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&built.note, made_of);
+    if is_there() {
+        return Ok(built);
+    }
+    // The one it waited for may have built just this player.
+    cargos.hold()?;
+    if is_there() {
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
-    _ = fs::remove_file(&note);
+    _ = fs::remove_file(&built.note);
     write(&file("Cargo.toml"), manifest.as_bytes())?;
     write(&file("src/main.rs"), source.as_bytes())?;
     player_source::write(&player_crate).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
@@ -124,7 +132,7 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     let begun: Instant = Instant::now();
     let no_symbols: PathBuf = file("no-symbols.o");
     write(&no_symbols, &symbols::table_object(&[])?)?;
-    let output: String = output_of(cargo(plan, host, &no_symbols).arg("--print=link-args"))?;
+    let output: String = output_of(cargo(plan, cargos, host, &no_symbols).arg("--print=link-args"))?;
     time("build the crates", begun);
 
     let begun: Instant = Instant::now();
@@ -135,13 +143,13 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     time("read their symbols", begun);
 
     let begun: Instant = Instant::now();
-    let output: String = output_of(&mut cargo(plan, host, &table))?;
+    let output: String = output_of(&mut cargo(plan, cargos, host, &table))?;
     let program: PathBuf = messages(&output).filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back().ok_or("cargo built no program")?;
-    put(&program, &built.program).map_err(|error| format!("can't write `{}`: {error}. Is the program still running?", built.program.display()))?;
+    put(&program, &built.program).map_err(|error| format!("can't write `{}`: {error}", built.program.display()))?;
     write(&built.messages, output.as_bytes())?;
     time("link the program", begun);
 
-    written::note(&note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", note.display()))?;
+    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", built.note.display()))?;
     Ok(built)
 }
 
@@ -185,8 +193,7 @@ fn source(plan: &PlayerPlan) -> String {
 /// number. That is this file's way to build it too.
 fn made_of(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Result<u64, String> {
     let mut made_of: DefaultHasher = DefaultHasher::new();
-    (rustc, manifest, source, &plan.target_dir, include_str!("player_build.rs"), include_str!("symbols.rs")).hash(&mut made_of);
-    player_source::files_of_crate().for_each(|file| file.hash(&mut made_of));
+    (rustc, manifest, source, include_str!("player_build.rs"), include_str!("symbols.rs")).hash(&mut made_of);
     if let Some(lock) = &plan.lock {
         fs::read(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.hash(&mut made_of);
     }
@@ -213,9 +220,9 @@ fn command(program: &str, plan: &PlayerPlan) -> Command {
 }
 
 /// Builds the program with this table of symbols.
-fn cargo(plan: &PlayerPlan, host: &str, table: &Path) -> Command {
+fn cargo(plan: &PlayerPlan, cargos: &BuildFolder<'_>, host: &str, table: &Path) -> Command {
     let mut command: Command = command("cargo", plan);
-    command.args(["rustc", "--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(&plan.target_dir).args(cargo_arguments(host));
+    command.args(["rustc", "--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path()).args(cargo_arguments(host));
     for setting in OWN_PROFILE {
         command.args(["--config", &format!("profile.dev.{setting}")]);
     }
@@ -228,21 +235,6 @@ fn cargo(plan: &PlayerPlan, host: &str, table: &Path) -> Command {
         command.arg("-Clink-arg=/OPT:NOICF");
     }
     command
-}
-
-/// What the command prints. When it fails: what it says about it.
-pub fn output_of(command: &mut Command) -> Result<String, String> {
-    let name: String = command.get_program().to_string_lossy().into_owned();
-    let output: Output = command.stdin(Stdio::null()).output().map_err(|error| format!("can't start `{name}`: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("`{name}` failed:\n{}", String::from_utf8_lossy(&output.stderr)));
-    }
-    String::from_utf8(output.stdout).map_err(|_| format!("`{name}` does not answer in UTF-8"))
-}
-
-/// Cargo's messages in this text.
-pub fn messages(output: &str) -> impl DoubleEndedIterator<Item = Value> {
-    output.lines().filter(|line| line.starts_with('{')).filter_map(|line| serde_json::from_str::<Value>(line).ok())
 }
 
 /// The crates in the linker's command line, which rustc prints among cargo's
@@ -297,10 +289,25 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::create_dir_all(folder).and_then(|()| fs::write(path, bytes)).map_err(|error| format!("can't write `{}`: {error}", path.display()))
 }
 
-/// The same file in a second place, without a copy where the disk can do that.
+/// Copies a program into the place of another, which may be running: that one
+/// gets another name.
+///
+/// WARNING: no hard link. While a program runs, Windows lets nobody write its
+/// file, under whatever name, and cargo has to write `from` again.
 fn put(from: &Path, to: &Path) -> io::Result<()> {
+    let new: PathBuf = to.with_extension("new");
+    fs::copy(from, &new)?;
+    remove_old(to);
     if to.exists() {
-        fs::remove_file(to)?;
+        let written: u64 = Stamp::of(to).map_or(0, |stamp| stamp.nanoseconds);
+        fs::rename(to, to.with_extension(format!("{written:x}.old")))?;
     }
-    fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
+    fs::rename(&new, to)
+}
+
+/// Deletes what `put` gave another name, but for programs that still run.
+fn remove_old(program: &Path) {
+    let folder = program.parent().and_then(|folder| fs::read_dir(folder).ok());
+    let files = folder.into_iter().flatten().flatten().map(|entry| entry.path());
+    files.filter(|file| file.extension().is_some_and(|it| it == "old")).for_each(|file| _ = fs::remove_file(file));
 }

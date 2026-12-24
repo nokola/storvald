@@ -24,6 +24,8 @@ pub struct File {
     /// Whether it belongs to a crate Rinko makes everything of: such a file
     /// changes, the others stay as they are.
     pub is_live: bool,
+    /// Whether rust-analyzer has a text for it.
+    has_text: bool,
 }
 
 /// A folder to read source from.
@@ -33,6 +35,9 @@ pub struct Folder {
     /// Whether text other than Rust is read too: the files a build script
     /// wrote, which code takes in by any name.
     pub has_any_text: bool,
+    /// Nothing in it changes from start to start: it came with Rust, from a
+    /// registry or from a repository.
+    pub is_fixed: bool,
 }
 
 impl Files {
@@ -41,7 +46,7 @@ impl Files {
         let next = FileId::from_raw(self.all.len() as u32);
         let id: FileId = *self.by_path.entry(key(path)).or_insert(next);
         if id == next {
-            self.all.push(File { path: path.to_path_buf(), is_live });
+            self.all.push(File { path: path.to_path_buf(), is_live, has_text: false });
         }
         self.all[id.index() as usize].is_live |= is_live;
         id
@@ -59,6 +64,24 @@ impl Files {
 
     pub fn add_taken_in(&mut self, paths: &[PathBuf]) {
         self.taken_in.extend(paths.iter().map(|path| key(path)));
+    }
+
+    pub fn has_text(&self, id: FileId) -> bool {
+        self.all[id.index() as usize].has_text
+    }
+
+    pub fn set_has_text(&mut self, id: FileId) {
+        self.all[id.index() as usize].has_text = true;
+    }
+
+    /// The files that count for what the project's own code is.
+    pub fn live(&self) -> impl Iterator<Item = (FileId, &Path)> {
+        self.all.iter().enumerate().filter(|(_, file)| file.is_live).map(|(index, file)| (FileId::from_raw(index as u32), file.path.as_path()))
+    }
+
+    /// The files that source takes in as something other than text.
+    pub fn taken_in(&self) -> impl Iterator<Item = &Path> {
+        self.taken_in.iter().map(Path::new)
     }
 
     pub fn get(&self, id: FileId) -> &File {
@@ -90,12 +113,38 @@ pub fn absolute(path: &Path) -> AbsPathBuf {
 }
 
 /// One spelling for each file. Windows takes `D:\x` and `d:/X` for the same.
-fn key(path: &Path) -> String {
+pub fn key(path: &Path) -> String {
     let words: String = path.to_string_lossy().replace('\\', "/");
     match cfg!(windows) {
         true => words.trim_start_matches("//?/").to_lowercase(),
         false => words,
     }
+}
+
+/// Texts of live files that count in the place of what is on disk now.
+#[derive(Clone, Debug, Default)]
+pub struct LiveTexts(FxHashMap<String, (PathBuf, String)>);
+
+impl LiveTexts {
+    pub fn get(&self, path: &Path) -> Option<String> {
+        self.0.get(&key(path)).map(|(_, text)| text.clone())
+    }
+}
+
+impl FromIterator<(PathBuf, String)> for LiveTexts {
+    fn from_iter<T: IntoIterator<Item = (PathBuf, String)>>(texts: T) -> LiveTexts {
+        LiveTexts(texts.into_iter().map(|(path, text)| (key(&path), (path, text))).collect())
+    }
+}
+
+/// What an earlier start found out about the files.
+#[derive(Default)]
+pub struct Known<'a> {
+    /// The live source, not to be read again.
+    pub live: Option<&'a LiveTexts>,
+    /// The files in fixed folders that count (`Asked::library_files`). Empty:
+    /// not known.
+    pub library: &'a [String],
 }
 
 /// What `read` found.
@@ -109,10 +158,17 @@ pub struct Texts {
 
 /// Reads folders, and the files their source takes in by name.
 ///
-/// `env`: what `env!` gives, by a live crate's folder.
-pub fn read(folders: &[Folder], env_of: impl Fn(&Path) -> Env + Sync) -> Texts {
+/// `env_of`: what `env!` gives, by a live crate's folder.
+pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env + Sync) -> Texts {
     let mut seen: FxHashSet<String> = FxHashSet::default();
-    let mut waiting: Vec<(PathBuf, bool)> = folders.par_iter().flat_map_iter(|folder| list(folder).into_iter().map(|path| (path, folder.is_live))).collect();
+    let is_listed = |folder: &&Folder| match folder.is_live {
+        true => known.live.is_none(),
+        false => known.library.is_empty() || folder.has_any_text || !folder.is_fixed,
+    };
+    let mut waiting: Vec<(PathBuf, bool)> = folders.par_iter().filter(is_listed).flat_map_iter(|folder| list(folder).into_iter().map(|path| (path, folder.is_live))).collect();
+    waiting.extend(known.live.iter().flat_map(|known| known.0.values()).map(|(path, _)| (path.clone(), true)));
+    waiting.extend(known.library.iter().map(|path| (PathBuf::from(path), false)));
+    let read_text = |path: &Path| known.live.and_then(|known| known.get(path)).or_else(|| read_text(path));
     let mut found = Texts::default();
     while !waiting.is_empty() {
         waiting.retain(|(path, _)| seen.insert(key(path)));
@@ -146,11 +202,12 @@ pub fn is_in(path: &Path, folder: &Path) -> bool {
 
 /// Every text in a folder.
 pub fn texts_in(folder: &Path) -> Vec<(PathBuf, String)> {
-    let folder = Folder { path: folder.to_path_buf(), is_live: true, has_any_text: true };
+    let folder = Folder { path: folder.to_path_buf(), is_live: true, has_any_text: true, is_fixed: false };
     list(&folder).into_iter().filter_map(|path| Some((read_text(&path)?, path))).map(|(text, path)| (path, text)).collect()
 }
 
-fn list(folder: &Folder) -> Vec<PathBuf> {
+/// The files with source in a folder.
+pub fn list(folder: &Folder) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut waiting: Vec<PathBuf> = vec![folder.path.clone()];
     while let Some(next) = waiting.pop() {
