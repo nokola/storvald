@@ -11,6 +11,7 @@
 
 use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
+use intern::Symbol;
 use smallvec::SmallVec;
 
 use crate::refusal::Refusal;
@@ -110,8 +111,9 @@ impl<'db> Cleanup<'db> {
 
 /// Where in the source something comes from, for a panic's message.
 ///
-/// Byte offsets in the function's own file (`World::location`). Of a function
-/// that came out of a macro: where the macro was called.
+/// In bytes from the start of the function, or of the other item it is in: so
+/// it stays right when the text above that changes (`World::location`). For
+/// what a macro wrote: where the macro was called.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Span {
     pub start: u32,
@@ -380,6 +382,9 @@ pub struct Built<'db> {
     pub promoted: Vec<Steps<'db>>,
     /// Only for the body of an `async` block: `steps` is its `Future::poll`.
     pub coroutine: Option<Coroutine<'db>>,
+    /// The names of everything the source uses here, and of its variables.
+    /// Empty in a crate that nobody edits.
+    pub names: Box<[Symbol]>,
 }
 
 /// What an `async` block needs beside its `poll`.

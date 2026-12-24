@@ -14,6 +14,7 @@
 //! Follows `layout.rs` of rustc_ty_utils, and `layout.rs` and `layout/adt.rs`
 //! of ra_ap_hir-analysis (MIT or Apache-2.0).
 
+use std::cell::RefCell;
 use std::range::{RangeFrom, RangeToInclusive};
 use std::sync::Arc;
 
@@ -34,6 +35,7 @@ use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
 use super::fill::fill;
 use super::futures::{CoroutineId, kept_of};
+use super::inside::Inside;
 use super::layout_plain;
 use crate::build::{FIRST_WAIT, state_type};
 use crate::steps::Kept;
@@ -101,21 +103,29 @@ pub fn data_layout_of(db: &dyn HirDatabase, krate: Crate) -> TargetDataLayout {
     found.unwrap_or_default()
 }
 
+/// A layout, and what of the project it depends on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Laid {
+    pub layout: Arc<Layout>,
+    pub inside: Inside,
+}
+
 /// The layout of a type without parameters. Kept by rust-analyzer's database
 /// until something it depends on changes.
 ///
 /// Does not ask rust-analyzer whether a type has itself as a field:
 /// `representability` takes hours for enums 20 deep. `endless` finds that too.
 #[salsa::tracked(cycle_result = endless, returns(clone))]
-pub fn layout_of(db: &dyn HirDatabase, ty: StoredTy, env: StoredParamEnvAndCrate) -> Result<Arc<Layout>, NoLayout> {
+pub fn layout_of(db: &dyn HirDatabase, ty: StoredTy, env: StoredParamEnvAndCrate) -> Result<Laid, NoLayout> {
     let ty: Ty<'_> = ty.as_ref();
     let data_layout: &TargetDataLayout = data_layout_of(db, env.krate);
-    let query = Query { db, env: &env, data_layout, calculator: LayoutCalculator::new(data_layout) };
-    query.layout(if ty.has_aliases() { query.without_aliases(ty) } else { ty }).map(Arc::new)
+    let query = Query { db, env: &env, data_layout, calculator: LayoutCalculator::new(data_layout), inside: RefCell::default() };
+    let layout: Layout = query.layout(if ty.has_aliases() { query.without_aliases(ty) } else { ty })?;
+    Ok(Laid { layout: Arc::new(layout), inside: query.inside.into_inner().into() })
 }
 
 /// A type that has itself as a field: `struct Endless(Endless);`.
-fn endless(_: &dyn HirDatabase, _: salsa::Id, _: StoredTy, _: StoredParamEnvAndCrate) -> Result<Arc<Layout>, NoLayout> {
+fn endless(_: &dyn HirDatabase, _: salsa::Id, _: StoredTy, _: StoredParamEnvAndCrate) -> Result<Laid, NoLayout> {
     Err(NoLayout::new("it has itself as a field"))
 }
 
@@ -124,6 +134,8 @@ pub(super) struct Query<'db> {
     pub env: &'db StoredParamEnvAndCrate,
     pub data_layout: &'db TargetDataLayout,
     pub calculator: LayoutCalculator<&'db TargetDataLayout>,
+    /// Of what was asked for so far.
+    inside: RefCell<Vec<AdtId>>,
 }
 
 impl<'db> Query<'db> {
@@ -153,7 +165,17 @@ impl<'db> Query<'db> {
     }
 
     pub fn of_part(&self, ty: Ty<'db>) -> Result<Arc<Layout>, NoLayout> {
-        layout_of(self.db, ty.store(), self.env.clone())
+        let Laid { layout, inside } = layout_of(self.db, ty.store(), self.env.clone())?;
+        inside.iter().for_each(|&id| self.depends_on(id));
+        Ok(layout)
+    }
+
+    fn depends_on(&self, id: AdtId) {
+        let mut inside = self.inside.borrow_mut();
+        // Someone else's type stays as it is.
+        if !inside.contains(&id) && id.krate(self.db).data(self.db).origin.is_local() {
+            inside.push(id);
+        }
     }
 
     /// The future of an `async` block: what it captured, its state, and the
@@ -209,6 +231,7 @@ impl<'db> Query<'db> {
     }
 
     fn adt(&self, id: AdtId, args: GenericArgs<'db>) -> Result<Layout, NoLayout> {
+        self.depends_on(id);
         let repr: ReprOptions = repr_of(self.db, id);
         let variants: Vec<VariantId> = match id {
             AdtId::StructId(id) => vec![id.into()],
@@ -284,6 +307,7 @@ impl<'db> Query<'db> {
             let last: Option<Ty<'db>> = match ty.kind() {
                 TyKind::Adt(def, args) => match def.def_id() {
                     AdtId::StructId(id) => {
+                        self.depends_on(id.into());
                         let types = self.db.field_types(id.into());
                         let interner: DbInterner<'db> = DbInterner::new_no_crate(self.db);
                         types.iter().last().map(|(_, field)| field.ty().instantiate(interner, args).skip_norm_wip())

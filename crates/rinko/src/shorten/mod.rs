@@ -44,6 +44,7 @@ use crate::world::{Convention, Inlining, Instance, Resolved, What, World};
 use locals::{About, about_locals};
 use separate::Separated;
 use waits::Late;
+pub use waits::may_wait;
 
 /// A function's steps with everything in them known, ready for machine code.
 #[derive(Clone, Debug)]
@@ -53,7 +54,8 @@ pub struct Short<'db> {
     /// edit of it changes this one.
     pub copied: Vec<Instance<'db>>,
     weight: usize,
-    /// Whether a call of it may take long, once somebody asked.
+    /// Whether a call of it may take long, once the steps of another function
+    /// depended on it.
     waits: OnceLock<bool>,
     /// Whether an edit can change these steps while the program runs.
     is_live: bool,
@@ -277,9 +279,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
         if self.open.borrow().len() > DEPTH_AT_MOST || self.is_open(&instance) {
             return None;
         }
-        let short: Option<Arc<Short<'db>>> = self.short_of(instance).map(Arc::new);
-        self.bodies.keep_short(instance, &short);
-        short
+        self.bodies.make_short(instance, &mut || self.short_of(instance))
     }
 
     fn is_open(&self, instance: &Instance<'db>) -> bool {

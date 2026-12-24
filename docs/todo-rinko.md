@@ -154,7 +154,7 @@ Written side by side, each in a copy of the repository under
 
 | Copy | Part | State |
 |---|---|---|
-| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
+| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); an edit makes again only what it reaches; next: the same for a page's text, a parameter, a `use` |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; next: only the crates that matter are read (90 of 287 for the app template: 18 s of processor time in place of 41, 1.5 GB in place of 3.1) |
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); Storvald itself live in Storvald, with its chats and terminals; next: its first chat without a wait, **Start again** that keeps its programs |
@@ -319,6 +319,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Made as a query of rust-analyzer's own database, as the layouts are, only
     the steps whose types or names changed are made again. Measure on a quiet
     PC first.
+  - SHIPPED (2026-12-24): each piece knows the functions, types and values it
+    is made of (`project/{reach,redo,round,bodies}.rs`). In Storvald, 14,664
+    pieces, on a full PC, before and now: a new function 15.9 s and 0.14 s, a
+    constant 11.5 and 0.15, a doc comment 13.1 and 0.18, two fields that
+    change places 18.1 and 1.0. Check: random edits, each held against a
+    fresh start (`project/reach/tests.rs`).
+  - To do (w1): a page's text, an edit in a function with a `const` in it, a
+    new parameter and a new `use` still make everything again, 15 to 19 s in
+    Storvald.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK5: The player and the bridge.**
   The hard part of the whole design: rustc promises nothing about how one
@@ -582,7 +591,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
   | 5 | A panic in live code drops only what matters in the functions it passes: guards, `Rc`, files, the app's own `Drop`. Plain memory (`String`, `Vec<u8>`) is leaked. Built 2026-12-23 | It is a table beside each function that the unwind reads, no machine code. Without it a `RefCell` borrowed at the panic stays borrowed for good | - |
   | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
-  | 7 | An edit inside one function's body makes that function again and nothing else. Any other edit makes all code again that has to do with the project, and sends what differs | Simple, and sure: nothing has to know which function reads which field | finer rules in `project/change.rs` |
+  | 7 | Each piece of machine code knows what of the source it is made of. An edit makes those again, and what follows from them by name (`project/reach.rs`). Where that isn't known, or needs more than 50 names, all code of the project is made again. Until 2026-12-24 every edit outside a function's body did that | In Storvald all of it takes 11 to 18 s, a new function on its own 0.14 s | `Redo::everything()` in `Reach::of` |
   | 8 | A change that reaches further than one function goes in whole or waits: with a mistake anywhere in it the program runs on as it was | A new parameter without its new argument would crash | one `if` in `Project::update` |
   | 9 | The crates a project uses run with debug checks on, at full optimization, as `cargo run` has them in the templates | Same behavior as today's Run | `PROFILE` in `player_build.rs` |
   | 10 | A changed struct keeps its values through Rust source that Rinko writes (RK6) | One way to read memory, not two | - |

@@ -1,0 +1,391 @@
+//! One round: makes what is new, or what an edit can have changed.
+//!
+//! It starts at `main` and follows what each piece needs. Following is a look
+//! into a table, so a round over thousands of pieces with one to make takes
+//! about as long as making that one.
+
+use std::cell::RefCell;
+use std::hash::Hash;
+use std::mem;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::Scope;
+
+use hir_def::{FunctionId, Lookup};
+use hir_expand::ErasedAstId;
+use ide_db::RootDatabase;
+use rinko_player::message::{self, Data, Function};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::bodies::{BodiesOf, Names, RoundShorts, SharedBodies};
+use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
+use super::redo::{Origin, Redo};
+use crate::code::{self, Made as MadeCode, Need, Target};
+use crate::refusal::{Refusal, caught};
+use crate::shorten;
+use crate::world::{Compiled, Home, Instance, OwnType, Read, What, World, written_for};
+
+/// The project's source as one round sees it.
+pub struct Source<'a> {
+    /// The crate everything is seen from.
+    pub root: base_db::Crate,
+    pub live: &'a [base_db::Crate],
+    pub compiled: &'a (dyn Compiled + Sync),
+    pub target: &'a Target,
+    /// Functions whose body can't be read as Rust.
+    pub broken: FxHashMap<ErasedAstId, Refusal>,
+    /// Whether a function goes on with its last version that compiled, where
+    /// the newest does not. Else a call of it panics and says why.
+    pub keeps_old: bool,
+}
+
+/// What a round found.
+#[derive(Default)]
+pub struct Round {
+    /// What the player does not have yet, or has another version of.
+    pub(super) functions: Vec<Arc<Function>>,
+    pub(super) data: Vec<Arc<Data>>,
+    /// Pieces that could not be made.
+    pub failed: Vec<Failed>,
+    pub(super) pieces: Vec<(PieceId, Piece)>,
+    /// By `PieceId`, whether the program needs it.
+    pub(super) needed: Vec<bool>,
+    pub(super) digests: FxHashMap<String, u64>,
+    pub(super) types: Types<'static>,
+    /// `None`: the function has none.
+    pub(super) shorts: RoundShorts,
+    /// What it made again.
+    pub(super) redo: Redo,
+    /// The names in the bodies of the project that were made.
+    pub(super) names: FxHashMap<Read, Names>,
+    /// Functions that may take long now and did not when their callers were
+    /// made, or the other way round: which it is now.
+    pub(super) wait_changes: Vec<(KeptInstance, bool)>,
+    /// How many pieces were made, for measuring.
+    pub made_count: usize,
+}
+
+pub struct Failed {
+    pub name: String,
+    pub why: Refusal,
+    /// The function in the source, where there is one.
+    pub function: Option<FunctionId>,
+    pub is_live: bool,
+    /// Whether the player goes on with an older version.
+    pub has_old: bool,
+    pub(super) id: PieceId,
+    /// The body it is of, if that is the project's.
+    pub(super) read: Option<Read>,
+}
+
+impl Made {
+    /// Makes what `roots` need and is not there, or is out of date. The code
+    /// so far stays as it is until `keep`.
+    pub fn round(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
+        let mut redo: Redo = redo.clone();
+        loop {
+            let found: Round = self.round_of(db, source, roots, &redo);
+            let callers: FxHashSet<KeptInstance> = self.callers_of(&found.wait_changes);
+            if redo.is_everything || callers.is_subset(&redo.callers) {
+                return found;
+            }
+            // Few edits lead here, and few functions are made for them: so
+            // that is done twice.
+            redo.callers.extend(callers);
+        }
+    }
+
+    fn round_of(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
+        let round = Making {
+            made: self,
+            source,
+            redo,
+            bodies: SharedBodies::default(),
+            shorts: Mutex::default(),
+            work: Mutex::new(Work { waiting: Vec::new(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
+            changed: Condvar::new(),
+        };
+        let roots: Vec<PieceId> = round.ids(roots.iter().map(|root| kept(*root)));
+        round.add(&mut round.work.lock().unwrap(), &roots);
+        round.run(db);
+        let mut found: Round = round.work.into_inner().unwrap().round;
+        for (read, names) in round.bodies.names(db) {
+            // A file can be in two crates, with other macros in each.
+            let known: &mut Names = found.names.entry(read).or_default();
+            known.used.extend(names.used);
+            known.in_types = names.in_types;
+        }
+        found.shorts = round.shorts.into_inner().unwrap();
+        // The order in which threads finished says nothing to anyone.
+        found.functions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        found.failed.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        found
+    }
+}
+
+impl Round {
+    pub fn types<'db>(&self) -> &Types<'db> {
+        // SAFETY: as `made::in_round`.
+        unsafe { mem::transmute::<&Types<'static>, &Types<'db>>(&self.types) }
+    }
+
+    /// What it made that is new for a player with all that was before.
+    pub fn news(&self) -> (Vec<Function>, Vec<Data>) {
+        (self.functions.iter().map(|one| Function::clone(one)).collect(), self.data.iter().map(|one| Data::clone(one)).collect())
+    }
+
+    /// The code it made, of a round that nobody keeps.
+    pub fn into_parts(self) -> (Vec<Function>, Vec<Data>) {
+        (self.functions.into_iter().map(Arc::unwrap_or_clone).collect(), self.data.into_iter().map(Arc::unwrap_or_clone).collect())
+    }
+
+    /// Returns whether it is the first to need this one.
+    fn need(&mut self, id: PieceId) -> bool {
+        if self.needed.len() <= id.index() {
+            self.needed.resize(id.index() + 1, false);
+        }
+        !mem::replace(&mut self.needed[id.index()], true)
+    }
+}
+
+/// A round while it runs, seen by all its threads.
+struct Making<'a> {
+    made: &'a Made,
+    source: &'a Source<'a>,
+    redo: &'a Redo,
+    /// The steps of the project's own functions.
+    bodies: SharedBodies,
+    shorts: Mutex<RoundShorts>,
+    work: Mutex<Work>,
+    /// Something is waiting again, or everything is done.
+    changed: Condvar,
+}
+
+struct Work {
+    /// Those to make.
+    waiting: Vec<PieceId>,
+    /// How many threads make a piece now: it can need more.
+    busy: usize,
+    round: Round,
+}
+
+/// `shorten` looks into the functions that a function calls, and into those
+/// that they call.
+const STACK_BYTES: usize = 64 << 20;
+
+fn start<'scope>(scope: &'scope Scope<'scope, '_>, work: impl FnOnce() + Send + 'scope) {
+    std::thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, work).expect("the system has room for a thread");
+}
+
+impl Making<'_> {
+    fn run(&self, db: &RootDatabase) {
+        let most: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(2).max(1);
+        let waiting: usize = self.work.lock().unwrap().waiting.len();
+        if waiting == 0 {
+            return;
+        }
+        // A database of its own for each thread: they share all that is known
+        // already.
+        let (first, others): (RootDatabase, RootDatabase) = (db.clone(), db.clone());
+        std::thread::scope(|scope| {
+            start(scope, move || {
+                let mut count: usize = 1;
+                // One for each piece that waits: starting it takes less time
+                // than most pieces do.
+                let mut start_more = |waiting: usize| {
+                    while count < most.min(waiting + 1) {
+                        count += 1;
+                        let db: RootDatabase = others.clone();
+                        start(scope, move || self.work_until_done(db, |_| {}));
+                    }
+                };
+                start_more(waiting - 1);
+                self.work_until_done(first, start_more);
+            });
+        });
+    }
+
+    /// Makes one piece after the other. `on_more`: how many wait.
+    fn work_until_done(&self, db: RootDatabase, mut on_more: impl FnMut(usize)) {
+        hir::attach_db(&db, || {
+            let world: World<'_> = World::new(&db, self.source.root, self.source.live.iter().copied(), self.source.compiled);
+            while let Some((id, instance)) = self.next() {
+                // A panic past here would leave the other threads waiting for
+                // this piece.
+                let made: Outcome = caught(|| Ok(self.make(&world, id, in_round(instance)))).unwrap_or_else(|why| self.kept_old(id, why));
+                on_more(self.finish(id, made));
+            }
+            let types: Vec<OwnType<'_>> = world.own_types();
+            self.work.lock().unwrap().round.types.extend(types.into_iter().map(|one| (one.name.clone(), kept_type(one))));
+        });
+    }
+
+    fn ids(&self, of: impl Iterator<Item = KeptInstance>) -> Vec<PieceId> {
+        let mut instances = self.made.instances.lock().unwrap();
+        of.map(|instance| instances.id(instance)).collect()
+    }
+
+    /// Has these pieces made, and what those need that stay as they are.
+    fn add(&self, work: &mut Work, needs: &[PieceId]) {
+        let mut open: Vec<PieceId> = needs.to_vec();
+        while let Some(next) = open.pop() {
+            if !work.round.need(next) {
+                continue;
+            }
+            match self.made.piece(next).filter(|_| self.made.is_current(next, self.redo)) {
+                Some(piece) => open.extend(&piece.needs),
+                None => work.waiting.push(next),
+            }
+        }
+    }
+
+    /// The next piece to make.
+    fn next(&self) -> Option<(PieceId, KeptInstance)> {
+        let mut work = self.work.lock().unwrap();
+        loop {
+            if let Some(id) = work.waiting.pop() {
+                work.busy += 1;
+                return Some((id, self.made.instances.lock().unwrap().get(id)));
+            }
+            if work.busy == 0 {
+                self.changed.notify_all();
+                return None;
+            }
+            work = self.changed.wait(work).unwrap();
+        }
+    }
+
+    /// What becomes of a piece that rust-analyzer panics about. It does when
+    /// the source has the function or a type of it no more: then only old code
+    /// calls it, and it stays as it is.
+    fn kept_old(&self, id: PieceId, why: Refusal) -> Outcome {
+        match self.made.piece(id).filter(|_| self.source.keeps_old) {
+            Some(old) => Outcome { piece: None, failed: None, old_needs: old.needs.to_vec() },
+            None => Outcome { piece: None, failed: Some(Failed { name: "a function".to_string(), why, function: None, is_live: true, has_old: false, id, read: None }), old_needs: Vec::new() },
+        }
+    }
+
+    fn make<'db>(&self, world: &World<'db>, id: PieceId, instance: Instance<'db>) -> Outcome {
+        // What the player can go on with when there is nothing new.
+        let old: Option<&Piece> = self.made.piece(id).filter(|_| self.source.keeps_old);
+        let failed = |of: &Instance<'db>, why: Refusal| {
+            let body = world.body_id(of.what);
+            let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
+            let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
+            Failed { name: world.name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
+        };
+        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, own: &self.bodies, shorts: &self.shorts, instance, reads: RefCell::default() };
+        let (made, types) = world.noting(|| bodies.of(&instance).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref()))));
+        types.into_iter().for_each(|ty| Read::Type(ty).add_to(&mut bodies.reads.borrow_mut()));
+        let (made, failed): (Option<MadeCode<'db>>, Option<Failed>) = match made {
+            Ok(made) => match old.and_then(|old| lost_copy(&bodies, old, &made)) {
+                Some((of, why)) => (None, Some(failed(&of, why))),
+                None => (Some(made), None),
+            },
+            Err(why) => {
+                let stand_in = || caught(|| code::make_refused(world, self.source.target, instance, &why)).ok();
+                (if old.is_none() { stand_in() } else { None }, Some(failed(&instance, why)))
+            }
+        };
+        let piece: Option<MadePiece> = made.map(|made| self.piece_of(id, &bodies, made, failed.as_ref()));
+        Outcome { piece, failed, old_needs: old.map(|old| old.needs.to_vec()).unwrap_or_default() }
+    }
+
+    /// `failed`: why this code only says that there is none.
+    fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
+        let data: Box<[String]> = made.data.iter().map(|data| data.name.clone()).collect();
+        let piece = Piece {
+            digest: made::digest_of_function(&made.function, &message::Target::hash),
+            meaning: made::digest_of_function(&made.function, &made::hash_without_line),
+            origin: origin_of(bodies, &made),
+            needs: self.ids(made.needs.iter().map(|Need::Code(instance)| kept(*instance))).into_boxed_slice(),
+            function: Arc::new(made.function),
+            boxed: made.boxed.into_iter().map(made::kept_boxed).collect(),
+            data,
+            is_old: false,
+            is_refused: failed.is_some(),
+            has_mistake: failed.is_some_and(|failed| failed.why.is_mistake),
+        };
+        let is_new: bool = self.made.piece(id).is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
+        let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(&data.name, *digest));
+        MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect(), wait_change: self.wait_change(bodies) }
+    }
+
+    fn wait_change(&self, bodies: &BodiesOf<'_, '_>) -> Option<(KeptInstance, bool)> {
+        let instance: KeptInstance = kept(bodies.instance);
+        let before: bool = self.made.waited(&instance)?;
+        let now: bool = shorten::may_wait(bodies.world, bodies, bodies.instance);
+        (now != before).then_some((instance, now))
+    }
+
+    /// Returns how many pieces wait now.
+    fn finish(&self, id: PieceId, outcome: Outcome) -> usize {
+        let mut work = self.work.lock().unwrap();
+        work.busy -= 1;
+        work.round.made_count += 1;
+        work.round.failed.extend(outcome.failed);
+        match outcome.piece {
+            Some(MadePiece { piece, is_new, data, wait_change }) => {
+                work.round.wait_changes.extend(wait_change);
+                self.add(&mut work, &piece.needs);
+                if is_new {
+                    work.round.functions.push(piece.function.clone());
+                }
+                work.round.pieces.push((id, piece));
+                for (data, digest) in data {
+                    if work.round.digests.insert(data.name.clone(), digest).is_none() {
+                        work.round.data.push(Arc::new(data));
+                    }
+                }
+            }
+            // The old version runs on, with all it needs.
+            None => self.add(&mut work, &outcome.old_needs),
+        }
+        self.changed.notify_all();
+        work.waiting.len()
+    }
+}
+
+struct MadePiece {
+    piece: Piece,
+    /// Whether the player has other code for it, or none.
+    is_new: bool,
+    /// What the player does not have yet, each with its number.
+    data: Vec<(Data, u64)>,
+    /// See `Round::wait_changes`.
+    wait_change: Option<(KeptInstance, bool)>,
+}
+
+struct Outcome {
+    /// `None`: the player keeps what it has.
+    piece: Option<MadePiece>,
+    failed: Option<Failed>,
+    old_needs: Vec<PieceId>,
+}
+
+/// What of the project's source a piece is made of. `bodies` noted some of it
+/// while the code was made.
+fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, made: &MadeCode<'db>) -> Origin {
+    let world: &World<'db> = bodies.world;
+    let mut origin: Origin = bodies.origin_with(Origin::of(world, &bodies.instance), &made.copied);
+    bodies.reads.take().into_iter().for_each(|read| read.add_to(&mut origin.reads));
+    for Need::Code(called) in &made.needs {
+        // One that a `#[derive]` made can be called in another way after an
+        // edit of the type.
+        if let What::Function(id) = called.what {
+            written_for(world.db, id.lookup(world.db).id.file_id).for_each(|ty| Read::Type(ty).add_to(&mut origin.reads));
+        }
+    }
+    origin
+}
+
+/// A function that the old version has a copy of, and that does not compile
+/// now: which one, and why.
+///
+/// Needed because the new version would call it, and there is no older version
+/// of its own to call. The old version still has it as it was.
+fn lost_copy<'db>(bodies: &BodiesOf<'_, 'db>, old: &Piece, made: &MadeCode<'db>) -> Option<(Instance<'db>, Refusal)> {
+    let db = bodies.world.db;
+    let own = |of: &Instance<'db>| Some(Home::of(db, bodies.world.body_id(of.what)?)?.read(db));
+    let is_copied = |of: &&Instance<'db>| own(of).is_some_and(|read| Some(read) != own(&bodies.instance) && old.origin.reads.contains(&read));
+    made.needs.iter().map(|Need::Code(need)| need).filter(is_copied).find_map(|need| Some((*need, bodies.of(need).err()?)))
+}

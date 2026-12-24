@@ -1,0 +1,203 @@
+//! After any edit, the player has the code that a new start of the same source
+//! would give it.
+//!
+//! Needed because an edit makes only that again which it is known to reach. A
+//! way to reach something that nobody thought of leaves old code behind, and
+//! old code that reads a field where it was before the edit does anything.
+
+mod edits;
+#[path = "../../../tests/random/mod.rs"]
+mod random;
+
+use std::collections::BTreeMap;
+use std::hash::Hash;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rinko_player::message::{self, Data, Function};
+use rustc_hash::FxHashMap;
+
+use super::super::made::{Made, digest_of_data, digest_of_function};
+use super::super::redo::Redo;
+use super::super::sources::db_text;
+use super::super::{Options, Project, Update, Values};
+use edits::{Dice, Edit};
+
+const PROGRAM: &str = include_str!("tests/program.rs");
+const TABLES: &str = include_str!("tests/tables.rs");
+
+/// What is made of every function and piece of data, by name.
+type Code = BTreeMap<String, u64>;
+
+fn code_of(functions: &[Function], data: &[Data]) -> Code {
+    // A constant is both: its value, and the function that works it out.
+    let functions = functions.iter().map(|one| (format!("function {}", one.name), digest_of_function(one, &message::Target::hash)));
+    functions.chain(data.iter().map(|one| (format!("data {}", one.name), digest_of_data(one)))).collect()
+}
+
+/// A project that is edited, and what a player would have by now.
+struct Edited {
+    project: Project,
+    texts: Vec<(PathBuf, String)>,
+    player: Code,
+}
+
+impl Edited {
+    fn open(folder: &Path) -> Edited {
+        let project = Project::open(&Options { folder: folder.to_path_buf(), ..Options::default() }, None, &|_| {}).unwrap();
+        let mut edited = Edited { texts: source_of(&project), project, player: Code::new() };
+        let first: Update = edited.set(&[]);
+        assert!(first.mistakes.is_empty(), "{:#?}", first.mistakes);
+        edited
+    }
+
+    fn set(&mut self, texts: &[(PathBuf, String)]) -> Update {
+        for (path, text) in texts {
+            self.project.set_text(path, text.clone());
+            let known = self.texts.iter_mut().find(|(known, _)| known == path);
+            known.expect("an edited file is one of them").1 = text.clone();
+        }
+        let mut update: Update = self.project.update();
+        if matches!(update.values, Values::Lost { .. }) {
+            self.player.clear();
+            update.change = Some(self.project.everything());
+        }
+        if let Some(change) = &update.change {
+            self.player.extend(code_of(&change.functions, &change.data));
+        }
+        update
+    }
+
+    /// What a new start would make of the source as it is.
+    fn code_of_new_start(&self) -> Code {
+        let mut made = Made::default();
+        let round = self.project.sources.round(&made, &self.project.roots(), &Redo::everything(), &FxHashMap::default(), true);
+        assert!(round.failed.is_empty(), "{:?}", round.failed.iter().map(|one| (&one.name, one.why.to_string())).collect::<Vec<_>>());
+        made.keep(round);
+        let (functions, data) = made.everything();
+        code_of(&functions, &data)
+    }
+
+    fn compare(&self, after: &str) {
+        let (functions, data) = self.project.made.everything();
+        let (known, wants): (Code, Code) = (code_of(&functions, &data), self.code_of_new_start());
+        let wrong = wants.iter().filter(|(name, digest)| self.player.get(*name) != Some(*digest)).map(|(name, _)| format!("{}: {name}", if self.player.contains_key(name) { "old" } else { "missing" }));
+        let left_over = known.keys().filter(|name| !wants.contains_key(*name)).map(|name| format!("not needed: {name}"));
+        let wrong: Vec<String> = wrong.chain(left_over).collect();
+        assert!(wrong.is_empty(), "after {after}: {wrong:#?}");
+    }
+
+    /// Edits the project at random. Every other edit that compiles stays.
+    fn edit_at_random(&mut self, count: u32, seed: u32) {
+        let mut dice = Dice::new(seed);
+        let mut found: BTreeMap<&str, Tally> = BTreeMap::new();
+        for number in 1..=count {
+            let Some(Edit { kind, what, new }) = edits::pick(&self.texts, number, &mut dice) else { continue };
+            let old: Vec<(PathBuf, String)> = self.texts.iter().filter(|(path, _)| new.iter().any(|(edited, _)| edited == path)).cloned().collect();
+            let place: String = format!("edit {number} of seed {seed}, {what}");
+            let update: Update = self.set(&new);
+            let tally: &mut Tally = found.entry(kind).or_default();
+            if !update.mistakes.is_empty() {
+                tally.mistakes += 1;
+                let mended: Update = self.set(&old);
+                assert!(mended.mistakes.is_empty(), "{place}, taken back: {:#?}", mended.mistakes);
+                self.compare(&format!("{place}, which was a mistake and was taken back"));
+                continue;
+            }
+            tally.edits += 1;
+            tally.pieces += update.made_count;
+            tally.took += update.took;
+            self.compare(&place);
+            if dice.below(2) == 0 {
+                self.set(&old);
+                self.compare(&format!("{place}, taken back"));
+            }
+        }
+        for (kind, Tally { edits, mistakes, pieces, took }) in found {
+            println!("{kind}: {edits} compiled, {mistakes} did not, {} pieces and {:?} on average", pieces / edits.max(1) as usize, took / edits.max(1));
+        }
+    }
+}
+
+/// Of one kind of edit.
+#[derive(Default)]
+struct Tally {
+    /// Those that compiled.
+    edits: u32,
+    mistakes: u32,
+    /// How many were made for them, and how long that took.
+    pieces: usize,
+    took: Duration,
+}
+
+/// The files of the project's own source, each with its text.
+fn source_of(project: &Project) -> Vec<(PathBuf, String)> {
+    let files = project.sources.loaded.files.live().filter(|(_, path)| path.extension().is_some_and(|it| it == "rs"));
+    files.map(|(id, path)| (path.to_path_buf(), db_text(&project.sources.loaded.db, id).to_string())).collect()
+}
+
+fn from_env(name: &str, or: u32) -> u32 {
+    std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or)
+}
+
+/// A project with this program.
+fn folder_with(name: &str, program: &str) -> PathBuf {
+    let folder: PathBuf = std::env::temp_dir().join(format!("rinko-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("Cargo.toml"), format!("[workspace]\n[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")).unwrap();
+    std::fs::write(folder.join("src/main.rs"), program).unwrap();
+    std::fs::write(folder.join("src/tables.rs"), TABLES).unwrap();
+    folder
+}
+
+#[test]
+fn edits_at_random_give_the_code_of_a_new_start() {
+    let folder: PathBuf = folder_with("reach", PROGRAM);
+    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", 30), from_env("RINKO_SEED", 1));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The same with programs that nobody wrote.
+#[test]
+fn edits_of_random_programs_give_the_code_of_a_new_start() {
+    let folder: PathBuf = folder_with("reach-random", "fn main() {}\n");
+    let mut edited = Edited::open(&folder);
+    let first: u32 = from_env("RINKO_SEED", 1);
+    for seed in first..first + from_env("RINKO_RANDOM", 2) {
+        let program: (PathBuf, String) = (edited.texts[0].0.clone(), random::random_program(seed));
+        let update: Update = edited.set(&[program]);
+        assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
+        edited.compare(&format!("program {seed} came in"));
+        edited.edit_at_random(from_env("RINKO_EDITS", 30) / 4, seed);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// rust-analyzer finds nothing wrong with it, and no code calls `double` by its
+/// name.
+#[test]
+fn a_function_that_no_longer_fits_its_use_is_a_mistake() {
+    let folder: PathBuf = folder_with("reach-use", PROGRAM);
+    let mut edited = Edited::open(&folder);
+    let (path, text): (PathBuf, String) = edited.texts[0].clone();
+    let update: Update = edited.set(&[(path.clone(), text.replace("fn double(x: u32)", "fn double(x: u32, _: &str)"))]);
+    assert!(update.is_held && update.mistakes.iter().any(|one| one.text.contains("`double` is used as a function with other parameters")), "{update:#?}");
+    assert!(edited.set(&[(path, text)]).mistakes.is_empty());
+    edited.compare("the parameter is gone again");
+
+    // One that is refused stays as it was, and is gone in the next text.
+    let (path, text): (PathBuf, String) = edited.texts[0].clone();
+    let refused: Update = edited.set(&[(path.clone(), text.replace("    x * 2\n", "    _ = async || x;\n    x * 2\n"))]);
+    assert!(refused.mistakes.iter().any(|one| one.is_limit), "{refused:#?}");
+    assert!(edited.set(&[(path, "fn main() { println!(\"other\"); }\n".to_string())]).mistakes.is_empty());
+    edited.compare("another program came");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// `RINKO_TEST_PROJECT`: its folder. No file of it is written.
+#[test]
+#[ignore = "takes a project of your own"]
+fn edits_at_random_of_a_project() {
+    let folder: PathBuf = std::env::var("RINKO_TEST_PROJECT").unwrap().into();
+    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", 100), from_env("RINKO_SEED", 1));
+}

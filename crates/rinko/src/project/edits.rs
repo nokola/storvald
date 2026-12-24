@@ -5,17 +5,17 @@ use std::path::{Path, PathBuf};
 use base_db::{Crate, Env};
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use rustc_hash::FxHashSet;
-use syntax::SourceFile;
 use vfs::FileId;
 
 use super::change::{Changed, Digest};
-use super::files::TakenIn;
+use super::files::{self, Files, TakenIn};
 use super::load::Loaded;
-use super::made::{FnPlace, Redo};
+use super::made::Made;
 use super::mistakes::{self, Mistake};
-use super::scripts::Script;
-use super::sources::{Sources, db_text, functions_at, parsed};
-use super::files;
+use super::reach::{Edited, Reach};
+use super::redo::Redo;
+use super::scripts::{Prepared, Script};
+use super::sources::{Sources, db_text, parsed};
 
 impl Sources {
     /// A file or a folder on disk was written, made, renamed or deleted.
@@ -96,13 +96,14 @@ impl Sources {
         if has_other_settings { self.put_crates(&self.asked.crates.clone()) } else { Ok(()) }
     }
 
-    /// Gives rust-analyzer the new texts. Returns what they can have changed.
-    pub fn take_edits_in(&mut self) -> Redo {
+    /// Gives rust-analyzer the new texts. Returns what of `made` they can have
+    /// changed.
+    pub fn take_edits_in(&mut self, made: &Made) -> Redo {
         self.has_other_wrong = false;
         let Loaded { db, files, live, absent, .. } = &mut self.loaded;
         let env_of = |path: &Path| env_at(db, live, path);
         let mut change = ChangeWithProcMacros::default();
-        let mut redo: Redo = if std::mem::take(&mut self.reaches_all) { Redo::Live } else { Redo::Nothing };
+        let mut redo: Redo = if std::mem::take(&mut self.reaches_all) { Redo::everything() } else { Redo::default() };
         // With how each was. `None`: rust-analyzer did not have it.
         let mut edited: Vec<(FileId, Option<Digest>)> = Vec::new();
         let mut has_other_files: bool = false;
@@ -116,7 +117,10 @@ impl Sources {
             let known: Option<FileId> = files.find(&path);
             let Some(text) = text else {
                 if let Some(id) = known.filter(|id| files.set_gone(*id)) {
-                    (redo, has_other_files) = (Redo::Live, true);
+                    has_other_files = true;
+                    if files::is_rust(&path) || can_take_in(db, files, &self.prepared, &path) {
+                        redo = Redo::everything();
+                    }
                     change.change_file(id, None);
                     self.digests.remove(&id);
                     self.syntax.remove(&id);
@@ -138,12 +142,10 @@ impl Sources {
                 missing.iter().for_each(|one| files.add_awaited(&one.path));
                 absent.insert(id, missing);
                 files.add_taken_in(&files::bytes_in(&path, &text, &env_of));
-            } else {
-                redo = Redo::Live;
+            } else if can_take_in(db, files, &self.prepared, &path) {
+                redo = Redo::everything();
             }
-            if files.set_has_text(id) {
-                (redo, has_other_files) = (Redo::Live, true);
-            }
+            has_other_files |= files.set_has_text(id);
             change.change_file(id, Some(text));
         }
         if has_other_files {
@@ -151,14 +153,15 @@ impl Sources {
         }
         db.apply_change(change);
 
-        let mut bodies: FxHashSet<FnPlace> = FxHashSet::default();
+        let mut found = Edited::default();
         for (id, old) in edited {
-            let tree: SourceFile = parsed(db, id);
-            let new: Digest = Digest::of(&tree);
-            match old.map_or(Changed::Anything, |old| old.changed(&new, &tree)) {
-                Changed::Nothing => {}
-                Changed::Anything => redo = Redo::Live,
-                Changed::Bodies(changed) => bodies.extend(functions_at(db, id, &changed)),
+            let new: Digest = Digest::of(&parsed(db, id));
+            let is_known: bool = match old.map_or(Changed::Anything, |old| old.changed(&new)) {
+                Changed::Anything => false,
+                Changed::These(these) => found.add(db, live, id, these),
+            };
+            if !is_known {
+                redo = Redo::everything();
             }
             self.digests.insert(id, new);
             let wrong = mistakes::in_syntax(db, files, id);
@@ -167,9 +170,24 @@ impl Sources {
                 false => _ = self.syntax.insert(id, wrong),
             }
         }
-        redo.add(Redo::Bodies(bodies));
+        if !redo.is_everything {
+            redo.add(Reach { db: &self.loaded.db, live: &self.loaded.live, files: &self.loaded.files, made }.of(found));
+        }
         redo
     }
+}
+
+/// Whether some source can have the text of this file in it, by
+/// `include_str!` or a macro of its own. A build script also writes files for
+/// itself.
+fn can_take_in(db: &RootDatabase, files: &Files, prepared: &Prepared, path: &Path) -> bool {
+    let Some((name, end)) = path.file_name().and_then(|name| name.to_str()).zip(path.extension().and_then(|end| end.to_str())) else { return true };
+    // Source that puts the name together has the end of it as a whole.
+    let end: String = format!(".{end}\"");
+    let is_in = |text: &str| text.contains(name) || text.contains(&end);
+    let mut texts = files.live().filter(|(_, path)| files::is_rust(path)).map(|(id, _)| db_text(db, id));
+    let mut env = prepared.scripts.values().flat_map(|script| &script.env);
+    texts.any(is_in) || env.any(|(_, value)| is_in(value))
 }
 
 /// What `env!` gives in a file of a live crate.

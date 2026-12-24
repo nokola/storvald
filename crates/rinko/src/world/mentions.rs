@@ -1,27 +1,99 @@
-//! What of the project a piece of code has to do with: which of its functions,
-//! and whether any at all.
+//! What of the project a piece of code is made of: which of its functions, and
+//! whether anything at all.
 //!
 //! Needed to tell what an edit can have changed.
 
 use std::ops::ControlFlow;
 
 use base_db::Crate;
-use hir_def::{CallableDefId, DefWithBodyId, FunctionId, GenericDefId, HasModule, Lookup, TraitId};
+use hir_def::{CallableDefId, AdtId, DefWithBodyId, ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, Lookup, TraitId};
+use hir_expand::ErasedAstId;
 use hir_ty::InferBodyId;
+use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::{DbInterner, GenericArgs, Ty, TyKind};
 use rustc_hash::FxHashSet;
 use rustc_type_ir::inherent::IntoKind;
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 use smallvec::SmallVec;
 
-use super::{CoroutineId, Instance, What, World};
+use super::{CoroutineId, Instance, What, World, source_of, written_for};
+
+/// Something of the project's own source that code is made of: an edit of it
+/// changes the code. By its place, which is the same in every crate that a file
+/// is in: a library, and the same with its tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Read {
+    /// What a function does.
+    Body(ErasedAstId),
+    /// A function's parameters and what it returns.
+    Head(ErasedAstId),
+    /// What gives a constant, a static or a variant its value.
+    Value(ErasedAstId),
+    /// What a struct, a union or an enum has inside.
+    Type(ErasedAstId),
+}
+
+pub type Reads = SmallVec<[Read; 1]>;
+
+/// Where a body is: it is one of these, or is a part of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    Body(DefWithBodyId),
+    /// For a constant in the type of a parameter: `[u8; 2 * N]`.
+    Head(FunctionId),
+}
+
+impl Home {
+    /// `None`: a constant in the type of a field.
+    pub fn of<'db>(db: &'db dyn HirDatabase, body: InferBodyId<'db>) -> Option<Home> {
+        match body {
+            InferBodyId::DefWithBodyId(id) => Some(Home::Body(id)),
+            InferBodyId::AnonConstId(id) => match id.loc(db).owner {
+                ExpressionStoreOwnerId::Body(id) => Some(Home::Body(id)),
+                ExpressionStoreOwnerId::Signature(GenericDefId::FunctionId(id)) => Some(Home::Head(id)),
+                _ => None,
+            },
+        }
+    }
+
+    pub fn read(self, db: &dyn HirDatabase) -> Read {
+        match self {
+            Home::Body(DefWithBodyId::FunctionId(id)) => Read::Body(id.lookup(db).id.map(|id| id.erase())),
+            Home::Body(DefWithBodyId::ConstId(id)) => Read::Value(id.lookup(db).id.map(|id| id.erase())),
+            Home::Body(DefWithBodyId::StaticId(id)) => Read::Value(id.lookup(db).id.map(|id| id.erase())),
+            Home::Body(DefWithBodyId::VariantId(id)) => Read::Value(id.lookup(db).id.map(|id| id.erase())),
+            Home::Head(id) => Read::Head(id.lookup(db).id.map(|id| id.erase())),
+        }
+    }
+
+    /// Adds it, and the types that a `#[derive]` made it for.
+    pub fn add_to(self, db: &dyn HirDatabase, reads: &mut Reads) {
+        let read: Read = self.read(db);
+        read.add_to(reads);
+        written_for(db, read.place().file_id).for_each(|ty| Read::Type(ty).add_to(reads));
+    }
+}
+
+impl Read {
+    pub fn place(self) -> ErasedAstId {
+        match self {
+            Read::Body(place) | Read::Head(place) | Read::Value(place) | Read::Type(place) => place,
+        }
+    }
+
+    pub fn add_to(self, reads: &mut Reads) {
+        if !reads.contains(&self) {
+            reads.push(self);
+        }
+    }
+}
 
 /// What the types of a piece name.
 #[derive(Clone, Debug, Default)]
 pub struct Mentions {
-    /// The functions whose closures they name: an edit of such a function can
-    /// change what the closure holds.
-    pub closures_of: SmallVec<[FunctionId; 1]>,
+    /// The functions they name, and the bodies whose closures and `async`
+    /// blocks they name: an edit there can change what the closure holds.
+    pub reads: Reads,
     /// Whether they name anything of the project's own crates.
     pub has_live: bool,
 }
@@ -34,10 +106,15 @@ impl<'db> World<'db> {
             What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
             What::Closure(id) | What::ClosureByValue(id) => walk.closure(id.loc(self.db).owner),
             What::Poll(id) => walk.future(id, instance.args),
-            What::Constructor(id) => walk.of_crate(id.module(self.db).krate(self.db)),
-            What::Derived { id, .. } => walk.of_crate(id.loc(self.db).adt.module(self.db).krate(self.db)),
-            What::Main(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => walk.of_crate(id.krate(self.db)),
-            What::Allocator(id) => walk.of_crate(id.krate(self.db)),
+            What::Constructor(id) => _ = walk.of_crate(id.module(self.db).krate(self.db)),
+            What::Derived { id, .. } => {
+                let adt: AdtId = id.loc(self.db).adt;
+                if walk.of_crate(adt.krate(self.db)) {
+                    Read::Type(source_of(self.db, adt)).add_to(&mut walk.found.reads);
+                }
+            }
+            What::Main(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => walk.function(id),
+            What::Allocator(id) => _ = walk.of_crate(id.krate(self.db)),
             _ => {}
         }
         walk.found
@@ -45,27 +122,26 @@ impl<'db> World<'db> {
 
     /// The function a body is, or is a part of.
     pub fn function_of(&self, body: InferBodyId<'db>) -> Option<FunctionId> {
-        match body {
-            InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id)) => Some(id),
-            InferBodyId::DefWithBodyId(_) => None,
-            InferBodyId::AnonConstId(id) => match id.loc(self.db).owner {
-                hir_def::ExpressionStoreOwnerId::Body(DefWithBodyId::FunctionId(id)) => Some(id),
-                hir_def::ExpressionStoreOwnerId::Signature(GenericDefId::FunctionId(id)) => Some(id),
-                _ => None,
-            },
+        match Home::of(self.db, body)? {
+            Home::Body(DefWithBodyId::FunctionId(id)) | Home::Head(id) => Some(id),
+            Home::Body(_) => None,
         }
     }
 
     /// The crate the piece's source is in. `None`: no source has it.
     pub fn crate_of(&self, instance: &Instance<'db>) -> Option<Crate> {
-        Some(match self.body_id(instance.what)? {
+        Some(self.crate_of_body(self.body_id(instance.what)?))
+    }
+
+    pub fn crate_of_body(&self, body: InferBodyId<'db>) -> Crate {
+        match body {
             InferBodyId::DefWithBodyId(id) => id.krate(self.db),
             InferBodyId::AnonConstId(id) => match id.loc(self.db).owner {
-                hir_def::ExpressionStoreOwnerId::Body(id) => id.krate(self.db),
-                hir_def::ExpressionStoreOwnerId::Signature(id) => id.krate(self.db),
-                hir_def::ExpressionStoreOwnerId::VariantFields(id) => id.module(self.db).krate(self.db),
+                ExpressionStoreOwnerId::Body(id) => id.krate(self.db),
+                ExpressionStoreOwnerId::Signature(id) => id.krate(self.db),
+                ExpressionStoreOwnerId::VariantFields(id) => id.module(self.db).krate(self.db),
             },
-        })
+        }
     }
 }
 
@@ -77,20 +153,23 @@ struct Walk<'a, 'db> {
 }
 
 impl<'db> Walk<'_, 'db> {
-    fn of_crate(&mut self, krate: Crate) {
-        self.found.has_live |= self.world.is_live(krate);
+    /// Returns whether the crate is the project's.
+    fn of_crate(&mut self, krate: Crate) -> bool {
+        let is_live: bool = self.world.is_live(krate);
+        self.found.has_live |= is_live;
+        is_live
     }
 
     fn closure(&mut self, owner: InferBodyId<'db>) {
-        if let Some(id) = self.world.function_of(owner) {
-            self.of_crate(id.krate(self.world.db));
-            if !self.found.closures_of.contains(&id) {
-                self.found.closures_of.push(id);
-            }
-        } else if let InferBodyId::DefWithBodyId(id) = owner {
-            self.of_crate(id.krate(self.world.db));
-        } else {
-            self.found.has_live = true;
+        let home: Option<Home> = Home::of(self.world.db, owner);
+        if self.of_crate(self.world.crate_of_body(owner)) {
+            home.into_iter().for_each(|home| home.add_to(self.world.db, &mut self.found.reads));
+        }
+    }
+
+    fn function(&mut self, id: FunctionId) {
+        if self.of_crate(id.krate(self.world.db)) {
+            Home::Head(id).add_to(self.world.db, &mut self.found.reads);
         }
     }
 
@@ -116,12 +195,12 @@ impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
     fn visit_ty(&mut self, ty: Ty<'db>) -> ControlFlow<()> {
         let db = self.world.db;
         match ty.kind() {
-            TyKind::Adt(adt, _) => self.of_crate(adt.def_id().krate(db)),
-            TyKind::FnDef(id, _) => self.of_crate(match id.0 {
-                CallableDefId::FunctionId(id) => id.krate(db),
-                CallableDefId::StructId(id) => id.krate(db),
-                CallableDefId::EnumVariantId(id) => id.lookup(db).parent.krate(db),
-            }),
+            TyKind::Adt(adt, _) => _ = self.of_crate(adt.def_id().krate(db)),
+            TyKind::FnDef(id, _) => match id.0 {
+                CallableDefId::FunctionId(id) => self.function(id),
+                CallableDefId::StructId(id) => _ = self.of_crate(id.krate(db)),
+                CallableDefId::EnumVariantId(id) => _ = self.of_crate(id.lookup(db).parent.krate(db)),
+            },
             TyKind::Closure(id, _) => self.closure(id.0.loc(db).owner),
             TyKind::Coroutine(id, args) => self.future(id.0, args),
             TyKind::Dynamic(traits, _) => traits.iter().for_each(|one| match one.skip_binder() {

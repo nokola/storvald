@@ -68,7 +68,7 @@ impl<'db> Builder<'db> {
         let again: String = if hollow.place == misuse.used { "is used again".to_owned() } else { format!("{used} is used again") };
         let what: String = match finder.move_before(&misuse) {
             Some(at) if at == span => format!("{moved} was moved here, the time before in this loop"),
-            Some(at) if at != Span::default() => format!("{moved} was moved on line {}, and {again}", self.line_of(at)),
+            Some(at) if at != Span::default() => format!("{moved} was moved on line {}, and {again}", self.spans.line_of(at)),
             _ => format!("{moved} was moved, and {again}"),
         };
         Err(Refusal::mistake(what, span))
@@ -96,13 +96,6 @@ impl<'db> Builder<'db> {
             let ty = || self.types.place(&made.locals, &pointer).map(|ty| self.types.normalize(ty).kind());
             *part == Part::Deref && matches!(ty(), Some(TyKind::Ref(..) | TyKind::RawPtr(..)))
         })
-    }
-
-    fn line_of(&self, span: Span) -> u32 {
-        // Any will do: all of them are in one file. rust-analyzer adds some of
-        // its own, which are in none.
-        let written = self.store.exprs().map(|(id, _)| id).find(|&id| self.spans.has_place(id));
-        written.map_or(0, |id| self.spans.line_of(id, span))
     }
 
     /// A place as the source names it: `` `self.name` ``.

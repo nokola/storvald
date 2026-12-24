@@ -16,7 +16,7 @@ use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange};
 use vfs::FileId;
 
 use super::files::{Absent, Files};
-use super::made::Failed;
+use super::round::Failed;
 use super::sources::parsed;
 
 /// Something in the source that keeps a change, or a part of it, from
@@ -65,7 +65,10 @@ pub fn in_syntax(db: &RootDatabase, files: &Files, file: FileId) -> Vec<(TextRan
 pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = Vec::new();
     let mut of_file: Option<(FileId, Vec<Diagnostic>)> = None;
-    for one in failed.iter().filter(|one| one.is_live || !one.has_old) {
+    // With a function that goes on as it was, others do that only it needs, and
+    // the source may have their types no more.
+    let has_live: bool = failed.iter().any(|one| one.is_live);
+    for one in failed.iter().filter(|one| one.is_live || !one.has_old || !has_live) {
         let Some((file, range)) = one.function.and_then(|id| place_of(db, id)) else {
             mistakes.push(Mistake { file: PathBuf::new(), line: 0, column: 0, text: one.why.what.clone(), function: Some(one.name.clone()), is_limit: !one.why.is_mistake });
             continue;
@@ -81,7 +84,7 @@ pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mi
                 continue;
             }
         }
-        let at: u32 = if one.why.span.start == 0 { range.start().into() } else { one.why.span.start };
+        let at: u32 = u32::from(range.start()).wrapping_add(one.why.span.start);
         let (line, column) = line_and_column(db, file, at);
         mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), is_limit: !one.why.is_mistake });
     }

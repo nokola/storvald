@@ -6,6 +6,7 @@ use hir_def::signatures::{FnFlags, FunctionSignature};
 use hir_def::src::HasSource;
 use hir_def::{AdtId, AssocItemId, BuiltinDeriveImplId, CallableDefId, DefWithBodyId, FunctionId, HasModule, ItemContainerId, Lookup, StaticId, TraitId, VariantId};
 use hir_ty::InferBodyId;
+use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::{GenericArgs, Region, Ty, TyKind};
 use either::Either;
 use rustc_abi::ExternAbi;
@@ -161,6 +162,20 @@ impl<'db> What<'db> {
             What::Promoted { of, .. } => of,
             _ => return None,
         })
+    }
+}
+
+impl<'db> BodyKey<'db> {
+    /// The body that it is, or is written in.
+    pub fn owner(self, db: &'db dyn HirDatabase) -> InferBodyId<'db> {
+        match self {
+            BodyKey::Function(id) => DefWithBodyId::from(id).into(),
+            BodyKey::Static(id) => DefWithBodyId::from(id).into(),
+            BodyKey::Const(ConstBody::Const(id)) => DefWithBodyId::from(id).into(),
+            BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
+            BodyKey::Closure(id) => id.loc(db).owner,
+            BodyKey::Coroutine(id) => id.loc(db).owner,
+        }
     }
 }
 
@@ -535,14 +550,7 @@ impl<'db> World<'db> {
         if let What::ClosureByValue(id) = what {
             return Some(id.loc(self.db).owner);
         }
-        Some(match what.body()? {
-            BodyKey::Function(id) => InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id)),
-            BodyKey::Closure(id) => id.loc(self.db).owner,
-            BodyKey::Coroutine(id) => id.loc(self.db).owner,
-            BodyKey::Const(ConstBody::Const(id)) => InferBodyId::DefWithBodyId(DefWithBodyId::ConstId(id)),
-            BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
-            BodyKey::Static(id) => InferBodyId::DefWithBodyId(DefWithBodyId::StaticId(id)),
-        })
+        Some(what.body()?.owner(self.db))
     }
 
     /// The function's body, for its source map.

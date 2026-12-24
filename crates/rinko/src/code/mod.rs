@@ -63,15 +63,15 @@ pub trait Bodies<'db> {
     /// that function itself.
     fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>>;
 
-    /// What `keep_short` was given for this function. `None`: nothing yet.
+    /// What `make_short` returned for this function. `None`: nobody asked yet.
     fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>>;
 
-    /// Keeps a function's short steps for the next one that calls it. `short`:
-    /// `None` when it has none.
+    /// Makes a function's short steps, and keeps them for the next one that
+    /// calls it. `None`: it has none.
     ///
-    /// WARNING: without it each function is made anew for each of its callers,
-    /// with all that it calls.
-    fn keep_short(&self, of: Instance<'db>, short: &Option<Arc<Short<'db>>>);
+    /// WARNING: without that each function is made anew for each of its
+    /// callers, with all that it calls.
+    fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>>;
 }
 
 /// The machine code of one function.
@@ -121,9 +121,9 @@ pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, 
     let short: Arc<Short<'db>> = match bodies.short(&instance).flatten() {
         Some(known) => known,
         None => {
-            let short: Arc<Short<'db>> = Arc::new(shorten.short(instance, steps, args, true)?);
-            bodies.keep_short(instance, &Some(short.clone()));
-            short
+            let mut why: Option<Refusal> = None;
+            let short = bodies.make_short(instance, &mut || shorten.short(instance, steps, args, true).map_err(|refusal| why = Some(refusal)).ok());
+            short.ok_or_else(|| why.unwrap_or_else(|| Refusal::anywhere("a function whose steps are lost")))?
         }
     };
     match make_steps(world, target, bodies, instance, &short.steps) {
@@ -179,7 +179,9 @@ impl<'db> Bodies<'db> for NoBodies {
         None
     }
 
-    fn keep_short(&self, _: Instance<'db>, _: &Option<Arc<Short<'db>>>) {}
+    fn make_short(&self, _: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>> {
+        make().map(Arc::new)
+    }
 }
 
 fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>) -> Result<Made<'db>, Refusal> {

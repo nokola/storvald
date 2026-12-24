@@ -14,6 +14,7 @@ use rustc_hash::FxHashSet;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
 use super::World;
+use super::inside::Inside;
 
 /// Types whose own `Drop` only gives memory back, and drops what is in it: by
 /// crate and name.
@@ -38,11 +39,17 @@ const HOLDS_MEMORY: [(&str, &str); 16] = [
 
 /// Whether something else can tell that a value of this type was not dropped.
 /// `true` where that is not known: `dyn`, a type parameter, an `async` block.
-pub fn has_effect_when_dropped<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>) -> bool {
-    has_effect(infcx, env, ty, &mut FxHashSet::default())
+///
+/// Also returns the project's types that decide it.
+pub fn has_effect_when_dropped<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>) -> (bool, Inside) {
+    let mut seen: FxHashSet<Ty<'db>> = FxHashSet::default();
+    let has: bool = has_effect(infcx, env, ty, &mut seen);
+    let db = infcx.interner.db;
+    let types = seen.into_iter().filter_map(|ty| ty.as_adt()).map(|(id, _)| id);
+    (has, types.filter(|id| id.krate(db).data(db).origin.is_local()).collect())
 }
 
-/// `seen`: types on the way here. One that is in itself adds nothing.
+/// `seen`: types met so far. One that is in itself adds nothing.
 fn has_effect<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>, seen: &mut FxHashSet<Ty<'db>>) -> bool {
     let ty: Ty<'db> = structurally_normalize_ty(infcx, ty, env);
     let db = infcx.interner.db;
@@ -89,6 +96,9 @@ fn holds_memory(infcx: &InferCtxt<'_>, id: AdtId) -> bool {
 
 impl<'db> World<'db> {
     pub fn has_effect_when_dropped(&self, ty: Ty<'db>) -> bool {
-        *self.effects.borrow_mut().entry(ty).or_insert_with(|| has_effect_when_dropped(&self.infcx, self.env.param_env, ty))
+        let mut effects = self.effects.borrow_mut();
+        let (has, inside) = effects.entry(ty).or_insert_with(|| has_effect_when_dropped(&self.infcx, self.env.param_env, ty));
+        self.note_all(inside);
+        *has
     }
 }

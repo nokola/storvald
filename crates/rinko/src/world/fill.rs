@@ -1,7 +1,8 @@
 //! Puts real types in for parameters, associated types and `impl Trait`.
 
 use either::Either;
-use hir_def::{FunctionId, ItemContainerId, Lookup};
+use hir_def::signatures::FunctionSignature;
+use hir_def::{CallableDefId, FunctionId, ItemContainerId, Lookup};
 use hir_ty::ImplTraitId;
 use hir_ty::ParamEnvAndCrate;
 use hir_ty::db::InternedOpaqueTyId;
@@ -14,6 +15,7 @@ use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeF
 
 use super::specialized::assoc_type;
 use crate::refusal::Refusal;
+use crate::steps::Span;
 
 /// `value` with `args` for the type parameters it names, as `World::fill`.
 pub fn fill<'db, T: TypeFoldable<DbInterner<'db>>>(infcx: &InferCtxt<'db>, env: ParamEnvAndCrate<'db>, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
@@ -60,6 +62,19 @@ impl<'db> TypeFolder<DbInterner<'db>> for BoundEraser<'db> {
 impl<'db> Filler<'_, 'db> {
     fn missing(&self, what: impl std::fmt::Debug) -> Refusal {
         Refusal::anywhere(format!("a type parameter nothing gives: {what:?} of {:?}", self.args))
+    }
+
+    fn unknown(&self, ty: Ty<'db>) -> Refusal {
+        let of: Option<Ty<'db>> = if let TyKind::Alias(alias) = ty.kind() { alias.args.types().next() } else { None };
+        if let Some(TyKind::FnDef(id, _)) = of.map(|of| of.kind())
+            && let CallableDefId::FunctionId(id) = id.0
+        {
+            // rust-analyzer does not say it of `Box::new(double)` where a
+            // `Box<dyn Fn(u32)>` is wanted, and `double` takes two numbers.
+            let signature = FunctionSignature::of(self.infcx.interner.db, id);
+            return Refusal::mistake(format!("`{}` is used as a function with other parameters than it has", signature.name.symbol()), Span::default());
+        }
+        Refusal::anywhere(format!("a type it can't work out: {ty:?}"))
     }
 }
 
@@ -169,7 +184,7 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
                 let mut ocx = ObligationCtxt::new(self.infcx);
                 let found: Ty<'db> = ocx
                     .structurally_normalize_ty(&ObligationCause::dummy(), self.env.param_env, ty)
-                    .map_err(|_| Refusal::anywhere(format!("a type it can't work out: {ty:?}")))?
+                    .map_err(|_| self.unknown(ty))?
                     .replace_infer_with_error(self.cx());
                 if found == ty
                     && let TyKind::Alias(alias) = ty.kind()
@@ -178,7 +193,7 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
                     return self.try_fold_ty(found);
                 }
                 if found == ty || found.references_non_lt_error() {
-                    return Err(Refusal::anywhere(format!("a type it can't work out: {ty:?}")));
+                    return Err(self.unknown(ty));
                 }
                 self.try_fold_ty(found)
             }

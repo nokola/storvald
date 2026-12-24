@@ -4,7 +4,9 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use base_db::Crate;
 use hir_def::Lookup;
+use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
@@ -15,15 +17,18 @@ use vfs::FileId;
 use super::OnStep;
 use super::again::CratesState;
 use super::asked::Asked;
-use super::change::{self, Digest};
+use super::change::{Digest, Parts};
 use super::crates_built::CratesBuilt;
 use super::files::{self, Files, Known, LiveTexts};
 use super::kept;
 use super::load::{self, Before, Loaded};
-use super::made::{Failed, FnPlace, Made, Redo, Round, Source};
+use super::made::Made;
 use super::metadata::{Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
 use super::prime;
+use super::reach::Places;
+use super::redo::Redo;
+use super::round::{Failed, Round, Source};
 use super::scripts::{self, Prepared};
 use super::targets::{Kind, RootCrate};
 use crate::build_folder::BuildFolder;
@@ -64,7 +69,7 @@ pub struct Sources {
 }
 
 /// Functions whose body can't be read as Rust, and why.
-pub type Broken = FxHashMap<FnPlace, (Refusal, Mistake)>;
+pub type Broken = FxHashMap<ErasedAstId, (Refusal, Mistake)>;
 
 impl Sources {
     /// Loads the project and builds its player. `skipper`: see `skip_checks`.
@@ -226,21 +231,27 @@ impl Sources {
     /// Functions whose body can't be read as Rust, and the mistakes outside
     /// of any function's body.
     pub fn broken_functions(&self) -> (Broken, Vec<Mistake>) {
-        let db = &self.loaded.db;
+        let Loaded { db, files, live, absent, .. } = &self.loaded;
         let mut broken: Broken = Broken::default();
+        // Of several in one function the first counts.
+        let mut add = |(places, span): (Vec<ErasedAstId>, Span), mistake: &Mistake| {
+            for place in places {
+                broken.entry(place).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), span), mistake.clone()));
+            }
+        };
         let mut outside: Vec<Mistake> = Vec::new();
         for (id, wrong) in &self.syntax {
             for (range, mistake) in wrong {
-                match function_at(db, *id, *range) {
-                    Some(function) => _ = broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span::at(range.start().into())), mistake.clone())),
+                match function_at(db, live, *id, *range) {
+                    Some(function) => add(function, mistake),
                     None => outside.push(mistake.clone()),
                 }
             }
         }
-        for (id, absent) in &self.loaded.absent {
-            for (range, mistake) in absent.iter().filter_map(|one| mistakes::of_absent(db, &self.loaded.files, *id, one)) {
-                if let Some(function) = function_at(db, *id, range) {
-                    broken.entry(function).or_insert_with(|| (Refusal::mistake(mistake.text.clone(), Span::at(range.start().into())), mistake));
+        for (id, absent) in absent {
+            for (range, mistake) in absent.iter().filter_map(|one| mistakes::of_absent(db, files, *id, one)) {
+                if let Some(function) = function_at(db, live, *id, range) {
+                    add(function, &mistake);
                 }
             }
         }
@@ -257,7 +268,7 @@ impl Sources {
         mistakes.extend(mistakes::of_modules(db, files, live, has_failed));
         for (id, absent) in absent {
             let found = absent.iter().filter_map(|one| mistakes::of_absent(db, files, *id, one));
-            mistakes.extend(found.filter(|(range, _)| function_at(db, *id, *range).is_none()).map(|(_, mistake)| mistake));
+            mistakes.extend(found.filter(|(range, _)| function_at(db, live, *id, *range).is_none()).map(|(_, mistake)| mistake));
         }
         mistakes
     }
@@ -295,7 +306,7 @@ impl Sources {
     /// could not be made.
     pub fn mistakes_of(&self, outside: Vec<Mistake>, broken: &Broken, failed: &[&Failed]) -> Vec<Mistake> {
         let db = &self.loaded.db;
-        let place = |failed: &Failed| failed.function.map(|id| id.lookup(db).id);
+        let place = |failed: &Failed| failed.function.map(|id| id.lookup(db).id.map(|id| id.erase()));
         let (of_broken, failed): (Vec<&Failed>, Vec<&Failed>) = failed.iter().partition(|failed| place(failed).is_some_and(|place| broken.contains_key(&place)));
         let mut mistakes: Vec<Mistake> = outside;
         mistakes.extend(self.mistakes_beside(failed.iter().any(|failed| failed.is_live && failed.why.is_mistake)));
@@ -313,24 +324,17 @@ pub fn db_text(db: &RootDatabase, id: FileId) -> &str {
     db.file_text(id).text(db)
 }
 
-/// The function with this place in its body.
-fn function_at(db: &RootDatabase, id: FileId, range: TextRange) -> Option<FnPlace> {
-    let functions = change::functions(&parsed(db, id));
-    let at: usize = functions.iter().position(|function| function.body().is_some_and(|body| body.syntax().text_range().contains_range(range)))?;
-    functions_at(db, id, &[at]).next()
+/// The function with `range` in its body: where rust-analyzer has it, and how
+/// far `range` is from its start.
+fn function_at(db: &RootDatabase, live: &[Crate], id: FileId, range: TextRange) -> Option<(Vec<ErasedAstId>, Span)> {
+    let places = Places::of(db, live, id);
+    let functions = Parts::of(&places.tree).functions;
+    let function = functions.iter().find(|function| function.body().is_some_and(|body| body.syntax().text_range().contains_range(range)))?;
+    Some((places.all(function).collect(), Span::at((range.start() - function.syntax().text_range().start()).into())))
 }
 
 pub fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
     hir::Semantics::new(db).parse_guess_edition(id)
-}
-
-/// The functions at these places of `change::functions`.
-pub fn functions_at(db: &RootDatabase, id: FileId, places: &[usize]) -> impl Iterator<Item = FnPlace> {
-    let semantics = hir::Semantics::new(db);
-    let functions = change::functions(&semantics.parse_guess_edition(id));
-    let file: hir_expand::HirFileId = semantics.attach_first_edition(id).into();
-    let found: Vec<FnPlace> = places.iter().map(|at| FnPlace::new(file, file.ast_id_map(db).ast_id(&functions[*at]))).collect();
-    found.into_iter()
 }
 
 /// The player holds everything the project uses but does not own.

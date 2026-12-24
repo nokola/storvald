@@ -28,6 +28,7 @@ mod lifetimes;
 mod literals;
 mod matches;
 mod moves;
+mod named;
 mod names;
 mod offset;
 mod operators;
@@ -53,11 +54,12 @@ use hir_def::expr_store::{Body, ExpressionStore};
 use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId};
 use hir_def::resolver::HasResolver;
 use hir_def::signatures::FunctionSignature;
-use hir_def::{DefWithBodyId, ExpressionStoreOwnerId, FunctionId};
+use hir_def::{ExpressionStoreOwnerId, FunctionId};
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::infer::DbInternerInferExt;
 use hir_ty::next_solver::{DbInterner, Ty, TypingMode};
 use hir_ty::{Adjustment, InferBodyId, InferenceResult};
+use intern::Symbol;
 use rustc_hash::FxHashMap;
 
 use crate::refusal::Refusal;
@@ -83,21 +85,15 @@ pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>
 /// `checks_all`: looks for values that are used after they moved in someone
 /// else's crate too, though rustc has compiled that one. Only a test wants it.
 pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: bool) -> Done<Built<'db>> {
-    let owner: InferBodyId<'db> = match of {
-        BodyKey::Function(id) => DefWithBodyId::from(id).into(),
-        BodyKey::Static(id) => DefWithBodyId::from(id).into(),
-        BodyKey::Const(ConstBody::Const(id)) => DefWithBodyId::from(id).into(),
-        BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
-        BodyKey::Closure(id) => id.loc(db).owner,
-        BodyKey::Coroutine(id) => id.loc(db).owner,
-    };
+    let owner: InferBodyId<'db> = of.owner(db);
     let mut builder: Builder<'db> = Builder::new(db, owner);
     builder.checks_uses = builder.is_own_crate || checks_all;
     builder.refuse_errors()?;
+    let names: Box<[Symbol]> = if builder.is_own_crate { named::names_in(builder.store) } else { Box::default() };
     match of {
         BodyKey::Coroutine(id) => {
             let (steps, coroutine) = builder.coroutine(id)?;
-            return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine) });
+            return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine), names });
         }
         BodyKey::Function(id) => builder.function(id)?,
         BodyKey::Closure(id) => builder.closure(id)?,
@@ -107,7 +103,7 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
         }
     }
     let steps: Steps<'db> = builder.finish()?;
-    Ok(Built { steps, promoted: builder.promoted, coroutine: None })
+    Ok(Built { steps, promoted: builder.promoted, coroutine: None, names })
 }
 
 /// An expression with the first `count` of its adjustments: the `&`, `*` and
@@ -275,7 +271,7 @@ impl<'db> Builder<'db> {
             infer: InferenceResult::of(db, owner),
             types: Types::new(db, infcx, db.trait_environment(owner.generic_def(db))),
             names: names::Names::new(resolver),
-            spans: Spans::new(db, source_map, krate.data(db).edition),
+            spans: Spans::new(db, source_map, store_owner, krate.data(db).edition),
             here: root,
             made: Made::new(),
             promoted: Vec::new(),

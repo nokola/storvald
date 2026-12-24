@@ -1,15 +1,17 @@
 //! Where in the file an expression is, and which edition's rules it follows.
 
+use base_db::FileId;
+use hir_def::ExpressionStoreOwnerId;
 use hir_def::expr_store::ExpressionStoreSourceMap;
 use hir_def::hir::{ExprId, PatId};
-use hir_expand::{FileRange, HirFileId, MacroCallId, MacroCallKind};
+use hir_expand::{FileRange, HirFileId, MacroCallId};
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
 use span::{Edition, SyntaxContext, TextRange, TextSize};
 use syntax::ast::{self, AstNode};
 
 use crate::steps::Span;
-use crate::world::{Location, location_in};
+use crate::world::{Location, location_in, start_of, start_of_macro, written_at};
 
 /// Finds places in the source. Remembers the one it was asked last: most steps
 /// of an expression come from one place.
@@ -18,19 +20,25 @@ pub struct Spans<'db> {
     source_map: &'db ExpressionStoreSourceMap,
     /// The edition of the function's own crate.
     pub edition: Edition,
+    /// Where the function starts, or the other item the code is in.
+    file: FileId,
+    start: u32,
     last: Option<(ExprId, Span)>,
     macros: FxHashMap<MacroCallId, Span>,
 }
 
 impl<'db> Spans<'db> {
-    pub fn new(db: &'db dyn HirDatabase, source_map: &'db ExpressionStoreSourceMap, edition: Edition) -> Spans<'db> {
-        Spans { db, source_map, edition, last: None, macros: FxHashMap::default() }
+    pub fn new(db: &'db dyn HirDatabase, source_map: &'db ExpressionStoreSourceMap, owner: ExpressionStoreOwnerId, edition: Edition) -> Spans<'db> {
+        let (file, start): (FileId, u32) = start_of(db, owner);
+        Spans { db, source_map, edition, file, start, last: None, macros: FxHashMap::default() }
     }
 
-    /// The line of a place in the file that `expr` is in.
-    pub fn line_of(&self, expr: ExprId, span: Span) -> u32 {
-        let file = self.source_map.expr_syntax(expr).ok().map(|source| source.file_id.original_file(self.db).file_id(self.db));
-        file.map_or(0, |file| location_in(self.db, file, span.start).line)
+    pub fn line_of(&self, span: Span) -> u32 {
+        location_in(self.db, self.file, self.start.wrapping_add(span.start)).line
+    }
+
+    fn at(&self, place: TextSize) -> Span {
+        Span::at(u32::from(place).wrapping_sub(self.start))
     }
 
     /// Whether the source has this expression. One that rust-analyzer added,
@@ -72,7 +80,10 @@ impl<'db> Spans<'db> {
             Some(ast::Expr::IndexExpr(index)) => index.l_brack_token().map(|bracket| bracket.text_range()),
             _ => None,
         };
-        range.map_or_else(|| self.of_expr(call), |range| Span::at(range.start().into()))
+        match range {
+            Some(range) => self.at(range.start()),
+            None => self.of_expr(call),
+        }
     }
 
     /// The edition whose rules an expression follows: a macro's own, for code
@@ -107,12 +118,17 @@ impl<'db> Spans<'db> {
     }
 
     fn in_file(&mut self, file: HirFileId, start: TextSize) -> Span {
-        let HirFileId::MacroFile(call) = file else { return Span::at(start.into()) };
+        let HirFileId::MacroFile(call) = file else { return self.at(start) };
         let (range, context) = hir_expand::span_for_offset(self.db, call.expansion_span_map(self.db), start);
         // A person wrote this part, and the macro only passed it on.
-        let Some(maker) = context.outer_expn(self.db) else { return Span::at(range.range.start().into()) };
-        let (db, maker) = (self.db, MacroCallId::from(maker));
-        *self.macros.entry(maker).or_insert_with(|| Span::at(written_at(db, maker).range.start().into()))
+        let Some(maker) = context.outer_expn(self.db) else { return self.at(range.range.start()) };
+        let maker = MacroCallId::from(maker);
+        if let Some(known) = self.macros.get(&maker) {
+            return *known;
+        }
+        let span: Span = self.at(written_at(self.db, maker).range.start());
+        self.macros.insert(maker, span);
+        span
     }
 
     /// The place that a macro's `line!()`, `column!()` and `file!()` name.
@@ -123,36 +139,8 @@ impl<'db> Spans<'db> {
 
     /// Says which macro wrote the call of a macro.
     pub fn context_of_macro(&self, call: MacroCallId) -> Option<SyntaxContext> {
-        let (file, start) = start_of(self.db, call);
+        let (file, start) = start_of_macro(self.db, call);
         let file: MacroCallId = file.macro_file()?;
         Some(file.expansion_span_map(self.db).span_at(start).ctx)
-    }
-}
-
-/// Where a person wrote the macro that this one comes from: the call itself, or
-/// the outermost one around it. As rustc has it for `line!()` and for the place
-/// of a panic.
-fn written_at(db: &dyn HirDatabase, mut call: MacroCallId) -> FileRange {
-    loop {
-        let (file, start) = start_of(db, call);
-        let within: MacroCallId = match file {
-            HirFileId::FileId(file_id) => return FileRange { file_id, range: TextRange::empty(start) },
-            HirFileId::MacroFile(within) => within,
-        };
-        let (place, context) = hir_expand::span_for_offset(db, within.expansion_span_map(db), start);
-        match context.outer_expn(db) {
-            Some(maker) => call = maker.into(),
-            None => return place,
-        }
-    }
-}
-
-fn start_of(db: &dyn HirDatabase, call: MacroCallId) -> (HirFileId, TextSize) {
-    match &call.loc(db).kind {
-        MacroCallKind::FnLike { ast_id, .. } => (ast_id.file_id, ast_id.to_ptr(db).text_range().start()),
-        kind @ (MacroCallKind::Derive { .. } | MacroCallKind::Attr { .. }) => {
-            let place: FileRange = kind.original_call_range_with_input(db);
-            (place.file_id.into(), place.range.start())
-        }
     }
 }

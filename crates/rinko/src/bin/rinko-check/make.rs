@@ -183,10 +183,12 @@ impl<'db> Bodies<'db> for SharedBodies<'_, 'db> {
         known.map(|short| unsafe { mem::transmute::<KnownShort, Option<Arc<Short<'db>>>>(short) })
     }
 
-    fn keep_short(&self, of: Instance<'db>, short: &Option<Arc<Short<'db>>>) {
+    fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>> {
+        let short: Option<Arc<Short<'db>>> = make().map(Arc::new);
         // SAFETY: as `kept`.
-        let short: KnownShort = unsafe { mem::transmute::<Option<Arc<Short<'db>>>, KnownShort>(short.clone()) };
-        self.shared.shorts.lock().unwrap().insert((self.world.has_debug_assertions(self.world.krate), kept(of)), short);
+        let kept_one: KnownShort = unsafe { mem::transmute::<Option<Arc<Short<'db>>>, KnownShort>(short.clone()) };
+        self.shared.shorts.lock().unwrap().insert((self.world.has_debug_assertions(self.world.krate), kept(of)), kept_one);
+        short
     }
 }
 

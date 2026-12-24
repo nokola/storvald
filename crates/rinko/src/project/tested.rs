@@ -15,10 +15,12 @@ use hir_def::StaticId;
 use rinko_player::message::{Change, NamedTest, TESTS};
 use rustc_hash::FxHashSet;
 
-use super::made::{Failed, KeptInstance, Made, Redo, Round, in_round, kept};
+use super::made::{KeptInstance, Made, in_round, kept};
 use super::metadata::{Options, Purpose};
 use super::find_tests::Test;
 use super::mistakes::Mistake;
+use super::redo::Redo;
+use super::round::{Failed, Round};
 use super::sources::{Broken, Sources};
 use super::targets::RootCrate;
 use super::{OnStep, main_of};
@@ -107,7 +109,7 @@ impl TestedProject {
         let sources: Sources = Sources::open(&Options { purpose: Purpose::Test, ..options.clone() }, skipper, None, on_step)?;
         std::fs::create_dir_all(sources.metadata.test_folder()).map_err(|why| why.to_string())?;
         let test_files: FxHashSet<PathBuf> = sources.metadata.programs.iter().flat_map(|program| files_in(program.folder.join("tests"))).collect();
-        Ok(TestedProject { sources, test_files, made: Arc::default(), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), owed: Redo::Live })
+        Ok(TestedProject { sources, test_files, made: Arc::default(), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), owed: Redo::everything() })
     }
 
     pub fn programs(&self) -> &[RootCrate] {
@@ -181,8 +183,8 @@ impl TestedProject {
     /// WARNING: panics when anyone still holds a `TestCode`.
     pub fn update(&mut self) -> TestUpdate {
         let started: Instant = Instant::now();
-        let mut redo: Redo = mem::replace(&mut self.owed, Redo::Nothing);
-        redo.add(self.sources.take_edits_in());
+        let mut redo: Redo = mem::take(&mut self.owed);
+        redo.add(self.sources.take_edits_in(&self.made));
 
         let mut update = TestUpdate::default();
         let (broken, outside) = self.sources.broken_functions();
@@ -190,7 +192,7 @@ impl TestedProject {
             self.owed = redo;
             return TestUpdate { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
-        if redo.is_live() {
+        if redo.is_everything {
             let (tests, roots) = self.sources.find_tests();
             update.has_new_tests = tests != self.tests;
             if update.has_new_tests {
@@ -206,9 +208,9 @@ impl TestedProject {
         if !newly_started.is_empty() || !start_themselves.is_subset(&self.start_themselves) {
             self.started.extend(newly_started);
             self.start_themselves.extend(start_themselves);
-            changed.extend(self.take_round(&Redo::Nothing, &broken, &mut update, &mut failed));
+            changed.extend(self.take_round(&Redo::default(), &broken, &mut update, &mut failed));
         }
-        if redo.is_live() {
+        if redo.is_everything {
             self.made_mut().forget_unread_data();
         }
         update.mistakes = self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>());

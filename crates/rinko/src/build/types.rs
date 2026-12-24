@@ -117,7 +117,7 @@ impl<'db> Types<'db> {
         if let Some(&known) = self.effects.borrow().get(&ty) {
             return known;
         }
-        let has: bool = has_effect_when_dropped(&self.infcx, self.env, ty);
+        let has: bool = has_effect_when_dropped(&self.infcx, self.env, ty).0;
         self.effects.borrow_mut().insert(ty, has);
         has
     }

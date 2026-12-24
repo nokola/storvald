@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use base_db::{CrateOrigin, LangCrateOrigin};
 use hir_def::{HasModule, ItemContainerId, Lookup};
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 
 use super::{Short, Shortener, visit};
+use crate::code::Bodies;
 use crate::steps::*;
 use crate::world::{Instance, Resolved, What, World};
 
@@ -81,37 +82,62 @@ impl<'db> Shortener<'_, 'db> {
     }
 
     fn function_waits(&self, instance: Instance<'db>) -> bool {
-        // One that calls itself does not wait for that alone.
-        let Some(short) = self.known(instance) else { return !self.is_open(&instance) };
+        let mut look = Look::default();
+        let waits: bool = self.finds_wait(instance, &mut look);
+        if !waits && !look.has_open {
+            look.seen.values().for_each(|short| _ = short.waits.set(false));
+        }
+        waits
+    }
+
+    /// Whether a way leads from the function to a call that may take long.
+    fn finds_wait(&self, instance: Instance<'db>, look: &mut Look<'db>) -> bool {
+        let Some(short) = self.known(instance) else {
+            // One that calls itself does not wait for that alone.
+            let is_open: bool = self.is_open(&instance);
+            look.has_open |= is_open;
+            return !is_open;
+        };
         if let Some(known) = short.waits.get() {
             return *known;
         }
-        let mut seen: FxHashSet<Instance<'db>> = FxHashSet::from_iter([instance]);
-        let mut left: Vec<Arc<Short<'db>>> = vec![short.clone()];
-        // Whether a function that is still being made is among them.
-        let mut has_open: bool = false;
-        while let Some(next) = left.pop() {
-            for call in calls(&next.steps) {
-                let inner: Instance<'db> = match waits(self.world, call) {
-                    Waits::Yes => return *short.waits.get_or_init(|| true),
-                    Waits::No => continue,
-                    Waits::As(inner) => inner,
-                };
-                if !seen.insert(inner) {
-                    continue;
-                }
-                match self.known(inner) {
-                    Some(inner) if inner.waits.get() == Some(&false) => {}
-                    Some(inner) => left.push(inner),
-                    None if self.is_open(&inner) => has_open = true,
-                    None => return *short.waits.get_or_init(|| true),
-                }
-            }
+        if look.seen.insert(instance, short.clone()).is_some() {
+            return false;
         }
-        if !has_open {
-            _ = short.waits.set(false);
+        let waits: bool = calls(&short.steps).any(|call| match waits(self.world, call) {
+            Waits::Yes => true,
+            Waits::No => false,
+            Waits::As(inner) => self.finds_wait(inner, look),
+        });
+        if waits {
+            _ = short.waits.set(true);
         }
-        false
+        waits
+    }
+}
+
+/// A search for a call that may take long.
+#[derive(Default)]
+struct Look<'db> {
+    seen: FxHashMap<Instance<'db>, Arc<Short<'db>>>,
+    /// Whether a function that is still being made is on the way: it may get
+    /// such a call yet.
+    has_open: bool,
+}
+
+/// Whether a call of this function may take long.
+pub fn may_wait<'db>(world: &World<'db>, bodies: &dyn Bodies<'db>, instance: Instance<'db>) -> bool {
+    Shortener::new(world, bodies).function_waits(instance)
+}
+
+impl<'db> Short<'db> {
+    /// What `may_wait` said, if the steps of another function depend on it.
+    pub fn waited(&self) -> Option<bool> {
+        self.waits.get().copied()
+    }
+
+    pub fn calls(&self, instance: &Instance<'db>) -> bool {
+        calls(&self.steps).any(|call| matches!(&call.what, Callee::Known(resolved) if matches!(&**resolved, Resolved::Made(to) if to == instance)))
     }
 }
 

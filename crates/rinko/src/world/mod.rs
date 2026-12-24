@@ -13,11 +13,13 @@ mod exported;
 mod fill;
 mod futures;
 mod impls;
+mod inside;
 mod instance;
 mod known;
 mod layout;
 mod layout_plain;
 mod layout_query;
+mod locations;
 mod marks;
 mod mentions;
 mod names;
@@ -52,14 +54,17 @@ pub use compiled_statics::numbered;
 pub use definition::{Definition, DefinitionKind, Field, Variant};
 pub use effects::has_effect_when_dropped;
 pub use futures::{CoroutineId, holds_future, kept_of};
+use inside::Inside;
+pub use inside::{source_of, written_for};
 pub use instance::{BodyKey, Convention, Instance, Resolved, Signature, What};
 pub use known::ResolvedStatic;
 pub use layout::TypeLayout;
 pub use layout_query::{FieldIndex, Layout, VariantIndex};
-pub use mentions::Mentions;
+pub use mentions::{Home, Mentions, Read, Reads};
 pub use own_crates::is_tested;
 pub use shapes::{FieldShape, OwnType, Shape, VariantShape};
-pub use source::{Inlining, LineTable, Location, location_in};
+pub use locations::{LineTable, Location, location_in, start_of, start_of_macro, written_at};
+pub use source::Inlining;
 pub use tables::TableEntry;
 
 pub type ClosureId<'db> = InternedClosureId<'db>;
@@ -80,14 +85,15 @@ pub struct World<'db> {
     /// Crates Rinko makes everything of: the project's own.
     live: FxHashSet<Crate>,
     layouts: RefCell<FxHashMap<Ty<'db>, Result<TypeLayout<'db>, Refusal>>>,
-    effects: RefCell<FxHashMap<Ty<'db>, bool>>,
+    effects: RefCell<FxHashMap<Ty<'db>, (bool, Inside)>>,
     names: names::Names<'db>,
     marks: marks::Marks<'db>,
     track_caller: RefCell<FxHashMap<FunctionId, bool>>,
     inlining: RefCell<FxHashMap<FunctionId, Inlining>>,
     overflow: RefCell<FxHashMap<Instance<'db>, bool>>,
-    files: source::Files,
+    files: locations::Files,
     known: known::Known,
+    noted: inside::Noted,
     exported: OnceCell<exported::Exported>,
     /// What the live crates are called.
     own_names: FxHashMap<Crate, String>,
@@ -124,8 +130,9 @@ impl<'db> World<'db> {
             track_caller: RefCell::default(),
             inlining: RefCell::default(),
             overflow: RefCell::default(),
-            files: source::Files::default(),
+            files: locations::Files::default(),
             known: known::Known::default(),
+            noted: inside::Noted::default(),
             exported: OnceCell::new(),
         }
     }
@@ -167,6 +174,8 @@ impl<'db> World<'db> {
 
     /// Whether anything has to happen when a value of this type goes away.
     pub fn needs_drop(&self, ty: Ty<'db>) -> bool {
+        // For what it notes: the same types decide.
+        _ = self.layout(ty);
         let env: TypingEnv<'db> = TypingEnv { typing_mode: TypingMode::PostAnalysis, krate: self.krate, param_env: self.env.param_env };
         self.db.has_drop_glue(ty, env) != DropGlue::None || holds_future(&self.infcx, self.env.param_env, ty)
     }

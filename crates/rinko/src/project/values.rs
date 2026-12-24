@@ -9,7 +9,8 @@ use rustc_hash::FxHashMap;
 use vfs::FileId;
 
 use super::convert::{self, Edit, GiveUp, OLD_MODULE, Plan};
-use super::made::{Redo, Round};
+use super::redo::Redo;
+use super::round::Round;
 use super::Project;
 use super::sources::db_text;
 use crate::refusal::caught;
@@ -95,7 +96,7 @@ impl Project {
         };
         let found: Option<Vec<FunctionId>> = plan.calls.iter().map(find).collect();
         let roots: Vec<Instance<'_>> = found.ok_or_else(|| GiveUp::new("the source Rinko added is not there"))?.into_iter().map(|id| Instance { what: What::Main(id), args: GenericArgs::empty() }).collect();
-        let round: Round = self.sources.round(&self.made, &roots, &Redo::Nothing, &FxHashMap::default(), true);
+        let round: Round = self.sources.round(&self.made, &roots, &Redo::default(), &FxHashMap::default(), true);
         if let Some(failed) = round.failed.iter().find(|failed| failed.is_live) {
             return Err(GiveUp::new(format!("`{}`: {}", failed.name, failed.why)));
         }

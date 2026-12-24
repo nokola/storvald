@@ -11,7 +11,8 @@ use rustc_layout::{BackendRepr, FieldsShape, Size, Variants};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
 use super::World;
-use super::layout_query::{FieldIndex, Layout, VariantIndex, layout_of};
+use super::inside::Inside;
+use super::layout_query::{FieldIndex, Laid, Layout, VariantIndex, layout_of};
 use crate::refusal::Refusal;
 
 /// A type with its size, its alignment and where its fields are.
@@ -19,6 +20,7 @@ use crate::refusal::Refusal;
 pub struct TypeLayout<'db> {
     pub ty: Ty<'db>,
     pub layout: Arc<Layout>,
+    pub inside: Inside,
 }
 
 impl TypeLayout<'_> {
@@ -54,14 +56,16 @@ impl TypeLayout<'_> {
 
 impl<'db> World<'db> {
     pub fn layout(&self, ty: Ty<'db>) -> Result<TypeLayout<'db>, Refusal> {
-        if let Some(known) = self.layouts.borrow().get(&ty) {
-            return known.clone();
-        }
-        let found: Result<TypeLayout<'db>, Refusal> = match layout_of(self.db, ty.store(), self.env.store()) {
-            Ok(layout) => Ok(TypeLayout { ty, layout }),
-            Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {}", self.type_name(ty), why.0))),
-        };
-        self.layouts.borrow_mut().insert(ty, found.clone());
+        let known = self.layouts.borrow().get(&ty).cloned();
+        let found: Result<TypeLayout<'db>, Refusal> = known.unwrap_or_else(|| {
+            let found: Result<TypeLayout<'db>, Refusal> = match layout_of(self.db, ty.store(), self.env.store()) {
+                Ok(Laid { layout, inside }) => Ok(TypeLayout { ty, layout, inside }),
+                Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {}", self.type_name(ty), why.0))),
+            };
+            self.layouts.borrow_mut().insert(ty, found.clone());
+            found
+        });
+        found.iter().for_each(|of| self.note_all(&of.inside));
         found
     }
 
@@ -73,6 +77,7 @@ impl<'db> World<'db> {
         let types = self.interner().default_types();
         match ty.kind() {
             TyKind::Adt(adt, args) => {
+                self.note(adt.def_id());
                 let of: VariantId = match (adt.def_id(), variant) {
                     (AdtId::StructId(id), _) => id.into(),
                     (AdtId::UnionId(id), _) => id.into(),
@@ -135,7 +140,7 @@ impl<'db> World<'db> {
                 }
             }
         };
-        TypeLayout { ty: of.ty, layout: Arc::new(layout) }
+        TypeLayout { ty: of.ty, layout: Arc::new(layout), inside: of.inside.clone() }
     }
 
     /// The variant's place among its enum's, from 0.
@@ -150,6 +155,7 @@ impl<'db> World<'db> {
             match ty.kind() {
                 TyKind::Adt(adt, _) if adt.is_struct() => {
                     let AdtId::StructId(id) = adt.def_id() else { return Ok(ty) };
+                    self.note(id.into());
                     let count: usize = VariantId::from(id).fields(self.db).fields().len();
                     if count == 0 {
                         return Ok(ty);

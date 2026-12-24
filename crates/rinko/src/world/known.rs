@@ -114,6 +114,7 @@ impl<'db> World<'db> {
         match ty.kind() {
             TyKind::Adt(adt, _) if Some(adt.def_id()) == self.lang_items().UnsafeCell.map(AdtId::from) => Ok(true),
             TyKind::Adt(adt, _) => {
+                self.note(adt.def_id());
                 let variants: Vec<(VariantId, Option<EnumVariantId>)> = match adt.def_id() {
                     AdtId::StructId(id) => vec![(id.into(), None)],
                     AdtId::UnionId(id) => vec![(id.into(), None)],
@@ -135,6 +136,7 @@ impl<'db> World<'db> {
 
     /// The number `as` gives for the variant.
     pub fn discriminant(&self, variant: EnumVariantId) -> Result<i128, Refusal> {
+        self.note(variant.lookup(self.db).parent.into());
         if let Some(known) = self.known.discriminants.borrow().get(&variant) {
             return Ok(*known);
         }
@@ -147,6 +149,7 @@ impl<'db> World<'db> {
     pub fn enum_variants(&self, ty: Ty<'db>) -> Option<Vec<EnumVariantId>> {
         let TyKind::Adt(adt, _) = ty.kind() else { return None };
         let AdtId::EnumId(id) = adt.def_id() else { return None };
+        self.note(id.into());
         Some(id.enum_variants(self.db).variants.values().map(|(variant, _)| *variant).collect())
     }
 

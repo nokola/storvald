@@ -71,7 +71,8 @@ const MISTAKES: &[(&str, &str)] = &[
 fn a_value_that_moved_is_not_used_again() {
     for (source, expected) in MISTAKES {
         let refusal = refusal_of(source, "wrong");
-        let line: usize = source[..refusal.span.start as usize].lines().count().max(1);
+        let start: usize = source[..source.find("fn wrong").unwrap()].rfind("pub").unwrap();
+        let line: usize = source[..start + refusal.span.start as usize].lines().count().max(1);
         assert_eq!(format!("{line}: {}", refusal.what), *expected, "{source}");
         assert!(refusal.is_mistake, "{source}");
     }

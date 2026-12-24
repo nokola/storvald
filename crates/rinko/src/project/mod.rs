@@ -12,6 +12,7 @@
 
 mod again;
 mod asked;
+mod bodies;
 mod change;
 mod convert;
 mod crates;
@@ -29,6 +30,9 @@ mod metadata;
 mod mistakes;
 mod prime;
 mod quick;
+mod reach;
+mod redo;
+mod round;
 mod scripts;
 mod sources;
 mod targets;
@@ -46,10 +50,12 @@ use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
 use crate::refusal::caught;
-use crate::world::{Instance, What};
+use crate::world::{Instance, Read, What};
 use crate::written::Stamp;
 use convert::Paths;
-use made::{Made, Redo, Round};
+use made::Made;
+use redo::Redo;
+use round::Round;
 use sources::Sources;
 
 pub use again::{NewCrates, Question};
@@ -108,7 +114,7 @@ impl Project {
     /// that runs already. `look_again` takes in what has changed since.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
-        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::Live, last_change: 0, is_started: false, new_player: None, sources })
+        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, new_player: None, sources })
     }
 
     /// The program live code runs in.
@@ -181,12 +187,12 @@ impl Project {
     /// Makes what the edits since the last call changed.
     pub fn update(&mut self) -> Update {
         let started: Instant = Instant::now();
-        let mut redo: Redo = mem::replace(&mut self.owed, Redo::Nothing);
+        let mut redo: Redo = mem::take(&mut self.owed);
         if self.sources.reaches_all {
             // The project can have other crates now.
             self.paths = Paths::new(&self.sources.loaded.live);
         }
-        redo.add(self.sources.take_edits_in());
+        redo.add(self.sources.take_edits_in(&self.made));
 
         let mut update = Update::default();
         let (broken, mut outside) = self.sources.broken_functions();
@@ -203,7 +209,7 @@ impl Project {
 
         // A change that reaches further than one function fits together or not
         // at all: a new parameter without its new argument would crash.
-        let has_to_wait: bool = self.is_started && redo.is_live() && round.failed.iter().any(|failed| failed.is_live && failed.why.is_mistake);
+        let has_to_wait: bool = self.is_started && redo.reaches_others && round.failed.iter().any(|failed| failed.has_old || (failed.is_live && failed.why.is_mistake));
         update.is_held = has_to_wait;
         if has_to_wait {
             self.owed = redo;
@@ -213,7 +219,7 @@ impl Project {
             if let Some(planned) = planned {
                 update.values = self.convert_values(planned, update.change.get_or_insert_default());
             }
-            if redo.is_live() {
+            if redo.is_everything || redo.reads.iter().any(|read| matches!(read, Read::Type(_))) {
                 self.note_held();
             }
             if !mem::replace(&mut self.is_started, true) {
@@ -235,7 +241,7 @@ impl Project {
         let edits: Vec<(PathBuf, Option<String>)> = self.sources.edits.clone();
         caught(|| Ok(self.update())).map_err(|why| {
             self.sources.edits.splice(0..0, edits);
-            self.owed = Redo::Live;
+            self.owed = Redo::everything();
             why.what
         })
     }
@@ -289,7 +295,7 @@ impl Project {
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
         self.sources.keep_asked()?;
-        if self.has_edits() || !matches!(self.owed, Redo::Nothing) || self.made.has_old() {
+        if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() {
             return Err("an edit waits for a mistake to be fixed".into());
         }
         let texts: Vec<(String, String)> = self.sources.saved_texts()?;
