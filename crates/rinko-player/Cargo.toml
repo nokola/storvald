@@ -2,6 +2,11 @@
 name = "rinko-player"
 # Its own, not the workspace's: an app keeps its TurboDot for years, and Rinko
 # puts the newest `rinko-player` under it. So it only ever grows, and 0.1 stays.
+#
+# When something is added for libraries (`tests/for_libraries.rs`), raise the
+# last number here, and in the `Cargo.toml` of a library that uses it. A Rinko
+# from before then says that the project needs a newer one, and not that the
+# library doesn't compile.
 version = "0.1.1"
 edition.workspace = true
 license.workspace = true
