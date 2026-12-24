@@ -1,0 +1,43 @@
+# Runs the tests of Rinko's half inside the running program, on each system,
+# when that half changed.
+#
+# Needed beside `test`: they write machine code into memory and unwind through
+# it, so a mistake there ends the test program with no word about which test it
+# was. This one says where it stopped, in two minutes.
+name: rinko
+
+on:
+  push:
+    branches: [main]
+    paths: ['crates/rinko-player/**', '.github/workflows/rinko.yml']
+
+jobs:
+  player:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target
+          cargo test -p rinko-player --lib -- --test-threads=1 --nocapture 2>&1 | tee target/player.txt
+      # The end of what it said, and on Linux the functions it was in, as an
+      # error note: anyone can read a run's notes, only admins its log.
+      - if: failure()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq gdb > /dev/null
+              program=$(ls -t target/debug/deps/rinko_player-* target/debug/build/rinko-player/*/out/rinko_player-* 2>/dev/null | grep -v '\.d$' | head -n 1)
+              gdb -batch -ex "handle SIGUSR1 nostop" -ex run -ex bt --args "$program" --test-threads=1 2>&1 | tail -n 45 > target/where.txt || true
+          fi
+          for file in target/player.txt target/where.txt; do
+              [ -f "$file" ] || continue
+              text=$(tail -n 45 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
+              echo "::error title=$(basename "$file")::$text"
+          done
