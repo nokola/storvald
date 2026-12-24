@@ -15,7 +15,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+# `rinko-player` has a version of its own.
+version_of() {
+    cargo pkgid -p "$1" | sed 's/.*[#@]//'
+}
+
 # Not Rinko: a workspace of its own, which goes to nobody yet.
 names=$(for dir in crates/*/; do basename "$dir"; done | grep -vx rinko)
 
@@ -34,6 +38,7 @@ mkdir -p "$out/.cargo"
 # published yet can be tested.
 echo "[patch.crates-io]" > "$out/.cargo/config.toml"
 for name in $names; do
+    version=$(version_of "$name")
     tar -xzf "target/package/$name-$version.crate" -C "$out"
     echo "$name = { path = \"$name-$version\" }" >> "$out/.cargo/config.toml"
 done
@@ -48,6 +53,7 @@ find "$out" -type f -exec touch {} +
 CARGO_TARGET_DIR="$(pwd)/target/package-tests-build"
 export CARGO_TARGET_DIR
 for name in $names; do
+    version=$(version_of "$name")
     echo "=== cargo test on the package of $name $version"
     (cd "$out/$name-$version" && cargo test)
 done
