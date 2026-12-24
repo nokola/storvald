@@ -131,7 +131,7 @@ impl Project {
 
     /// Whether there is something for `update` to take in.
     pub fn has_edits(&self) -> bool {
-        self.sources.has_edits() || !matches!(self.owed, Redo::Nothing)
+        self.sources.has_edits()
     }
 
     /// See `Sources::look_again`.
@@ -221,7 +221,7 @@ impl Project {
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
         self.sources.keep_asked()?;
-        if self.has_edits() || self.made.has_old() {
+        if self.has_edits() || !matches!(self.owed, Redo::Nothing) || self.made.has_old() {
             return Err("an edit waits for a mistake to be fixed".into());
         }
         let made_of: MadeOf = self.sources.made_of();

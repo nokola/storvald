@@ -329,11 +329,29 @@ fn a_test_that_ends_its_player_takes_no_other_with_it() {
     let mut project = Tested::start("rough", &[("Cargo.toml", &manifest("rough")), ("src/lib.rs", ROUGH)], Duration::from_secs(5));
     let (ended, summary) = project.round(TIME_TO_START);
     assert_eq!((summary.passed, summary.failed), (2, 4), "{ended:#?}");
-    assert!(words_of(&ended["crashes"]).starts_with("it crashed (0x"), "{ended:#?}");
+    // Only Windows ends a program that crashes with a number.
+    assert!(words_of(&ended["crashes"]).starts_with(if cfg!(windows) { "it crashed (0x" } else { "it crashed|" }), "{ended:#?}");
     assert!(words_of(&ended["crashes"]).contains("about to crash"), "{ended:#?}");
     assert_eq!(words_of(&ended["ends_the_program"]), "it ended its program (exit code 4)||");
     assert_eq!(words_of(&ended["never_ends"]), "it ran longer than 5 s||runs\n");
     assert!(words_of(&ended["uses_all_of_the_stack"]).contains("it crashed"), "{ended:#?}");
+}
+
+/// Red when such a file starts a round: one that runs is cut short then, and one
+/// that has ended is told of twice.
+#[test]
+fn a_file_that_is_no_source_runs_nothing() {
+    let library: &str = "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
+    let mut project = Tested::start("quiet", &[("Cargo.toml", &manifest("quiet")), ("src/lib.rs", library)], TIME_TO_RUN);
+    let (ended, _) = project.round(TIME_TO_START);
+    assert_eq!(ended.len(), 1);
+    let built: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.folder.join("target"), PathBuf::from);
+    for file in [project.folder.join("score.txt"), built.join("built.txt"), built.join("built.rs")] {
+        std::fs::write(file, "5").unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let (ran, _) = project.edit("src/lib.rs", &library.replace("    assert_eq!", "    println!(\"one more\");\n    assert_eq!"));
+    assert_eq!(ran, ["adds"]);
 }
 
 /// Cargo turns on for `part` alone what `part` asks for, not what the rest of

@@ -77,3 +77,24 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     live.until_printed("changed = 1 by 1");
 }
+
+/// Red when Rinko writes all the time that a program runs: it took what it wrote
+/// itself for an edit once, and kept the program again.
+#[test]
+fn a_program_nobody_edits_is_kept_once() {
+    let live = Live::start("live-kept", COUNTER);
+    let built: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| live.folder.join("target"), PathBuf::from);
+    // Other tests can keep theirs in the same folder.
+    let is_own = |file: &PathBuf| std::fs::read(file).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("live-kept"));
+    let written = || {
+        let files = std::fs::read_dir(built.join("rinko/kept")).into_iter().flatten().flatten().map(|file| file.path());
+        files.filter(is_own).filter_map(|file| file.metadata().ok()?.modified().ok()).max()
+    };
+    // It is kept once nothing has changed for 5 seconds.
+    std::thread::sleep(Duration::from_secs(8));
+    let first = written();
+    std::fs::write(live.folder.join("score.txt"), "5").unwrap();
+    std::thread::sleep(Duration::from_secs(8));
+    assert!(first.is_some());
+    assert_eq!(written(), first);
+}

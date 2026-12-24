@@ -184,7 +184,7 @@ impl Sources {
 
     /// Whether there is something for `take_edits_in` to take in.
     pub fn has_edits(&self) -> bool {
-        !self.edits.is_empty()
+        !self.edits.is_empty() || self.has_new_bytes
     }
 
     /// Takes in the source that changed on disk while nobody watched it.
@@ -204,6 +204,11 @@ impl Sources {
     /// Returns an error when a build script the file is for fails, or when
     /// the project has to be opened again: its `Cargo.toml` changed.
     pub fn file_changed(&mut self, path: &Path) -> Result<(), String> {
+        // Cargo and Rinko write there while a program or a test runs.
+        let is_known: bool = self.loaded.files.find(path).is_some() || self.loaded.files.takes_in(path);
+        if !is_known && files::is_in(path, &self.metadata.target_dir) {
+            return Ok(());
+        }
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
         if matches!(name, "Cargo.toml" | "Cargo.lock") {
             return Err(format!("{name} changed"));

@@ -194,16 +194,12 @@ impl<'a> Session<'a> {
             let Ok(event) = waiting.recv() else { break };
             let mut next: Option<Event> = Some(event);
             let mut files: Vec<PathBuf> = Vec::new();
-            let mut has_text: bool = false;
             let until: Instant = Instant::now() + TIME_TO_GATHER;
             while let Some(event) = next.take() {
                 match event {
                     Event::File(path) if !files.contains(&path) => files.push(path),
                     Event::File(_) => {}
-                    Event::Ask(Ask::SetText { file, text }) => {
-                        self.project.set_text(&file, text);
-                        has_text = true;
-                    }
+                    Event::Ask(Ask::SetText { file, text }) => self.project.set_text(&file, text),
                     Event::Ask(Ask::Quit) => {
                         self.cancel();
                         return Over::Quit;
@@ -230,7 +226,9 @@ impl<'a> Session<'a> {
                     return Over::OpenAgain;
                 }
             }
-            if !files.is_empty() || has_text {
+            // Not for a file that is no source: a test can write one, and its
+            // round would never end.
+            if self.project.has_edits() {
                 self.update();
             }
         }

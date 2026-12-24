@@ -168,6 +168,11 @@ impl TestedProject {
         self.sources.file_changed(path)
     }
 
+    /// See `Sources::has_edits`.
+    pub fn has_edits(&self) -> bool {
+        self.sources.has_edits()
+    }
+
     /// Makes what the edits since the last call changed, and finds the tests
     /// that reach it.
     ///

@@ -455,6 +455,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 failed.push(why);
             }
         }
+        // A program can write into its own folder all the time.
+        if !project.has_edits() && !had_failed && failed.is_empty() {
+            return Ok(());
+        }
         // Two files of one script fail with the same words.
         failed.dedup();
         let done: Result<(), String> = self.take_edits(had_failed && failed.is_empty());
