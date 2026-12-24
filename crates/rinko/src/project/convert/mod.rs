@@ -34,7 +34,7 @@ use vfs::FileId;
 
 use super::made::Types;
 use crate::code::Boxed;
-use crate::world::{OwnType, Shape, World};
+use crate::world::{LiveType, Shape, World};
 use changed::Changed;
 use functions::{Functions, Source};
 use names::{Side, names_module};
@@ -149,7 +149,7 @@ impl Plan {
         let held: FxHashSet<AdtId> = held_by(edit.world, edit.live, edit.takers);
         let mut functions = Functions::new(edit, &changed);
         // By name: a plan of one edit is the same each time.
-        let mut roots: Vec<&OwnType<'db>> = changed.types().filter(|one| held.contains(&one.definition.id) || edit.held_before.contains(&one.definition.id)).collect();
+        let mut roots: Vec<&LiveType<'db>> = changed.types().filter(|one| held.contains(&one.definition.id) || edit.held_before.contains(&one.definition.id)).collect();
         roots.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         for root in roots {
             if changed.is_gone(root.definition.ty) {
@@ -167,7 +167,7 @@ impl Plan {
         let copied: Vec<(Crate, String)> = functions.copies()?;
         let mut plan = Plan::default();
         for (ty, name) in &functions.names.copies {
-            let of: &OwnType<'_> = changed.before(*ty).expect("a copy is of a known type");
+            let of: &LiveType<'_> = changed.before(*ty).expect("a copy is of a known type");
             plan.copies.push(Copy { name: format!("{}::{OLD_MODULE}::{name}", edit.world.crate_name(of.definition.krate)), of: of.name.clone(), shape: of.shape.clone() });
         }
         for (krate, source) in edit.live.iter().zip(&functions.sources) {
@@ -247,7 +247,7 @@ pub fn held_by(world: &World<'_>, live: &[Crate], takers: &[Taker]) -> FxHashSet
 }
 
 /// Has the values of `root` that a taker holds converted.
-fn call_for<'db>(edit: &Edit<'_, 'db>, functions: &mut Functions<'_, 'db>, root: &OwnType<'db>) -> Result<(), GiveUp> {
+fn call_for<'db>(edit: &Edit<'_, 'db>, functions: &mut Functions<'_, 'db>, root: &LiveType<'db>) -> Result<(), GiveUp> {
     let (ty, krate): (Ty<'db>, Crate) = (root.definition.ty, root.definition.krate);
     let name: String = functions.of_own_type(ty, ty, krate)?;
     let (old, new): (String, String) = (functions.names.text(ty, Side::Before, krate)?, functions.names.text(ty, Side::Now, krate)?);

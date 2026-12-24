@@ -6,11 +6,11 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
-use super::changed::{Changed, own_crates};
+use super::changed::{Changed, live_crates_in};
 use super::containers::Container;
 use super::names::{Names, Side};
 use super::{Edit, GiveUp, shared};
-use crate::world::{Definition, DefinitionKind, Field, OwnType, Variant};
+use crate::world::{Definition, DefinitionKind, Field, LiveType, Variant};
 
 const DEFAULT: &str = "::core::default::Default::default()";
 
@@ -121,8 +121,8 @@ impl<'a, 'db> Functions<'a, 'db> {
 
     fn home(&self, old: Ty<'db>, new: Ty<'db>, from: Crate) -> Crate {
         let mut crates: Vec<Crate> = Vec::new();
-        own_crates(self.edit.world, old, &mut crates);
-        own_crates(self.edit.world, new, &mut crates);
+        live_crates_in(self.edit.world, old, &mut crates);
+        live_crates_in(self.edit.world, new, &mut crates);
         if let [only] = crates.as_slice() { *only } else { from }
     }
 
@@ -163,7 +163,7 @@ impl<'a, 'db> Functions<'a, 'db> {
         let now: Definition<'db> = world.definition(new).ok_or_else(|| GiveUp::new(format!("`{}` does not compile", name())))?;
         // Known before its body is: a list of itself may be in it.
         let own = self.name_for(old, new, now.krate);
-        let path: String = self.names.own_path(now.id, own.0)?;
+        let path: String = self.names.live_path(now.id, own.0)?;
         let body: String = match (before.kind, now.kind) {
             (DefinitionKind::Struct, DefinitionKind::Struct) => {
                 let from_old = |field: &Field<'db>| format!("old.{}", field.name);
@@ -307,7 +307,7 @@ impl<'a, 'db> Functions<'a, 'db> {
         let mut found: Vec<(Crate, String)> = Vec::new();
         // One can name the next.
         while let Some((ty, name)) = self.names.copies.get(found.len()).cloned() {
-            let of: &'a OwnType<'db> = self.changed.before(ty).expect("a copy is of a known type");
+            let of: &'a LiveType<'db> = self.changed.before(ty).expect("a copy is of a known type");
             let text: String = self.copy(&of.definition, &name).map_err(|why| GiveUp::new(format!("the old `{}` can't be written down: {}", of.name, why.what)))?;
             found.push((of.definition.krate, text));
         }

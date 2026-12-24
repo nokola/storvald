@@ -6,9 +6,7 @@
 //! build script runs again by itself when a file it watches changes: a tenth
 //! of the time.
 
-use std::collections::hash_map::DefaultHasher;
 use std::fs;
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,27 +64,27 @@ impl Prepared {
     ///
     /// `skipper`: a program whose `main` starts with `skip_checks`. With it
     /// cargo builds only what this needs. Without it cargo checks every
-    /// dependency too. `cargos`: where cargo works.
+    /// dependency too. `build_folder`: where cargo works.
     ///
     /// A script whose files alone changed did not run: `run_outdated`.
-    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt, cargos: &BuildFolder<'_>) -> Result<Prepared, String> {
+    pub fn make(metadata: &Metadata, options: &Options, skipper: Option<&Path>, player: &PlayerBuilt, build_folder: &BuildFolder<'_>) -> Result<Prepared, String> {
         let mut prepared = Prepared::default();
         let said: String = fs::read_to_string(&player.messages).map_err(|why| format!("{}: {why}", player.messages.display()))?;
         prepared.take_all(&said, metadata);
 
-        let own: Vec<PathBuf> = metadata.live_folders.iter().filter(|folder| ["custom-build", "proc-macro"].iter().any(|kind| metadata.target_source(folder, kind).is_some())).cloned().collect();
-        if own.is_empty() {
+        let folders: Vec<PathBuf> = metadata.live_folders.iter().filter(|folder| ["custom-build", "proc-macro"].iter().any(|kind| metadata.target_source(folder, kind).is_some())).cloned().collect();
+        if folders.is_empty() {
             return Ok(prepared);
         }
         let folder: &Path = player.messages.parent().unwrap_or(&metadata.workspace_root);
-        prepared.kept = Kept { folders: own, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
-        prepared.kept.made_of = made_of(metadata, options, cargos);
+        prepared.kept = Kept { folders, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
+        prepared.kept.made_of = made_of(metadata, options, build_folder);
         if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
             return Ok(prepared);
         }
-        cargos.hold()?;
-        let begun: SystemTime = SystemTime::now();
-        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, cargos, &folder.join("scripts-settings.toml"))?;
+        build_folder.hold()?;
+        let started: SystemTime = SystemTime::now();
+        let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, build_folder, &folder.join("scripts-settings.toml"))?;
         prepared.take_all(&said, metadata);
         fs::write(folder.join(SAID), &said).map_err(|why| format!("{}: {why}", folder.join(SAID).display()))?;
         prepared.has_asked_cargo = true;
@@ -95,7 +93,7 @@ impl Prepared {
         }
         prepared.save()?;
         let sources: Vec<PathBuf> = sources(metadata, &prepared.kept.folders);
-        written::note(&prepared.kept.note, prepared.kept.made_of, &sources, begun).map_err(|why| why.to_string())?;
+        written::note(&prepared.kept.note, prepared.kept.made_of, &sources, started).map_err(|why| why.to_string())?;
         Ok(prepared)
     }
 
@@ -203,20 +201,18 @@ struct Kept {
 }
 
 /// What cargo's answer depends on, but for the files in `sources`.
-fn made_of(metadata: &Metadata, options: &Options, cargos: &BuildFolder<'_>) -> u64 {
-    let mut made_of: DefaultHasher = DefaultHasher::new();
+fn made_of(metadata: &Metadata, options: &Options, build_folder: &BuildFolder<'_>) -> u64 {
     let Options { purpose, folder, program: _, packages: _, features, cargo_args } = options;
-    (purpose, folder, features, cargo_args, &metadata.packages, &metadata.wanted_features, cargos.path(), &metadata.host, include_str!("scripts.rs")).hash(&mut made_of);
-    made_of.finish()
+    written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.wanted_features, build_folder.path(), &metadata.host, include_str!("scripts.rs")))
 }
 
 /// The files that make cargo's answer another when they change: the scripts
 /// and macros themselves, with what they are built with. Not what a script
 /// watches: that only runs it again.
-fn sources(metadata: &Metadata, own: &[PathBuf]) -> Vec<PathBuf> {
+fn sources(metadata: &Metadata, folders: &[PathBuf]) -> Vec<PathBuf> {
     let mut sources: Vec<PathBuf> = metadata.live_folders.iter().map(|folder| folder.join("Cargo.toml")).collect();
     sources.extend([metadata.workspace_root.join("Cargo.toml"), metadata.workspace_root.join("Cargo.lock")]);
-    for folder in own {
+    for folder in folders {
         sources.extend(metadata.target_source(folder, "custom-build"));
         if metadata.target_source(folder, "proc-macro").is_some() {
             add_rust_files(folder, &mut sources);
@@ -247,10 +243,10 @@ fn is_built(path: &Path) -> bool {
 /// what that build has made, such as `syn`, is there already.
 ///
 /// `settings`: a file for `settings_of`, which is too long for a command line.
-fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, cargos: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
+fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, build_folder: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
     fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command: Command = tools::cargo("check", &options.folder);
-    command.args(["--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path());
+    command.args(["--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path());
     for package in &metadata.packages {
         command.args(["--package", package]);
     }
@@ -280,16 +276,14 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, car
 /// `OUT_DIR`. The number of codegen units is part of the name too. A high one
 /// has no other effect: rustc makes as many as the crate has modules.
 fn settings_of(metadata: &Metadata) -> String {
-    let mut number: DefaultHasher = DefaultHasher::new();
-    metadata.workspace_root.hash(&mut number);
-    let units: u64 = 1_000 + number.finish() % 1_000_000_000;
-    let own: Vec<String> = metadata.workspace_packages();
-    let (own_quick, others): (Vec<String>, Vec<String>) = metadata.quick.for_scripts.iter().cloned().partition(|package| own.contains(package));
-    let own = own.iter().map(|package| {
-        let level: &str = if own_quick.contains(package) { "opt-level = 0\n" } else { "" };
+    let units: u64 = 1_000 + written::number_of(&metadata.workspace_root) % 1_000_000_000;
+    let packages: Vec<String> = metadata.workspace_packages();
+    let (quick, others): (Vec<String>, Vec<String>) = metadata.quick.for_scripts.iter().cloned().partition(|package| packages.contains(package));
+    let settings = packages.iter().map(|package| {
+        let level: &str = if quick.contains(package) { "opt-level = 0\n" } else { "" };
         format!("[profile.dev.package.\"{package}\"]\n{level}codegen-units = {units}\n")
     });
-    player_build::quick_settings(&others) + &own.collect::<String>()
+    player_build::quick_settings(&others) + &settings.collect::<String>()
 }
 
 impl Script {
@@ -445,9 +439,9 @@ mod tests {
         fn try_to_prepare(&self) -> Result<Prepared, String> {
             let options = Options { folder: self.folder.join("app"), ..Options::default() };
             let metadata: Metadata = Metadata::read(&options).unwrap();
-            let cargos = BuildFolder::of_user(&|| {}).unwrap();
-            let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &cargos).unwrap();
-            let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &cargos)?;
+            let build_folder = BuildFolder::of_user(&|| {}).unwrap();
+            let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &build_folder).unwrap();
+            let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &build_folder)?;
             prepared.run_outdated(&metadata).map(|()| prepared)
         }
     }

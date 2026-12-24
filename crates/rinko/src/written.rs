@@ -4,19 +4,20 @@
 //! and the time each file was written.
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Writes the note.
 ///
-/// `begun`: when the making began. A file written after that may have been
+/// `started`: when the making began. A file written after that may have been
 /// read before, so the note never holds for it.
-pub fn note(note: &Path, made_of: u64, files: &[PathBuf], begun: SystemTime) -> io::Result<()> {
-    let begun: u128 = nanoseconds(begun);
+pub fn note(note: &Path, made_of: u64, files: &[PathBuf], started: SystemTime) -> io::Result<()> {
+    let started: u128 = nanoseconds(started);
     let mut text: String = format!("{made_of:016x}\n");
     for file in files {
-        let time: Option<u128> = time_of(file).filter(|time| *time < begun);
+        let time: Option<u128> = time_of(file).filter(|time| *time < started);
         text += &format!("{} {}\n", time.unwrap_or(0), file.display());
     }
     fs::write(note, text)
@@ -44,6 +45,14 @@ pub fn files_in(note: &Path) -> Vec<PathBuf> {
 fn have_same_times(text: &str) -> bool {
     let is_same_file = |line: &str| line.split_once(' ').is_some_and(|(time, file)| time_of(Path::new(file)).is_some_and(|now| now.to_string() == time));
     text.lines().skip(1).all(is_same_file)
+}
+
+/// What something is, as one number: another one for each. The same in every
+/// run of this Rinko.
+pub fn number_of(it: &(impl Hash + ?Sized)) -> u64 {
+    let mut number: DefaultHasher = DefaultHasher::new();
+    it.hash(&mut number);
+    number.finish()
 }
 
 /// Which version of a file this is, told without reading it: how long it is,

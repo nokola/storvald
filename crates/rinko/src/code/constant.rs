@@ -1,8 +1,6 @@
 //! Constants, texts and statics: numbers in the code itself, everything else
 //! as data the code reads.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use cranelift_codegen::ir::immediates::{Ieee32, Ieee64};
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types};
 use hir_def::StaticId;
@@ -18,6 +16,7 @@ use super::pointer::Pointer;
 use super::shape::Shape;
 use crate::steps::{Constant, NamedConst, Operand};
 use crate::world::{Instance, ResolvedStatic, TypeLayout, What, World};
+use crate::written::number_of;
 
 impl<'db> Maker<'_, 'db> {
     pub fn operand(&mut self, operand: &Operand<'db>) -> Done<Held<'db>> {
@@ -249,9 +248,7 @@ pub(crate) fn plain_as_data<'db>(world: &World<'db>, instance: &Instance<'db>, p
 
 /// The same bytes have the same name in every function.
 pub(crate) fn bytes_name(bytes: &[u8]) -> String {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    format!("bytes {:016x} {}", hasher.finish(), bytes.len())
+    format!("bytes {:016x} {}", number_of(bytes), bytes.len())
 }
 
 pub(crate) fn bytes_as_data(name: String, bytes: &[u8]) -> Data {

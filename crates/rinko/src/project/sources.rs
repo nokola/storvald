@@ -25,6 +25,7 @@ use super::load::{self, Before, Loaded};
 use super::made::Made;
 use super::metadata::{Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
+use super::part::Part;
 use super::prime;
 use super::reach::Places;
 use super::redo::Redo;
@@ -47,6 +48,7 @@ pub struct Sources {
     pub(super) asked: Asked,
     pub(super) is_asked_anew: bool,
     pub(super) crates: CratesState,
+    pub(super) part: Part,
     pub(super) prepared: Prepared,
     pub loaded: Loaded,
     pub player: PlayerBuilt,
@@ -85,13 +87,15 @@ impl Sources {
         on_step("reads the source");
         let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.workspace_root), &player.rustc);
         let layout_types: Option<PathBuf> = layouts.ask()?;
+        let places: Option<Vec<u32>> = texts.and_then(|_| asked.needed_for(&player.program)).map(<[u32]>::to_vec);
+        let crates_read = asked.crates.only(places.as_deref());
         let (loaded, from_rustc) = std::thread::scope(|scope| {
             let from_rustc = scope.spawn(|| layout_types.as_deref().map(layouts::ask_rustc).transpose());
             let known = Known { live: texts, has_new_live: false, library: asked.library_for(&player.program), crates: None };
-            (load::load(Before::default(), &asked.crates, &metadata, &prepared, layout_types.as_deref(), &known), from_rustc.join().expect("asking rustc does not panic"))
+            (load::load(Before::default(), &crates_read, &metadata, &prepared, layout_types.as_deref(), &known), from_rustc.join().expect("asking rustc does not panic"))
         });
         let (mut loaded, from_rustc): (Loaded, Option<String>) = (loaded?, from_rustc?);
-        prime::prime(&loaded.db, &base_db::all_crates(&loaded.db));
+        prime::prime(&loaded.db, &base_db::all_crates(&loaded.db), false);
         // The syntax trees of all that was read. rust-analyzer makes one again
         // when it needs it, but drops none before something changes.
         loaded.db.trigger_lru_eviction();
@@ -99,6 +103,7 @@ impl Sources {
         if let (Some(types), Some(from_rustc)) = (loaded.layout_types, &from_rustc) {
             layouts.compare(&loaded.db, types, &compiled, from_rustc)?;
         }
+        let part = Part::new(&asked.crates, places, &loaded, options.purpose == Purpose::Run);
         // Nobody asks a test to stop: its player ends.
         let has_stop_checks: bool = options.purpose == Purpose::Run;
         Ok(Sources {
@@ -107,6 +112,7 @@ impl Sources {
             asked,
             is_asked_anew,
             crates,
+            part,
             prepared,
             loaded,
             player,
@@ -124,11 +130,13 @@ impl Sources {
 
     /// Writes down what cargo and rust-analyzer said, for the next start.
     pub fn keep_asked(&mut self) -> Result<(), String> {
-        if mem::take(&mut self.is_asked_anew) || self.asked.library_for(&self.player.program).is_empty() {
+        // A part of the crates has a part of the files.
+        let lacks_files: bool = !self.has_left_out() && self.asked.library_for(&self.player.program).is_empty();
+        let is_new: bool = mem::take(&mut self.is_asked_anew) || lacks_files;
+        if is_new && !self.has_left_out() {
             self.asked.set_library(self.loaded.library_files(), &self.player.program);
-            self.asked.keep(&self.metadata.own_dir(), &self.options)?;
         }
-        Ok(())
+        if is_new { self.asked.keep(&self.metadata.rinko_folder(), &self.options) } else { Ok(()) }
     }
 
     /// The project's own source. An error where it is not what is on disk.
@@ -147,10 +155,10 @@ impl Sources {
     /// An error leaves the folder as it is.
     pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
         let said: [PathBuf; 2] = [self.player.messages.clone(), self.player.messages.with_file_name(scripts::SAID)];
-        let is_noted: bool = BuildFolder::of_user(&|| ()).is_ok_and(|cargos| cargos.note_uses(&self.player.program, &said).is_ok());
+        let is_noted: bool = BuildFolder::of_user(&|| ()).is_ok_and(|build_folder| build_folder.note_uses(&self.player.program, &said).is_ok());
         move || {
-            if is_noted && let Ok(cargos) = BuildFolder::of_user(&|| ()) {
-                _ = cargos.tidy(SystemTime::now());
+            if is_noted && let Ok(build_folder) = BuildFolder::of_user(&|| ()) {
+                _ = build_folder.tidy(SystemTime::now());
             }
         }
     }
@@ -301,7 +309,7 @@ impl Sources {
     /// `keeps_old`: see `Source`.
     pub fn round(&self, made: &Made, roots: &[Instance<'_>], redo: &Redo, broken: &Broken, keeps_old: bool) -> Round {
         let broken = broken.iter().map(|(place, (why, _))| (*place, why.clone())).collect();
-        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken, keeps_old };
+        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken, keeps_old, known_use: self.part.known_use() };
         made.round(&self.loaded.db, &source, roots, redo)
     }
 
@@ -362,7 +370,7 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         has_allocator: is_for_tests,
         name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(|| folder.clone(), |program| program.name.clone()),
         player_crate_places: metadata.player_crate_places()?,
-        folder: metadata.own_dir().join("player").join(folder),
+        folder: metadata.rinko_folder().join("player").join(folder),
     })
 }
 

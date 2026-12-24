@@ -130,28 +130,40 @@ impl Sources {
             why_new(&self.metadata.compiled, &built.metadata.compiled)
         });
         self.crates = CratesState::new(&built);
+        let known: Crates = self.crates_read();
         let before: Asked = std::mem::replace(&mut self.asked, built.asked);
         (self.metadata, self.player, self.prepared) = (built.metadata, built.player, built.prepared);
         self.is_asked_anew = true;
-        self.put_crates(&before.crates)?;
+        self.put_crates(&known, self.places_after(&before.crates))?;
         Ok(new_player)
     }
 
     /// Gives rust-analyzer the crates as cargo and the build scripts have them
-    /// now. `before`: those it has.
+    /// now. `known`: those it has. `places`: which to read (`Part`).
     ///
     /// An error: the project has to be opened anew.
-    pub(super) fn put_crates(&mut self, before: &Crates) -> Result<(), String> {
+    pub(super) fn put_crates(&mut self, known: &Crates, places: Option<Vec<u32>>) -> Result<(), String> {
+        let crates: Crates = self.asked.crates.only(places.as_deref()).into_owned();
+        self.load_crates(known, &crates, true)?;
+        prime::prime(&self.loaded.db, &all_crates(&self.loaded.db), false);
+        self.set_places(places);
+        self.digests.clear();
+        self.reaches_all = true;
+        Ok(())
+    }
+
+    /// Has the database hold these crates, in the place of `known`.
+    /// `has_new_live`: whether there can be files that nobody told of.
+    ///
+    /// An error: the project has to be opened anew.
+    pub(super) fn load_crates(&mut self, known: &Crates, crates: &Crates, has_new_live: bool) -> Result<(), String> {
         // What a script wrote counts as it is on disk, everything else as an
         // editor has it.
         let is_written = |path: &Path| self.prepared.scripts.values().any(|script| files::is_in(path, &script.out_dir));
         let texts: LiveTexts = self.loaded.files.live().filter(|(_, path)| !is_written(path)).map(|(id, path)| (path.to_path_buf(), db_text(&self.loaded.db, id).to_string())).collect();
-        let known = Known { live: Some(&texts), has_new_live: true, library: &[], crates: Some(before) };
+        let known = Known { live: Some(&texts), has_new_live, library: self.asked.library_for(&self.player.program), crates: Some(known) };
         let before = Before { db: std::mem::take(&mut self.loaded.db), files: std::mem::take(&mut self.loaded.files), macros: self.loaded.macros.take() };
-        self.loaded = load::load(before, &self.asked.crates, &self.metadata, &self.prepared, None, &known)?;
-        prime::prime(&self.loaded.db, &all_crates(&self.loaded.db));
-        self.digests.clear();
-        self.reaches_all = true;
+        self.loaded = load::load(before, crates, &self.metadata, &self.prepared, None, &known)?;
         Ok(())
     }
 

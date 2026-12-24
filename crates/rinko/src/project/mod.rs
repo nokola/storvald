@@ -22,6 +22,7 @@ mod features;
 mod files;
 mod find_tests;
 mod graph;
+mod imports;
 mod kept;
 mod last;
 mod load;
@@ -29,6 +30,8 @@ mod made;
 mod manifest;
 mod metadata;
 mod mistakes;
+mod needed;
+mod part;
 mod prime;
 mod quick;
 mod reach;
@@ -39,25 +42,27 @@ mod sources;
 mod targets;
 mod tested;
 mod values;
+mod whole_program;
 
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use hir_def::{AdtId, FunctionId};
-use hir_ty::next_solver::GenericArgs;
+use hir_def::AdtId;
 use rinko_player::message::Change;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
 use crate::refusal::caught;
-use crate::world::{Instance, Read, What};
+use crate::world::{Instance, Read};
 use crate::written::Stamp;
 use convert::Paths;
 use made::Made;
 use redo::Redo;
 use round::Round;
 use sources::Sources;
+use whole_program::main_of;
+use values::Planned;
 
 pub use again::{NewCrates, Question};
 pub use files::LiveTexts;
@@ -66,9 +71,11 @@ pub use last::{Last, Start};
 pub use made::HeldCode;
 pub use metadata::{Options, Purpose};
 pub use mistakes::Mistake;
+pub use part::RestWork;
 pub use scripts::skip_checks;
 pub use tested::{TestCode, TestUpdate, TestedProject};
 pub use values::Values;
+pub use whole_program::{ProgramSource, WholeProgram};
 
 /// An open project with a program that runs.
 pub struct Project {
@@ -98,6 +105,10 @@ pub struct Update {
     pub is_held: bool,
     /// What becomes of the values a running program has.
     pub values: Values,
+    /// Crates were left out, and one may have to do with the edits: they have to
+    /// join first (`rest_work`), and then comes `update` again. Nothing else here
+    /// counts.
+    pub needs_all: bool,
     /// How many functions were made, and how long everything took.
     pub made_count: usize,
     pub took: Duration,
@@ -114,6 +125,9 @@ impl Project {
 
     /// As `open`. `texts`: the project's source as a program was made of it
     /// that runs already. `look_again` takes in what has changed since.
+    ///
+    /// The crates that program does not go by can be left out: `check_part` has
+    /// to come after the first `update`.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
         Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, new_player: None, sources })
@@ -189,6 +203,7 @@ impl Project {
     /// Makes what the edits since the last call changed.
     pub fn update(&mut self) -> Update {
         let started: Instant = Instant::now();
+        self.note_behind();
         let mut redo: Redo = mem::take(&mut self.owed);
         if self.sources.reaches_all {
             // The project can have other crates now.
@@ -205,9 +220,12 @@ impl Project {
             self.owed = redo;
             return Update { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
-        let round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
+        let mut round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
         update.made_count = round.made_count;
         update.mistakes = self.sources.mistakes_of(outside, &broken, &round.failed.iter().collect::<Vec<_>>());
+        if self.needs_all(&update.mistakes, &broken, &round.used) {
+            return self.wait_for_all(redo, started);
+        }
 
         // A change that reaches further than one function fits together or not
         // at all: a new parameter without its new argument would crash.
@@ -216,7 +234,11 @@ impl Project {
         if has_to_wait {
             self.owed = redo;
         } else {
-            let planned = self.plan_values(&round);
+            let planned: Option<Planned> = self.plan_values(&round);
+            if self.sources.has_left_out() && planned.as_ref().is_some_and(Planned::has_work) {
+                return self.wait_for_all(redo, started);
+            }
+            self.sources.take_used(mem::take(&mut round.used));
             update.change = self.change_of(round);
             if let Some(planned) = planned {
                 update.values = self.convert_values(planned, update.change.get_or_insert_default());
@@ -225,8 +247,10 @@ impl Project {
                 self.note_held();
             }
             if !mem::replace(&mut self.is_started, true) {
+                self.note_limits(&update.mistakes);
                 self.sources.loaded.db.trigger_lru_eviction();
             }
+            self.forget_behind(&update.mistakes);
             // Another program can't have the values, whatever they are.
             if let Some(why) = self.new_player.take() {
                 update.change.get_or_insert_default();
@@ -235,6 +259,13 @@ impl Project {
         }
         update.took = started.elapsed();
         update
+    }
+
+    /// See `Update::needs_all`.
+    fn wait_for_all(&mut self, redo: Redo, started: Instant) -> Update {
+        self.owed = redo;
+        self.sources.forget_unused(&self.made);
+        Update { needs_all: true, took: started.elapsed(), ..Update::default() }
     }
 
     /// As `update`. An error: Rinko panicked over the edits, and the next call
@@ -301,7 +332,8 @@ impl Project {
             return Err("an edit waits for a mistake to be fixed".into());
         }
         let texts: Vec<(String, String)> = self.sources.saved_texts()?;
-        Last::keep(&self.sources.metadata.own_dir(), &self.sources.options, self.start_of(self.all_code())?, texts)
+        Last::keep(&self.sources.metadata.rinko_folder(), &self.sources.options, self.start_of(self.all_code())?, texts)?;
+        self.sources.note_needed()
     }
 
     /// See `Sources::tidy`.
@@ -319,13 +351,4 @@ impl Project {
     fn roots(&self) -> Vec<Instance<'_>> {
         main_of(&self.sources.loaded.db, self.sources.loaded.root).into_iter().collect()
     }
-}
-
-fn main_of(db: &ide_db::RootDatabase, program: base_db::Crate) -> Option<Instance<'_>> {
-    let root = hir::Crate::from(program).root_module(db);
-    let main = root.declarations(db).into_iter().find_map(|item| match item {
-        hir::ModuleDef::Function(function) if function.name(db).as_str() == "main" => FunctionId::try_from(function).ok(),
-        _ => None,
-    })?;
-    Some(Instance { what: What::Main(main), args: GenericArgs::empty() })
 }

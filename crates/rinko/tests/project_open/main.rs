@@ -15,22 +15,22 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// was written.
 fn open(folder: &Path) -> (Start, Vec<(PathBuf, SystemTime)>) {
     let options = Options { folder: folder.to_path_buf(), ..Options::default() };
-    let (begun, before): (Instant, f32) = (Instant::now(), processor_seconds());
+    let (started, before): (Instant, f32) = (Instant::now(), processor_seconds());
     let steps: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let on_step = |step: &str| steps.lock().unwrap().push(format!("{:6.2} s, {:6.2} s of the processors: {step}", begun.elapsed().as_secs_f32(), processor_seconds() - before));
+    let on_step = |step: &str| steps.lock().unwrap().push(format!("{:6.2} s, {:6.2} s of the processors: {step}", started.elapsed().as_secs_f32(), processor_seconds() - before));
     let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &on_step).unwrap();
     on_step("makes the code");
     let made: usize = project.update().made_count;
     on_step(&format!("done, {made} functions"));
     println!("{}", steps.into_inner().unwrap().join("\n"));
 
-    let time = |what: &str, begun: Instant| println!("{:8.1} ms: {what}", begun.elapsed().as_secs_f32() * 1000.0);
-    let begun: Instant = Instant::now();
+    let time = |what: &str, started: Instant| println!("{:8.1} ms: {what}", started.elapsed().as_secs_f32() * 1000.0);
+    let started: Instant = Instant::now();
     project.keep().unwrap();
-    time("keeps the program", begun);
-    let begun: Instant = Instant::now();
+    time("keeps the program", started);
+    let started: Instant = Instant::now();
     let last: Last = Last::find(&options).expect("the program was kept");
-    time("finds it", begun);
+    time("finds it", started);
     let start: Start = project.start().unwrap();
     assert!(last.start.lacks_of(&start).is_some_and(|lacks| is_empty(&lacks)));
 

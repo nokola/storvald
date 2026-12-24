@@ -38,6 +38,8 @@ pub struct Loaded {
     pub root: Crate,
     /// Those of `Metadata::programs`, in its order.
     pub programs: Vec<Crate>,
+    /// Every crate, in the order of `Crates::all`.
+    pub crates: Vec<Crate>,
     /// The crates Rinko makes everything of.
     pub live: Vec<Crate>,
     pub takers: Vec<Taker>,
@@ -67,7 +69,7 @@ pub struct Before {
 pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
     let Before { mut db, mut files, macros } = before;
     let roots: Vec<FileId> = crates.all.iter().map(|one| files.add(Path::new(&one.root_file), false)).collect();
-    let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.own_dir().join("all_tests.rs"), true));
+    let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.rinko_folder().join("all_tests.rs"), true));
     let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, empty };
     let folders: Vec<Folder> = source.folders(known.crates);
     // A build script writes source that is not in its crate's folder.
@@ -124,7 +126,7 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
     db.enable_proc_attr_macros();
     db.apply_change(change);
 
-    let Found { programs, live, takers } = source.find_in(&db);
+    let Found { crates, programs, live, takers } = source.find_in(&db);
     let of_file = |file: FileId| base_db::all_crates(&db).iter().copied().find(|krate| krate.data(&db).root_file_id == file);
     let root: Crate = empty.map_or(programs.first().copied(), of_file).ok_or("the project has no program")?;
     let layout_types: Option<Crate> = layout_types.and_then(of_file);
@@ -134,16 +136,20 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
         files.add_awaited(&one);
         absent_by.entry(files.add(&one.by, true)).or_default().push(one);
     }
-    Ok(Loaded { db, layout_types, files, live_folders, root, programs, live, takers, absent: absent_by, macros })
+    Ok(Loaded { db, layout_types, files, live_folders, root, programs, crates, live, takers, absent: absent_by, macros })
 }
 
 impl Loaded {
+    /// Those that rust-analyzer has asked for so far. Some can come twice.
+    pub fn files_read(&self) -> impl Iterator<Item = FileId> {
+        let zalsa = self.db.zalsa();
+        EditionedFileId::ingredient(zalsa).entries(zalsa).map(|entry| entry.as_struct().file_id(&self.db))
+    }
+
     /// The files of all crates but the live ones that rust-analyzer has asked
     /// for so far.
     pub fn library_files(&self) -> Vec<String> {
-        let zalsa = self.db.zalsa();
-        let asked = EditionedFileId::ingredient(zalsa).entries(zalsa).map(|entry| entry.as_struct().file_id(&self.db));
-        let mut files: Vec<String> = asked.map(|id| self.files.get(id)).filter(|file| !file.is_live).map(|file| file.path.display().to_string()).collect();
+        let mut files: Vec<String> = self.files_read().map(|id| self.files.get(id)).filter(|file| !file.is_live).map(|file| file.path.display().to_string()).collect();
         files.sort_unstable();
         files.dedup();
         files
@@ -175,6 +181,7 @@ struct Source<'a> {
 
 /// The project's crates in the database.
 struct Found {
+    crates: Vec<Crate>,
     programs: Vec<Crate>,
     live: Vec<Crate>,
     takers: Vec<Taker>,
@@ -205,7 +212,7 @@ impl Source<'_> {
             if let Some(script) = self.prepared.scripts.get(&folder).filter(|script| !script.out_dir.as_os_str().is_empty()) {
                 folders.push(Folder { path: script.out_dir.clone(), is_live, has_any_text: true, is_fixed: false, is_known: false });
             }
-            let is_fixed: bool = !self.metadata.is_own(&folder);
+            let is_fixed: bool = !self.metadata.is_local(&folder);
             folders.push(Folder { path: if is_live || !source.starts_with(&folder) { source } else { folder.clone() }, is_live, has_any_text: false, is_fixed, is_known: is_fixed && is_known(one) });
         }
         // Every file in `tests/` is a crate of its own.
@@ -280,11 +287,12 @@ impl Source<'_> {
             let is_it = |krate: Crate| krate.data(db).root_file_id == self.roots[at] && krate.data(db).target_kind == one.target_kind() && is_tested(db, krate) == one.is_test;
             all.iter().copied().find(|krate| is_it(*krate)).expect("each crate given to the database is in it")
         };
-        let mut found = Found { programs: self.crates.programs.iter().map(|at| find(*at as usize)).collect(), live: Vec::new(), takers: Vec::new() };
-        for (at, one) in self.crates.all.iter().enumerate() {
+        let crates: Vec<Crate> = (0..self.crates.all.len()).map(find).collect();
+        let mut found = Found { programs: self.crates.programs.iter().map(|at| crates[*at as usize]).collect(), live: Vec::new(), takers: Vec::new(), crates };
+        for ((one, &krate), &is_live) in self.crates.all.iter().zip(&found.crates).zip(&self.is_live) {
             match self.metadata.convert_of(&one.folder()) {
-                _ if self.is_live[at] => found.live.push(find(at)),
-                Some(convert) => found.takers.push(Taker { krate: find(at), convert: convert.to_string() }),
+                _ if is_live => found.live.push(krate),
+                Some(convert) => found.takers.push(Taker { krate, convert: convert.to_string() }),
                 None => {}
             }
         }

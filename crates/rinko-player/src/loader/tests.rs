@@ -106,7 +106,7 @@ fn a_constant_is_made_after_those_it_is_made_with() {
 /// `ALL` is made with `PAGES`, a static: `static ALL: Pages = Pages { list: PAGES }`.
 #[test]
 fn a_static_is_made_with_the_new_value_of_another() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
     let init_all: Function = Asm::new().keep_arg().load(data("PAGES")).plus(1).store_at_kept_arg().end("init of ALL");
     let reads = |name: &str, end: &str| Asm::new().load(data(name)).end(end);
@@ -159,7 +159,7 @@ fn a_table_is_written_over_in_place() {
 
 #[test]
 fn a_refused_change_changes_nothing() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
     let main: Function = Asm::new().call(function("seven")).end("main");
     let seven_static: Data = made_by("SEVEN", DataKind::Static, "init");
@@ -190,7 +190,7 @@ fn a_refused_change_changes_nothing() {
 
 #[test]
 fn a_panic_passes_live_code_and_is_caught_above_it() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
     let functions: Vec<Function> = vec![Asm::new().call(function("middle")).end("outer"), Asm::new().call(function("inner")).end("middle"), Asm::new().refuse("why", 9).end("inner")];
     program.apply(change(functions, vec![text("why", "it's empty")])).unwrap();
@@ -214,7 +214,7 @@ fn a_panic_passes_live_code_and_is_caught_above_it() {
 /// stands for a value that is not there.
 #[test]
 fn a_panic_drops_what_the_functions_on_its_way_hold() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
     let outer = |second: i32| {
         let holds: Asm = Asm::new().keep(1, 32).keep(second, 36).call(function("nothing")).then_drops("drop", 36, None, None);
@@ -252,7 +252,7 @@ type Payload = Box<dyn Any + Send>;
 /// `rinko_caught`.
 #[test]
 fn live_code_catches_with_the_players_own_functions() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     unsafe fn caught(to: *mut Option<Payload>, payload: *mut u8) {
         let take: usize = crate::helpers::find("rinko_caught").unwrap().address;
         // SAFETY: that is the helper's shape, and `to` is the test's.
@@ -277,7 +277,7 @@ fn live_code_catches_with_the_players_own_functions() {
 /// `std::panic::set_hook` and `take_hook` in live code.
 #[test]
 fn the_programs_own_hook_runs_beside_the_players() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     static HEARD: Mutex<Vec<&str>> = Mutex::new(Vec::new());
     let heard_after_a_panic = || {
         catch_unwind(|| panic!("for the hooks")).unwrap_err();
@@ -318,7 +318,7 @@ fn each_thread_has_its_own_copy_of_a_thread_local() {
 /// functions never change.
 #[test]
 fn a_thousand_changes_take_no_more_memory_than_a_few() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
     let constant: Data = made_by("VALUE", DataKind::Constant, "init of VALUE");
     let value = |plus: i8| Asm::new().load(data("VALUE")).plus(plus).end("value");
@@ -364,7 +364,7 @@ fn a_thousand_changes_take_no_more_memory_than_a_few() {
 /// Its statics begin with their first values again.
 #[test]
 fn another_program_can_have_all_code_there_is() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut first: Program = Program::new().unwrap();
     let main: Function = Asm::new().call(function("seven")).end("main");
     first.apply(change(vec![main, writes("init", 7), Asm::new().load(data("SEVEN")).end("seven")], vec![made_by("SEVEN", DataKind::Static, "init"), table("table", &[function("seven")])])).unwrap();
@@ -380,7 +380,7 @@ fn another_program_can_have_all_code_there_is() {
 /// Two that call the same one have the same stand-in.
 #[test]
 fn a_c_function_that_is_nowhere_stops_only_who_calls_it() {
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     static REPORTED: Mutex<Vec<Panic>> = Mutex::new(Vec::new());
     crate::panics::watch(|panic| REPORTED.lock().unwrap().push(panic));
     let mut program: Program = Program::new().unwrap();

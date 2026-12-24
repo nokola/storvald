@@ -74,7 +74,7 @@ fn add_code(object: &mut Object<'_>, code: &Code, thread_local: &str) -> Result<
     let section = object.section_id(object::write::StandardSection::Text);
     let start: u64 = object.append_section_data(section, code.bytes, 16);
     for (at, flags) in code.links {
-        object.add_relocation(section, Relocation { offset: start + at, symbol: thread_local_symbol, addend: 0, flags: *flags }).map_err(|error| error.to_string())?;
+        object.add_relocation(section, Relocation { offset: start + at, symbol: thread_local_symbol, addend: 0, flags: *flags }).map_err(|why| why.to_string())?;
     }
     let function = Symbol { name: name_of(thread_local).into(), value: start, size: code.bytes.len() as u64, kind: SymbolKind::Text, scope: SymbolScope::Linkage, weak: false, section: SymbolSection::Section(section), flags: SymbolFlags::None };
     Ok(object.add_symbol(function))

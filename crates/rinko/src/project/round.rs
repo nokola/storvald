@@ -11,6 +11,7 @@ use std::thread::Scope;
 
 use hir_def::{FunctionId, Lookup};
 use hir_expand::ErasedAstId;
+use hir_ty::next_solver::StoredTy;
 use ide_db::RootDatabase;
 use rinko_player::message::{Data, Function};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -21,7 +22,7 @@ use super::redo::{Origin, Redo};
 use crate::code::{self, Bodies as _, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::shorten;
-use crate::world::{Compiled, Home, Instance, OwnType, Read, What, World, written_for};
+use crate::world::{Compiled, Home, Instance, LiveType, Read, Used, What, World, written_for};
 
 /// The project's source as one round sees it.
 pub struct Source<'a> {
@@ -35,6 +36,9 @@ pub struct Source<'a> {
     /// Whether a function goes on with its last version that compiled, where
     /// the newest does not. Else a call of it panics and says why.
     pub keeps_old: bool,
+    /// What the code goes by that earlier rounds made. `None`: nobody wants to
+    /// know that of this one (`Round::used`).
+    pub known_use: Option<&'a Used>,
 }
 
 /// What a round found.
@@ -56,6 +60,8 @@ pub struct Round {
     pub(super) redo: Redo,
     /// The names in the bodies of the project that were made.
     pub(super) names: FxHashMap<Read, Names>,
+    /// What the pieces made go by, but for what `Source::known_use` has.
+    pub used: Used,
     /// Functions that may take long now and did not when their callers were
     /// made, or the other way round: which it is now.
     pub(super) wait_changes: Vec<(KeptInstance, bool)>,
@@ -101,13 +107,16 @@ impl Made {
             bodies: SharedBodies::default(),
             shorts: Mutex::default(),
             begun: Mutex::default(),
+            seen: Mutex::default(),
             work: Mutex::new(Work { waiting: Vec::new(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
             changed: Condvar::new(),
         };
         let roots: Vec<PieceId> = round.ids(roots.iter().map(|root| kept(*root)));
         round.add(&mut round.work.lock().unwrap(), &roots);
         round.run(db);
+        let used: Used = source.known_use.map(|known| round.used(db, known)).unwrap_or_default();
         let mut found: Round = round.work.into_inner().unwrap().round;
+        found.used = used;
         for (read, names) in round.bodies.names(db) {
             // A file can be in two crates, with other macros in each.
             let known: &mut Names = found.names.entry(read).or_default();
@@ -156,9 +165,18 @@ struct Making<'a> {
     bodies: SharedBodies,
     shorts: Mutex<RoundShorts>,
     begun: Mutex<FxHashSet<KeptInstance>>,
+    /// Only for `Round::used`.
+    seen: Mutex<Seen>,
     work: Mutex<Work>,
     /// Something is waiting again, or everything is done.
     changed: Condvar,
+}
+
+/// What the threads of a round met.
+#[derive(Default)]
+struct Seen {
+    types: FxHashSet<StoredTy>,
+    named: FxHashSet<KeptInstance>,
 }
 
 struct Work {
@@ -215,9 +233,30 @@ impl Making<'_> {
                 let made: Outcome = caught(|| Ok(self.make(&world, id, in_round(instance)))).unwrap_or_else(|why| self.kept_old(id, why));
                 on_more(self.finish(id, made));
             }
-            let types: Vec<OwnType<'_>> = world.own_types();
+            let types: Vec<LiveType<'_>> = world.live_types();
             self.work.lock().unwrap().round.types.extend(types.into_iter().map(|one| (one.name.clone(), kept_type(one))));
+            if self.source.known_use.is_some() {
+                let mut seen = self.seen.lock().unwrap();
+                seen.types.extend(world.laid_out());
+                seen.named.extend(world.named().into_iter().map(kept));
+            }
         });
+    }
+
+    fn used(&self, db: &RootDatabase, known: &Used) -> Used {
+        hir::attach_db(db, || {
+            let world: World<'_> = World::new(db, self.source.root, self.source.live.iter().copied(), self.source.compiled);
+            let Seen { types, named } = mem::take(&mut *self.seen.lock().unwrap());
+            let mut use_of = world.use_of(known);
+            types.iter().for_each(|ty| use_of.value(ty.as_ref()));
+            named.into_iter().for_each(|instance| use_of.instance(&in_round(instance)));
+            self.bodies.each(|of, built| use_of.body(of, built));
+            // Nearly every edit is one where there is nothing new.
+            if self.made.lasting.count() != known.body_count() {
+                self.made.lasting.each(|of, built| use_of.lasting_body(of, built));
+            }
+            use_of.found()
+        })
     }
 
     fn ids(&self, of: impl Iterator<Item = KeptInstance>) -> Vec<PieceId> {
@@ -274,7 +313,7 @@ impl Making<'_> {
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
             Failed { name: world.name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
         };
-        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, own: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
+        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| bodies.of(&instance).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref()))));
         types.into_iter().for_each(|ty| Read::Type(ty).add_to(&mut bodies.reads.borrow_mut()));
         let (made, failed): (Option<MadeCode<'db>>, Option<Failed>) = match made {

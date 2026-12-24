@@ -19,7 +19,7 @@ use rustc_type_ir::inherent::GenericArgs as _;
 
 use super::places::Places;
 use super::spell::{Speller, Spelling};
-use super::{Instance, What, World, own_crates};
+use super::{Instance, What, World, live_crates};
 
 #[derive(Default)]
 pub(super) struct Names<'db> {
@@ -31,6 +31,11 @@ pub(super) struct Names<'db> {
 }
 
 impl<'db> World<'db> {
+    /// Every instance whose name it was asked for so far.
+    pub fn named(&self) -> Vec<Instance<'db>> {
+        self.names.of.borrow().keys().copied().collect()
+    }
+
     /// The instance's name. The same in every change, and no two share one.
     pub fn name(&self, instance: &Instance<'db>) -> String {
         if let Some(known) = self.names.of.borrow().get(instance) {
@@ -140,7 +145,7 @@ impl<'db> World<'db> {
     /// program can have two versions of one crate. `symbols::write_names`
     /// names compiled functions the same way.
     pub fn crate_name(&self, krate: Crate) -> String {
-        if let Some(own) = self.own_names.get(&krate) {
+        if let Some(own) = self.live_names.get(&krate) {
             return own.clone();
         }
         let name: String = self.short_crate_name(krate);
@@ -151,7 +156,7 @@ impl<'db> World<'db> {
     }
 
     pub(super) fn short_crate_name(&self, krate: Crate) -> String {
-        own_crates::short_name(self.db, krate)
+        live_crates::short_name(self.db, krate)
     }
 
     /// How many type arguments an item takes, with the ones of what it is in.

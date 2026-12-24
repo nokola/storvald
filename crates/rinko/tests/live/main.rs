@@ -10,6 +10,7 @@ mod edits;
 mod files;
 mod many;
 mod memory;
+mod part;
 mod start;
 mod starts_itself;
 mod statics;

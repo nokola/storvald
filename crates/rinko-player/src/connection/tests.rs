@@ -201,9 +201,9 @@ fn a_change_from_before_the_window_is_news_to_it() {
     rinko.sends(1, vec![Asm::new().loop_until_stopped().end("main"), Asm::new().number(1).end("frame")]);
     rinko.says(run("main"));
     assert_eq!(rinko.hears(), applied(1));
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     while !player.state().is_running {
-        assert!(begun.elapsed() < Duration::from_secs(20), "`main` does not run");
+        assert!(started.elapsed() < Duration::from_secs(20), "`main` does not run");
         thread::yield_now();
     }
     assert_eq!(player.apply_waiting(), Applied::default());
@@ -245,10 +245,10 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     let other: JoinHandle<i32> = thread::spawn(move || call_at(other));
 
     rinko.sends(2, vec![Asm::new().number(2).end("frame")]);
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     assert_eq!(window.frame(), (None, Applied { has_new_code: true, shall_quit: false }));
     // A busy computer takes its time.
-    assert!((2.0..15.0).contains(&begun.elapsed().as_secs_f32()), "{:?}", begun.elapsed());
+    assert!((2.0..15.0).contains(&started.elapsed().as_secs_f32()), "{:?}", started.elapsed());
     let FromPlayer::Panicked(panic) = rinko.hears() else { panic!("the player tells what it stopped") };
     assert_eq!((crate::last_panic(), crate::last_panic()), (Some(panic.clone()), None), "the program can say it too");
     let Panic { message, file, line, .. } = panic;
@@ -256,9 +256,9 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     assert_eq!(rinko.hears(), applied(2));
     assert_eq!(window.frame(), (Some(2), Applied::default()));
 
-    let (turns_before, begun): (i32, Instant) = (call_at(turns), Instant::now());
+    let (turns_before, started): (i32, Instant) = (call_at(turns), Instant::now());
     while call_at(turns) == turns_before {
-        assert!(begun.elapsed() < Duration::from_secs(20), "the other thread was stopped too");
+        assert!(started.elapsed() < Duration::from_secs(20), "the other thread was stopped too");
         thread::yield_now();
     }
     call_at(end_other);
@@ -297,9 +297,9 @@ fn an_ask_waits_for_the_window_and_for_its_answer() {
     let (mut rinko, player) = Rinko::start();
     let asked = |number: u32, word: &str| Asked { number, words: vec![word.into()], folder: "/games".into() };
     rinko.says(ToPlayer::Ask(asked(1, "page")));
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     while player.state().asks.is_empty() {
-        assert!(begun.elapsed() < Duration::from_secs(20), "the ask does not come");
+        assert!(started.elapsed() < Duration::from_secs(20), "the ask does not come");
         thread::yield_now();
     }
     let window: Window = Window::open(player);

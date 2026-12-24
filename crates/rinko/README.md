@@ -21,7 +21,7 @@ Runs your project, and puts each save into it:
 - **`Cargo.toml`, a `build.rs`**: cargo runs while the program goes on. A package of your own joins it. For another version of a dependency, or other features, the program starts again.
 - **An `async` function that waits**: goes on with the new code, or with its old code to its end when the change is in what it keeps.
 
-From its second start on, a program shows at once as it was, and what you changed since a few seconds later.
+From its second start on, a program shows at once as it was, and what you changed since a few seconds later. The first mistake after that can take a few seconds to show, too.
 
 A save with a mistake waits, and the program runs on as it was. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
 

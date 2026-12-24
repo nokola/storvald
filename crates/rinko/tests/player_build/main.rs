@@ -30,7 +30,7 @@ impl Running {
         let address: String = format!("{}:word", listener.local_addr().unwrap().port());
         let mut program: Child = Command::new(&built.program).env(WHERE, address).spawn().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let begun: Instant = Instant::now();
+        let started: Instant = Instant::now();
         let stream: TcpStream = loop {
             if let Ok((stream, _)) = listener.accept() {
                 break stream;
@@ -38,7 +38,7 @@ impl Running {
             if let Some(status) = program.try_wait().unwrap() {
                 panic!("the player ended before it said a word: {status}");
             }
-            assert!(begun.elapsed() < Duration::from_secs(30), "the player says nothing");
+            assert!(started.elapsed() < Duration::from_secs(30), "the player says nothing");
             std::thread::sleep(Duration::from_millis(1));
         };
         stream.set_nonblocking(false).unwrap();
@@ -47,7 +47,7 @@ impl Running {
         let mut said: Vec<u8> = vec![0; greeting("word").len()];
         running.stream.read_exact(&mut said).unwrap();
         assert_eq!(String::from_utf8(said).unwrap(), greeting("word"));
-        println!("  start to first word: {:?}", begun.elapsed());
+        println!("  start to first word: {:?}", started.elapsed());
         running
     }
 
@@ -76,25 +76,25 @@ fn table(symbols: &[&str]) -> Data {
 /// Builds the player, and again. Then runs a function in it that calls a
 /// compiled one, with the address of every symbol beside it.
 fn try_player(plan: &PlayerPlan) -> Compiled {
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     let built: PlayerBuilt = build(plan).unwrap();
     let size_bytes: u64 = std::fs::metadata(&built.program).unwrap().len();
-    println!("{}: {:?}, {} KB\n  {:?}", plan.folder.display(), begun.elapsed(), size_bytes / 1024, built.steps);
-    let begun: Instant = Instant::now();
+    println!("{}: {:?}, {} KB\n  {:?}", plan.folder.display(), started.elapsed(), size_bytes / 1024, built.steps);
+    let started: Instant = Instant::now();
     assert!(build(plan).unwrap().steps.is_empty(), "the second time there is nothing to build");
-    println!("  nothing to build: {:?}", begun.elapsed());
+    println!("  nothing to build: {:?}", started.elapsed());
 
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     let compiled: Compiled = Compiled::read(&built.names).unwrap();
-    println!("  read {} names: {:?}", compiled.count(), begun.elapsed());
+    println!("  read {} names: {:?}", compiled.count(), started.elapsed());
 
     let mut running: Running = Running::start(&built);
     let process_id: &str = compiled.find("std::process::id").unwrap();
     let all: Vec<&str> = compiled.all().map(|(_, symbol)| symbol).collect();
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     running.says(ToPlayer::Change(Change { number: 1, functions: vec![calls("main", process_id)], data: vec![table(&all)], ..Change::default() }));
     assert_eq!(running.hears(), FromPlayer::Applied { change: 1, why_not: None });
-    println!("  link to all of them: {:?}", begun.elapsed());
+    println!("  link to all of them: {:?}", started.elapsed());
     running.says(ToPlayer::Run { name: "main".into() });
     let code: i32 = running.program.id() as i32;
     assert_eq!(running.hears(), FromPlayer::Finished { name: "main".into(), code, panicked: false });

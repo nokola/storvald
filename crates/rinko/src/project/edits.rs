@@ -95,7 +95,7 @@ impl Sources {
         }
         written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
         said.into_iter().for_each(|(file, mistakes)| self.take_wrong(&file, mistakes));
-        if has_other_settings { self.put_crates(&self.asked.crates.clone()) } else { Ok(()) }
+        if has_other_settings { self.put_crates(&self.crates_read(), self.part.places()) } else { Ok(()) }
     }
 
     /// Gives rust-analyzer the new texts. Returns what of `made` they can have

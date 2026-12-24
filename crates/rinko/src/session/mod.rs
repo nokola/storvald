@@ -8,6 +8,7 @@
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
 
+mod rest;
 mod show;
 mod talk;
 
@@ -103,6 +104,10 @@ pub struct Settings {
 /// of the session. As a program that shows inside Storvald.
 pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 
+/// `News::ChangesWait` says this when an edit may have to do with a crate that
+/// was not read, because the program did not go by it.
+pub const READS_THE_REST: &str = "reads the crates it had left out";
+
 /// How long nothing happens before the session does what nobody waits for: it
 /// keeps the program for the next start and frees memory.
 pub(crate) const TIME_TO_REST: Duration = Duration::from_secs(5);
@@ -114,6 +119,8 @@ enum Event {
     Read(Result<Box<(Project, Update)>, String>),
     /// What cargo says about the project's crates now.
     Crates(Result<Box<NewCrates>, String>),
+    /// The end of a `RestWork`, and what it returned.
+    Rest(bool),
     /// From the player with this number: what an earlier one still says is out
     /// of date.
     Player(u32, Said),
@@ -122,7 +129,7 @@ enum Event {
 /// Runs the project until its program ends, or `asks` says `Quit`. Returns
 /// the program's exit code.
 pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Send + Sync + Clone + 'static) -> Result<i32, String> {
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     let (events, waiting) = mpsc::channel();
     let to_session: Sender<Event> = events.clone();
     let door = Door::open(&settings.options.folder, move |ask| _ = to_session.send(Event::Ask(ask)));
@@ -131,7 +138,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_rest: false, waits_for_rest: false, echoes: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -167,7 +174,7 @@ struct Session<N> {
     on_news: N,
     /// Where `rinko ask` comes in.
     door: Door,
-    begun: Instant,
+    started: Instant,
     /// What the program that runs started with, as long as the project is not
     /// read.
     last: Option<Start>,
@@ -181,6 +188,15 @@ struct Session<N> {
     /// asked once more after that.
     is_asking: bool,
     asks_again: bool,
+    /// Whether something was edited. From then on the crates that were left out
+    /// are read, beside the edits: a project that only runs needs no room for
+    /// them.
+    has_edit: bool,
+    is_reading_rest: bool,
+    /// Whether an edit can't show before that is done.
+    waits_for_rest: bool,
+    /// The numbers of `Ask::Echo` that wait with it.
+    echoes: Vec<u32>,
     /// How many times in a row a change made Rinko panic.
     panics: u32,
     /// An editor's texts that wait for the project.
@@ -215,7 +231,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.last = None;
             return None;
         }
-        (self.on_news)(News::Started { seconds: self.begun.elapsed().as_secs_f32() });
+        (self.on_news)(News::Started { seconds: self.started.elapsed().as_secs_f32() });
         Some(texts)
     }
 
@@ -223,7 +239,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// source of the program that runs, if one does.
     fn read_project(&mut self, texts: Option<LiveTexts>) {
         let (settings, events, on_news) = (self.settings.clone(), self.events.clone(), self.on_news.clone());
-        let runs: bool = self.player.is_some();
+        let (runs, last): (bool, Option<Start>) = (self.player.is_some(), self.last.clone());
         self.is_read_behind = runs;
         std::thread::spawn(move || {
             let on_step = |step: &str| {
@@ -234,7 +250,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             };
             let read = || {
                 let mut project = Project::open_as_it_was(&settings.options, settings.skipper.as_deref(), texts.as_ref(), &on_step)?;
-                let update: Update = project.update();
+                let mut update: Update = project.update();
+                if let Some(last) = &last {
+                    update = project.check_part(last, update)?;
+                }
                 Ok(Box::new((project, update)))
             };
             // After a panic the session would wait for the project for ever.
@@ -268,7 +287,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
             (None, _) => {
                 self.start()?;
-                (self.on_news)(News::Started { seconds: self.begun.elapsed().as_secs_f32() });
+                (self.on_news)(News::Started { seconds: self.started.elapsed().as_secs_f32() });
             }
             // It ended before.
             (Some(_), None) => {}
@@ -374,7 +393,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
         loop {
-            let event = match self.is_kept && self.is_tidied {
+            let event = match self.is_kept && self.is_tidied && !self.has_rest_to_read() {
                 true => waiting.recv().map_err(RecvTimeoutError::from),
                 false => waiting.recv_timeout(TIME_TO_REST),
             };
@@ -384,6 +403,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     self.keep();
                     self.tidy();
                     give_memory_back();
+                    self.read_rest(true);
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
@@ -410,14 +430,18 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.why_anew = None;
                 (self.on_news)(News::Failed(why));
                 (self.on_news)(News::ChangesWait(None));
+                self.stop_waiting_for_rest();
             }
             Event::Read(read) => {
+                // Whatever waited did so for the project before.
+                self.stop_waiting_for_rest();
                 self.take_project(*read?)?;
-                if self.is_read_behind {
+                if self.is_read_behind && !self.waits_for_rest {
                     (self.on_news)(News::ChangesWait(None));
                 }
             }
             Event::Crates(crates) => self.take_crates(crates)?,
+            Event::Rest(is_done) => self.take_rest(is_done)?,
             Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
                 (false, _) => self.tell_text(&file, Some(text)),
                 (true, Some(Opened { project, .. })) => {
@@ -461,6 +485,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 None => self.door.answered(asked.number, "The program does not run: see `status`.".to_string(), false),
             },
+            Ask::Echo(number) if self.waits_for_rest => self.echoes.push(number),
             Ask::Echo(number) => self.door.answered(number, String::new(), true),
             Ask::Quit => {
                 if let Some(player) = self.player.take() {
@@ -543,7 +568,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             return Ok(());
         }
         self.show()?;
-        (self.on_news)(News::ChangesWait(None));
+        if !self.waits_for_rest {
+            (self.on_news)(News::ChangesWait(None));
+        }
         Ok(())
     }
 
@@ -559,6 +586,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// Sends the program what changed, and tells what is wrong.
     fn show(&mut self) -> Result<(), String> {
         let Some(Opened { project, watch }) = &mut self.project else { return Ok(()) };
+        self.has_edit = true;
+        if project.is_joining() {
+            self.wait_for_rest();
+            return Ok(());
+        }
         let update: Update = match project.try_update() {
             Ok(update) => update,
             Err(why) => {
@@ -572,8 +604,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
         };
         self.panics = 0;
+        if update.needs_all {
+            self.wait_for_rest();
+            return Ok(());
+        }
         watch.follow(project.watched());
         self.is_kept = false;
+        self.tell(update)?;
+        self.stop_waiting_for_rest();
+        self.read_rest(false);
+        Ok(())
+    }
+
+    fn tell(&mut self, update: Update) -> Result<(), String> {
         self.tell_mistakes(&update);
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();

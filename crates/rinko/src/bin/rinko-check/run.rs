@@ -7,10 +7,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use rinko::player::{self, Player, Said};
+use rinko::project::{ProgramSource, WholeProgram};
 use rinko_player::message::{FromPlayer, ToPlayer};
 
 use crate::Outcome;
-use crate::make::{Made, Makings};
 use crate::programs::Program;
 
 /// A program that takes longer hangs.
@@ -30,22 +30,23 @@ pub enum Verdict {
     Broken(String),
 }
 
-pub fn check(program: &Program, makings: &Makings<'_>, player: &Path, folder: &Path) -> Outcome {
+pub fn check(program: &Program, source: &ProgramSource<'_>, player: &Path, folder: &Path, is_shown: bool) -> Outcome {
     let started: Instant = Instant::now();
-    let made: Result<Made, String> = makings.make();
+    let print = |steps: String| eprintln!("{steps}");
+    let made: Result<WholeProgram, String> = source.make(is_shown.then_some(&print));
     let making: Duration = started.elapsed();
     let started: Instant = Instant::now();
     let (verdict, functions): (Verdict, usize) = match made {
         Ok(made) => {
-            let functions: usize = made.change.functions.len();
-            (run(program, made, player, folder, makings.is_shown), functions)
+            let functions: usize = made.code.functions.len();
+            (run(program, made, player, folder, is_shown), functions)
         }
         Err(why) => (Verdict::Broken(why), 0),
     };
     Outcome { name: program.name.clone(), verdict, functions, making, running: started.elapsed() }
 }
 
-fn run(program: &Program, made: Made, player: &Path, folder: &Path, is_shown: bool) -> Verdict {
+fn run(program: &Program, made: WholeProgram, player: &Path, folder: &Path, is_shown: bool) -> Verdict {
     let folder = folder.join(program.name.replace('/', "_"));
     if let Err(why) = std::fs::create_dir_all(&folder) {
         return Verdict::Broken(why.to_string());
@@ -60,8 +61,8 @@ fn run(program: &Program, made: Made, player: &Path, folder: &Path, is_shown: bo
     let (out, errors) = player.take_output();
     let out = out.map(|from| std::thread::spawn(move || read_all(from)));
     let errors = errors.map(|from| std::thread::spawn(move || read_all(from)));
-    let Made { change, main, refused } = made;
-    if player.change(change).and_then(|()| player.send(&ToPlayer::Run { name: main })).is_err() {
+    let WholeProgram { main, code, refused } = made;
+    if player.change(code).and_then(|()| player.send(&ToPlayer::Run { name: main })).is_err() {
         return Verdict::Crashed("while it takes the code".into());
     }
     let ended: Ended = wait(&said);
@@ -73,12 +74,12 @@ fn run(program: &Program, made: Made, player: &Path, folder: &Path, is_shown: bo
     }
     _ = std::fs::remove_dir_all(&folder);
     let is_right: bool = matches!(ended, Ended::With(0)) && program.prints.as_ref().is_none_or(|wanted| *wanted == out);
-    let first_refused: Option<String> = refused.first().map(|(_, why)| why.clone());
+    let first_refused: Option<String> = refused.first().cloned();
     match ended {
         _ if is_right => Verdict::Passed,
         // The first one it came to is in what it says.
         Ended::Panicked(text) if text.contains("Rinko can't run") || text.starts_with('`') => {
-            let why: String = refused.iter().map(|(_, why)| why).find(|why| text.contains(why.split(" at ").next().unwrap_or(why))).cloned().or(first_refused).unwrap_or(text);
+            let why: String = refused.iter().find(|why| text.contains(why.split(" at ").next().unwrap_or(why))).cloned().or(first_refused).unwrap_or(text);
             Verdict::Refused(why)
         }
         Ended::Not(why) => first_refused.map_or(Verdict::Broken(why), Verdict::Refused),

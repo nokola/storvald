@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::News;
+use super::{News, READS_THE_REST};
 use crate::shown;
 
 /// Prints the news.
@@ -10,6 +10,7 @@ pub fn show(news: News) {
     match news {
         News::Step(step) => eprintln!("rinko {step}"),
         News::Started { seconds } => eprintln!("rinko started the program after {seconds:.1} s"),
+        News::ChangesWait(Some(step)) if step == READS_THE_REST => eprintln!("rinko {step}: your change shows after that"),
         News::ChangesWait(Some(_)) => {}
         News::ChangesWait(None) => eprintln!("rinko is done: every change shows from now on"),
         News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),

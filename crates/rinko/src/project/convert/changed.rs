@@ -10,11 +10,11 @@ use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 
 use super::Edit;
-use crate::world::{OwnType, World};
+use crate::world::{LiveType, World};
 
 pub struct Changed<'a, 'db> {
     world: &'a World<'db>,
-    before: FxHashMap<Ty<'db>, &'a OwnType<'db>>,
+    before: FxHashMap<Ty<'db>, &'a LiveType<'db>>,
     /// The types whose values look different now, and those with such a value
     /// in them, however deep.
     types: FxHashSet<Ty<'db>>,
@@ -44,7 +44,7 @@ impl<'a, 'db> Changed<'a, 'db> {
                     continue;
                 }
                 // The newest code has no value of it.
-                None => edit.world.own_type(ty).is_some_and(|now| now.shape == one.shape),
+                None => edit.world.live_type(ty).is_some_and(|now| now.shape == one.shape),
             };
             if !is_same {
                 types.insert(ty);
@@ -61,12 +61,12 @@ impl<'a, 'db> Changed<'a, 'db> {
         }
     }
 
-    pub fn types(&self) -> impl Iterator<Item = &'a OwnType<'db>> {
+    pub fn types(&self) -> impl Iterator<Item = &'a LiveType<'db>> {
         self.types.iter().filter_map(|ty| self.before(*ty))
     }
 
     /// A type of the project as it was.
-    pub fn before(&self, ty: Ty<'db>) -> Option<&'a OwnType<'db>> {
+    pub fn before(&self, ty: Ty<'db>) -> Option<&'a LiveType<'db>> {
         self.before.get(&ty).copied()
     }
 
@@ -137,7 +137,7 @@ pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool 
 }
 
 /// The crates of the project whose types it names.
-pub fn own_crates<'db>(world: &World<'db>, ty: Ty<'db>, to: &mut Vec<Crate>) {
+pub fn live_crates_in<'db>(world: &World<'db>, ty: Ty<'db>, to: &mut Vec<Crate>) {
     any_in(ty, &mut |part| {
         if let TyKind::Adt(adt, _) = part.kind()
             && world.is_live_adt(part)

@@ -1,9 +1,10 @@
 //! The source of the crate `rinko-player`, which Rinko carries along: an
 //! installed Rinko has no repository beside it to build the player from.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
+
+use crate::written::number_of;
 
 macro_rules! files {
     ($($path:literal)*) => { [$(($path, include_str!(concat!("../../rinko-player/", $path)))),*] };
@@ -55,9 +56,8 @@ const FILES: [(&str, &str); 35] = files! {
 /// inside of each player's own folder for the same crate, and builds it anew for
 /// each: while one player's build reads it, the next one's writes over it.
 pub fn folder_in(target_dir: &Path) -> PathBuf {
-    let mut number: DefaultHasher = DefaultHasher::new();
-    files_of_crate().for_each(|file| file.hash(&mut number));
-    target_dir.join("rinko-player").join(format!("{:016x}", number.finish()))
+    let files: Vec<(&str, String)> = files_of_crate().collect();
+    target_dir.join("rinko-player").join(format!("{:016x}", number_of(&files)))
 }
 
 /// Writes the crate into this folder. A file that is there stays, so that cargo

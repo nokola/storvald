@@ -3,6 +3,7 @@
 //! settings, or which programs a package has.
 
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -27,7 +28,12 @@ pub struct Asked {
     /// rust-analyzer read. Very many others belong to parts that are switched
     /// off.
     library_files: Vec<String>,
-    /// The player they were read for: build scripts can switch parts on.
+    /// The crates the program's code goes by (`needed`), by their places in
+    /// `crates`.
+    needed: Vec<u32>,
+    /// A `needed` that was not enough.
+    too_few: Vec<u32>,
+    /// The player they are for: build scripts can switch parts on.
     library_of: Option<Stamp>,
     /// `kept::maker_of`.
     maker: u64,
@@ -41,7 +47,7 @@ pub struct Asked {
 }
 
 encoded_structs! {
-    Asked { said, crates, library_files, library_of, maker, rust, deciders, programs }
+    Asked { said, crates, library_files, needed, too_few, library_of, maker, rust, deciders, programs }
 }
 
 impl Asked {
@@ -57,21 +63,21 @@ impl Asked {
         is_same.then_some(asked)
     }
 
-    /// What cargo has just said. `begun`: when it was asked. `crates` come
+    /// What cargo has just said. `started`: when it was asked. `crates` come
     /// later: rust-analyzer asks for them while the player is built.
-    pub fn new(options: &Options, said: CargoSaid, metadata: &Metadata, begun: SystemTime) -> Asked {
+    pub fn new(options: &Options, said: CargoSaid, metadata: &Metadata, started: SystemTime) -> Asked {
         let mut deciders: Seen = kept::see(deciders(metadata, options));
         // One that was written since may have been read before. It counts as
         // changed at the next start.
         let lock: String = kept::text(&metadata.workspace_root.join("Cargo.lock"));
-        let is_newer = |file: &str| fs::metadata(file).and_then(|about| about.modified()).is_ok_and(|time| time >= begun);
+        let is_newer = |file: &str| fs::metadata(file).and_then(|about| about.modified()).is_ok_and(|time| time >= started);
         deciders.iter_mut().filter(|(file, _)| *file != lock && is_newer(file)).for_each(|(_, number)| *number = None);
         Asked {
             said,
             maker: kept::maker_of(options),
             rust: metadata.rust.clone(),
             deciders,
-            programs: metadata.own_folders().map(|folder| (kept::text(folder), programs_in(folder))).collect(),
+            programs: metadata.local_folders().map(|folder| (kept::text(folder), programs_in(folder))).collect(),
             ..Asked::default()
         }
     }
@@ -96,17 +102,38 @@ impl Asked {
 
     pub fn set_library(&mut self, files: Vec<String>, player: &Path) {
         (self.library_files, self.library_of) = (files, Stamp::of(player));
+        (self.needed, self.too_few) = Default::default();
     }
 
-    pub fn keep(&self, own_dir: &Path, options: &Options) -> Result<(), String> {
-        kept::write(own_dir, options, KIND, self).map_err(|why| why.to_string())
+    /// The crates to read for this player. `None`: all.
+    pub fn needed_for(&self, player: &Path) -> Option<&[u32]> {
+        let is_known: bool = !self.needed.is_empty() && self.library_of.is_some() && self.library_of == Stamp::of(player);
+        (is_known && self.needed.len() < self.crates.all.len()).then_some(&self.needed)
+    }
+
+    /// After `set_library`. Returns whether that is new.
+    pub fn set_needed(&mut self, places: Vec<u32>) -> bool {
+        let is_new: bool = places != self.needed && places != self.too_few;
+        if is_new {
+            self.needed = places;
+        }
+        is_new
+    }
+
+    /// The program came out as another one with only those.
+    pub fn refuse_needed(&mut self) {
+        self.too_few = mem::take(&mut self.needed);
+    }
+
+    pub fn keep(&self, rinko_folder: &Path, options: &Options) -> Result<(), String> {
+        kept::write(rinko_folder, options, KIND, self).map_err(|why| why.to_string())
     }
 }
 
 /// Files that decide which crates there are, and how they are built. Also
 /// those that are not there: cargo looks for them.
 fn deciders(metadata: &Metadata, options: &Options) -> Vec<PathBuf> {
-    let mut all: Vec<PathBuf> = metadata.own_folders().map(|folder| folder.join("Cargo.toml")).collect();
+    let mut all: Vec<PathBuf> = metadata.local_folders().map(|folder| folder.join("Cargo.toml")).collect();
     all.extend([metadata.workspace_root.join("Cargo.toml"), metadata.workspace_root.join("Cargo.lock")]);
     all.extend(kept::cargo_configs(&options.folder));
     all.extend(kept::folders_up(&options.folder).iter().flat_map(|folder| ["rust-toolchain.toml", "rust-toolchain"].map(|name| folder.join(name))));

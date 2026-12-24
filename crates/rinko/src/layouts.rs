@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
@@ -21,7 +20,7 @@ use rustc_type_ir::inherent::IntoKind;
 use crate::refusal::Refusal;
 use crate::world::{Compiled, Instance, TypeLayout, What, World};
 use crate::tools::output_of;
-use crate::written;
+use crate::written::{self, number_of};
 
 /// About 190 types and values: every kind of rule there is.
 pub const TYPES: &str = include_str!("layouts/types.rs");
@@ -39,12 +38,10 @@ pub struct Layouts {
 impl Layouts {
     /// `rustc`: what `rustc -vV` says.
     pub fn new(folder: &Path, rustc: &str) -> Layouts {
-        let mut made_of: DefaultHasher = DefaultHasher::new();
         // The lock file: it has the version of rustc's own calculator.
         let rinko = [include_str!("../Cargo.lock"), include_str!("layouts.rs"), include_str!("world/layout.rs"), include_str!("world/layout_plain.rs"), include_str!("world/layout_query.rs"), TYPES];
-        (rustc, rinko).hash(&mut made_of);
         let rust: &str = rustc.lines().find_map(|line| line.strip_prefix("release: ")).unwrap_or("?");
-        Layouts { folder: folder.to_owned(), made_of: made_of.finish(), rust: rust.to_owned() }
+        Layouts { folder: folder.to_owned(), made_of: number_of(&(rustc, rinko)), rust: rust.to_owned() }
     }
 
     fn note(&self) -> PathBuf {

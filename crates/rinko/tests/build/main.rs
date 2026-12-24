@@ -3,6 +3,8 @@
 //! `same_as_rustc` runs programs. Here is what running does not show: how the
 //! steps look, what is refused, and where a panic says it was.
 
+#[path = "../project/mod.rs"]
+mod project;
 mod source;
 mod sweep;
 mod uses;

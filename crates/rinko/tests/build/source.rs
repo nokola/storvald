@@ -21,6 +21,8 @@ use rinko::refusal::Refusal;
 use rinko::steps::{Built, ConstBody};
 use rinko::world::BodyKey;
 
+use crate::project::{folder_of, manifest, write_all};
+
 struct Source {
     db: RootDatabase,
     file: vfs::FileId,
@@ -28,11 +30,9 @@ struct Source {
 
 /// Loaded once: `std` takes seconds.
 static SOURCE: LazyLock<Mutex<Source>> = LazyLock::new(|| {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("one-file");
-    std::fs::create_dir_all(folder.join("src")).unwrap();
+    let folder: PathBuf = folder_of("one-file");
     let edition: String = std::env::var("RINKO_EDITION").unwrap_or("2024".into());
-    std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"one-file\"\nedition = \"{edition}\"\n[workspace]\n")).unwrap();
-    std::fs::write(folder.join("src/lib.rs"), "").unwrap();
+    write_all(&folder, &[("Cargo.toml", &manifest("one-file", "").replace("2024", &edition)), ("src/lib.rs", "")]);
     std::fs::write(folder.join("src/three.bin"), [1, 2, 3]).unwrap();
     let (db, vfs) = load(&folder, None);
     let (file, _) = vfs.iter().find(|(_, path)| path.to_string().replace('\\', "/").ends_with("one-file/src/lib.rs")).unwrap();

@@ -2,7 +2,6 @@
 //! dependencies the player has to hold.
 
 use std::collections::BTreeMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,6 +14,7 @@ use super::manifest;
 use super::quick::Quick;
 use super::targets::{self, RootCrate};
 use crate::tools;
+use crate::written::number_of;
 
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
@@ -210,7 +210,7 @@ impl Metadata {
     }
 
     /// Where Rinko keeps what it builds.
-    pub fn own_dir(&self) -> PathBuf {
+    pub fn rinko_folder(&self) -> PathBuf {
         self.target_dir.join("rinko")
     }
 
@@ -224,9 +224,7 @@ impl Metadata {
     /// have. Some tests look for themselves by it, or for other programs from
     /// there.
     pub fn program_of_tests(&self, program: &RootCrate) -> PathBuf {
-        let mut number: DefaultHasher = DefaultHasher::new();
-        (&program.source, program.is_test).hash(&mut number);
-        let name: String = format!("{}-{:016x}", program.name.replace('-', "_"), number.finish());
+        let name: String = format!("{}-{:016x}", program.name.replace('-', "_"), number_of(&(&program.source, program.is_test)));
         self.folder_of_programs(program).join("deps").join(name).with_extension(std::env::consts::EXE_EXTENSION)
     }
 
@@ -237,7 +235,7 @@ impl Metadata {
     }
 
     fn folder_of_programs(&self, program: &RootCrate) -> PathBuf {
-        self.own_dir().join("programs").join(&program.package)
+        self.rinko_folder().join("programs").join(&program.package)
     }
 
     /// What cargo tells the files in `tests/` of the package in this folder,
@@ -261,13 +259,13 @@ impl Metadata {
 
     /// Folders of the packages that are neither from a registry nor from a
     /// repository.
-    pub fn own_folders(&self) -> impl Iterator<Item = &PathBuf> {
+    pub fn local_folders(&self) -> impl Iterator<Item = &PathBuf> {
         self.described.iter().filter(|(_, about)| about["source"].is_null()).map(|(folder, _)| folder)
     }
 
     /// The packages in the folder of the workspace, as `app@0.1.0`.
     pub fn workspace_packages(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.own_folders().filter(|folder| folder.starts_with(&self.workspace_root)).map(|folder| name_and_version(&self.described[folder])).collect();
+        let mut names: Vec<String> = self.local_folders().filter(|folder| folder.starts_with(&self.workspace_root)).map(|folder| name_and_version(&self.described[folder])).collect();
         names.sort();
         names
     }
@@ -277,15 +275,15 @@ impl Metadata {
         self.live_folders.iter().filter_map(|folder| self.described.get(folder)).map(name_and_version).collect()
     }
 
-    /// Whether the package in this folder is on this computer (`own_folders`).
-    pub fn is_own(&self, folder: &Path) -> bool {
+    /// Whether the package in this folder is on this computer (`local_folders`).
+    pub fn is_local(&self, folder: &Path) -> bool {
         self.described.get(folder).is_some_and(|about| about["source"].is_null())
     }
 
     /// Folders of the packages on this computer that Rinko does not make code
     /// of. A build script can be made with them.
     pub fn other_folders(&self) -> impl Iterator<Item = &PathBuf> {
-        self.own_folders().filter(|folder| !self.live_folders.contains(folder))
+        self.local_folders().filter(|folder| !self.live_folders.contains(folder))
     }
 
     /// The source file of the package's build script (`custom-build`) or

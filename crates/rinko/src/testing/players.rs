@@ -149,7 +149,7 @@ impl Round {
             let ready = player.take().map_or_else(|| program.start_player(&|| self.is_cancelled()), Ok);
             let Some(at) = program.queue.lock().unwrap().waiting.pop_front() else { break };
             let Planned { at: test, test: about, .. } = &program.tests[at];
-            let begun: Instant = Instant::now();
+            let started: Instant = Instant::now();
             let outcome: Outcome = match ready {
                 Err(_) if self.is_cancelled() => return,
                 Err(why) => Outcome::failed(format!("the test did not start: {why}")),
@@ -162,7 +162,7 @@ impl Round {
                 }
             };
             program.queue.lock().unwrap().went_on = Instant::now();
-            (self.on_tested)(*test, outcome, begun.elapsed());
+            (self.on_tested)(*test, outcome, started.elapsed());
         }
     }
 }
@@ -170,7 +170,7 @@ impl Round {
 impl Round {
     /// `None`: the round is over before the test is.
     fn run_test(&self, player: &mut TestPlayer, number: u32, test: &Test) -> Option<Ended> {
-        let begun: Instant = Instant::now();
+        let started: Instant = Instant::now();
         player.ask(number, test);
         loop {
             if let Some(ended) = player.wait(number, TIME_TO_LOOK) {
@@ -179,7 +179,7 @@ impl Round {
             if self.is_cancelled() {
                 return None;
             }
-            if begun.elapsed() > self.time_limit {
+            if started.elapsed() > self.time_limit {
                 player.end();
                 return Some(Ended::RanTooLong { limit: self.time_limit, printed: player.printed.all() });
             }
@@ -273,12 +273,12 @@ impl TestPlayer {
     pub fn put_in(&mut self, frames: &[Vec<u8>], is_over: &dyn Fn() -> bool) -> Result<(), String> {
         for frame in frames {
             self.player.as_mut().ok_or("its player has ended")?.send_frame(frame).map_err(|why| why.to_string())?;
-            let begun: Instant = Instant::now();
+            let started: Instant = Instant::now();
             loop {
                 match self.said.recv_timeout(TIME_TO_LOOK) {
                     Ok(Said::Message(FromPlayer::Applied { why_not: None, .. })) => break,
                     Ok(Said::Message(FromPlayer::Applied { why_not: Some(why), .. })) => return Err(why),
-                    Err(RecvTimeoutError::Timeout) if begun.elapsed() < TIME_TO_START && !is_over() => {}
+                    Err(RecvTimeoutError::Timeout) if started.elapsed() < TIME_TO_START && !is_over() => {}
                     other => return Err(format!("its player says {other:?}")),
                 }
             }

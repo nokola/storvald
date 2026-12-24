@@ -88,7 +88,7 @@ impl<'a, 'db> Names<'a, 'db> {
             return self.copy(ty, from);
         }
         let path: String = match world.is_live_adt(ty) {
-            true => self.own_path(id, from)?,
+            true => self.live_path(id, from)?,
             false => self.compiled_path(id.into(), from)?,
         };
         Ok(format!("{path}{}", self.args(args, side, from)?))
@@ -126,7 +126,7 @@ impl<'a, 'db> Names<'a, 'db> {
         }
         let Some((id, args)) = main else { return Ok(others.join(" + ")) };
         let path: String = match self.edit.live.contains(&id.krate(db)) {
-            true => self.own_item(ModuleDef::Trait(id.into()), id.module(db), from)?,
+            true => self.live_item(ModuleDef::Trait(id.into()), id.module(db), from)?,
             false => self.compiled_path(id.into(), from)?,
         };
         let is_fn: bool = [lang.Fn, lang.FnMut, lang.FnOnce].contains(&Some(id));
@@ -183,11 +183,11 @@ impl<'a, 'db> Names<'a, 'db> {
     }
 
     /// A struct, a union or an enum of the project, without its arguments.
-    pub fn own_path(&mut self, id: AdtId, from: Crate) -> Result<String, String> {
-        self.own_item(ModuleDef::Adt(id.into()), id.module(self.edit.world.db), from)
+    pub fn live_path(&mut self, id: AdtId, from: Crate) -> Result<String, String> {
+        self.live_item(ModuleDef::Adt(id.into()), id.module(self.edit.world.db), from)
     }
 
-    fn own_item(&mut self, item: ModuleDef, module: ModuleId, from: Crate) -> Result<String, String> {
+    fn live_item(&mut self, item: ModuleDef, module: ModuleId, from: Crate) -> Result<String, String> {
         let db = self.edit.world.db;
         let krate: Crate = module.krate(db);
         let edition = krate.data(db).edition;

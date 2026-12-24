@@ -63,7 +63,7 @@ pub fn run(program: &Program, tests: &[NamedTest], args: Vec<String>) -> Result<
         named.iter().for_each(|test| println!("{}: test", test.name));
         return Ok(0);
     }
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     println!("\nrunning {} test{}", named.len(), if named.len() == 1 { "" } else { "s" });
     let (mut passed, mut failed, mut ignored): (usize, usize, usize) = (0, 0, 0);
     for test in &named {
@@ -76,7 +76,7 @@ pub fn run(program: &Program, tests: &[NamedTest], args: Vec<String>) -> Result<
         println!("test {} ... {word}", test.name);
     }
     let result: &str = if failed == 0 { "ok" } else { "FAILED" };
-    println!("\ntest result: {result}. {passed} passed; {failed} failed; {ignored} ignored; 0 measured; {} filtered out; finished in {:.2}s\n", tests.len() - named.len(), begun.elapsed().as_secs_f32());
+    println!("\ntest result: {result}. {passed} passed; {failed} failed; {ignored} ignored; 0 measured; {} filtered out; finished in {:.2}s\n", tests.len() - named.len(), started.elapsed().as_secs_f32());
     Ok(if failed == 0 { 0 } else { PANICKED_CODE })
 }
 

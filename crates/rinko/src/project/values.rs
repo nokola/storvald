@@ -36,6 +36,13 @@ pub struct Planned {
     plan: Result<Option<Plan>, GiveUp>,
 }
 
+impl Planned {
+    /// Whether the program has values that have to become others, or may have.
+    pub fn has_work(&self) -> bool {
+        !matches!(self.plan, Ok(None))
+    }
+}
+
 impl Project {
     /// `None`: no type changed. `round`: the project's new code.
     pub(super) fn plan_values(&self, round: &Round) -> Option<Planned> {

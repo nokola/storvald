@@ -273,7 +273,13 @@ pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env
     };
     let mut waiting: Vec<(PathBuf, bool)> = folders.par_iter().filter(is_listed).flat_map_iter(|folder| list(folder).into_iter().map(|path| (path, folder.is_live))).collect();
     waiting.extend(known.live.iter().flat_map(|known| known.0.values()).map(|(path, _)| (path.clone(), true)));
-    waiting.extend(known.library.iter().map(|path| (PathBuf::from(path), false)));
+    let fixed: FxHashSet<String> = folders.iter().filter(|folder| folder.is_fixed && !folder.is_known).map(|folder| key(&folder.path)).collect();
+    // Some belong to crates that are left out, and some are known.
+    let is_in_one = |path: &&String| {
+        let path: String = key(Path::new(path));
+        path.match_indices('/').any(|(end, _)| fixed.contains(&path[..end]))
+    };
+    waiting.extend(known.library.iter().filter(is_in_one).map(|path| (PathBuf::from(path), false)));
     let read_text = |path: &Path| known.live.and_then(|known| known.get(path)).or_else(|| read_text(path));
     let mut found = Texts::default();
     while !waiting.is_empty() {
@@ -309,10 +315,10 @@ pub fn read_text(path: &Path) -> Option<String> {
 /// is there and no text can be read from it.
 pub fn read_saved(path: &Path) -> Result<Option<String>, String> {
     const LONGEST: Duration = Duration::from_millis(100);
-    let begun: Instant = Instant::now();
+    let started: Instant = Instant::now();
     loop {
         let read = std::fs::read(path);
-        let is_written: bool = read.as_ref().is_ok_and(|bytes| !bytes.is_empty()) || !path.is_file() || begun.elapsed() > LONGEST;
+        let is_written: bool = read.as_ref().is_ok_and(|bytes| !bytes.is_empty()) || !path.is_file() || started.elapsed() > LONGEST;
         match read {
             Ok(bytes) if is_written && std::str::from_utf8(&bytes).is_err() => return Err(format!("{}: its text is not UTF-8", path.display())),
             Ok(_) if is_written => return Ok(read_text(path)),

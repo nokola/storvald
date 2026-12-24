@@ -238,7 +238,7 @@ impl Shared {
         }
         if let Some(step) = &status.changes_wait {
             _ = match status.is_read {
-                true => write!(text, "\nThis is without what changed in `Cargo.toml` or a build script: Rinko {step} for it."),
+                true => write!(text, "\nThis is without a change that waits: Rinko {step} for it."),
                 false => write!(text, "\nThis is the code of its last run: Rinko {step}, and your changes come after that."),
             };
         }

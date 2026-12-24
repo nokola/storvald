@@ -1,7 +1,5 @@
 //! What a program can ask about a type.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use cranelift_codegen::ir::Value;
 use hir_ty::next_solver::Ty;
 use rustc_layout::{BackendRepr, Scalar};
@@ -11,6 +9,7 @@ use crate::code::held::Held;
 use crate::code::maker::{Done, Maker};
 use crate::code::spot::{Spot, SpotForm};
 use crate::world::TypeLayout;
+use crate::written::number_of;
 
 impl<'db> Maker<'_, 'db> {
     pub(super) fn about_types(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
@@ -123,10 +122,6 @@ fn can_be_zero(of: &TypeLayout<'_>) -> bool {
 
 /// A hash of the type's name.
 fn type_number_of(name: &str) -> u128 {
-    let half = |which: u8| -> u128 {
-        let mut hasher = DefaultHasher::new();
-        (which, name).hash(&mut hasher);
-        u128::from(hasher.finish())
-    };
+    let half = |which: u8| u128::from(number_of(&(which, name)));
     half(1) << 64 | half(2)
 }

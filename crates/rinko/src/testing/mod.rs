@@ -198,7 +198,7 @@ struct Session<'a> {
     /// The tests that are over in this round.
     ran: Vec<usize>,
     round: u32,
-    begun: Instant,
+    started: Instant,
     now: Summary,
     last: Summary,
     has_mistakes: bool,
@@ -213,7 +213,7 @@ struct Session<'a> {
 
 impl<'a> Session<'a> {
     fn new(project: TestedProject, watch: Option<Watch>, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
-        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
+        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, started: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Over {
@@ -272,7 +272,7 @@ impl<'a> Session<'a> {
 
     /// Takes the edits in, and runs what they reach.
     fn update(&mut self) {
-        let begun: Instant = Instant::now();
+        let started: Instant = Instant::now();
         self.is_at_rest = false;
         self.cancel();
         let tests: Vec<Test> = self.project.tests().to_vec();
@@ -298,7 +298,7 @@ impl<'a> Session<'a> {
         self.broken = update.broken.len();
         self.due.extend(update.due);
         self.due.retain(|at| !update.broken.contains(at));
-        self.run_due(begun);
+        self.run_due(started);
     }
 
     fn run_also(&mut self, tests: Vec<usize>) {
@@ -316,14 +316,14 @@ impl<'a> Session<'a> {
         self.round += 1;
     }
 
-    /// `begun`: when the edit came in.
-    fn run_due(&mut self, begun: Instant) {
+    /// `started`: when the edit came in.
+    fn run_due(&mut self, started: Instant) {
         self.due.retain(|at| self.project.is_wanted(*at));
         let due: Vec<usize> = self.due.iter().copied().collect();
         let named: usize = self.project.tests().iter().filter(|test| self.project.has_name(test)).count();
         let wanted: usize = (0..self.project.tests().len()).filter(|at| self.project.is_wanted(*at)).count();
-        self.now = Summary { ignored: named - wanted, broken: self.broken, left_alone: wanted.saturating_sub(self.broken + due.len()), made_seconds: begun.elapsed().as_secs_f32(), ..Summary::default() };
-        self.begun = Instant::now();
+        self.now = Summary { ignored: named - wanted, broken: self.broken, left_alone: wanted.saturating_sub(self.broken + due.len()), made_seconds: started.elapsed().as_secs_f32(), ..Summary::default() };
+        self.started = Instant::now();
         if due.is_empty() {
             return self.finish();
         }
@@ -400,7 +400,7 @@ impl<'a> Session<'a> {
     }
 
     fn finish(&mut self) {
-        self.now.ran_seconds = self.begun.elapsed().as_secs_f32();
+        self.now.ran_seconds = self.started.elapsed().as_secs_f32();
         let is_there = |(program, name): &(usize, String)| self.project.tests().iter().any(|test| (test.program, &test.name) == (*program, name));
         self.failed.retain(|test, has_failed| *has_failed && is_there(test));
         self.now.still_failing = self.failed.len().saturating_sub(self.now.failed);

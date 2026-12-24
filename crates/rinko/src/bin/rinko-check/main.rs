@@ -11,10 +11,8 @@
 //! ```
 //!
 //! rust-analyzer is loaded once, with each program as a crate of its own.
-//! What programs share, such as `Vec<u32>::push`, is made once.
 
 mod load;
-mod make;
 mod programs;
 mod run;
 mod table;
@@ -29,11 +27,11 @@ use ide_db::RootDatabase;
 use rinko::build_folder::BuildFolder;
 use rinko::code::{Options, Target};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
+use rinko::project::ProgramSource;
 use rinko::symbols::Compiled;
 use rustc_hash::FxHashSet;
 
 use load::Loaded;
-use make::{Makings, Shared};
 use programs::Program;
 use run::Verdict;
 
@@ -111,7 +109,7 @@ fn check(asked: &Asked) -> Result<bool, String> {
     let Loaded { db, crates } = load::load(&own.join("empty"), &programs)?;
     eprintln!("loaded in {:.1?}", started.elapsed());
 
-    let all = All { programs, crates, compiled, player: player.program, folder: own.join("run"), target: Target::host(asked.options)?, shared: Shared::default(), is_shown: asked.is_shown };
+    let all = All { programs, crates, compiled, player: player.program, folder: own.join("run"), target: Target::host(asked.options)?, is_shown: asked.is_shown };
     // Never freed: a thread that is stuck still has it when the rest is over.
     let all: &'static All = Box::leak(Box::new(all));
     let started: Instant = Instant::now();
@@ -120,7 +118,7 @@ fn check(asked: &Asked) -> Result<bool, String> {
     if let Some(list) = &asked.list {
         std::fs::write(list, table::list(&outcomes)).map_err(|why| format!("{}: {why}", list.display()))?;
     }
-    println!("{}", table::table(&outcomes, &left_out, started.elapsed(), &all.shared));
+    println!("{}", table::table(&outcomes, &left_out, started.elapsed()));
     Ok(outcomes.iter().all(|one| one.verdict == Verdict::Passed))
 }
 
@@ -132,7 +130,6 @@ struct All {
     player: PathBuf,
     folder: PathBuf,
     target: Target,
-    shared: Shared,
     is_shown: bool,
 }
 
@@ -150,8 +147,8 @@ fn run_all(all: &'static All, db: &RootDatabase, jobs: usize) -> Vec<Outcome> {
         let work = move || {
             while let Some(program) = all.programs.get(NEXT.fetch_add(1, Ordering::Relaxed)) {
                 let Some((_, krate)) = all.crates.iter().find(|(name, _)| *name == program.name) else { continue };
-                let makings = Makings { db: &db, krate: *krate, compiled: &all.compiled, target: &all.target, shared: &all.shared, is_shown: all.is_shown };
-                _ = to.send(run::check(program, &makings, &all.player, &all.folder));
+                let source = ProgramSource { db: &db, krate: *krate, compiled: &all.compiled, target: &all.target };
+                _ = to.send(run::check(program, &source, &all.player, &all.folder, all.is_shown));
             }
         };
         if let Err(why) = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(work) {

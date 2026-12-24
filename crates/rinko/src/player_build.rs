@@ -9,7 +9,6 @@
 //! then with a table of all their symbols (`symbols`).
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
@@ -107,12 +106,12 @@ pub fn quick_settings(packages: &[String]) -> String {
 }
 
 /// Builds the player, unless the one in `plan.folder` was made of the same.
-/// `cargos`: where cargo works.
-pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt, String> {
-    fs::create_dir_all(&plan.folder).map_err(|error| format!("can't make `{}`: {error}", plan.folder.display()))?;
+/// `build_folder`: where cargo works.
+pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<PlayerBuilt, String> {
+    fs::create_dir_all(&plan.folder).map_err(|why| format!("can't make `{}`: {why}", plan.folder.display()))?;
     let rustc: String = tools::rustc_version(&plan.folder)?;
     let host: &str = tools::host_of(&rustc)?;
-    let player_crate: PathBuf = player_source::folder_in(cargos.path());
+    let player_crate: PathBuf = player_source::folder_in(build_folder.path());
     let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
     let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
@@ -123,7 +122,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
         return Ok(built);
     }
     // The one it waited for may have built just this player.
-    cargos.hold()?;
+    build_folder.hold()?;
     if is_there() {
         return Ok(built);
     }
@@ -131,36 +130,36 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     _ = fs::remove_file(&built.note);
     write(&file("Cargo.toml"), manifest.as_bytes())?;
     write(&file("src/main.rs"), source.as_bytes())?;
-    player_source::write(&player_crate).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
+    player_source::write(&player_crate).map_err(|why| format!("can't write `rinko-player`: {why}"))?;
     if let Some(lock) = &plan.lock {
         write(&file("Cargo.lock"), lock_for_player(lock)?.as_bytes())?;
     }
 
     let started: SystemTime = SystemTime::now();
-    let mut time = |step: &'static str, begun: Instant| built.steps.push((step, begun.elapsed()));
-    let begun: Instant = Instant::now();
+    let mut time = |step: &'static str, step_started: Instant| built.steps.push((step, step_started.elapsed()));
+    let step_started: Instant = Instant::now();
     let no_symbols: PathBuf = file("no-symbols.o");
     write(&no_symbols, &symbols::table_object(&[])?)?;
-    let output: String = output_of(cargo(plan, cargos, host, &no_symbols).arg("--print=link-args"))?;
-    time("build the crates", begun);
+    let output: String = output_of(cargo(plan, build_folder, host, &no_symbols).arg("--print=link-args"))?;
+    time("build the crates", step_started);
 
-    let begun: Instant = Instant::now();
+    let step_started: Instant = Instant::now();
     let crates: Vec<Rlib> = crates_linked(&output)?;
     let table: PathBuf = file("symbols.o");
     write(&table, &symbols::table_object(&each_once(&crates))?)?;
-    symbols::write_names(&crates, &built.names).map_err(|error| format!("can't write `{}`: {error}", built.names.display()))?;
-    time("read their symbols", begun);
+    symbols::write_names(&crates, &built.names).map_err(|why| format!("can't write `{}`: {why}", built.names.display()))?;
+    time("read their symbols", step_started);
 
-    let begun: Instant = Instant::now();
-    let output: String = output_of(&mut cargo(plan, cargos, host, &table))?;
+    let step_started: Instant = Instant::now();
+    let output: String = output_of(&mut cargo(plan, build_folder, host, &table))?;
     let program: PathBuf = messages(&output).filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back().ok_or("cargo built no program")?;
-    put(&program, &built.program, |from, to| fs::copy(from, to).map(|_| ())).map_err(|error| format!("can't write `{}`: {error}", built.program.display()))?;
+    put(&program, &built.program, |from, to| fs::copy(from, to).map(|_| ())).map_err(|why| format!("can't write `{}`: {why}", built.program.display()))?;
     // Code for the program that was there.
     _ = fs::remove_file(alone::code_file(&built.program));
     write(&built.messages, output.as_bytes())?;
-    time("link the program", begun);
+    time("link the program", step_started);
 
-    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", built.note.display()))?;
+    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|why| format!("can't write `{}`: {why}", built.note.display()))?;
     Ok(built)
 }
 
@@ -206,7 +205,7 @@ fn manifest(plan: &PlayerPlan, player_crate: &Path) -> String {
 /// The project's `Cargo.lock`, without the version of `rinko-player` it names:
 /// cargo would keep to that one, and pass over the one Rinko brings.
 fn lock_for_player(lock: &Path) -> Result<String, String> {
-    let text: String = fs::read_to_string(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.replace("\r\n", "\n");
+    let text: String = fs::read_to_string(lock).map_err(|why| format!("can't read `{}`: {why}", lock.display()))?.replace("\r\n", "\n");
     let packages = text.split("\n\n").filter(|package| !package.contains("\nname = \"rinko-player\"\n"));
     Ok(packages.collect::<Vec<&str>>().join("\n\n"))
 }
@@ -229,13 +228,12 @@ fn source(plan: &PlayerPlan) -> String {
 /// All that the finished player depends on, but for source files, as one
 /// number. That is this file's way to build it too.
 fn made_of(plan: &PlayerPlan, rustc: &str, manifest: &str, source: &str) -> Result<u64, String> {
-    let mut made_of: DefaultHasher = DefaultHasher::new();
-    (rustc, manifest, source, include_str!("player_build.rs"), include_str!("symbols.rs"), include_str!("thread_addresses.rs")).hash(&mut made_of);
-    if let Some(lock) = &plan.lock {
-        let lock: String = fs::read_to_string(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?;
-        locked(&lock, &plan.not_in_it).for_each(|package| package.hash(&mut made_of));
-    }
-    Ok(made_of.finish())
+    let lock: String = match &plan.lock {
+        Some(lock) => fs::read_to_string(lock).map_err(|why| format!("can't read `{}`: {why}", lock.display()))?,
+        None => String::new(),
+    };
+    let packages: Vec<&str> = locked(&lock, &plan.not_in_it).collect();
+    Ok(written::number_of(&(rustc, manifest, source, packages, include_str!("player_build.rs"), include_str!("symbols.rs"), include_str!("thread_addresses.rs"))))
 }
 
 /// The packages in the text of a `Cargo.lock`, without some.
@@ -249,7 +247,7 @@ fn locked<'a>(lock: &'a str, without: &'a [String]) -> impl Iterator<Item = &'a 
 /// before each space in a name.
 fn source_files(program: &Path) -> Result<Vec<PathBuf>, String> {
     let list: PathBuf = program.with_extension("d");
-    let text: String = fs::read_to_string(&list).map_err(|error| format!("can't read `{}`: {error}", list.display()))?;
+    let text: String = fs::read_to_string(&list).map_err(|why| format!("can't read `{}`: {why}", list.display()))?;
     let files: &str = text.lines().next().and_then(|line| line.split_once(": ")).map_or("", |(_, files)| files);
     Ok(files.replace("\\ ", "\0").split(' ').filter(|file| !file.is_empty()).map(|file| PathBuf::from(file.replace('\0', " "))).collect())
 }
@@ -257,9 +255,9 @@ fn source_files(program: &Path) -> Result<Vec<PathBuf>, String> {
 // ---- cargo and rustc
 
 /// Builds the program with this table of symbols.
-fn cargo(plan: &PlayerPlan, cargos: &BuildFolder<'_>, host: &str, table: &Path) -> Command {
+fn cargo(plan: &PlayerPlan, build_folder: &BuildFolder<'_>, host: &str, table: &Path) -> Command {
     let mut command: Command = tools::cargo("rustc", &plan.folder);
-    command.args(["--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path()).args(cargo_arguments(host));
+    command.args(["--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path()).args(cargo_arguments(host));
     for setting in OWN_PROFILE {
         command.args(["--config", &format!("profile.dev.{setting}")]);
     }
@@ -323,7 +321,7 @@ fn each_once(crates: &[Rlib]) -> Vec<Symbol> {
 /// table of symbols has changed.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let folder: &Path = path.parent().unwrap_or(path);
-    fs::create_dir_all(folder).and_then(|()| fs::write(path, bytes)).map_err(|error| format!("can't write `{}`: {error}", path.display()))
+    fs::create_dir_all(folder).and_then(|()| fs::write(path, bytes)).map_err(|why| format!("can't write `{}`: {why}", path.display()))
 }
 
 /// Has a program take the place of another, which may be running: that one

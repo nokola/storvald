@@ -82,9 +82,9 @@ impl Last {
         still_runs.then(|| Last { start, texts: texts.into_iter().map(|(path, text)| (path.into(), text)).collect() })
     }
 
-    /// Keeps it for the next start. `own_dir`: `Metadata::own_dir`.
-    pub(super) fn keep(own_dir: &Path, options: &Options, start: Start, texts: Vec<(String, String)>) -> Result<(), String> {
-        kept::write(own_dir, options, KIND, &OnDisk { maker: kept::maker_of(options), start, texts }).map_err(|why| why.to_string())
+    /// Keeps it for the next start. `rinko_folder`: `Metadata::rinko_folder`.
+    pub(super) fn keep(rinko_folder: &Path, options: &Options, start: Start, texts: Vec<(String, String)>) -> Result<(), String> {
+        kept::write(rinko_folder, options, KIND, &OnDisk { maker: kept::maker_of(options), start, texts }).map_err(|why| why.to_string())
     }
 }
 

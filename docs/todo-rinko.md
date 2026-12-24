@@ -159,7 +159,7 @@ Written side by side, each in a copy of the repository under
 |---|---|---|
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); an edit makes again only what it reaches; next: the same for a page's text, a parameter, a `use` |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); a step takes 128 bytes in place of 256 and each body is built once; next: functions that call each other in a circle get the same code each time, then the last of the eight speed tests |
-| w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; next: only the crates that matter are read (90 of 287 for the app template: 18 s of processor time in place of 41, 1.5 GB in place of 3.1) |
+| w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; a second start reads only the crates that matter; next: where the time of a first and a second start goes |
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); Storvald itself live in Storvald, with its chats and terminals; next: its first chat without a wait, **Start again** that keeps its programs |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows, Linux and macOS; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: Rinko's own tests on a Mac, once one is free |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
@@ -177,7 +177,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 |---|---|---|---|---|
 | RK1: The numbers behind this design | P1 | <span style='color:lightgreen'>DONE</span> | MEASURED | - |
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
-| RK3: rust-analyzer reads the code | P1 | <span style='color:red'>TODO</span>, only the crates that matter | DESIGN | As RK2 |
+| RK3: rust-analyzer reads the code | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | As RK2 |
 | RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
@@ -274,7 +274,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   first two points are tried.
   - DECIDED 2026-12-23 (the user): "start with your proposal". Way A.
 
-- P1 · <span style='color:red'>TODO</span> · **RK3: rust-analyzer reads the code.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK3: rust-analyzer reads the code.**
   - It stays loaded while the project is open, so the 10 s are paid once,
     behind. The app does not wait for them: it opens with the machine code
     kept from last time. A change you make in those seconds shows when
@@ -293,6 +293,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     project takes 17 to 22 s, before anything shows. To do (w3): keep the
     last code with what it was made of, start with it when nothing differs,
     and read the source behind it.
+  - SHIPPED (2026-12-24): a second start reads only the crates the program
+    goes by (`project/needed.rs`), the first edit has the others read beside
+    it, and they join in a quiet moment or when an edit needs them. A program
+    that differs in any byte from the last one has all of them read. App
+    template: 95 of 287 crates, 13.8 s of processor time in place of 37, 1.0
+    GB in place of 2.5. Storvald: 25 s in place of 45, 3.2 GB in place of
+    4.0. The price: the first mistake of a session takes up to 11 s on a full
+    PC, while the pane says what it waits for; every later one ms.
   - It expands macros itself, and runs derives such as `serde`'s as rustc
     would. For `#[derive(Clone, Debug, PartialEq)]` and the like it knows
     the types but gives no MIR: Rinko writes those functions.
@@ -531,7 +539,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | Whether types lie in memory as THIS rustc lays them. Rinko carries the rules of rustc 1.100.1; an older copy had the bits of an empty `Option` wrong (a crash, found 2026-12-23) | the player's build writes size, places and bits of about 100 types, as rustc made them; Rinko works out the same and compares at each start | says "Rinko doesn't know this Rust yet", with the versions, and runs nothing |
   | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
   | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
-  | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that mended (w1, being joined); until then Rinko empties that memory before each of its own questions |
+  | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live/edits.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that mended (w1, being joined); until then Rinko empties that memory before each of its own questions |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
   | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
 
@@ -644,6 +652,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 31 | Rinko's own tests run with the next Rust (beta) too, on GitHub | On 2026-12-24 Rust 1.101 came out and most programs did not run in Rinko that day: `std` had a new name for one intrinsic and for the functions `#[derive(Debug)]` calls. With beta we know it up to six weeks before | the line `rust: beta` in `rinko.yml` |
   | 32 | After a round of `rinko test` up to 4 players wait with its code in them, and the next round starts in those | To start one takes longer than most tests. The answer comes in about half the time. Each takes about the memory of the program | `AT_MOST` in `testing/spare.rs` |
   | 33 | A chat or a terminal shows at once, and Claude Code starts behind it. What you say meanwhile stands as **Queued** | The window stood still for the start, up to 5 s in a Storvald that runs live | - |
+  | 34 | A second start leaves out the crates the program does not go by, and reads them beside the first edit | A window that only runs takes 1.0 GB in place of 2.5. The first mistake of a session waits for them, up to 11 s on a full PC | `Project::open_as_it_was` |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -824,22 +833,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 3 | `build/tidy.rs` and `shorten/jumps.rs`: skipping, joining and ordering blocks once | <span style='color:red'>TODO</span> |
   | 4 | `session.rs` and `testing/mod.rs`: gathering events and `watch` once, in `watch.rs`; `session/{mod,talk,show}.rs` beside `testing/{mod,talk,show}.rs`. `rinko test` now also waits for another branch to be there whole, as `rinko run` does | <span style='color:lightgreen'>DONE</span> |
   | 5 | One `tools::cargo(name, folder)` for each cargo that Rinko starts, always through `tools::run`, which tries again where the PC had no memory left | <span style='color:lightgreen'>DONE</span> |
-  | 6 | `rinko-check` uses the round of `project/made.rs` in place of its own, with its own `unsafe` | <span style='color:red'>TODO</span> |
+  | 6 | `rinko-check` makes each program with the project's own round (`project/whole_program.rs`), so it tests what a project runs | <span style='color:lightgreen'>DONE</span> |
   | 7 | Working out a number: one `low_bytes`, `BinaryOp::is_comparison()`, no two functions `worked_out` | <span style='color:red'>TODO</span> |
   | 8 | `build/bits.rs`: one set of bits for `moves.rs` and `uses.rs` | <span style='color:lightgreen'>DONE</span> |
-  | 9 | `written::number_of(&impl Hash)` in place of the same three lines ten times | <span style='color:red'>TODO</span> |
+  | 9 | `written::number_of(&impl Hash)` in place of the same three lines twelve times | <span style='color:lightgreen'>DONE</span> |
   | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:lightgreen'>DONE</span>: `made.rs`, `round.rs`, `bodies.rs`, `redo.rs`, `reach.rs` |
   | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:lightgreen'>DONE</span> |
   | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:lightgreen'>DONE</span> |
   | 13 | One name for one idea: `Scope` of a copied function -> `Copied`; `plain::Local` -> `Bytes`; the second `Filler`, `Spot`, `Asked` and `Kept` get names of their own | <span style='color:red'>TODO</span> |
-  | 14 | One idea, one name: `started` (not `begun`), `why` (not `error`), `own_folder` (not `own_dir`), `build_folder` (not `cargos`), `live` for the project's own crates (not also `own`) | <span style='color:red'>TODO</span> |
+  | 14 | One idea, one name: `started` (not `begun`), `why` (not `error`), `build_folder` (not `cargos`), `rinko_folder` for `target/rinko` (not `own_dir`), `live` for the crates Rinko makes everything of and `local` for those on this computer (not `own`) | <span style='color:lightgreen'>DONE</span> |
   | 15 | `is_no_mangle`, which nobody calls, is deleted | <span style='color:lightgreen'>DONE</span> |
   | 16 | `layouts/types.rs` says why its fields are never read | <span style='color:lightgreen'>DONE</span> |
   | 17 | `helpers::STAND_INS` -> `REPLACED`: `missing::STAND_INS` is another idea | <span style='color:lightgreen'>DONE</span> |
   | 18 | The texts with "2 seconds" and "1 GB" are made of their constants | <span style='color:lightgreen'>DONE</span> |
   | 19 | `calls/unix.rs`: `GO_ON` -> `TO_NEXT_FRAME`, as `unwind/unix.rs` has a `GO_ON` with another number | <span style='color:lightgreen'>DONE</span> |
   | 20 | `tests/live/start.rs`: a comment says what the test guards, not what once happened | <span style='color:lightgreen'>DONE</span> |
-  | 21 | `tests/project` writes the small project that each test needs, and runs it live for `ask` and `live`. Left: `tests/build/source.rs` and `tests/same_as_rustc.rs`, which other work has open | <span style='color:red'>TODO</span> |
+  | 21 | `tests/project` writes the small project that each test needs, and runs it live for `ask` and `live`. Left: `tests/same_as_rustc.rs`, which other work has open | <span style='color:red'>TODO</span> |
   | 22 | `tests/live.rs`: its eight tests move to `live/edits.rs`; each test program is `tests/<name>/main.rs`. Left: `same_as_rustc`, with its programs in a folder of their own | <span style='color:red'>TODO</span> |
   | 23 | `build/patterns.rs`: a function for each kind of pattern, in place of one with 117 lines | <span style='color:lightgreen'>DONE</span> |
 

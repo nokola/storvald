@@ -3,7 +3,6 @@
 //! broken, or of another Rinko, counts as not there.
 
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +11,7 @@ use rinko_player::encode::{Encoded, message_from_bytes};
 
 use super::files;
 use super::metadata::Options;
-use crate::written::Stamp;
+use crate::written::{Stamp, number_of};
 
 /// What was kept as `kind` for these options. Looked for without asking cargo,
 /// which takes a second.
@@ -22,22 +21,22 @@ pub fn read<T: Encoded>(options: &Options, kind: &str) -> Option<T> {
     (u64::from_le_bytes(*checked) == number_of(bytes)).then(|| message_from_bytes(bytes).ok()).flatten()
 }
 
-/// `own_dir`: `Metadata::own_dir`.
-pub fn write(own_dir: &Path, options: &Options, kind: &str, what: &impl Encoded) -> io::Result<()> {
+/// `rinko_folder`: `Metadata::rinko_folder`.
+pub fn write(rinko_folder: &Path, options: &Options, kind: &str, what: &impl Encoded) -> io::Result<()> {
     let mut bytes: Vec<u8> = vec![0; 8];
     what.write(&mut bytes);
     let checked: u64 = number_of(&bytes[8..]);
     bytes[..8].copy_from_slice(&checked.to_le_bytes());
-    let to: PathBuf = file_in(own_dir, options, kind);
-    fs::create_dir_all(to.parent().unwrap_or(own_dir))?;
+    let to: PathBuf = file_in(rinko_folder, options, kind);
+    fs::create_dir_all(to.parent().unwrap_or(rinko_folder))?;
     // In one step: two sessions of one project may end at once.
     let new: PathBuf = to.with_extension(format!("{kind}-{}", std::process::id()));
     fs::write(&new, bytes)?;
     fs::rename(&new, &to)
 }
 
-fn file_in(own_dir: &Path, options: &Options, kind: &str) -> PathBuf {
-    own_dir.join("kept").join(format!("{:016x}.{kind}", asked(options)))
+fn file_in(rinko_folder: &Path, options: &Options, kind: &str) -> PathBuf {
+    rinko_folder.join("kept").join(format!("{:016x}.{kind}", asked(options)))
 }
 
 /// Files, each with a number for what was in it. `None`: it was not there.
@@ -61,14 +60,8 @@ fn number_in(file: &Path) -> Option<u64> {
 pub fn number_and_text(file: &Path) -> (Option<u64>, Option<String>) {
     match files::read_text(file) {
         Some(text) => (Some(number_of(text.as_bytes())), Some(text)),
-        None => (fs::read(file).ok().map(|bytes| number_of(&bytes)), None),
+        None => (fs::read(file).ok().map(|bytes| number_of(bytes.as_slice())), None),
     }
-}
-
-pub fn number_of(bytes: &[u8]) -> u64 {
-    let mut number: DefaultHasher = DefaultHasher::new();
-    number.write(bytes);
-    number.finish()
 }
 
 pub fn text(path: &Path) -> String {
@@ -82,16 +75,12 @@ pub fn maker_of(options: &Options) -> u64 {
     let mut environment: Vec<(String, String)> = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).filter(|(name, _)| NAMES.iter().any(|start| name.starts_with(start))).collect();
     environment.sort_unstable();
     let rinko: Option<Stamp> = std::env::current_exe().ok().and_then(|rinko| Stamp::of(&rinko));
-    let mut number: DefaultHasher = DefaultHasher::new();
-    (rinko, asked(options), environment).hash(&mut number);
-    number.finish()
+    number_of(&(rinko, asked(options), environment))
 }
 
 fn asked(options: &Options) -> u64 {
     let Options { purpose, folder, program, packages, features, cargo_args } = options;
-    let mut number: DefaultHasher = DefaultHasher::new();
-    (purpose, std::path::absolute(folder).ok(), program, packages, features, cargo_args).hash(&mut number);
-    number.finish()
+    number_of(&(purpose, std::path::absolute(folder).ok(), program, packages, features, cargo_args))
 }
 
 /// The folder and those it is in.
@@ -144,13 +133,13 @@ mod tests {
         let folder: PathBuf = std::env::temp_dir().join(format!("rinko-kept-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let options = Options { folder: folder.clone(), ..Options::default() };
-        let own_dir: PathBuf = target_dirs(&folder)[0].join("rinko");
+        let rinko_folder: PathBuf = target_dirs(&folder)[0].join("rinko");
         assert_eq!(read::<String>(&options, "test"), None);
-        write(&own_dir, &options, "test", &"a text".to_string()).unwrap();
+        write(&rinko_folder, &options, "test", &"a text".to_string()).unwrap();
         assert_eq!(read::<String>(&options, "test").as_deref(), Some("a text"));
         assert_eq!(read::<String>(&Options { features: vec!["more".into()], ..options.clone() }, "test"), None);
 
-        let file: PathBuf = file_in(&own_dir, &options, "test");
+        let file: PathBuf = file_in(&rinko_folder, &options, "test");
         let mut bytes: Vec<u8> = fs::read(&file).unwrap();
         let last: usize = bytes.len() - 1;
         bytes[last] ^= 1;

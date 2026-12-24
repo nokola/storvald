@@ -105,7 +105,7 @@ impl Status {
         }
         if let Some(step) = &self.changes_wait {
             _ = match self.is_read {
-                true => writeln!(out, "`Cargo.toml`, a build script or a crate changed: Rinko {step}. What comes of it is not in the program yet."),
+                true => writeln!(out, "Rinko {step}. A change that needs it is not in the program yet."),
                 false => writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that."),
             };
         }
@@ -155,6 +155,6 @@ mod tests {
         status.hear(&News::ChangesWait(None));
         assert_eq!(status.told(Path::new("")), "It runs. No change since the start.\nNo mistakes.");
         status.hear(&News::ChangesWait(Some("asks cargo".into())));
-        assert!(status.told(Path::new("")).contains("a crate changed: Rinko asks cargo. What comes of it is not in the program yet."));
+        assert!(status.told(Path::new("")).contains("Rinko asks cargo. A change that needs it is not in the program yet."));
     }
 }

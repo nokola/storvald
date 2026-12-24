@@ -254,8 +254,8 @@ pub struct Rlib {
 
 /// What an rlib defines for other crates, but for what is generic.
 pub fn symbols_in(rlib: &Path) -> Result<Vec<Symbol>, String> {
-    let bytes: Vec<u8> = fs::read(rlib).map_err(|error| format!("can't read `{}`: {error}", rlib.display()))?;
-    let broken = |error: object::Error| format!("can't read `{}`: {error}", rlib.display());
+    let bytes: Vec<u8> = fs::read(rlib).map_err(|why| format!("can't read `{}`: {why}", rlib.display()))?;
+    let broken = |why: object::Error| format!("can't read `{}`: {why}", rlib.display());
     let archive: ArchiveFile<'_> = ArchiveFile::parse(&*bytes).map_err(broken)?;
     let mut symbols: Vec<Symbol> = Vec::new();
     for member in archive.members() {
@@ -331,13 +331,13 @@ pub fn table_object(symbols: &[Symbol]) -> Result<Vec<u8>, String> {
         };
         table.extend_from_slice(&name_hash.to_le_bytes());
         let flags: RelocationFlags = RelocationFlags::Generic { kind: RelocationKind::Absolute, encoding: RelocationEncoding::Generic, size: 64 };
-        object.add_relocation(section, Relocation { offset: table.len() as u64, symbol, addend: 0, flags }).map_err(|error| error.to_string())?;
+        object.add_relocation(section, Relocation { offset: table.len() as u64, symbol, addend: 0, flags }).map_err(|why| why.to_string())?;
         table.extend_from_slice(&[0; 8]);
     }
     let size: u64 = table.len() as u64;
     object.section_mut(section).set_data(table, 16);
     object.add_symbol(ObjectSymbol { name: TABLE_NAME.into(), value: 0, size, kind: SymbolKind::Data, scope: SymbolScope::Linkage, weak: false, section: SymbolSection::Section(section), flags: SymbolFlags::None });
-    object.write().map_err(|error| error.to_string())
+    object.write().map_err(|why| why.to_string())
 }
 
 fn native_format() -> BinaryFormat {

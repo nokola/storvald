@@ -56,6 +56,24 @@ pub struct Names {
 }
 
 impl SharedBodies {
+    pub fn count(&self) -> usize {
+        self.known.lock().unwrap().len()
+    }
+
+    pub fn retain(&self, stays: impl Fn(&BodyKey<'static>) -> bool) {
+        self.known.lock().unwrap().retain(|key, _| stays(key));
+    }
+
+    /// Calls `on_body` for each that it has.
+    pub fn each<'db>(&self, mut on_body: impl FnMut(BodyKey<'db>, &Built<'db>)) {
+        let known = self.known.lock().unwrap();
+        for (key, built) in known.iter().filter_map(|(key, built)| Some((*key, &**built.as_ref().ok()?))) {
+            // SAFETY: as `made::in_round`.
+            let (key, built) = unsafe { (mem::transmute::<BodyKey<'static>, BodyKey<'db>>(key), mem::transmute::<&Built<'static>, &Built<'db>>(built)) };
+            on_body(key, built);
+        }
+    }
+
     pub fn names(self, db: &RootDatabase) -> impl Iterator<Item = (Read, Names)> {
         let known = self.known.into_inner().unwrap().into_iter();
         known.filter_map(|(key, built)| {
@@ -97,7 +115,7 @@ pub struct BodiesOf<'a, 'db> {
     /// Functions whose body can't be read as Rust.
     pub broken: &'a FxHashMap<ErasedAstId, Refusal>,
     /// Of the project's own crates, made in this round.
-    pub own: &'a SharedBodies,
+    pub live: &'a SharedBodies,
     /// Those that this round made.
     pub shorts: &'a Mutex<RoundShorts>,
     /// Those that some thread has begun with.
@@ -116,8 +134,8 @@ impl<'db> BodiesOf<'_, 'db> {
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
         let db = self.world.db;
         let owner = key.owner(db);
-        let is_own: bool = self.world.is_live(self.world.crate_of_body(owner));
-        if is_own && let Some(home) = Home::of(db, owner) {
+        let is_live: bool = self.world.is_live(self.world.crate_of_body(owner));
+        if is_live && let Some(home) = Home::of(db, owner) {
             home.add_to(db, &mut self.reads.borrow_mut());
             if let Some(why) = self.broken.get(&home.read(db).place()) {
                 return Err(why.clone());
@@ -125,7 +143,7 @@ impl<'db> BodiesOf<'_, 'db> {
         }
         // SAFETY: as `made::kept`.
         let kept_key: BodyKey<'static> = unsafe { mem::transmute::<BodyKey<'db>, BodyKey<'static>>(key) };
-        let shared: &SharedBodies = if is_own { self.own } else { &self.made.lasting };
+        let shared: &SharedBodies = if is_live { self.live } else { &self.made.lasting };
         let known = || shared.known.lock().unwrap().get(&kept_key).cloned();
         let found: KnownBody = loop {
             if let Some(known) = known() {
@@ -137,7 +155,7 @@ impl<'db> BodiesOf<'_, 'db> {
                 // It may have been done in between.
                 let built: KnownBody = known().unwrap_or_else(build);
                 // A panic of rust-analyzer's need not come again.
-                if is_own || built.is_ok() {
+                if is_live || built.is_ok() {
                     shared.known.lock().unwrap().insert(kept_key, built.clone());
                 }
                 shared.building.end(&kept_key);

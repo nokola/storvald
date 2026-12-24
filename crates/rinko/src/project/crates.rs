@@ -4,6 +4,7 @@
 //! a computer that has nothing else to do, and ten on one that is busy. So
 //! `asked` keeps the answer, which is why nothing in it is rust-analyzer's.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use base_db::target::{Arch, TargetData as TargetLayout, TargetLoadResult};
@@ -12,7 +13,7 @@ use cfg::{CfgAtom, CfgOptions};
 use intern::Symbol;
 use project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspace, RustLibSource};
 use rinko_player::encoded_structs;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::files;
 use super::metadata::{Metadata, Options};
@@ -100,6 +101,28 @@ impl Crates {
             data_layout: workspace.target.as_ref().map(|target| target.data_layout.to_string()).unwrap_or_default(),
             rust: workspace.toolchain.as_ref().map(ToString::to_string).unwrap_or_default(),
         })
+    }
+
+    /// Only these, by their places in `all`: all programs are among them. `None`:
+    /// every one.
+    pub fn only(&self, places: Option<&[u32]>) -> Cow<'_, Crates> {
+        let Some(places) = places else { return Cow::Borrowed(self) };
+        let new: FxHashMap<u32, u32> = places.iter().copied().zip(0..).collect();
+        let some = places.iter().map(|&place| {
+            let mut one: CrateFacts = self.all[place as usize].clone();
+            one.uses.retain_mut(|used| new.get(&used.which).map(|which| used.which = *which).is_some());
+            one
+        });
+        Cow::Owned(Crates { all: some.collect(), programs: self.programs.iter().filter_map(|at| new.get(at).copied()).collect(), ..self.clone() })
+    }
+
+    /// Every one, but these `places` use nothing that is not among them: as
+    /// `only` has them, and the others beside.
+    pub fn apart(&self, places: &[u32]) -> Crates {
+        let mut all: Vec<CrateFacts> = self.all.clone();
+        let is_among: FxHashSet<u32> = places.iter().copied().collect();
+        places.iter().for_each(|place| all[*place as usize].uses.retain(|used| is_among.contains(&used.which)));
+        Crates { all, ..self.clone() }
     }
 
     /// Whether the source of every one is still there.

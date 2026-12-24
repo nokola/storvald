@@ -7,9 +7,10 @@ mod uses;
 
 use std::cell::RefCell;
 use std::fs::{self, File, TryLockError};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+
+use crate::written::number_of;
 
 /// Names another place for it.
 ///
@@ -97,9 +98,7 @@ impl<'a> BuildFolder<'a> {
 
 /// A folder as a file's name in the build folder: another one for each.
 pub fn name_of_folder(folder: &Path) -> String {
-    let mut number: DefaultHasher = DefaultHasher::new();
-    folder.hash(&mut number);
-    format!("{:016x}", number.finish())
+    format!("{:016x}", number_of(folder))
 }
 
 #[cfg(test)]

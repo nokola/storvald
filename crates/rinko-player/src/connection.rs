@@ -94,7 +94,7 @@ pub fn connect() -> Option<Player> {
         // Programs that this one starts are not Rinko's.
         // SAFETY: no other thread is there to look at the environment.
         unsafe { env::remove_var(WHERE) };
-        Player::connect_to(&address).inspect_err(|error| eprintln!("This program can't reach Rinko: {error}")).ok()
+        Player::connect_to(&address).inspect_err(|why| eprintln!("This program can't reach Rinko: {why}")).ok()
     }).clone()
 }
 
@@ -268,7 +268,7 @@ impl Player {
             from_rinko.set_read_timeout(Some(left)).ok()?;
             let peeked: io::Result<usize> = from_rinko.peek(&mut [0]);
             from_rinko.set_read_timeout(None).ok()?;
-            if !peeked.is_err_and(|error| matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {
+            if !peeked.is_err_and(|why| matches!(why.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {
                 break;
             }
             // The system can end the wait a moment early: then it goes on.

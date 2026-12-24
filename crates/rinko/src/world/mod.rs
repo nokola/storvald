@@ -19,12 +19,12 @@ mod known;
 mod layout;
 mod layout_plain;
 mod layout_query;
+mod live_crates;
 mod locations;
 mod marks;
 mod mentions;
 mod names;
 mod only_impl;
-mod own_crates;
 mod places;
 mod shapes;
 mod source;
@@ -33,6 +33,7 @@ mod spell;
 mod spell_items;
 mod tables;
 mod type_id;
+mod used;
 
 use std::cell::{OnceCell, RefCell};
 
@@ -60,12 +61,13 @@ pub use instance::{BodyKey, Convention, Instance, Resolved, Signature, What};
 pub use known::ResolvedStatic;
 pub use layout::TypeLayout;
 pub use layout_query::{FieldIndex, Layout, VariantIndex};
+pub use live_crates::is_tested;
 pub use mentions::{Home, Mentions, Read, Reads};
-pub use own_crates::is_tested;
-pub use shapes::{FieldShape, OwnType, Shape, VariantShape};
+pub use shapes::{FieldShape, LiveType, Shape, VariantShape};
 pub use locations::{LineTable, Location, location_in, start_of, start_of_macro, written_at};
 pub use source::Inlining;
 pub use tables::TableEntry;
+pub use used::{Used, UseOf, UsedItem};
 
 pub type ClosureId<'db> = InternedClosureId<'db>;
 
@@ -105,7 +107,7 @@ pub struct World<'db> {
     noted: inside::Noted,
     exported: OnceCell<exported::Exported>,
     /// What the live crates are called.
-    own_names: FxHashMap<Crate, String>,
+    live_names: FxHashMap<Crate, String>,
 }
 
 /// What rustc compiled into the player (`symbols`).
@@ -130,7 +132,7 @@ impl<'db> World<'db> {
             infcx: interner.infer_ctxt().build(TypingMode::PostAnalysis),
             data_layout: layout_query::data_layout_of(db, krate),
             compiled,
-            own_names: own_crates::names_of(db, &live),
+            live_names: live_crates::names_of(db, &live),
             live,
             layouts: RefCell::default(),
             effects: RefCell::default(),

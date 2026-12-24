@@ -87,9 +87,9 @@ pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>
 pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: bool) -> Done<Built<'db>> {
     let owner: InferBodyId<'db> = of.owner(db);
     let mut builder: Builder<'db> = Builder::new(db, owner);
-    builder.checks_uses = builder.is_own_crate || checks_all;
+    builder.checks_uses = builder.is_local_crate || checks_all;
     builder.refuse_errors()?;
-    let names: Box<[Symbol]> = if builder.is_own_crate { named::names_in(builder.store) } else { Box::default() };
+    let names: Box<[Symbol]> = if builder.is_local_crate { named::names_in(builder.store) } else { Box::default() };
     match of {
         BodyKey::Coroutine(id) => {
             let (steps, coroutine) = builder.coroutine(id)?;
@@ -147,7 +147,7 @@ pub(crate) struct Builder<'db> {
     /// Of the files that `include_bytes!` has put in so far.
     included_lengths: Vec<u64>,
     /// Whether the person can change this source: a crate of the project.
-    is_own_crate: bool,
+    is_local_crate: bool,
     /// Whether to look for values that are used after they moved. rustc has
     /// done that for everyone else's crates.
     checks_uses: bool,
@@ -277,7 +277,7 @@ impl<'db> Builder<'db> {
             promoted: Vec::new(),
             promoted_exprs: FxHashMap::default(),
             included_lengths: Vec::new(),
-            is_own_crate: krate.data(db).origin.is_local(),
+            is_local_crate: krate.data(db).origin.is_local(),
             checks_uses: false,
         }
     }
@@ -291,7 +291,7 @@ impl<'db> Builder<'db> {
         if self.infer.is_erroneous() {
             return Err(self.mistake("no types can be worked out"));
         }
-        if !self.infer.has_type_mismatches() || !self.is_own_crate {
+        if !self.infer.has_type_mismatches() || !self.is_local_crate {
             return Ok(());
         }
         let wrong = self.store.exprs().map(|(id, _)| id).filter(|&id| self.infer.expr_has_type_mismatch(id));
@@ -428,7 +428,7 @@ impl<'db> Builder<'db> {
     /// rust-analyzer is wrong.
     pub fn mistake(&mut self, what: impl Into<String>) -> Refusal {
         let span: Span = self.span();
-        match self.is_own_crate {
+        match self.is_local_crate {
             true => Refusal::mistake(what, span),
             false => Refusal::new(format!("code that rust-analyzer reads wrong: {}", what.into()), span),
         }

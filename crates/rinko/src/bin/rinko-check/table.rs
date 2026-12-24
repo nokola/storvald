@@ -1,13 +1,11 @@
 //! What came of all programs, on one page.
 
 use std::fmt::Write as _;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rustc_hash::FxHashMap;
 
 use crate::Outcome;
-use crate::make::Shared;
 use crate::programs::Program;
 use crate::run::Verdict;
 
@@ -16,7 +14,7 @@ type IsKind = fn(&Verdict) -> bool;
 /// How many reasons of each kind are named.
 const REASONS: usize = 45;
 
-pub fn table(outcomes: &[Outcome], left_out: &[Program], took: Duration, shared: &Shared) -> String {
+pub fn table(outcomes: &[Outcome], left_out: &[Program], took: Duration) -> String {
     let mut text = String::new();
     let count = |is_it: IsKind| outcomes.iter().filter(|one| is_it(&one.verdict)).count();
     let passed: usize = count(|it| *it == Verdict::Passed);
@@ -34,9 +32,8 @@ pub fn table(outcomes: &[Outcome], left_out: &[Program], took: Duration, shared:
     }
     let _ = writeln!(text, "\nleft out: {}", left_out.len());
     write_groups(&mut text, left_out.iter().map(|one| (one.left_out.unwrap_or_default().to_string(), one.name.as_str())));
-    let made: usize = shared.made_count.load(Ordering::Relaxed);
-    let per_piece = |total: u64| total as f64 / 1e6 / made.max(1) as f64;
-    let _ = writeln!(text, "\nmade {made} functions: steps {:.3} ms and code {:.3} ms each", per_piece(shared.build_nanoseconds.load(Ordering::Relaxed)), per_piece(shared.code_nanoseconds.load(Ordering::Relaxed)));
+    let (made, making): (usize, Duration) = (outcomes.iter().map(|one| one.functions).sum(), outcomes.iter().map(|one| one.making).sum());
+    let _ = writeln!(text, "\nmade {made} functions: {:.2} ms each", making.as_secs_f64() * 1e3 / made.max(1) as f64);
     text
 }
 

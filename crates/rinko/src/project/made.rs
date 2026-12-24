@@ -14,7 +14,7 @@ use super::bodies::{Names, SharedBodies, Shorts};
 use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
-use crate::world::{Instance, OwnType, Read, What};
+use crate::world::{Instance, LiveType, Read, What};
 
 #[derive(Default)]
 pub struct Made {
@@ -50,7 +50,7 @@ pub struct Made {
 }
 
 /// Types of the project, by name.
-pub type Types<'db> = FxHashMap<String, OwnType<'db>>;
+pub type Types<'db> = FxHashMap<String, LiveType<'db>>;
 
 struct KnownData {
     data: Arc<Data>,
@@ -504,7 +504,7 @@ pub fn kept(instance: Instance<'_>) -> KeptInstance {
     unsafe { mem::transmute(instance) }
 }
 
-pub fn kept_type(of: OwnType<'_>) -> OwnType<'static> {
+pub fn kept_type(of: LiveType<'_>) -> LiveType<'static> {
     // SAFETY: as `kept`.
     unsafe { mem::transmute(of) }
 }

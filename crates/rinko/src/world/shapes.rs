@@ -12,7 +12,7 @@ use crate::refusal::caught;
 
 /// A type of the project that the program has values of.
 #[derive(Clone, Debug)]
-pub struct OwnType<'db> {
+pub struct LiveType<'db> {
     /// As `World::type_name` writes it.
     pub name: String,
     pub shape: Shape,
@@ -49,23 +49,23 @@ pub struct FieldShape {
 impl<'db> World<'db> {
     /// The project's own types whose layout anyone asked this `World` for, but
     /// for those the source has no more.
-    pub fn own_types(&self) -> Vec<OwnType<'db>> {
+    pub fn live_types(&self) -> Vec<LiveType<'db>> {
         let asked: Vec<TypeLayout<'db>> = self.layouts.borrow().values().filter_map(|found| found.clone().ok()).collect();
-        asked.iter().filter(|one| self.is_live_adt(one.ty)).filter_map(|one| caught(|| Ok(self.own_type_of(one))).ok()?).collect()
+        asked.iter().filter(|one| self.is_live_adt(one.ty)).filter_map(|one| caught(|| Ok(self.live_type_of(one))).ok()?).collect()
     }
 
     /// `None`: it is no struct, union or enum, or does not compile.
-    pub fn own_type(&self, ty: Ty<'db>) -> Option<OwnType<'db>> {
-        self.own_type_of(&self.layout(ty).ok()?)
+    pub fn live_type(&self, ty: Ty<'db>) -> Option<LiveType<'db>> {
+        self.live_type_of(&self.layout(ty).ok()?)
     }
 
-    fn own_type_of(&self, of: &TypeLayout<'db>) -> Option<OwnType<'db>> {
+    fn live_type_of(&self, of: &TypeLayout<'db>) -> Option<LiveType<'db>> {
         let definition: Definition<'db> = self.definition(of.ty)?;
         let mut shape: Shape = self.shape(of)?;
         for (shape, variant) in shape.variants.iter_mut().zip(&definition.variants) {
             shape.number = variant.number;
         }
-        Some(OwnType { name: self.type_name(of.ty), shape, definition })
+        Some(LiveType { name: self.type_name(of.ty), shape, definition })
     }
 
     /// Whether a type that an older source had takes these arguments now too.

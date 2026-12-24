@@ -94,7 +94,7 @@ impl Project {
             let mut waiting: Vec<Ty<'_>> = self.declared(|item| if let ModuleDef::Adt(adt) = item { Some(AdtId::from(adt)) } else { None }).into_iter().filter_map(|id| type_of(world, id)).collect();
             let mut found: Types<'static> = FxHashMap::default();
             while let Some(ty) = waiting.pop() {
-                let Some(own) = world.own_type(ty) else { continue };
+                let Some(own) = world.live_type(ty) else { continue };
                 if !found.contains_key(&own.name) {
                     for field in own.definition.variants.iter().flat_map(|variant| &variant.fields) {
                         any_in(field.ty, &mut |part| {
