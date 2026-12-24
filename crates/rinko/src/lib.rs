@@ -1,5 +1,6 @@
 //! Runs a Rust project as you save it.
 
+pub mod ask;
 pub mod build;
 pub mod code;
 mod layouts;

@@ -86,7 +86,8 @@ pub enum Sampling {
     Pixel,
 }
 
-/// A side of a box: the one a thin line lies on (`Draw::Line`).
+/// A side of a box: the one a thin line lies on (`Draw::Line`), or the one a
+/// pane is moved to (`Runtime::move_pane_beside`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Top,

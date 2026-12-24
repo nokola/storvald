@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::claude_code::{Conversation, is_made_up};
 use crate::conversations::file_of;
+use crate::live_program::RINKO_VARIABLE;
 use crate::settings::write_whole;
 
 /// The folder of the sessions, from the project's folder.
@@ -213,17 +214,22 @@ pub fn sessions_of(project: &Path) -> Vec<Session> {
 /// folder `folder`: at its start, and again once its conversation was made
 /// short, Claude Code asks `storvald` (at `storvald_program`) for the
 /// session's notes. The variable `STORVALD` of all that `claude` runs is that
-/// program: a skill has Claude call it (`system/skills/see-pages`).
+/// program: skills have Claude call it (`system/skills/see-pages`). `rinko`: the
+/// one Storvald uses, which that program then uses too (`storvald live`).
 ///
 /// Needed in a file: a terminal's own rules for quotes would break them in
 /// the command.
 ///
 /// Returns the file, or why it could not be written.
-pub fn write_settings(folder: &Path, storvald_program: &Path) -> Result<PathBuf, String> {
+pub fn write_settings(folder: &Path, storvald_program: &Path, rinko: Option<&Path>) -> Result<PathBuf, String> {
     // Git Bash runs the command on Windows: with `/`, its quotes are plain.
     let text = |path: &Path| path.display().to_string().replace('\\', "/");
     let command: String = format!("\"{}\" {} \"{}\"", text(storvald_program), crate::call::SESSION_NOTES, text(folder));
-    let settings = serde_json::json!({ "env": { PROGRAM_VARIABLE: text(storvald_program) }, "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": command }] }] } });
+    let mut env = serde_json::json!({ PROGRAM_VARIABLE: text(storvald_program) });
+    if let Some(rinko) = rinko {
+        env[RINKO_VARIABLE] = text(rinko).into();
+    }
+    let settings = serde_json::json!({ "env": env, "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": command }] }] } });
     let file: PathBuf = folder.join("claude-settings.json");
     write_whole(&file, &settings)?;
     Ok(file)
@@ -349,12 +355,13 @@ mod tests {
     #[test]
     fn the_settings_ask_storvald_for_the_notes() {
         let folder: PathBuf = test_folder("settings");
-        let file: PathBuf = write_settings(&folder, Path::new(r"C:\Program Files\storvald.exe")).expect("written");
+        let file: PathBuf = write_settings(&folder, Path::new(r"C:\Program Files\storvald.exe"), Some(Path::new("/tools/rinko"))).expect("written");
         let settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).expect("there")).expect("JSON");
         let command: &str = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str().expect("a command");
         assert!(command.starts_with("\"") && command.contains("storvald.exe\" session-notes \"") && command.ends_with("\""), "{command}");
         assert!(!cfg!(windows) || !command.contains('\\'), "{command}");
         assert!(settings["env"]["STORVALD"].as_str().is_some_and(|program| program.ends_with("/storvald.exe") || !cfg!(windows)), "{settings}");
+        assert_eq!(settings["env"]["STORVALD_RINKO"], "/tools/rinko");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

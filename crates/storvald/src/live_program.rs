@@ -1,11 +1,14 @@
 //! Which program of a project can run live (`live_run`), and where Rinko is,
-//! the program that runs it.
+//! the program that runs it and is asked about it (`storvald live`).
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use toml::{Table, Value};
 
 use crate::kept_rinko::{KeptRinko, PROGRAM};
+use crate::programs::without_window;
+use crate::settings::data_folder;
 
 /// The environment variable with the file of a `rinko` to use before any
 /// other: for a person who works on Rinko.
@@ -118,6 +121,36 @@ fn member_folders(folder: &Path, manifest: &Table) -> Vec<PathBuf> {
     let left_out: Vec<PathBuf> = paths("exclude").into_iter().map(|path| folder.join(path)).collect();
     members.retain(|member| !left_out.contains(member));
     members
+}
+
+/// The command that asks the program that runs live in the folder it is called
+/// in.
+pub const LIVE: &str = "live";
+
+/// How `live` is written, for a call that is not.
+pub const LIVE_USAGE: &str = "storvald live \"<words>\", such as \"status\" or \"press save, wait 0.5, page\"";
+
+/// What Rinko answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answered {
+    pub said: String,
+    /// Why nothing was asked: no program runs live there.
+    pub trouble: String,
+    /// What was asked for is done.
+    pub is_done: bool,
+}
+
+/// Hands `words` to `rinko ask`, in the folder this command works in.
+///
+/// Returns why Rinko could not be asked.
+pub fn ask_live(words: &[String]) -> Result<Answered, String> {
+    let rinko: PathBuf = find_rinko(None, Some(&data_folder())).ok_or("Rinko, which runs a program live, is not on this PC.")?;
+    let mut command: Command = Command::new(&rinko);
+    command.arg("ask").args(words).stdin(Stdio::null());
+    without_window(&mut command);
+    let output = command.output().map_err(|why| format!("{}: {why}", rinko.display()))?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    Ok(Answered { said: text(&output.stdout), trouble: text(&output.stderr), is_done: output.status.success() })
 }
 
 /// The file of Rinko on this PC: the one `RINKO_VARIABLE` names, the one built in

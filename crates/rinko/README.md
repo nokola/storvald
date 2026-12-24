@@ -33,6 +33,19 @@ A package of yours that you rarely change can run at full speed too:
 compiled = ["my-physics"]
 ```
 
+## Ask the program
+
+From another terminal, in your project's folder:
+
+```
+rinko ask status
+rinko ask "press save, wait 0.5, picture target/look.png"
+```
+
+`status` says whether your last save is in, each mistake with its line, and the last panic. A TurboDot program also shows its open page as text (`page`), takes presses, letters and keys, and draws itself into a picture. `rinko` alone lists all of them.
+
+It listens on this PC alone, to whoever knows the secret word in `target/rinko/sessions`.
+
 ## What it doesn't do
 
 - Borrow errors: Rinko runs code that rustc refuses. `cargo check` stays the judge.
@@ -53,6 +66,8 @@ convert = "live::convert"  # puts a changed struct's new values in place
 ```
 
 Between two frames the library calls `rinko_player::connect()` and `Player::apply_waiting`.
+
+It can also answer `rinko ask`: `Player::take_asked` gives the words Rinko doesn't know itself, and `Player::answer` sends the answer, in the same frame or a later one.
 
 ## For an editor
 

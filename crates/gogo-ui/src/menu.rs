@@ -138,24 +138,10 @@ impl MenuKeys {
         let mut letters = rest.chars();
         let key: Key = match (letters.next(), letters.next()) {
             (Some(letter), None) => Key::Char(letter),
-            _ => match rest {
-                "Delete" => Key::Delete,
-                "Backspace" => Key::Backspace,
-                "Insert" => Key::Insert,
-                "Enter" => Key::Enter,
-                "Space" => Key::Char(' '),
-                "Home" => Key::Home,
-                "End" => Key::End,
-                "PageUp" => Key::PageUp,
-                "PageDown" => Key::PageDown,
-                "Left" => Key::Left,
-                "Right" => Key::Right,
-                "Up" => Key::Up,
-                "Down" => Key::Down,
-                _ => match rest.strip_prefix('F').and_then(|number| number.parse().ok()) {
-                    Some(number @ 1..=24) => Key::F(number),
-                    _ => return Err(format!("`keys={text}`: `{rest}` is no key — a letter or a digit, `F1` to `F24`, `Delete`, `Backspace`, `Insert`, `Enter`, `Space`, `Home`, `End`, `PageUp`, `PageDown`, `Left`, `Right`, `Up` or `Down`")),
-                },
+            // Escape, Tab and Menu have a use of their own in every program.
+            _ => match Key::NAMED.iter().find(|(name, key)| *name == rest && !matches!(key, Key::Escape | Key::Tab | Key::Menu)) {
+                Some((_, key)) => *key,
+                None => Key::function_key(rest).ok_or_else(|| format!("`keys={text}`: `{rest}` is no key — a letter or a digit, `F1` to `F24`, `Delete`, `Backspace`, `Insert`, `Enter`, `Space`, `Home`, `End`, `PageUp`, `PageDown`, `Left`, `Right`, `Up` or `Down`"))?,
             },
         };
         // Heard by a menu before the field that is typed in, a bare letter

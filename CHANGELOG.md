@@ -15,7 +15,10 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** beside the name of a Rust project runs its program, and changes
   it while it runs: save a file, and it goes on with the new code and the values
   it had. A TurboDot app runs in a pane, any other program beside Storvald. The
-  first press gets Rinko, the part that does it: about 10 MB, once.
+  first press gets Rinko, the part that does it: about 10 MB, once. A mistake's
+  file opens beside your app, and the pane says why the app had to start again.
+- **Claude can use your running app**: it reads the open page, presses, types
+  and takes a picture, without a build.
 - **Copy** beside a project's folder puts its path on the clipboard.
 - **+ New session** starts at once, and Claude names it.
 - **In a chat**, paste a picture into your message or drop picture files on it;

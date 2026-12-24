@@ -20,8 +20,11 @@
 //! - A struct whose fields changed is another one in memory: Rinko writes how
 //!   the new one is made of the old one, and `convert` does it to the state and
 //!   the pages the program holds.
+//! - `rinko ask` presses a button, reads the open page or takes its picture, in
+//!   the program that runs (`ask`).
 
 mod app;
+pub(crate) mod ask;
 mod code_state;
 mod page_calls;
 pub(crate) mod panic_box;
@@ -125,7 +128,7 @@ pub(crate) fn live_of<A: App>(program: &mut Program<A>) -> Option<&mut Program<L
 ///
 /// With nothing new it is two looks at a flag.
 ///
-/// Returns true when Rinko asks the program to end, as its close button does.
+/// Returns true when Rinko asks the program to end.
 pub(crate) fn between_frames(program: &mut Program<LiveApp>) -> bool {
     let has_news: bool = HAS_NEWS.load(Ordering::Relaxed) && HAS_NEWS.swap(false, Ordering::AcqRel);
     let mut shall_quit: bool = false;

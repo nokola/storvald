@@ -5,7 +5,7 @@ use std::thread::JoinHandle;
 
 use super::*;
 use crate::loader::tests::{ONE_AT_A_TIME, call_at};
-use crate::message::{DataKind, Function};
+use crate::message::{Asked, DataKind, Function};
 use crate::test_code::*;
 
 /// The other end: what Rinko would say and hear.
@@ -262,4 +262,27 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     }
     call_at(end_other);
     other.join().unwrap();
+}
+
+/// What somebody asks wakes a program with frames, also when it came before the
+/// first one, and is answered whenever the program is ready to.
+#[test]
+fn an_ask_waits_for_the_window_and_for_its_answer() {
+    let (mut rinko, player) = Rinko::start();
+    let asked = |number: u32, word: &str| Asked { number, words: vec![word.into()], folder: "/games".into() };
+    rinko.says(ToPlayer::Ask(asked(1, "page")));
+    let begun: Instant = Instant::now();
+    while player.state().asks.is_empty() {
+        assert!(begun.elapsed() < Duration::from_secs(20), "the ask does not come");
+        thread::yield_now();
+    }
+    let window: Window = Window::open(player);
+    rinko.says(ToPlayer::Ask(asked(2, "dance")));
+    window.woken.recv().unwrap();
+    assert_eq!([window.player.take_asked(), window.player.take_asked(), window.player.take_asked()], [Some(asked(1, "page")), Some(asked(2, "dance")), None]);
+
+    window.player.answer(2, Err("it can't".into()));
+    window.player.answer(1, Ok("a page".into()));
+    assert_eq!(rinko.hears(), FromPlayer::Answer { number: 2, text: "it can't".into(), is_done: false });
+    assert_eq!(rinko.hears(), FromPlayer::Answer { number: 1, text: "a page".into(), is_done: true });
 }

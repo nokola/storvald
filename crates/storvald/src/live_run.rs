@@ -50,7 +50,8 @@ enum News {
     Step(String),
     Started {},
     Changed { milliseconds: f32 },
-    StartsAgain { changed: Vec<String> },
+    StartsAgain(StartedAgain),
+    ChangesWait(Option<String>),
     Mistakes { all: Vec<Mistake>, is_held: bool },
     Printed { line: String },
     Panicked(Panic),
@@ -93,14 +94,15 @@ pub enum Stage {
     Over,
 }
 
-/// The last change that is in the running program.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Change {
-    /// How long Rinko took to make it.
-    pub milliseconds: f32,
-    /// The types whose values looked different, for which the program started
-    /// again. Empty: it ran on.
-    pub started_again_for: Vec<String>,
+/// Why the program started again at a change, with what it held forgotten.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StartedAgain {
+    /// The types that changed. Empty: the running program lost its values as
+    /// the change went in.
+    pub changed: Vec<String>,
+    /// Why it couldn't keep its values, in Rinko's words: names in backticks,
+    /// no full stop.
+    pub why: String,
 }
 
 /// What Rinko and the program said so far.
@@ -115,17 +117,20 @@ pub struct Said {
     pub is_stopped: bool,
     /// It waits for Rust, which the PC has not.
     pub needs_rust: bool,
-    pub change: Option<Change>,
-    /// Why the program starts again now, until the change comes that it does
-    /// so for.
-    pub(crate) starts_again_for: Vec<String>,
+    /// What Rinko is at while the program runs already, with the code it had
+    /// when it ran last: a change waits until that is done. `None`: it goes in.
+    pub changes_wait: Option<String>,
+    /// How long Rinko took to make the last change that is in the program.
+    pub change_ms: Option<f32>,
+    /// The program started again for the last change. `None`: it ran on.
+    pub started_again: Option<StartedAgain>,
     /// Every mistake there is now.
     pub mistakes: Vec<Mistake>,
     /// The program runs on as it was until they are gone.
     pub is_held: bool,
     /// The last panic, until the next change.
     pub panic: Option<Panic>,
-    /// What went wrong and is no mistake in the source, until the next change.
+    /// What is wrong and is no mistake in Rust: a page that can't be read.
     pub trouble: Option<String>,
     /// What the program printed, and what Rinko said as it failed.
     pub lines: VecDeque<String>,
@@ -135,7 +140,7 @@ pub struct Said {
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, change: None, starts_again_for: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
+        Said { stage: Stage::Prepares(String::new()), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
     }
 }
 
@@ -147,15 +152,24 @@ impl Said {
         match news {
             News::Step(step) => self.stage = Stage::Prepares(step),
             News::Started {} => self.program_starts(),
-            News::StartsAgain { changed } => {
+            News::StartsAgain(started_again) => {
                 self.program_starts();
-                self.starts_again_for = changed;
+                self.started_again = Some(started_again);
             }
             News::Changed { milliseconds } => {
+                // Rinko tells of the change right after the start it is the
+                // reason for. When the program lost its values as the change
+                // went in, it told of it before.
+                let is_reason: bool = self.change_ms.is_none() && self.started_again.as_ref().is_some_and(|again| !again.changed.is_empty());
+                if !is_reason {
+                    self.started_again = None;
+                }
                 self.program_starts();
-                self.change = Some(Change { milliseconds, started_again_for: std::mem::take(&mut self.starts_again_for) });
+                self.change_ms = Some(milliseconds);
             }
-            News::Mistakes { all, is_held } => (self.mistakes, self.is_held) = (all, is_held),
+            News::ChangesWait(step) => self.changes_wait = step,
+            // What is still wrong is said again after it.
+            News::Mistakes { all, is_held } => (self.mistakes, self.is_held, self.trouble) = (all, is_held, None),
             News::Printed { line } => self.keep_line(line),
             News::Panicked(panic) => self.panic = Some(panic),
             News::Ended { code } => self.stage = Stage::Ended(code),
@@ -170,7 +184,7 @@ impl Said {
             self.runs_since = Some(Instant::now());
         }
         self.has_run = true;
-        self.change = None;
+        self.change_ms = None;
         self.panic = None;
         self.trouble = None;
     }
@@ -363,6 +377,12 @@ impl LiveRun {
         self.app.guest().is_some_and(|guest| guest.process_id().is_some())
     }
 
+    /// Whether the program was built with another version of TurboDot than
+    /// Storvald, and is in a window of its own for that.
+    pub fn is_of_another_version(&self) -> bool {
+        self.app.guest().is_some_and(Guest::is_of_another_version)
+    }
+
     /// Whether the program has just begun to run, and may still show itself.
     pub fn may_show_itself(&self) -> bool {
         !self.has_shown_itself() && self.said().runs_since.is_some_and(|since| since.elapsed() < SHOWS_ITSELF_WITHIN)
@@ -380,6 +400,7 @@ impl LiveRun {
         }
         self.talk.tell(|said| {
             said.program_starts();
+            said.started_again = None;
             said.lines.clear();
         });
         self.ask("start_again");
@@ -465,19 +486,48 @@ mod tests {
         let panicked: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[{"name":"main","file":"src/main.rs","line":2}]}}"#, r#"{"ended":{"code":null}}"#]);
         assert_eq!((panicked.panic, panicked.stage), (Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9 }), Stage::Ended(None)));
         assert_eq!(said(&[r#"{"failed":"the disk is full"}"#]).trouble.as_deref(), Some("the disk is full"));
+        // The program runs all the time.
+        let mut waits: Said = said(&[r#"{"started":{"seconds":0.4}}"#, r#"{"changes_wait":"reads the source"}"#]);
+        assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reads the source")));
+        waits.take(r#"{"changes_wait":null}"#);
+        assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
         assert_eq!(said(&["Compiling moon", r#"{"new_news":1}"#]).stage, Stage::Prepares(String::new()), "passed over");
     }
 
     /// Red when a panic or a failure of the code before a change is still said
-    /// after it, or the reason for a start is lost with the change it was for.
+    /// after it.
     #[test]
     fn a_change_ends_what_went_wrong_before() {
-        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"starts_again":{"changed":["Game"]}}"#, r#"{"changed":{"functions":4,"milliseconds":80.5}}"#]);
-        assert_eq!((&changed.panic, &changed.trouble), (&None, &None));
-        assert_eq!(changed.change, Some(Change { milliseconds: 80.5, started_again_for: vec!["Game".to_string()] }));
-        let mut again: Said = changed;
-        again.take(r#"{"changed":{"functions":1,"milliseconds":3.0}}"#);
-        assert_eq!(again.change, Some(Change { milliseconds: 3.0, started_again_for: Vec::new() }));
+        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"changed":{"functions":4,"milliseconds":80.5}}"#]);
+        assert_eq!((changed.panic, changed.trouble, changed.change_ms), (None, None, Some(80.5)));
+        // A page put back as it was changes nothing in the program.
+        assert_eq!(said(&[r#"{"failed":"no"}"#, r#"{"mistakes":{"is_held":false,"all":[]}}"#]).trouble, None);
+    }
+
+    /// Red when the reason for a start is lost with the change it was for, or
+    /// is still said after the next one, which the program ran on with.
+    #[test]
+    fn a_start_has_its_reason_until_the_next_change() {
+        const CHANGED: &str = r#"{"changed":{"functions":4,"milliseconds":80.5}}"#;
+        const NEXT: &str = r#"{"changed":{"functions":1,"milliseconds":3.0}}"#;
+        let reason = |said: &Said| said.started_again.as_ref().map(|again| (again.changed.join(" "), again.why.clone()));
+        // Known before the change goes in: told of the start, then the change.
+        let mut before: Said = said(&[CHANGED, r#"{"starts_again":{"changed":["app::Game"],"why":"`Instant` has no `Default`"}}"#]);
+        let why: Option<(String, String)> = Some(("app::Game".to_string(), "`Instant` has no `Default`".to_string()));
+        assert_eq!((reason(&before), before.change_ms), (why.clone(), None));
+        before.take(CHANGED);
+        assert_eq!((reason(&before), before.change_ms), (why, Some(80.5)));
+        before.take(NEXT);
+        assert_eq!((reason(&before), before.change_ms), (None, Some(3.0)));
+
+        // Known as it goes in: told of the change, then the start.
+        for start in [&[][..], &[r#"{"started":{"seconds":0.1}}"#]] {
+            let mut after: Said = said(&[CHANGED, r#"{"starts_again":{"changed":[],"why":"no frames"}}"#]);
+            start.iter().for_each(|line| after.take(line));
+            assert_eq!((reason(&after), after.change_ms), (Some((String::new(), "no frames".to_string())), None));
+            after.take(NEXT);
+            assert_eq!((reason(&after), after.change_ms), (None, Some(3.0)));
+        }
     }
 
     /// Red when "Stop" leaves a program there that hangs outside its own

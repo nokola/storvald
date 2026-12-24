@@ -1,0 +1,229 @@
+//! `rinko ask`, with no Rinko and no window: the test asks, and does the loop's
+//! part.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+use gogo_ui::Mods;
+use rinko_player::message::Asked;
+
+use super::*;
+use crate::live::ask::{Asks, ForLoop};
+use crate::{FileOnlyPage, PageWithFiles};
+
+const FORM: &str = r#"
+View formPage padding=10 {
+    Column card width=200, height=hug, spacing=10 {
+        Label title text="Note 1", height=20
+        Input noteText text="", placeholder_text="What to remember", width=200, height=30
+        Check urgent width=200, height=30 { Label text="Urgent" }
+        Button save text="Save it", width=60, height=30
+        Button drop text="Drop", width=60, height=30, disabled=true
+        Label unsaved text="Not saved", visibility=gone
+        List noteList width=200, height=60 {
+            empty { Label text="No notes yet" }
+            repeat notes as $note by $note.key {
+                ListItem width=fill, height=40 {
+                    Label text=$note.text
+                    Button remove text="Remove", width=60, height=20
+                }
+            }
+        }
+        Surface sky draw=commands, width=200, height=20
+    }
+}
+"#;
+
+type Answer = Result<String, String>;
+
+/// A program that runs live, and who asks it.
+struct Asker {
+    program: Program<LiveApp>,
+    asks: Asks,
+    /// What is asked, and what came back.
+    asked: Rc<RefCell<Vec<Asked>>>,
+    answers: Rc<RefCell<Vec<(u32, Answer)>>>,
+    /// What the loop was asked to draw.
+    pictures: Vec<PathBuf>,
+    /// The pages move all the time, as a game's do.
+    is_a_game: bool,
+}
+
+impl Asker {
+    fn of(program: Program<LiveApp>) -> Asker {
+        let asked: Rc<RefCell<Vec<Asked>>> = Rc::default();
+        let answers: Rc<RefCell<Vec<(u32, Answer)>>> = Rc::default();
+        let (from, to) = (asked.clone(), answers.clone());
+        let asks: Asks = Asks::new(move || from.borrow_mut().pop(), move |number, answer| to.borrow_mut().push((number, answer)));
+        Asker { program, asks, asked, answers, pictures: Vec::new(), is_a_game: false }
+    }
+
+    /// The form, with three made-up notes.
+    fn on_the_form() -> Asker {
+        let compiled = gogo_ui::compile(FORM, &|_| None);
+        assert!(!gogo_ui::has_errors(&compiled.diags), "{:?}", compiled.diags);
+        let no_folders: [&std::path::Path; 0] = [];
+        let page: FileOnlyPage = FileOnlyPage::with_files(PageWithFiles::read(compiled, &no_folders)).with_sample_rows(3);
+        let program: Program<AppState> = Program::new(&ui::BUILT, AppState { presses: 0, drops: Rc::default() }, page).expect("the form can be shown");
+        set_functions(Some(AppFunctions::of::<AppState>()));
+        let_code_run();
+        let mut asker: Asker = Asker::of(live_program(program));
+        frame(&mut asker.program);
+        asker
+    }
+
+    /// Asks, and draws frames until the answer is there. Returns it.
+    fn ask(&mut self, words: &[&str]) -> Answer {
+        self.asked.borrow_mut().push(Asked { number: 7, words: words.iter().map(|word| word.to_string()).collect(), folder: "/games".to_string() });
+        for _ in 0..1000 {
+            let is_moving: bool = frame(&mut self.program) || self.is_a_game;
+            if self.asks.is_busy() {
+                match self.asks.go_on(&mut self.program, is_moving, true) {
+                    Some(ForLoop::Key(key, mods)) => self.program.key(key, mods),
+                    Some(ForLoop::Text(text)) => _ = self.program.end_compose(&text),
+                    Some(ForLoop::Picture(file)) => {
+                        self.pictures.push(file);
+                        self.asks.picture_saved(Ok((480, 800)));
+                    }
+                    Some(ForLoop::Pressed) | None => {}
+                }
+            }
+            if let Some((number, answer)) = self.answers.borrow_mut().pop() {
+                assert_eq!(number, 7);
+                return answer;
+            }
+            if self.is_a_game {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        panic!("no answer to {words:?}");
+    }
+
+    fn told(&mut self, words: &[&str]) -> String {
+        self.ask(words).unwrap_or_else(|why| panic!("{words:?}: {why}"))
+    }
+
+    fn refused(&mut self, words: &[&str]) -> String {
+        self.ask(words).expect_err("it can't be done")
+    }
+}
+
+/// Each box that says something, with its name, what it says and where it is,
+/// under the named ones it is in.
+#[test]
+fn a_page_is_told_in_short_lines() {
+    let mut asker = Asker::on_the_form();
+    let page: String = asker.told(&["page"]);
+    let lines: Vec<&str> = page.lines().collect();
+    assert_eq!(
+        lines[..8],
+        [
+            "formPage Page 0,0 480x800",
+            " card 10,10 200x280",
+            // A drawing says nothing, and is there: a game is one.
+            "  sky 10,270 200x20",
+            "  title Text \"Note 1\" 10,10 200x20",
+            "  noteText Field \"Note 1\" \"\" 10,40 200x30",
+            "  urgent Check \"Urgent\" off 10,80 200x30",
+            "  save Button \"Save it\" 10,120 60x30",
+            "  drop Button \"Drop\" disabled 10,160 60x30",
+        ],
+        "{page}"
+    );
+    assert!(lines[8].starts_with("  noteList ") && page.contains("\n    notes/1/remove Button \"Remove\" 10,240 60x20\n"), "{page}");
+    assert!(!page.contains("unsaved"), "it does not show: {page}");
+    assert_eq!(asker.told(&["page", "save"]), "save Button \"Save it\" 10,120 60x30");
+}
+
+/// A press, letters and a key do what the person's do, and the next look at the
+/// page shows it.
+#[test]
+fn a_press_and_letters_reach_the_page() {
+    let mut asker = Asker::on_the_form();
+    assert_eq!(asker.told(&["press", "urgent"]), "Pressed urgent.");
+    assert!(asker.told(&["page", "urgent"]).starts_with("urgent Check \"Urgent\" on "));
+    assert_eq!(asker.refused(&["type", "Milk"]), "Nothing here takes letters now. Press a field first.");
+    asker.told(&["press", "noteText"]);
+    assert_eq!(asker.told(&["type", "Milk,", "eggs"]), "Typed \"Milk, eggs\".");
+    assert_eq!(asker.told(&["key", "backspace"]), "Pressed backspace.");
+    let field: String = asker.told(&["page", "noteText"]);
+    assert!(field.contains("\"Milk, egg\"") && field.ends_with(" has the keyboard"), "{field}");
+    // By the words on it, and by its place.
+    asker.told(&["press", "urgent"]);
+    asker.told(&["press", "URGENT"]);
+    assert!(asker.told(&["page", "urgent"]).contains(" on "));
+    asker.told(&["press", "20,95"]);
+    assert!(asker.told(&["page", "urgent"]).contains(" off "));
+}
+
+/// What can't be done says why, with what there is instead.
+#[test]
+fn what_cannot_be_done_says_why() {
+    let mut asker = Asker::on_the_form();
+    assert_eq!(asker.refused(&["press", "send"]), "Nothing here is called `send`. There is sky, noteText, urgent, save, drop, \"Text 1\", notes/0/remove, \"Text 2\", notes/1/remove, \"Text 3\", notes/2/remove.");
+    assert_eq!(asker.told(&["press", "sky"]), "Pressed sky.");
+    assert_eq!(asker.refused(&["press", "drop"]), "`drop` is disabled.");
+    assert_eq!(asker.refused(&["press", "unsaved"]), "`unsaved` is on the page and does not show.");
+    assert_eq!(asker.refused(&["press", "remove"]), "3 boxes are called `remove`: notes/0/remove, notes/1/remove, notes/2/remove.");
+    assert_eq!(asker.told(&["press", "notes/2/remove"]), "Pressed notes/2/remove.");
+    assert!(asker.refused(&["dance"]).starts_with("`dance` is nothing this program knows. There is `page`"));
+    assert!(asker.refused(&["key", "Enterr"]).starts_with("`Enterr` is no key."));
+    assert!(asker.refused(&["key", "Win+S"]).starts_with("`Win` is no key that is held"));
+    assert_eq!(asker.refused(&["picture", "look.jpg"]), "`picture look.jpg`: name a .png file.");
+}
+
+/// A picture goes to a place from the folder of who asked.
+#[test]
+fn a_picture_goes_where_the_asker_is() {
+    let mut asker = Asker::on_the_form();
+    assert_eq!(asker.told(&["picture", "target/look.png"]), "target/look.png (480x800)");
+    assert_eq!(asker.pictures, [PathBuf::from("/games").join("target/look.png")]);
+}
+
+/// A dialog that opens.
+struct Opens;
+
+impl Code for Opens {
+    type Handler = Pressed;
+    fn handle(_caught: &mut u32, host: &mut Host<'_, AppState>, _handler: Pressed) {
+        host.nav.go(GamePage::<Dialog>::NEW);
+    }
+}
+
+/// A press that opens a page says so once it is there. A drawing, which a
+/// reader can't press, hears a click.
+#[test]
+fn a_press_says_which_page_it_opened() {
+    let (program, _) = started::<Opens>();
+    let mut asker = Asker::of(program);
+    let name: String = asker.program.ui().page.str(asker.program.ui().page.nodes[NAMES.grid.index()].name).to_string();
+    let said: String = asker.told(&["press", &name]);
+    assert!(said.starts_with(&format!("Pressed {name}. Now on ")), "{said}");
+}
+
+/// A game never rests: a press is answered all the same, and a look right away.
+#[test]
+fn a_program_that_always_moves_answers() {
+    let mut asker = Asker::on_the_form();
+    asker.is_a_game = true;
+    asker.told(&["page"]);
+    let begun = std::time::Instant::now();
+    asker.told(&["press", "urgent"]);
+    assert!((400..2000).contains(&begun.elapsed().as_millis()), "{:?}", begun.elapsed());
+    let begun = std::time::Instant::now();
+    asker.told(&["page"]);
+    assert!(begun.elapsed().as_millis() < 300, "{:?}", begun.elapsed());
+}
+
+/// While the project's code is stopped by a panic, the page can be read, with
+/// the box that says why, and a press says that nothing hears it.
+#[test]
+fn code_that_panicked_is_not_pressed() {
+    let (program, _) = started::<Panics<1>>();
+    let mut asker = Asker::of(program);
+    let name: String = asker.program.ui().page.str(asker.program.ui().page.nodes[NAMES.grid.index()].name).to_string();
+    asker.told(&["press", &name]);
+    assert!(asker.told(&["page"]).contains("no star number"), "the box over the page is told too");
+    assert!(asker.refused(&["press", &name]).contains("until your next change"));
+    asker.program.key(gogo_ui::Key::Enter, Mods::NONE);
+}

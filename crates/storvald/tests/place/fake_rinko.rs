@@ -7,10 +7,13 @@
 //! - `rinko-says.txt`: a line there is one it says, as soon as the test has
 //!   written it. `!fails <words>` has it end with these last words, and
 //!   `!runs <file>` start that program, as Rinko starts the project's.
+//!   `!connects <version>` is a program of the project's that says it was built
+//!   with that version of `turbodot::inside`.
 //! - `rinko-hears.txt`: what it was started with, what it is told, and `end`
 //!   when it is told no more.
 
 use std::io::{BufRead, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::Duration;
@@ -45,6 +48,7 @@ fn main() {
                     std::process::exit(1);
                 }
                 Some(("!runs", file)) => program = Some(Command::new(file).spawn().expect("the program starts")),
+                Some(("!connects", version)) => connect(version),
                 _ => println!("{line}"),
             }
         }
@@ -54,4 +58,14 @@ fn main() {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// Says hello to Storvald, as a program that starts inside it does.
+fn connect(version: &str) {
+    let address: String = std::env::var("TURBODOT_INSIDE").expect("Storvald says where it listens");
+    let (port, word) = address.split_once(':').expect("a port and a word");
+    let mut storvald: TcpStream = TcpStream::connect(("127.0.0.1", port.parse::<u16>().expect("a number"))).expect("Storvald listens");
+    writeln!(storvald, "{{\"Hello\":{{\"word\":\"{word}\",\"version\":{version},\"process_id\":1}}}}").expect("Storvald hears it");
+    // Until Storvald has read it.
+    let _ = std::io::BufReader::new(storvald).read_line(&mut String::new());
 }

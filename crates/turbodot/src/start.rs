@@ -910,6 +910,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// by itself, and a page gets them together.
     dropped_files: Vec<PathBuf>,
     ui: Ui<A>,
+    /// What `rinko ask` wants of the program.
+    #[cfg(feature = "live")]
+    asks: crate::live::ask::Asks,
     /// Clock for the time of a pointer sample from winit
     /// (`touch_from_winit`).
     touch_clock: Instant,
@@ -1054,6 +1057,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             cursor: PointPx::ZERO,
             dropped_files: Vec::new(),
             ui,
+            #[cfg(feature = "live")]
+            asks: crate::live::ask::Asks::of_rinko(),
             touch_clock: Instant::now(),
             takes_touch_from_device,
             device_touch_samples: Vec::with_capacity(64),
@@ -1372,8 +1377,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if let Some(color) = self.ui.program.first_page_background() {
             return [color.0[0], color.0[1], color.0[2]];
         }
-        let behind: wgpu::Color = self.options.background;
-        [behind.r, behind.g, behind.b].map(|part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+        rgb_of(self.options.background)
     }
 
     /// The loop's own stack. `None` for the program: it has no stack to
@@ -3007,8 +3011,49 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     fn take_live_news(&mut self) {
         let Some(program) = crate::live::live_of(&mut self.ui.program) else { return };
         if crate::live::between_frames(program) {
-            self.carry_out_window_ask(WindowAsk::AskToClose);
+            // With no question of a page's (`Page::may_close`): Rinko ends the
+            // program after a while, answered or not, and what was not saved by
+            // then is lost.
+            self.carry_out_window_ask(WindowAsk::Close);
         }
+        if self.asks.is_busy() {
+            self.carry_out_live_asks();
+        }
+    }
+
+    /// Goes on with what `rinko ask` wants of the program (`live::ask`).
+    #[cfg(feature = "live")]
+    fn carry_out_live_asks(&mut self) {
+        use crate::live::ask::ForLoop;
+        self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+        let is_moving: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.ui.program.needs_frames();
+        let can_draw: bool = self.gfx.is_some() || self.gpu_refused;
+        let Some(program) = crate::live::live_of(&mut self.ui.program) else { return };
+        match self.asks.go_on(program, is_moving, can_draw) {
+            Some(ForLoop::Pressed) => self.after_program_input(),
+            Some(ForLoop::Key(key, mods)) => self.key_pressed(key, mods),
+            Some(ForLoop::Text(text)) => self.input_method(winit::event::Ime::Commit(text)),
+            Some(ForLoop::Picture(file)) => {
+                let saved: Result<(u32, u32), String> = self.save_picture(&file);
+                self.asks.picture_saved(saved);
+            }
+            None => {}
+        }
+    }
+
+    /// Draws the pages as they are now into a PNG file, of the window's size.
+    ///
+    /// Returns how many pixels it is wide and high.
+    #[cfg(feature = "live")]
+    fn save_picture(&mut self, file: &std::path::Path) -> Result<(u32, u32), String> {
+        let gfx: &Gfx = self.gfx.as_ref().ok_or("There is no graphics card to draw a picture with.")?;
+        let picture: crate::Picture = gfx.core.program_gpu.draw_program_with_host_pages(&mut self.ui.program, &self.ui.stack)?;
+        // The window's renderer needs again what the picture's own one was
+        // handed.
+        self.ui.program.forget_uploads();
+        let picture: crate::Picture = picture.over(rgb_of(self.options.background));
+        picture.save_png(file)?;
+        Ok((picture.width, picture.height))
     }
 
     fn redraw(&mut self) {
@@ -3299,6 +3344,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 /// Needed so the work takes a small share of one CPU core, and a touch
 /// that comes meanwhile waits a piece at most.
 const IDLE_PIECE_GAP: Duration = Duration::from_millis(5);
+
+fn rgb_of(color: wgpu::Color) -> [u8; 3] {
+    [color.r, color.g, color.b].map(|part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
 
 /// How long a loop that turns without rest waits for the frame it asked for
 /// before it asks again (`Loop::ask_again_for_a_lost_frame`).

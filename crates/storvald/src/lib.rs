@@ -576,7 +576,7 @@ impl AppState {
 
     /// What starts `claude`, for a thread to have.
     fn claude_starter(&self) -> ClaudeStarter {
-        ClaudeStarter { programs: self.programs.clone(), claude_folder: self.claude_folder.clone(), data_folder: self.data_folder.clone() }
+        ClaudeStarter { programs: self.programs.clone(), claude_folder: self.claude_folder.clone(), data_folder: self.data_folder.clone(), rinko: self.rinko() }
     }
 
     /// As `ClaudeStarter::start`.
@@ -941,6 +941,8 @@ struct ClaudeStarter {
     programs: Option<Arc<dyn Programs>>,
     claude_folder: Option<PathBuf>,
     data_folder: Option<PathBuf>,
+    /// The Rinko `claude` asks a program that runs live with.
+    rinko: Option<PathBuf>,
 }
 
 impl ClaudeStarter {
@@ -974,7 +976,7 @@ impl ClaudeStarter {
         let folder: PathBuf = session.path(project);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
-        let settings: PathBuf = write_settings(&folder, &storvald)?;
+        let settings: PathBuf = write_settings(&folder, &storvald, self.rinko.as_deref())?;
         let start_of = match shown_in {
             ShownIn::Chat => session_in_chat,
             ShownIn::Terminal => session_in_terminal,

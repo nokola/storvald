@@ -2,6 +2,8 @@
 //! versions of a page, and puts the second in the first one's place between two
 //! frames, as Rinko does.
 
+mod asks;
+
 use std::any::type_name;
 use std::cell::Cell;
 use std::marker::PhantomData;

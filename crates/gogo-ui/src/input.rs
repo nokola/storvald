@@ -1217,6 +1217,34 @@ pub enum Key {
     Menu,
 }
 
+impl Key {
+    /// The keys that have a name, as a person writes them. The others are
+    /// written as they are: `s`, `7`, `F2`.
+    pub const NAMED: [(&'static str, Key); 16] = [
+        ("Delete", Key::Delete),
+        ("Backspace", Key::Backspace),
+        ("Insert", Key::Insert),
+        ("Enter", Key::Enter),
+        ("Space", Key::Char(' ')),
+        ("Home", Key::Home),
+        ("End", Key::End),
+        ("PageUp", Key::PageUp),
+        ("PageDown", Key::PageDown),
+        ("Left", Key::Left),
+        ("Right", Key::Right),
+        ("Up", Key::Up),
+        ("Down", Key::Down),
+        ("Escape", Key::Escape),
+        ("Tab", Key::Tab),
+        ("Menu", Key::Menu),
+    ];
+
+    /// The function key of that name: `F1` to `F24`.
+    pub fn function_key(name: &str) -> Option<Key> {
+        name.strip_prefix('F')?.parse().ok().filter(|number| (1..=24).contains(number)).map(Key::F)
+    }
+}
+
 /// How a press picks a row of a List or a Tree with `select=many`
 /// (`Input::press_row`). Under `select=one` every press is `Flip`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use turbodot::gogo::{ImageKey, Key, Mods};
+use turbodot::gogo::{ImageKey, Key, Mods, Side};
 use turbodot::prelude::*;
 
 use crate::ai_files::{AiFiles, AiFolders, path_text};
@@ -1621,6 +1621,37 @@ impl ProjectPage {
         if has_page {
             self.give_keyboard(host, &path);
         }
+    }
+
+    /// As `go_to`, with the pane at `beside`, where the person is, still in view:
+    /// the file opens in another group of tabs, or in a new one when there is
+    /// none.
+    pub fn go_beside(&mut self, host: &mut Host<AppState>, beside: &str, path: String, line: Option<PlaceToShow>) {
+        let is_open: bool = self.open_files.contains(&path);
+        if !is_open && !self.can_open(&path) {
+            return;
+        }
+        let pane_of = |host: &Host<AppState>, path: &str| ProjectPage::box_of(host, path).map(|(pane, _)| pane);
+        // Each group shows one pane.
+        let shows = |open: &&String| *open != beside && pane_of(host, open).is_some_and(|pane| host.ui.is_pane_shown(pane));
+        let other: Option<&String> = self.open_files.iter().filter(shows).max_by_key(|open| PaneKind::of(open) == PaneKind::File);
+        // The group used last is that of `beside`.
+        let is_behind: bool = pane_of(host, &path).is_some_and(|pane| host.ui.is_new_pane_beside(pane));
+        if let Some(other) = other.filter(|_| !is_open) {
+            // Now that one is, and a new pane opens in it.
+            host.ui.pick_tab(NAMES.panes, &Pane::File(ItemKey::Str(other.clone())));
+        } else if !is_open || is_behind {
+            if !is_open {
+                self.open_files.push(path.clone());
+                self.temporary_files.push(path.clone());
+                self.show_open_files(host);
+            }
+            if let (Some(pane), Some(beside)) = (pane_of(host, &path), pane_of(host, beside)) {
+                let is_wide: bool = host.ui.layout().map(|layout| layout.rect(beside)).is_none_or(|room| room.w >= room.h);
+                host.ui.move_pane_beside(pane, beside, if is_wide { Side::Right } else { Side::Bottom });
+            }
+        }
+        self.go_to(host, path, line);
     }
 
     /// Opens the file at `path` that a link in an open one leads to, when

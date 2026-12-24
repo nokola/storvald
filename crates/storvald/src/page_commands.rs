@@ -258,7 +258,7 @@ pub fn draw(page: &DrawPage, works_in: &Path) -> Result<String, String> {
         program.frame(page.size, passed);
     }
     let gpu: Gpu = Gpu::new().ok_or("no graphics card can draw here")?;
-    let picture: Picture = over(gpu.draw_program(&mut program)?, BEHIND);
+    let picture: Picture = gpu.draw_program(&mut program)?.over(BEHIND);
     let out: PathBuf = match &page.out {
         Some(out) => works_in.join(out),
         None => pictures_folder(&project)?.join(picture_name(&path, page)),
@@ -285,16 +285,4 @@ fn picture_name(path: &str, page: &DrawPage) -> String {
     let picks: String = [&page.theme, &page.arrangement].into_iter().flatten().map(|pick| format!("-{pick}")).collect();
     let path: &str = path.rsplit_once('.').map_or(path, |(name, _)| name);
     format!("{}-{}x{}{picks}.png", path.replace('/', "-"), page.size.w.0, page.size.h.0)
-}
-
-/// `picture` over a background of `color`.
-fn over(mut picture: Picture, color: [u8; 3]) -> Picture {
-    for pixel in picture.pixels.Bytes.as_chunks_mut::<4>().0 {
-        let alpha: u32 = u32::from(pixel[3]);
-        for (part, behind) in pixel.iter_mut().zip(color) {
-            *part = ((u32::from(*part) * alpha + u32::from(behind) * (255 - alpha) + 127) / 255) as u8;
-        }
-        pixel[3] = 255;
-    }
-    picture
 }

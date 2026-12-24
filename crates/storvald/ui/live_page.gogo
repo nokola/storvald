@@ -4,7 +4,8 @@
 uses "look.gogo"
 uses "needed_line.gogo"
 
-// The mistakes: a line each, its place a link.
+// The mistakes, a line each with its place as a link, and why the program
+// started again.
 text_theme MistakeText spacing=4 {
     code font="res://assets/Roboto Mono Regular.ttf"
     link font_color=$accent
@@ -49,6 +50,9 @@ View livePage background=$back {
             font_size=12, font_color=$warn, text_theme=MistakeText, visibility=gone, on:run_activate=MistakePressed
         Label held text="The app runs on as it was until this is fixed.", width=fill, wrap=true, padding_bottom=8, padding_left=16, padding_right=16,
             font_size=12, font_color=$dim, visibility=gone
+        // What the person did in the program is gone: this says why.
+        Document whyAgain width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
+            font_size=12, font_color=$dim, text_theme=MistakeText, visibility=gone
         Layers room width=fill, height=fill {
             // Around a screen picked: the program's background may be the
             // pane's own. The code writes its size.

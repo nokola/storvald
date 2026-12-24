@@ -72,6 +72,19 @@ impl Picture {
         bytes
     }
 
+    /// The picture over a background of `color` (red, green, blue): nothing
+    /// shows through it any more.
+    pub fn over(mut self, color: [u8; 3]) -> Picture {
+        for pixel in self.pixels.Bytes.as_chunks_mut::<4>().0 {
+            let alpha: u32 = u32::from(pixel[3]);
+            for (part, behind) in pixel.iter_mut().zip(color) {
+                *part = ((u32::from(*part) * alpha + u32::from(behind) * (255 - alpha) + 127) / 255) as u8;
+            }
+            pixel[3] = 255;
+        }
+        self
+    }
+
     /// Writes the picture as a PNG file, making the folders above it.
     ///
     /// Returns why the file could not be written.

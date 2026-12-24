@@ -86,6 +86,11 @@ seven other builds running):
 | a mistake, then its mend | the app runs on | - |
 | a panic, then its mend | the picture stays, with a box over it | - |
 
+How busy the PC is decides these. The same edit of a function's body, five
+times in a row (evening of 2026-12-23): 18 and 20 ms between other people's
+builds, 250 and 590 ms during them, always for one function made anew. So
+the numbers above are worth little until they are taken on a quiet PC.
+
 **Live code is far too slow (found 2026-12-23, the first time it was
 measured, `crates/rinko/tests/speed.rs`).** RK18 wants at most 3 times a
 release:
@@ -114,7 +119,9 @@ A start of the app template with its crates built (release Rinko, PC at
 100 %): 20 s, of which cargo 2 s, build scripts 3 s, reading 1.5 s, all
 names and trait implementations of 287 crates 12 s, machine code of 1,869
 functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
-names would. Before all cores did the names it took 40 to 62 s. A new
+names would. Since a panic drops what it passes (`143a1fd0`) a start makes
+12,923 pieces in place of 1,869, most of them drops of types that compiled
+crates own: w3 looks at calling the compiled ones. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
 Rinko runs a project live on Linux too (GitHub's first run of `rinko.yml`,
@@ -136,13 +143,13 @@ Written side by side, each in a copy of the repository under
 
 | Copy | Part | State |
 |---|---|---|
-| w1 | `crates/rinko/src/build`: a function's steps | joined, `async` too: a future that waits goes on with the new code while it keeps the same values, else with its old code to its end; next: which values a panic drops (RK19 #5) |
-| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: the player's half of a panic's drops, then the best code for functions that run often |
-| w3 | the player and its build | joined: one `rinko-player`, one build of a crate, old code freed; next: a check at each start that types lie in memory as this rustc lays them (RK14) |
-| w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live |
-| w5 | `turbodot::inside`: a program's picture in another's window | joined, also without a graphics card and with an input method; next: RK21, Rinko in Storvald's releases |
+| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: a value used after it was moved is a mistake, then steps kept from one edit to the next |
+| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
+| w3 | the player and its build | joined, with the check of memory layouts at each start; next: a start with the code of last time, one build folder for all projects, then a faster first start |
+| w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
+| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; next: macOS, Rinko's own tests on GitHub, `rinko-player` ready for crates.io |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
-| w7 | Storvald's **Run live** (RK9) | joined; next: `rinko ask` and `storvald live` for Claude (RK11), the reason beside "Started again" |
+| w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
 
 After them: the templates live end to end (RK18), a program's pages as you
 type, values beside the line, **Play again** (RK10).
@@ -553,6 +560,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 22 | Each push that changes Rinko publishes it into the pre-release, for each system where it passed its trial (`rinko.yml`) | As Storvald itself; people with **Pre-release** picked try it first | the job `publish` in `rinko.yml` |
   | 23 | One way to make machine code, the best one, in place of a quick first one and a better one behind it | A round takes 0.1 ms a function longer, which nobody feels, and there is one thing to maintain | - |
   | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own that only ever adds functions (being built) | Else each new TurboDot would lock older apps out of **Run live** | - |
+  | 25 | `storvald live` presses and types in the window you have open, and the skill tells Claude to press nothing that deletes, buys or sends, and to type over nothing of yours | One app, one state: you see what Claude does. A second, hidden one would show Claude another state than yours | a run of its own for Claude |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -652,6 +660,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     person in a terminal.
   - `storvald live <words>` finds Rinko and hands the words on. A skill tells
     Claude about it, only in a project that runs live.
+  - SHIPPED (2026-12-23): `rinko ask`, `storvald live`, the skill `see-live`.
+    Other than above: each session has a file of its own,
+    `target/rinko/sessions/<port>.json`, so a project can run twice. No line
+    `ask` in `Cargo.toml`: a program that takes the words out
+    (`Player::take_asked`) answers them, any other says that it can't. In
+    Storvald a mistake's file opens beside the app, not over it, and the pane
+    says why the app had to start again. Checks: `crates/rinko/tests/ask.rs`,
+    `turbodot/src/live/tests/asks.rs`, `storvald/tests/live.rs`.
+    Still to do: `storvald live test` (with `rinko test`), and the skill only
+    where something runs live.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust

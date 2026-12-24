@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::key_folder::{self, KEY_FOLDER};
+use crate::live_program::{LIVE, LIVE_USAGE};
 use crate::page_commands::{CHECK_PAGES, DRAW_PAGE, DRAW_USAGE, DrawPage};
 
 /// The command Claude Code runs at a session's start (`sessions`).
@@ -29,6 +30,8 @@ pub enum Call {
     CheckPages(Vec<PathBuf>),
     /// `draw-page <file.gogo> …`: draw a page into a picture file.
     DrawPage(DrawPage),
+    /// `live <words>`: ask the program that runs live in this folder.
+    Live(Vec<String>),
     /// `key-folder [<folder>]`: say where the person keeps their signing keys,
     /// or keep that folder for them (`key_folder`).
     KeyFolder(Option<PathBuf>),
@@ -54,6 +57,8 @@ impl Call {
         match args {
             [name, places @ ..] if name == CHECK_PAGES => return Call::CheckPages(places.iter().map(PathBuf::from).collect()),
             [name, words @ ..] if name == DRAW_PAGE => return DrawPage::parse(words).map_or_else(|why| Call::Misused(format!("{why}\n{DRAW_USAGE}")), Call::DrawPage),
+            [name] if name == LIVE => return Call::Misused(format!("ask for something\n{LIVE_USAGE}")),
+            [name, words @ ..] if name == LIVE => return Call::Live(words.to_vec()),
             [name] if name == KEY_FOLDER => return Call::KeyFolder(None),
             [name, folder] if name == KEY_FOLDER => return Call::KeyFolder(Some(PathBuf::from(folder))),
             [name, ..] if name == KEY_FOLDER => return Call::Misused(format!("put quotes around the folder\n{}", key_folder::USAGE)),
@@ -118,6 +123,14 @@ mod tests {
         assert_eq!(call(&["check-pages", "ui", "a.gogo"]), Call::CheckPages(vec![PathBuf::from("ui"), PathBuf::from("a.gogo")]));
         assert!(matches!(call(&["draw-page", "a.gogo"]), Call::DrawPage(page) if page.file.to_str() == Some("a.gogo")));
         assert!(matches!(call(&["draw-page"]), Call::Misused(why) if why.starts_with("name a .gogo file\nstorvald draw-page <file.gogo>")));
+    }
+
+    /// The words go on as they are: Rinko and the program know them.
+    #[test]
+    fn a_program_that_runs_live_is_asked() {
+        assert_eq!(call(&["live", "press save, page"]), Call::Live(vec!["press save, page".to_string()]));
+        assert_eq!(call(&["live", "start", "again"]), Call::Live(vec!["start".to_string(), "again".to_string()]));
+        assert!(matches!(call(&["live"]), Call::Misused(why) if why.starts_with("ask for something\nstorvald live ")));
     }
 
     #[test]

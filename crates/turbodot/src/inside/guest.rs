@@ -188,6 +188,16 @@ impl Guest {
         self.link.news().process_id
     }
 
+    /// Whether the program was built with a version of TurboDot that says other
+    /// things than this one, so that it can't be shown here: it is a program of
+    /// its own, in a window of its own.
+    ///
+    /// Needed to tell its user why the box stays empty: `place` is `Starting`,
+    /// or `Waiting`.
+    pub fn is_of_another_version(&self) -> bool {
+        self.link.news().is_of_another_version
+    }
+
     /// The standard input of `command`, when that said `Stdio::piped()`. The
     /// second call gives `None`.
     pub fn take_stdin(&mut self) -> Option<ChildStdin> {

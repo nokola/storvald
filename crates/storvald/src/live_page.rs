@@ -19,8 +19,9 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_run::{Change, GETS_RINKO, LiveRun, Said, Stage};
+use crate::live_run::{GETS_RINKO, LiveRun, Said, Stage, StartedAgain};
 use crate::needed::{self, Missing, Needed};
+use crate::pane_kind::LIVE_PATH;
 use crate::project_files::key_of;
 use crate::project_page::ProjectPage;
 use crate::screen_size::{fit_in, picks_are_settings, screen_of};
@@ -35,6 +36,10 @@ const EDGE: Epx = Epx(1.0);
 
 /// The step of Rinko that takes long, in its own words.
 const BUILDS_THE_CRATES: &str = "builds the crates the project uses";
+
+/// What to do about a program Storvald can't show. Storvald and TurboDot come
+/// out together, with one number.
+const OF_ANOTHER_VERSION: &str = concat!("The app opened a window of its own: it was built with another version of TurboDot than Storvald. To see it here, use turbodot ", env!("CARGO_PKG_VERSION"), " in its Cargo.toml.");
 
 /// A line break inside a Markdown paragraph: two spaces at a line's end.
 const HARD_BREAK: &str = "  \n";
@@ -53,6 +58,8 @@ struct Look {
     place: Option<GuestPlace>,
     /// The program has no window: what it prints takes all the room.
     is_console: bool,
+    /// The program can't be shown here (`LiveRun::is_of_another_version`).
+    is_of_another_version: bool,
     picks: LiveLook,
     missing: Missing,
 }
@@ -97,9 +104,10 @@ impl LivePage {
         let was_console: bool = self.look.is_some_and(|look| look.is_console);
         let is_undecided: bool = run.place().is_none() || may_show_itself;
         let is_ready: bool = !matches!(said.stage, Stage::Prepares(_));
-        let is_console: bool = is_ready && !run.has_shown_itself() && (was_console || !is_undecided);
-        self.waits_for_window = may_show_itself && !is_console;
-        let look: Look = Look { version: said.version, place: run.place(), is_console, picks: host.app.settings.live, missing: host.app.missing };
+        let is_of_another_version: bool = run.is_of_another_version();
+        let is_console: bool = is_ready && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
+        self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
+        let look: Look = Look { version: said.version, place: run.place(), is_console, is_of_another_version, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -163,7 +171,7 @@ impl LivePage {
 
 /// Shows how far the run is, what can be done with it, and what it printed.
 fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
-    let Look { place, is_console, picks, .. } = *look;
+    let Look { place, is_console, is_of_another_version, picks, .. } = *look;
     let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
     let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
     let is_prepared: bool = matches!(said.stage, Stage::Prepares(_)) && !said.is_stopped;
@@ -185,6 +193,11 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
 
+    let why_again: String = said.started_again.as_ref().filter(|_| runs).map(start_in_markdown).unwrap_or_default();
+    if host.ui.source_of(NAMES.why_again) != Some(&why_again) {
+        host.ui.set_markdown(NAMES.why_again, &why_again);
+    }
+    host.ui.set_visible(NAMES.why_again, !why_again.is_empty());
     host.ui.set_visible(NAMES.held, said.is_held && runs && !said.mistakes.is_empty());
     host.ui.set_visible(NAMES.room, !is_console);
     host.ui.set_visible(NAMES.app, !is_in_own_window);
@@ -193,6 +206,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
     let note: &str = match &said.stage {
         _ if is_in_own_window => "The app is in its own window.",
+        Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
         Stage::Prepares(step) if step.starts_with(GETS_RINKO) => "Rinko runs your app, and changes it each time you save.",
         Stage::Prepares(step) if step == BUILDS_THE_CRATES => "The first start takes a minute or more. After it, each save shows at once.",
         _ => "",
@@ -217,23 +231,42 @@ fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
     if said.needs_rust {
         return "Waits for Rust".to_string();
     }
-    match (&said.stage, &said.change) {
+    match (&said.stage, said.change_ms) {
         (Stage::Prepares(step), _) if step == BUILDS_THE_CRATES => "Builds the crates it uses, once".to_string(),
         (Stage::Prepares(step), _) => {
             let mut letters = step.chars();
             letters.next().map_or_else(|| "Starts".to_string(), |first| format!("{}{}", first.to_uppercase(), letters.as_str()))
         }
         (Stage::Runs, _) if place == Some(GuestPlace::Waiting) => "Starts again".to_string(),
-        (Stage::Runs, None) => "Runs".to_string(),
-        (Stage::Runs, Some(Change { milliseconds, started_again_for })) => {
-            let took: String = if *milliseconds < 1000.0 { format!("{milliseconds:.0} ms") } else { format!("{:.1} s", milliseconds / 1000.0) };
-            if started_again_for.is_empty() { format!("Changed in {took}") } else { format!("Started again in {took}: {} changed", started_again_for.join(", ")) }
+        (Stage::Runs, _) if said.changes_wait.is_some() => "Runs. Changes show in a moment".to_string(),
+        (Stage::Runs, None) => if said.started_again.is_some() { "Started again" } else { "Runs" }.to_string(),
+        (Stage::Runs, Some(ms)) => {
+            let took: String = if ms < 1000.0 { format!("{ms:.0} ms") } else { format!("{:.1} s", ms / 1000.0) };
+            format!("{} in {took}", if said.started_again.is_some() { "Started again" } else { "Changed" })
         }
         (Stage::Ended(Some(0)), _) => "Ended".to_string(),
         (Stage::Ended(Some(code)), _) => format!("Ended with code {code}"),
         (Stage::Ended(None), _) => "Crashed".to_string(),
         (Stage::Over, _) => if said.has_run { "Ended" } else { "Couldn't start" }.to_string(),
     }
+}
+
+/// Why the program started again, for the person who wonders where what they
+/// did in it is.
+fn start_in_markdown(started_again: &StartedAgain) -> String {
+    /// A type that many others hold changes them all.
+    const NAMED: usize = 3;
+    let StartedAgain { changed, why } = started_again;
+    let mut names: Vec<String> = changed.iter().take(NAMED).map(|name| format!("`{name}`")).collect();
+    if changed.len() > NAMED {
+        names.push(format!("{} more", changed.len() - NAMED));
+    }
+    let types: String = match names.split_last() {
+        None => String::new(),
+        Some((only, [])) => format!("{only} changed and "),
+        Some((last, others)) => format!("{} and {last} changed and ", others.join(", ")),
+    };
+    format!("The app started again, because {types}it couldn't keep its values: {}.", escaped(why.trim_end_matches('.')))
 }
 
 /// Where the program panicked, its mistakes and what else went wrong, a line
@@ -342,7 +375,7 @@ impl Page<AppState> for LivePage {
             Handler::MistakePressed(link) => {
                 let place: Option<usize> = host.ui.link_url(NAMES.mistakes, link).and_then(|address| address.strip_prefix(PLACE)?.parse().ok());
                 let Some((path, line)) = place.and_then(|place| self.places.get(place)).cloned() else { return };
-                host.with_parent_page(|project: &mut ProjectPage, host| project.go_to(host, path, (line > 0).then(|| line.into())));
+                host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside(host, LIVE_PATH, path, (line > 0).then(|| line.into())));
             }
         }
         // What the press did shows in this frame.
@@ -387,7 +420,22 @@ mod tests {
         assert_eq!([now(Stage::Prepares(String::new())), now(Stage::Prepares("reads the source".to_string())), now(Stage::Prepares(BUILDS_THE_CRATES.to_string()))], ["Starts", "Reads the source", "Builds the crates it uses, once"]);
         assert_eq!(now_in_words(&Said { needs_rust: true, ..Said::default() }, None), "Waits for Rust");
         assert_eq!([now(Stage::Runs), now(Stage::Ended(Some(0))), now(Stage::Ended(Some(3))), now(Stage::Ended(None)), now(Stage::Over)], ["Runs", "Ended", "Ended with code 3", "Crashed", "Couldn't start"]);
-        let changed = |milliseconds: f32, types: &[&str]| now_in_words(&Said { stage: Stage::Runs, change: Some(Change { milliseconds, started_again_for: types.iter().map(ToString::to_string).collect() }), ..Said::default() }, None);
-        assert_eq!([changed(12.4, &[]), changed(1240.0, &[]), changed(80.0, &["Game", "Star"])], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms: Game, Star changed"]);
+        let changed = |change_ms: Option<f32>, started_again: Option<StartedAgain>| now_in_words(&Said { stage: Stage::Runs, change_ms, started_again, ..Said::default() }, None);
+        let again = || Some(StartedAgain { changed: Vec::new(), why: String::new() });
+        assert_eq!([changed(Some(12.4), None), changed(Some(1240.0), None), changed(Some(80.0), again()), changed(None, again())], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms", "Started again"]);
+        let waits = |stage: Stage| now_in_words(&Said { stage, changes_wait: Some("reads the source".to_string()), ..Said::default() }, None);
+        assert_eq!([waits(Stage::Runs), waits(Stage::Ended(None))], ["Runs. Changes show in a moment", "Crashed"]);
+    }
+
+    #[test]
+    fn a_start_is_said_first_then_its_reason() {
+        let told = |changed: &[&str], why: &str| start_in_markdown(&StartedAgain { changed: changed.iter().map(ToString::to_string).collect(), why: why.to_string() });
+        assert_eq!(
+            told(&["app::Enemy"], "`since` of `app::Enemy`, which the program holds in `app::Game`: `std::time::Instant` has no `Default`"),
+            "The app started again, because `app::Enemy` changed and it couldn't keep its values: `since` of `app::Enemy`, which the program holds in `app::Game`: `std::time::Instant` has no `Default`.",
+        );
+        assert_eq!(told(&["A", "B"], "a *mut u8"), r"The app started again, because `A` and `B` changed and it couldn't keep its values: a \*mut u8.");
+        assert_eq!(told(&["A", "B", "C", "D", "E"], "no."), "The app started again, because `A`, `B`, `C` and 2 more changed and it couldn't keep its values: no.");
+        assert_eq!(told(&[], "a change came while the program had no frames"), "The app started again, because it couldn't keep its values: a change came while the program had no frames.");
     }
 }

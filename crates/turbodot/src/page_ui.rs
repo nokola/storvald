@@ -717,6 +717,19 @@ impl PageUi {
         self.runtime.is_new_pane_beside(&self.page, pane)
     }
 
+    /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
+    /// `side` of the group `beside` is in, as the person does who drags its tab
+    /// there (`gogo_ui::Runtime::move_pane_beside`).
+    ///
+    /// Needed by a page that opens something to be seen together with what
+    /// led to it.
+    ///
+    /// Returns false, and moves nothing, when one of them is no pane with a
+    /// tab, or both are one.
+    pub fn move_pane_beside(&mut self, pane: impl NodeName, beside: impl NodeName, side: gogo_ui::Side) -> bool {
+        self.runtime.move_pane_beside(&self.page, pane, beside, side)
+    }
+
     /// Keys of the rows of a Tree that are open, in the order they
     /// opened. A key whose row is not among the rows now is kept: its
     /// row is open when it comes back.

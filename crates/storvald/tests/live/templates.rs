@@ -8,7 +8,7 @@
 
 use super::*;
 use storvald::live_program::find_rinko;
-use storvald::live_run::Change;
+use storvald::live_run::StartedAgain;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -89,9 +89,14 @@ impl LiveTemplate {
         self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().lines.iter().cloned().collect()
     }
 
-    /// No two take the same time, to the nanosecond.
-    fn last_change(&self) -> Option<Change> {
-        self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().change.clone()
+    /// How long the last change took, in milliseconds. No two take the same
+    /// time, to the nanosecond.
+    fn last_change(&self) -> Option<f32> {
+        self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().change_ms
+    }
+
+    fn started_again(&self) -> Option<StartedAgain> {
+        self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().started_again.clone()
     }
 
     /// Saves `new` in the place of `old` in a file, as an editor would.
@@ -109,13 +114,13 @@ impl LiveTemplate {
     /// holds.
     #[track_caller]
     fn change(&mut self, file: &str, old: &str, new: &str) -> f32 {
-        let before: Option<Change> = self.last_change();
+        let before: Option<f32> = self.last_change();
         self.edit(file, old, new);
-        self.wait(TIME_TO_CHANGE, |live| live.last_change().is_some_and(|now| Some(&now) != before.as_ref()));
-        let change: Change = self.last_change().expect("waited for");
-        assert_eq!(change.started_again_for, Vec::<String>::new(), "the program goes on after a change of {file}");
-        println!("{}: {file} in {:.1} ms", self.name, change.milliseconds);
-        change.milliseconds
+        self.wait(TIME_TO_CHANGE, |live| live.last_change().is_some_and(|now| Some(now) != before));
+        let milliseconds: f32 = self.last_change().expect("waited for");
+        assert_eq!(self.started_again(), None, "the program goes on after a change of {file}");
+        println!("{}: {file} in {milliseconds:.1} ms", self.name);
+        milliseconds
     }
 
     /// The program's own picture, once it is another than `before` and nothing

@@ -6,10 +6,10 @@
 //! will get. So a step of a drag lays out nothing.
 
 use crate::dock::{Dock, DockTab, Group, Holds, NO_PART, Part, is_strip, strip_in};
-use crate::draw::{Draw, mul_alpha};
+use crate::draw::{Draw, Side, mul_alpha};
 use crate::input::event_action;
 use crate::layout::{RectEpx, laying_kind, rows_box};
-use crate::page::{Kind, Len, NO_NODE, NodeId, Page, PropKey, palette_color};
+use crate::page::{Kind, Len, NO_NODE, NodeId, NodeName, Page, PropKey, palette_color};
 use crate::runtime::{Resolved, Runtime};
 use crate::units::{Epx, PointEpx};
 
@@ -50,15 +50,6 @@ pub(crate) struct TabDrag {
     /// The `Tabs` or the `Dock` it is dragged in.
     pub holder: NodeId,
     pub what: Dragged,
-}
-
-/// A side of a box.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Side {
-    Left,
-    Right,
-    Top,
-    Bottom,
 }
 
 impl Side {
@@ -103,7 +94,7 @@ pub(crate) struct Landing {
     /// `Some`: the mark is a line between two tabs, its thickness measured
     /// in from this side of `mark` (`Draw::Line`). `None`: a tint over the
     /// room the drop fills.
-    line: Option<crate::draw::Side>,
+    line: Option<Side>,
 }
 
 /// What a page shows while a tab is dragged.
@@ -111,7 +102,7 @@ pub(crate) struct Landing {
 pub(crate) struct DropMark {
     rect: RectEpx,
     /// As `Landing::line`.
-    line: Option<crate::draw::Side>,
+    line: Option<Side>,
     /// The `Tabs` or the `Dock`: the mark takes its page's `accent`.
     holder: NodeId,
 }
@@ -119,7 +110,7 @@ pub(crate) struct DropMark {
 /// The place among `tabs` a drop at `at` goes to, and the line that shows
 /// it, with the side of it its thickness is measured from. `is_down`: the
 /// tabs lie one under the other.
-fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bool, at: PointEpx) -> Option<(usize, RectEpx, crate::draw::Side)> {
+fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bool, at: PointEpx) -> Option<(usize, RectEpx, Side)> {
     let distance = |node: &NodeId| -> Epx {
         let rect: RectEpx = rects[*node];
         (rect.x - at.x).max(at.x - rect.right()).max(Epx::ZERO) + (rect.y - at.y).max(at.y - rect.bottom()).max(Epx::ZERO)
@@ -137,7 +128,7 @@ fn place_between(rects: &[RectEpx], strip: RectEpx, tabs: &[NodeId], is_down: bo
     // out of it.
     line.x = line.x.min(strip.right() - line.w).max(strip.x);
     line.y = line.y.min(strip.bottom() - line.h).max(strip.y);
-    Some((place, line, if is_down { crate::draw::Side::Top } else { crate::draw::Side::Left }))
+    Some((place, line, if is_down { Side::Top } else { Side::Left }))
 }
 
 /// Whether the tabs of `strip` lie one under the other.
@@ -237,6 +228,27 @@ impl Runtime {
         let (_, rows) = self.movable_tabs(page, tab)?;
         let from: usize = rows.iter().position(|row| *row == tab)?;
         Some(if from < before { before - 1 } else { before })
+    }
+
+    /// Moves `pane`, a pane of a Dock, into a new group of tabs at the side
+    /// `side` of the group `beside` is in, which gives it half of its room: as
+    /// the person does who drags its tab there. It shows there.
+    ///
+    /// Needed by a program that opens something to be seen together with what
+    /// led to it: a file beside the list of its mistakes.
+    ///
+    /// Returns false, and moves nothing, for a node that is no pane with a tab
+    /// in that Dock, or when `beside` is `pane`.
+    pub fn move_pane_beside(&mut self, page: &Page, pane: impl NodeName, beside: impl NodeName, side: Side) -> bool {
+        let (pane, beside): (NodeId, NodeId) = (pane.node(), beside.node());
+        let tab_of = |dock: &Dock, pane: NodeId| {
+            let part = dock.root.find(&|part| part.group().is_some_and(|group| group.tabs.iter().any(|tab| tab.pane == pane && tab.tab != NO_NODE)))?;
+            Some((part.id, part.group()?.tabs.iter().find(|tab| tab.pane == pane)?.tab))
+        };
+        let found = self.docks.iter().find_map(|dock| Some((page.docks[dock.plan].dock, tab_of(dock, pane)?.1, tab_of(dock, beside)?.0)));
+        let Some((dock, tab, group)) = found.filter(|_| pane != beside) else { return false };
+        self.drop_in_dock(page, dock, Dragged::Tab(tab), TabDrop::Beside(group, side));
+        true
     }
 
     /// Moves what was dragged in the Dock `holder` to where it was dropped,

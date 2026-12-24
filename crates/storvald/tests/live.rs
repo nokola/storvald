@@ -29,6 +29,9 @@ use turbodot::prelude::{Epx, ItemKey, PageUi, PointEpx, RectEpx};
 
 const LIVE: live_page::Names = live_page::NAMES;
 
+/// For a change of a type whose values the program couldn't keep.
+const STARTS_AGAIN: &str = r#"{"starts_again":{"changed":["moon::Star"],"why":"`since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`"}}"#;
+
 /// Rinko's stand-in, and the files it talks with the test through.
 struct FakeRinko {
     says: PathBuf,
@@ -74,6 +77,7 @@ impl FakeRinko {
 fn make_rust_program(folder: &Path) {
     std::fs::create_dir_all(folder.join("src")).expect("the folder can be made");
     std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"moon\"\n").expect("the file can be written");
+    std::fs::write(folder.join("src/sky.rs"), "pub const STARS: u32 = 3;\n").expect("the file can be written");
     std::fs::write(folder.join("src/main.rs"), "fn main() {\n    let score: u32 = \"none\";\n}\n").expect("the file can be written");
 }
 
@@ -166,6 +170,11 @@ fn the_pane_follows_the_run_and_ends_it() {
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "Runs");
     assert!(!shows(&program, LIVE.note) && !is_off(&program, LIVE.start_again));
+    // It runs with the code of last time, while Rinko reads what is new.
+    rinko.say(r#"{"changes_wait":"reads the source"}"#);
+    wait_for_now(&mut program, "Runs. Changes show in a moment");
+    rinko.say(r#"{"changes_wait":null}"#);
+    wait_for_now(&mut program, "Runs");
 
     // A program with no window: what it prints has all the room.
     rinko.say(r#"{"printed":{"line":"Hello from the moon","is_error":false}}"#);
@@ -174,6 +183,15 @@ fn the_pane_follows_the_run_and_ends_it() {
 
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
     wait_for_now(&mut program, "Changed in 12 ms");
+    assert!(!shows(&program, LIVE.why_again));
+    rinko.say(STARTS_AGAIN);
+    rinko.say(r#"{"changed":{"functions":2,"milliseconds":80.0}}"#);
+    wait_for_now(&mut program, "Started again in 80 ms");
+    let why: &str = "The app started again, because `moon::Star` changed and it couldn't keep its values: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
+    assert!(shows(&program, LIVE.why_again) && live(&program).source_of(LIVE.why_again) == Some(why), "{:?}", live(&program).source_of(LIVE.why_again));
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
+    wait_for_now(&mut program, "Changed in 7 ms");
+    assert!(!shows(&program, LIVE.why_again), "the app ran on with this one");
     rinko.say(r#"{"ended":{"code":3}}"#);
     wait_for_now(&mut program, "Ended with code 3");
     assert!(is_off(&program, LIVE.stop));
@@ -363,10 +381,43 @@ fn a_mistake_leads_to_its_line() {
     let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from("src/main.rs")).expect("the file has a pane");
     let file = PROJECT.open_files.at(pane).content;
     wait(&mut program, |program| program.child_page_ui_in(&[SHELL.content, file]).is_some_and(|ui| ui.runtime.selection_start(file_page::NAMES.code) == Some(SourceByte("fn main() {\n    ".len()))));
+    // Beside the program, which is seen on while the mistake is fixed.
+    let live_pane = |program: &Program<AppState>| content(program).row_for_key(PROJECT.panes, &ItemKey::from(LIVE_PATH)).expect("it is open");
+    assert!([pane, live_pane(&program)].iter().all(|pane| content(&program).is_pane_shown(*pane)));
+    let (code, app): (RectEpx, RectEpx) = (rect(&program, pane), rect(&program, live_pane(&program)));
+    assert!(code.x >= app.right() && (code.w.0 - app.w.0).abs() < 8.0, "half of the room each: {code:?} {app:?}");
+
+    // Another one takes the first one's place there, and none is opened over
+    // the program.
+    rinko.say(&mistake(&main.with_file_name("sky.rs"), 1, "expected `;`", true));
+    wait(&mut program, |program| live(program).source_of(LIVE.mistakes).is_some_and(|words| words.starts_with("[src/sky.rs:1]")));
+    let mistakes: RectEpx = live_rect(&program, LIVE.mistakes);
+    tap_at(&mut program, PointEpx { x: mistakes.x + Epx(40.0), y: mistakes.y + Epx(16.0) });
+    wait(&mut program, |program| page(program).open_files().iter().any(|open| open == "src/sky.rs"));
+    assert_eq!(page(&program).open_files().len(), 2);
+    assert!(content(&program).is_pane_shown(live_pane(&program)));
 
     press_run_live(&mut program);
     rinko.say(r#"{"mistakes":{"is_held":false,"all":[]}}"#);
     wait(&mut program, |program| live_ui(program).is_some_and(|_| !shows(program, LIVE.mistakes) && !shows(program, LIVE.held)));
+}
+
+/// A program built with another version of TurboDot opens its own window, and
+/// the pane says what to do about it. Nothing of that is there after it has
+/// ended.
+#[test]
+fn an_app_of_another_turbodot_is_told_of() {
+    let place: Place = Place::new("live_version", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    rinko.say("!connects 100000");
+    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.note).is_some_and(|note| note.contains("another version of TurboDot"))));
+    assert!(shows(&program, LIVE.note) && !shows(&program, LIVE.printed));
+    press(&mut program, LIVE.stop);
+    wait_for_now(&mut program, "Stopped");
+    assert!(!shows(&program, LIVE.note));
 }
 
 /// Rinko's own last words show when it cannot start the program, and "Start
@@ -409,7 +460,7 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     program.tap(SHELL.home, 40.0);
     frame(&mut program);
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
-    wait(&mut program, |_| run.borrow().said().change.is_some());
+    wait(&mut program, |_| run.borrow().said().change_ms.is_some());
     let tab: NodeId = program.ui().rows(SHELL.projects)[0];
     program.tap(tab, 50.0);
     frame(&mut program);
@@ -580,6 +631,10 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
     drawn.save("phone", |program| now(program) == "Changed in 12 ms" && is_at_rest(program));
     drawn.press(LIVE.size.radios()[0]);
+    rinko.say(STARTS_AGAIN);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
+    drawn.save("started_again", |program| shows(program, LIVE.why_again) && is_at_rest(program));
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
 
     rinko.say(&mistake(&place.folder.join("src/main.rs"), 2, "expected `u32`, found `&str`", true));
     drawn.save("mistakes", |program| shows(program, LIVE.held) && is_at_rest(program));

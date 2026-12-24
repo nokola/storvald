@@ -13,7 +13,7 @@ use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
 use crate::loader::Program;
-use crate::message::{Change, FromPlayer, Panic, ToPlayer, WHERE, greeting};
+use crate::message::{Asked, Change, FromPlayer, Panic, ToPlayer, WHERE, greeting};
 use crate::stop::Why;
 use crate::{panics, stop};
 
@@ -66,6 +66,7 @@ struct State {
     /// A change went in at once while what runs now had no frames.
     has_new_code: bool,
     runs: VecDeque<String>,
+    asks: VecDeque<Asked>,
     is_running: bool,
     last_code: i32,
     shall_quit: bool,
@@ -135,6 +136,21 @@ impl Player {
         Applied { has_new_code, shall_quit }
     }
 
+    /// The next thing somebody asked of the program (`rinko ask`). `wake`
+    /// (`on_waiting`) tells of it. Answer each one with `answer`, now or some
+    /// frames later.
+    pub fn take_asked(&self) -> Option<Asked> {
+        self.state().asks.pop_front()
+    }
+
+    /// Answers what was asked as `number`: with what there is to say, or why it
+    /// is not done.
+    pub fn answer(&self, number: u32, answer: Result<String, String>) {
+        let is_done: bool = answer.is_ok();
+        let text: String = answer.unwrap_or_else(|why| why);
+        self.tell(FromPlayer::Answer { number, text, is_done });
+    }
+
     // ---- a program without frames
 
     /// Runs what Rinko asks for, on this thread, until the program shall end.
@@ -161,6 +177,7 @@ impl Player {
                 // Its frames ended with it.
                 state.wake = None;
                 state.waiting_since = None;
+                state.asks.clear();
                 // A stop that is asked for now is for the next run, if there
                 // is one already.
                 if state.runs.is_empty() {
@@ -186,6 +203,8 @@ impl Player {
                 ToPlayer::Change(change) => self.take_change(change),
                 ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(name)),
                 ToPlayer::Stop => self.stop(),
+                // One that comes before the program has frames waits for them.
+                ToPlayer::Ask(asked) => self.change_state(|state| state.asks.push_back(asked)),
                 ToPlayer::Quit => break,
             }
         }

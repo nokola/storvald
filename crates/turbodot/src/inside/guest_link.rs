@@ -55,6 +55,9 @@ pub(super) struct News {
     /// heard nothing yet.
     pub(super) new_program: Option<Sender<ToGuest>>,
     pub(super) process_id: Option<u32>,
+    /// The last program that connected was built with a TurboDot that says other
+    /// things (`VERSION`), and was sent away.
+    pub(super) is_of_another_version: bool,
     pub(super) way: Way,
     /// The set the program draws into.
     pub(super) pictures: Option<Arc<OuterPictures>>,
@@ -92,6 +95,7 @@ impl News {
         self.place = GuestPlace::Inside;
         self.new_program = Some(to_program);
         self.process_id = Some(process_id);
+        self.is_of_another_version = false;
         self.pictures = None;
         self.next = None;
     }
@@ -103,7 +107,7 @@ impl Link {
     ///
     /// Returns why there is no thread for that.
     pub(super) fn start(process: Process, listener: TcpListener, word: String, wake: Waker) -> Result<Arc<Link>, String> {
-        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
+        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, is_of_another_version: false, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
         let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), wake });
         let of_thread: Arc<Link> = link.clone();
         std::thread::Builder::new().name("turbodot-guest".to_string()).spawn(move || of_thread.run(listener, &word)).map_err(|why| format!("no thread for the program: {why}"))?;
@@ -186,11 +190,15 @@ impl Link {
         let start: Instant = Instant::now();
         while !self.is_dropped.load(Ordering::Relaxed) {
             if let Ok((stream, _)) = listener.accept() {
-                let program: Option<(BufReader<TcpStream>, u32)> = greet(stream, word);
-                if program.is_some() {
-                    return program;
+                match greet(stream, word) {
+                    Greeted::Program(from_program, process_id) => return Some((from_program, process_id)),
+                    Greeted::OfAnotherVersion => {
+                        log::warn!("TURBODOT_INSIDE the program was built with another version of TurboDot: it is one of its own");
+                        self.news().is_of_another_version = true;
+                        self.wake.wake();
+                    }
+                    Greeted::Stranger => log::warn!("TURBODOT_INSIDE a program connected that is not the one started here"),
                 }
-                log::warn!("TURBODOT_INSIDE a program connected that is not the one started here");
             } else if self.process.lock().unwrap().exit_code().is_some() {
                 return None;
             }
@@ -275,23 +283,35 @@ impl Link {
     }
 }
 
+/// Who connected.
+enum Greeted {
+    /// The program that was started here: its connection and its process id.
+    Program(BufReader<TcpStream>, u32),
+    /// The same, but what it says is not understood here.
+    OfAnotherVersion,
+    Stranger,
+}
+
 /// Hears a program's first message.
-///
-/// Returns the connection and the program's process id when it says the word.
-fn greet(stream: TcpStream, word: &str) -> Option<(BufReader<TcpStream>, u32)> {
-    // Windows hands on that the listener does not wait.
-    stream.set_nonblocking(false).ok()?;
-    stream.set_nodelay(true).ok()?;
-    stream.set_read_timeout(Some(LONGEST_HELLO)).ok()?;
-    let mut from: BufReader<TcpStream> = BufReader::new(stream);
-    let hello: FromGuest = read_message(&mut from, &mut Vec::new())?;
-    let FromGuest::Hello { word: said, version, process_id } = hello else { return None };
+fn greet(stream: TcpStream, word: &str) -> Greeted {
+    let hello = || {
+        // Windows hands on that the listener does not wait.
+        stream.set_nonblocking(false).ok()?;
+        stream.set_nodelay(true).ok()?;
+        stream.set_read_timeout(Some(LONGEST_HELLO)).ok()?;
+        let mut from: BufReader<TcpStream> = BufReader::new(stream);
+        let FromGuest::Hello { word, version, process_id } = read_message(&mut from, &mut Vec::new())? else { return None };
+        Some((from, word, version, process_id))
+    };
+    let Some((from, said, version, process_id)) = hello() else { return Greeted::Stranger };
     if said != word || version != VERSION {
         let _ = write_message(&mut from.get_ref(), &ToGuest::NotYou);
-        return None;
+        return if said == word { Greeted::OfAnotherVersion } else { Greeted::Stranger };
     }
-    from.get_ref().set_read_timeout(None).ok()?;
-    Some((from, process_id))
+    match from.get_ref().set_read_timeout(None) {
+        Ok(()) => Greeted::Program(from, process_id),
+        Err(_) => Greeted::Stranger,
+    }
 }
 
 /// Writes what is sent to a program, until it or all who send are gone.
@@ -300,5 +320,29 @@ fn write_all(mut to: TcpStream, messages: Receiver<ToGuest>) {
     while is_open {
         let Ok(message) = messages.recv() else { return };
         is_open = write_message(&mut to, &message).is_ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    /// A program built with another TurboDot is told from a stranger: it knows
+    /// the word. Both are sent away.
+    #[test]
+    fn a_program_of_another_version_is_no_stranger() {
+        let greeted = |word: &str, version: u32| {
+            let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut program: TcpStream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            write_message(&mut program, &FromGuest::Hello { word: word.to_string(), version, process_id: 7 }).unwrap();
+            let greeted: Greeted = greet(listener.accept().unwrap().0, "the word");
+            let answer: Option<ToGuest> = if let Greeted::Program(..) = greeted { None } else { read_message(&mut BufReader::new(program), &mut Vec::new()) };
+            (greeted, answer)
+        };
+        assert!(matches!(greeted("the word", VERSION), (Greeted::Program(_, 7), None)));
+        assert!(matches!(greeted("the word", VERSION + 1), (Greeted::OfAnotherVersion, Some(ToGuest::NotYou))));
+        assert!(matches!(greeted("a word", VERSION + 1), (Greeted::Stranger, Some(ToGuest::NotYou))));
     }
 }

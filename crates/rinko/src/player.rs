@@ -81,10 +81,16 @@ impl Player {
     }
 
     /// Ends the program: asks first, then insists.
-    pub fn end(mut self) {
+    pub fn end(self) {
+        self.end_within(Duration::from_secs(1));
+    }
+
+    /// `end`, with `longest` before it insists: the program saves meanwhile what
+    /// its user made.
+    pub fn end_within(mut self, longest: Duration) {
         let _ = self.send(&ToPlayer::Quit);
         let asked: Instant = Instant::now();
-        while asked.elapsed() < Duration::from_secs(1) {
+        while asked.elapsed() < longest {
             if !matches!(self.child.lock().unwrap().try_wait(), Ok(None)) {
                 return;
             }
@@ -150,7 +156,7 @@ pub fn command(program: &Path, folder: &Path, args: &[String]) -> Command {
     command
 }
 
-fn secret_word() -> String {
+pub(crate) fn secret_word() -> String {
     use std::hash::{BuildHasher, RandomState};
     // Each has keys of its own from the system.
     (0..2).map(|at: u8| format!("{:016x}", RandomState::new().hash_one(at))).collect()
@@ -158,7 +164,40 @@ fn secret_word() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
+
+    /// Where the program of the test below writes what it saves.
+    const SAVES_TO: &str = "RINKO_TEST_SAVES_TO";
+
+    /// No test of its own: the program that the test below starts, with a
+    /// window's frames, which takes a while to save.
+    #[test]
+    fn a_program_that_saves() {
+        let Some(file) = std::env::var_os(SAVES_TO) else { return };
+        let player = rinko_player::connect().expect("the test listens");
+        player.on_waiting(|| {});
+        while !player.apply_waiting().shall_quit {
+            thread::sleep(Duration::from_millis(5));
+        }
+        thread::sleep(Duration::from_millis(1500));
+        std::fs::write(file, "saved").expect("the disk has room");
+        std::process::exit(0);
+    }
+
+    /// Red when the end of the session kills a program that still saves.
+    #[test]
+    fn a_program_has_time_to_save_at_the_end() {
+        let file: PathBuf = std::env::temp_dir().join(format!("rinko_saved_{}.txt", std::process::id()));
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "player::tests::a_program_that_saves"]).env(SAVES_TO, &file).stdout(std::process::Stdio::null());
+        let player: Player = Player::start(command, |_| {}).unwrap();
+        player.end_within(crate::session::TIME_TO_SAVE);
+        let saved = std::fs::read_to_string(&file);
+        _ = std::fs::remove_file(&file);
+        assert_eq!(saved.unwrap_or_default(), "saved");
+    }
 
     #[test]
     fn a_player_of_another_version_is_told_from_a_stranger() {

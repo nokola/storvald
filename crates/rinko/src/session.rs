@@ -11,8 +11,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
-use rinko_player::message::{FromPlayer, Panic, ToPlayer};
+use rinko_player::message::{Asked, FromPlayer, Panic, ToPlayer};
 
+use crate::ask::Door;
 use crate::player::{self, Player, Said};
 use crate::project::{Mistake, Options, Project, Update, Values};
 
@@ -29,7 +30,8 @@ pub enum News {
     /// can't keep its values of them.
     StartsAgain { changed: Vec<String>, why: String },
     /// All mistakes there are now. None: the last ones are gone. `is_held`:
-    /// the program runs on as it was until they are.
+    /// the program runs on as it was until they are. What `Failed` said before
+    /// is over; what is still wrong is said again after it.
     Mistakes { mistakes: Vec<Mistake>, is_held: bool },
     /// A line the program printed.
     Printed { line: String, is_error: bool },
@@ -49,6 +51,10 @@ pub enum Ask {
     StartAgain,
     /// Ends a function that runs too long.
     Stop,
+    /// Words for the program (`ask`). The door hears the answer.
+    ToProgram(Asked),
+    /// The door hears of this number when everything before it is done.
+    Echo(u32),
     /// Ends the program and the session.
     Quit,
 }
@@ -67,6 +73,10 @@ pub struct Settings {
     pub outlives_program: bool,
 }
 
+/// How long the program may take to save what its user made and end, at the end
+/// of the session. As a program that shows inside Storvald.
+pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
+
 /// Several saves come together, and one save as several events.
 const TIME_TO_GATHER: Duration = Duration::from_millis(10);
 
@@ -82,14 +92,17 @@ enum Event {
 /// the program's exit code.
 pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Send + Sync + Clone + 'static) -> Result<i32, String> {
     let started: Instant = Instant::now();
-    let project = Project::open(&settings.options, settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
     let (events, waiting) = mpsc::channel();
+    let to_session: Sender<Event> = events.clone();
+    let door = Door::open(&settings.options.folder, move |ask| _ = to_session.send(Event::Ask(ask)));
+    let on_news = door.listening(on_news);
+    let project = Project::open(&settings.options, settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
     let _watcher = watch(&project, events.clone())?;
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project, settings, events, on_news, player: None, player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic };
+    let mut session = Session { project, settings, events, on_news, door, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic };
     let update: Update = session.project.update();
     session.tell_mistakes(&update);
     session.start()?;
@@ -127,9 +140,15 @@ struct Session<N> {
     settings: Settings,
     events: Sender<Event>,
     on_news: N,
+    /// Where `rinko ask` comes in.
+    door: Door,
     player: Option<Player>,
     player_count: u32,
     has_mistakes: bool,
+    /// Files with something wrong in them that is no mistake in Rust, such as a
+    /// page its build script refuses. Read again with every change, so that it is
+    /// told of as long as it is so.
+    failed_files: Vec<PathBuf>,
     after_panic: AfterPanic,
 }
 
@@ -154,6 +173,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let sent = player.change(self.project.everything()).and_then(|()| player.send(&ToPlayer::Run { name: main }));
         sent.map_err(|why| why.to_string())?;
         self.player = Some(player);
+        self.door.program_changed(true);
         Ok(())
     }
 
@@ -221,9 +241,17 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             Ask::SetText { .. } => {}
             Ask::StartAgain => self.start()?,
             Ask::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
+            Ask::ToProgram(asked) => match &mut self.player {
+                Some(player) => {
+                    self.door.is_at_program(asked.number);
+                    _ = player.send(&ToPlayer::Ask(asked));
+                }
+                None => self.door.answered(asked.number, "The program does not run: see `status`.".to_string(), false),
+            },
+            Ask::Echo(number) => self.door.answered(number, String::new(), true),
             Ask::Quit => {
                 if let Some(player) = self.player.take() {
-                    player.end();
+                    player.end_within(TIME_TO_SAVE);
                 }
                 return Ok(true);
             }
@@ -232,12 +260,28 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        for path in paths {
-            if let Err(why) = self.project.file_changed(path) {
-                (self.on_news)(News::Failed(why));
+        let mut read: Vec<PathBuf> = std::mem::take(&mut self.failed_files);
+        let had_failed: bool = !read.is_empty();
+        read.extend(paths.iter().filter(|path| !read.contains(path)).cloned().collect::<Vec<PathBuf>>());
+        let mut failed: Vec<String> = Vec::new();
+        for path in read {
+            if let Err(why) = self.project.file_changed(&path) {
+                self.failed_files.push(path);
+                failed.push(why);
             }
         }
+        // Two files of one script fail with the same words.
+        failed.dedup();
+        let done: Result<(), String> = self.take_edits(had_failed && failed.is_empty());
+        // At the end: a change says that what was wrong before it is over.
+        failed.into_iter().for_each(|why| (self.on_news)(News::Failed(why)));
+        done
+    }
+
+    /// `is_mended`: a file that had something wrong in it is well now.
+    fn take_edits(&mut self, is_mended: bool) -> Result<(), String> {
         let update: Update = self.project.update();
+        self.has_mistakes |= is_mended;
         self.tell_mistakes(&update);
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
@@ -286,6 +330,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     player.end();
                 }
                 self.player_count += 1;
+                self.door.program_changed(false);
                 (self.on_news)(News::Ended { code: Some(code) });
                 if panicked && self.after_panic == AfterPanic::HasChange {
                     self.start_again();
@@ -294,8 +339,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
             Said::Ended(status) => {
                 self.player = None;
+                self.door.program_changed(false);
                 (self.on_news)(News::Ended { code: status.code() });
             }
+            Said::Message(FromPlayer::Answer { number, text, is_done }) => self.door.answered(number, text, is_done),
             Said::Message(_) => {}
         }
         None

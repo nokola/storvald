@@ -5,7 +5,8 @@
 //! the first of its tabs. `storvald session-notes <folder>` is for Claude
 //! Code, which runs it at the start of a session, and `storvald check-pages`
 //! and `storvald draw-page <file.gogo>` for an AI agent that is asked to look
-//! at a page (`page_commands`). `storvald key-folder` says where the person
+//! at a page (`page_commands`). `storvald live <words>` asks a program that
+//! runs live (`live_program::ask_live`). `storvald key-folder` says where the person
 //! keeps their signing keys (`key_folder`). `storvald self-check` and
 //! `storvald --data-folder <folder>` are for Storvald itself, when it updates
 //! (`update`), and `storvald keeper <folder>` runs the programs of its
@@ -22,7 +23,7 @@ use turbodot::StartOptions;
 use turbodot::updates::RunningProgram;
 
 /// What the command says when asked for help or for its version.
-const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nstorvald check-pages [<file or folder>…] lists the mistakes of .gogo pages\nstorvald draw-page <file.gogo> draws one into a picture\nstorvald key-folder [<folder>] says where your signing keys are kept, or keeps another\nhttps://github.com/nokola/storvald");
+const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nstorvald check-pages [<file or folder>…] lists the mistakes of .gogo pages\nstorvald draw-page <file.gogo> draws one into a picture\nstorvald live \"<words>\" asks the program that runs live in this folder: status, page, press <name>, …\nstorvald key-folder [<folder>] says where your signing keys are kept, or keeps another\nhttps://github.com/nokola/storvald");
 
 /// Opens the window as it was left, on Home at a first start, and stays
 /// until it is closed.
@@ -74,6 +75,17 @@ fn main() -> ExitCode {
             Err(why) => {
                 eprintln!("{why}");
                 ExitCode::FAILURE
+            }
+        },
+        Call::Live(words) => match storvald::live_program::ask_live(&words) {
+            Ok(answered) => {
+                print!("{}", answered.said);
+                eprint!("{}", answered.trouble);
+                if answered.is_done { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::from(2)
             }
         },
         Call::KeyFolder(folder) => match storvald::key_folder::answer(&storvald::settings::data_folder(), folder.as_deref()) {

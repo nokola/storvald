@@ -51,7 +51,10 @@ pub enum ToPlayer {
     Run { name: String },
     /// Ends the page or the test that runs now, wherever it is.
     Stop,
-    /// Ends the program, as its close button does.
+    /// Something somebody asks of the program (`rinko ask`). `Answer` answers.
+    Ask(Asked),
+    /// Ends the program, as its close button does, with no question to who uses
+    /// it: nobody waits for the answer.
     Quit,
 }
 
@@ -70,6 +73,19 @@ pub enum FromPlayer {
     /// Answers `Run`. A program without frames ends with the last `code` when
     /// it is asked to quit or Rinko has ended.
     Finished { name: String, code: i32, panicked: bool },
+    /// Answers `Ask`, maybe some frames later. `is_done`: what was asked for is
+    /// done. Else `text` says why not.
+    Answer { number: u32, text: String, is_done: bool },
+}
+
+/// What somebody asks of the program: `press playAgain`. Rinko does not know
+/// the words, the library that runs the program does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub number: u32,
+    pub words: Vec<String>,
+    /// The folder of who asks: a file the words name is from there.
+    pub folder: String,
 }
 
 /// Pieces that belong together: all of them go in, or none.

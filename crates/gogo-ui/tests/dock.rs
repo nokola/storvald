@@ -7,7 +7,7 @@ use gogo_ui::input::{Buttons, EventKind, EventList, Input, Key, Mods, Phase, Too
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Kind, NodeId, Page, Value};
 use gogo_ui::runtime::{Item, ItemKey, ItemValue, Runtime, SELECTED};
-use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx, SavedBox, SavedLayout, SavedPart, TabName, TabsName};
+use gogo_ui::{KeptFrame, MOUSE_ID, PointEpx, SavedBox, SavedLayout, SavedPart, Side, TabName, TabsName};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -334,6 +334,28 @@ fn a_new_pane_opens_where_the_last_one_was_used() {
     fx.open(&["a.rs"]);
     fx.frame();
     assert_eq!(fx.rect_of(fx.pane_of("a.rs")).w.0, 801.0, "the other group gave its room");
+}
+
+/// Code puts a pane beside the one it was behind, as a drag does: each gets
+/// half of the room, and the next new one opens in the new group.
+#[test]
+fn code_moves_a_pane_beside_another() {
+    let mut fx = Fx::work(&["a.rs", "b.rs"]);
+    let room: RectEpx = fx.rect_of(fx.pane_of("a.rs"));
+    let (a, b): (NodeId, NodeId) = (fx.pane_of("a.rs"), fx.pane_of("b.rs"));
+    assert!(fx.rt.move_pane_beside(&fx.page, b, a, Side::Right));
+    fx.frame();
+    let (left, right): (RectEpx, RectEpx) = (fx.rect_of(fx.pane_of("a.rs")), fx.rect_of(fx.pane_of("b.rs")));
+    assert!(left.x == room.x && right.x > left.right() && right.right() == room.right() && (left.w.0 - right.w.0).abs() <= 1.0, "{left:?} {right:?} in {room:?}");
+    assert!([a, b].iter().all(|pane| fx.rt.is_pane_shown(*pane)));
+    assert_eq!([a, b].map(|pane| fx.rt.is_new_pane_beside(&fx.page, pane)), [false, true]);
+    assert!(!fx.rt.move_pane_beside(&fx.page, a, a, Side::Right) && !fx.rt.move_pane_beside(&fx.page, a, fx.id("work"), Side::Right), "beside nothing");
+
+    // Under the other one, and the group it leaves closes.
+    assert!(fx.rt.move_pane_beside(&fx.page, fx.pane_of("a.rs"), fx.pane_of("b.rs"), Side::Bottom));
+    fx.frame();
+    let (under, over): (RectEpx, RectEpx) = (fx.rect_of(fx.pane_of("a.rs")), fx.rect_of(fx.pane_of("b.rs")));
+    assert!(under.y > over.bottom() && (under.x, under.w, under.h) == (over.x, over.w, over.h), "{over:?} {under:?}");
 }
 
 /// The Dock's `change` says which pane is in use whenever that is another

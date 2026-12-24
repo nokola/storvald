@@ -5,7 +5,7 @@
 
 use std::io::{Error, ErrorKind, Read, Write};
 
-use crate::message::{AtPanic, Change, Data, DataKind, DropAtPanic, FromPlayer, Function, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Data, DataKind, DropAtPanic, FromPlayer, Function, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -218,6 +218,7 @@ structs! {
     DropAtPanic { at, behind, extra_at, flag_at, function, then }
     Data { name, kind, bytes, align, links, init }
     Link { at, kind, to, add }
+    Asked { number, words, folder }
     Panic { message, file, line, calls }
 }
 
@@ -249,8 +250,8 @@ macro_rules! enums {
 }
 
 enums! {
-    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit }
-    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why } }
+    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked) }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
@@ -277,13 +278,14 @@ mod tests {
     }
 
     fn every_message() -> (Vec<ToPlayer>, Vec<FromPlayer>) {
-        let to: Vec<ToPlayer> = vec![change(), ToPlayer::Run { name: "app::main".into() }, ToPlayer::Stop, ToPlayer::Quit];
+        let to: Vec<ToPlayer> = vec![change(), ToPlayer::Run { name: "app::main".into() }, ToPlayer::Stop, ToPlayer::Quit, ToPlayer::Ask(Asked { number: 3, words: vec!["type".into(), "Milk, eggs".into()], folder: "/games".into() })];
         let from: Vec<FromPlayer> = vec![
             FromPlayer::Applied { change: u64::MAX, why_not: Some("no `wörd`".into()) },
             FromPlayer::Applied { change: 0, why_not: None },
             FromPlayer::ValuesLost { change: 3, why: "no".into() },
             FromPlayer::Panicked(Panic { message: "no".into(), file: "a.rs".into(), line: 5, calls: vec![("f".into(), "a.rs".into(), 5), ("main".into(), "a.rs".into(), 1)] }),
             FromPlayer::Finished { name: "app::main".into(), code: -1, panicked: true },
+            FromPlayer::Answer { number: 3, text: "typed".into(), is_done: true },
         ];
         (to, from)
     }

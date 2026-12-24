@@ -1,10 +1,12 @@
 //! `rinko run`: runs a Rust project, and has it change as its files are saved.
+//! `rinko ask`: asks the program that runs there.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver};
 
+use rinko::ask::{self, Answer};
 use rinko::project::{Mistake, skip_checks};
 use rinko::session::{self, Ask, News, Settings};
 use rinko::talk;
@@ -16,13 +18,33 @@ const HELP: &str = "Runs a Rust project and changes it while it runs.
 Save a file of the project: the running program goes on with the new code.
 
 --talk  for a program that runs Rinko: says everything as JSON, one line each,
-        and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}";
+        and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}
+
+    rinko ask <words>
+
+Asks the program that runs live in this folder. Several with commas between,
+in quotes: rinko ask \"press playAgain, wait 0.5, picture look.png\"
+
+status       whether it runs, its mistakes, its last panic
+start again  with everything it holds forgotten
+stop         ends a function that does not end
+wait <seconds>
+
+A program with TurboDot also answers:
+page, page <name>            what is on the open page, with names and places
+press <name>, press <x>,<y>  a box by its name in the .gogo file, its words or its place
+type <text>, key <key>       such as key Ctrl+S
+picture <file.png>           the window as it is now";
 
 fn main() -> ExitCode {
     if let Some(code) = skip_checks() {
         return code;
     }
-    let Some(settings) = settings_of(std::env::args().skip(1).collect()) else {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((_, words)) = args.split_first().filter(|(first, words)| *first == "ask" && !words.is_empty()) {
+        return tell_answer(ask::ask(Path::new("."), words));
+    }
+    let Some(settings) = settings_of(args) else {
         eprintln!("{HELP}");
         return ExitCode::from(2);
     };
@@ -32,6 +54,20 @@ fn main() -> ExitCode {
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints the answer. It ends well when what was asked for is done.
+fn tell_answer(answer: Result<Answer, String>) -> ExitCode {
+    match answer {
+        Ok(Answer { text, is_done }) => {
+            println!("{text}");
+            if is_done { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        }
         Err(why) => {
             eprintln!("{why}");
             ExitCode::FAILURE
