@@ -1,0 +1,448 @@
+//! Everything the program is made of: which piece needs which, and what the
+//! player has of each.
+//!
+//! A round starts at `main`, follows what each piece needs, and makes only
+//! what is new or what the edit can have changed. Following is a look into a
+//! table, so a round over thousands of pieces with one to make takes about as
+//! long as making that one.
+
+use std::hash::{Hash, Hasher};
+use std::mem;
+use std::sync::{Arc, Condvar, Mutex};
+
+use hir_def::FunctionId;
+use ide_db::RootDatabase;
+use rinko_player::message::{Data, Function, Link};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+use smallvec::SmallVec;
+
+use crate::build;
+use crate::code::{self, Bodies, Need, Target};
+use crate::refusal::Refusal;
+use crate::steps::Built;
+use crate::world::{BodyKey, Compiled, Instance, Mentions, Shape, What, World};
+
+/// The project's source as one round sees it.
+pub struct Source<'a> {
+    pub program: base_db::Crate,
+    pub live: &'a [base_db::Crate],
+    pub compiled: &'a (dyn Compiled + Sync),
+    pub target: &'a Target,
+    /// Functions whose body can't be read as Rust.
+    pub broken: FxHashMap<FunctionId, Refusal>,
+}
+
+/// Which pieces an edit can have changed.
+pub enum Redo {
+    Nothing,
+    /// Those made of these functions' bodies.
+    Bodies(FxHashSet<FunctionId>),
+    /// All that has to do with live code.
+    Live,
+}
+
+#[derive(Default)]
+pub struct Made {
+    pieces: FxHashMap<KeptInstance, Piece>,
+    /// Every piece of data the player has, by name.
+    data: FxHashMap<String, KnownData>,
+    /// The project's own types as the player's values have them, by name.
+    shapes: FxHashMap<String, Shape>,
+}
+
+struct KnownData {
+    data: Arc<Data>,
+    digest: u64,
+    /// Its place among all that was sent: a value comes after those it is
+    /// made of.
+    order: usize,
+}
+
+/// An instance that outlives a round. Rust-analyzer gives each type and each
+/// closure one number or address for as long as it runs, so the same instance
+/// is the same value in every round.
+type KeptInstance = Instance<'static>;
+
+struct Piece {
+    function: Arc<Function>,
+    /// Of `function`, but for its lines.
+    digest: u64,
+    needs: Vec<KeptInstance>,
+    /// The functions whose bodies it is made of: its own, and those of the
+    /// closures its types name.
+    bodies: SmallVec<[FunctionId; 1]>,
+    /// Nothing of the project is in it, so no edit changes it.
+    is_settled: bool,
+    /// The last version that compiled, where the source has a newer one that
+    /// does not.
+    is_old: bool,
+}
+
+/// What a round found.
+#[derive(Default)]
+pub struct Round {
+    /// What the player does not have yet, or has another version of.
+    functions: Vec<Arc<Function>>,
+    data: Vec<Arc<Data>>,
+    /// Pieces that could not be made.
+    pub failed: Vec<Failed>,
+    pieces: FxHashMap<KeptInstance, Piece>,
+    /// Everything the program needs, made in this round or before.
+    needed: FxHashSet<KeptInstance>,
+    digests: FxHashMap<String, u64>,
+    shapes: FxHashMap<String, Shape>,
+    /// How many pieces were made, for measuring.
+    pub made_count: usize,
+}
+
+pub struct Failed {
+    pub name: String,
+    pub why: Refusal,
+    /// The function in the source, where there is one.
+    pub function: Option<FunctionId>,
+    pub is_live: bool,
+    /// Whether the player goes on with an older version.
+    pub has_old: bool,
+    instance: KeptInstance,
+}
+
+impl Made {
+    /// Makes what `roots` need and the edit can have changed. Changes nothing
+    /// in `self`: `keep` does.
+    pub fn round(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
+        let round = Making {
+            made: self,
+            source,
+            redo,
+            bodies: SharedBodies::default(),
+            work: Mutex::new(Work { waiting: Vec::new(), seen: FxHashSet::default(), busy: 0, round: Round::default() }),
+            changed: Condvar::new(),
+        };
+        round.work.lock().unwrap().add(roots.iter().map(|root| kept(*root)));
+        round.run(db);
+        let Work { round: mut found, seen, .. } = round.work.into_inner().unwrap();
+        found.needed = seen;
+        // The order in which threads finished says nothing to anyone.
+        found.functions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        found.failed.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        found
+    }
+
+    /// The player gets what the round made: the next one starts from here.
+    /// Returns what is new for it.
+    pub fn keep(&mut self, round: Round) -> (Vec<Function>, Vec<Data>) {
+        let functions: Vec<Function> = round.functions.iter().map(|one| Function::clone(one)).collect();
+        let data: Vec<Data> = round.data.iter().map(|one| Data::clone(one)).collect();
+        for failed in &round.failed {
+            if let Some(old) = self.pieces.get_mut(&failed.instance) {
+                old.is_old = true;
+            }
+        }
+        self.pieces.extend(round.pieces);
+        // What nothing needs any more is made anew when something does again:
+        // rounds in between do not look whether an edit changed it.
+        self.pieces.retain(|instance, _| round.needed.contains(instance));
+        for one in round.data {
+            let digest: u64 = round.digests[&one.name];
+            let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
+            self.data.insert(one.name.clone(), KnownData { data: one, digest, order });
+        }
+        self.shapes.extend(round.shapes);
+        (functions, data)
+    }
+
+    /// Everything the player has, for another one.
+    pub fn everything(&self) -> (Vec<Function>, Vec<Data>) {
+        let mut data: Vec<&KnownData> = self.data.values().collect();
+        data.sort_unstable_by_key(|one| one.order);
+        (self.pieces.values().map(|piece| Function::clone(&piece.function)).collect(), data.into_iter().map(|one| Data::clone(&one.data)).collect())
+    }
+
+    /// The types whose values in the player look different from what the
+    /// round's code expects.
+    pub fn reshaped(&self, round: &Round) -> Vec<String> {
+        let mut found: Vec<String> = round.shapes.iter().filter(|(name, new)| self.shapes.get(*name).is_some_and(|old| old != *new)).map(|(name, _)| name.clone()).collect();
+        found.sort_unstable();
+        found
+    }
+
+    pub fn piece_count(&self) -> usize {
+        self.pieces.len()
+    }
+}
+
+impl Redo {
+    pub fn is_live(&self) -> bool {
+        matches!(self, Redo::Live)
+    }
+
+    /// Both.
+    pub fn add(&mut self, other: Redo) {
+        *self = match (mem::replace(self, Redo::Nothing), other) {
+            (Redo::Live, _) | (_, Redo::Live) => Redo::Live,
+            (Redo::Bodies(mut some), Redo::Bodies(more)) => {
+                some.extend(more);
+                Redo::Bodies(some)
+            }
+            (Redo::Nothing, one) | (one, Redo::Nothing) => one,
+        };
+    }
+
+    fn has(&self, piece: &Piece) -> bool {
+        match self {
+            Redo::Nothing => piece.is_old,
+            Redo::Bodies(changed) => piece.is_old || piece.bodies.iter().any(|id| changed.contains(id)),
+            Redo::Live => !piece.is_settled,
+        }
+    }
+}
+
+/// One round while it runs, seen by all its threads.
+struct Making<'a> {
+    made: &'a Made,
+    source: &'a Source<'a>,
+    redo: &'a Redo,
+    bodies: SharedBodies,
+    work: Mutex<Work>,
+    /// Something is waiting again, or everything is done.
+    changed: Condvar,
+}
+
+struct Work {
+    waiting: Vec<KeptInstance>,
+    seen: FxHashSet<KeptInstance>,
+    /// How many threads make a piece now: it can need more.
+    busy: usize,
+    round: Round,
+}
+
+impl Work {
+    fn add(&mut self, needs: impl IntoIterator<Item = KeptInstance>) {
+        for need in needs {
+            if self.seen.insert(need) {
+                self.waiting.push(need);
+            }
+        }
+    }
+}
+
+/// A round with fewer pieces than this is over before a second thread has
+/// started.
+const PIECES_FOR_THREADS: usize = 6;
+
+impl Making<'_> {
+    fn run(&self, db: &RootDatabase) {
+        std::thread::scope(|scope| {
+            let mut is_alone: bool = true;
+            self.work_until_done(db.clone(), |waiting| {
+                if is_alone && waiting > PIECES_FOR_THREADS {
+                    is_alone = false;
+                    let count: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(2);
+                    for _ in 1..count {
+                        // A database of its own for each: they share all
+                        // that is known already.
+                        let db: RootDatabase = db.clone();
+                        scope.spawn(move || self.work_until_done(db, |_| {}));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Makes one piece after the other. `on_more`: how many wait.
+    fn work_until_done(&self, db: RootDatabase, mut on_more: impl FnMut(usize)) {
+        hir::attach_db(&db, || {
+            let world: World<'_> = World::new(&db, self.source.program, self.source.live.iter().copied(), self.source.compiled);
+            while let Some(instance) = self.next() {
+                let made: Outcome = self.make(&world, in_round(instance));
+                on_more(self.finish(instance, made));
+            }
+            self.work.lock().unwrap().round.shapes.extend(world.live_shapes());
+        });
+    }
+
+    /// The next piece to make. On the way there, follows the pieces that stay
+    /// as they are.
+    fn next(&self) -> Option<KeptInstance> {
+        let mut work = self.work.lock().unwrap();
+        loop {
+            while let Some(instance) = work.waiting.pop() {
+                match self.made.pieces.get(&instance).filter(|piece| !self.redo.has(piece)) {
+                    Some(piece) => work.add(piece.needs.iter().copied()),
+                    None => {
+                        work.busy += 1;
+                        return Some(instance);
+                    }
+                }
+            }
+            if work.busy == 0 {
+                self.changed.notify_all();
+                return None;
+            }
+            work = self.changed.wait(work).unwrap();
+        }
+    }
+
+    fn make<'db>(&self, world: &World<'db>, instance: Instance<'db>) -> Outcome {
+        let about = About::of(world, &instance);
+        let old: Option<&Piece> = self.made.pieces.get(&kept(instance));
+        let bodies = RoundBodies { world, shared: &self.bodies };
+        let broken: Option<Refusal> = about.own.and_then(|own| self.source.broken.get(&own).cloned());
+        let made = broken.map_or(Ok(()), Err).and_then(|()| bodies.of(&instance)).and_then(|body| code::make(world, self.source.target, &bodies, instance, body.as_deref()));
+        let (made, failed) = match made {
+            Ok(made) => (Ok(made), None),
+            Err(why) => {
+                let failed = Failed { name: world.name(&instance), why, function: about.own, is_live: about.is_live, has_old: old.is_some(), instance: kept(instance) };
+                let stand_in = match old {
+                    Some(_) => Err(()),
+                    None => code::make_refused(world, self.source.target, instance, &failed.why).map_err(|_| ()),
+                };
+                (stand_in, Some(failed))
+            }
+        };
+        let piece = made.ok().map(|made| {
+            let needs: Vec<KeptInstance> = made.needs.iter().filter_map(|need| match need { Need::Code(instance) => Some(kept(*instance)) }).collect();
+            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
+            let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
+            let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
+            (piece, is_new, data)
+        });
+        Outcome { piece, failed, old_needs: old.map(|old| old.needs.clone()).unwrap_or_default() }
+    }
+
+    /// Returns how many pieces wait now.
+    fn finish(&self, instance: KeptInstance, outcome: Outcome) -> usize {
+        let mut work = self.work.lock().unwrap();
+        work.busy -= 1;
+        work.round.made_count += 1;
+        work.round.failed.extend(outcome.failed);
+        match outcome.piece {
+            Some((piece, is_new, data)) => {
+                work.add(piece.needs.iter().copied());
+                if is_new {
+                    work.round.functions.push(piece.function.clone());
+                }
+                work.round.pieces.insert(instance, piece);
+                for (data, digest) in data {
+                    if work.round.digests.insert(data.name.clone(), digest).is_none() {
+                        work.round.data.push(Arc::new(data));
+                    }
+                }
+            }
+            // The old version runs on, with all it needs.
+            None => work.add(outcome.old_needs),
+        }
+        self.changed.notify_all();
+        work.waiting.len()
+    }
+}
+
+struct Outcome {
+    /// `None`: the player keeps what it has.
+    piece: Option<(Piece, bool, Vec<(Data, u64)>)>,
+    failed: Option<Failed>,
+    old_needs: Vec<KeptInstance>,
+}
+
+/// What a piece has to do with the project.
+struct About {
+    own: Option<FunctionId>,
+    bodies: SmallVec<[FunctionId; 1]>,
+    is_live: bool,
+    is_settled: bool,
+}
+
+impl About {
+    fn of<'db>(world: &World<'db>, instance: &Instance<'db>) -> About {
+        let own: Option<FunctionId> = world.body_id(instance.what).and_then(|body| world.function_of(body));
+        let is_live: bool = world.crate_of(instance).is_some_and(|krate| world.is_live(krate));
+        let mentions: Mentions = world.mentions(instance);
+        let mut bodies: SmallVec<[FunctionId; 1]> = mentions.closures_of;
+        bodies.extend(own.filter(|own| !bodies.contains(own)));
+        About { own, bodies, is_live, is_settled: !is_live && !mentions.has_live }
+    }
+}
+
+/// The steps of this round's functions. Many pieces are made of the same ones:
+/// a `Vec<T>::push` for each `T`.
+#[derive(Default)]
+struct SharedBodies {
+    known: Mutex<FxHashMap<BodyKey<'static>, KnownBody>>,
+}
+
+type KnownBody = Result<Arc<Built<'static>>, Refusal>;
+
+struct RoundBodies<'a, 'db> {
+    world: &'a World<'db>,
+    shared: &'a SharedBodies,
+}
+
+impl<'db> RoundBodies<'_, 'db> {
+    /// `None`: no source has this one.
+    fn of(&self, instance: &Instance<'db>) -> Result<Option<Arc<Built<'db>>>, Refusal> {
+        let key: BodyKey<'db> = match instance.what {
+            What::Function(id) => BodyKey::Function(id),
+            What::Closure(id) => BodyKey::Closure(id),
+            What::Const(id) => BodyKey::Const(id),
+            What::Static(id) => BodyKey::Static(id),
+            What::Promoted { of, .. } => of,
+            _ => return Ok(None),
+        };
+        self.find(key).map(Some)
+    }
+
+    fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
+        // SAFETY: as `kept`.
+        let kept_key: BodyKey<'static> = unsafe { mem::transmute::<BodyKey<'db>, BodyKey<'static>>(key) };
+        let known: Option<KnownBody> = self.shared.known.lock().unwrap().get(&kept_key).cloned();
+        // Two threads may both build it: that costs less than one waiting for
+        // the other.
+        let found: KnownBody = known.unwrap_or_else(|| {
+            // SAFETY: as `kept`.
+            let built: KnownBody = build::build(self.world.db, key).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
+            self.shared.known.lock().unwrap().insert(kept_key, built.clone());
+            built
+        });
+        // SAFETY: as `in_round`.
+        found.map(|built| unsafe { mem::transmute::<Arc<Built<'static>>, Arc<Built<'db>>>(built) })
+    }
+}
+
+impl<'db> Bodies<'db> for RoundBodies<'_, 'db> {
+    fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
+        self.find(of).ok()
+    }
+}
+
+fn digest_of_links(links: &[Link], to: &mut FxHasher) {
+    for link in links {
+        (link.at, link.kind as u8, link.add).hash(to);
+        link.to.hash(to);
+    }
+}
+
+fn digest_of_function(function: &Function) -> u64 {
+    let mut digest = FxHasher::default();
+    function.code.hash(&mut digest);
+    digest_of_links(&function.links, &mut digest);
+    digest.finish()
+}
+
+fn digest_of_data(data: &Data) -> u64 {
+    let mut digest = FxHasher::default();
+    (data.kind as u8, data.align, &data.bytes, &data.init).hash(&mut digest);
+    digest_of_links(&data.links, &mut digest);
+    digest.finish()
+}
+
+fn kept(instance: Instance<'_>) -> KeptInstance {
+    // SAFETY: the types in it are pointers to values rust-analyzer frees only
+    // in `collect_ty_garbage`, which Rinko never calls, and numbers it never
+    // gives to another item (`revisions = usize::MAX`).
+    unsafe { mem::transmute(instance) }
+}
+
+fn in_round<'db>(instance: KeptInstance) -> Instance<'db> {
+    // SAFETY: as `kept`.
+    unsafe { mem::transmute(instance) }
+}

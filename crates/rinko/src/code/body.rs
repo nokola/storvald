@@ -1,0 +1,424 @@
+//! A function's steps, one after the other, as Cranelift takes them.
+//!
+//! Follows `base.rs` of rustc_codegen_cranelift (MIT or Apache-2.0).
+
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, SourceLoc, Type, Value as IrValue, types};
+use cranelift_frontend::Switch;
+use hir_ty::next_solver::{Ty, TyKind};
+use rinko_player::message;
+use rustc_type_ir::inherent::IntoKind;
+
+use super::held::Held;
+use super::maker::{Done, Maker};
+use super::pass::{Pass, Passing};
+use super::pointer::Pointer;
+use super::spot::{Spot, SpotForm};
+use crate::steps::{BlockId, DropWhat, End, Operand, RETURNED, START, Step, StepKind, Value};
+use crate::world::{TypeLayout, What};
+
+/// The ways through a function: in which order its blocks are made, and which
+/// jumps go back.
+struct Ways {
+    /// Each block that a way leads to, before the ones after it.
+    order: Vec<BlockId>,
+    /// By `BlockId`: how many jumps lead there.
+    jumps_to: Vec<u32>,
+    /// From, to: where a loop starts over.
+    back: Vec<(BlockId, BlockId)>,
+}
+
+impl<'db> Maker<'_, 'db> {
+    pub fn body(&mut self, passing: &Passing<'db>) -> Done<()> {
+        let steps = self.steps;
+        let mut layouts: Vec<TypeLayout<'db>> = Vec::with_capacity(steps.locals.len());
+        for local in &steps.locals {
+            layouts.push(self.layout(local.ty)?);
+        }
+        let in_memory: Vec<bool> = self.locals_in_memory(&layouts)?;
+        self.span = Default::default();
+
+        let entry: ir::Block = self.bcx.create_block();
+        self.bcx.append_block_params_for_function_params(entry);
+        self.bcx.switch_to_block(entry);
+        self.bcx.seal_block(entry);
+        self.enter(passing, entry, layouts, &in_memory)?;
+
+        let ways: Ways = ways(steps.blocks.len(), |block| next_blocks(&steps.block(block).end));
+        self.blocks = steps.blocks.iter().map(|_| self.bcx.create_block()).collect();
+        self.load_stop_byte(&ways);
+        self.bcx.ins().jump(self.blocks[START.0 as usize], &[]);
+        let mut left: Vec<u32> = ways.jumps_to.clone();
+        self.jump_made(START, &mut left);
+        for &id in &ways.order {
+            let block = steps.block(id);
+            self.bcx.switch_to_block(self.blocks[id.0 as usize]);
+            for step in &block.steps {
+                self.at(step.span);
+                self.step(step)?;
+            }
+            self.at(block.end_span);
+            if ways.back.iter().any(|(from, _)| *from == id) {
+                self.stop_when_asked()?;
+            }
+            self.end(&block.end, &passing.returns.1)?;
+            for next in next_blocks(&block.end) {
+                self.jump_made(next, &mut left);
+            }
+        }
+        Ok(())
+    }
+
+    /// Cranelift needs to know when it has seen every way into a block. The
+    /// sooner, the less it has to guess about what each variable holds.
+    fn jump_made(&mut self, to: BlockId, left: &mut [u32]) {
+        let left: &mut u32 = &mut left[to.0 as usize];
+        *left -= 1;
+        if *left == 0 {
+            self.bcx.seal_block(self.blocks[to.0 as usize]);
+        }
+    }
+
+    fn at(&mut self, span: crate::steps::Span) {
+        self.span = span;
+        self.bcx.set_srcloc(SourceLoc::new(span.start));
+    }
+
+    /// Puts the parameters into their locals, and makes the other locals.
+    fn enter(&mut self, passing: &Passing<'db>, entry: ir::Block, layouts: Vec<TypeLayout<'db>>, in_memory: &[bool]) -> Done<()> {
+        let (values, returns_to) = self.take_params(passing, entry)?;
+        let is_init: bool = matches!(self.instance.what, What::Const(_) | What::Static(_) | What::Promoted { .. });
+        let mut values = values.into_iter();
+        let param_count: usize = self.steps.param_count;
+        // A closure's own steps have its parameters one by one.
+        let has_tuple: bool = passing.has_spread_tuple && !matches!(self.instance.what, What::Closure(_));
+        for (index, of) in layouts.into_iter().enumerate() {
+            let is_param: bool = (1..=param_count).contains(&index);
+            let spot: Spot<'db> = match (index, returns_to) {
+                (0, Some(to)) => Spot::at(to, of),
+                // A constant's code writes the value where its parameter says.
+                (0, None) if is_init => {
+                    let to: Held<'db> = values.next().ok_or_else(|| self.refuse("a constant without a place to be"))?;
+                    let to: IrValue = self.one(&to)?;
+                    Spot::at(Pointer::new(to), of)
+                }
+                _ if is_param && has_tuple && index == param_count => self.tuple_param(of, in_memory[index], &mut values)?,
+                _ if is_param => {
+                    let held: Held<'db> = values.next().ok_or_else(|| self.refuse("a function with more parameters than its type"))?;
+                    self.param(held, of, in_memory[index])?
+                }
+                _ => self.new_local(of, in_memory[index])?,
+            };
+            self.locals.push(spot);
+        }
+        for _ in 0..self.steps.flag_count {
+            let flag = self.bcx.declare_var(types::I8);
+            let no: IrValue = self.bool(false);
+            self.bcx.def_var(flag, no);
+            self.flags.push(flag);
+        }
+        Ok(())
+    }
+
+    fn param(&mut self, held: Held<'db>, of: TypeLayout<'db>, is_in_memory: bool) -> Done<Spot<'db>> {
+        use super::held::Form;
+        // What the caller has in memory for this function is its own.
+        match held.form {
+            Form::At(at) => return Ok(Spot::at(at, of)),
+            Form::AtWide(at, extra) => return Ok(Spot { form: SpotForm::AtWide(at, extra), of, variant: None }),
+            _ => {}
+        }
+        let spot: Spot<'db> = self.new_local(of, is_in_memory)?;
+        self.store(&spot, &held)?;
+        Ok(spot)
+    }
+
+    fn tuple_param(&mut self, of: TypeLayout<'db>, is_in_memory: bool, values: &mut impl Iterator<Item = Held<'db>>) -> Done<Spot<'db>> {
+        let TyKind::Tuple(items) = of.ty.kind() else { return Err(self.refuse_type("the arguments of a closure as", &of)) };
+        let count: usize = items.as_slice().len();
+        let space: Pointer = self.stack_space(of.size_bytes(), of.align_bytes())?;
+        for field in 0..count {
+            let held: Held<'db> = values.next().ok_or_else(|| self.refuse("a function with more parameters than its type"))?;
+            let to: Pointer = space.plus(self, of.field_offset_bytes(field as u32));
+            self.write(to, &held)?;
+        }
+        if is_in_memory || of.has_no_bytes() {
+            return Ok(Spot::at(space, of));
+        }
+        let held: Held<'db> = self.in_registers(Held::at(space, of.clone()));
+        let spot: Spot<'db> = self.new_local(of, false)?;
+        self.store(&spot, &held)?;
+        Ok(spot)
+    }
+
+    // ---- loops that never end
+
+    fn load_stop_byte(&mut self, ways: &Ways) {
+        if !ways.back.is_empty() && self.target.options.has_stop_checks && !self.is_written && self.is_live() {
+            self.stop_byte = Some(self.address_of_name(message::Target::Foreign("rinko_stop".to_string())));
+        }
+    }
+
+    /// Before a loop starts over: calls the player when it asked the program
+    /// to stop. That call may come back, and the loop goes on.
+    fn stop_when_asked(&mut self) -> Done<()> {
+        let Some(byte) = self.stop_byte else { return Ok(()) };
+        let asked: IrValue = self.bcx.ins().load(types::I8, MemFlagsData::trusted().with_can_move(false), byte, 0);
+        let rare: ir::Block = self.bcx.create_block();
+        let next: ir::Block = self.bcx.create_block();
+        self.bcx.ins().brif(asked, rare, &[], next, &[]);
+        self.bcx.set_cold_block(rare);
+        self.bcx.seal_block(rare);
+        self.bcx.switch_to_block(rare);
+        self.call_foreign("rinko_stopped", &[], &[]);
+        self.bcx.ins().jump(next, &[]);
+        self.bcx.seal_block(next);
+        self.bcx.switch_to_block(next);
+        Ok(())
+    }
+
+    // ---- steps
+
+    fn step(&mut self, step: &Step<'db>) -> Done<()> {
+        match &step.kind {
+            StepKind::SetFlag { flag, to } => {
+                let value: IrValue = self.bool(*to);
+                self.bcx.def_var(self.flags[flag.0 as usize], value);
+                Ok(())
+            }
+            StepKind::Set { to, value } => {
+                let to: Spot<'db> = self.spot(to)?;
+                self.set(&to, value)
+            }
+        }
+    }
+
+    fn set(&mut self, to: &Spot<'db>, value: &Value<'db>) -> Done<()> {
+        let held: Held<'db> = match value {
+            Value::Use(from) => self.operand(from)?,
+            Value::Repeat { item, count } => return self.repeat(to, item, *count),
+            Value::Address(place) => {
+                let spot: Spot<'db> = self.spot(place)?;
+                self.address_of(&spot, to.of.clone())?
+            }
+            Value::Len(place) => {
+                let spot: Spot<'db> = self.spot(place)?;
+                let (_, count, _) = self.items(&spot)?;
+                Held::one(count, self.usize_layout()?)
+            }
+            Value::Cast { how, from, to } => self.cast(*how, from, *to)?,
+            Value::Binary { op, left, right } => self.binary(*op, left, right)?,
+            Value::Not(from) => self.not(from)?,
+            Value::Negate(from) => self.negated(from)?,
+            Value::Discriminant(place) => {
+                let spot: Spot<'db> = self.spot(place)?;
+                let held: Held<'db> = self.read(&spot);
+                self.discriminant_of(&held)?
+            }
+            Value::Aggregate { of, fields } => return self.aggregate(to, of, fields),
+        };
+        self.store(to, &held)
+    }
+
+    fn repeat(&mut self, to: &Spot<'db>, item: &Operand<'db>, count: hir_ty::next_solver::Const<'db>) -> Done<()> {
+        /// Up to here each item is written by an instruction of its own.
+        const WRITTEN_OUT: u64 = 8;
+        let count = self.world.fill(count, self.args).map_err(|why| self.at_span(why))?;
+        let count: u64 = self.world.usize_of(count).map_err(|why| self.at_span(why))?;
+        let held: Held<'db> = self.operand(item)?;
+        let size: u64 = held.of.size_bytes();
+        let start: Pointer = to.pointer().ok_or_else(|| self.refuse_type("an array in registers", &to.of))?;
+        if size == 0 || count == 0 {
+            return Ok(());
+        }
+        if count <= WRITTEN_OUT {
+            for index in 0..count {
+                let to: Pointer = start.plus(self, index * size);
+                self.write(to, &held)?;
+            }
+            return Ok(());
+        }
+        if let Some(byte) = self.same_byte(item, &held)? {
+            let address: IrValue = start.address(self);
+            let count: IrValue = self.usize(count * size);
+            let byte: IrValue = self.bcx.ins().uextend(types::I32, byte);
+            let pointer: Type = self.pointer();
+            self.call_foreign("memset", &[pointer], &[address, byte, count]);
+            return Ok(());
+        }
+        let address: IrValue = start.address(self);
+        let end: IrValue = self.bcx.ins().iadd_imm_s(address, (count * size) as i64);
+        let next: ir::Block = self.bcx.create_block();
+        let after: ir::Block = self.bcx.create_block();
+        let pointer: Type = self.pointer();
+        let at: IrValue = self.bcx.append_block_param(next, pointer);
+        self.bcx.ins().jump(next, &[address.into()]);
+        self.bcx.switch_to_block(next);
+        self.write(Pointer::new(at), &held)?;
+        let up: IrValue = self.bcx.ins().iadd_imm_s(at, size as i64);
+        let is_over: IrValue = self.bcx.ins().icmp(IntCC::Equal, up, end);
+        self.bcx.ins().brif(is_over, after, &[], next, &[up.into()]);
+        self.bcx.seal_block(next);
+        self.bcx.seal_block(after);
+        self.bcx.switch_to_block(after);
+        Ok(())
+    }
+
+    /// The byte that the whole value is made of, when it is one: `[0u64; 99]`
+    /// is a job for `memset`.
+    fn same_byte(&mut self, item: &Operand<'db>, held: &Held<'db>) -> Done<Option<IrValue>> {
+        if held.of.size_bytes() == 1 && self.shape(&held.of) != super::shape::Shape::Memory {
+            return self.one(held).map(Some);
+        }
+        Ok(match item {
+            Operand::Constant(crate::steps::Constant::Bits { bits: 0, .. }) => Some(self.bcx.ins().iconst(types::I8, 0)),
+            _ => None,
+        })
+    }
+
+    // ---- ends
+
+    pub fn go_to(&mut self, block: BlockId) {
+        self.bcx.ins().jump(self.blocks[block.0 as usize], &[]);
+    }
+
+    fn end(&mut self, end: &End<'db>, returns: &Pass) -> Done<()> {
+        match end {
+            End::Goto(next) => self.go_to(*next),
+            End::Return => {
+                let returned: Spot<'db> = self.local(RETURNED).clone();
+                self.return_now(&returned, returns)?;
+            }
+            End::Unreachable { why: Some(why) } => self.stop_here(why)?,
+            End::Unreachable { why: None } => self.trap(),
+            End::Switch { value, targets, otherwise } => self.switch(value, targets, *otherwise)?,
+            End::Drop { place, what, flag, then } => {
+                let next: ir::Block = self.blocks[then.0 as usize];
+                if let Some(flag) = flag {
+                    let is_there: IrValue = self.bcx.use_var(self.flags[flag.0 as usize]);
+                    let drop: ir::Block = self.bcx.create_block();
+                    self.bcx.ins().brif(is_there, drop, &[], next, &[]);
+                    self.bcx.seal_block(drop);
+                    self.bcx.switch_to_block(drop);
+                }
+                let spot: Spot<'db> = self.spot(place)?;
+                match what {
+                    DropWhat::All => self.drop_spot(&spot)?,
+                    DropWhat::BoxMemory => self.free_box(&spot)?,
+                }
+                self.bcx.ins().jump(next, &[]);
+            }
+            End::Call(call) => self.call(call)?,
+        }
+        Ok(())
+    }
+
+    fn switch(&mut self, value: &Operand<'db>, targets: &[(u128, BlockId)], otherwise: BlockId) -> Done<()> {
+        let held: Held<'db> = self.operand(value)?;
+        let value: IrValue = self.one(&held)?;
+        let ty: Type = self.type_of(value);
+        let other: ir::Block = self.blocks[otherwise.0 as usize];
+        let block = |make: &Self, id: BlockId| make.blocks[id.0 as usize];
+        let is_bool: bool = held.of.ty.is_bool();
+        match targets {
+            [] => {
+                self.bcx.ins().jump(other, &[]);
+            }
+            [(0, zero)] if ty != types::I128 => {
+                let zero: ir::Block = block(self, *zero);
+                self.bcx.ins().brif(value, other, &[], zero, &[]);
+            }
+            [(1, one)] if is_bool => {
+                let one: ir::Block = block(self, *one);
+                self.bcx.ins().brif(value, one, &[], other, &[]);
+            }
+            // A `bool` has no third value.
+            [(0, no), (1, yes)] | [(1, yes), (0, no)] if is_bool => {
+                let (no, yes): (ir::Block, ir::Block) = (block(self, *no), block(self, *yes));
+                self.bcx.ins().brif(value, yes, &[], no, &[]);
+            }
+            [(bits, then)] => {
+                let wanted: IrValue = self.int(ty, *bits);
+                let is_it: IrValue = self.bcx.ins().icmp(IntCC::Equal, value, wanted);
+                let then: ir::Block = block(self, *then);
+                self.bcx.ins().brif(is_it, then, &[], other, &[]);
+            }
+            _ => {
+                let mask: u128 = u128::MAX >> (128 - ty.bits());
+                let mut switch = Switch::new();
+                let mut seen: Vec<u128> = Vec::with_capacity(targets.len());
+                for (bits, then) in targets {
+                    let bits: u128 = bits & mask;
+                    if !seen.contains(&bits) {
+                        seen.push(bits);
+                        switch.set_entry(bits, block(self, *then));
+                    }
+                }
+                switch.emit(&mut self.bcx, value, other);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the function is of one of the project's own crates.
+    pub fn is_live(&self) -> bool {
+        self.instance_crate().is_some_and(|krate| self.world.is_live(krate))
+    }
+
+    fn instance_crate(&self) -> Option<base_db::Crate> {
+        use hir_def::HasModule;
+        use hir_ty::InferBodyId;
+        Some(match self.world.body_id(self.instance.what)? {
+            InferBodyId::DefWithBodyId(id) => id.krate(self.world.db),
+            InferBodyId::AnonConstId(id) => id.krate(self.world.db),
+        })
+    }
+}
+
+fn next_blocks(end: &End<'_>) -> Vec<BlockId> {
+    match end {
+        End::Goto(next) => vec![*next],
+        End::Return | End::Unreachable { .. } => Vec::new(),
+        End::Switch { targets, otherwise, .. } => targets.iter().map(|(_, next)| *next).chain([*otherwise]).collect(),
+        End::Drop { then, .. } => vec![*then],
+        End::Call(call) => call.then.into_iter().collect(),
+    }
+}
+
+fn ways(count: usize, next: impl Fn(BlockId) -> Vec<BlockId>) -> Ways {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Seen {
+        No,
+        /// On the way that is walked now.
+        Here,
+        Done,
+    }
+    let mut seen: Vec<Seen> = vec![Seen::No; count];
+    let mut jumps_to: Vec<u32> = vec![0; count];
+    let mut order: Vec<BlockId> = Vec::with_capacity(count);
+    let mut back: Vec<(BlockId, BlockId)> = Vec::new();
+    // Each block on the way, with the blocks after it that are still to walk.
+    let mut way: Vec<(BlockId, Vec<BlockId>)> = vec![(START, next(START))];
+    seen[START.0 as usize] = Seen::Here;
+    jumps_to[START.0 as usize] = 1;
+    while let Some((block, left)) = way.last_mut() {
+        let block: BlockId = *block;
+        let Some(to) = left.pop() else {
+            seen[block.0 as usize] = Seen::Done;
+            order.push(block);
+            way.pop();
+            continue;
+        };
+        jumps_to[to.0 as usize] += 1;
+        match seen[to.0 as usize] {
+            Seen::Here => back.push((block, to)),
+            Seen::Done => {}
+            Seen::No => {
+                seen[to.0 as usize] = Seen::Here;
+                way.push((to, next(to)));
+            }
+        }
+    }
+    order.reverse();
+    Ways { order, jumps_to, back }
+}

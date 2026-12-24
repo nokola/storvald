@@ -1,0 +1,325 @@
+//! A function as plain steps: what Rinko makes of Rust source before it makes
+//! machine code.
+//!
+//! Close to rustc's MIR, and named after it where the two agree: locals,
+//! places, operands, blocks. `build` writes steps from rust-analyzer's types,
+//! `code` turns them into machine code. Neither knows the other.
+//!
+//! Steps are written once for each function, not once for each type it is used
+//! with: a type in them can still name the function's own parameters (`T`).
+//! `World::fill` puts the real types in.
+
+use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
+use hir_ty::next_solver::{Const, GenericArgs, Ty};
+use smallvec::SmallVec;
+
+use crate::world::ClosureId;
+
+/// A function, a closure, or what gives a constant or a static its value.
+#[derive(Clone, Debug)]
+pub struct Steps<'db> {
+    /// First what the function returns (`RETURNED`), then its parameters, then
+    /// everything else.
+    pub locals: Vec<Local<'db>>,
+    /// How many parameters there are: locals 1 to `param_count`.
+    pub param_count: usize,
+    /// First where the function starts (`START`).
+    pub blocks: Vec<Block<'db>>,
+    /// How many drop flags the steps use (`FlagId`). All start false.
+    pub flag_count: usize,
+    /// Closures written inside this function.
+    pub closures: Vec<ClosureId<'db>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LocalId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BlockId(pub u32);
+
+/// A yes or no the function keeps while it runs: whether a value that was
+/// moved on only some of the ways here still has to be dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FlagId(pub u32);
+
+pub const RETURNED: LocalId = LocalId(0);
+pub const START: BlockId = BlockId(0);
+
+#[derive(Clone, Debug)]
+pub struct Local<'db> {
+    pub ty: Ty<'db>,
+    /// The variable's name in the source. `None`: a value in between.
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Block<'db> {
+    pub steps: Vec<Step<'db>>,
+    pub end: End<'db>,
+    pub end_span: Span,
+}
+
+/// Where in the source something comes from, for a panic's message.
+///
+/// Byte offsets in the function's own file (`World::location`). Of a function
+/// that came out of a macro: where the macro was called.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Span {
+    pub start: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Step<'db> {
+    pub kind: StepKind<'db>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum StepKind<'db> {
+    /// Works `value` out and writes it over the bytes of `to`. Drops nothing:
+    /// what was there before was dropped by an `End::Drop`, or was never set.
+    Set { to: Place<'db>, value: Value<'db> },
+    SetFlag { flag: FlagId, to: bool },
+}
+
+/// A place in memory: a local, or a part of what it holds or points at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Place<'db> {
+    pub local: LocalId,
+    pub path: SmallVec<[Part<'db>; 2]>,
+}
+
+/// One step from a place into a smaller one, or to what it points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part<'db> {
+    /// What a reference, a raw pointer or a `Box` points at.
+    Deref,
+    /// A field of a struct, a union, a tuple or a closure (what it captured),
+    /// or of the variant `Variant` chose. By its place in the source.
+    Field(u32),
+    /// Takes an enum as one of its variants. A `Field` follows. No check.
+    Variant(EnumVariantId),
+    /// An item of an array or a slice. Machine code checks the bounds.
+    Index(LocalId),
+    /// An item by a fixed place, in a pattern that has checked the length.
+    /// `from_end`: 1 is the last item.
+    ConstantIndex { offset: u64, from_end: bool },
+    /// Part of an array or a slice, in a pattern that has checked the length:
+    /// from item `from` up to `to`, or with `from_end` up to `to` items before
+    /// the end.
+    ///
+    /// Of an array it is an array, of a slice it is a slice.
+    Subslice { from: u64, to: u64, from_end: bool },
+    /// The same bytes as another type.
+    ///
+    /// Needed where Rust sees two types as one and rust-analyzer does not
+    /// say so: a `Box<T>` as the pointer in it.
+    As(Ty<'db>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Operand<'db> {
+    /// Reads the place, which stays as it is.
+    Copy(Place<'db>),
+    /// Reads the place, which no longer holds a value: nothing drops it.
+    Move(Place<'db>),
+    Constant(Constant<'db>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Constant<'db> {
+    /// A number, `bool` or `char` as its bits, in the low bytes. A float: the
+    /// bits of the float.
+    Bits { bits: u128, ty: Ty<'db> },
+    /// `"text"`.
+    Str(Box<str>),
+    /// `b"bytes"`: a `&'static [u8; N]`.
+    Bytes(Box<[u8]>),
+    /// `c"text"`, with its last 0: a `&'static CStr`.
+    CStr(Box<[u8]>),
+    /// A value with no bytes: a unit struct, `()`, a function's own type.
+    NoBytes(Ty<'db>),
+    /// A constant or an associated constant by name, or a `const { … }` block.
+    Named(NamedConst<'db>),
+    /// A `const N: usize` parameter, and any other constant the type system
+    /// works out.
+    Param { value: Const<'db>, ty: Ty<'db> },
+    /// The address of a static: a `&'static T`, or a `*mut T` for a
+    /// `static mut`.
+    Static { id: StaticId, ty: Ty<'db> },
+    /// A borrowed constant expression, such as `&[1, 2, 3]` or `&None`. It
+    /// lives as long as the program. The number is its place in
+    /// `Built::promoted`.
+    Promoted { index: u32, ty: Ty<'db> },
+}
+
+/// A constant that has steps of its own to work out its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NamedConst<'db> {
+    /// The constant, or a trait's: `World::resolve_const` finds the impl's.
+    pub id: ConstBody<'db>,
+    pub args: GenericArgs<'db>,
+    pub ty: Ty<'db>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ConstBody<'db> {
+    Const(hir_def::ConstId),
+    /// `const { … }`, an array's length, a parameter's default.
+    Anon(hir_ty::db::AnonConstId<'db>),
+}
+
+#[derive(Clone, Debug)]
+pub enum Value<'db> {
+    Use(Operand<'db>),
+    /// An array of `count` copies. An item with a value that is not `Copy` is
+    /// a constant, or there is one of it.
+    Repeat { item: Operand<'db>, count: Const<'db> },
+    /// The address of a place, as a reference or a raw pointer: both are the
+    /// same bytes. Of a slice, `str` or `dyn` place it has the length or the
+    /// table too.
+    Address(Place<'db>),
+    /// How many items an array or a slice has.
+    Len(Place<'db>),
+    Cast { how: Cast, from: Operand<'db>, to: Ty<'db> },
+    /// Both sides are numbers, `bool`, `char` or raw pointers of one type, but
+    /// for a shift, whose sides may differ. Also `==` and `<` of raw
+    /// pointers and function pointers.
+    ///
+    /// `+`, `-`, `*`, a shift, `/` and `%` panic as they do in a debug build
+    /// where the function's crate asks for it (`World::checks_overflow`);
+    /// `/` and `%` by 0 always do. Machine code adds the check.
+    Binary { op: BinaryOp, left: Operand<'db>, right: Operand<'db> },
+    Not(Operand<'db>),
+    /// Panics at the smallest number where overflow is checked.
+    Negate(Operand<'db>),
+    /// Which variant an enum holds: the number `as` gives, as the enum's
+    /// `repr` type (`isize` when it has none).
+    Discriminant(Place<'db>),
+    /// A struct, a tuple, an array, a closure or an enum's variant from all of
+    /// its fields, in the order of the source.
+    Aggregate { of: Aggregate<'db>, fields: Vec<Operand<'db>> },
+}
+
+#[derive(Clone, Debug)]
+pub enum Aggregate<'db> {
+    /// The array's own type.
+    Array(Ty<'db>),
+    Tuple(Ty<'db>),
+    /// A struct or an enum's variant, with the type of the whole.
+    Adt { variant: VariantId, ty: Ty<'db> },
+    /// One field of a union: `fields` has that one.
+    Union { field: u32, ty: Ty<'db> },
+    Closure(Ty<'db>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cast {
+    /// Between numbers, `char`, `bool` and floats, as `as` does it.
+    Number,
+    /// Between pointers of any kind, and between a pointer and an integer. A
+    /// pointer with a length or a table loses it when the target has none.
+    Pointer,
+    /// A function's own type, or a closure that captures nothing, into a
+    /// function pointer.
+    FunctionPointer,
+    /// `&[T; N]` into `&[T]`, `Box<T>` into `Box<dyn Trait>` and all others of
+    /// that kind: `CoerceUnsized`.
+    Unsize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    BitXor,
+    BitAnd,
+    BitOr,
+    Shl,
+    Shr,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// How a block ends.
+#[derive(Clone, Debug)]
+pub enum End<'db> {
+    Goto(BlockId),
+    /// Goes on where `value`'s bits are listed, else at `otherwise`. `value`:
+    /// an integer, `bool` or `char`. A negative number is listed as the bits
+    /// of its own type.
+    Switch { value: Operand<'db>, targets: Vec<(u128, BlockId)>, otherwise: BlockId },
+    Return,
+    /// No way leads here. Machine code stops the program if one does, and
+    /// says what the source lacks: `why`.
+    Unreachable { why: Option<Box<str>> },
+    /// Drops what `place` holds, when `flag` says that it still holds it.
+    Drop { place: Place<'db>, what: DropWhat, flag: Option<FlagId>, then: BlockId },
+    Call(Call<'db>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DropWhat {
+    /// Everything, with its own `Drop`.
+    All,
+    /// A `Box` whose value was moved out: only its memory is freed.
+    BoxMemory,
+}
+
+#[derive(Clone, Debug)]
+pub struct Call<'db> {
+    pub what: Callee<'db>,
+    /// Not the call's own location: a `#[track_caller]` function gets that
+    /// from machine code.
+    pub args: Vec<Operand<'db>>,
+    pub to: Place<'db>,
+    /// `None`: the function never returns.
+    pub then: Option<BlockId>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Callee<'db> {
+    /// A function by name. Of a trait's function `World::resolve` finds the
+    /// impl's, once the types are known.
+    Function { id: FunctionId, args: GenericArgs<'db> },
+    /// A function pointer.
+    Pointer(Operand<'db>),
+}
+
+/// A function's steps, with the constants it borrows.
+#[derive(Clone, Debug)]
+pub struct Built<'db> {
+    pub steps: Steps<'db>,
+    /// `&[1, 2, 3]` and the like: each as the steps that make the value,
+    /// with no parameter. `Constant::Promoted` is its address.
+    pub promoted: Vec<Steps<'db>>,
+}
+
+impl<'db> Place<'db> {
+    pub fn of(local: LocalId) -> Place<'db> {
+        Place { local, path: SmallVec::new() }
+    }
+
+    pub fn then(&self, part: Part<'db>) -> Place<'db> {
+        let mut place: Place<'db> = self.clone();
+        place.path.push(part);
+        place
+    }
+}
+
+impl<'db> Steps<'db> {
+    pub fn local(&self, id: LocalId) -> &Local<'db> {
+        &self.locals[id.0 as usize]
+    }
+
+    pub fn block(&self, id: BlockId) -> &Block<'db> {
+        &self.blocks[id.0 as usize]
+    }
+}

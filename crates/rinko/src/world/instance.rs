@@ -1,0 +1,455 @@
+//! Which code a call runs, once the types are known.
+
+use hir_def::attrs::AttrFlags;
+use hir_def::builtin_derive::BuiltinDeriveImplMethod;
+use hir_def::expr_store::Body;
+use hir_def::signatures::{FnFlags, FunctionSignature};
+use hir_def::src::HasSource;
+use hir_def::{AdtId, BuiltinDeriveImplId, CallableDefId, DefWithBodyId, FunctionId, HasModule, ItemContainerId, Lookup, StaticId, TraitId, VariantId};
+use hir_ty::InferBodyId;
+use hir_ty::next_solver::{GenericArgs, Region, Ty, TyKind};
+use either::Either;
+use rustc_abi::ExternAbi;
+use rustc_ast_ir::Mutability;
+use rustc_type_ir::ClosureKind;
+use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
+
+use super::{ClosureId, World, source};
+use crate::refusal::Refusal;
+use crate::steps::{ConstBody, NamedConst};
+
+/// A piece of code Rinko makes: a function with its type arguments, or one no
+/// source has, such as what drops a `Vec<Star>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Instance<'db> {
+    pub what: What<'db>,
+    /// The type arguments of what `what` names. Empty where it holds a whole
+    /// type.
+    pub args: GenericArgs<'db>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum What<'db> {
+    Function(FunctionId),
+    /// A closure's body. Its first parameter is the closure: behind a
+    /// reference, or for one that can be called once, itself. The others are
+    /// its own, one by one.
+    Closure(ClosureId<'db>),
+    /// `FnOnce::call_once` of a closure whose body takes it behind a
+    /// reference: takes the closure itself, calls the body, drops it.
+    ClosureByValue(ClosureId<'db>),
+    /// `Fn::call`, `FnMut::call_mut` or `FnOnce::call_once` of this function
+    /// pointer or function type. The first parameter is it, or a reference to
+    /// it.
+    CallThroughPointer(Ty<'db>),
+    /// A trait's function called on a `dyn` value, as a function of its own:
+    /// for a function pointer to `<dyn Shape as Shape>::area`.
+    CallThroughTable { id: FunctionId, index: usize },
+    /// A `#[track_caller]` function as one that takes no location: for a
+    /// function pointer or a table, whose callers do not know that it wants one.
+    WithoutLocation(FunctionId),
+    /// A trait's function that takes `self` itself, as a table has it: takes
+    /// `self`'s address. Needed so that `Box<dyn FnOnce()>` can be called: who
+    /// calls it does not know how large the closure is.
+    SelfByAddress(FunctionId),
+    /// `extern "C" fn() -> i32`: calls a function without parameters, `main` or
+    /// a test, and makes an exit code of what it returns.
+    Main(FunctionId),
+    /// `Some` or `Point` as a function.
+    Constructor(VariantId),
+    /// Drops the value behind a `*mut` to this type.
+    Drop(Ty<'db>),
+    /// `Clone::clone` of a type whose copy the compiler writes: a tuple, an
+    /// array, a closure.
+    Clone(Ty<'db>),
+    /// A function of a `#[derive(…)]` that no source has.
+    Derived { id: BuiltinDeriveImplId, method: BuiltinDeriveImplMethod },
+    /// Writes a constant's value where its one parameter, a `*mut u8`, points.
+    Const(ConstBody<'db>),
+    /// The same for a static.
+    Static(StaticId),
+    /// The same for a borrowed constant expression (`steps::Built::promoted`).
+    Promoted { of: BodyKey<'db>, index: u32 },
+}
+
+/// The body a promoted constant was written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BodyKey<'db> {
+    Function(FunctionId),
+    Closure(ClosureId<'db>),
+    Const(ConstBody<'db>),
+    Static(StaticId),
+}
+
+/// Where a call goes.
+#[derive(Clone, Debug)]
+pub enum Resolved<'db> {
+    /// To code Rinko makes.
+    Made(Instance<'db>),
+    /// To a function rustc compiled into the player: its symbol. The
+    /// instance has its signature.
+    Compiled { symbol: String, instance: Instance<'db> },
+    /// To a function of an `extern` block.
+    Foreign { name: String, instance: Instance<'db> },
+    /// Nowhere: machine code does it on the spot. `fallback`: it has a body in
+    /// `core`, for one Rinko has no code of its own for.
+    Intrinsic { name: String, instance: Instance<'db>, fallback: bool },
+    /// Through the table of its first argument, which is a `dyn` value behind
+    /// a pointer: the entry at `index`.
+    ThroughTable { index: usize, instance: Instance<'db> },
+    /// There is nothing to do: a drop of a type that has none.
+    Nothing,
+}
+
+#[derive(Clone, Debug)]
+pub struct Signature<'db> {
+    /// As the function's steps have them. With `Convention::RustCall` the last
+    /// one is a tuple whose items are passed one by one.
+    pub params: Vec<Ty<'db>>,
+    pub returns: Ty<'db>,
+    pub convention: Convention,
+    /// `#[track_caller]`: one more parameter, a `&'static Location`.
+    pub takes_location: bool,
+    /// `extern "C" fn(…, ...)`.
+    pub is_variadic: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Convention {
+    Rust,
+    /// A function of the `Fn` traits: a tuple's items are passed one by one.
+    RustCall,
+    C,
+    /// The operating system's own, where it differs from `C`.
+    System,
+}
+
+impl<'db> From<BodyKey<'db>> for What<'db> {
+    fn from(of: BodyKey<'db>) -> What<'db> {
+        match of {
+            BodyKey::Function(id) => What::Function(id),
+            BodyKey::Closure(id) => What::Closure(id),
+            BodyKey::Const(body) => What::Const(body),
+            BodyKey::Static(id) => What::Static(id),
+        }
+    }
+}
+
+impl<'db> Instance<'db> {
+    pub fn new(what: What<'db>, args: GenericArgs<'db>) -> Instance<'db> {
+        Instance { what, args }
+    }
+
+    /// One whose `what` says it all.
+    pub fn whole(what: What<'db>) -> Instance<'db> {
+        Instance { what, args: GenericArgs::empty() }
+    }
+}
+
+impl<'db> World<'db> {
+    /// Which code a call of `id` runs. `args`: with every type known.
+    pub fn resolve(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
+        self.resolve_as(id, args, false)
+    }
+
+    /// As `resolve`, for a function pointer: always something that has an
+    /// address, and that is called as its type says.
+    pub fn resolve_for_pointer(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
+        Ok(self.without_location(self.resolve_as(id, args, true)?))
+    }
+
+    /// As `resolve`, for an entry of a table. `id`: the trait's function.
+    pub fn resolve_for_table(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
+        if self.takes_self_by_value(id) {
+            return Ok(Resolved::Made(Instance::new(What::SelfByAddress(id), args)));
+        }
+        let found: Resolved<'db> = self.resolve_as(id, args, true)?;
+        // Who calls through the table goes by the trait's own attribute.
+        Ok(if self.is_track_caller(id) { found } else { self.without_location(found) })
+    }
+
+    fn without_location(&self, found: Resolved<'db>) -> Resolved<'db> {
+        match &found {
+            Resolved::Made(Instance { what: What::Function(id), args }) | Resolved::Compiled { instance: Instance { what: What::Function(id), args }, .. } if self.is_track_caller(*id) => {
+                Resolved::Made(Instance::new(What::WithoutLocation(*id), *args))
+            }
+            _ => found,
+        }
+    }
+
+    fn takes_self_by_value(&self, id: FunctionId) -> bool {
+        let declared = self.db.callable_item_signature(CallableDefId::FunctionId(id)).instantiate_identity().skip_norm_wip().skip_binder();
+        declared.inputs().first().is_some_and(|first| first.is_param(0))
+    }
+
+    fn resolve_as(&self, id: FunctionId, args: GenericArgs<'db>, needs_address: bool) -> Result<Resolved<'db>, Refusal> {
+        let ItemContainerId::TraitId(of) = id.lookup(self.db).container else { return Ok(self.resolve_plain(id, args)) };
+        let this: Ty<'db> = args.as_slice().first().and_then(|arg| arg.ty()).ok_or_else(|| Refusal::anywhere("a trait's function without its type"))?;
+        if matches!(this.kind(), TyKind::Dynamic(..))
+            && let Some(index) = self.table_index(this, id, args)?
+        {
+            return Ok(match needs_address {
+                true => Resolved::Made(Instance::new(What::CallThroughTable { id, index }, args)),
+                false => Resolved::ThroughTable { index, instance: Instance::new(What::Function(id), args) },
+            });
+        }
+        let (found, found_args) = self.db.lookup_impl_method(self.env, id, args);
+        let found_args: GenericArgs<'db> = self.fill(found_args, GenericArgs::empty())?;
+        match found {
+            Either::Right((derive, method)) => Ok(Resolved::Made(Instance::new(What::Derived { id: derive, method }, found_args))),
+            Either::Left(found) if found != id => Ok(self.resolve_plain(found, found_args)),
+            Either::Left(_) => match self.resolve_builtin(of, id, this, args)? {
+                Some(found) => Ok(found),
+                None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
+                None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
+            },
+        }
+    }
+
+    /// A function that is not looked up in an `impl` any more.
+    fn resolve_plain(&self, id: FunctionId, args: GenericArgs<'db>) -> Resolved<'db> {
+        let instance: Instance<'db> = Instance::new(What::Function(id), args);
+        let signature: &FunctionSignature = FunctionSignature::of(self.db, id);
+        if signature.flags.contains(FnFlags::RUSTC_INTRINSIC) {
+            return Resolved::Intrinsic { name: signature.name.as_str().to_string(), instance, fallback: self.has_body(id) };
+        }
+        if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
+            let source = id.lookup(self.db).source(self.db);
+            return Resolved::Foreign { name: source::link_name(&source.value), instance };
+        }
+        if signature.name.as_str() == "drop_glue"
+            && id.krate(self.db).data(self.db).origin.is_lang()
+            && let Some(ty) = args.as_slice().first().and_then(|arg| arg.ty())
+        {
+            return self.drop_of(ty);
+        }
+        if !self.is_live(id.krate(self.db)) && !has_types_or_consts(args) {
+            let name: String = self.name(&instance);
+            if let Some(symbol) = self.compiled.symbol(&name) {
+                return Resolved::Compiled { symbol: symbol.to_string(), instance };
+            }
+        }
+        Resolved::Made(instance)
+    }
+
+    /// A trait's function for a type whose `impl` the compiler writes.
+    fn resolve_builtin(&self, of: TraitId, id: FunctionId, this: Ty<'db>, args: GenericArgs<'db>) -> Result<Option<Resolved<'db>>, Refusal> {
+        let lang = self.lang_items();
+        let made = |what: What<'db>| Ok(Some(Resolved::Made(Instance::whole(what))));
+        let kind: Option<ClosureKind> = match Some(of) {
+            it if it == lang.FnOnce => Some(ClosureKind::FnOnce),
+            it if it == lang.FnMut => Some(ClosureKind::FnMut),
+            it if it == lang.Fn => Some(ClosureKind::Fn),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return match this.kind() {
+                TyKind::Closure(closure, closure_args) => {
+                    let what: What<'db> = match kind == ClosureKind::FnOnce && self.closure_kind(closure_args) != ClosureKind::FnOnce {
+                        true => What::ClosureByValue(closure.0),
+                        false => What::Closure(closure.0),
+                    };
+                    Ok(Some(Resolved::Made(Instance::new(what, closure_args))))
+                }
+                // `&fn(..)` and the pointer itself are told apart by the kind.
+                TyKind::FnDef(..) | TyKind::FnPtr(..) => {
+                    let by: Ty<'db> = match kind {
+                        ClosureKind::FnOnce => this,
+                        _ => Ty::new_ref(self.interner(), Region::new_erased(self.interner()), this, Mutability::Not),
+                    };
+                    made(What::CallThroughPointer(by))
+                }
+                _ => Ok(None),
+            };
+        }
+        if Some(of) == lang.Clone && Some(id) != self.clone_from() {
+            return match this.kind() {
+                TyKind::Tuple(..) | TyKind::Array(..) | TyKind::Closure(..) | TyKind::FnDef(..) | TyKind::FnPtr(..) | TyKind::RawPtr(..) | TyKind::Ref(..) | TyKind::Never => made(What::Clone(this)),
+                _ if self.is_copy(this) => made(What::Clone(this)),
+                _ => Ok(None),
+            };
+        }
+        if Some(of) == lang.FnPtrTrait {
+            return Ok(Some(Resolved::Intrinsic { name: "rinko_fn_ptr_addr".to_string(), instance: Instance::new(What::Function(id), args), fallback: false }));
+        }
+        Ok(None)
+    }
+
+    /// `Clone::clone_from`, which has a body for every type.
+    fn clone_from(&self) -> Option<FunctionId> {
+        let of: TraitId = self.lang_items().Clone?;
+        of.trait_items(self.db).items.iter().find_map(|(name, item)| match item {
+            hir_def::AssocItemId::FunctionId(id) if name.as_str() == "clone_from" => Some(*id),
+            _ => None,
+        })
+    }
+
+    pub fn closure_kind(&self, args: GenericArgs<'db>) -> ClosureKind {
+        args.as_closure().kind()
+    }
+
+    pub fn has_body(&self, id: FunctionId) -> bool {
+        FunctionSignature::of(self.db, id).flags.contains(FnFlags::HAS_BODY)
+    }
+
+    /// The `impl`'s constant for a trait's, and any other as it is.
+    pub fn resolve_const(&self, value: NamedConst<'db>) -> Result<NamedConst<'db>, Refusal> {
+        let ConstBody::Const(id) = value.id else { return Ok(value) };
+        let ItemContainerId::TraitId(_) = id.lookup(self.db).container else { return Ok(value) };
+        let (found, args) = hir_ty::method_resolution::lookup_impl_const(self.infcx(), self.env.param_env, id, value.args);
+        Ok(NamedConst { id: ConstBody::Const(found), args: self.fill(args, GenericArgs::empty())?, ty: value.ty })
+    }
+
+    /// What drops the value behind a `*mut` to `ty`.
+    pub fn drop_of(&self, ty: Ty<'db>) -> Resolved<'db> {
+        match self.needs_drop(ty) {
+            true => Resolved::Made(Instance::whole(What::Drop(ty))),
+            false => Resolved::Nothing,
+        }
+    }
+
+    /// The type's own `Drop::drop`, when it has one.
+    pub fn drop_impl(&self, ty: Ty<'db>) -> Result<Option<Resolved<'db>>, Refusal> {
+        let TyKind::Adt(..) = ty.kind() else { return Ok(None) };
+        let Some(id) = self.lang_items().Drop_drop else { return Ok(None) };
+        let args: GenericArgs<'db> = GenericArgs::new_from_slice(&[ty.into()]);
+        let (found, found_args) = self.db.lookup_impl_method(self.env, id, args);
+        match found {
+            Either::Left(found) if found != id => Ok(Some(self.resolve_plain(found, self.fill(found_args, GenericArgs::empty())?))),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn signature(&self, instance: &Instance<'db>) -> Result<Signature<'db>, Refusal> {
+        let interner = self.interner();
+        let types = &interner.default_types().types;
+        let rust = |params: Vec<Ty<'db>>, returns: Ty<'db>| Signature { params, returns, convention: Convention::Rust, takes_location: false, is_variadic: false };
+        let reference = |to: Ty<'db>, mutability: Mutability| Ty::new_ref(interner, Region::new_erased(interner), to, mutability);
+        Ok(match instance.what {
+            What::Function(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => {
+                let declared = self.db.callable_item_signature(CallableDefId::FunctionId(id)).instantiate_identity().skip_norm_wip().skip_binder();
+                let filled = self.fill(declared.inputs_and_output, instance.args)?;
+                let (returns, params) = filled.as_slice().split_last().ok_or_else(|| Refusal::anywhere("a function without a type"))?;
+                let mut params: Vec<Ty<'db>> = params.to_vec();
+                if let (What::SelfByAddress(_), Some(this)) = (instance.what, params.first_mut()) {
+                    *this = Ty::new_ptr(interner, *this, Mutability::Mut);
+                }
+                let takes_location: bool = !matches!(instance.what, What::WithoutLocation(_)) && self.is_track_caller(id);
+                Signature { params, returns: *returns, convention: self.convention(declared.abi()), takes_location, is_variadic: declared.c_variadic() }
+            }
+            What::Closure(_) | What::ClosureByValue(_) => {
+                let closure = instance.args.as_closure();
+                let this: Ty<'db> = self.closure_type(instance);
+                let sig = self.fill(closure.sig().skip_binder().inputs_and_output, instance.args)?;
+                let (returns, params) = sig.as_slice().split_last().ok_or_else(|| Refusal::anywhere("a closure without a type"))?;
+                let itself: Ty<'db> = match (instance.what, closure.kind()) {
+                    (What::ClosureByValue(_), _) | (_, ClosureKind::FnOnce) => this,
+                    (_, ClosureKind::FnMut) => reference(this, Mutability::Mut),
+                    (_, ClosureKind::Fn) => reference(this, Mutability::Not),
+                };
+                Signature { params: std::iter::once(itself).chain(params.iter().copied()).collect(), returns: *returns, convention: Convention::RustCall, takes_location: false, is_variadic: false }
+            }
+            What::CallThroughPointer(by) => {
+                let target: Ty<'db> = by.strip_reference();
+                let sig = target.callable_sig(interner).ok_or_else(|| Refusal::anywhere("a call of something that is no function"))?.skip_binder();
+                let filled = self.fill(sig.inputs_and_output, instance.args)?;
+                let (returns, params) = filled.as_slice().split_last().ok_or_else(|| Refusal::anywhere("a function without a type"))?;
+                let tuple: Ty<'db> = Ty::new_tup(interner, params);
+                Signature { params: vec![by, tuple], returns: *returns, convention: Convention::RustCall, takes_location: false, is_variadic: false }
+            }
+            What::Constructor(variant) => {
+                let ty: Ty<'db> = self.type_of_variant(variant, instance.args);
+                let count: usize = variant.fields(self.db).fields().len();
+                let of: Option<hir_def::EnumVariantId> = match variant {
+                    VariantId::EnumVariantId(id) => Some(id),
+                    _ => None,
+                };
+                rust((0..count as u32).map(|field| self.field_type(ty, of, field)).collect::<Result<_, _>>()?, ty)
+            }
+            What::Main(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.i32) },
+            What::Drop(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
+            What::Clone(ty) => rust(vec![reference(ty, Mutability::Not)], ty),
+            What::Derived { id, method } => self.signature_of_derived(id, method, instance.args)?,
+            What::Const(_) | What::Static(_) | What::Promoted { .. } => rust(vec![Ty::new_ptr(interner, types.u8, Mutability::Mut)], types.unit),
+        })
+    }
+
+    /// The closure's own type.
+    pub fn closure_type(&self, instance: &Instance<'db>) -> Ty<'db> {
+        match instance.what {
+            What::Closure(id) | What::ClosureByValue(id) => Ty::new_closure(self.interner(), id.into(), instance.args),
+            _ => self.interner().default_types().types.unit,
+        }
+    }
+
+    pub fn type_of_variant(&self, variant: VariantId, args: GenericArgs<'db>) -> Ty<'db> {
+        let adt: AdtId = match variant {
+            VariantId::EnumVariantId(id) => id.lookup(self.db).parent.into(),
+            VariantId::StructId(id) => id.into(),
+            VariantId::UnionId(id) => id.into(),
+        };
+        Ty::new_adt(self.interner(), adt, args)
+    }
+
+    fn signature_of_derived(&self, id: BuiltinDeriveImplId, method: BuiltinDeriveImplMethod, args: GenericArgs<'db>) -> Result<Signature<'db>, Refusal> {
+        let of = id.loc(self.db);
+        let trait_id: TraitId = of.trait_.get_id(self.lang_items()).ok_or_else(|| Refusal::anywhere("a derived trait `core` lacks"))?;
+        let name: String = format!("{method:?}");
+        let function: FunctionId = trait_id
+            .trait_items(self.db)
+            .items
+            .iter()
+            .find_map(|(one, item)| match item {
+                hir_def::AssocItemId::FunctionId(id) if one.as_str() == name => Some(*id),
+                _ => None,
+            })
+            .ok_or_else(|| Refusal::anywhere(format!("a derived function `{name}`")))?;
+        let this: Ty<'db> = Ty::new_adt(self.interner(), of.adt, GenericArgs::new_from_slice(&args.as_slice()[..args.as_slice().len().min(self.adt_arg_count(of.adt))]));
+        // `PartialEq<Rhs = Self>`, and a `Hash::hash<H>` of its own.
+        let count: usize = hir_def::hir::generics::GenericParams::of(self.db, trait_id.into()).len();
+        let own = args.as_slice().iter().copied().skip(self.adt_arg_count(of.adt));
+        let trait_args = std::iter::repeat_n(this.into(), count.max(1)).chain(own);
+        self.signature(&Instance::new(What::Function(function), GenericArgs::new_from_iter(trait_args)))
+    }
+
+    pub fn adt_arg_count(&self, adt: AdtId) -> usize {
+        hir_def::hir::generics::GenericParams::of(self.db, adt.into()).len()
+    }
+
+    pub fn convention(&self, abi: ExternAbi) -> Convention {
+        match abi {
+            ExternAbi::Rust => Convention::Rust,
+            ExternAbi::RustCall => Convention::RustCall,
+            ExternAbi::System { .. } | ExternAbi::Win64 { .. } => Convention::System,
+            _ => Convention::C,
+        }
+    }
+
+    /// The steps' owner, for its generic parameters and its source.
+    pub fn body_id(&self, what: What<'db>) -> Option<InferBodyId<'db>> {
+        Some(match what {
+            What::Function(id) => InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id)),
+            What::Closure(id) | What::ClosureByValue(id) => id.loc(self.db).owner,
+            What::Const(ConstBody::Const(id)) => InferBodyId::DefWithBodyId(DefWithBodyId::ConstId(id)),
+            What::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
+            What::Static(id) => InferBodyId::DefWithBodyId(DefWithBodyId::StaticId(id)),
+            What::Promoted { of, .. } => return self.body_id(of.into()),
+            _ => return None,
+        })
+    }
+
+    pub fn is_no_mangle(&self, id: FunctionId) -> bool {
+        AttrFlags::query(self.db, id.into()).contains(AttrFlags::NO_MANGLE)
+    }
+
+    /// The function's body, for its source map.
+    pub fn body(&self, id: DefWithBodyId) -> &'db Body {
+        Body::of(self.db, id)
+    }
+}
+
+/// Whether a function is made once for each of its uses: it has a type or a
+/// constant among its arguments, not lifetimes alone.
+fn has_types_or_consts(args: GenericArgs<'_>) -> bool {
+    args.as_slice().iter().any(|arg| arg.region().is_none())
+}

@@ -1,0 +1,269 @@
+//! A project that runs live: starts its program, sends each change into it,
+//! and says what happens.
+//!
+//! `rinko run` prints what it says for a person, or as JSON lines for a
+//! program that runs Rinko, such as an editor (`talk`).
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use notify::{RecursiveMode, Watcher};
+use rinko_player::message::{FromPlayer, Panic, ToPlayer};
+
+use crate::player::{self, Player, Said};
+use crate::project::{Mistake, Options, Project, Update};
+
+/// What a session says.
+#[derive(Clone, Debug)]
+pub enum News {
+    /// What opening the project is at: "reads the source".
+    Step(String),
+    /// The program runs.
+    Started { seconds: f32 },
+    /// The running program has new code.
+    Changed { functions: usize, milliseconds: f32 },
+    /// The program starts again, because values it holds look different now:
+    /// of these types.
+    StartsAgain { changed: Vec<String> },
+    /// All mistakes there are now. None: the last ones are gone. `is_held`:
+    /// the program runs on as it was until they are.
+    Mistakes { mistakes: Vec<Mistake>, is_held: bool },
+    /// A line the program printed.
+    Printed { line: String, is_error: bool },
+    Panicked(Panic),
+    /// The program is over. `None`: it crashed or was ended.
+    Ended { code: Option<i32> },
+    /// Something went wrong that is no mistake in the source.
+    Failed(String),
+}
+
+/// What a session can be told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// An editor's text of a file, saved or not.
+    SetText { file: PathBuf, text: String },
+    /// Starts the program anew, with everything it holds forgotten.
+    StartAgain,
+    /// Ends a function that runs too long.
+    Stop,
+    /// Ends the program and the session.
+    Quit,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    pub options: Options,
+    pub program_args: Vec<String>,
+    /// A program that starts with `project::skip_checks`: `rinko` itself.
+    pub skipper: Option<PathBuf>,
+    /// Whether what the program prints comes as `News::Printed`. Otherwise it
+    /// goes where Rinko's own output goes.
+    pub reads_output: bool,
+    /// Whether the session goes on when the program has ended well: an editor
+    /// starts it again.
+    pub outlives_program: bool,
+}
+
+/// Several saves come together, and one save as several events.
+const TIME_TO_GATHER: Duration = Duration::from_millis(10);
+
+enum Event {
+    File(PathBuf),
+    Ask(Ask),
+    /// From the player with this number: what an earlier one still says is out
+    /// of date.
+    Player(u32, Said),
+}
+
+/// Runs the project until its program ends, or `asks` says `Quit`. Returns
+/// the program's exit code.
+pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Send + Sync + Clone + 'static) -> Result<i32, String> {
+    let started: Instant = Instant::now();
+    let project = Project::open(&settings.options, settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
+    let (events, waiting) = mpsc::channel();
+    let _watcher = watch(&project, events.clone())?;
+    if let Some(asks) = asks {
+        let events: Sender<Event> = events.clone();
+        std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
+    }
+    let mut session = Session { project, settings, events, on_news, player: None, player_count: 0, has_mistakes: false };
+    let update: Update = session.project.update();
+    session.tell_mistakes(&update);
+    session.start()?;
+    (session.on_news)(News::Started { seconds: started.elapsed().as_secs_f32() });
+    session.serve(&waiting)
+}
+
+fn watch(project: &Project, events: Sender<Event>) -> Result<notify::RecommendedWatcher, String> {
+    let on_event = move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event
+            && !event.kind.is_access()
+        {
+            event.paths.into_iter().for_each(|path| _ = events.send(Event::File(path)));
+        }
+    };
+    let mut watcher = notify::recommended_watcher(on_event).map_err(|why| why.to_string())?;
+    for path in project.watched() {
+        watcher.watch(&path, RecursiveMode::Recursive).map_err(|why| format!("{}: {why}", path.display()))?;
+    }
+    Ok(watcher)
+}
+
+struct Session<N> {
+    project: Project,
+    settings: Settings,
+    events: Sender<Event>,
+    on_news: N,
+    player: Option<Player>,
+    player_count: u32,
+    has_mistakes: bool,
+}
+
+impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
+    /// Starts the program, in place of the one that runs.
+    fn start(&mut self) -> Result<(), String> {
+        if let Some(old) = self.player.take() {
+            old.end();
+        }
+        let main: String = self.project.main().ok_or("the program has no `main`")?;
+        self.player_count += 1;
+        let (number, events) = (self.player_count, self.events.clone());
+        let mut command = player::command(self.project.player(), &self.settings.options.folder, &self.settings.program_args);
+        if self.settings.reads_output {
+            command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
+        let mut player = Player::start(command, move |said| _ = events.send(Event::Player(number, said))).map_err(|why| why.to_string())?;
+        let (out, errors) = player.take_output();
+        self.read_lines(out, false);
+        self.read_lines(errors, true);
+        let sent = player.change(self.project.everything()).and_then(|()| player.send(&ToPlayer::Run { name: main }));
+        sent.map_err(|why| why.to_string())?;
+        self.player = Some(player);
+        Ok(())
+    }
+
+    fn read_lines(&self, from: Option<impl Read + Send + 'static>, is_error: bool) {
+        let Some(from) = from else { return };
+        let on_news: N = self.on_news.clone();
+        std::thread::spawn(move || {
+            let mut from = BufReader::new(from);
+            let mut line: Vec<u8> = Vec::new();
+            while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) {
+                on_news(News::Printed { line: String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string(), is_error });
+                line.clear();
+            }
+        });
+    }
+
+    fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
+        while let Ok(event) = waiting.recv() {
+            let mut next: Option<Event> = Some(event);
+            let mut files: Vec<PathBuf> = Vec::new();
+            let mut has_text: bool = false;
+            let until: Instant = Instant::now() + TIME_TO_GATHER;
+            while let Some(event) = next.take() {
+                match event {
+                    Event::File(path) if !files.contains(&path) => files.push(path),
+                    Event::File(_) => {}
+                    Event::Ask(Ask::SetText { file, text }) => {
+                        self.project.set_text(&file, text);
+                        has_text = true;
+                    }
+                    Event::Ask(ask) => {
+                        if self.answer(ask)? {
+                            return Ok(0);
+                        }
+                    }
+                    Event::Player(number, said) => {
+                        if let Some(code) = self.take(number, said) {
+                            return Ok(code);
+                        }
+                    }
+                }
+                // A text comes alone, and shows at once.
+                next = match files.is_empty() {
+                    true => waiting.try_recv().ok(),
+                    false => until.checked_duration_since(Instant::now()).and_then(|left| waiting.recv_timeout(left).ok()),
+                };
+            }
+            if !files.is_empty() || has_text {
+                self.take_files(&files)?;
+            }
+        }
+        Ok(0)
+    }
+
+    /// Returns whether everything is over.
+    fn answer(&mut self, ask: Ask) -> Result<bool, String> {
+        match ask {
+            Ask::SetText { .. } => {}
+            Ask::StartAgain => self.start()?,
+            Ask::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
+            Ask::Quit => {
+                if let Some(player) = self.player.take() {
+                    player.end();
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        for path in paths {
+            if let Err(why) = self.project.file_changed(path) {
+                (self.on_news)(News::Failed(why));
+            }
+        }
+        let update: Update = self.project.update();
+        self.tell_mistakes(&update);
+        let Some(change) = update.change else { return Ok(()) };
+        let functions: usize = change.functions.len();
+        match &mut self.player {
+            Some(_) if !update.reshaped.is_empty() => {
+                (self.on_news)(News::StartsAgain { changed: update.reshaped });
+                self.start()?;
+            }
+            // An error: it is gone, and `Said::Ended` is on its way.
+            Some(player) => _ = player.change(change),
+            None => self.start()?,
+        }
+        (self.on_news)(News::Changed { functions, milliseconds: update.took.as_secs_f32() * 1000.0 });
+        Ok(())
+    }
+
+    fn tell_mistakes(&mut self, update: &Update) {
+        if self.has_mistakes || !update.mistakes.is_empty() {
+            self.has_mistakes = !update.mistakes.is_empty();
+            (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });
+        }
+    }
+
+    /// Returns the exit code when everything is over.
+    fn take(&mut self, number: u32, said: Said) -> Option<i32> {
+        if number != self.player_count {
+            return None;
+        }
+        match said {
+            Said::Message(FromPlayer::Applied { why_not: Some(why), .. }) => (self.on_news)(News::Failed(format!("the program did not take the change: {why}"))),
+            Said::Message(FromPlayer::Panicked(panic)) => (self.on_news)(News::Panicked(panic)),
+            Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
+                if let Some(player) = self.player.take() {
+                    player.end();
+                }
+                self.player_count += 1;
+                (self.on_news)(News::Ended { code: Some(code) });
+                return (!panicked && !self.settings.outlives_program).then_some(code);
+            }
+            Said::Ended(status) => {
+                self.player = None;
+                (self.on_news)(News::Ended { code: status.code() });
+            }
+            Said::Message(_) => {}
+        }
+        None
+    }
+}

@@ -1,0 +1,68 @@
+# A workspace of its own: rust-analyzer's and Cranelift's crates take minutes
+# to build, and nothing else in this repository needs them.
+[workspace]
+
+[package]
+name = "rinko"
+version = "0.7.0"
+edition = "2024"
+description = "Runs a Rust project as you save it: changed functions replace the old ones in the open program"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nokola/storvald"
+publish = false
+
+[dependencies]
+rinko-player = { path = "../rinko-player" }
+
+# rust-analyzer's crates: they read Rust and work out every type. They change
+# every week and promise nothing, so all of them stay at one version.
+base-db = { package = "ra_ap_base_db", version = "=0.0.373" }
+cfg = { package = "ra_ap_cfg", version = "=0.0.373" }
+hir = { package = "ra_ap_hir", version = "=0.0.373" }
+hir-def = { package = "ra_ap_hir_def", version = "=0.0.373" }
+hir-expand = { package = "ra_ap_hir_expand", version = "=0.0.373" }
+hir-ty = { package = "ra_ap_hir_ty", version = "=0.0.373" }
+ide-db = { package = "ra_ap_ide_db", version = "=0.0.373" }
+ide-diagnostics = { package = "ra_ap_ide_diagnostics", version = "=0.0.373" }
+intern = { package = "ra_ap_intern", version = "=0.0.373" }
+load-cargo = { package = "ra_ap_load-cargo", version = "=0.0.373" }
+paths = { package = "ra_ap_paths", version = "=0.0.373" }
+proc-macro-api = { package = "ra_ap_proc_macro_api", version = "=0.0.373" }
+project-model = { package = "ra_ap_project_model", version = "=0.0.373" }
+span = { package = "ra_ap_span", version = "=0.0.373" }
+syntax = { package = "ra_ap_syntax", version = "=0.0.373" }
+vfs = { package = "ra_ap_vfs", version = "=0.0.373" }
+# rustc's own rules for memory layouts and types, as published for
+# rust-analyzer. Version: the one the crates above build with.
+rustc_abi = { package = "ra-ap-rustc_abi", version = "0.170.1", default-features = false }
+rustc_ast_ir = { package = "ra-ap-rustc_ast_ir", version = "0.170.1", default-features = false }
+rustc_index = { package = "ra-ap-rustc_index", version = "0.170.1", default-features = false }
+rustc_type_ir = { package = "ra-ap-rustc_type_ir", version = "0.170.1", default-features = false }
+
+# Makes machine code.
+cranelift-codegen = { version = "0.139.1", features = ["host-arch"] }
+cranelift-frontend = "0.139.1"
+target-lexicon = "0.13"
+
+either = "1"
+la-arena = "0.3.1"
+object = { version = "0.38", features = ["write", "archive"] }
+rayon = "1.12.0"
+rustc-demangle = "0.1"
+rustc-hash = "2"
+serde_json = "1"
+smallvec = "1"
+triomphe = "0.1.17"
+notify = "9.0.1"
+rustc_apfloat = "0.2.3"
+cranelift-native = "0.139.1"
+gimli = { version = "0.33", default-features = false, features = ["write", "std"] }
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# The trials take thousands of small programs: a debug Rinko is ten times
+# slower than this one.
+[profile.dev]
+opt-level = 1

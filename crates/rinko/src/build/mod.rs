@@ -1,0 +1,471 @@
+//! From Rust as rust-analyzer reads it to `Steps`.
+//!
+//! Does what `rustc_mir_build` does, and its next passes where they change
+//! what a program does: each value is moved, copied and dropped when rustc
+//! would, temporaries live as long, and the order of evaluation is the same.
+//! `tidy` and the choice of what gets a temporary of its own only make the
+//! result shorter.
+//!
+//! How to read it: `Builder::write` puts an expression's value into a place,
+//! `operand` makes something an operator or a call takes, `place` finds the
+//! place an expression names. Each calls the others for the parts.
+
+mod assign;
+mod calls;
+pub mod check;
+mod closures;
+mod constants;
+mod decide;
+mod drops;
+mod include;
+mod lifetimes;
+mod literals;
+mod matches;
+mod moves;
+mod names;
+mod offset;
+mod operators;
+mod patterns;
+mod places;
+mod promote;
+mod scopes;
+pub mod show;
+mod spans;
+mod statements;
+mod tidy;
+mod types;
+mod values;
+mod write;
+
+use std::mem;
+
+use hir_def::expr_store::{Body, ExpressionStore};
+use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId};
+use hir_def::resolver::HasResolver;
+use hir_def::signatures::FunctionSignature;
+use hir_def::{DefWithBodyId, ExpressionStoreOwnerId, FunctionId};
+use hir_ty::db::HirDatabase;
+use hir_ty::next_solver::infer::DbInternerInferExt;
+use hir_ty::next_solver::{DbInterner, Ty, TypingMode};
+use hir_ty::{Adjustment, InferBodyId, InferenceResult};
+use rustc_hash::FxHashMap;
+
+use crate::refusal::Refusal;
+use crate::steps::*;
+use crate::world::{BodyKey, ClosureId};
+use scopes::Scopes;
+use spans::Spans;
+use types::Types;
+
+pub use show::show;
+
+pub(crate) type Done<T> = Result<T, Refusal>;
+
+/// The steps of a body: a function's, a closure's, or what works a constant or
+/// a static out.
+///
+/// Types in them stay as the function has them, with its own parameters.
+pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>> {
+    let owner: InferBodyId<'db> = match of {
+        BodyKey::Function(id) => DefWithBodyId::from(id).into(),
+        BodyKey::Static(id) => DefWithBodyId::from(id).into(),
+        BodyKey::Const(ConstBody::Const(id)) => DefWithBodyId::from(id).into(),
+        BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
+        BodyKey::Closure(id) => id.loc(db).owner,
+    };
+    let mut builder: Builder<'db> = Builder::new(db, owner);
+    builder.refuse_errors()?;
+    match of {
+        BodyKey::Function(id) => builder.function(id)?,
+        BodyKey::Closure(id) => builder.closure(id)?,
+        BodyKey::Const(_) | BodyKey::Static(_) => {
+            let (_, root) = owner.store_and_root_expr(db);
+            builder.constant(Adjusted::fully(&builder, root))?;
+        }
+    }
+    let steps: Steps<'db> = builder.finish()?;
+    Ok(Built { steps, promoted: builder.promoted })
+}
+
+/// An expression with the first `count` of its adjustments: the `&`, `*` and
+/// conversions Rust adds by itself, such as the `&mut` in `list.push(1)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Adjusted {
+    pub id: ExprId,
+    pub count: usize,
+}
+
+impl Adjusted {
+    pub fn fully(builder: &Builder<'_>, id: ExprId) -> Adjusted {
+        Adjusted { id, count: builder.adjustments(id).len() }
+    }
+
+    /// As it stands in the source.
+    pub fn plain(id: ExprId) -> Adjusted {
+        Adjusted { id, count: 0 }
+    }
+
+    pub fn without_last(self) -> Adjusted {
+        Adjusted { id: self.id, count: self.count - 1 }
+    }
+}
+
+/// Turns one body into steps.
+pub(crate) struct Builder<'db> {
+    pub db: &'db dyn HirDatabase,
+    pub owner: InferBodyId<'db>,
+    pub store_owner: ExpressionStoreOwnerId,
+    pub store: &'db ExpressionStore,
+    pub infer: &'db InferenceResult<'db>,
+    pub types: Types<'db>,
+    pub names: names::Names<'db>,
+    pub spans: Spans<'db>,
+    /// The expression the next steps come from.
+    pub here: ExprId,
+    pub made: Made<'db>,
+    pub promoted: Vec<Steps<'db>>,
+    promoted_exprs: FxHashMap<Adjusted, u32>,
+}
+
+/// The steps made so far, and what is known at this point of them.
+///
+/// Apart from `Builder` so that a borrowed constant expression gets its own.
+pub(crate) struct Made<'db> {
+    pub locals: Vec<Local<'db>>,
+    pub param_count: usize,
+    pub blocks: Vec<OpenBlock<'db>>,
+    /// Where the next step goes.
+    pub current: BlockId,
+    pub scopes: Scopes<'db>,
+    pub extended: lifetimes::Extended,
+    /// The local of each variable declared so far.
+    pub variables: FxHashMap<BindingId, LocalId>,
+    /// Variables that are reached through a reference, and the local that has
+    /// it. In a `match` guard every one of the arm is: its value moves only
+    /// after the guard says yes.
+    pub by_reference: Vec<(BindingId, LocalId)>,
+    /// What a closure's body reads of the function around it.
+    pub captures: Option<closures::Captures<'db>>,
+    pub closures: Vec<ClosureId<'db>>,
+    /// Places that a value with something to drop was moved out of.
+    pub moved: Vec<Place<'db>>,
+    /// The targets of `(a, b.c) = …`, each with the place of its new value.
+    /// `None`: outside of one.
+    pub targets: Option<Vec<(ExprId, Place<'db>)>>,
+    /// Whether this makes a constant or a static: what it borrows may be a
+    /// part of its value, and then lives as long as the program.
+    pub is_constant: bool,
+    unit: Option<LocalId>,
+}
+
+/// A block whose end may still be missing.
+pub(crate) struct OpenBlock<'db> {
+    pub steps: Vec<Step<'db>>,
+    pub end: Option<End<'db>>,
+    pub end_span: Span,
+    /// No way leads here: it holds what follows a `return` or a `break`. Its
+    /// steps are left out.
+    is_dead: bool,
+}
+
+impl<'db> OpenBlock<'db> {
+    fn new(is_dead: bool) -> OpenBlock<'db> {
+        OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), is_dead }
+    }
+}
+
+impl<'db> Made<'db> {
+    fn new() -> Made<'db> {
+        Made {
+            locals: Vec::new(),
+            param_count: 0,
+            blocks: vec![OpenBlock::new(false)],
+            current: START,
+            scopes: Scopes::new(),
+            extended: lifetimes::Extended::default(),
+            variables: FxHashMap::default(),
+            by_reference: Vec::new(),
+            captures: None,
+            closures: Vec::new(),
+            moved: Vec::new(),
+            targets: None,
+            is_constant: false,
+            unit: None,
+        }
+    }
+}
+
+impl<'db> Builder<'db> {
+    fn new(db: &'db dyn HirDatabase, owner: InferBodyId<'db>) -> Builder<'db> {
+        let store_owner: ExpressionStoreOwnerId = owner.expression_store_owner(db);
+        let (store, source_map) = ExpressionStore::with_source_map(db, store_owner);
+        let resolver = owner.resolver(db);
+        let krate: base_db::Crate = resolver.krate();
+        let interner: DbInterner<'db> = DbInterner::new_with(db, krate);
+        let infcx = interner.infer_ctxt().build(TypingMode::non_body_analysis());
+        let (_, root) = owner.store_and_root_expr(db);
+        Builder {
+            db,
+            owner,
+            store_owner,
+            store,
+            infer: InferenceResult::of(db, owner),
+            types: Types::new(db, infcx, db.trait_environment(owner.generic_def(db))),
+            names: names::Names::new(resolver),
+            spans: Spans::new(db, source_map, krate.data(db).edition),
+            here: root,
+            made: Made::new(),
+            promoted: Vec::new(),
+            promoted_exprs: FxHashMap::default(),
+        }
+    }
+
+    /// Steps of a body with a type error would do anything at all.
+    fn refuse_errors(&mut self) -> Done<()> {
+        if !self.infer.has_type_mismatches() && !self.infer.is_erroneous() {
+            return Ok(());
+        }
+        Err(self.mistake("a type error"))
+    }
+
+    fn function(&mut self, id: FunctionId) -> Done<()> {
+        let signature = FunctionSignature::of(self.db, id);
+        if signature.is_async() {
+            return Err(self.refuse("async functions"));
+        }
+        if signature.is_gen() {
+            return Err(self.refuse("gen functions"));
+        }
+        let interner: DbInterner<'db> = self.types.interner();
+        let declared = self.db.callable_item_signature(id.into()).instantiate_identity().skip_norm_wip();
+        let declared = interner.liberate_late_bound_regions(id.into(), declared);
+        let mut param_types = declared.inputs().iter().copied();
+
+        let body: &'db Body = Body::of(self.db, id.into());
+        let root: ExprId = body.root_expr();
+        if matches!(self.store[root], Expr::Missing) {
+            return Err(self.refuse("a function without a body"));
+        }
+        let written: Ty<'db> = self.type_of(Adjusted::fully(self, root));
+        // The body's own type says what an `impl Trait` is. One that never
+        // ends says nothing.
+        self.new_local(if written.is_never() { declared.output() } else { written }, None);
+        let mut params: Vec<Param> = Vec::with_capacity(body.params.len() + 1);
+        if let Some(this) = body.self_param {
+            params.push(Param::Variable(this.formal));
+        }
+        params.extend(body.params.iter().map(|param| Param::Pattern(param.formal)));
+        for &param in &params {
+            let Some(ty) = param_types.next() else { return Err(self.mistake("a parameter without a type")) };
+            self.add_param(param, ty);
+        }
+        self.body_with_params(&params, Adjusted::fully(self, root))
+    }
+
+    /// Adds a parameter's local, and its variable when it is only a name.
+    pub(crate) fn add_param(&mut self, param: Param, ty: Ty<'db>) {
+        let variable: Option<BindingId> = match param {
+            Param::Variable(id) => Some(id),
+            Param::Pattern(pat) => self.plain_variable(pat),
+        };
+        let name: Option<String> = variable.map(|id| self.store[id].name.as_str().to_owned());
+        let local: LocalId = self.new_local(ty, name);
+        self.made.param_count += 1;
+        if let Some(id) = variable {
+            self.made.variables.insert(id, local);
+        }
+    }
+
+    /// Everything after the parameters' locals exist: takes them apart, runs
+    /// the body, drops what is left of them, last one first.
+    ///
+    /// The parameters are the last `params.len()` locals: a closure has one
+    /// more before them, itself.
+    pub(crate) fn body_with_params(&mut self, params: &[Param], root: Adjusted) -> Done<()> {
+        let first: usize = self.made.locals.len() - params.len();
+        self.push_scope();
+        self.in_breakable(None, false, Place::of(RETURNED), |builder| {
+            builder.in_scope(|builder| {
+                let scope: usize = builder.top_scope();
+                builder.made.scopes.variables = Some(scope);
+                builder.made.scopes.temporaries = Some(scope);
+                for local in 1..first {
+                    builder.drop_at_end_of(Some(scope), LocalId(local as u32));
+                }
+                for (index, &param) in params.iter().enumerate() {
+                    let local = LocalId((first + index) as u32);
+                    builder.drop_at_end_of(Some(scope), local);
+                    if let Param::Pattern(pat) = param
+                        && builder.plain_variable(pat).is_none()
+                    {
+                        builder.declare_variables(pat);
+                        builder.take_apart(pat, places::Spot::of(local))?;
+                    }
+                }
+                builder.in_temporary_scope(|builder| builder.write(&Place::of(RETURNED), root))
+            })
+        })?;
+        self.pop_scope();
+        self.end(End::Return);
+        Ok(())
+    }
+
+    /// Turns what is made so far into finished steps, with the drops that are
+    /// really needed.
+    pub(crate) fn finish(&mut self) -> Done<Steps<'db>> {
+        let mut made: Made<'db> = mem::replace(&mut self.made, Made::new());
+        let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
+        let mut steps = Steps {
+            locals: made.locals,
+            param_count: made.param_count,
+            blocks: tidy::tidy(made.blocks).map_err(|what| self.refuse(what))?,
+            flag_count,
+            closures: made.closures,
+        };
+        steps.closures.dedup();
+        Ok(steps)
+    }
+
+    pub fn refuse(&mut self, what: impl Into<String>) -> Refusal {
+        let span: Span = self.span();
+        Refusal::new(what, span)
+    }
+
+    /// For source that does not compile.
+    pub fn mistake(&mut self, what: impl Into<String>) -> Refusal {
+        let span: Span = self.span();
+        Refusal::mistake(what, span)
+    }
+
+    pub fn adjustments(&self, id: ExprId) -> &'db [Adjustment] {
+        self.infer.expr_adjustments.get(&id).map_or(&[], |all| all)
+    }
+
+    pub fn type_of(&self, expr: Adjusted) -> Ty<'db> {
+        match expr.count {
+            0 => self.infer.expr_ty(expr.id),
+            count => self.adjustments(expr.id)[count - 1].target.as_ref(),
+        }
+    }
+
+    /// The variable of a pattern that is only a name.
+    pub fn plain_variable(&self, pat: PatId) -> Option<BindingId> {
+        use hir_ty::ByRef;
+        match self.store[pat] {
+            Pat::Bind { id, subpat: None } => match self.infer.binding_mode(pat) {
+                Some(mode) if mode.0 != ByRef::No => None,
+                _ => Some(id),
+            },
+            _ => None,
+        }
+    }
+
+    /// Runs `make` with `here` at this expression, so that its steps say where
+    /// they come from.
+    pub fn at<T>(&mut self, id: ExprId, make: impl FnOnce(&mut Self) -> T) -> T {
+        let before: ExprId = self.here;
+        if self.spans.has_place(id) {
+            self.here = id;
+        }
+        let made: T = make(self);
+        self.here = before;
+        made
+    }
+
+    pub fn span(&mut self) -> Span {
+        self.spans.of_expr(self.here)
+    }
+
+    pub fn new_local(&mut self, ty: Ty<'db>, name: Option<String>) -> LocalId {
+        self.made.locals.push(Local { ty, name });
+        LocalId(self.made.locals.len() as u32 - 1)
+    }
+
+    /// A local for a value in between.
+    pub fn new_temp(&mut self, ty: Ty<'db>) -> LocalId {
+        self.new_local(ty, None)
+    }
+
+    /// Where a `()` goes. All of them share one local: it has no bytes.
+    pub fn unit_place(&mut self) -> Place<'db> {
+        let ty: Ty<'db> = self.types.unit();
+        let local: LocalId = match self.made.unit {
+            Some(local) => local,
+            None => self.new_temp(ty),
+        };
+        self.made.unit = Some(local);
+        Place::of(local)
+    }
+
+    pub fn new_block(&mut self) -> BlockId {
+        self.add_block(false)
+    }
+
+    pub fn new_dead_block(&mut self) -> BlockId {
+        self.add_block(true)
+    }
+
+    fn add_block(&mut self, is_dead: bool) -> BlockId {
+        self.made.blocks.push(OpenBlock::new(is_dead));
+        BlockId(self.made.blocks.len() as u32 - 1)
+    }
+
+    /// Goes on in `block`.
+    pub fn start(&mut self, block: BlockId) {
+        self.made.current = block;
+    }
+
+    /// Whether no way leads here: after a `return`, for one.
+    pub fn is_dead(&self) -> bool {
+        self.made.blocks[self.made.current.0 as usize].is_dead
+    }
+
+    pub fn push(&mut self, kind: StepKind<'db>) {
+        if self.is_dead() {
+            return;
+        }
+        let span: Span = self.span();
+        self.made.blocks[self.made.current.0 as usize].steps.push(Step { kind, span });
+    }
+
+    pub fn set(&mut self, to: Place<'db>, value: Value<'db>) {
+        self.push(StepKind::Set { to, value });
+    }
+
+    pub fn set_temp(&mut self, ty: Ty<'db>, value: Value<'db>) -> LocalId {
+        let temp: LocalId = self.new_temp(ty);
+        self.set(Place::of(temp), value);
+        temp
+    }
+
+    /// Ends the current block. The caller goes on with `start` or `stop`.
+    pub fn end(&mut self, end: End<'db>) {
+        let span: Span = self.span();
+        self.end_at(self.made.current, end, span);
+    }
+
+    pub fn end_at(&mut self, block: BlockId, end: End<'db>, span: Span) {
+        let block: &mut OpenBlock<'db> = &mut self.made.blocks[block.0 as usize];
+        debug_assert!(block.end.is_none(), "a block ends twice");
+        block.end = Some(end);
+        block.end_span = span;
+    }
+
+    pub fn goto(&mut self, to: BlockId) {
+        self.end(End::Goto(to));
+    }
+
+    /// After an end from which nothing goes on here: what follows in the
+    /// source is dead.
+    pub fn stop(&mut self) {
+        let dead: BlockId = self.new_dead_block();
+        self.start(dead);
+    }
+}
+
+/// A parameter: `self`, or a pattern.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Param {
+    Variable(BindingId),
+    Pattern(PatId),
+}

@@ -1,0 +1,385 @@
+//! Leaves only the drops that are needed. Up to here every variable is
+//! dropped at the end of its scope, moved or not.
+//!
+//! A value that has moved on every way needs none. One that has moved on some
+//! ways gets a flag. One that has moved in parts is dropped part by part.
+//!
+//! Follows `elaborate_drops.rs` and `elaborate_drop.rs` of rustc_mir_transform
+//! (MIT or Apache-2.0).
+
+use hir_def::{AdtId, EnumId, EnumVariantId, VariantId};
+use hir_ty::consteval::try_const_usize;
+use hir_ty::next_solver::{Ty, TyKind};
+use rustc_hash::FxHashMap;
+use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
+
+use super::moves::{Change, Flow, MovePath, MovePaths, PathId, State, for_each_target};
+use super::types::Types;
+use super::{Made, OpenBlock};
+use crate::steps::*;
+
+/// Gives how many flags the steps use, or what stopped it.
+pub fn settle<'db>(types: &Types<'db>, made: &mut Made<'db>) -> Result<usize, String> {
+    let order: Vec<BlockId> = reachable_blocks(&made.blocks);
+    let mut sites: Vec<BlockId> = Vec::new();
+    let mut dropped: Vec<Place<'db>> = Vec::new();
+    for &block in &order {
+        if let Some(End::Drop { place, .. }) = &made.blocks[block.0 as usize].end {
+            sites.push(block);
+            dropped.push(place.clone());
+        }
+    }
+    if sites.is_empty() {
+        return Ok(0);
+    }
+    let paths: MovePaths<'db> = MovePaths::new(types, made, &dropped);
+    let flow = Flow::new(types, made, &paths, &order);
+    let is_in_loop: Vec<bool> = blocks_in_loops(&made.blocks, &order);
+    let mut settler = Settler { types, made, paths: &paths, flags: FxHashMap::default(), span: Span::default() };
+    let mut resets: Vec<(BlockId, PathId)> = Vec::new();
+    for (&block, place) in sites.iter().zip(&dropped) {
+        let Some(state) = flow.at_end(block) else { continue };
+        let &[path] = paths.find(types, place).as_slice() else { continue };
+        let reset: Option<BlockId> = is_in_loop[block.0 as usize].then(|| settler.empty_block());
+        if let Some(reset) = reset {
+            resets.push((reset, path));
+        }
+        settler.settle_one(block, path, state, reset)?;
+    }
+    let flags: FxHashMap<PathId, FlagId> = settler.flags;
+    if !flags.is_empty() {
+        set_flags(made, &paths, &flow, &order, &flags);
+        for (block, path) in resets {
+            made.blocks[block.0 as usize].steps = flag_steps(&paths, &flags, path, false, Span::default());
+        }
+    }
+    Ok(flags.len())
+}
+
+struct Settler<'a, 'db> {
+    types: &'a Types<'db>,
+    made: &'a mut Made<'db>,
+    paths: &'a MovePaths<'db>,
+    flags: FxHashMap<PathId, FlagId>,
+    /// Of the drop that is worked on.
+    span: Span,
+}
+
+/// A value that is dropped in parts.
+#[derive(Clone, Copy)]
+struct Whole<'a> {
+    state: &'a State,
+    /// The value itself. Of an enum's fields: the enum.
+    path: PathId,
+}
+
+impl<'db> Settler<'_, 'db> {
+    /// Replaces the drop at the end of `block`. After it everything goes
+    /// through `reset`, if there is one.
+    fn settle_one(&mut self, block: BlockId, path: PathId, state: &State, reset: Option<BlockId>) -> Result<(), String> {
+        let open: &mut OpenBlock<'db> = &mut self.made.blocks[block.0 as usize];
+        self.span = open.end_span;
+        let Some(End::Drop { then, .. }) = open.end.take() else { return Ok(()) };
+        let then: BlockId = match reset {
+            Some(reset) => {
+                self.made.blocks[reset.0 as usize].end = Some(End::Goto(then));
+                reset
+            }
+            None => then,
+        };
+        let first: BlockId = self.drop_path(path, state, then)?;
+        self.made.blocks[block.0 as usize].end = Some(End::Goto(first));
+        Ok(())
+    }
+
+    fn empty_block(&mut self) -> BlockId {
+        self.made.blocks.push(OpenBlock::new(false));
+        BlockId(self.made.blocks.len() as u32 - 1)
+    }
+
+    fn ended_block(&mut self, end: End<'db>) -> BlockId {
+        let block: BlockId = self.empty_block();
+        let open: &mut OpenBlock<'db> = &mut self.made.blocks[block.0 as usize];
+        open.end = Some(end);
+        open.end_span = self.span;
+        block
+    }
+
+    fn flag(&mut self, path: PathId) -> FlagId {
+        let next = FlagId(self.flags.len() as u32);
+        *self.flags.entry(path).or_insert(next)
+    }
+
+    /// Drops what the path still holds, then goes to `then`. Gives the block
+    /// that starts with it.
+    fn drop_path(&mut self, path: PathId, state: &State, then: BlockId) -> Result<BlockId, String> {
+        let (mut may_hold, mut may_lack) = (false, false);
+        self.paths.for_each_inside(path, &mut |inside| {
+            may_hold |= state.may_hold(inside);
+            may_lack |= state.may_lack(inside);
+        });
+        if !may_hold {
+            return Ok(then);
+        }
+        let is_in_parts: bool = !self.paths.get(path).children.is_empty();
+        if may_lack && is_in_parts {
+            return self.drop_in_parts(path, state, then);
+        }
+        let place: Place<'db> = self.paths.get(path).place.clone();
+        let flag: Option<FlagId> = may_lack.then(|| self.flag(path));
+        Ok(self.ended_block(End::Drop { place, what: DropWhat::All, flag, then }))
+    }
+
+    fn drop_in_parts(&mut self, path: PathId, state: &State, then: BlockId) -> Result<BlockId, String> {
+        let ty: Ty<'db> = self.types.normalize(self.paths.get(path).ty);
+        let whole = Whole { state, path };
+        match ty.kind() {
+            TyKind::Adt(..) if ty.is_box() => {
+                let place: Place<'db> = self.paths.get(path).place.clone();
+                let memory: BlockId = self.drop_rest(whole, place, DropWhat::BoxMemory, then);
+                match self.paths.get(path).child(Part::Deref) {
+                    Some(child) => self.drop_path(child, state, memory),
+                    None => Ok(memory),
+                }
+            }
+            TyKind::Adt(def, _) => match def.def_id() {
+                AdtId::EnumId(id) => self.drop_variants(whole, id, then),
+                id => {
+                    let fields: usize = VariantId::from_non_enum(id).map_or(0, |id| id.fields(self.types.db).len());
+                    self.drop_fields(whole, path, None, fields, then)
+                }
+            },
+            TyKind::Tuple(fields) => self.drop_fields(whole, path, None, fields.as_slice().len(), then),
+            TyKind::Closure(_, args) => {
+                let captured = args.as_closure().tupled_upvars_ty();
+                let count: usize = captured.as_tuple().map_or(0, |captured| captured.as_slice().len());
+                self.drop_fields(whole, path, None, count, then)
+            }
+            TyKind::Array(item, count) => {
+                let count: Option<u64> =
+                    try_const_usize(self.types.db, count).and_then(|count| u64::try_from(count).ok());
+                let count: u64 = count.ok_or("an array of unknown length that is moved out of in parts")?;
+                let parts = (0..count).map(|offset| (Part::ConstantIndex { offset, from_end: false }, item));
+                self.drop_each(whole, path, parts, then)
+            }
+            _ => Err(format!("a `{ty:?}` that is moved out of in parts")),
+        }
+    }
+
+    /// Drops a part with no path of its own: it is there when the whole is.
+    fn drop_rest(&mut self, whole: Whole<'_>, place: Place<'db>, what: DropWhat, then: BlockId) -> BlockId {
+        if !whole.state.may_hold(whole.path) {
+            return then;
+        }
+        let flag: Option<FlagId> = whole.state.may_lack(whole.path).then(|| self.flag(whole.path));
+        self.ended_block(End::Drop { place, what, flag, then })
+    }
+
+    /// `of`: the path with the fields. A variant's, where `whole` is an enum.
+    fn drop_fields(
+        &mut self,
+        whole: Whole<'_>,
+        of: PathId,
+        variant: Option<EnumVariantId>,
+        count: usize,
+        then: BlockId,
+    ) -> Result<BlockId, String> {
+        let types: &Types<'db> = self.types;
+        let ty: Ty<'db> = self.paths.get(of).ty;
+        let parts: Vec<(Part<'db>, Ty<'db>)> = (0..count as u32)
+            .filter_map(|field| Some((Part::Field(field), types.field(ty, variant, field)?)))
+            .collect();
+        self.drop_each(whole, of, parts.into_iter(), then)
+    }
+
+    /// Drops the parts, the first one first.
+    fn drop_each(
+        &mut self,
+        whole: Whole<'_>,
+        of: PathId,
+        parts: impl DoubleEndedIterator<Item = (Part<'db>, Ty<'db>)>,
+        then: BlockId,
+    ) -> Result<BlockId, String> {
+        let paths: &MovePaths<'db> = self.paths;
+        let path: &MovePath<'db> = paths.get(of);
+        let mut next: BlockId = then;
+        for (part, ty) in parts.rev() {
+            if let Some(child) = path.child(part) {
+                next = self.drop_path(child, whole.state, next)?;
+            } else if self.types.needs_drop(ty) {
+                next = self.drop_rest(whole, path.place.then(part), DropWhat::All, next);
+            }
+        }
+        Ok(next)
+    }
+
+    /// Looks at which variant is there, and drops what is left of that one.
+    fn drop_variants(&mut self, whole: Whole<'_>, id: EnumId, then: BlockId) -> Result<BlockId, String> {
+        let (types, paths) = (self.types, self.paths);
+        let path: &MovePath<'db> = paths.get(whole.path);
+        let number_ty: Ty<'db> = types.discriminant(id.into());
+        let mut targets: Vec<(u128, BlockId)> = Vec::with_capacity(path.children.len());
+        let mut others_need_drop: bool = false;
+        let variants = &id.enum_variants(types.db).variants;
+        for &(variant, _) in variants.values() {
+            let count: usize = VariantId::from(variant).fields(types.db).len();
+            let Some(child) = path.child(Part::Variant(variant)) else {
+                let mut fields = (0..count as u32).filter_map(|field| types.field(path.ty, Some(variant), field));
+                others_need_drop |= fields.any(|ty| types.needs_drop(ty));
+                continue;
+            };
+            let first: BlockId = match whole.state.may_hold(child) {
+                true => self.drop_fields(whole, child, Some(variant), count, then)?,
+                false => then,
+            };
+            let number: Option<u128> = types.variant_number(variant, number_ty);
+            targets.push((number.ok_or("an enum whose variants' numbers it can't work out")?, first));
+        }
+        let otherwise: BlockId = match others_need_drop {
+            true => self.drop_rest(whole, path.place.clone(), DropWhat::All, then),
+            false => then,
+        };
+        if variants.len() == 1 {
+            return Ok(targets.first().map_or(otherwise, |&(_, only)| only));
+        }
+        if otherwise == then && targets.iter().all(|&(_, first)| first == then) {
+            return Ok(then);
+        }
+        self.made.locals.push(Local { ty: number_ty, name: None });
+        let number: Place<'db> = Place::of(LocalId(self.made.locals.len() as u32 - 1));
+        let value = Operand::Copy(number.clone());
+        let block: BlockId = self.ended_block(End::Switch { value, targets, otherwise });
+        let kind = StepKind::Set { to: number, value: Value::Discriminant(path.place.clone()) };
+        self.made.blocks[block.0 as usize].steps.push(Step { kind, span: self.span });
+        Ok(block)
+    }
+}
+
+/// Has every flag follow its place: true once it holds a value, false once
+/// that has moved.
+fn set_flags<'db>(
+    made: &mut Made<'db>,
+    paths: &MovePaths<'db>,
+    flow: &Flow,
+    order: &[BlockId],
+    flags: &FxHashMap<PathId, FlagId>,
+) {
+    for &block in order {
+        let changes: &[Change] = flow.changes(block);
+        if changes.is_empty() {
+            continue;
+        }
+        let steps: Vec<Step<'db>> = std::mem::take(&mut made.blocks[block.0 as usize].steps);
+        let count = steps.len() as u32;
+        let mut with_flags: Vec<Step<'db>> = Vec::with_capacity(steps.len() + changes.len());
+        let mut changes = changes.iter().peekable();
+        for (index, step) in steps.into_iter().enumerate() {
+            let span: Span = step.span;
+            with_flags.push(step);
+            while let Some(change) = changes.next_if(|change| change.step == index as u32) {
+                with_flags.extend(flag_steps(paths, flags, change.path, change.holds, span));
+            }
+        }
+        let span: Span = made.blocks[block.0 as usize].end_span;
+        // What a call takes is gone before it. A drop looks at its flag first,
+        // and `resets` has the steps after it.
+        let is_call: bool = matches!(made.blocks[block.0 as usize].end, Some(End::Call(_)));
+        let mut after: Vec<Step<'db>> = Vec::new();
+        for change in changes.filter(|change| change.step == count && is_call) {
+            let steps: Vec<Step<'db>> = flag_steps(paths, flags, change.path, change.holds, span);
+            if change.holds { after.extend(steps) } else { with_flags.extend(steps) }
+        }
+        made.blocks[block.0 as usize].steps = with_flags;
+        if !after.is_empty() {
+            add_after_call(made, block, after);
+        }
+    }
+    let mut at_start: Vec<Step<'db>> = Vec::new();
+    for param in 1..=made.param_count {
+        if let Some(path) = paths.root(LocalId(param as u32)) {
+            at_start.extend(flag_steps(paths, flags, path, true, Span::default()));
+        }
+    }
+    made.blocks[START.0 as usize].steps.splice(0..0, at_start);
+}
+
+/// Runs steps once the call at the end of `block` is back.
+fn add_after_call<'db>(made: &mut Made<'db>, block: BlockId, steps: Vec<Step<'db>>) {
+    let new = BlockId(made.blocks.len() as u32);
+    let Some(End::Call(Call { then: Some(then), .. })) = &mut made.blocks[block.0 as usize].end else { return };
+    let after: BlockId = std::mem::replace(then, new);
+    let mut open: OpenBlock<'db> = OpenBlock::new(false);
+    open.steps = steps;
+    open.end = Some(End::Goto(after));
+    made.blocks.push(open);
+}
+
+/// Sets the flags of a path and of all inside it.
+fn flag_steps<'db>(
+    paths: &MovePaths<'db>,
+    flags: &FxHashMap<PathId, FlagId>,
+    path: PathId,
+    to: bool,
+    span: Span,
+) -> Vec<Step<'db>> {
+    let mut steps: Vec<Step<'db>> = Vec::new();
+    paths.for_each_inside(path, &mut |inside| {
+        if let Some(&flag) = flags.get(&inside) {
+            steps.push(Step { kind: StepKind::SetFlag { flag, to }, span });
+        }
+    });
+    steps
+}
+
+/// The blocks a way leads to, each before those after it where there is no
+/// loop.
+pub fn reachable_blocks(blocks: &[OpenBlock<'_>]) -> Vec<BlockId> {
+    let mut is_seen: Vec<bool> = vec![false; blocks.len()];
+    is_seen[START.0 as usize] = true;
+    let mut order: Vec<BlockId> = Vec::with_capacity(blocks.len());
+    // A block, and those after it that are still to be looked at.
+    let mut open: Vec<(BlockId, Vec<BlockId>)> = vec![(START, targets_of(&blocks[START.0 as usize]))];
+    while let Some((block, targets)) = open.last_mut() {
+        match targets.pop() {
+            Some(next) => {
+                if !std::mem::replace(&mut is_seen[next.0 as usize], true) {
+                    let targets: Vec<BlockId> = targets_of(&blocks[next.0 as usize]);
+                    open.push((next, targets));
+                }
+            }
+            None => {
+                order.push(*block);
+                open.pop();
+            }
+        }
+    }
+    order.reverse();
+    order
+}
+
+fn targets_of(block: &OpenBlock<'_>) -> Vec<BlockId> {
+    let mut targets: Vec<BlockId> = Vec::new();
+    if let Some(end) = &block.end {
+        for_each_target(end, |to| targets.push(to));
+    }
+    targets
+}
+
+/// By block, whether it may run more than once. Also says yes to some blocks
+/// that only lie between those of a loop.
+fn blocks_in_loops(blocks: &[OpenBlock<'_>], order: &[BlockId]) -> Vec<bool> {
+    let mut rank: Vec<usize> = vec![0; blocks.len()];
+    for (index, block) in order.iter().enumerate() {
+        rank[block.0 as usize] = index;
+    }
+    let mut is_in_loop: Vec<bool> = vec![false; blocks.len()];
+    for (index, block) in order.iter().enumerate() {
+        for to in targets_of(&blocks[block.0 as usize]) {
+            let first: usize = rank[to.0 as usize];
+            if first <= index {
+                order[first..=index].iter().for_each(|inside| is_in_loop[inside.0 as usize] = true);
+            }
+        }
+    }
+    is_in_loop
+}
