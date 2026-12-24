@@ -3,7 +3,7 @@
 //! ```no_run
 //! # use rinko::project::{Options, Project};
 //! # let (folder, file, text, options) = (".", "src/main.rs", String::new(), Options::default());
-//! let mut project = Project::open(options)?;
+//! let mut project = Project::open(&options, None, &|step| println!("{step}"))?;
 //! project.set_text(file.as_ref(), text);  // from an editor, not saved yet
 //! project.file_changed("ui/menu.gogo".as_ref());  // saved
 //! let update = project.update();          // new code, and what is wrong

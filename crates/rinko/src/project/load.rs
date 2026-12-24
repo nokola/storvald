@@ -68,7 +68,8 @@ pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepar
     }
     change.set_roots(files.source_roots());
     for (id, text) in found {
-        change.change_file(id, Some(text));
+        // Only the standard library has any of the places it looks for.
+        change.change_file(id, Some(crate::build::library::readable(&text).unwrap_or(text)));
     }
     let (built, loaded_macros) = kept.build(&graph, workspace, prepared, macros.as_ref());
     change.set_crate_graph(built);
@@ -219,7 +220,8 @@ impl Kept {
     /// `std`, which comes built as a release.
     fn cfg_of(&self, old: &CfgOptions, is_from_rust: bool, from_script: &[String]) -> CfgOptions {
         let flag = |name: &str| CfgAtom::Flag(Symbol::intern(name));
-        let mut off: Vec<CfgAtom> = vec![flag("rust_analyzer")];
+        // rust-analyzer adds both: `miri` makes `std` easier for it to run.
+        let mut off: Vec<CfgAtom> = vec![flag("rust_analyzer"), flag("miri")];
         if is_from_rust {
             off.push(flag("debug_assertions"));
         }

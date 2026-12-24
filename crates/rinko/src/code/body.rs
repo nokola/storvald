@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, SourceLoc, Type, Value as IrValue, types};
 use cranelift_frontend::Switch;
-use hir_ty::next_solver::{Ty, TyKind};
+use hir_ty::next_solver::TyKind;
 use rinko_player::message;
 use rustc_type_ir::inherent::IntoKind;
 
@@ -47,11 +47,17 @@ impl<'db> Maker<'_, 'db> {
         let ways: Ways = ways(steps.blocks.len(), |block| next_blocks(&steps.block(block).end));
         self.blocks = steps.blocks.iter().map(|_| self.bcx.create_block()).collect();
         self.load_stop_byte(&ways);
-        self.bcx.ins().jump(self.blocks[START.0 as usize], &[]);
+        self.is_reached = vec![false; steps.blocks.len()];
+        self.go_to(START);
         let mut left: Vec<u32> = ways.jumps_to.clone();
         self.jump_made(START, &mut left);
         for &id in &ways.order {
             let block = steps.block(id);
+            // No way leads here for these types: `if T::IS_ZST`.
+            if !self.is_reached[id.0 as usize] {
+                next_blocks(&block.end).into_iter().for_each(|next| self.jump_made(next, &mut left));
+                continue;
+            }
             self.bcx.switch_to_block(self.blocks[id.0 as usize]);
             for step in &block.steps {
                 self.at(step.span);
@@ -279,7 +285,14 @@ impl<'db> Maker<'_, 'db> {
     // ---- ends
 
     pub fn go_to(&mut self, block: BlockId) {
-        self.bcx.ins().jump(self.blocks[block.0 as usize], &[]);
+        let block: ir::Block = self.way_to(block);
+        self.bcx.ins().jump(block, &[]);
+    }
+
+    /// The block to jump to. Only one that something jumps to is made.
+    fn way_to(&mut self, block: BlockId) -> ir::Block {
+        self.is_reached[block.0 as usize] = true;
+        self.blocks[block.0 as usize]
     }
 
     fn end(&mut self, end: &End<'db>, returns: &Pass) -> Done<()> {
@@ -293,7 +306,7 @@ impl<'db> Maker<'_, 'db> {
             End::Unreachable { why: None } => self.trap(),
             End::Switch { value, targets, otherwise } => self.switch(value, targets, *otherwise)?,
             End::Drop { place, what, flag, then } => {
-                let next: ir::Block = self.blocks[then.0 as usize];
+                let next: ir::Block = self.way_to(*then);
                 if let Some(flag) = flag {
                     let is_there: IrValue = self.bcx.use_var(self.flags[flag.0 as usize]);
                     let drop: ir::Block = self.bcx.create_block();
@@ -317,34 +330,36 @@ impl<'db> Maker<'_, 'db> {
         let held: Held<'db> = self.operand(value)?;
         let value: IrValue = self.one(&held)?;
         let ty: Type = self.type_of(value);
-        let other: ir::Block = self.blocks[otherwise.0 as usize];
-        let block = |make: &Self, id: BlockId| make.blocks[id.0 as usize];
+        let mask: u128 = u128::MAX >> (128 - ty.bits());
+        if let Some(known) = self.known_number(value) {
+            let then: Option<BlockId> = targets.iter().find(|(bits, _)| bits & mask == known).map(|(_, then)| *then);
+            self.go_to(then.unwrap_or(otherwise));
+            return Ok(());
+        }
+        let block = |make: &mut Self, id: BlockId| make.way_to(id);
         let is_bool: bool = held.of.ty.is_bool();
         match targets {
-            [] => {
-                self.bcx.ins().jump(other, &[]);
-            }
-            [(0, zero)] if ty != types::I128 => {
-                let zero: ir::Block = block(self, *zero);
-                self.bcx.ins().brif(value, other, &[], zero, &[]);
-            }
-            [(1, one)] if is_bool => {
-                let one: ir::Block = block(self, *one);
-                self.bcx.ins().brif(value, one, &[], other, &[]);
-            }
+            [] => self.go_to(otherwise),
             // A `bool` has no third value.
             [(0, no), (1, yes)] | [(1, yes), (0, no)] if is_bool => {
                 let (no, yes): (ir::Block, ir::Block) = (block(self, *no), block(self, *yes));
                 self.bcx.ins().brif(value, yes, &[], no, &[]);
             }
+            [(0, zero)] if ty != types::I128 => {
+                let (zero, other): (ir::Block, ir::Block) = (block(self, *zero), block(self, otherwise));
+                self.bcx.ins().brif(value, other, &[], zero, &[]);
+            }
+            [(1, one)] if is_bool => {
+                let (one, other): (ir::Block, ir::Block) = (block(self, *one), block(self, otherwise));
+                self.bcx.ins().brif(value, one, &[], other, &[]);
+            }
             [(bits, then)] => {
                 let wanted: IrValue = self.int(ty, *bits);
                 let is_it: IrValue = self.bcx.ins().icmp(IntCC::Equal, value, wanted);
-                let then: ir::Block = block(self, *then);
+                let (then, other): (ir::Block, ir::Block) = (block(self, *then), block(self, otherwise));
                 self.bcx.ins().brif(is_it, then, &[], other, &[]);
             }
             _ => {
-                let mask: u128 = u128::MAX >> (128 - ty.bits());
                 let mut switch = Switch::new();
                 let mut seen: Vec<u128> = Vec::with_capacity(targets.len());
                 for (bits, then) in targets {
@@ -354,6 +369,7 @@ impl<'db> Maker<'_, 'db> {
                         switch.set_entry(bits, block(self, *then));
                     }
                 }
+                let other: ir::Block = block(self, otherwise);
                 switch.emit(&mut self.bcx, value, other);
             }
         }

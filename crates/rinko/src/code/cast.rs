@@ -53,6 +53,10 @@ impl<'db> Maker<'_, 'db> {
         if from == to {
             return Ok(value);
         }
+        if let (Some(bits), true) = (self.known_number(value), to.is_int()) {
+            let bits: u128 = if from_signed { sign_extended(bits, from.bits()) } else { bits };
+            return Ok(self.int(to, bits));
+        }
         if [from, to].iter().any(|ty| *ty == types::F16 || *ty == types::F128) {
             return Err(self.refuse("`f16` and `f128` numbers"));
         }
@@ -190,4 +194,9 @@ impl<'db> Maker<'_, 'db> {
             Resolved::ThroughTable { .. } | Resolved::Nothing => return Err(self.refuse("the address of a function that has none")),
         })
     }
+}
+
+fn sign_extended(bits: u128, from_bits: u32) -> u128 {
+    let shift: u32 = 128 - from_bits;
+    ((bits << shift) as i128 >> shift) as u128
 }

@@ -3,7 +3,7 @@
 use hir_def::FunctionId;
 use hir_ty::next_solver::{Const, GenericArg, GenericArgs, Region, Ty};
 use rustc_ast_ir::Mutability;
-use rustc_type_ir::inherent::{GenericArgs as _, Ty as _};
+use rustc_type_ir::inherent::Ty as _;
 
 use crate::steps::*;
 use crate::world::World;

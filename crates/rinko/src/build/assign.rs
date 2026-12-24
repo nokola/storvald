@@ -5,6 +5,7 @@ use hir_ty::next_solver::Ty;
 
 use super::operators::arithmetic;
 use super::places::{Spot, Use};
+use super::scopes::ScopeIndex;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
 
@@ -50,34 +51,34 @@ impl<'db> Builder<'db> {
         self.set_moving(&to, new);
     }
 
-    /// `(a, b.c, _) = value`: the whole value first, then each target from
-    /// left to right. `_` takes nothing.
+    /// `(a, b.c, _) = value`: as if a `let` took the value apart, and each
+    /// part went into its target after it. What `_` stands for is dropped with
+    /// that `let`, before any target is set.
     fn assign_parts(&mut self, target: PatId, value: Adjusted) -> Done<()> {
-        self.in_temporary_scope(|builder| {
-            // `(a, b) = pair` may set what it reads: a value that is a place
-            // is read first, all of it.
-            let is_place: bool = builder.is_place(value)?;
-            let spot: Spot<'db> = builder.spot(value, Use::Later)?;
-            builder.made.targets = Some(Vec::new());
-            let wanted = builder.wanted(target, spot);
-            let targets: Vec<(ExprId, Place<'db>)> = builder.made.targets.take().unwrap_or_default();
-            wanted?;
-            let mut parts: Vec<(Adjusted, Operand<'db>)> = Vec::with_capacity(targets.len());
-            for (target, from) in targets {
-                let target = Adjusted::fully(builder, target);
-                let ty: Ty<'db> = builder.type_of(target);
-                let mut new: Operand<'db> = builder.consume(from, ty);
-                if is_place {
-                    let temp: LocalId = builder.set_temp(ty, Value::Use(new));
-                    builder.drop_at_end_of(Some(builder.top_scope()), temp);
-                    new = builder.consume(Place::of(temp), ty);
+        self.in_scope(|builder| {
+            let scope: ScopeIndex = builder.top_scope();
+            let parts: Vec<(Adjusted, LocalId)> = builder.in_temporary_scope(|builder| {
+                let spot: Spot<'db> = builder.spot(value, Use::Later)?;
+                builder.made.targets = Some(Vec::new());
+                let wanted = builder.wanted(target, spot);
+                let targets: Vec<(ExprId, Place<'db>)> = builder.made.targets.take().unwrap_or_default();
+                wanted?;
+                let mut parts: Vec<(Adjusted, LocalId)> = Vec::with_capacity(targets.len());
+                for (target, from) in targets {
+                    let target = Adjusted::fully(builder, target);
+                    let ty: Ty<'db> = builder.type_of(target);
+                    let part: Operand<'db> = builder.consume(from, ty);
+                    let temp: LocalId = builder.set_temp(ty, Value::Use(part));
+                    builder.drop_at_end_of(Some(scope), temp);
+                    parts.push((target, temp));
                 }
-                parts.push((target, new));
-            }
-            for (target, new) in parts {
+                Ok(parts)
+            })?;
+            for (target, part) in parts {
                 let ty: Ty<'db> = builder.type_of(target);
                 let to: Place<'db> = builder.place(target, Use::Now)?;
-                builder.replace(to, ty, Value::Use(new));
+                let part: Operand<'db> = builder.consume(Place::of(part), ty);
+                builder.replace(to, ty, Value::Use(part));
             }
             Ok(())
         })

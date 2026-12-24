@@ -8,6 +8,7 @@ use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 
+use super::fold::calculated;
 use super::held::{Form, Held};
 use super::maker::{Done, Maker};
 use super::panic::{overflow_text, zero_text};
@@ -41,6 +42,9 @@ impl<'db> Maker<'_, 'db> {
 
     /// `known`: the right side's bits, where the source has them.
     pub fn calculate(&mut self, op: BinaryOp, left: &Held<'db>, right: &Held<'db>, overflow: Overflow, known: Option<u128>) -> Done<Held<'db>> {
+        if let Some(known) = self.already_known(op, left, right)? {
+            return Ok(known);
+        }
         if let Some(value) = self.compared(op, left, right)? {
             let bool: TypeLayout<'db> = self.world.layout(self.world.interner().default_types().types.bool)?;
             return Ok(Held::one(value, bool));
@@ -54,6 +58,19 @@ impl<'db> Maker<'_, 'db> {
             }
         };
         Ok(Held::one(value, left.of.clone()))
+    }
+
+    /// The result when both sides are written in the code: `size_of::<T>() ==
+    /// 0` decides which of a generic function's ways are made at all.
+    fn already_known(&mut self, op: BinaryOp, left: &Held<'db>, right: &Held<'db>) -> Done<Option<Held<'db>>> {
+        let (Form::One(one), Form::One(other)) = (left.form, right.form) else { return Ok(None) };
+        let (Some(one_bits), Some(other_bits)) = (self.known_number(one), self.known_number(other)) else { return Ok(None) };
+        let ty: Type = self.type_of(one);
+        let Some(bits) = calculated(op, one_bits, other_bits, u64::from(ty.bytes()), left.of.ty) else { return Ok(None) };
+        Ok(Some(match conditions(op, false) {
+            Some(_) => Held::one(self.bool(bits != 0), self.world.layout(self.world.interner().default_types().types.bool)?),
+            None => Held::one(self.int(ty, bits), left.of.clone()),
+        }))
     }
 
     /// `None`: `op` is no comparison.
@@ -294,6 +311,7 @@ impl<'db> Maker<'_, 'db> {
         let held: Held<'db> = self.operand(operand)?;
         let value: Value = self.one(&held)?;
         let value: Value = match held.of.ty.kind() {
+            TyKind::Bool if let Some(known) = self.known_number(value) => self.bool(known == 0),
             TyKind::Bool => self.bcx.ins().icmp_imm_u(IntCC::Equal, value, 0),
             _ => self.bcx.ins().bnot(value),
         };

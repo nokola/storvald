@@ -97,11 +97,11 @@ impl<'db> Maker<'_, 'db> {
         self.give(ask, value)
     }
 
-    /// The number, when the code has it as it is.
-    pub fn known_number(&self, value: Value) -> Option<u64> {
+    /// The bits of a number up to 64 bits, when the code has it as it is.
+    pub fn known_number(&self, value: Value) -> Option<u128> {
         let made_by = self.bcx.func.dfg.value_def(self.bcx.func.dfg.resolve_aliases(value)).inst()?;
         match self.bcx.func.dfg.insts[made_by] {
-            cranelift_codegen::ir::InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits() as u64),
+            cranelift_codegen::ir::InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits() as u64 as u128 & (u128::MAX >> (128 - self.type_of(value).bits()))),
             _ => None,
         }
     }

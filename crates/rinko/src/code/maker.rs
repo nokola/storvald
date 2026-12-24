@@ -30,6 +30,8 @@ pub(crate) struct Maker<'a, 'db> {
     pub flags: Vec<Variable>,
     /// By `BlockId`.
     pub blocks: Vec<ir::Block>,
+    /// By `BlockId`: whether the code so far jumps there.
+    pub is_reached: Vec<bool>,
     /// In a `#[track_caller]` function: where it was called.
     pub caller: Option<Value>,
     /// The address of `rinko_stop`, in a function with a loop to stop.

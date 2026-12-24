@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 
 use hir_def::hir::ExprId;
 use hir_expand::tt;
-use hir_ty::next_solver::Ty;
+use hir_ty::next_solver::{DbInterner, Ty, TyKind};
 use hir_ty::{Adjust, PointerCast};
 use rustc_ast_ir::Mutability;
-use rustc_type_ir::inherent::Ty as _;
+use rustc_type_ir::inherent::{IntoKind, Ty as _};
+use rustc_type_ir::{TypeFoldable, TypeFolder, TypeSuperFoldable};
 use syntax::ast::{self, AstNode, AstToken};
 
 use super::{Adjusted, Builder, Done};
@@ -18,6 +19,7 @@ impl<'db> Builder<'db> {
     /// type.
     pub fn write_included(&mut self, to: &Place<'db>, expr: ExprId) -> Done<()> {
         let bytes: Box<[u8]> = self.included_bytes(expr)?;
+        self.included_lengths.push(bytes.len() as u64);
         if to.path.is_empty() {
             self.made.locals[to.local.0 as usize].ty = self.type_of_bytes(bytes.len());
         }
@@ -73,6 +75,47 @@ impl<'db> Builder<'db> {
             Path::new(source_root.path_for_file(&beside)?.as_path()?.as_str()).parent()?.to_path_buf()
         };
         Some(folder.join(text_of_literal(&written)?))
+    }
+}
+
+/// Puts the length of the included file into the types that rust-analyzer left
+/// open, such as that of `*bytes` after `let bytes = include_bytes!("a.png");`.
+///
+/// `lengths`: of all files included here. With two that differ nothing says
+/// which one a type is of, and the types stay as they are.
+pub fn fill_lengths<'db>(interner: DbInterner<'db>, steps: &mut Steps<'db>, lengths: &[u64]) {
+    let Some(&length) = lengths.first().filter(|first| lengths.iter().all(|length| length == *first)) else { return };
+    let mut filler = LengthFiller { interner, length };
+    for local in &mut steps.locals {
+        local.ty = local.ty.fold_with(&mut filler);
+    }
+    for block in &mut steps.blocks {
+        for step in &mut block.steps {
+            if let StepKind::Set { value: Value::Cast { to, .. }, .. } = &mut step.kind {
+                *to = to.fold_with(&mut filler);
+            }
+        }
+        if let End::Call(Call { what: Callee::Function { args, .. }, .. }) = &mut block.end {
+            *args = args.fold_with(&mut filler);
+        }
+    }
+}
+
+struct LengthFiller<'db> {
+    interner: DbInterner<'db>,
+    length: u64,
+}
+
+impl<'db> TypeFolder<DbInterner<'db>> for LengthFiller<'db> {
+    fn cx(&self) -> DbInterner<'db> {
+        self.interner
+    }
+
+    fn fold_ty(&mut self, ty: Ty<'db>) -> Ty<'db> {
+        match ty.kind() {
+            TyKind::Array(item, count) if count.is_error() => Ty::new_array(self.interner, item, self.length),
+            _ => ty.super_fold_with(self),
+        }
     }
 }
 

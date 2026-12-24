@@ -149,9 +149,26 @@ impl<'db> Builder<'db> {
             self.set(to.clone(), Value::Use(Operand::Constant(Constant::Promoted { index, ty })));
             return Ok(());
         }
+        if let Some(reference) = self.fresh_reference(inner, ty)? {
+            return self.write(to, reference);
+        }
         let place: Place<'db> = self.place(inner, Use::Now)?;
         self.set(to.clone(), Value::Address(place));
         Ok(())
+    }
+
+    /// `&*x` is `x` again, where `x` is a reference that was made for it:
+    /// what a call gave, or an `&y`. Rust adds many of these.
+    fn fresh_reference(&mut self, place: Adjusted, ty: Ty<'db>) -> Done<Option<Adjusted>> {
+        if place.count == 0 || !matches!(self.adjustments(place.id)[place.count - 1].kind, Adjust::Deref(None)) {
+            return Ok(None);
+        }
+        let reference: Adjusted = place.without_last();
+        let is_same: bool = match (self.type_of(reference).kind(), ty.kind()) {
+            (TyKind::Ref(_, _, has), TyKind::Ref(_, _, wants)) => has == wants,
+            _ => false,
+        };
+        Ok((is_same && !self.is_place(reference)?).then_some(reference))
     }
 
     fn write_if(

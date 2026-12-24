@@ -5,6 +5,9 @@
 //! `decide` chooses the tests.
 
 use hir_def::hir::{BinaryOp as WrittenOp, Expr, ExprId, LogicOp, MatchArm, PatId, UnaryOp};
+use hir_def::signatures::EnumSignature;
+use hir_def::{EnumId, EnumVariantId};
+use hir_expand::name::Name;
 use hir_ty::ByRef;
 use hir_ty::next_solver::Ty;
 use rustc_ast_ir::Mutability;
@@ -23,10 +26,12 @@ impl<'db> Builder<'db> {
         for arm in arms {
             candidates.push(Candidate::new(self.wanted(arm.pat, spot.clone())?, arm.guard.is_some()));
         }
+        let missing: Option<EnumVariantId> = self.variant_without_arm(&candidates);
         let otherwise: BlockId = self.decide(&mut candidates)?;
-        // Some arm always matches.
         self.start(otherwise);
-        self.end(End::Unreachable { why: None });
+        // Some arm always matches, but while the person still writes them.
+        let why: Option<Box<str>> = missing.map(|id| format!("no arm for `{}`", self.name_of_variant(id)).into());
+        self.end(End::Unreachable { why });
 
         let around: ScopeIndex = self.top_scope();
         let mut ends: Vec<BlockId> = Vec::with_capacity(arms.len());
@@ -36,6 +41,13 @@ impl<'db> Builder<'db> {
         }
         self.join_all(&ends);
         Ok(())
+    }
+
+    /// `Handler::Saved`.
+    fn name_of_variant(&self, id: EnumVariantId) -> String {
+        let of: EnumId = id.loc(self.db).parent;
+        let name: Option<Name> = of.enum_variants(self.db).variant_name_by_id(id);
+        format!("{}::{}", EnumSignature::of(self.db, of).name.as_str(), name.as_ref().map_or("", Name::as_str))
     }
 
     fn write_arm(&mut self, to: &Place<'db>, arm: &MatchArm, candidate: Candidate<'db>, around: ScopeIndex) -> Done<()> {

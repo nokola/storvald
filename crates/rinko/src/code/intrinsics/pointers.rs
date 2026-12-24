@@ -2,7 +2,6 @@
 
 use cranelift_codegen::ir::{InstBuilder, Value};
 use hir_ty::next_solver::Ty;
-use rustc_type_ir::inherent::Ty as _;
 
 use super::{Ask, Did};
 use crate::code::held::Held;

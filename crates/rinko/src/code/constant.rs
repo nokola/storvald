@@ -4,7 +4,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use cranelift_codegen::ir::immediates::{Ieee32, Ieee64};
-use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
+use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types};
 use hir_def::StaticId;
 use hir_ty::next_solver::{Const, ConstKind, GenericArgs, Ty};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
@@ -190,8 +190,18 @@ impl<'db> Maker<'_, 'db> {
         Ok(self.address_of_name(message::Target::Data(name)))
     }
 
+    /// Calls a compiled `fn() -> *mut T`.
+    fn call_for_address(&mut self, symbol: String) -> Value {
+        let mut signature = Signature::new(self.target.call_conv());
+        signature.returns.push(AbiParam::new(self.target.pointer));
+        let function = self.function(message::Target::Compiled(symbol), &signature);
+        let call = self.bcx.ins().call(function, &[]);
+        self.bcx.inst_results(call)[0]
+    }
+
     fn static_address(&mut self, id: StaticId) -> Done<Value> {
         let name: String = match self.world.resolve_static(id).map_err(|why| self.at_span(why))? {
+            ResolvedStatic::CompiledThreadLocal(symbol) => return Ok(self.call_for_address(symbol)),
             ResolvedStatic::Compiled(symbol) => return Ok(self.address_of_name(message::Target::Compiled(symbol))),
             ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::Foreign(name))),
             ResolvedStatic::Made(name) => name,

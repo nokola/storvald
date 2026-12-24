@@ -49,6 +49,15 @@ impl<'db> Maker<'_, 'db> {
                 self.write(Pointer::new(to), &held)?;
                 Ok(Did::It)
             }
+            // `*b = x`, without a copy of `x` on the stack.
+            "write_box_via_move" => {
+                let (boxed, value): (Held<'db>, Held<'db>) = (self.asked_held(ask, 0)?, self.asked_held(ask, 1)?);
+                let to: Spot<'db> = self.behind(&boxed)?;
+                let to: Pointer = to.pointer().ok_or_else(|| self.refuse_type("a write into", &boxed.of))?;
+                self.write(to, &value)?;
+                self.store(ask.to, &boxed)?;
+                Ok(Did::It)
+            }
             "transmute" | "transmute_unchecked" => {
                 let held: Held<'db> = self.asked_held(ask, 0)?;
                 let held: Held<'db> = self.as_layout(&held, ask.to.of.clone())?;
@@ -75,7 +84,7 @@ impl<'db> Maker<'_, 'db> {
         if size == 0 {
             return Ok(Did::It);
         }
-        if let Some(bytes) = self.known_number(count).and_then(|count| count.checked_mul(size)).filter(|bytes| *bytes <= WRITTEN_OUT_BYTES) {
+        if let Some(bytes) = self.known_number(count).and_then(|count| (count as u64).checked_mul(size)).filter(|bytes| *bytes <= WRITTEN_OUT_BYTES) {
             self.move_bytes(Pointer::new(to), Pointer::new(from), bytes);
             return Ok(Did::It);
         }

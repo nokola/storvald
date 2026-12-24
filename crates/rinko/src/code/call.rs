@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{self, AbiParam, FuncRef, InstBuilder, MemFlagsData, 
 use hir_def::FunctionId;
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rinko_player::message;
-use rustc_type_ir::inherent::{IntoKind, Ty as _};
+use rustc_type_ir::inherent::IntoKind;
 
 use super::held::{Form, Held};
 use super::maker::{Done, Maker};

@@ -1724,6 +1724,7 @@ dependencies = [
  "rustc-demangle",
  "rustc-hash 2.1.5",
  "rustc_apfloat",
+ "salsa",
  "serde_json",
  "smallvec",
  "target-lexicon",

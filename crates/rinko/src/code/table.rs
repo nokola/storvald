@@ -143,10 +143,7 @@ impl<'db> Maker<'_, 'db> {
             (TyKind::Dynamic(..), TyKind::Dynamic(..)) => {
                 let table: Value = before.ok_or_else(|| self.refuse("a `dyn` value without a table"))?;
                 let Some(wanted) = self.world.principal(to) else { return Ok(table) };
-                if self.world.principal(from).map(|of| of.def_id) == Some(wanted.def_id) {
-                    return Ok(table);
-                }
-                Ok(match self.world.super_table_index(from, wanted.def_id.0)? {
+                Ok(match self.world.super_table_index(from, wanted)? {
                     Some(index) => self.table_entry(table, index),
                     None => table,
                 })

@@ -7,7 +7,7 @@
 use hir_def::AdtId;
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_ast_ir::Mutability;
-use rustc_type_ir::inherent::{IntoKind, Ty as _};
+use rustc_type_ir::inherent::IntoKind;
 
 use super::writer::Writer;
 use crate::refusal::Refusal;

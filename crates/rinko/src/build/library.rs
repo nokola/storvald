@@ -1,0 +1,31 @@
+//! Places in the source of `core`, `alloc` and `std` that rust-analyzer can't
+//! read, in words that it can.
+
+/// What stands there, and what to put in its place. The meaning is the same,
+/// and no line moves: a panic's place stays right.
+const FIXES: [(&str, &str); 4] = [
+    // It does not know this attribute, and so finds the macros of `alloc` that
+    // have it too late for `alloc` itself to use them.
+    ("#[rustc_diagnostic_opaque]", ""),
+    // It looks for the name where the macro is used, not where it is written.
+    (
+        "const_eval_select(($($val,)*), compiletime, runtime)",
+        "$crate::intrinsics::const_eval_select(($($val,)*), compiletime, runtime)",
+    ),
+    // Of two impls, one of them more special, it takes neither.
+    ("FuseImpl::try_fold(self, acc, fold)", "<Self as FuseImpl<I>>::try_fold(self, acc, fold)"),
+    ("FuseImpl::try_rfold(self, acc, fold)", "<Self as FuseImpl<I>>::try_rfold(self, acc, fold)"),
+];
+
+/// The text of a file of the standard library as rust-analyzer should get it.
+/// `None`: as it is.
+pub fn readable(text: &str) -> Option<String> {
+    let mut fixed: Option<String> = None;
+    for (from, to) in FIXES {
+        let now: &str = fixed.as_deref().unwrap_or(text);
+        if now.contains(from) {
+            fixed = Some(now.replace(from, to));
+        }
+    }
+    fixed
+}

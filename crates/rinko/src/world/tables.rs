@@ -78,12 +78,12 @@ impl<'db> World<'db> {
 
     /// Where the table of a supertrait is in the table of `dyn_ty`. `None`:
     /// both tables start alike, the same pointer does for both.
-    pub fn super_table_index(&self, dyn_ty: Ty<'db>, wanted: TraitId) -> Result<Option<usize>, Refusal> {
+    pub fn super_table_index(&self, dyn_ty: Ty<'db>, wanted: TraitRef<'db>) -> Result<Option<usize>, Refusal> {
         let Some(of) = self.principal(dyn_ty) else { return Ok(None) };
         let mut index: usize = BEFORE_FUNCTIONS;
         for segment in self.segments(of)? {
             index += self.table_functions(segment.of.def_id.0).len();
-            if segment.of.def_id.0 == wanted {
+            if segment.of.def_id == wanted.def_id && segment.of.args.as_slice()[1..] == wanted.args.as_slice()[1..] {
                 return Ok(segment.has_super_entry.then_some(index));
             }
             index += usize::from(segment.has_super_entry);
@@ -129,7 +129,7 @@ impl<'db> World<'db> {
         let mut found: Vec<TraitRef<'db>> = Vec::new();
         for (clause, _) in clauses.into_iter().map(|it| it.skip_norm_wip()) {
             if let ClauseKind::Trait(one) = clause.kind().skip_binder()
-                && one.trait_ref.self_ty() == of.self_ty()
+                && one.trait_ref.self_ty().is_param(0)
             {
                 found.push(self.fill(one.trait_ref, of.args)?);
             }

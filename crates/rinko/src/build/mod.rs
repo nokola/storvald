@@ -18,6 +18,7 @@ mod constants;
 mod decide;
 mod drops;
 mod include;
+pub mod library;
 mod lifetimes;
 mod literals;
 mod matches;
@@ -125,6 +126,10 @@ pub(crate) struct Builder<'db> {
     pub made: Made<'db>,
     pub promoted: Vec<Steps<'db>>,
     promoted_exprs: FxHashMap<Adjusted, u32>,
+    /// Of the files that `include_bytes!` has put in so far.
+    included_lengths: Vec<u64>,
+    /// Whether the person can change this source: a crate of the project.
+    is_own_crate: bool,
 }
 
 /// The steps made so far, and what is known at this point of them.
@@ -217,15 +222,42 @@ impl<'db> Builder<'db> {
             made: Made::new(),
             promoted: Vec::new(),
             promoted_exprs: FxHashMap::default(),
+            included_lengths: Vec::new(),
+            is_own_crate: krate.data(db).origin.is_local(),
         }
     }
 
     /// Steps of a body with a type error would do anything at all.
+    ///
+    /// A type error in someone else's crate is rust-analyzer's own: rustc has
+    /// compiled that crate. The steps are right all the same where every type
+    /// in them is known, and `finish` looks at that.
     fn refuse_errors(&mut self) -> Done<()> {
-        if !self.infer.has_type_mismatches() && !self.infer.is_erroneous() {
+        if self.infer.is_erroneous() {
+            return Err(self.mistake("no types can be worked out"));
+        }
+        if !self.infer.has_type_mismatches() || !self.is_own_crate {
             return Ok(());
         }
-        Err(self.mistake("a type error"))
+        let wrong = self.store.exprs().map(|(id, _)| id).filter(|&id| self.infer.expr_has_type_mismatch(id));
+        let first: Option<Span> = wrong.map(|id| self.spans.of_expr(id)).min_by_key(|span| span.start);
+        Err(Refusal::mistake("a type error", first.unwrap_or_default()))
+    }
+
+    /// Types that rust-analyzer could not work out have no size to make room
+    /// for.
+    fn refuse_unknown_types(&mut self, steps: &Steps<'db>) -> Done<()> {
+        if !self.infer.has_errors {
+            return Ok(());
+        }
+        let is_unknown = |ty: Ty<'db>| ty.references_non_lt_error();
+        let mut has_unknown: bool = steps.locals.iter().any(|local| is_unknown(local.ty));
+        for block in &steps.blocks {
+            if let End::Call(Call { what: Callee::Function { args, .. }, .. }) = &block.end {
+                has_unknown |= args.types().any(is_unknown);
+            }
+        }
+        if has_unknown { Err(self.mistake("a type that can't be worked out")) } else { Ok(()) }
     }
 
     fn function(&mut self, id: FunctionId) -> Done<()> {
@@ -323,6 +355,8 @@ impl<'db> Builder<'db> {
             closures: made.closures,
         };
         steps.closures.dedup();
+        include::fill_lengths(self.types.interner(), &mut steps, &self.included_lengths);
+        self.refuse_unknown_types(&steps)?;
         Ok(steps)
     }
 
@@ -331,10 +365,14 @@ impl<'db> Builder<'db> {
         Refusal::new(what, span)
     }
 
-    /// For source that does not compile.
+    /// For source that does not compile. In someone else's crate it does: there
+    /// rust-analyzer is wrong.
     pub fn mistake(&mut self, what: impl Into<String>) -> Refusal {
         let span: Span = self.span();
-        Refusal::mistake(what, span)
+        match self.is_own_crate {
+            true => Refusal::mistake(what, span),
+            false => Refusal::new(format!("code that rust-analyzer reads wrong: {}", what.into()), span),
+        }
     }
 
     pub fn adjustments(&self, id: ExprId) -> &'db [Adjustment] {

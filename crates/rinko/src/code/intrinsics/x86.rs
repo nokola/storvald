@@ -103,7 +103,7 @@ impl<'db> Maker<'_, 'db> {
     /// Shifts all numbers by the one number in `by`. Too far gives 0, or for a
     /// signed number its sign.
     fn shifted_by_one(&mut self, name: &str, vector: &Held<'db>, by: &Held<'db>, to: &Spot<'db>) -> Done<()> {
-        let of: Lanes<'db> = self.lanes_of(&vector.of)?;
+        let of: Lanes = self.lanes_of(&vector.of)?;
         let by: Value = self.one(by)?;
         let by: Value = self.as_type(by, types::I64X2);
         let by: Value = self.bcx.ins().extractlane(by, 0);

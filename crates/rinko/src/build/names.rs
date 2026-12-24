@@ -37,8 +37,18 @@ impl<'db> Names<'db> {
         Names { resolver, known: FxHashMap::default() }
     }
 
-    pub fn resolver(&self) -> &Resolver<'db> {
-        &self.resolver
+    /// Runs `ask` with what the expression `at` can name.
+    pub fn at<T>(
+        &mut self,
+        db: &'db dyn HirDatabase,
+        owner: ExpressionStoreOwnerId,
+        at: ExprId,
+        ask: impl FnOnce(&Resolver<'db>) -> T,
+    ) -> T {
+        let guard = self.resolver.update_to_inner_scope(db, owner, at);
+        let answer: T = ask(&self.resolver);
+        self.resolver.reset_to_guard(guard);
+        answer
     }
 
     /// What `path` names where the expression `at` is.
@@ -50,10 +60,7 @@ impl<'db> Names<'db> {
         path: &Path,
         hygiene: HygieneId,
     ) -> Option<ValueNs> {
-        let guard = self.resolver.update_to_inner_scope(db, owner, at);
-        let found: Option<ValueNs> = self.resolver.resolve_path_in_value_ns_fully(db, path, hygiene);
-        self.resolver.reset_to_guard(guard);
-        found
+        self.at(db, owner, at, |resolver| resolver.resolve_path_in_value_ns_fully(db, path, hygiene))
     }
 }
 

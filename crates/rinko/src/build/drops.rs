@@ -7,6 +7,8 @@
 //! Follows `elaborate_drops.rs` and `elaborate_drop.rs` of rustc_mir_transform
 //! (MIT or Apache-2.0).
 
+use std::ops::Range;
+
 use hir_def::{AdtId, EnumId, EnumVariantId, VariantId};
 use hir_ty::consteval::try_const_usize;
 use hir_ty::next_solver::{Ty, TyKind};
@@ -159,8 +161,7 @@ impl<'db> Settler<'_, 'db> {
                 let count: Option<u64> =
                     try_const_usize(self.types.db, count).and_then(|count| u64::try_from(count).ok());
                 let count: u64 = count.ok_or("an array of unknown length that is moved out of in parts")?;
-                let parts = (0..count).map(|offset| (Part::ConstantIndex { offset, from_end: false }, item));
-                self.drop_each(whole, path, parts, then)
+                self.drop_items(whole, item, count, then)
             }
             _ => Err(format!("a `{ty:?}` that is moved out of in parts")),
         }
@@ -189,7 +190,7 @@ impl<'db> Settler<'_, 'db> {
         let parts: Vec<(Part<'db>, Ty<'db>)> = (0..count as u32)
             .filter_map(|field| Some((Part::Field(field), types.field(ty, variant, field)?)))
             .collect();
-        self.drop_each(whole, of, parts.into_iter(), then)
+        self.drop_each(whole, of, &parts, then)
     }
 
     /// Drops the parts, the first one first.
@@ -197,13 +198,13 @@ impl<'db> Settler<'_, 'db> {
         &mut self,
         whole: Whole<'_>,
         of: PathId,
-        parts: impl DoubleEndedIterator<Item = (Part<'db>, Ty<'db>)>,
+        parts: &[(Part<'db>, Ty<'db>)],
         then: BlockId,
     ) -> Result<BlockId, String> {
         let paths: &MovePaths<'db> = self.paths;
         let path: &MovePath<'db> = paths.get(of);
         let mut next: BlockId = then;
-        for (part, ty) in parts.rev() {
+        for &(part, ty) in parts.iter().rev() {
             if let Some(child) = path.child(part) {
                 next = self.drop_path(child, whole.state, next)?;
             } else if self.types.needs_drop(ty) {
@@ -211,6 +212,39 @@ impl<'db> Settler<'_, 'db> {
             }
         }
         Ok(next)
+    }
+
+    /// Drops what is left of an array: the last item that something moved out
+    /// of first, and items between two of these together, in their order.
+    fn drop_items(&mut self, whole: Whole<'_>, item: Ty<'db>, count: u64, then: BlockId) -> Result<BlockId, String> {
+        let paths: &MovePaths<'db> = self.paths;
+        let path: &MovePath<'db> = paths.get(whole.path);
+        let mut touched: Vec<(u64, PathId)> = Vec::with_capacity(path.children.len());
+        for &(part, child) in &path.children {
+            if let Part::ConstantIndex { offset, .. } = part {
+                touched.push((offset, child));
+            }
+        }
+        touched.sort_unstable_by_key(|&(offset, _)| offset);
+        let mut next: BlockId = then;
+        let mut from: u64 = 0;
+        for (offset, child) in touched {
+            next = self.drop_between(whole, item, from..offset, next);
+            next = self.drop_path(child, whole.state, next)?;
+            from = offset + 1;
+        }
+        Ok(self.drop_between(whole, item, from..count, next))
+    }
+
+    fn drop_between(&mut self, whole: Whole<'_>, item: Ty<'db>, items: Range<u64>, then: BlockId) -> BlockId {
+        let part: Part<'db> = match items.end.saturating_sub(items.start) {
+            0 => return then,
+            _ if !self.types.needs_drop(item) => return then,
+            1 => Part::ConstantIndex { offset: items.start, from_end: false },
+            _ => Part::Subslice { from: items.start, to: items.end, from_end: false },
+        };
+        let place: Place<'db> = self.paths.get(whole.path).place.then(part);
+        self.drop_rest(whole, place, DropWhat::All, then)
     }
 
     /// Looks at which variant is there, and drops what is left of that one.

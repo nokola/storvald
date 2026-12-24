@@ -4,7 +4,6 @@ use cranelift_codegen::ir::Value;
 use hir_def::FunctionId;
 use hir_ty::next_solver::{GenericArgs, Ty};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
-use rustc_type_ir::inherent::{GenericArgs as _, Ty as _};
 
 use super::held::Held;
 use super::maker::{Done, Maker};

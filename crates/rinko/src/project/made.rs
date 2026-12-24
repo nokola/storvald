@@ -18,7 +18,7 @@ use smallvec::SmallVec;
 
 use crate::build;
 use crate::code::{self, Bodies, Need, Target};
-use crate::refusal::Refusal;
+use crate::refusal::{Refusal, caught};
 use crate::steps::Built;
 use crate::world::{BodyKey, Compiled, Instance, Mentions, Shape, What, World};
 
@@ -68,6 +68,8 @@ struct Piece {
     /// Of `function`, but for its lines.
     digest: u64,
     needs: Vec<KeptInstance>,
+    /// The names of the data it reads.
+    data: Box<[String]>,
     /// The functions whose bodies it is made of: its own, and those of the
     /// closures its types name.
     bodies: SmallVec<[FunctionId; 1]>,
@@ -151,8 +153,12 @@ impl Made {
         (functions, data)
     }
 
-    /// Everything the player has, for another one.
-    pub fn everything(&self) -> (Vec<Function>, Vec<Data>) {
+    /// Everything the program needs, for a new player.
+    pub fn everything(&mut self) -> (Vec<Function>, Vec<Data>) {
+        // The player so far has more: what older versions of the source read.
+        // It can name functions that are gone.
+        let read: FxHashSet<&str> = self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
+        self.data.retain(|name, _| read.contains(name.as_str()));
         let mut data: Vec<&KnownData> = self.data.values().collect();
         data.sort_unstable_by_key(|one| one.order);
         (self.pieces.values().map(|piece| Function::clone(&piece.function)).collect(), data.into_iter().map(|one| Data::clone(&one.data)).collect())
@@ -288,21 +294,21 @@ impl Making<'_> {
         let old: Option<&Piece> = self.made.pieces.get(&kept(instance));
         let bodies = RoundBodies { world, shared: &self.bodies };
         let broken: Option<Refusal> = about.own.and_then(|own| self.source.broken.get(&own).cloned());
-        let made = broken.map_or(Ok(()), Err).and_then(|()| bodies.of(&instance)).and_then(|body| code::make(world, self.source.target, &bodies, instance, body.as_deref()));
+        let made = broken.map_or(Ok(()), Err).and_then(|()| bodies.of(&instance)).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref())));
         let (made, failed) = match made {
             Ok(made) => (Ok(made), None),
             Err(why) => {
                 let failed = Failed { name: world.name(&instance), why, function: about.own, is_live: about.is_live, has_old: old.is_some(), instance: kept(instance) };
                 let stand_in = match old {
                     Some(_) => Err(()),
-                    None => code::make_refused(world, self.source.target, instance, &failed.why).map_err(|_| ()),
+                    None => caught(|| code::make_refused(world, self.source.target, instance, &failed.why)).map_err(|_| ()),
                 };
                 (stand_in, Some(failed))
             }
         };
         let piece = made.ok().map(|made| {
             let needs: Vec<KeptInstance> = made.needs.iter().filter_map(|need| match need { Need::Code(instance) => Some(kept(*instance)) }).collect();
-            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
+            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
             let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
             let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
             (piece, is_new, data)
@@ -399,7 +405,7 @@ impl<'db> RoundBodies<'_, 'db> {
         // the other.
         let found: KnownBody = known.unwrap_or_else(|| {
             // SAFETY: as `kept`.
-            let built: KnownBody = build::build(self.world.db, key).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
+            let built: KnownBody = caught(|| build::build(self.world.db, key)).map(|built| Arc::new(unsafe { mem::transmute::<Built<'db>, Built<'static>>(built) }));
             self.shared.known.lock().unwrap().insert(kept_key, built.clone());
             built
         });

@@ -1,5 +1,7 @@
 //! What Rinko cannot run, said so that a person can act on it.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use std::fmt;
 
 use crate::steps::Span;
@@ -42,4 +44,16 @@ impl fmt::Display for Refusal {
             false => write!(f, "Rinko can't run {}", self.what),
         }
     }
+}
+
+/// Runs `work`, and makes a refusal of a panic in it.
+///
+/// Needed because one function that Rinko, rust-analyzer or Cranelift trips
+/// over must not take the rest of the program with it. What `work` looks at
+/// has to stay right when it ends halfway: databases do.
+pub fn caught<T>(work: impl FnOnce() -> Result<T, Refusal>) -> Result<T, Refusal> {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|payload| {
+        let text: &str = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
+        Err(Refusal::anywhere(format!("this: Rinko itself panics: {}", text.lines().next().unwrap_or_default())))
+    })
 }

@@ -156,7 +156,7 @@ impl<'db> Checker<'_, 'db> {
             End::Drop { place, what, flag, .. } => {
                 if flag.is_none() {
                     match what {
-                        DropWhat::All => self.read(place, "it was dropped", known),
+                        DropWhat::All => self.drop_all(place, known),
                         DropWhat::BoxMemory => self.is_set(place, known),
                     }
                 }
@@ -186,6 +186,15 @@ impl<'db> Checker<'_, 'db> {
             let gone: String = self.text(gone);
             self.faults.push(format!("{text}: {what} after {gone} had moved (b{block})"));
         }
+    }
+
+    /// As `read`, but a part that has no drop of its own may have moved.
+    fn drop_all(&mut self, place: &Place<'db>, known: &Known<'db>) {
+        let mut known: Known<'db> = known.clone();
+        known.gone.retain(|(gone, _)| {
+            self.types.place(&self.steps.locals, gone).is_none_or(|ty| self.types.needs_drop(ty))
+        });
+        self.read(place, "it was dropped", &known);
     }
 
     fn is_set(&mut self, place: &Place<'db>, known: &Known<'db>) {

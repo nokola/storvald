@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use base_db::SourceDatabase;
 use hir_def::src::HasSource;
 use hir_def::{FunctionId, Lookup};
 use ide_db::RootDatabase;
@@ -78,7 +79,19 @@ fn place_of(db: &RootDatabase, id: FunctionId) -> Option<(FileId, TextRange)> {
 
 fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Option<&str>) -> Mistake {
     let (line, column) = line_and_column(db, from.range.file_id, from.range.range.start().into());
-    Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: from.message.clone(), function: function.map(str::to_string), is_limit: false }
+    Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: with_word(db, from), function: function.map(str::to_string), is_limit: false }
+}
+
+/// What is wrong, and about which word: "no such value in this scope" alone
+/// does not say.
+fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
+    /// A longer piece of source says less than its place does.
+    const LONGEST: usize = 40;
+    let text: &str = db.file_text(from.range.file_id).text(db);
+    match text.get(from.range.range.start().into()..from.range.range.end().into()) {
+        Some(word) if !from.message.contains('`') && word.len() <= LONGEST && !word.contains('\n') => format!("{}: `{word}`", from.message),
+        _ => from.message.clone(),
+    }
 }
 
 pub fn line_and_column(db: &RootDatabase, file: FileId, at: u32) -> (u32, u32) {

@@ -15,7 +15,27 @@ pub fn show(db: &dyn HirDatabase, built: &Built<'_>) -> String {
     for (index, steps) in built.promoted.iter().enumerate() {
         text.push_str(&format!("\npromoted {index}: {}", Shown { db, what: steps }));
     }
-    text
+    shorten(&text)
+}
+
+/// Takes out what rust-analyzer's own text of a type says too much: lifetimes,
+/// which it does not work out, and how it keeps an array's length.
+fn shorten(text: &str) -> String {
+    let text: String = ["&'{region error} ", "&'static ", "&'?"].iter().fold(text.to_owned(), |text, name| text.replace(name, "&"));
+    let text: String = text.replace("'{region error}, ", "").replace("'{region error}", "'_");
+    let (start, end) = ("ValueConst { ty: usize, value: ValTreeInterned(Leaf(0x", ")) }");
+    let mut short = String::with_capacity(text.len());
+    let mut rest: &str = &text;
+    while let Some((before, number)) = rest.split_once(start) {
+        let (digits, after) = number.split_once(end).unwrap_or((number, ""));
+        short.push_str(before);
+        match u128::from_str_radix(digits, 16) {
+            Ok(number) => short.push_str(&number.to_string()),
+            Err(_) => short.push_str(digits),
+        }
+        rest = after;
+    }
+    short + rest
 }
 
 /// Anything of the steps, with what its names come from.

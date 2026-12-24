@@ -103,12 +103,19 @@ impl<'db> Types<'db> {
 
     /// Whether its size is known where the function is written. A value of
     /// any other type stays where it is.
+    ///
+    /// Says yes to a struct that ends with a slice: none is ever a value.
     pub fn is_sized(&self, ty: Ty<'db>) -> bool {
         match ty.kind() {
             TyKind::Str | TyKind::Slice(_) | TyKind::Dynamic(..) => false,
-            TyKind::Param(_) | TyKind::Alias(..) => self.infcx.type_is_sized_modulo_regions(self.env, ty),
+            TyKind::Param(_) | TyKind::Alias(..) => self.has_known_size(ty),
             _ => true,
         }
+    }
+
+    /// As `is_sized`, for every type.
+    pub fn has_known_size(&self, ty: Ty<'db>) -> bool {
+        self.infcx.type_is_sized_modulo_regions(self.env, ty)
     }
 
     /// The type of a field: of a struct, a union, a tuple, a closure, or of an

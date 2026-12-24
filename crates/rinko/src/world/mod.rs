@@ -8,8 +8,10 @@
 mod instance;
 mod known;
 mod layout;
+mod layout_query;
 mod mentions;
 mod names;
+mod places;
 mod shapes;
 mod source;
 mod tables;
@@ -23,12 +25,12 @@ use hir_ty::db::{DropGlue, HirDatabase, InternedClosureId};
 use hir_ty::next_solver::infer::traits::ObligationCause;
 use hir_ty::next_solver::infer::{DbInternerInferExt, InferCtxt};
 use hir_ty::next_solver::obligation_ctxt::ObligationCtxt;
-use hir_ty::next_solver::{Const, ConstKind, DbInterner, GenericArgs, ParamEnv, Region, RegionKind, Ty, TyKind, TypingEnv, TypingMode};
+use hir_ty::next_solver::{Binder, Const, ConstKind, DbInterner, GenericArgs, ParamEnv, Region, RegionKind, Ty, TyKind, TypingEnv, TypingMode};
 use hir_ty::ParamEnvAndCrate;
 use rustc_abi::TargetDataLayout;
 use rustc_hash::{FxHashMap, FxHashSet};
 use rustc_type_ir::inherent::IntoKind;
-use rustc_type_ir::{FallibleTypeFolder, TypeFoldable, TypeSuperFoldable};
+use rustc_type_ir::{BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeSuperFoldable};
 
 use crate::refusal::Refusal;
 
@@ -117,7 +119,7 @@ impl<'db> World<'db> {
     /// and `impl Trait` worked out, and every lifetime erased: two uses that
     /// differ in lifetimes alone are one function.
     pub fn fill<T: TypeFoldable<DbInterner<'db>>>(&self, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
-        value.try_fold_with(&mut Filler { world: self, args })
+        value.try_fold_with(&mut Filler { world: self, args, depth: DebruijnIndex::ZERO })
     }
 
     pub fn is_copy(&self, ty: Ty<'db>) -> bool {
@@ -146,6 +148,37 @@ impl<'db> World<'db> {
 struct Filler<'a, 'db> {
     world: &'a World<'db>,
     args: GenericArgs<'db>,
+    /// How many `for<'a>` the walk is inside of.
+    depth: DebruijnIndex,
+}
+
+/// Erases the lifetimes of every `for<'a>` around the type.
+///
+/// Needed to work out an associated type or an `impl Trait` that names one:
+/// rust-analyzer takes only whole types there.
+struct BoundEraser<'db> {
+    interner: DbInterner<'db>,
+    depth: DebruijnIndex,
+}
+
+impl<'db> TypeFolder<DbInterner<'db>> for BoundEraser<'db> {
+    fn cx(&self) -> DbInterner<'db> {
+        self.interner
+    }
+
+    fn fold_binder<T: TypeFoldable<DbInterner<'db>>>(&mut self, bound: Binder<'db, T>) -> Binder<'db, T> {
+        self.depth.shift_in(1);
+        let bound = bound.super_fold_with(self);
+        self.depth.shift_out(1);
+        bound
+    }
+
+    fn fold_region(&mut self, region: Region<'db>) -> Region<'db> {
+        match region.kind() {
+            RegionKind::ReBound(BoundVarIndexKind::Bound(of), _) if of >= self.depth => Region::new_erased(self.interner),
+            _ => region,
+        }
+    }
 }
 
 impl<'db> Filler<'_, 'db> {
@@ -161,11 +194,18 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
         self.world.interner()
     }
 
+    fn try_fold_binder<T: TypeFoldable<DbInterner<'db>>>(&mut self, bound: Binder<'db, T>) -> Result<Binder<'db, T>, Refusal> {
+        self.depth.shift_in(1);
+        let bound = bound.try_super_fold_with(self);
+        self.depth.shift_out(1);
+        bound
+    }
+
     fn try_fold_ty(&mut self, ty: Ty<'db>) -> Result<Ty<'db>, Refusal> {
         match ty.kind() {
             TyKind::Param(param) => self.args.as_slice().get(param.index as usize).and_then(|arg| arg.ty()).ok_or_else(|| self.missing(param)),
             TyKind::Alias(..) => {
-                let ty: Ty<'db> = ty.try_super_fold_with(self)?;
+                let ty: Ty<'db> = ty.try_super_fold_with(self)?.fold_with(&mut BoundEraser { interner: self.cx(), depth: DebruijnIndex::ZERO });
                 let mut ocx = ObligationCtxt::new(&self.world.infcx);
                 let found: Ty<'db> = ocx
                     .structurally_normalize_ty(&ObligationCause::dummy(), self.world.env.param_env, ty)
@@ -185,7 +225,7 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
         match value.kind() {
             ConstKind::Param(param) => self.args.as_slice().get(param.index as usize).and_then(|arg| arg.konst()).ok_or_else(|| self.missing(param)),
             ConstKind::Unevaluated(_) => {
-                let value: Const<'db> = value.try_super_fold_with(self)?;
+                let value: Const<'db> = value.try_super_fold_with(self)?.fold_with(&mut BoundEraser { interner: self.cx(), depth: DebruijnIndex::ZERO });
                 let mut ocx = ObligationCtxt::new(&self.world.infcx);
                 let found: Const<'db> = ocx
                     .structurally_normalize_const(&ObligationCause::dummy(), self.world.env.param_env, value)
@@ -201,7 +241,8 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
 
     fn try_fold_region(&mut self, region: Region<'db>) -> Result<Region<'db>, Refusal> {
         Ok(match region.kind() {
-            RegionKind::ReBound(..) => region,
+            // The callers of `fill` take a function's type out of its own `for`.
+            RegionKind::ReBound(BoundVarIndexKind::Bound(of), _) if of < self.depth => region,
             _ => Region::new_erased(self.cx()),
         })
     }

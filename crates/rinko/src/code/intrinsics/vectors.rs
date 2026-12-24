@@ -40,7 +40,7 @@ impl<'db> Maker<'_, 'db> {
                 self.each_lane(ask, 1, |make, _, args| Ok(make.lane_of_one(&name, args[0])))
             }
             "simd_cast" | "simd_as" => {
-                let to: Lanes<'db> = self.lanes_of(&ask.to.of)?;
+                let to: Lanes = self.lanes_of(&ask.to.of)?;
                 self.each_lane(ask, 1, |make, from, args| make.number_as(args[0], from.is_signed, to.ty, to.is_signed))
             }
             "simd_cast_ptr" | "simd_expose_provenance" | "simd_with_exposed_provenance" => self.each_lane(ask, 1, |_, _, args| Ok(args[0])),
@@ -56,13 +56,13 @@ impl<'db> Maker<'_, 'db> {
     }
 
     /// Works out each number of the result from the ones in the same place.
-    fn each_lane(&mut self, ask: &Ask<'_, 'db>, count: usize, mut work: impl FnMut(&mut Self, &Lanes<'db>, &[Value]) -> Done<Value>) -> Done<Did> {
+    fn each_lane(&mut self, ask: &Ask<'_, 'db>, count: usize, mut work: impl FnMut(&mut Self, &Lanes, &[Value]) -> Done<Value>) -> Done<Did> {
         let mut vectors: Vec<Vec<Value>> = Vec::with_capacity(count);
         for index in 0..count {
             let held: Held<'db> = self.asked_held(ask, index)?;
             vectors.push(self.read_lanes(&held)?);
         }
-        let of: Lanes<'db> = self.lanes_of(&self.asked_held(ask, 0)?.of)?;
+        let of: Lanes = self.lanes_of(&self.asked_held(ask, 0)?.of)?;
         let mut results: Vec<Value> = Vec::with_capacity(vectors[0].len());
         for lane in 0..vectors[0].len() {
             let args: Vec<Value> = vectors.iter().filter_map(|vector| vector.get(lane).copied()).collect();
@@ -125,7 +125,7 @@ impl<'db> Maker<'_, 'db> {
     fn limited_vectors(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let op: BinaryOp = if ask.name == "simd_saturating_add" { BinaryOp::Add } else { BinaryOp::Sub };
         let (one, other): (Held<'db>, Held<'db>) = (self.asked_held(ask, 0)?, self.asked_held(ask, 1)?);
-        let of: Lanes<'db> = self.lanes_of(&one.of)?;
+        let of: Lanes = self.lanes_of(&one.of)?;
         if of.ty.bits() <= 16
             && let Some(values) = self.whole_vectors(&[&one, &other])
             && let [one, other] = values[..]
@@ -152,7 +152,7 @@ impl<'db> Maker<'_, 'db> {
             _ => BinaryOp::Ge,
         };
         let (one, other): (Held<'db>, Held<'db>) = (self.asked_held(ask, 0)?, self.asked_held(ask, 1)?);
-        let of: Lanes<'db> = self.lanes_of(&one.of)?;
+        let of: Lanes = self.lanes_of(&one.of)?;
         let Some((int, float)): Option<(IntCC, FloatCC)> = conditions(op, of.is_signed) else { return Ok(Did::Not) };
         if let Some(values) = self.whole_vectors(&[&one, &other])
             && let [one, other] = values[..]
@@ -164,7 +164,7 @@ impl<'db> Maker<'_, 'db> {
             self.store_vector(ask.to, vector)?;
             return Ok(Did::It);
         }
-        let to: Lanes<'db> = self.lanes_of(&ask.to.of)?;
+        let to: Lanes = self.lanes_of(&ask.to.of)?;
         self.each_lane(ask, 2, |make, _, args| Ok(make.lane_mask((int, float), args[0], args[1], to.ty)))
     }
 
@@ -184,7 +184,7 @@ impl<'db> Maker<'_, 'db> {
 
     fn splat(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let value: Value = self.asked_one(ask, 0)?;
-        let of: Lanes<'db> = self.lanes_of(&ask.to.of)?;
+        let of: Lanes = self.lanes_of(&ask.to.of)?;
         if let (Shape::One(_), Some(ty)) = (self.shape(&ask.to.of), of.ty.by(of.count as u32)) {
             let vector: Value = self.bcx.ins().splat(ty, value);
             self.store_vector(ask.to, vector)?;
@@ -197,8 +197,8 @@ impl<'db> Maker<'_, 'db> {
     fn extract(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let vector: Held<'db> = self.asked_held(ask, 0)?;
         let index: Value = self.asked_one(ask, 1)?;
-        let of: Lanes<'db> = self.lanes_of(&vector.of)?;
-        if let Some(index) = self.known_number(index).filter(|index| *index < of.count)
+        let of: Lanes = self.lanes_of(&vector.of)?;
+        if let Some(index) = self.known_number(index).filter(|index| *index < u128::from(of.count))
             && let Some(values) = self.whole_vectors(&[&vector])
         {
             let value: Value = self.bcx.ins().extractlane(values[0], index as u8);
@@ -209,7 +209,7 @@ impl<'db> Maker<'_, 'db> {
         self.give(ask, value)
     }
 
-    fn lane_place(&mut self, start: Pointer, index: Value, of: &Lanes<'db>) -> Pointer {
+    fn lane_place(&mut self, start: Pointer, index: Value, of: &Lanes) -> Pointer {
         let pointer: Type = self.pointer();
         let index: Value = self.int_as(index, false, pointer);
         let bytes: Value = self.times(index, u64::from(of.ty.bytes()));
@@ -219,8 +219,8 @@ impl<'db> Maker<'_, 'db> {
     fn insert(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let vector: Held<'db> = self.asked_held(ask, 0)?;
         let (index, value): (Value, Value) = (self.asked_one(ask, 1)?, self.asked_one(ask, 2)?);
-        let of: Lanes<'db> = self.lanes_of(&vector.of)?;
-        if let Some(index) = self.known_number(index).filter(|index| *index < of.count)
+        let of: Lanes = self.lanes_of(&vector.of)?;
+        if let Some(index) = self.known_number(index).filter(|index| *index < u128::from(of.count))
             && let Some(values) = self.whole_vectors(&[&vector])
         {
             let vector: Value = self.bcx.ins().insertlane(values[0], value, index as u8);
@@ -239,8 +239,8 @@ impl<'db> Maker<'_, 'db> {
     /// there. The second vector's come after the first one's.
     fn shuffle(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let (one, other, order): (Held<'db>, Held<'db>, Held<'db>) = (self.asked_held(ask, 0)?, self.asked_held(ask, 1)?, self.asked_held(ask, 2)?);
-        let of: Lanes<'db> = self.lanes_of(&one.of)?;
-        let to: Lanes<'db> = self.lanes_of(&ask.to.of)?;
+        let of: Lanes = self.lanes_of(&one.of)?;
+        let to: Lanes = self.lanes_of(&ask.to.of)?;
         let half: u64 = u64::from(of.ty.bytes()) * of.count;
         let both: Pointer = self.stack_space(half * 2, one.of.align_bytes())?;
         self.write(both, &one)?;
@@ -292,7 +292,7 @@ impl<'db> Maker<'_, 'db> {
 
     fn reduce(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let vector: Held<'db> = self.asked_held(ask, 0)?;
-        let of: Lanes<'db> = self.lanes_of(&vector.of)?;
+        let of: Lanes = self.lanes_of(&vector.of)?;
         let name: &str = &ask.name["simd_reduce_".len()..];
         let is_ordered: bool = name.ends_with("_ordered");
         let name: &str = name.trim_end_matches("_unordered").trim_end_matches("_ordered");

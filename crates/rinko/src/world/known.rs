@@ -28,6 +28,9 @@ pub enum ResolvedStatic {
     Made(String),
     /// rustc compiled it into the player: its symbol.
     Compiled(String),
+    /// The symbol of a compiled function that gives this thread's address of
+    /// it.
+    CompiledThreadLocal(String),
     /// In a library of the operating system.
     Foreign(String),
 }
@@ -73,7 +76,11 @@ impl<'db> World<'db> {
             return Ok(ResolvedStatic::Made(name));
         }
         if self.is_thread_local(id) {
-            return Err(Refusal::anywhere(format!("`{name}`, a thread-local of a compiled crate")));
+            // rustc makes it where other crates can come to the thread-local.
+            return match self.compiled.symbol(&format!("{name}::{{shim:tls#0}}")) {
+                Some(symbol) => Ok(ResolvedStatic::CompiledThreadLocal(symbol.to_string())),
+                None => Err(Refusal::anywhere(format!("`{name}`, a thread-local that its crate keeps to itself"))),
+            };
         }
         if let Some(symbol) = self.compiled.symbol(&name) {
             return Ok(ResolvedStatic::Compiled(symbol.to_string()));

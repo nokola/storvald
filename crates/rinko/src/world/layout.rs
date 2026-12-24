@@ -11,6 +11,7 @@ use rustc_index::IndexVec;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
 use super::World;
+use super::layout_query::layout_of;
 use crate::refusal::Refusal;
 
 /// A type with its size, its alignment and where its fields are.
@@ -56,8 +57,8 @@ impl<'db> World<'db> {
         if let Some(known) = self.layouts.borrow().get(&ty) {
             return known.clone();
         }
-        let found: Result<TypeLayout<'db>, Refusal> = match self.db.layout_of_ty(ty.store(), self.env.store()) {
-            Ok(layout) => Ok(TypeLayout { ty, layout: Arc::new((*layout).clone()) }),
+        let found: Result<TypeLayout<'db>, Refusal> = match layout_of(self.db, ty.store(), self.env.store()) {
+            Ok(layout) => Ok(TypeLayout { ty, layout }),
             Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {why}", self.type_name(ty)))),
         };
         self.layouts.borrow_mut().insert(ty, found.clone());

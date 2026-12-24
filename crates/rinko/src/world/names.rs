@@ -7,10 +7,11 @@
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::hash::BuildHasher as _;
+use std::rc::Rc;
 
 use base_db::Crate;
 use hir_def::expr_store::{Body, ExpressionStore};
-use hir_def::hir::{Expr, ExprId};
+use hir_def::hir::ExprId;
 use hir_def::nameres::DefMap;
 use hir_def::signatures::{ConstSignature, EnumSignature, FunctionSignature, StaticSignature, StructSignature, TraitSignature, TypeAliasSignature, UnionSignature};
 use hir_def::{AdtId, AssocItemId, BlockIdLt, DefWithBodyId, EnumVariantId, ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ImplId, ItemContainerId, Lookup, ModuleDefId, ModuleIdLt, StaticId, TraitId};
@@ -21,6 +22,7 @@ use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Safety as _};
 use rustc_type_ir::{ExistentialPredicate, FloatTy, IntTy, UintTy};
 
+use super::places::Places;
 use super::{ClosureId, Instance, What, World};
 use crate::steps::ConstBody;
 
@@ -30,6 +32,7 @@ pub(super) struct Names<'db> {
     modules: RefCell<FxHashMap<ModuleIdLt<'db>, String>>,
     /// Which function a block with items of its own is in.
     block_owners: RefCell<FxHashMap<BlockIdLt<'db>, DefWithBodyId>>,
+    places: RefCell<FxHashMap<ExpressionStoreOwnerId, Rc<Places>>>,
 }
 
 impl<'db> World<'db> {
@@ -307,13 +310,11 @@ impl<'db> World<'db> {
         out
     }
 
-    /// `path::function::{closure#0}`: the closures of a function are counted
-    /// as they are written.
+    /// `path::function::{closure#0}`.
     fn closure_name(&self, id: ClosureId<'db>, args: GenericArgs<'db>) -> String {
         let of = id.loc(self.db);
-        let store: &ExpressionStore = ExpressionStore::of(self.db, of.owner.expression_store_owner(self.db));
-        let before: usize = store.exprs().take_while(|(expr, _)| *expr != of.expr).filter(|(_, it)| matches!(it, Expr::Closure { .. })).count();
-        let name: String = format!("{}::{{closure#{before}}}", self.body_name(of.owner, args));
+        let place: String = self.places(of.owner.expression_store_owner(self.db)).of_closure(of.expr).to_string();
+        let name: String = format!("{}{place}", self.body_name(of.owner, args));
         // A boxed closure from before a change keeps its old table and what it
         // captured. One that captures other things is another function.
         let captured: Ty<'db> = args.as_closure().tupled_upvars_ty();
@@ -466,8 +467,11 @@ impl<'db> World<'db> {
 
     fn block_name(&self, block: BlockIdLt<'db>) -> String {
         let within: ModuleIdLt<'db> = block.module(self.db);
-        if !self.names.block_owners.borrow().contains_key(&block) {
-            self.learn_block_owners(within);
+        // A block in a block is of the same function, which is further out.
+        let mut around: Option<ModuleIdLt<'db>> = Some(within);
+        while let Some(module) = around.filter(|_| !self.names.block_owners.borrow().contains_key(&block)) {
+            self.learn_block_owners(module);
+            around = module.block(self.db).map(|block| block.module(self.db));
         }
         let owner: Option<DefWithBodyId> = self.names.block_owners.borrow().get(&block).copied();
         match owner {
@@ -477,12 +481,9 @@ impl<'db> World<'db> {
                     DefWithBodyId::FunctionId(id) => self.plain_function_name(id),
                     other => self.body_name(InferBodyId::DefWithBodyId(other), args),
                 };
-                // Two blocks of one function may each have an item `inner`.
-                match self.is_first_block(owner, block) {
-                    true => base,
-                    false => format!("{base}::{{block {:?}}}", block.ast_id(self.db).value),
-                }
+                base + &self.places(owner.into()).of_block(block)
             }
+            // In the length of an array in a type.
             None => format!("{}::{{block {:?}}}", self.module_name(within), block.ast_id(self.db).value),
         }
     }
@@ -505,9 +506,8 @@ impl<'db> World<'db> {
         }
     }
 
-    fn is_first_block(&self, owner: DefWithBodyId, block: BlockIdLt<'db>) -> bool {
-        let body: &Body = Body::of(self.db, owner);
-        body.blocks(self.db).next().is_none_or(|(first, _)| first == block)
+    fn places(&self, of: ExpressionStoreOwnerId) -> Rc<Places> {
+        self.names.places.borrow_mut().entry(of).or_insert_with(|| Rc::new(Places::of(ExpressionStore::of(self.db, of)))).clone()
     }
 
     fn learn_block_owners(&self, module: ModuleIdLt<'db>) {

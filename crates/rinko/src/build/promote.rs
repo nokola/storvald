@@ -219,7 +219,7 @@ impl<'db> Builder<'db> {
             Expr::RecordLit { fields, spread: RecordSpread::None, .. } => {
                 parts.extend(fields.iter().map(|field| field.expr));
             }
-            Expr::Call { args, .. } => parts.extend(args),
+            Expr::Call { callee, args } if self.is_constructor(*callee) => parts.extend(args),
             Expr::Path(path) => return self.name_has_obstacle(expr.id, path, obstacle),
             _ => return Ok(true),
         }

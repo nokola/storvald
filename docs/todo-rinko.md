@@ -69,24 +69,32 @@ Storvald you are working in.
 
 ## Where the work is (2026-12-23, the user said "go")
 
-Read this first after a break. Four pieces are written side by side, each in
-a copy of the repository under `target/w<n>/repo`, and joined here by hand:
-the steps a function is made of (`crates/rinko/src/build`, w1), machine code
-(`crates/rinko/src/code`, w2), the player and its symbols
-(`crates/rinko-player`, `player_build.rs`, w3), TurboDot's feature `live`
-(w4), one program's picture inside another (`turbodot::inside`, w5). The
-contracts between them: `crates/rinko/src/steps.rs`, `world/`,
-`crates/rinko-player/src/message.rs`.
+Read this first after a break. `crates/rinko` (reads, makes machine code,
+has the command) and `crates/rinko-player` (the half inside the running
+program) are in the repository, with their tests: `cargo test` in
+`crates/rinko`, with `CARGO_TARGET_DIR` set to `target/rinko`.
 
-- In the repository: `crates/rinko-player` (takes code in, swaps it, catches
-  panics, stops endless loops; 24 tests).
-- Written, not joined yet: `crates/rinko/src/project/` (reads the project,
-  runs build scripts again by itself, decides what an edit can have changed,
-  makes that on all cores), `player_build.rs`, `symbols.rs`, `bin/rinko.rs`.
-- Still open in the player: names that two crates' copies of one generic
-  function share get no answer (2,716 in the template); `#[link]` libraries
-  of live code; the stamp does not see an edit in a compiled `path` crate; an
-  installed Rinko must carry the player's source; old code is never freed.
+The app template runs live (2026-12-23, in a joined copy with w4's TurboDot,
+eight other builds running): a text in a page's code showed 39 ms after the
+save (10 ms of it Rinko's), same state; a new field in `Kept` started the
+program again (w6 mends that); a panic in `Page::show` left the window open,
+and the next save went on.
+
+Written side by side, each in a copy of the repository under
+`target/w<n>/repo`, and joined here by hand when its checks pass:
+
+| Copy | Part | State |
+|---|---|---|
+| w1 | `crates/rinko/src/build`: a function's steps, `world/layout*` | joined: 49,764 of 49,816 functions of `std`, TurboDot, gogo and serde have steps; types lie in memory as rustc lays them; next: `async`, rustc's spaces in `stringify!` |
+| w2 | `crates/rinko/src/code`: machine code | joined, `tests/live.rs` passes; now rustc's own run-and-compare programs (`rinko-check`; 152 of 169 in `ui/traits` at the first try), then the best code for functions that run often |
+| w3 | the player and its build | joined; next: names several crates share, old code freed, an installed Rinko carries the player's source, `#[link]` libraries |
+| w4 | TurboDot's feature `live` | works with the app template, in its tests |
+| w5 | `turbodot::inside`: a program's picture in another's window | written, in its tests |
+| w6 | `project/convert`: values stay when a struct changes (RK6) | written, in its tests |
+| w7 | Storvald's **Run live** (RK9) | shows a running program, in its tests |
+
+After them: the templates live end to end (RK18), `rinko test` (RK10),
+Storvald live, Claude's commands (RK11), Rinko in Storvald's releases.
 
 More numbers, measured before the start: rust-analyzer types about 40,000
 functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
@@ -526,6 +534,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     at a release.
   - `async` functions and inline assembly don't run live. Storvald, the
     examples and the templates have neither today.
+    - 2026-12-23: `async` is being built after all, for other people's apps.
   - A changed `Cargo.toml` or build script needs cargo, once.
   - It is not for timing: a release is faster than it by 1.1 to 2.6 times,
     and by more where rustc combines many small functions.

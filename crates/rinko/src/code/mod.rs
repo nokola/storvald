@@ -13,6 +13,7 @@ mod call;
 mod cast;
 mod constant;
 mod finish;
+mod fold;
 mod held;
 mod intrinsics;
 mod locals;
@@ -133,6 +134,7 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         locals: Vec::with_capacity(steps.locals.len()),
         flags: Vec::new(),
         blocks: Vec::new(),
+        is_reached: Vec::new(),
         caller: None,
         stop_byte: None,
         is_written,

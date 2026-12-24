@@ -89,7 +89,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project, settings, events, on_news, player: None, player_count: 0, has_mistakes: false };
+    let mut session = Session { project, settings, events, on_news, player: None, player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic };
     let update: Update = session.project.update();
     session.tell_mistakes(&update);
     session.start()?;
@@ -112,6 +112,16 @@ fn watch(project: &Project, events: Sender<Event>) -> Result<notify::Recommended
     Ok(watcher)
 }
 
+/// A panic is on its way to ending the program for a moment, and that moment
+/// is long enough for a change to come in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterPanic {
+    NoPanic,
+    Waits,
+    /// The change that may mend it went to the program that is ending.
+    HasChange,
+}
+
 struct Session<N> {
     project: Project,
     settings: Settings,
@@ -120,6 +130,7 @@ struct Session<N> {
     player: Option<Player>,
     player_count: u32,
     has_mistakes: bool,
+    after_panic: AfterPanic,
 }
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
@@ -130,6 +141,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         let main: String = self.project.main().ok_or("the program has no `main`")?;
         self.player_count += 1;
+        self.after_panic = AfterPanic::NoPanic;
         let (number, events) = (self.player_count, self.events.clone());
         let mut command = player::command(self.project.player(), &self.settings.options.folder, &self.settings.program_args);
         if self.settings.reads_output {
@@ -143,6 +155,13 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         sent.map_err(|why| why.to_string())?;
         self.player = Some(player);
         Ok(())
+    }
+
+    /// For the change that came while the program ended.
+    fn start_again(&mut self) {
+        if let Err(why) = self.start() {
+            (self.on_news)(News::Failed(why));
+        }
     }
 
     fn read_lines(&self, from: Option<impl Read + Send + 'static>, is_error: bool) {
@@ -228,7 +247,12 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.start()?;
             }
             // An error: it is gone, and `Said::Ended` is on its way.
-            Some(player) => _ = player.change(change),
+            Some(player) => {
+                _ = player.change(change);
+                if self.after_panic == AfterPanic::Waits {
+                    self.after_panic = AfterPanic::HasChange;
+                }
+            }
             None => self.start()?,
         }
         (self.on_news)(News::Changed { functions, milliseconds: update.took.as_secs_f32() * 1000.0 });
@@ -249,13 +273,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         match said {
             Said::Message(FromPlayer::Applied { why_not: Some(why), .. }) => (self.on_news)(News::Failed(format!("the program did not take the change: {why}"))),
-            Said::Message(FromPlayer::Panicked(panic)) => (self.on_news)(News::Panicked(panic)),
+            Said::Message(FromPlayer::Panicked(panic)) => {
+                self.after_panic = AfterPanic::Waits;
+                (self.on_news)(News::Panicked(panic));
+            }
             Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
                 if let Some(player) = self.player.take() {
                     player.end();
                 }
                 self.player_count += 1;
                 (self.on_news)(News::Ended { code: Some(code) });
+                if panicked && self.after_panic == AfterPanic::HasChange {
+                    self.start_again();
+                }
                 return (!panicked && !self.settings.outlives_program).then_some(code);
             }
             Said::Ended(status) => {

@@ -14,17 +14,16 @@ use crate::code::spot::{Spot, SpotForm};
 use crate::world::TypeLayout;
 
 /// What a vector is made of.
-#[derive(Clone, Debug)]
-pub(super) struct Lanes<'db> {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lanes {
     pub ty: Type,
     pub is_signed: bool,
     pub count: u64,
-    pub item: TypeLayout<'db>,
 }
 
 impl<'db> Maker<'_, 'db> {
     /// `repr(simd)` is a struct around an array.
-    pub(super) fn lanes_of(&self, of: &TypeLayout<'db>) -> Done<Lanes<'db>> {
+    pub(super) fn lanes_of(&self, of: &TypeLayout<'db>) -> Done<Lanes> {
         let none = || self.refuse_type("a vector as", of);
         if !matches!(of.ty.kind(), TyKind::Adt(..)) {
             return Err(none());
@@ -33,11 +32,11 @@ impl<'db> Maker<'_, 'db> {
         let TyKind::Array(item, count) = array.kind() else { return Err(none()) };
         let item: TypeLayout<'db> = self.world.layout(item)?;
         let Shape::One(ty) = self.shape(&item) else { return Err(none()) };
-        Ok(Lanes { ty, is_signed: is_signed(item.ty), count: self.world.usize_of(count)?, item })
+        Ok(Lanes { ty, is_signed: is_signed(item.ty), count: self.world.usize_of(count)? })
     }
 
     pub(super) fn read_lanes(&mut self, held: &Held<'db>) -> Done<Vec<Value>> {
-        let lanes: Lanes<'db> = self.lanes_of(&held.of)?;
+        let lanes: Lanes = self.lanes_of(&held.of)?;
         if let Form::One(vector) = held.form
             && let Some(ty) = lanes.ty.by(lanes.count as u32)
         {
@@ -74,7 +73,7 @@ impl<'db> Maker<'_, 'db> {
         let mut values: Vec<Value> = Vec::with_capacity(vectors.len());
         for held in vectors {
             let Form::One(value) = held.form else { return None };
-            let lanes: Lanes<'db> = self.lanes_of(&held.of).ok()?;
+            let lanes: Lanes = self.lanes_of(&held.of).ok()?;
             let ty: Type = lanes.ty.by(lanes.count as u32)?;
             values.push(self.as_type(value, ty));
         }

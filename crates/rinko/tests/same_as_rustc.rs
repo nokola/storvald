@@ -1,0 +1,186 @@
+//! Runs each program of a folder twice, built by rustc and in Rinko, and
+//! compares what it prints and its exit code.
+//!
+//! All of them run in one open project: each is only a new text of its
+//! `main.rs`. A first line `//@ edition: 2021` asks for that edition.
+//!
+//! `RINKO_PROGRAMS`: another folder, and `RINKO_ONLY`: a part of a file's
+//! name. `RINKO_SHOW=1` prints everything both printed.
+
+use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use rinko::player::{self, Player, Said};
+use rinko::project::{Mistake, Options, Project, Update};
+use rinko_player::message::{Change, FromPlayer, ToPlayer};
+
+/// A program that prints this long has a loop that never ends.
+const TIME_TO_END: Duration = Duration::from_secs(20);
+
+struct Program {
+    name: String,
+    text: String,
+    edition: &'static str,
+}
+
+/// How a run went.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Outcome {
+    printed: String,
+    /// `None`: it crashed, or was ended.
+    code: Option<i32>,
+}
+
+#[test]
+fn programs_do_the_same_as_with_rustc() {
+    let programs: Vec<Program> = programs();
+    assert!(!programs.is_empty(), "no programs");
+    let expected: Vec<Result<Outcome, String>> = std::thread::scope(|scope| {
+        let runs: Vec<_> = programs.iter().map(|program| scope.spawn(|| with_rustc(program))).collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    let mut differ: Vec<&str> = Vec::new();
+    for edition in ["2024", "2021"] {
+        let mut project: Option<Project> = None;
+        for (program, expected) in programs.iter().zip(&expected).filter(|(program, _)| program.edition == edition) {
+            let expected: &Outcome = expected.as_ref().unwrap_or_else(|why| panic!("{}: rustc: {why}", program.name));
+            let project: &mut Project = project.get_or_insert_with(|| open(edition));
+            let started = Instant::now();
+            // One that breaks Rinko itself must not hide the others.
+            let got = catch_unwind(AssertUnwindSafe(|| in_rinko(project, program)));
+            let took: Duration = started.elapsed();
+            match got.unwrap_or_else(|_| Err("Rinko itself panicked".into())) {
+                Ok(got) if got == *expected => println!("same    {} ({took:.1?})", program.name),
+                Ok(got) => {
+                    println!("DIFFERS {}\n{}", program.name, difference(expected, &got));
+                    differ.push(&program.name);
+                }
+                Err(why) => {
+                    println!("FAILED  {}\n{why}", program.name);
+                    differ.push(&program.name);
+                }
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{} of {} are not the same: {}", differ.len(), programs.len(), differ.join(", "));
+}
+
+fn programs() -> Vec<Program> {
+    let folder: PathBuf = std::env::var_os("RINKO_PROGRAMS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/same_as_rustc"), PathBuf::from);
+    let only: String = std::env::var("RINKO_ONLY").unwrap_or_default();
+    let mut found: Vec<Program> = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path: PathBuf = entry.unwrap().path();
+        let name: String = path.file_stem().unwrap().to_string_lossy().into_owned();
+        if path.extension().is_some_and(|it| it == "rs") && name.contains(&only) {
+            let text: String = std::fs::read_to_string(&path).unwrap();
+            let edition: &str = if text.starts_with("//@ edition: 2021") { "2021" } else { "2024" };
+            found.push(Program { name, text, edition });
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+fn with_rustc(program: &Program) -> Result<Outcome, String> {
+    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("with-rustc");
+    std::fs::create_dir_all(&folder).unwrap();
+    let source: PathBuf = folder.join(format!("{}.rs", program.name));
+    std::fs::write(&source, &program.text).unwrap();
+    let built: PathBuf = folder.join(format!("{}{}", program.name, std::env::consts::EXE_SUFFIX));
+    let rustc = Command::new("rustc").args(["--edition", program.edition, "-A", "warnings", "-o"]).arg(&built).arg(&source).output().unwrap();
+    if !rustc.status.success() {
+        return Err(String::from_utf8_lossy(&rustc.stderr).into_owned());
+    }
+    let ran = Command::new(&built).output().unwrap();
+    Ok(Outcome { printed: String::from_utf8_lossy(&ran.stdout).into_owned(), code: ran.status.code() })
+}
+
+fn open(edition: &str) -> Project {
+    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("same-as-rustc-{edition}"));
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"same-{edition}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\n[workspace]\n")).unwrap();
+    std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let options = Options { folder, ..Options::default() };
+    Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap()
+}
+
+/// `Err`: Rinko could not make all of it, or it never ended.
+fn in_rinko(project: &mut Project, program: &Program) -> Result<Outcome, String> {
+    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("same-as-rustc-{}", program.edition));
+    project.set_text(&folder.join("src/main.rs"), program.text.clone());
+    let update: Update = project.update();
+    if !update.mistakes.is_empty() {
+        let mistakes = update.mistakes.iter().map(|Mistake { line, column, text, function, .. }| {
+            format!("    {line}:{column}: {text} (in `{}`)", function.as_deref().unwrap_or("?"))
+        });
+        return Err(mistakes.collect::<Vec<_>>().join("\n"));
+    }
+    let main: String = project.main().ok_or("no `main`")?;
+    let everything: Change = project.everything();
+    run(project.player(), &folder, everything, main)
+}
+
+fn run(program: &Path, folder: &Path, everything: Change, main: String) -> Result<Outcome, String> {
+    let mut command: Command = player::command(program, folder, &[]);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (to, said) = mpsc::channel();
+    let mut player: Player = Player::start(command, move |one| _ = to.send(one)).map_err(|why| why.to_string())?;
+    let (out, errors) = player.take_output();
+    let printed = std::thread::spawn(move || text_of(out));
+    let errors = std::thread::spawn(move || text_of(errors));
+    player.change(everything).and_then(|()| player.send(&ToPlayer::Run { name: main })).map_err(|why| why.to_string())?;
+
+    let started = Instant::now();
+    let mut ended: Result<Option<i32>, String> = Err("it never ended".into());
+    while let Some(left) = TIME_TO_END.checked_sub(started.elapsed()) {
+        match said.recv_timeout(left) {
+            Ok(Said::Message(FromPlayer::Finished { code, .. })) => {
+                ended = Ok(Some(code));
+                break;
+            }
+            Ok(Said::Ended(status)) => {
+                ended = Ok(status.code().filter(|code| (0..=255).contains(code)));
+                break;
+            }
+            Ok(Said::Message(FromPlayer::Applied { why_not: Some(why), .. })) => {
+                ended = Err(format!("the player did not take the code: {why}"));
+                break;
+            }
+            Ok(Said::Message(_)) => {}
+            Err(_) => break,
+        }
+    }
+    player.end();
+    let (printed, errors) = (printed.join().unwrap(), errors.join().unwrap());
+    if std::env::var_os("RINKO_SHOW").is_some() || ended.as_ref().is_ok_and(Option::is_none) {
+        println!("{printed}{errors}");
+    }
+    let code: Option<i32> = ended.map_err(|why| format!("{why}. It printed:\n{printed}{errors}"))?;
+    Ok(Outcome { printed, code })
+}
+
+fn text_of(from: Option<impl Read>) -> String {
+    let mut bytes: Vec<u8> = Vec::new();
+    if let Some(mut from) = from {
+        _ = from.read_to_end(&mut bytes);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The first line that differs, with a few before it.
+fn difference(expected: &Outcome, got: &Outcome) -> String {
+    let (wanted, had) = (expected.printed.lines().collect::<Vec<_>>(), got.printed.lines().collect::<Vec<_>>());
+    let same: usize = wanted.iter().zip(&had).take_while(|(a, b)| a == b).count();
+    let mut text: Vec<String> = wanted[same.saturating_sub(4)..same].iter().map(|line| format!("          {line}")).collect();
+    text.push(format!("    rustc {}", wanted.get(same).unwrap_or(&"(the end)")));
+    text.push(format!("    rinko {}", had.get(same).unwrap_or(&"(the end)")));
+    if expected.code != got.code {
+        text.push(format!("    exit code: rustc {:?}, rinko {:?}", expected.code, got.code));
+    }
+    text.join("\n")
+}

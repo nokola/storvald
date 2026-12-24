@@ -19,11 +19,18 @@ impl<'db> Builder<'db> {
     /// offset as its address.
     pub fn write_offset(&mut self, to: &Place<'db>, of: &OffsetOf) -> Done<()> {
         let whole: Ty<'db> = self.container(of);
-        let (start_ty, usize_ty) = (self.pointer(whole), self.types.usize());
+        // A pointer to a type with a slice at its end has to have a length:
+        // none is needed for a field before that.
+        let is_sized: bool = self.types.has_known_size(whole);
+        let start_ty: Ty<'db> = self.pointer(if is_sized { whole } else { self.types.unit() });
+        let usize_ty: Ty<'db> = self.types.usize();
         let zero = Operand::Constant(Constant::Bits { bits: 0, ty: usize_ty });
         let start: LocalId = self.set_temp(start_ty, Value::Cast { how: Cast::Pointer, from: zero, to: start_ty });
 
         let mut place: Place<'db> = Place::of(start).then(Part::Deref);
+        if !is_sized {
+            place.path.push(Part::As(whole));
+        }
         let mut ty: Ty<'db> = whole;
         let mut variant: Option<EnumVariantId> = None;
         for name in &of.fields {
@@ -48,19 +55,16 @@ impl<'db> Builder<'db> {
     }
 
     /// rust-analyzer does not note the type in the macro: it is read here.
-    fn container(&self, of: &OffsetOf) -> Ty<'db> {
+    fn container(&mut self, of: &OffsetOf) -> Ty<'db> {
+        let (db, store, owner) = (self.db, self.store, self.store_owner);
+        let generic_def = self.owner.generic_def(db);
         let generics = OnceCell::new();
-        let mut lowering = TyLoweringContext::new(
-            self.db,
-            self.names.resolver(),
-            self.store,
-            self.store_owner,
-            self.owner.generic_def(self.db),
-            &generics,
-            LifetimeElisionKind::Infer,
-            LifetimeLoweringMode::LateParam,
-        );
-        self.types.normalize(lowering.lower_ty(of.container))
+        let ty: Ty<'db> = self.names.at(db, owner, self.here, |resolver| {
+            let (elision, lifetimes) = (LifetimeElisionKind::Infer, LifetimeLoweringMode::LateParam);
+            TyLoweringContext::new(db, resolver, store, owner, generic_def, &generics, elision, lifetimes)
+                .lower_ty(of.container)
+        });
+        self.types.normalize(ty)
     }
 
     fn part_by_name(&self, ty: Ty<'db>, variant: Option<EnumVariantId>, name: &hir_expand::name::Name) -> Option<Part<'db>> {
