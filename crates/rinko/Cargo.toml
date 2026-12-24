@@ -36,8 +36,11 @@ vfs = { package = "ra_ap_vfs", version = "=0.0.373" }
 # rust-analyzer. Version: the one the crates above build with.
 rustc_abi = { package = "ra-ap-rustc_abi", version = "0.170.1", default-features = false }
 rustc_ast_ir = { package = "ra-ap-rustc_ast_ir", version = "0.170.1", default-features = false }
-rustc_index = { package = "ra-ap-rustc_index", version = "0.170.1", default-features = false }
 rustc_type_ir = { package = "ra-ap-rustc_type_ir", version = "0.170.1", default-features = false }
+# How rustc lays out types in memory. Version: the one from the time of the
+# rustc that compiles the project.
+rustc_index = { package = "ra-ap-rustc_index", version = "=0.175.0", default-features = false }
+rustc_layout = { package = "ra-ap-rustc_abi", version = "=0.175.0", default-features = false }
 
 # Makes machine code.
 cranelift-codegen = { version = "0.139.1", features = ["host-arch"] }

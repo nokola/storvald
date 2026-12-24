@@ -7,7 +7,7 @@
 
 use cranelift_codegen::ir::{AbiParam, ArgumentPurpose, Signature as IrSignature, Type, types};
 use hir_ty::next_solver::Ty;
-use rustc_abi::{BackendRepr, Integer, Primitive, Scalar};
+use rustc_layout::{BackendRepr, Integer, Primitive, Scalar};
 use smallvec::{SmallVec, smallvec};
 
 use super::c_rules;
@@ -146,7 +146,7 @@ fn rust_pass<'db>(world: &World<'db>, target: &Target, of: &TypeLayout<'db>, is_
     }
     Ok(match of.repr() {
         BackendRepr::Scalar(one) => Pass::One(with_bool_extended(one, type_of(one, data_layout))),
-        BackendRepr::ScalarPair(first, second) => Pass::Two(with_bool_extended(first, type_of(first, data_layout)), with_bool_extended(second, type_of(second, data_layout))),
+        BackendRepr::ScalarPair { a: first, b: second, .. } => Pass::Two(with_bool_extended(first, type_of(first, data_layout)), with_bool_extended(second, type_of(second, data_layout))),
         BackendRepr::SimdVector { .. } => match (Shape::of(&of.layout, data_layout), target.is_x64()) {
             (Shape::One(vector), true) => Pass::One(AbiParam::new(vector)),
             _ => Pass::Address(address),

@@ -918,8 +918,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f87ed20df0708797271d87b4a8f37ccaa68afd250383a99eacefb88ae7082e2f"
 dependencies = [
  "bitflags",
- "ra-ap-rustc_hashes",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_hashes 0.170.1",
+ "ra-ap-rustc_index 0.170.1",
+ "tracing",
+]
+
+[[package]]
+name = "ra-ap-rustc_abi"
+version = "0.175.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "196059086e3ef6b0670fe91ea9527cc98ad53eefe730329ec6afb3be82858a60"
+dependencies = [
+ "bitflags",
+ "ra-ap-rustc_hashes 0.175.0",
+ "ra-ap-rustc_index 0.175.0",
  "tracing",
 ]
 
@@ -939,12 +951,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ra-ap-rustc_hashes"
+version = "0.175.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3f8d074b8787440c9c3c2f561edb24e497369c19f38055309ddc8036430fec6"
+dependencies = [
+ "rustc-stable-hash",
+]
+
+[[package]]
 name = "ra-ap-rustc_index"
 version = "0.170.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bcde028eff7f33c4e4299048b237e08f514d64d4887414e5d2889e13d344259d"
 dependencies = [
- "ra-ap-rustc_index_macros",
+ "ra-ap-rustc_index_macros 0.170.1",
+]
+
+[[package]]
+name = "ra-ap-rustc_index"
+version = "0.175.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9266b458e78fd11fd154a742143fd0734853bc5db804b0f89fd2ab551d9f3ce"
+dependencies = [
+ "ra-ap-rustc_index_macros 0.175.0",
 ]
 
 [[package]]
@@ -952,6 +982,17 @@ name = "ra-ap-rustc_index_macros"
 version = "0.170.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5875e21675ffb1b48af1601e83ba1e1ba53491b0a523dd5332c55af1713c8567"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "ra-ap-rustc_index_macros"
+version = "0.175.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42269b9c229ec198f8ed9bbaee192c176b9573e043104e3b68b4303d57c5d9de"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -976,7 +1017,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52032cd7df56c447f0f37d3c6dacc889464094fe06f799b791913274b7b09ce9"
 dependencies = [
  "derive-where",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_index 0.170.1",
  "ra-ap-rustc_type_ir",
  "ra-ap-rustc_type_ir_macros",
  "tracing",
@@ -998,7 +1039,7 @@ version = "0.170.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2485d6e6ea45310292b1c503f0a5b939b18d77ff11f90968d00ba2cc859c51b8"
 dependencies = [
- "ra-ap-rustc_index",
+ "ra-ap-rustc_index 0.170.1",
  "rustc-hash 2.1.5",
  "rustc_apfloat",
  "smallvec",
@@ -1016,9 +1057,9 @@ dependencies = [
  "derive-where",
  "ena",
  "indexmap",
- "ra-ap-rustc_abi",
+ "ra-ap-rustc_abi 0.170.1",
  "ra-ap-rustc_ast_ir",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_index 0.170.1",
  "ra-ap-rustc_type_ir_macros",
  "rustc-hash 2.1.5",
  "smallvec",
@@ -1114,8 +1155,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba18269da7a14b053e8bd5dfb81938c95668dc5191f49464c30a1739fa7a55b6"
 dependencies = [
  "la-arena",
- "ra-ap-rustc_abi",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_abi 0.170.1",
+ "ra-ap-rustc_index 0.170.1",
  "ra-ap-rustc_type_ir",
  "ra_ap_base_db",
  "ra_ap_hir_def",
@@ -1137,7 +1178,7 @@ dependencies = [
  "either",
  "itertools",
  "la-arena",
- "ra-ap-rustc_abi",
+ "ra-ap-rustc_abi 0.170.1",
  "ra-ap-rustc_ast_ir",
  "ra-ap-rustc_pattern_analysis",
  "ra-ap-rustc_type_ir",
@@ -1175,7 +1216,7 @@ dependencies = [
  "indexmap",
  "itertools",
  "la-arena",
- "ra-ap-rustc_abi",
+ "ra-ap-rustc_abi 0.170.1",
  "ra-ap-rustc_parse_format",
  "ra-ap-rustc_type_ir",
  "ra_ap_base_db",
@@ -1238,9 +1279,9 @@ dependencies = [
  "itertools",
  "la-arena",
  "oorandom",
- "ra-ap-rustc_abi",
+ "ra-ap-rustc_abi 0.170.1",
  "ra-ap-rustc_ast_ir",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_index 0.170.1",
  "ra-ap-rustc_next_trait_solver",
  "ra-ap-rustc_type_ir",
  "ra_ap_base_db",
@@ -1699,9 +1740,10 @@ dependencies = [
  "la-arena",
  "notify 9.0.1",
  "object",
- "ra-ap-rustc_abi",
+ "ra-ap-rustc_abi 0.170.1",
+ "ra-ap-rustc_abi 0.175.0",
  "ra-ap-rustc_ast_ir",
- "ra-ap-rustc_index",
+ "ra-ap-rustc_index 0.175.0",
  "ra-ap-rustc_type_ir",
  "ra_ap_base_db",
  "ra_ap_cfg",

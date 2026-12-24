@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use cranelift_codegen::ir::Value;
 use hir_ty::next_solver::Ty;
-use rustc_abi::{BackendRepr, Scalar};
+use rustc_layout::{BackendRepr, Scalar};
 
 use super::{Ask, Did};
 use crate::code::held::Held;
@@ -118,7 +118,7 @@ fn can_be_zero(of: &TypeLayout<'_>) -> bool {
     };
     match of.layout.backend_repr {
         BackendRepr::Scalar(one) => allows_zero(one),
-        BackendRepr::ScalarPair(one, other) => allows_zero(one) && allows_zero(other),
+        BackendRepr::ScalarPair { a: one, b: other, .. } => allows_zero(one) && allows_zero(other),
         _ => of.layout.largest_niche.is_none_or(|niche| niche.valid_range.contains(0)),
     }
 }

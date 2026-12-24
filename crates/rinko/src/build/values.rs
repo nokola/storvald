@@ -76,7 +76,11 @@ impl<'db> Builder<'db> {
     /// Puts an expression's value into a new local, dropped at the end of
     /// `scope`.
     pub fn temporary(&mut self, expr: Adjusted, scope: ScopeIndex) -> Done<LocalId> {
-        let temp: LocalId = self.new_temp(self.type_of(expr));
+        let known: Option<LocalId> = self.made.guard_temporaries.get(&expr).copied();
+        let temp: LocalId = known.unwrap_or_else(|| self.new_temp(self.type_of(expr)));
+        if self.made.guard_scope == Some(scope) {
+            self.made.guard_temporaries.insert(expr, temp);
+        }
         self.write(&Place::of(temp), expr)?;
         self.drop_at_end_of(Some(scope), temp);
         Ok(temp)
@@ -130,7 +134,10 @@ impl<'db> Builder<'db> {
     pub fn plain_constant(&mut self, expr: ExprId) -> Done<Option<Constant<'db>>> {
         let ty: Ty<'db> = self.infer.expr_ty(expr);
         Ok(match &self.store[expr] {
-            Expr::Literal(literal) => Some(self.literal(literal, ty, false)),
+            Expr::Literal(literal) => {
+                let given: Option<Constant<'db>> = self.given_by_macro(expr, literal, ty);
+                Some(given.unwrap_or_else(|| self.literal(literal, ty, false)))
+            }
             &Expr::UnaryOp { expr: number, op: UnaryOp::Neg } if self.adjustments(number).is_empty() => {
                 match &self.store[number] {
                     Expr::Literal(literal) => Some(self.literal(literal, ty, true)),

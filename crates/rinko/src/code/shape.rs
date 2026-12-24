@@ -1,8 +1,9 @@
 //! How a type sits in registers: as one of them, as two, or not at all.
 
 use cranelift_codegen::ir::{Type, types};
-use hir_ty::layout::Layout;
-use rustc_abi::{BackendRepr, Float, Integer, Primitive, Scalar, TargetDataLayout};
+use rustc_layout::{BackendRepr, Float, Integer, Primitive, Scalar, TargetDataLayout};
+
+use crate::world::Layout;
 
 /// The largest vector that machine code holds in one register on every
 /// computer Rinko makes code for. Longer ones stay in memory.
@@ -33,11 +34,11 @@ impl Shape {
         let ty = |scalar: Scalar| type_of(scalar, data_layout);
         match layout.backend_repr {
             BackendRepr::Scalar(one) => Shape::One(ty(one)),
-            BackendRepr::ScalarPair(first, second) => {
-                let at: u64 = first.size(data_layout).align_to(second.align(data_layout).abi).bytes();
+            BackendRepr::ScalarPair { a: first, b: second, b_offset } => {
+                let at: u64 = b_offset.bytes();
                 Shape::Two(ty(first), ty(second), at as u32)
             }
-            BackendRepr::SimdVector { element, count } if layout.size.bytes() == VECTOR_BYTES => ty(element).by(count as u32).map_or(Shape::Memory, Shape::One),
+            BackendRepr::SimdVector { element, count } if layout.size.bytes() == VECTOR_BYTES => ty(element).by(count.as_u64() as u32).map_or(Shape::Memory, Shape::One),
             BackendRepr::Memory { sized: true } if layout.size.bytes() == 0 => Shape::Nothing,
             _ => Shape::Memory,
         }
@@ -74,7 +75,7 @@ pub(crate) fn type_of(scalar: Scalar, data_layout: &TargetDataLayout) -> Type {
             Integer::I128 => types::I128,
         },
         Primitive::Float(size) => match size {
-            Float::F16 => types::F16,
+            Float::F16 | Float::F16B => types::F16,
             Float::F32 => types::F32,
             Float::F64 => types::F64,
             Float::F128 => types::F128,

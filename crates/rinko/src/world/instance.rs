@@ -146,6 +146,10 @@ impl<'db> Instance<'db> {
     }
 }
 
+/// Functions of std that rustc copies into their callers and that are made of
+/// `asm!`, with a compiled one that does the same.
+const SAME_AS: [(&str, &str); 1] = [("std::sys::pal::windows::abort_internal", "std::process::abort")];
+
 impl<'db> World<'db> {
     /// Which code a call of `id` runs. `args`: with every type known.
     pub fn resolve(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
@@ -225,7 +229,8 @@ impl<'db> World<'db> {
         }
         if !self.is_live(id.krate(self.db)) && !has_types_or_consts(args) {
             let name: String = self.name(&instance);
-            if let Some(symbol) = self.compiled.symbol(&name) {
+            let compiled: &str = SAME_AS.iter().find(|(inline, _)| *inline == name).map_or(name.as_str(), |(_, compiled)| compiled);
+            if let Some(symbol) = self.compiled.symbol(compiled) {
                 return Resolved::Compiled { symbol: symbol.to_string(), instance };
             }
         }

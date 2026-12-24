@@ -5,10 +5,9 @@
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{InstBuilder, Type, Value};
 use hir_def::{EnumVariantId, VariantId};
-use hir_ty::layout::Variants;
 use hir_ty::next_solver::Ty;
-use rustc_abi::{Primitive, TagEncoding};
 use rustc_index::Idx;
+use rustc_layout::{Primitive, TagEncoding, Variants};
 
 use super::held::{Form, Held};
 use super::maker::{Done, Maker};

@@ -140,6 +140,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span> waits for the user's "go" | DESIGN | It stops at the first question |
 | RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
+| RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
 
 ## P1 — the design
 
@@ -384,6 +385,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | Not known | Trial | If it fails |
   |---|---|---|
   | Whether rust-analyzer's MIR is right, not only there | the run-and-compare tests of rustc's own suite, a few thousand small programs, in Rinko and in rustc | way B |
+  | Whether types lie in memory as THIS rustc lays them. Rinko carries the rules of rustc 1.100.1; an older copy had the bits of an empty `Option` wrong (a crash, found 2026-12-23) | the player's build writes size, places and bits of about 100 types, as rustc made them; Rinko works out the same and compares at each start | says "Rinko doesn't know this Rust yet", with the versions, and runs nothing |
   | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
   | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
@@ -469,7 +471,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 2 | Rinko writes its own steps from rust-analyzer's types. It does not use rust-analyzer's MIR | That MIR never says when a value is moved, and drops temporaries at the end of the block: `if a.borrow().is_empty() { a.borrow_mut() }` would panic | not advised |
   | 3 | No bridge crate (RK5). Live code calls rustc's functions by their symbols, with rustc's own calling convention, and makes generic ones from their source | A bridge would be thousands of small functions to build and keep in step; rustc already exports every function that generic code needs | a wrapper crate, as RK5 describes |
   | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
-  | 5 | A panic in live code does not drop the values of the functions it passes | Cleanup code doubles the machine code, and the page starts again at the next save anyway | later, if a lock left behind hurts |
+  | 5 | A panic in live code drops only what matters in the functions it passes: guards, `Rc`, files, the app's own `Drop`. Plain memory (`String`, `Vec<u8>`) is leaked. Not built yet: today nothing is dropped | It is a table beside each function that the unwind reads, no machine code. Without it a `RefCell` borrowed at the panic stays borrowed for good | - |
   | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
   | 7 | An edit inside one function's body makes that function again and nothing else. Any other edit makes all code again that has to do with the project, and sends what differs | Simple, and sure: nothing has to know which function reads which field | finer rules in `project/change.rs` |
   | 8 | A change that reaches further than one function goes in whole or waits: with a mistake anywhere in it the program runs on as it was | A new parameter without its new argument would crash | one `if` in `Project::update` |
@@ -512,6 +514,29 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        so nothing has to be compared or packed.
   - Check: the app template with `loop {}` typed into a button's code: press
     it, delete the line, save. The page answers again and has its values.
+
+- P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
+  Claude's design, 2026-12-23, on decision 11 of RK19.
+  - **Run live** shows for every Rust program, Rinko there or not. The first
+    press gets it: the pane says "Gets Rinko, 8 MB, once", then goes on. With
+    no Rust on the PC it asks for Rust first, as **New App** does.
+  - A release has one more part, as the rules and skills are one:
+    `latest.jsonl` gets a line `rinko` with a version (the count of commits
+    that touched `crates/rinko` or `crates/rinko-player`) and one zip a
+    system with its size and SHA-256. The one signature covers it.
+  - `rinko.yml` builds and publishes it when those folders change, not with
+    each Storvald: it takes 10 to 20 minutes to build and changes on other
+    days.
+  - Storvald keeps it in its data folder, `rinko/<version>/`. A newer one is
+    downloaded while nothing runs live, and used at the next start of a run.
+    The one before is deleted then.
+  - A Rinko built from Storvald's own sources comes first, then the one
+    beside `storvald.exe`, then this one (`find_rinko`).
+  - Rinko carries the source of `rinko-player`, and needs nothing of this
+    repository on the PC.
+  - Checks: the list with the part, signed with another key, with a changed
+    byte; the first press with a web server of the test's own; `rinko run` on
+    the app template from an empty folder with no repository beside it.
 
 ## P2 — what makes it better than HTML and JavaScript
 

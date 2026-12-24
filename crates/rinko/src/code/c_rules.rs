@@ -5,8 +5,7 @@
 
 use cranelift_codegen::ir::{AbiParam, ArgumentPurpose, Type, types};
 use hir_def::EnumVariantId;
-use hir_ty::layout::Variants;
-use rustc_abi::{BackendRepr, FieldsShape, Integer, Primitive};
+use rustc_layout::{BackendRepr, FieldsShape, Integer, Primitive, Variants};
 use smallvec::{SmallVec, smallvec};
 
 use super::pass::{Pass, PieceAt, extended_to_32, int_of_size};

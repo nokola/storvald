@@ -17,7 +17,7 @@ impl<'db> Builder<'db> {
         self.call_at(span, what, args, to);
     }
 
-    fn call_at(&mut self, span: Span, what: Callee<'db>, args: Vec<Operand<'db>>, to: Place<'db>) {
+    pub fn call_at(&mut self, span: Span, what: Callee<'db>, args: Vec<Operand<'db>>, to: Place<'db>) {
         self.forget_moved(&args);
         let then: BlockId = self.new_block();
         self.end_at(self.made.current, End::Call(Call { what, args, to, then: Some(then) }), span);
@@ -91,7 +91,7 @@ impl<'db> Builder<'db> {
         };
         // A panic in `a.b().c()` names the place of `c`, not that of `a`.
         let span: Span = match self.store[call] {
-            Expr::MethodCall { .. } => self.spans.of_method_name(call),
+            Expr::MethodCall { .. } => self.spans.of_name(call),
             _ => self.span(),
         };
         self.call_function(span, to, id, generic_args, args, self.infer.expr_ty(call))

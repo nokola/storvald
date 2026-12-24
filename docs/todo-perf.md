@@ -1256,6 +1256,13 @@ ideas, and what the code says:
   Check: GitHub's perf job green on the pass's commit, or each rise
   accepted by the user.
   MEASURE, confidence high for the numbers, medium for the causes.
+  - 2026-12-24, `a2a2040` (`turbodot::inside`): `still_frame` 2,223 to 2,283
+    (+60), `slide_frame` +46, `leave_and_come_back` +885. A list of nodes is
+    collected each frame (`Vec<NodeId>::extend` over a `filter_map`, 64 a
+    frame) though it is empty: look for it in what `Program::frame` does
+    since then. `90c154e` (feature `live`): `dock_drop` +5,609, all of it in
+    `memcmp`, whose count jumps back and forth between runs (`5dec340` -5,600,
+    `f46124a` +5,642): not the code.
   - For the pass, try `#[inline]` first. The user, 2026-12-14:
     "document to try #[inline] on the other PF17 rises". It took away
     the rise of the run of `7bd5b7c` below, and with it the rise of

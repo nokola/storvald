@@ -8,6 +8,7 @@
 mod instance;
 mod known;
 mod layout;
+mod layout_plain;
 mod layout_query;
 mod mentions;
 mod names;
@@ -27,7 +28,7 @@ use hir_ty::next_solver::infer::{DbInternerInferExt, InferCtxt};
 use hir_ty::next_solver::obligation_ctxt::ObligationCtxt;
 use hir_ty::next_solver::{Binder, Const, ConstKind, DbInterner, GenericArgs, ParamEnv, Region, RegionKind, Ty, TyKind, TypingEnv, TypingMode};
 use hir_ty::ParamEnvAndCrate;
-use rustc_abi::TargetDataLayout;
+use rustc_layout::TargetDataLayout;
 use rustc_hash::{FxHashMap, FxHashSet};
 use rustc_type_ir::inherent::IntoKind;
 use rustc_type_ir::{BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeSuperFoldable};
@@ -37,9 +38,10 @@ use crate::refusal::Refusal;
 pub use instance::{BodyKey, Convention, Instance, Resolved, Signature, What};
 pub use known::ResolvedStatic;
 pub use layout::TypeLayout;
+pub use layout_query::{FieldIndex, Layout, VariantIndex};
 pub use mentions::Mentions;
 pub use shapes::{FieldShape, Shape, VariantShape};
-pub use source::{LineTable, Location};
+pub use source::{LineTable, Location, location_in};
 pub use tables::TableEntry;
 
 pub type ClosureId<'db> = InternedClosureId<'db>;
@@ -83,7 +85,7 @@ impl<'db> World<'db> {
             krate,
             env: ParamEnvAndCrate { param_env: ParamEnv::empty(), krate },
             infcx: interner.infer_ctxt().build(TypingMode::PostAnalysis),
-            data_layout: db.target_data_layout_or_default(krate),
+            data_layout: layout_query::data_layout_of(db, krate),
             compiled,
             live: live.into_iter().collect(),
             layouts: RefCell::default(),
@@ -139,7 +141,7 @@ impl<'db> World<'db> {
     /// An array's length, or any other `usize` constant the type system knows.
     pub fn usize_of(&self, value: Const<'db>) -> Result<u64, Refusal> {
         value
-            .try_to_target_usize(self.data_layout)
+            .try_to_target_usize(self.db.target_data_layout_or_default(self.krate))
             .ok_or_else(|| Refusal::anywhere(format!("a constant it can't work out: {value:?}")))
     }
 }

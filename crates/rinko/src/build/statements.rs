@@ -73,17 +73,23 @@ impl<'db> Builder<'db> {
     /// `let x;`
     fn declare_later(&mut self, pat: PatId) {
         self.declare_variables(pat);
-        self.for_each_variable(pat, &mut |builder, local| {
-            builder.drop_at_end_of(builder.made.scopes.variables, local);
-        });
+        let mut locals: Vec<LocalId> = Vec::new();
+        self.add_variables(pat, &mut locals);
+        for local in locals {
+            self.drop_at_end_of(self.made.scopes.variables, local);
+        }
     }
 
-    fn for_each_variable(&mut self, pat: PatId, each: &mut impl FnMut(&mut Self, LocalId)) {
+    /// Adds the variables of a pattern, from left to right. Every alternative
+    /// of `Ok(x) | Err(x)` has them all: the first one says the order.
+    fn add_variables(&mut self, pat: PatId, all: &mut Vec<LocalId>) {
         if let hir_def::hir::Pat::Bind { id, .. } = self.store[pat] {
             let local: LocalId = self.declare_variable(id);
-            each(self, local);
+            if !all.contains(&local) {
+                all.push(local);
+            }
         }
-        self.store[pat].walk_child_pats(|child| self.for_each_variable(child, each));
+        self.store[pat].walk_child_pats(|child| self.add_variables(child, all));
     }
 
     /// `let pattern = value;`

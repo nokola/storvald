@@ -230,7 +230,10 @@ impl<'db> Builder<'db> {
         }
         let not_met: BlockId = self.in_condition(around, |builder| {
             let scope: ScopeIndex = builder.top_scope();
-            builder.with_variables_in(Some(scope), |builder| builder.condition_term(guard))
+            let outer: Option<ScopeIndex> = builder.made.guard_scope.replace(scope);
+            builder.with_variables_in(Some(scope), |builder| builder.condition_term(guard))?;
+            builder.made.guard_scope = outer;
+            Ok(())
         })?;
         if !asks_for_drops {
             self.forget_arm_drops();

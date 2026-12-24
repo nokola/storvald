@@ -59,7 +59,7 @@ impl<'db> World<'db> {
             }
         };
         let tag: String = match &of.layout.variants {
-            hir_ty::layout::Variants::Multiple { tag, tag_encoding, tag_field, .. } => format!("{tag:?} {tag_encoding:?} {tag_field:?}"),
+            rustc_layout::Variants::Multiple { tag, tag_encoding, tag_field, .. } => format!("{tag:?} {tag_encoding:?} {tag_field:?}"),
             _ => String::new(),
         };
         Some(Shape { size_bytes: of.size_bytes(), align_bytes: of.align_bytes(), variants, tag })

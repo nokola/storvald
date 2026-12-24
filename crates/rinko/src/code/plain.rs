@@ -6,11 +6,10 @@
 //! else (`None`) gets that function, so nothing here has to be complete.
 
 use hir_def::{EnumVariantId, VariantId};
-use hir_ty::layout::Variants;
 use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{Data, DataKind, Link, LinkKind, Target};
-use rustc_abi::TagEncoding;
 use rustc_index::Idx;
+use rustc_layout::{TagEncoding, Variants};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
 use super::fold::{calculated, cast_number};

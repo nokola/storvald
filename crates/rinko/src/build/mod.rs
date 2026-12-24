@@ -11,6 +11,7 @@
 //! place an expression names. Each calls the others for the parts.
 
 mod assign;
+mod built_in;
 mod calls;
 pub mod check;
 mod closures;
@@ -28,6 +29,7 @@ mod offset;
 mod operators;
 mod patterns;
 mod places;
+mod print_tokens;
 mod promote;
 mod scopes;
 pub mod show;
@@ -161,6 +163,11 @@ pub(crate) struct Made<'db> {
     /// part of its value, and then lives as long as the program.
     pub is_constant: bool,
     unit: Option<LocalId>,
+    /// While a guard is written: the scope its temporaries live in.
+    pub guard_scope: Option<scopes::ScopeIndex>,
+    /// The temporaries of guards. A guard is written once for each alternative
+    /// of its pattern, and the arm drops them once: all share the same locals.
+    pub guard_temporaries: FxHashMap<Adjusted, LocalId>,
 }
 
 /// A block whose end may still be missing.
@@ -196,6 +203,8 @@ impl<'db> Made<'db> {
             targets: None,
             is_constant: false,
             unit: None,
+            guard_scope: None,
+            guard_temporaries: FxHashMap::default(),
         }
     }
 }

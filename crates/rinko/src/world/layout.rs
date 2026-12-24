@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use hir_def::{AdtId, EnumVariantId, VariantId};
-use hir_ty::layout::{Layout, RustcEnumVariantIdx, RustcFieldIdx, Variants};
 use hir_ty::next_solver::{Ty, TyKind};
-use rustc_abi::{BackendRepr, FieldsShape, Size};
+
 use rustc_ast_ir::Mutability;
 use rustc_index::IndexVec;
+use rustc_layout::{BackendRepr, FieldsShape, Size, Variants};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
 use super::World;
-use super::layout_query::layout_of;
+use super::layout_query::{FieldIndex, Layout, VariantIndex, layout_of};
 use crate::refusal::Refusal;
 
 /// A type with its size, its alignment and where its fields are.
@@ -59,7 +59,7 @@ impl<'db> World<'db> {
         }
         let found: Result<TypeLayout<'db>, Refusal> = match layout_of(self.db, ty.store(), self.env.store()) {
             Ok(layout) => Ok(TypeLayout { ty, layout }),
-            Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {why}", self.type_name(ty)))),
+            Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {}", self.type_name(ty), why.0))),
         };
         self.layouts.borrow_mut().insert(ty, found.clone());
         found
@@ -107,10 +107,10 @@ impl<'db> World<'db> {
         let layout: Layout = match &of.layout.variants {
             Variants::Single { index: only } if only.0 == index => return of.clone(),
             Variants::Multiple { variants, .. } => {
-                let one = &variants[RustcEnumVariantIdx(index)];
+                let one = &variants[VariantIndex(index)];
                 Layout {
-                    fields: FieldsShape::Arbitrary { offsets: one.field_offsets.clone(), in_memory_order: one.field_offsets.indices().collect::<Vec<_>>().into_iter().collect::<IndexVec<u32, RustcFieldIdx>>() },
-                    variants: Variants::Single { index: RustcEnumVariantIdx(index) },
+                    fields: FieldsShape::Arbitrary { offsets: one.field_offsets.clone(), in_memory_order: one.field_offsets.indices().collect::<Vec<_>>().into_iter().collect::<IndexVec<u32, FieldIndex>>() },
+                    variants: Variants::Single { index: VariantIndex(index) },
                     backend_repr: one.backend_repr,
                     size: one.size,
                     ..(*of.layout).clone()
@@ -120,8 +120,8 @@ impl<'db> World<'db> {
             Variants::Single { .. } | Variants::Empty => {
                 let count: usize = VariantId::from(variant).fields(self.db).fields().len();
                 Layout {
-                    fields: FieldsShape::Arbitrary { offsets: (0..count).map(|_| Size::ZERO).collect(), in_memory_order: (0..count).map(RustcFieldIdx::new).collect() },
-                    variants: Variants::Single { index: RustcEnumVariantIdx(index) },
+                    fields: FieldsShape::Arbitrary { offsets: (0..count).map(|_| Size::ZERO).collect(), in_memory_order: (0..count).map(<FieldIndex as rustc_index::Idx>::new).collect() },
+                    variants: Variants::Single { index: VariantIndex(index) },
                     uninhabited: true,
                     ..(*of.layout).clone()
                 }

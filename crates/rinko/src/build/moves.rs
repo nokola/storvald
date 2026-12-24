@@ -194,6 +194,9 @@ impl<'db> MovePaths<'db> {
         for (index, step) in block.steps.iter().enumerate() {
             let StepKind::Set { to, value } = &step.kind else { continue };
             for_each_operand(value, &mut |operand| self.add_move(types, operand, index as u32, all));
+            if let Value::Address(place) = value {
+                self.add_borrow(types, place, index as u32, all);
+            }
             self.add_change(types, to, index as u32, true, all);
         }
         let step = block.steps.len() as u32;
@@ -215,6 +218,16 @@ impl<'db> MovePaths<'db> {
     fn add_move(&self, types: &Types<'db>, operand: &Operand<'db>, step: u32, all: &mut Vec<Change>) {
         if let Operand::Move(place) = operand {
             self.add_change(types, place, step, false, all);
+        }
+    }
+
+    /// What `for_each_way` found out about an enum may be wrong after someone
+    /// has its address: `*(&mut option) = Some(…)`. A borrowed place holds all
+    /// of its value, so say that again.
+    fn add_borrow(&self, types: &Types<'db>, place: &Place<'db>, step: u32, all: &mut Vec<Change>) {
+        if self.root(place.local).is_some() {
+            let found = self.find(types, place).into_iter().filter(|&path| !self.get(path).children.is_empty());
+            all.extend(found.map(|path| Change { step, path, holds: true }));
         }
     }
 

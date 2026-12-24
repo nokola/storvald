@@ -95,7 +95,8 @@ impl<'db> Builder<'db> {
                     None => Ok(self.spot(pointer, when)?.then(Part::Deref)),
                     Some((id, args)) => {
                         let pointer: Operand<'db> = self.operand(pointer, Use::Now)?;
-                        self.pointed_at_by_call(id, args, vec![pointer], self.type_of(expr))
+                        let span: Span = self.span();
+                        self.pointed_at_by_call(span, id, args, vec![pointer], self.type_of(expr))
                     }
                 }
             }
@@ -165,13 +166,15 @@ impl<'db> Builder<'db> {
         };
         let Some(id) = id else { return Err(self.refuse("a program without `core`")) };
         let args: GenericArgs<'db> = GenericArgs::new_from_slice(&[held.into()]);
-        self.pointed_at_by_call(id, args, vec![reference], target)
+        let span: Span = self.span();
+        self.pointed_at_by_call(span, id, args, vec![reference], target)
     }
 
     /// Calls a function that gives a reference, and goes on where it points:
     /// `Deref::deref`, `Index::index` and their `Mut` ones.
     fn pointed_at_by_call(
         &mut self,
+        span: Span,
         id: hir_def::FunctionId,
         args: GenericArgs<'db>,
         operands: Vec<Operand<'db>>,
@@ -181,7 +184,7 @@ impl<'db> Builder<'db> {
         let is_mut: bool = [lang_items.DerefMut_deref_mut, lang_items.IndexMut_index_mut].contains(&Some(id));
         let mutability: Mutability = if is_mut { Mutability::Mut } else { Mutability::Not };
         let to: LocalId = self.new_temp(self.types.reference(target, mutability));
-        self.call(Callee::Function { id, args }, operands, Place::of(to));
+        self.call_at(span, Callee::Function { id, args }, operands, Place::of(to));
         Ok(Spot::of(to).then(Part::Deref))
     }
 
@@ -204,7 +207,8 @@ impl<'db> Builder<'db> {
         };
         let base = Adjusted::fully(self, base);
         let operands: Vec<Operand<'db>> = self.operands(&[base, index])?;
-        self.pointed_at_by_call(id, args, operands, self.type_of(expr))
+        let span: Span = self.spans.of_name(expr.id);
+        self.pointed_at_by_call(span, id, args, operands, self.type_of(expr))
     }
 
     /// The array or slice of an index that needs no call, without the `&` that

@@ -9,6 +9,7 @@ use hir_def::src::HasSource;
 use hir_def::{AdtId, DefWithBodyId, EnumId, EnumVariantId, ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ItemContainerId, Lookup, StaticId, VariantId};
 use hir_expand::HirFileId;
 use hir_ty::InferBodyId;
+use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
 use syntax::ast::{AstNode, HasAttrs, HasName};
 
@@ -58,6 +59,20 @@ impl LineTable {
         let column: usize = self.lines.text.get(start..span.start as usize).map_or(0, |before| before.chars().count());
         Location { file: self.lines.file.clone(), line, column: column as u32 + 1 }
     }
+}
+
+/// As `World::location`, for one place in a file: reads the text before it.
+pub fn location_in(db: &dyn HirDatabase, file: FileId, start: u32) -> Location {
+    let text: &str = db.file_text(file).text(db);
+    let before: &str = text.get(..start as usize).unwrap_or_default();
+    let line: usize = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let column: usize = before.rsplit('\n').next().map_or(0, |before| before.chars().count()) + 1;
+    Location { file: path_of(db, file), line: line as u32, column: column as u32 }
+}
+
+fn path_of(db: &dyn HirDatabase, file: FileId) -> Arc<str> {
+    let root = db.source_root(db.file_source_root(file).source_root_id(db)).source_root(db);
+    Arc::from(root.path_for_file(&file).map(|path| path.to_string()).unwrap_or_default())
 }
 
 impl<'db> World<'db> {
@@ -114,9 +129,7 @@ impl<'db> World<'db> {
         }
         let text: Arc<str> = Arc::from(&**self.db.file_text(file).text(self.db));
         let starts: Arc<[u32]> = std::iter::once(0).chain(text.bytes().zip(1u32..).filter(|(byte, _)| *byte == b'\n').map(|(_, next)| next)).collect();
-        let root = self.db.source_root(self.db.file_source_root(file).source_root_id(self.db)).source_root(self.db);
-        let path: String = root.path_for_file(&file).map(|path| path.to_string()).unwrap_or_default();
-        let found = Lines { file: Arc::from(path), text, starts };
+        let found = Lines { file: path_of(self.db, file), text, starts };
         self.files.lines.borrow_mut().insert(file, found.clone());
         found
     }

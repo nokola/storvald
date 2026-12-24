@@ -153,8 +153,9 @@ impl<'db> Builder<'db> {
             Pat::Path(path) => match self.infer.variant_resolution_for_pat(pat) {
                 Some(variant) => self.add_variant(variant, &spot, ty, tests, |_, _, _| Ok(()))?,
                 None => {
-                    let constant: Constant<'db> = self.pattern_constant(pat, path, ty)?;
-                    self.add_test(&spot, ty, Is::Equal(constant), tests)?;
+                    if let Some(constant) = self.pattern_constant(pat, path, ty)? {
+                        self.add_test(&spot, ty, Is::Equal(constant), tests)?;
+                    }
                 }
             },
             Pat::Lit(literal) => {
@@ -355,20 +356,23 @@ impl<'db> Builder<'db> {
             .ok_or_else(|| self.mistake("a pattern of an unknown struct"))
     }
 
-    /// A constant by name in a pattern.
+    /// A constant by name in a pattern. `None` for the `Self` of a struct
+    /// without fields: every value is it.
     fn pattern_constant(
         &mut self,
         pat: PatId,
         path: &hir_def::expr_store::path::Path,
         ty: Ty<'db>,
-    ) -> Done<Constant<'db>> {
+    ) -> Done<Option<Constant<'db>>> {
         if let Some((CandidateId::ConstId(id), args)) = self.infer.assoc_resolutions_for_pat(pat) {
-            return Ok(self.named_constant(ConstBody::Const(id), args, ty));
+            return Ok(Some(self.named_constant(ConstBody::Const(id), args, ty)));
         }
         let hygiene = self.store.pat_path_hygiene(pat);
         let here = self.here;
-        let found = self.names.resolve(self.db, self.store_owner, here, path, hygiene);
-        self.constant_by_name(found, ty)
+        match self.names.resolve(self.db, self.store_owner, here, path, hygiene) {
+            Some(ValueNs::ImplSelf(_)) => Ok(None),
+            found => self.constant_by_name(found, ty).map(Some),
+        }
     }
 
     fn constant_by_name(&mut self, found: Option<ValueNs>, ty: Ty<'db>) -> Done<Constant<'db>> {

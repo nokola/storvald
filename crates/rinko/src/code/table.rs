@@ -100,9 +100,11 @@ impl<'db> Maker<'_, 'db> {
         if let Some(to) = ty.builtin_deref(true) {
             return Ok(Some(to));
         }
-        let TyKind::Adt(adt, _) = ty.kind() else { return Ok(None) };
-        if !adt.is_struct() {
-            return Ok(None);
+        match ty.kind() {
+            // `NonNull` has a pointer that is never 0.
+            TyKind::Pat(inner, _) => return self.behind_type(inner),
+            TyKind::Adt(adt, _) if adt.is_struct() => {}
+            _ => return Ok(None),
         }
         let of: TypeLayout<'db> = self.world.layout(ty)?;
         for field in 0..of.layout.fields.count() as u32 {
