@@ -13,8 +13,9 @@ The first run builds the crates your project uses, once. After that, cargo runs 
 
 - **A function's body**: that function is made again, in a few milliseconds.
 - **A signature, a new type, a new function**: everything it touches is made again, and goes in at once.
-- **A struct's fields**: the values in memory become the new struct. Fields of the same name are kept, new ones get `Default::default()`.
+- **A struct's fields**: the values in memory become the new struct. Fields of the same name are kept, new ones get `Default::default()`. Where a value can't come along, such as a new field without a `Default`, the program starts again, and Rinko says which field was the reason.
 - **A build script's output**: the script runs again when a file it watches is saved.
+- **An `async` function**: one that waits goes on with the new code. When the edit changed what it keeps while it waits, it ends with its old code.
 - **`main` before its loop, a `static`'s first value**: only at the next start.
 
 A change with a mistake in it waits. The program runs on as it was, and Rinko names the file and line. A panic or an endless loop in your code doesn't end a TurboDot program: fix it, save, and it goes on.
@@ -33,7 +34,7 @@ compiled = ["my-physics"]
 ## What it doesn't do
 
 - Borrow errors: Rinko runs code that rustc refuses. `cargo check` stays the judge.
-- `async` functions and inline assembly.
+- Inline assembly.
 - Phones.
 
 It is in development: whole projects have run live on Windows so far. On Linux and macOS only the tests of `rinko-player` run.

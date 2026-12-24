@@ -26,8 +26,10 @@ pub fn check<'db>(db: &'db dyn HirDatabase, owner: InferBodyId<'db>, built: &Bui
     let infcx = interner.infer_ctxt().build(TypingMode::non_body_analysis());
     let types = Types::new(db, infcx, db.trait_environment(owner.generic_def(db)));
     let mut faults: Vec<String> = Vec::new();
-    for steps in std::iter::once(&built.steps).chain(&built.promoted) {
-        let is_constant: bool = is_constant || !std::ptr::eq(steps, &built.steps);
+    let mut all: Vec<(&Steps<'db>, bool)> = vec![(&built.steps, is_constant)];
+    all.extend(built.promoted.iter().map(|steps| (steps, true)));
+    all.extend(built.coroutine.iter().map(|coroutine| (&coroutine.at_drop, false)));
+    for (steps, is_constant) in all {
         let mut checker = Checker { types: &types, steps, is_constant, faults: Vec::new() };
         checker.run();
         faults.append(&mut checker.faults);

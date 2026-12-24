@@ -4,10 +4,20 @@
 //! kind.
 
 use hir_def::{AdtId, EnumVariantId, HasModule, VariantId};
-use hir_ty::next_solver::{Ty, TyKind};
+use hir_ty::next_solver::{SolverDefId, Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 
-use super::{TypeLayout, World};
+use super::{Definition, TypeLayout, World};
+use crate::refusal::caught;
+
+/// A type of the project that the program has values of.
+#[derive(Clone, Debug)]
+pub struct OwnType<'db> {
+    /// As `World::type_name` writes it.
+    pub name: String,
+    pub shape: Shape,
+    pub definition: Definition<'db>,
+}
 
 /// A struct, a union or an enum with its type arguments known.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +33,8 @@ pub struct Shape {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VariantShape {
     pub name: String,
+    /// What the source sets it to, for an enum that has such numbers.
+    pub number: Option<i128>,
     pub fields: Vec<FieldShape>,
 }
 
@@ -35,20 +47,41 @@ pub struct FieldShape {
 }
 
 impl<'db> World<'db> {
-    /// The shapes of the project's own types whose layout anyone asked this
-    /// `World` for, by name.
-    pub fn live_shapes(&self) -> Vec<(String, Shape)> {
+    /// The project's own types whose layout anyone asked this `World` for, but
+    /// for those the source has no more.
+    pub fn own_types(&self) -> Vec<OwnType<'db>> {
         let asked: Vec<TypeLayout<'db>> = self.layouts.borrow().values().filter_map(|found| found.clone().ok()).collect();
-        asked.iter().filter(|one| self.is_live_adt(one.ty)).filter_map(|one| Some((self.type_name(one.ty), self.shape(one)?))).collect()
+        asked.iter().filter(|one| self.is_live_adt(one.ty)).filter_map(|one| caught(|| Ok(self.own_type_of(one))).ok()?).collect()
     }
 
-    fn is_live_adt(&self, ty: Ty<'db>) -> bool {
-        matches!(ty.kind(), TyKind::Adt(adt, _) if self.is_live(AdtId::from(adt.def_id()).krate(self.db)))
+    /// `None`: it is no struct, union or enum, or does not compile.
+    pub fn own_type(&self, ty: Ty<'db>) -> Option<OwnType<'db>> {
+        self.own_type_of(&self.layout(ty).ok()?)
+    }
+
+    fn own_type_of(&self, of: &TypeLayout<'db>) -> Option<OwnType<'db>> {
+        let definition: Definition<'db> = self.definition(of.ty)?;
+        let mut shape: Shape = self.shape(of)?;
+        for (shape, variant) in shape.variants.iter_mut().zip(&definition.variants) {
+            shape.number = variant.number;
+        }
+        Some(OwnType { name: self.type_name(of.ty), shape, definition })
+    }
+
+    /// Whether a type that an older source had takes these arguments now too.
+    pub fn has_right_args(&self, ty: Ty<'db>) -> bool {
+        let TyKind::Adt(adt, args) = ty.kind() else { return true };
+        self.arg_count(SolverDefId::AdtId(adt.def_id())) == args.as_slice().len()
+    }
+
+    /// Whether it is a struct, a union or an enum of the project.
+    pub fn is_live_adt(&self, ty: Ty<'db>) -> bool {
+        matches!(ty.kind(), TyKind::Adt(adt, _) if self.is_live(adt.def_id().krate(self.db)))
     }
 
     /// `None`: no struct, union or enum, or one with a part that does not
     /// compile.
-    pub fn shape(&self, of: &TypeLayout<'db>) -> Option<Shape> {
+    fn shape(&self, of: &TypeLayout<'db>) -> Option<Shape> {
         let TyKind::Adt(adt, _) = of.ty.kind() else { return None };
         let variants: Vec<VariantShape> = match adt.def_id() {
             AdtId::StructId(id) => vec![self.variant_shape(of, id.into(), None)?],
@@ -70,6 +103,6 @@ impl<'db> World<'db> {
             let ty: Ty<'db> = self.field_type(of.ty, variant, at).ok()?;
             Some(FieldShape { name: field.name.as_str().to_string(), ty: self.type_name(ty), offset_bytes: of.field_offset_bytes(at) })
         });
-        Some(VariantShape { name: variant.map(|it| self.enum_variant_name(it)).unwrap_or_default(), fields: fields.collect::<Option<_>>()? })
+        Some(VariantShape { name: variant.map(|it| self.enum_variant_name(it)).unwrap_or_default(), number: None, fields: fields.collect::<Option<_>>()? })
     }
 }

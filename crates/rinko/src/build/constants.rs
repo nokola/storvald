@@ -55,13 +55,14 @@ impl<'db> Builder<'db> {
     /// Its steps in `Built::promoted` set nothing: they only ask for the
     /// memory.
     pub fn lasting_memory(&mut self, ty: Ty<'db>) -> Spot<'db> {
-        let block = Block { steps: Vec::new(), end: End::Return, end_span: Span::default() };
+        let block = Block { steps: Vec::new(), end: End::Return, end_span: Span::default(), end_at_panic: None };
         self.promoted.push(Steps {
             locals: vec![Local { ty, name: None }],
             param_count: 0,
             blocks: vec![block],
             flag_count: 0,
             closures: Vec::new(),
+            cleanups: Vec::new(),
         });
         self.promoted_memory(self.promoted.len() as u32 - 1, ty, Mutability::Mut)
     }

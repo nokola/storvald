@@ -61,6 +61,10 @@ pub enum FromPlayer {
     /// Answers `Change`. `why_not`: nothing of it is in place, the program
     /// runs on as before.
     Applied { change: u64, why_not: Option<String> },
+    /// Answers `Change` in place of `Applied`: a value the program holds could
+    /// not become what the new code takes it for. The program has to be started
+    /// again.
+    ValuesLost { change: u64, why: String },
     /// Live code panicked. The program runs on.
     Panicked(Panic),
     /// Answers `Run`. A program without frames ends with the last `code` when
@@ -78,6 +82,10 @@ pub struct Change {
     pub functions: Vec<Function>,
     /// A constant comes after the ones it needs for its own value.
     pub data: Vec<Data>,
+    /// Live functions `extern "C" fn() -> i32` to call once, in this order,
+    /// when all of it is in place and before the program goes on. They make
+    /// new values of the old ones where an edit changed a type.
+    pub convert: Vec<String>,
 }
 
 /// One function's machine code.

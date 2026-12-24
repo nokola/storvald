@@ -19,7 +19,9 @@ use rustc_ast_ir::{IntTy, Mutability, UintTy};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
+use super::states::state_type;
 use crate::steps::{Local, Part, Place};
+use crate::world::{holds_future, kept_of};
 
 pub struct Types<'db> {
     pub db: &'db dyn HirDatabase,
@@ -28,8 +30,10 @@ pub struct Types<'db> {
     pub env: ParamEnv<'db>,
     copy: RefCell<FxHashMap<Ty<'db>, bool>>,
     drop: RefCell<FxHashMap<Ty<'db>, bool>>,
-    fields: RefCell<FxHashMap<(Ty<'db>, Option<EnumVariantId>, u32), Ty<'db>>>,
+    fields: RefCell<FxHashMap<FieldOf<'db>, Ty<'db>>>,
 }
+
+type FieldOf<'db> = (Ty<'db>, Option<EnumVariantId>, u32);
 
 impl<'db> Types<'db> {
     pub fn new(db: &'db dyn HirDatabase, infcx: InferCtxt<'db>, env: ParamEnv<'db>) -> Types<'db> {
@@ -96,7 +100,8 @@ impl<'db> Types<'db> {
         if let Some(&known) = self.drop.borrow().get(&ty) {
             return known;
         }
-        let needs: bool = self.db.has_drop_glue(ty, self.infcx.typing_env(self.env)) != DropGlue::None;
+        let needs: bool = self.db.has_drop_glue(ty, self.infcx.typing_env(self.env)) != DropGlue::None
+            || holds_future(&self.infcx, self.env, ty);
         self.drop.borrow_mut().insert(ty, needs);
         needs
     }
@@ -133,15 +138,33 @@ impl<'db> Types<'db> {
                 self.declared_field(variant, field)?.instantiate(self.interner(), args).skip_norm_wip()
             }
             (TyKind::Tuple(fields), None) => *fields.as_slice().get(field as usize)?,
-            (TyKind::Closure(_, args), None) => {
-                let captured: Ty<'db> = args.as_closure().tupled_upvars_ty();
-                *captured.as_tuple()?.as_slice().get(field as usize)?
+            (TyKind::Closure(..), None) => *self.captured(ty)?.as_tuple()?.as_slice().get(field as usize)?,
+            (TyKind::Coroutine(id, args), None) => {
+                let captured = self.captured(ty)?.as_tuple()?;
+                match (field as usize).checked_sub(captured.len()) {
+                    None => captured.as_slice()[field as usize],
+                    Some(0) => state_type(self.interner()),
+                    // WARNING: not while the block itself is built.
+                    Some(kept) => {
+                        let kept = kept_of(self.db, id.0).ok()?.types.get(kept - 1)?.as_ref();
+                        EarlyBinder::bind(kept).instantiate(self.interner(), args).skip_norm_wip()
+                    }
+                }
             }
             _ => return None,
         };
         let found: Ty<'db> = self.normalize(found);
         self.fields.borrow_mut().insert((ty, variant, field), found);
         Some(found)
+    }
+
+    /// What a closure or an `async` block captured, as a tuple.
+    pub fn captured(&self, ty: Ty<'db>) -> Option<Ty<'db>> {
+        match self.normalize(ty).kind() {
+            TyKind::Closure(_, args) => Some(args.as_closure().tupled_upvars_ty()),
+            TyKind::Coroutine(_, args) => Some(args.as_coroutine().tupled_upvars_ty()),
+            _ => None,
+        }
     }
 
     fn declared_field(&self, variant: VariantId, field: u32) -> Option<EarlyBinder<'db, Ty<'db>>> {

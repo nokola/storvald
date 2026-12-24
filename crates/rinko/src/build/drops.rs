@@ -9,15 +9,16 @@
 
 use std::ops::Range;
 
+use hir_def::attrs::AttrFlags;
 use hir_def::{AdtId, EnumId, EnumVariantId, VariantId};
 use hir_ty::consteval::try_const_usize;
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::FxHashMap;
-use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
+use rustc_type_ir::inherent::IntoKind;
 
 use super::moves::{Change, Flow, MovePath, MovePaths, PathId, State, for_each_target};
 use super::types::Types;
-use super::{Made, OpenBlock};
+use super::{Made, OpenBlock, coroutines};
 use crate::steps::*;
 
 /// Gives how many flags the steps use, or what stopped it.
@@ -124,12 +125,18 @@ impl<'db> Settler<'_, 'db> {
             return Ok(then);
         }
         let is_in_parts: bool = !self.paths.get(path).children.is_empty();
-        if may_lack && is_in_parts {
+        if may_lack && is_in_parts || self.is_running_coroutine(path) {
             return self.drop_in_parts(path, state, then);
         }
-        let place: Place<'db> = self.paths.get(path).place.clone();
+        let (place, ty) = (self.paths.get(path).place.clone(), self.paths.get(path).ty);
         let flag: Option<FlagId> = may_lack.then(|| self.flag(path));
-        Ok(self.ended_block(End::Drop { place, what: DropWhat::All, flag, then }))
+        Ok(self.drop_block(place, ty, flag, then))
+    }
+
+    /// Whether this is the future whose body it is. At its end only what it
+    /// captured is left.
+    fn is_running_coroutine(&self, path: PathId) -> bool {
+        self.made.is_coroutine && self.paths.get(path).place == Place::of(coroutines::ITSELF)
     }
 
     fn drop_in_parts(&mut self, path: PathId, state: &State, then: BlockId) -> Result<BlockId, String> {
@@ -138,7 +145,10 @@ impl<'db> Settler<'_, 'db> {
         match ty.kind() {
             TyKind::Adt(..) if ty.is_box() => {
                 let place: Place<'db> = self.paths.get(path).place.clone();
-                let memory: BlockId = self.drop_rest(whole, place, DropWhat::BoxMemory, then);
+                let memory: BlockId = match self.flag_of_rest(whole) {
+                    Some(flag) => self.ended_block(End::Drop { place, what: DropWhat::BoxMemory, flag, then }),
+                    None => then,
+                };
                 match self.paths.get(path).child(Part::Deref) {
                     Some(child) => self.drop_path(child, state, memory),
                     None => Ok(memory),
@@ -152,8 +162,8 @@ impl<'db> Settler<'_, 'db> {
                 }
             },
             TyKind::Tuple(fields) => self.drop_fields(whole, path, None, fields.as_slice().len(), then),
-            TyKind::Closure(_, args) => {
-                let captured = args.as_closure().tupled_upvars_ty();
+            TyKind::Closure(..) | TyKind::Coroutine(..) => {
+                let captured: Ty<'db> = self.types.captured(ty).ok_or("a closure that captures nothing")?;
                 let count: usize = captured.as_tuple().map_or(0, |captured| captured.as_slice().len());
                 self.drop_fields(whole, path, None, count, then)
             }
@@ -168,12 +178,61 @@ impl<'db> Settler<'_, 'db> {
     }
 
     /// Drops a part with no path of its own: it is there when the whole is.
-    fn drop_rest(&mut self, whole: Whole<'_>, place: Place<'db>, what: DropWhat, then: BlockId) -> BlockId {
-        if !whole.state.may_hold(whole.path) {
-            return then;
+    fn drop_rest(&mut self, whole: Whole<'_>, place: Place<'db>, ty: Ty<'db>, then: BlockId) -> BlockId {
+        match self.flag_of_rest(whole) {
+            Some(flag) => self.drop_block(place, ty, flag, then),
+            None => then,
         }
-        let flag: Option<FlagId> = whole.state.may_lack(whole.path).then(|| self.flag(whole.path));
-        self.ended_block(End::Drop { place, what, flag, then })
+    }
+
+    /// `None`: the whole is gone. Else its flag, if it needs one.
+    fn flag_of_rest(&mut self, whole: Whole<'_>) -> Option<Option<FlagId>> {
+        let is_there: bool = whole.state.may_hold(whole.path);
+        is_there.then(|| whole.state.may_lack(whole.path).then(|| self.flag(whole.path)))
+    }
+
+    /// Drops what is at `place`, then goes to `then`.
+    fn drop_block(&mut self, mut place: Place<'db>, ty: Ty<'db>, flag: Option<FlagId>, then: BlockId) -> BlockId {
+        // A `Drop::drop` counts on the address of its value. In a
+        // `repr(packed)` struct that can be any, so the value moves first.
+        let mut steps: Vec<Step<'db>> = Vec::new();
+        if self.is_packed(&place) {
+            self.made.locals.push(Local { ty, name: None });
+            let to: Place<'db> = Place::of(LocalId(self.made.locals.len() as u32 - 1));
+            let value = Value::Use(Operand::Move(std::mem::replace(&mut place, to.clone())));
+            steps.push(Step::new(StepKind::Set { to, value }, self.span));
+        }
+        let block: BlockId = self.ended_block(End::Drop { place, what: DropWhat::All, flag, then });
+        self.made.blocks[block.0 as usize].steps = steps;
+        block
+    }
+
+    /// Whether a place lies in a `repr(packed)` struct.
+    fn is_packed(&self, place: &Place<'db>) -> bool {
+        let mut found: bool = false;
+        let mut variant: Option<EnumVariantId> = None;
+        let mut ty: Ty<'db> = self.types.normalize(self.made.locals[place.local.0 as usize].ty);
+        for &part in &place.path {
+            if let TyKind::Adt(def, _) = ty.kind() {
+                found |= AttrFlags::repr(self.types.db, def.def_id()).is_some_and(|repr| repr.packed());
+            }
+            let next: Option<Ty<'db>> = match part {
+                Part::Field(field) => self.types.field(ty, variant, field),
+                Part::Variant(id) => {
+                    variant = Some(id);
+                    continue;
+                }
+                Part::Deref => {
+                    found = false;
+                    ty.boxed_ty()
+                }
+                Part::ConstantIndex { .. } => ty.builtin_index(),
+                Part::Subslice { .. } | Part::Index(_) | Part::As(_) => None,
+            };
+            let Some(next) = next else { return false };
+            (ty, variant) = (self.types.normalize(next), None);
+        }
+        found
     }
 
     /// `of`: the path with the fields. A variant's, where `whole` is an enum.
@@ -208,7 +267,7 @@ impl<'db> Settler<'_, 'db> {
             if let Some(child) = path.child(part) {
                 next = self.drop_path(child, whole.state, next)?;
             } else if self.types.needs_drop(ty) {
-                next = self.drop_rest(whole, path.place.then(part), DropWhat::All, next);
+                next = self.drop_rest(whole, path.place.then(part), ty, next);
             }
         }
         Ok(next)
@@ -244,7 +303,7 @@ impl<'db> Settler<'_, 'db> {
             _ => Part::Subslice { from: items.start, to: items.end, from_end: false },
         };
         let place: Place<'db> = self.paths.get(whole.path).place.then(part);
-        self.drop_rest(whole, place, DropWhat::All, then)
+        self.drop_rest(whole, place, item, then)
     }
 
     /// Looks at which variant is there, and drops what is left of that one.
@@ -270,7 +329,7 @@ impl<'db> Settler<'_, 'db> {
             targets.push((number.ok_or("an enum whose variants' numbers it can't work out")?, first));
         }
         let otherwise: BlockId = match others_need_drop {
-            true => self.drop_rest(whole, path.place.clone(), DropWhat::All, then),
+            true => self.drop_rest(whole, path.place.clone(), path.ty, then),
             false => then,
         };
         if variants.len() == 1 {
@@ -284,7 +343,7 @@ impl<'db> Settler<'_, 'db> {
         let value = Operand::Copy(number.clone());
         let block: BlockId = self.ended_block(End::Switch { value, targets, otherwise });
         let kind = StepKind::Set { to: number, value: Value::Discriminant(path.place.clone()) };
-        self.made.blocks[block.0 as usize].steps.push(Step { kind, span: self.span });
+        self.made.blocks[block.0 as usize].steps.push(Step::new(kind, self.span));
         Ok(block)
     }
 }
@@ -359,7 +418,7 @@ fn flag_steps<'db>(
     let mut steps: Vec<Step<'db>> = Vec::new();
     paths.for_each_inside(path, &mut |inside| {
         if let Some(&flag) = flags.get(&inside) {
-            steps.push(Step { kind: StepKind::SetFlag { flag, to }, span });
+            steps.push(Step::new(StepKind::SetFlag { flag, to }, span));
         }
     });
     steps

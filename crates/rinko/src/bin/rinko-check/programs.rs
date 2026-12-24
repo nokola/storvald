@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 /// One program: a file with a `main` that ends with 0 when all is right.
 pub struct Program {
     /// Its path in the folder with tests.
@@ -54,7 +56,7 @@ pub fn find(folder: &Path, words: &[String]) -> Result<Vec<Program>, String> {
         }
     }
     files.sort();
-    let programs = files.into_iter().filter_map(|path| {
+    let programs = files.into_par_iter().filter_map(|path| {
         let name: String = path.strip_prefix(folder).unwrap_or(&path).to_string_lossy().replace('\\', "/");
         if !words.is_empty() && !words.iter().any(|word| name.contains(word.as_str())) {
             return None;
@@ -87,6 +89,14 @@ fn program(name: String, path: PathBuf, text: String) -> Option<Program> {
         program.left_out = Some("only for a nightly rustc");
     } else if text.contains("#![no_std]") || text.contains("#![no_core]") || text.contains("#![no_main]") {
         program.left_out = Some("without `std` or `main`");
+    } else if text.contains("rust_test_helpers") {
+        program.left_out = Some("needs a C library of rustc's");
+    } else if text.contains("Command") && ["current_exe", "env::args", "args_os"].iter().any(|word| text.contains(word)) {
+        program.left_out = Some("starts itself once more");
+    } else if program.name.starts_with("debuginfo/msvc-strip") {
+        program.left_out = Some("for one compiler");
+    } else if !text.contains("main") {
+        program.left_out = Some("a part of another test");
     }
     if program.prints.is_some() {
         let of: String = revision.map(|name| format!("{name}.")).unwrap_or_default();
@@ -117,7 +127,7 @@ impl Program {
             "edition" => self.edition = value.split("..").next().unwrap_or(value).trim().to_string(),
             "compile-flags" => self.take_flags(value),
             "run-flags" => self.args.extend(value.split_whitespace().map(str::to_string)),
-            "exec-env" | "rustc-env" => self.env.extend(value.split_once('=').map(|(name, value)| (name.to_string(), value.to_string()))),
+            "exec-env" | "rustc-env" => self.env.extend(value.split_once('=').map(|(name, value)| (name.trim().to_string(), value.to_string()))),
             "check-run-results" => self.prints = Some(String::new()),
             _ if name.starts_with("only-") && !is_this_computer(&name["only-".len()..]) => self.left_out = Some("for another computer"),
             _ if name.starts_with("ignore-") && is_this_computer(&name["ignore-".len()..]) => self.left_out = Some("for another computer"),
@@ -151,6 +161,7 @@ impl Program {
         match flag {
             "debug-assertions=off" | "debug-assertions=no" | "debug_assertions=no" | "debug-assertions=false" | "opt-level=1" | "opt-level=2" | "opt-level=3" => self.has_debug_assertions = false,
             "debug-assertions=on" | "debug_assertions=yes" | "debug-assertions=yes" | "debug-assertions=true" | "debug_assertions=on" | "debug-assertions" => self.has_debug_assertions = true,
+            _ if flag.starts_with("target-feature") => self.left_out = Some("for one compiler"),
             "panic=abort" => self.left_out = Some("ends at a panic"),
             _ if flag.starts_with("overflow-checks") => self.left_out = Some("sets the checks of `+` itself"),
             _ => {}

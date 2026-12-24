@@ -107,6 +107,7 @@ impl<'db> Builder<'db> {
             self.drop_at_end_of(self.made.scopes.variables, local);
             return Ok(());
         }
+        self.promote_for(value, std::iter::once(pat))?;
         let spot: Spot<'db> = self.spot(value, Use::Later)?;
         self.take_apart(pat, spot)
     }

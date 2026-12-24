@@ -13,7 +13,7 @@ pub fn line_of(news: &News) -> String {
         News::Step(step) => json!({ "step": step }),
         News::Started { seconds } => json!({ "started": { "seconds": seconds } }),
         News::Changed { functions, milliseconds } => json!({ "changed": { "functions": functions, "milliseconds": milliseconds } }),
-        News::StartsAgain { changed } => json!({ "starts_again": { "changed": changed } }),
+        News::StartsAgain { changed, why } => json!({ "starts_again": { "changed": changed, "why": why } }),
         News::Mistakes { mistakes, is_held } => json!({ "mistakes": { "is_held": is_held, "all": mistakes.iter().map(of_mistake).collect::<Vec<Value>>() } }),
         News::Printed { line, is_error } => json!({ "printed": { "line": line, "is_error": is_error } }),
         News::Panicked(panic) => json!({ "panicked": of_panic(panic) }),

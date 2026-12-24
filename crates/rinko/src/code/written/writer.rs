@@ -27,8 +27,8 @@ impl<'a, 'db> Writer<'a, 'db> {
     /// The function's end is where its last step is.
     pub fn finish(mut self) -> Steps<'db> {
         self.end(End::Return);
-        let blocks = self.blocks.into_iter().map(|(steps, end)| Block { steps, end: end.unwrap_or(End::Unreachable { why: None }), end_span: Span::default() });
-        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new() }
+        let blocks = self.blocks.into_iter().map(|(steps, end)| Block { steps, end: end.unwrap_or(End::Unreachable { why: None }), end_span: Span::default(), end_at_panic: None });
+        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new() }
     }
 
     /// Parameter `index`, from 0.
@@ -46,7 +46,7 @@ impl<'a, 'db> Writer<'a, 'db> {
     }
 
     pub fn set(&mut self, to: Place<'db>, value: Value<'db>) {
-        self.blocks[self.current.0 as usize].0.push(Step { kind: StepKind::Set { to, value }, span: Span::default() });
+        self.blocks[self.current.0 as usize].0.push(Step::new(StepKind::Set { to, value }, Span::default()));
     }
 
     pub fn new_block(&mut self) -> BlockId {

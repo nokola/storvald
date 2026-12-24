@@ -35,7 +35,7 @@ impl<'db> Builder<'db> {
     /// `&f()`, `Point { x: &f() }`, `Some(&f())`.
     pub fn extend_value(&mut self, value: ExprId, scope: Option<ScopeIndex>, pattern: Option<PatId>) {
         self.extend_borrowed(value, scope);
-        if pattern.is_some_and(|pat| self.borrows(pat)) {
+        if pattern.is_some_and(|pat| self.says_ref(pat, &[BindingAnnotation::Ref, BindingAnnotation::RefMut])) {
             self.extend_places(value, scope);
         }
     }
@@ -46,17 +46,15 @@ impl<'db> Builder<'db> {
         self.made.extended.super_lets.get(&pattern).copied()
     }
 
-    /// Whether a pattern itself says `ref`: then the value is borrowed as with
-    /// a `&` before it.
-    fn borrows(&self, pat: PatId) -> bool {
+    /// Whether a pattern itself says `ref` or `ref mut`: then the value is
+    /// borrowed as with a `&` before it.
+    pub fn says_ref(&self, pat: PatId, which: &[BindingAnnotation]) -> bool {
         match &self.store[pat] {
-            &Pat::Bind { id, .. } => {
-                matches!(self.store[id].mode, BindingAnnotation::Ref | BindingAnnotation::RefMut)
-            }
+            &Pat::Bind { id, .. } => which.contains(&self.store[id].mode),
             Pat::Ref { .. } => false,
             other => {
                 let mut found: bool = false;
-                other.walk_child_pats(|child| found |= self.borrows(child));
+                other.walk_child_pats(|child| found |= self.says_ref(child, which));
                 found
             }
         }

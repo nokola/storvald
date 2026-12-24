@@ -84,6 +84,14 @@ impl<'db> World<'db> {
             }
             TyKind::Tuple(items) => items.as_slice().get(field as usize).copied().ok_or_else(none),
             TyKind::Closure(_, args) => args.as_closure().tupled_upvars_ty().as_tuple().and_then(|items| items.as_slice().get(field as usize).copied()).ok_or_else(none),
+            TyKind::Coroutine(id, args) => {
+                let captured: Vec<Ty<'db>> = args.as_coroutine().tupled_upvars_ty().as_tuple().map(|items| items.to_vec()).unwrap_or_default();
+                match (field as usize).checked_sub(captured.len()) {
+                    None => Ok(captured[field as usize]),
+                    Some(0) => Ok(types.types.u32),
+                    Some(kept) => self.kept_types(id.0, args)?.get(kept - 1).copied().ok_or_else(none),
+                }
+            }
             TyKind::Array(item, _) | TyKind::Slice(item) => Ok(item),
             TyKind::Str => Ok(types.types.u8),
             TyKind::Ref(..) | TyKind::RawPtr(..) if field == 0 => Ok(Ty::new_ptr(self.interner(), types.types.unit, Mutability::Mut)),

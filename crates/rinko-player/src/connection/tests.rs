@@ -163,6 +163,32 @@ fn a_change_waits_for_the_place_between_two_frames() {
     assert_eq!(window.frame(), (Some(1), Applied { has_new_code: false, shall_quit: true }));
 }
 
+/// A change of a type: `convert` runs once, after the new code is in place and
+/// before the next frame.
+#[test]
+fn values_are_converted_between_two_frames() {
+    let (mut rinko, player) = Rinko::start();
+    let converted = |number: u64, functions: Vec<Function>, convert: &[&str]| ToPlayer::Change(Change { number, functions, data: vec![crate::message::Data { init: None, ..made_by("COUNT", DataKind::Static, "") }], convert: convert.iter().map(|name| name.to_string()).collect(), ..Change::default() });
+    let window: Window = Window::open(player);
+    let count = || Asm::new().load(data("COUNT")).end("frame");
+    rinko.says(converted(1, vec![count()], &[]));
+    window.woken.recv().unwrap();
+    assert!(window.frame().1.has_new_code);
+    assert_eq!(rinko.hears(), applied(1));
+
+    rinko.says(converted(2, vec![Asm::new().add_to(data("COUNT"), 3).end("convert")], &["convert", "convert"]));
+    window.woken.recv().unwrap();
+    assert_eq!(window.frame(), (Some(0), Applied { has_new_code: true, shall_quit: false }));
+    assert_eq!(rinko.hears(), applied(2));
+    assert_eq!(window.frame().0, Some(6));
+
+    rinko.says(converted(3, vec![], &["nowhere", "convert"]));
+    window.woken.recv().unwrap();
+    window.frame();
+    assert_eq!(rinko.hears(), FromPlayer::ValuesLost { change: 3, why: "there is no live function `nowhere`".into() });
+    assert_eq!(window.frame().0, Some(6));
+}
+
 /// `main` works before it opens its window, and a change goes in at once
 /// meanwhile: the first look between two frames says so. The change that was
 /// there before `main` ran is no news.

@@ -8,7 +8,7 @@ use hir_def::hir::{ExprId, Literal};
 use hir_def::{HasModule, ModuleIdLt};
 use hir_expand::builtin::{BuiltinFnLikeExpander, EagerExpander};
 use hir_expand::name::Name;
-use hir_expand::tt::{Leaf, LitKind, TokenTreesView, TopSubtree, TtElement};
+use hir_expand::tt::{Leaf, LitKind, TopSubtree, TtElement};
 use hir_expand::{MacroCallId, MacroDefKind};
 use hir_ty::next_solver::Ty;
 use span::SyntaxContext;

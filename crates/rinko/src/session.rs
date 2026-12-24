@@ -14,7 +14,7 @@ use notify::{RecursiveMode, Watcher};
 use rinko_player::message::{FromPlayer, Panic, ToPlayer};
 
 use crate::player::{self, Player, Said};
-use crate::project::{Mistake, Options, Project, Update};
+use crate::project::{Mistake, Options, Project, Update, Values};
 
 /// What a session says.
 #[derive(Clone, Debug)]
@@ -25,9 +25,9 @@ pub enum News {
     Started { seconds: f32 },
     /// The running program has new code.
     Changed { functions: usize, milliseconds: f32 },
-    /// The program starts again, because values it holds look different now:
-    /// of these types.
-    StartsAgain { changed: Vec<String> },
+    /// The program starts again, because an edit changed these types and it
+    /// can't keep its values of them.
+    StartsAgain { changed: Vec<String>, why: String },
     /// All mistakes there are now. None: the last ones are gone. `is_held`:
     /// the program runs on as it was until they are.
     Mistakes { mistakes: Vec<Mistake>, is_held: bool },
@@ -241,19 +241,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         self.tell_mistakes(&update);
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
-        match &mut self.player {
-            Some(_) if !update.reshaped.is_empty() => {
-                (self.on_news)(News::StartsAgain { changed: update.reshaped });
+        match (&mut self.player, update.values) {
+            (Some(_), Values::Lost { changed, why }) => {
+                (self.on_news)(News::StartsAgain { changed, why });
                 self.start()?;
             }
             // An error: it is gone, and `Said::Ended` is on its way.
-            Some(player) => {
+            (Some(player), _) => {
                 _ = player.change(change);
                 if self.after_panic == AfterPanic::Waits {
                     self.after_panic = AfterPanic::HasChange;
                 }
             }
-            None => self.start()?,
+            (None, _) => self.start()?,
         }
         (self.on_news)(News::Changed { functions, milliseconds: update.took.as_secs_f32() * 1000.0 });
         Ok(())
@@ -273,6 +273,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         match said {
             Said::Message(FromPlayer::Applied { why_not: Some(why), .. }) => (self.on_news)(News::Failed(format!("the program did not take the change: {why}"))),
+            Said::Message(FromPlayer::ValuesLost { why, .. }) => {
+                (self.on_news)(News::StartsAgain { changed: Vec::new(), why });
+                self.start_again();
+            }
             Said::Message(FromPlayer::Panicked(panic)) => {
                 self.after_panic = AfterPanic::Waits;
                 (self.on_news)(News::Panicked(panic));

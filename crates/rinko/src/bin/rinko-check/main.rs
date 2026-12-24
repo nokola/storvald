@@ -22,13 +22,15 @@ mod table;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use ide_db::RootDatabase;
 use rinko::code::{Options, Speed, Target};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
+use rustc_hash::FxHashSet;
 
 use load::Loaded;
 use make::{Makings, Shared};
@@ -62,8 +64,8 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     match check(&asked) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        // Not by returning: a stuck thread would keep the process.
+        Ok(is_right) => std::process::exit(i32::from(!is_right)),
         Err(why) => {
             eprintln!("{why}");
             ExitCode::FAILURE
@@ -107,43 +109,71 @@ fn check(asked: &Asked) -> Result<bool, String> {
     let player: PlayerBuilt = player_build::build(&PlayerPlan { folder: own.join("player"), target_dir: own.join("build"), ..PlayerPlan::default() })?;
     let compiled: Compiled = Compiled::read(&player.names).map_err(|why| why.to_string())?;
     let started: Instant = Instant::now();
-    let loaded: Loaded = load::load(&own.join("empty"), &programs)?;
+    let Loaded { db, crates } = load::load(&own.join("empty"), &programs)?;
     eprintln!("loaded in {:.1?}", started.elapsed());
 
-    let target: Target = Target::host(asked.options)?;
-    let shared = Shared::default();
-    let next = AtomicUsize::new(0);
-    let outcomes: Mutex<Vec<Outcome>> = Mutex::default();
+    let all = All { programs, crates, compiled, player: player.program, folder: own.join("run"), target: Target::host(asked.options)?, shared: Shared::default(), is_shown: asked.is_shown };
+    // Never freed: a thread that is stuck still has it when the rest is over.
+    let all: &'static All = Box::leak(Box::new(all));
     let started: Instant = Instant::now();
-    std::thread::scope(|scope| {
-        for _ in 0..asked.jobs.min(programs.len()) {
-            let db = loaded.db.clone();
-            let work = || {
-                let db = db;
-                while let Some(program) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let index: usize = loaded.crates.iter().position(|(name, _)| *name == program.name).unwrap_or(0);
-                    let makings = Makings { db: &db, krate: loaded.crates[index].1, compiled: &compiled, target: &target, shared: &shared, is_shown: asked.is_shown };
-                    let outcome: Outcome = run::check(program, &makings, &player.program, &own.join("run"));
-                    if asked.is_shown {
-                        eprintln!("{}: {:?}", outcome.name, outcome.verdict);
-                    }
-                    let mut outcomes = outcomes.lock().unwrap();
-                    outcomes.push(outcome);
-                    if outcomes.len() % 200 == 0 {
-                        eprintln!("{} of {} after {:.1?}", outcomes.len(), programs.len(), started.elapsed());
-                    }
-                }
-            };
-            if let Err(why) = std::thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, work) {
-                eprintln!("no thread: {why}");
-            }
-        }
-    });
-    let mut outcomes: Vec<Outcome> = outcomes.into_inner().unwrap();
+    let mut outcomes: Vec<Outcome> = run_all(all, &db, asked.jobs);
     outcomes.sort_by(|a, b| a.name.cmp(&b.name));
     if let Some(list) = &asked.list {
         std::fs::write(list, table::list(&outcomes)).map_err(|why| format!("{}: {why}", list.display()))?;
     }
-    println!("{}", table::table(&outcomes, &left_out, started.elapsed(), &shared));
+    println!("{}", table::table(&outcomes, &left_out, started.elapsed(), &all.shared));
     Ok(outcomes.iter().all(|one| one.verdict == Verdict::Passed))
+}
+
+/// Everything the threads share.
+struct All {
+    programs: Vec<Program>,
+    crates: Vec<(String, base_db::Crate)>,
+    compiled: Compiled,
+    player: PathBuf,
+    folder: PathBuf,
+    target: Target,
+    shared: Shared,
+    is_shown: bool,
+}
+
+/// No program takes this long. When none ends for so long, the ones that are
+/// left never will.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+fn run_all(all: &'static All, db: &RootDatabase, jobs: usize) -> Vec<Outcome> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let (to, done) = mpsc::channel::<Outcome>();
+    for _ in 0..jobs.min(all.programs.len()) {
+        let to = to.clone();
+        // Made here: one for each thread, and no two at once.
+        let db: RootDatabase = db.clone();
+        let work = move || {
+            while let Some(program) = all.programs.get(NEXT.fetch_add(1, Ordering::Relaxed)) {
+                let Some((_, krate)) = all.crates.iter().find(|(name, _)| *name == program.name) else { continue };
+                let makings = Makings { db: &db, krate: *krate, compiled: &all.compiled, target: &all.target, shared: &all.shared, is_shown: all.is_shown };
+                _ = to.send(run::check(program, &makings, &all.player, &all.folder));
+            }
+        };
+        if let Err(why) = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(work) {
+            eprintln!("no thread: {why}");
+        }
+    }
+    drop(to);
+    let started: Instant = Instant::now();
+    let mut outcomes: Vec<Outcome> = Vec::with_capacity(all.programs.len());
+    while let Ok(outcome) = done.recv_timeout(PATIENCE) {
+        if all.is_shown {
+            eprintln!("{}: {:?}", outcome.name, outcome.verdict);
+        }
+        outcomes.push(outcome);
+        if outcomes.len() % 500 == 0 {
+            eprintln!("{} of {} after {:.1?}", outcomes.len(), all.programs.len(), started.elapsed());
+        }
+    }
+    let ended: FxHashSet<String> = outcomes.iter().map(|one| one.name.clone()).collect();
+    for program in all.programs.iter().filter(|program| !ended.contains(&program.name)) {
+        outcomes.push(Outcome { name: program.name.clone(), verdict: Verdict::Broken("Rinko itself never ends".into()), functions: 0, making: PATIENCE, running: Duration::ZERO });
+    }
+    outcomes
 }

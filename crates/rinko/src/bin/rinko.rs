@@ -82,7 +82,10 @@ fn show(news: News) {
         News::Step(step) => eprintln!("rinko {step}"),
         News::Started { seconds } => eprintln!("rinko started the program after {seconds:.1} s"),
         News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
-        News::StartsAgain { changed } => eprintln!("rinko starts the program again: {} changed", changed.join(", ")),
+        News::StartsAgain { changed, why } => {
+            let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };
+            eprintln!("rinko starts the program again: {changed}{why}");
+        }
         News::Mistakes { mistakes, is_held } => {
             mistakes.iter().for_each(show_mistake);
             match (mistakes.is_empty(), is_held) {

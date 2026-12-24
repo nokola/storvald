@@ -21,6 +21,11 @@ impl<'db> Maker<'_, 'db> {
                 let to: Ty<'db> = self.asked_type(ask, 0)?;
                 self.moved_pointer(ask, to)
             }
+            // `FnPtr::addr`: `World::resolve` sends it here.
+            "rinko_fn_ptr_addr" => {
+                let address: Value = self.asked_one(ask, 0)?;
+                self.give(ask, address)
+            }
             "ptr_mask" => {
                 let (pointer, mask): (Value, Value) = (self.asked_one(ask, 0)?, self.asked_one(ask, 1)?);
                 let masked: Value = self.bcx.ins().band(pointer, mask);

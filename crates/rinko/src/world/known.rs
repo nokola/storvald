@@ -95,7 +95,7 @@ impl<'db> World<'db> {
 
     /// Whether a shared reference can change something in a value of this
     /// type: it has an `UnsafeCell`.
-    fn has_cell(&self, ty: Ty<'db>) -> Result<bool, Refusal> {
+    pub fn has_cell(&self, ty: Ty<'db>) -> Result<bool, Refusal> {
         let is_any = |fields: Vec<Ty<'db>>| -> Result<bool, Refusal> {
             for field in fields {
                 if self.has_cell(field)? {

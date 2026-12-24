@@ -1,13 +1,21 @@
 //! Programs that run while their source is edited: the whole of Rinko, from a
 //! file's text to what the running program prints.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rinko::project::Options;
 use rinko::session::{self, Ask, News, Settings};
+
+#[path = "live/many.rs"]
+mod many;
+#[path = "live/memory.rs"]
+mod memory;
+#[path = "live/values.rs"]
+mod values;
 
 /// A project in a folder of its own that runs.
 struct Live {
@@ -15,7 +23,7 @@ struct Live {
     source: String,
     asks: Sender<Ask>,
     news: Receiver<News>,
-    session: Option<JoinHandle<Result<i32, String>>>,
+    session: Cell<Option<JoinHandle<Result<i32, String>>>>,
 }
 
 /// The first start of all builds the player.
@@ -24,15 +32,20 @@ const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
 
 impl Live {
     fn start(name: &str, source: &str) -> Live {
+        Live::start_with(name, source, "")
+    }
+
+    /// `dependencies`: lines for its `Cargo.toml`.
+    fn start_with(name: &str, source: &str, dependencies: &str) -> Live {
         let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::create_dir_all(folder.join("src")).unwrap();
-        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n")).unwrap();
+        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependencies}\n[workspace]\n")).unwrap();
         std::fs::write(folder.join("src/main.rs"), source).unwrap();
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
         let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
         let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
-        let live = Live { folder, source: source.to_string(), asks, news, session: Some(session) };
+        let live = Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) };
         live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
         live
     }
@@ -45,7 +58,8 @@ impl Live {
             match self.news.recv_timeout(left) {
                 Ok(one) if is_it(&one) => return one,
                 Ok(one) => seen.push(one),
-                Err(_) => break,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => panic!("the session is over: {:?}", self.session.take().map(|session| session.join())),
             }
         }
         panic!("it never came. Before that: {:#?}", seen.iter().rev().take(20).rev().collect::<Vec<_>>());
@@ -185,4 +199,66 @@ fn a_panic_says_where_and_the_next_change_goes_on() {
     assert!(panic.calls.iter().any(|(name, ..)| name.ends_with("::work")), "{panic:?}");
     live.edit("list[at as usize]", "list[at as usize % 3]");
     live.until_printed("at =");
+}
+
+const WALKERS: &str = r#"
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
+type Walker = Pin<Box<dyn Future<Output = ()>>>;
+
+/// Goes on at the next call.
+async fn next_turn() {
+    let mut is_next = false;
+    poll_fn(|_| if std::mem::replace(&mut is_next, true) { Poll::Ready(()) } else { Poll::Pending }).await
+}
+
+async fn walk(name: String) {
+    let mut steps = 0u32;
+    loop {
+        steps += 1;
+        println!("{name} walks = {steps}");
+        next_turn().await;
+    }
+}
+
+fn turn(all: &mut Vec<Walker>) {
+    let wanted = 1;
+    while all.len() < wanted {
+        all.push(Box::pin(walk(format!("number {}", all.len()))));
+    }
+    let mut context = Context::from_waker(Waker::noop());
+    for walker in all {
+        _ = walker.as_mut().poll(&mut context);
+    }
+}
+
+fn main() {
+    let mut all: Vec<Walker> = Vec::new();
+    loop {
+        turn(&mut all);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+
+#[test]
+fn a_future_that_waits_gets_new_code_or_keeps_its_old_code_to_its_end() {
+    let mut live = Live::start("live-async", WALKERS);
+    let before: u32 = number_in(&live.until_printed("number 0 walks ="));
+
+    // What it keeps stays the same: it goes on with the new code.
+    live.edit("{name} walks = {steps}", "{name} runs = {steps}");
+    let after: u32 = number_in(&live.until_printed("number 0 runs ="));
+    assert!(after > before, "{after} after {before}");
+
+    // One more local to keep: the one that waits has no place for it.
+    live.edit("let mut steps = 0u32;", "let mut steps = 0u32;\n    let mut all_steps = vec![0u32];");
+    live.edit("{name} runs = {steps}\");", "{name} flies = {steps}, {all_steps:?}\");\n        all_steps.push(steps);");
+    live.until_changed();
+    live.edit("let wanted = 1;", "let wanted = 2;");
+    assert!(live.until_printed("number 1 flies = 2").contains("[0, 1]"));
+    let last: u32 = number_in(&live.until_printed("number 0 runs ="));
+    assert!(last > after, "{last} after {after}");
 }

@@ -92,12 +92,14 @@ impl Makings<'_> {
     }
 
     fn piece(&self, world: &World<'_>, instance: Instance<'static>) -> Option<Arc<Piece>> {
-        if let Some(known) = self.shared.pieces.lock().unwrap().get(&instance) {
+        // `core`'s checks for `+` go by the program.
+        let is_usual: bool = world.has_debug_assertions(world.krate);
+        if is_usual && let Some(known) = self.shared.pieces.lock().unwrap().get(&instance) {
             return Some(known.clone());
         }
         let piece: Arc<Piece> = Arc::new(self.make_piece(world, in_round(instance))?);
         let is_live: bool = world.crate_of(&in_round(instance)).is_some_and(|krate| world.is_live(krate)) || world.mentions(&in_round(instance)).has_live;
-        if !is_live {
+        if is_usual && !is_live {
             self.shared.pieces.lock().unwrap().insert(instance, piece.clone());
         }
         Some(piece)
@@ -139,15 +141,7 @@ struct SharedBodies<'a, 'db> {
 
 impl<'db> SharedBodies<'_, 'db> {
     fn of(&self, instance: &Instance<'db>) -> Result<Option<Arc<Built<'db>>>, Refusal> {
-        let key: BodyKey<'db> = match instance.what {
-            What::Function(id) => BodyKey::Function(id),
-            What::Closure(id) => BodyKey::Closure(id),
-            What::Const(id) => BodyKey::Const(id),
-            What::Static(id) => BodyKey::Static(id),
-            What::Promoted { of, .. } => of,
-            _ => return Ok(None),
-        };
-        self.find(key).map(Some)
+        instance.what.body().map(|key| self.find(key)).transpose()
     }
 
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {

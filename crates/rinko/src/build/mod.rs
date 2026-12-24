@@ -16,9 +16,11 @@ mod calls;
 pub mod check;
 mod closures;
 mod constants;
+mod coroutines;
 mod decide;
 mod drops;
 mod include;
+mod kept;
 pub mod library;
 mod lifetimes;
 mod literals;
@@ -35,9 +37,11 @@ mod scopes;
 pub mod show;
 mod spans;
 mod statements;
+mod states;
 mod tidy;
 mod types;
 mod values;
+mod visit;
 mod write;
 
 use std::mem;
@@ -55,12 +59,13 @@ use rustc_hash::FxHashMap;
 
 use crate::refusal::Refusal;
 use crate::steps::*;
-use crate::world::{BodyKey, ClosureId};
+use crate::world::BodyKey;
 use scopes::Scopes;
 use spans::Spans;
 use types::Types;
 
 pub use show::show;
+pub use states::{FIRST_WAIT, state_type};
 
 pub(crate) type Done<T> = Result<T, Refusal>;
 
@@ -75,10 +80,15 @@ pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>
         BodyKey::Const(ConstBody::Const(id)) => DefWithBodyId::from(id).into(),
         BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
         BodyKey::Closure(id) => id.loc(db).owner,
+        BodyKey::Coroutine(id) => id.loc(db).owner,
     };
     let mut builder: Builder<'db> = Builder::new(db, owner);
     builder.refuse_errors()?;
     match of {
+        BodyKey::Coroutine(id) => {
+            let (steps, coroutine) = builder.coroutine(id)?;
+            return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine) });
+        }
         BodyKey::Function(id) => builder.function(id)?,
         BodyKey::Closure(id) => builder.closure(id)?,
         BodyKey::Const(_) | BodyKey::Static(_) => {
@@ -87,7 +97,7 @@ pub fn build<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>) -> Done<Built<'db>
         }
     }
     let steps: Steps<'db> = builder.finish()?;
-    Ok(Built { steps, promoted: builder.promoted })
+    Ok(Built { steps, promoted: builder.promoted, coroutine: None })
 }
 
 /// An expression with the first `count` of its adjustments: the `&`, `*` and
@@ -139,6 +149,8 @@ pub(crate) struct Builder<'db> {
 /// Apart from `Builder` so that a borrowed constant expression gets its own.
 pub(crate) struct Made<'db> {
     pub locals: Vec<Local<'db>>,
+    /// By local, the scope it belongs to: nobody needs it after that ends.
+    pub homes: Vec<scopes::ScopeId>,
     pub param_count: usize,
     pub blocks: Vec<OpenBlock<'db>>,
     /// Where the next step goes.
@@ -153,7 +165,7 @@ pub(crate) struct Made<'db> {
     pub by_reference: Vec<(BindingId, LocalId)>,
     /// What a closure's body reads of the function around it.
     pub captures: Option<closures::Captures<'db>>,
-    pub closures: Vec<ClosureId<'db>>,
+    pub closures: Vec<BodyKey<'db>>,
     /// Places that a value with something to drop was moved out of.
     pub moved: Vec<Place<'db>>,
     /// The targets of `(a, b.c) = …`, each with the place of its new value.
@@ -163,6 +175,11 @@ pub(crate) struct Made<'db> {
     /// part of its value, and then lives as long as the program.
     pub is_constant: bool,
     unit: Option<LocalId>,
+    /// Whether this is the body of an `async` block.
+    pub is_coroutine: bool,
+    /// The places where it waits.
+    pub waits: Vec<coroutines::Wait>,
+    is_dropped_now: Option<LocalId>,
     /// While a guard is written: the scope its temporaries live in.
     pub guard_scope: Option<scopes::ScopeIndex>,
     /// The temporaries of guards. A guard is written once for each alternative
@@ -171,6 +188,7 @@ pub(crate) struct Made<'db> {
 }
 
 /// A block whose end may still be missing.
+#[derive(Clone)]
 pub(crate) struct OpenBlock<'db> {
     pub steps: Vec<Step<'db>>,
     pub end: Option<End<'db>>,
@@ -184,12 +202,17 @@ impl<'db> OpenBlock<'db> {
     fn new(is_dead: bool) -> OpenBlock<'db> {
         OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), is_dead }
     }
+
+    fn ending(end: End<'db>) -> OpenBlock<'db> {
+        OpenBlock { end: Some(end), ..OpenBlock::new(false) }
+    }
 }
 
 impl<'db> Made<'db> {
     fn new() -> Made<'db> {
         Made {
             locals: Vec::new(),
+            homes: Vec::new(),
             param_count: 0,
             blocks: vec![OpenBlock::new(false)],
             current: START,
@@ -203,6 +226,9 @@ impl<'db> Made<'db> {
             targets: None,
             is_constant: false,
             unit: None,
+            is_coroutine: false,
+            waits: Vec::new(),
+            is_dropped_now: None,
             guard_scope: None,
             guard_temporaries: FxHashMap::default(),
         }
@@ -271,9 +297,6 @@ impl<'db> Builder<'db> {
 
     fn function(&mut self, id: FunctionId) -> Done<()> {
         let signature = FunctionSignature::of(self.db, id);
-        if signature.is_async() {
-            return Err(self.refuse("async functions"));
-        }
         if signature.is_gen() {
             return Err(self.refuse("gen functions"));
         }
@@ -354,15 +377,25 @@ impl<'db> Builder<'db> {
     /// Turns what is made so far into finished steps, with the drops that are
     /// really needed.
     pub(crate) fn finish(&mut self) -> Done<Steps<'db>> {
-        let mut made: Made<'db> = mem::replace(&mut self.made, Made::new());
+        let mut made: Made<'db> = self.take_made();
         let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
-        let mut steps = Steps {
-            locals: made.locals,
-            param_count: made.param_count,
-            blocks: tidy::tidy(made.blocks).map_err(|what| self.refuse(what))?,
-            flag_count,
-            closures: made.closures,
-        };
+        self.finished(made.locals, made.param_count, made.blocks, made.closures, flag_count)
+    }
+
+    fn take_made(&mut self) -> Made<'db> {
+        mem::replace(&mut self.made, Made::new())
+    }
+
+    fn finished(
+        &mut self,
+        locals: Vec<Local<'db>>,
+        param_count: usize,
+        blocks: Vec<OpenBlock<'db>>,
+        closures: Vec<BodyKey<'db>>,
+        flag_count: usize,
+    ) -> Done<Steps<'db>> {
+        let blocks: Vec<Block<'db>> = tidy::tidy(blocks).map_err(|what| self.refuse(what))?;
+        let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups: Vec::new() };
         steps.closures.dedup();
         include::fill_lengths(self.types.interner(), &mut steps, &self.included_lengths);
         self.refuse_unknown_types(&steps)?;
@@ -425,6 +458,7 @@ impl<'db> Builder<'db> {
 
     pub fn new_local(&mut self, ty: Ty<'db>, name: Option<String>) -> LocalId {
         self.made.locals.push(Local { ty, name });
+        self.made.homes.push(self.top_scope_id());
         LocalId(self.made.locals.len() as u32 - 1)
     }
 
@@ -472,7 +506,7 @@ impl<'db> Builder<'db> {
             return;
         }
         let span: Span = self.span();
-        self.made.blocks[self.made.current.0 as usize].steps.push(Step { kind, span });
+        self.made.blocks[self.made.current.0 as usize].steps.push(Step::new(kind, span));
     }
 
     pub fn set(&mut self, to: Place<'db>, value: Value<'db>) {

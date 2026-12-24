@@ -6,14 +6,15 @@
 use std::ops::ControlFlow;
 
 use base_db::Crate;
-use hir_def::{AdtId, CallableDefId, DefWithBodyId, FunctionId, GenericDefId, HasModule, Lookup, TraitId};
+use hir_def::{CallableDefId, DefWithBodyId, FunctionId, GenericDefId, HasModule, Lookup, TraitId};
 use hir_ty::InferBodyId;
-use hir_ty::next_solver::{DbInterner, Ty, TyKind};
+use hir_ty::next_solver::{DbInterner, GenericArgs, Ty, TyKind};
+use rustc_hash::FxHashSet;
 use rustc_type_ir::inherent::IntoKind;
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 use smallvec::SmallVec;
 
-use super::{Instance, What, World};
+use super::{CoroutineId, Instance, What, World};
 
 /// What the types of a piece name.
 #[derive(Clone, Debug, Default)]
@@ -27,11 +28,12 @@ pub struct Mentions {
 
 impl<'db> World<'db> {
     pub fn mentions(&self, instance: &Instance<'db>) -> Mentions {
-        let mut walk = Walk { world: self, found: Mentions::default() };
+        let mut walk = Walk { world: self, found: Mentions::default(), futures: FxHashSet::default() };
         let _ = instance.args.visit_with(&mut walk);
         match instance.what {
             What::CallThroughPointer(ty) | What::Drop(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
             What::Closure(id) | What::ClosureByValue(id) => walk.closure(id.loc(self.db).owner),
+            What::Poll(id) => walk.future(id, instance.args),
             What::Constructor(id) => walk.of_crate(id.module(self.db).krate(self.db)),
             What::Derived { id, .. } => walk.of_crate(id.loc(self.db).adt.module(self.db).krate(self.db)),
             What::Main(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => walk.of_crate(id.krate(self.db)),
@@ -69,6 +71,8 @@ impl<'db> World<'db> {
 struct Walk<'a, 'db> {
     world: &'a World<'db>,
     found: Mentions,
+    /// Futures seen so far. One may hold a `Box` of another one like it.
+    futures: FxHashSet<(CoroutineId<'db>, GenericArgs<'db>)>,
 }
 
 impl<'db> Walk<'_, 'db> {
@@ -89,6 +93,17 @@ impl<'db> Walk<'_, 'db> {
         }
     }
 
+    /// An `async` block's future, with those it waits for: an edit of any of
+    /// them can change how large it is.
+    fn future(&mut self, id: CoroutineId<'db>, args: GenericArgs<'db>) {
+        if self.futures.insert((id, args)) {
+            self.closure(id.loc(self.world.db).owner);
+            for ty in self.world.kept_types(id, args).unwrap_or_default() {
+                let _ = self.visit_ty(ty);
+            }
+        }
+    }
+
     fn of_trait(&mut self, id: TraitId) {
         self.of_crate(id.krate(self.world.db));
     }
@@ -100,13 +115,14 @@ impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
     fn visit_ty(&mut self, ty: Ty<'db>) -> ControlFlow<()> {
         let db = self.world.db;
         match ty.kind() {
-            TyKind::Adt(adt, _) => self.of_crate(AdtId::from(adt.def_id()).krate(db)),
+            TyKind::Adt(adt, _) => self.of_crate(adt.def_id().krate(db)),
             TyKind::FnDef(id, _) => self.of_crate(match id.0 {
                 CallableDefId::FunctionId(id) => id.krate(db),
                 CallableDefId::StructId(id) => id.krate(db),
                 CallableDefId::EnumVariantId(id) => id.lookup(db).parent.krate(db),
             }),
             TyKind::Closure(id, _) => self.closure(id.0.loc(db).owner),
+            TyKind::Coroutine(id, args) => self.future(id.0, args),
             TyKind::Dynamic(traits, _) => traits.iter().for_each(|one| match one.skip_binder() {
                 rustc_type_ir::ExistentialPredicate::Trait(one) => self.of_trait(one.def_id.0),
                 rustc_type_ir::ExistentialPredicate::AutoTrait(id) => self.of_trait(id.0),

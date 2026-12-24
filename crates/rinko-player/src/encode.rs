@@ -212,7 +212,7 @@ macro_rules! structs {
 }
 
 structs! {
-    Change { number, libraries, functions, data }
+    Change { number, libraries, functions, data, convert }
     Function { name, code, links, unwind, file, lines }
     Data { name, kind, bytes, align, links, init }
     Link { at, kind, to, add }
@@ -248,7 +248,7 @@ macro_rules! enums {
 
 enums! {
     ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit }
-    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked } }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
@@ -269,6 +269,7 @@ mod tests {
                 Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28 }, file: String::new(), lines: vec![] },
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16], align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
+            convert: vec!["run app::convert".into()],
         })
     }
 
@@ -277,6 +278,7 @@ mod tests {
         let from: Vec<FromPlayer> = vec![
             FromPlayer::Applied { change: u64::MAX, why_not: Some("no `wörd`".into()) },
             FromPlayer::Applied { change: 0, why_not: None },
+            FromPlayer::ValuesLost { change: 3, why: "no".into() },
             FromPlayer::Panicked(Panic { message: "no".into(), file: "a.rs".into(), line: 5, calls: vec![("f".into(), "a.rs".into(), 5), ("main".into(), "a.rs".into(), 1)] }),
             FromPlayer::Finished { name: "app::main".into(), code: -1, panicked: true },
         ];

@@ -10,17 +10,17 @@ use std::hash::{Hash, Hasher};
 use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
 
-use hir_def::FunctionId;
+use hir_def::{FunctionId, StaticId};
 use ide_db::RootDatabase;
 use rinko_player::message::{Data, Function, Link};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use smallvec::SmallVec;
 
 use crate::build;
-use crate::code::{self, Bodies, Need, Target};
+use crate::code::{self, Bodies, Boxed, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::steps::Built;
-use crate::world::{BodyKey, Compiled, Instance, Mentions, Shape, What, World};
+use crate::world::{BodyKey, Compiled, Instance, Mentions, OwnType, What, World};
 
 /// The project's source as one round sees it.
 pub struct Source<'a> {
@@ -46,9 +46,15 @@ pub struct Made {
     pieces: FxHashMap<KeptInstance, Piece>,
     /// Every piece of data the player has, by name.
     data: FxHashMap<String, KnownData>,
-    /// The project's own types as the player's values have them, by name.
-    shapes: FxHashMap<String, Shape>,
+    /// The project's own types as the player's values have them.
+    types: Types<'static>,
+    /// Those the newest source has: the others are gone from it, but the
+    /// running program may still have values of them.
+    types_in_source: FxHashSet<String>,
 }
+
+/// Types of the project, by name.
+pub type Types<'db> = FxHashMap<String, OwnType<'db>>;
 
 struct KnownData {
     data: Arc<Data>,
@@ -68,6 +74,7 @@ struct Piece {
     /// Of `function`, but for its lines.
     digest: u64,
     needs: Vec<KeptInstance>,
+    boxed: Vec<Boxed<'static>>,
     /// The names of the data it reads.
     data: Box<[String]>,
     /// The functions whose bodies it is made of: its own, and those of the
@@ -92,7 +99,8 @@ pub struct Round {
     /// Everything the program needs, made in this round or before.
     needed: FxHashSet<KeptInstance>,
     digests: FxHashMap<String, u64>,
-    shapes: FxHashMap<String, Shape>,
+    types: Types<'static>,
+    is_whole: bool,
     /// How many pieces were made, for measuring.
     pub made_count: usize,
 }
@@ -117,7 +125,7 @@ impl Made {
             source,
             redo,
             bodies: SharedBodies::default(),
-            work: Mutex::new(Work { waiting: Vec::new(), seen: FxHashSet::default(), busy: 0, round: Round::default() }),
+            work: Mutex::new(Work { waiting: Vec::new(), seen: FxHashSet::default(), busy: 0, round: Round { is_whole: redo.is_live(), ..Round::default() } }),
             changed: Condvar::new(),
         };
         round.work.lock().unwrap().add(roots.iter().map(|root| kept(*root)));
@@ -149,8 +157,46 @@ impl Made {
             let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
             self.data.insert(one.name.clone(), KnownData { data: one, digest, order });
         }
-        self.shapes.extend(round.shapes);
+        if round.is_whole {
+            self.types_in_source.clear();
+        }
+        self.types_in_source.extend(round.types.keys().cloned());
+        self.types.extend(round.types);
         (functions, data)
+    }
+
+    /// The project's types as the player's values have them.
+    pub fn types<'db>(&self) -> &Types<'db> {
+        // SAFETY: as `in_round`.
+        unsafe { mem::transmute::<&Types<'static>, &Types<'db>>(&self.types) }
+    }
+
+    /// Statics of the project that the player has, and the round's code uses.
+    pub fn statics(&self, round: &Round) -> Vec<StaticId> {
+        let is_static = |instance: &KeptInstance| match instance.what {
+            What::Static(id) if self.pieces.contains_key(instance) => Some(id),
+            _ => None,
+        };
+        round.pieces.keys().filter_map(is_static).collect()
+    }
+
+    /// The values the player's code puts behind a `dyn`.
+    pub fn boxed<'a, 'db: 'a>(&'a self) -> impl Iterator<Item = &'a Boxed<'db>> {
+        // SAFETY: as `in_round`.
+        self.pieces.values().flat_map(|piece| &piece.boxed).map(|one| unsafe { mem::transmute::<&Boxed<'static>, &Boxed<'db>>(one) })
+    }
+
+    /// Forgets what only an older source had: for a program that starts anew,
+    /// from `roots`.
+    pub fn forget_old(&mut self, roots: &[Instance<'_>]) {
+        let mut waiting: Vec<KeptInstance> = roots.iter().map(|root| kept(*root)).collect();
+        let mut used: FxHashSet<KeptInstance> = waiting.iter().copied().collect();
+        while let Some(next) = waiting.pop() {
+            let needs = self.pieces.get(&next).into_iter().flat_map(|piece| &piece.needs);
+            waiting.extend(needs.copied().filter(|need| used.insert(*need)));
+        }
+        self.pieces.retain(|instance, _| used.contains(instance));
+        self.types.retain(|name, _| self.types_in_source.contains(name));
     }
 
     /// Everything the program needs, for a new player.
@@ -167,9 +213,21 @@ impl Made {
     /// The types whose values in the player look different from what the
     /// round's code expects.
     pub fn reshaped(&self, round: &Round) -> Vec<String> {
-        let mut found: Vec<String> = round.shapes.iter().filter(|(name, new)| self.shapes.get(*name).is_some_and(|old| old != *new)).map(|(name, _)| name.clone()).collect();
+        let mut found: Vec<String> = round.types.iter().filter(|(name, new)| self.types.get(*name).is_some_and(|old| old.shape != new.shape)).map(|(name, _)| name.clone()).collect();
         found.sort_unstable();
         found
+    }
+}
+
+impl Round {
+    pub fn types<'db>(&self) -> &Types<'db> {
+        // SAFETY: as `in_round`.
+        unsafe { mem::transmute::<&Types<'static>, &Types<'db>>(&self.types) }
+    }
+
+    /// The code it made, of a round that nobody keeps.
+    pub fn into_parts(self) -> (Vec<Function>, Vec<Data>) {
+        (self.functions.into_iter().map(Arc::unwrap_or_clone).collect(), self.data.into_iter().map(Arc::unwrap_or_clone).collect())
     }
 }
 
@@ -256,10 +314,13 @@ impl Making<'_> {
         hir::attach_db(&db, || {
             let world: World<'_> = World::new(&db, self.source.program, self.source.live.iter().copied(), self.source.compiled);
             while let Some(instance) = self.next() {
-                let made: Outcome = self.make(&world, in_round(instance));
+                // A panic past here would leave the other threads waiting for
+                // this piece.
+                let made: Outcome = caught(|| Ok(self.make(&world, in_round(instance)))).unwrap_or_else(|why| self.kept_old(instance, why));
                 on_more(self.finish(instance, made));
             }
-            self.work.lock().unwrap().round.shapes.extend(world.live_shapes());
+            let types: Vec<OwnType<'_>> = world.own_types();
+            self.work.lock().unwrap().round.types.extend(types.into_iter().map(|one| (one.name.clone(), kept_type(one))));
         });
     }
 
@@ -285,6 +346,16 @@ impl Making<'_> {
         }
     }
 
+    /// What becomes of a piece that rust-analyzer panics about. It does when
+    /// the source has the function or a type of it no more: then only old code
+    /// calls it, and it stays as it is.
+    fn kept_old(&self, instance: KeptInstance, why: Refusal) -> Outcome {
+        match self.made.pieces.get(&instance) {
+            Some(old) => Outcome { piece: None, failed: None, old_needs: old.needs.clone() },
+            None => Outcome { piece: None, failed: Some(Failed { name: "a function".to_string(), why, function: None, is_live: true, has_old: false, instance }), old_needs: Vec::new() },
+        }
+    }
+
     fn make<'db>(&self, world: &World<'db>, instance: Instance<'db>) -> Outcome {
         let about = About::of(world, &instance);
         let old: Option<&Piece> = self.made.pieces.get(&kept(instance));
@@ -304,7 +375,8 @@ impl Making<'_> {
         };
         let piece = made.ok().map(|made| {
             let needs: Vec<KeptInstance> = made.needs.iter().filter_map(|need| match need { Need::Code(instance) => Some(kept(*instance)) }).collect();
-            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
+            let boxed: Vec<Boxed<'static>> = made.boxed.into_iter().map(kept_boxed).collect();
+            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), bodies: about.bodies, is_settled: about.is_settled, is_old: failed.is_some() };
             let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
             let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
             (piece, is_new, data)
@@ -382,15 +454,7 @@ struct RoundBodies<'a, 'db> {
 impl<'db> RoundBodies<'_, 'db> {
     /// `None`: no source has this one.
     fn of(&self, instance: &Instance<'db>) -> Result<Option<Arc<Built<'db>>>, Refusal> {
-        let key: BodyKey<'db> = match instance.what {
-            What::Function(id) => BodyKey::Function(id),
-            What::Closure(id) => BodyKey::Closure(id),
-            What::Const(id) => BodyKey::Const(id),
-            What::Static(id) => BodyKey::Static(id),
-            What::Promoted { of, .. } => of,
-            _ => return Ok(None),
-        };
-        self.find(key).map(Some)
+        instance.what.body().map(|key| self.find(key)).transpose()
     }
 
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
@@ -442,6 +506,16 @@ fn kept(instance: Instance<'_>) -> KeptInstance {
     // in `collect_ty_garbage`, which Rinko never calls, and numbers it never
     // gives to another item (`revisions = usize::MAX`).
     unsafe { mem::transmute(instance) }
+}
+
+pub fn kept_type(of: OwnType<'_>) -> OwnType<'static> {
+    // SAFETY: as `kept`.
+    unsafe { mem::transmute(of) }
+}
+
+fn kept_boxed(of: Boxed<'_>) -> Boxed<'static> {
+    // SAFETY: as `kept`.
+    unsafe { mem::transmute(of) }
 }
 
 fn in_round<'db>(instance: KeptInstance) -> Instance<'db> {

@@ -30,7 +30,8 @@ pub fn watch(report: impl Fn(Panic) + Sync + Send + 'static) {
     panic::set_hook(Box::new(move |info| {
         let panic: Panic = described(info);
         if IS_QUIET.get() {
-            CAUGHT.set(Some(panic));
+            // One that follows from another says less.
+            CAUGHT.with_borrow_mut(|caught| _ = caught.get_or_insert(panic));
             return;
         }
         LAST.set(Some(panic.clone()));
@@ -79,6 +80,7 @@ pub fn rinko_take_hook() -> Hook {
 /// Runs `what`. When it panics: what it said, and no hook hears of it.
 pub fn caught_quietly(what: impl FnOnce()) -> Result<(), Panic> {
     IS_QUIET.set(true);
+    CAUGHT.set(None);
     let ended = panic::catch_unwind(AssertUnwindSafe(what));
     IS_QUIET.set(false);
     ended.map_err(|_| CAUGHT.take().unwrap_or_default())

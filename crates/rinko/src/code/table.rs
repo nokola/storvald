@@ -6,6 +6,7 @@
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{InstBuilder, Value};
+use hir_def::HasModule;
 use hir_def::attrs::AttrFlags;
 use hir_ty::next_solver::{TraitRef, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
@@ -15,6 +16,7 @@ use rustc_type_ir::inherent::{IntoKind, Ty as _};
 use super::held::Held;
 use super::maker::{Done, Maker};
 use super::shape::Shape;
+use super::Boxed;
 use crate::world::{Instance, Resolved, TableEntry, TypeLayout, What};
 
 /// Where in each table the value's size and alignment are.
@@ -92,7 +94,23 @@ impl<'db> Maker<'_, 'db> {
             _ => (self.one(from)?, None),
         };
         let extra: Value = self.extra_of(from_behind, to_behind, before)?;
+        if before.is_none() && matches!(from.of.ty.kind(), TyKind::Adt(..)) {
+            self.note_boxed(from_behind, to_behind)?;
+        }
         Ok(Held::two(address, extra, to))
+    }
+
+    /// Remembers a value that nothing but its table knows the type of.
+    fn note_boxed(&mut self, from: Ty<'db>, to: Ty<'db>) -> Done<()> {
+        let (ty, to): (Ty<'db>, Ty<'db>) = self.different_ends(from, to)?;
+        if matches!(to.kind(), TyKind::Dynamic(..)) {
+            let of = self.world.principal(to).map(|of| (of.def_id.0.krate(self.world.db), self.world.trait_name(of.def_id.0)));
+            let boxed = Boxed { ty, of, by: self.world.crate_of(&self.instance) };
+            if !self.links.boxed.contains(&boxed) {
+                self.links.boxed.push(boxed);
+            }
+        }
+        Ok(())
     }
 
     /// What a pointer, or a struct around one (`Rc`), points at.

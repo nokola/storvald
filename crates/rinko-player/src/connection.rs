@@ -217,7 +217,13 @@ impl Player {
     fn take_change(&self, change: Change) {
         let mut state = self.state();
         if state.wake.is_none() {
+            let has_values: bool = state.is_running && !change.convert.is_empty();
             drop(state);
+            if has_values {
+                // The code that runs now has them, and nothing can wait for it.
+                self.tell(FromPlayer::ValuesLost { change: change.number, why: "a change came while the program had no frames".into() });
+                return;
+            }
             let is_in: bool = self.apply(change);
             self.change_state(|state| state.has_new_code |= is_in);
             return;
@@ -250,13 +256,30 @@ impl Player {
         }
     }
 
-    /// Puts a change in place and answers. Whether it is in.
-    fn apply(&self, change: Change) -> bool {
+    /// Puts a change in place, converts what the program holds, and answers.
+    /// Whether the change is in.
+    fn apply(&self, mut change: Change) -> bool {
         let number: u64 = change.number;
+        let convert: Vec<String> = mem::take(&mut change.convert);
         let why_not: Option<String> = self.program().apply(change).err();
         let is_in: bool = why_not.is_none();
-        self.tell(FromPlayer::Applied { change: number, why_not });
+        self.tell(match self.convert(if is_in { &convert } else { &[] }) {
+            Ok(()) => FromPlayer::Applied { change: number, why_not },
+            Err(why) => FromPlayer::ValuesLost { change: number, why },
+        });
         is_in
+    }
+
+    /// Calls the functions that make new values of old ones. The first that
+    /// panics is the last.
+    fn convert(&self, names: &[String]) -> Result<(), String> {
+        for name in names {
+            let address: usize = self.program().function(name).ok_or_else(|| format!("there is no live function `{name}`"))?;
+            // SAFETY: Rinko names only functions of this shape here.
+            let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
+            panics::caught_quietly(|| _ = function()).map_err(|panic| panic.message)?;
+        }
+        Ok(())
     }
 
     /// Runs a live function to its end and answers. Returns the exit code.

@@ -1765,6 +1765,7 @@ dependencies = [
  "rinko-player",
  "rustc-demangle",
  "rustc-hash 2.1.5",
+ "rustc-stable-hash",
  "rustc_apfloat",
  "salsa",
  "semver",

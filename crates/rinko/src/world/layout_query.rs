@@ -24,16 +24,20 @@ use hir_def::{AdtId, EnumId, HasModule as _, StructId, VariantId};
 use hir_ty::consteval::try_const_usize;
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::infer::DbInternerInferExt;
-use hir_ty::next_solver::infer::traits::ObligationCause;
-use hir_ty::next_solver::{DbInterner, GenericArgs, StoredTy, Ty, TyKind, TypingMode};
+use hir_ty::next_solver::{DbInterner, EarlyBinder, GenericArgs, StoredTy, Ty, TyKind, TypingMode};
 use hir_ty::representability::{Representability, representability};
 use hir_ty::traits::StoredParamEnvAndCrate;
 use rustc_index::IndexVec;
-use rustc_layout::{AddressSpace, Align, Integer, IntegerType, LayoutCalculator, LayoutCalculatorError, NicheOptimizations, ReprFlags, ReprOptions, StructKind, TargetDataLayout};
+use rustc_index::bit_set::BitMatrix;
+use rustc_layout::{AddressSpace, Align, FieldsShape, Integer, IntegerType, LayoutCalculator, LayoutCalculatorError, NicheOptimizations, ReprFlags, ReprOptions, Size, StructKind, TargetDataLayout, VariantLayout, Variants};
 use rustc_type_ir::TypeVisitableExt as _;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
+use super::fill::fill;
+use super::futures::{CoroutineId, kept_of};
 use super::layout_plain;
+use crate::build::{FIRST_WAIT, state_type};
+use crate::steps::Kept;
 
 /// A variant's place among its enum's, from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -136,6 +140,7 @@ impl<'db> Query<'db> {
                 let captured = captured.ok_or_else(|| NoLayout::new("it is not known what the closure holds"))?;
                 self.fields_in_a_row(captured.as_slice(), StructKind::AlwaysSized)
             }
+            TyKind::Coroutine(id, args) => self.future(id.0, args),
             TyKind::Array(item, count) => {
                 let count: u128 = try_const_usize(self.db, count).ok_or_else(|| NoLayout::new("its length can't be worked out"))?;
                 Ok(self.calculator.layout_of_array_like::<_, _, ()>(&*self.of_part(item)?, Some(count as u64))?)
@@ -147,6 +152,40 @@ impl<'db> Query<'db> {
 
     pub fn of_part(&self, ty: Ty<'db>) -> Result<Arc<Layout>, NoLayout> {
         layout_of(self.db, ty.store(), self.env.clone())
+    }
+
+    /// The future of an `async` block: what it captured, its state, and the
+    /// locals it keeps. Those that are never needed at the same time share
+    /// their memory.
+    fn future(&self, id: CoroutineId<'db>, args: GenericArgs<'db>) -> Result<Layout, NoLayout> {
+        let kept: Arc<Kept> = kept_of(self.db, id)?;
+        let interner: DbInterner<'db> = DbInterner::new_no_crate(self.db);
+        let captured = args.as_coroutine().tupled_upvars_ty().as_tuple();
+        let captured = captured.ok_or_else(|| NoLayout::new("it is not known what the `async` block holds"))?;
+        let captured: Vec<Arc<Layout>> = captured.iter().map(|ty| self.of_part(ty)).collect::<Result<_, _>>()?;
+        let of_kept = |ty: &StoredTy| self.of_part(EarlyBinder::bind(ty.as_ref()).instantiate(interner, args).skip_norm_wip());
+        let locals: Vec<Arc<Layout>> = kept.types.iter().map(of_kept).collect::<Result<_, _>>()?;
+        let state: Arc<Layout> = self.of_part(state_type(interner))?;
+
+        let state: &Layout = &state;
+        let captured: Vec<&Layout> = captured.iter().map(|field| &**field).collect();
+        let locals: Vec<&Layout> = locals.iter().map(|local| &**local).collect();
+        // Where it does not wait it holds none of them.
+        let mut at_states: IndexVec<VariantIndex, IndexVec<FieldIndex, usize>> = (0..FIRST_WAIT).map(|_| IndexVec::new()).collect();
+        at_states.extend(kept.at_waits.iter().map(|here| here.iter().map(|&local| local as usize).collect()));
+        let mut together: BitMatrix<usize, usize> = BitMatrix::new(locals.len(), locals.len());
+        for &(one, other) in &kept.together {
+            together.insert(one as usize, other as usize);
+            together.insert(other as usize, one as usize);
+        }
+        let layout: Layout = self.calculator.layout_of_coroutine(
+            &locals.iter().collect::<IndexVec<usize, _>>(),
+            captured.iter().collect(),
+            &at_states,
+            &together,
+            |_| &state,
+        )?;
+        Ok(with_kept_fields(layout, &kept, captured.iter().any(|field| field.uninhabited)))
     }
 
     fn fields_in_a_row(&self, types: &[Ty<'db>], kind: StructKind) -> Result<Layout, NoLayout> {
@@ -257,7 +296,31 @@ impl<'db> Query<'db> {
     /// With the types that `T::Item` and the like stand for.
     fn without_aliases(&self, ty: Ty<'db>) -> Ty<'db> {
         let infcx = DbInterner::new_with(self.db, self.env.krate).infer_ctxt().build(TypingMode::PostAnalysis);
-        infcx.at(&ObligationCause::dummy(), self.env.param_env(self.db)).deeply_normalize(ty).unwrap_or(ty)
+        fill(&infcx, self.env.as_ref(self.db), ty, GenericArgs::empty()).unwrap_or(ty)
+    }
+}
+
+/// The calculator gives each state fields of its own. Here all of them are the
+/// future's: whatever its state, a local is at one place.
+fn with_kept_fields(layout: Layout, kept: &Kept, uninhabited: bool) -> Layout {
+    let own_count: usize = layout.fields.count();
+    let mut offsets: IndexVec<FieldIndex, Size> = (0..own_count).map(|field| layout.fields.offset(field)).collect();
+    offsets.resize(own_count + kept.types.len(), Size::ZERO);
+    if let Variants::Multiple { variants, .. } = &layout.variants {
+        for (wait, here) in kept.at_waits.iter().enumerate() {
+            let state: &VariantLayout<FieldIndex> = &variants[VariantIndex(FIRST_WAIT as usize + wait)];
+            for (&local, &offset) in here.iter().zip(&state.field_offsets) {
+                offsets[FieldIndex(own_count + local as usize)] = offset;
+            }
+        }
+    }
+    let mut in_order: Vec<FieldIndex> = offsets.indices().collect();
+    in_order.sort_by_key(|&field| offsets[field]);
+    Layout {
+        fields: FieldsShape::Arbitrary { offsets, in_memory_order: IndexVec::from_raw(in_order) },
+        variants: Variants::Single { index: VariantIndex(0) },
+        uninhabited,
+        ..layout
     }
 }
 

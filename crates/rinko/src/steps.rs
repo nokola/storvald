@@ -10,10 +10,10 @@
 //! `World::fill` puts the real types in.
 
 use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
-use hir_ty::next_solver::{Const, GenericArgs, Ty};
+use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
 use smallvec::SmallVec;
 
-use crate::world::ClosureId;
+use crate::world::BodyKey;
 
 /// A function, a closure, or what gives a constant or a static its value.
 #[derive(Clone, Debug)]
@@ -27,8 +27,10 @@ pub struct Steps<'db> {
     pub blocks: Vec<Block<'db>>,
     /// How many drop flags the steps use (`FlagId`). All start false.
     pub flag_count: usize,
-    /// Closures written inside this function.
-    pub closures: Vec<ClosureId<'db>>,
+    /// The closures and `async` blocks written inside this function.
+    pub closures: Vec<BodyKey<'db>>,
+    /// What steps and calls name as `at_panic`.
+    pub cleanups: Vec<Cleanup<'db>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -41,6 +43,9 @@ pub struct BlockId(pub u32);
 /// moved on only some of the ways here still has to be dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FlagId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CleanupId(pub u32);
 
 pub const RETURNED: LocalId = LocalId(0);
 pub const START: BlockId = BlockId(0);
@@ -57,6 +62,22 @@ pub struct Block<'db> {
     pub steps: Vec<Step<'db>>,
     pub end: End<'db>,
     pub end_span: Span,
+    /// As `Step::at_panic`, for a call or a drop at the end. Leaves out what
+    /// the call takes, and what is dropped.
+    pub end_at_panic: Option<CleanupId>,
+}
+
+/// A value to drop when a panic leaves the function, and the one after it.
+///
+/// Only for what other code can notice: a `RefMut`, a `MutexGuard`, a file. A
+/// value that only holds memory is left behind.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Cleanup<'db> {
+    /// A local, or a field of one. Never behind a pointer.
+    pub place: Place<'db>,
+    /// Drops it only when this says that it still holds a value.
+    pub flag: Option<FlagId>,
+    pub then: Option<CleanupId>,
 }
 
 /// Where in the source something comes from, for a panic's message.
@@ -72,9 +93,20 @@ pub struct Span {
 pub struct Step<'db> {
     pub kind: StepKind<'db>,
     pub span: Span,
+    /// What to drop first when the step panics: an index out of bounds, a
+    /// number that grows too large. `None`: nothing.
+    pub at_panic: Option<CleanupId>,
+}
+
+impl<'db> Step<'db> {
+    /// A step that can't panic, or with nothing to drop then.
+    pub fn new(kind: StepKind<'db>, span: Span) -> Step<'db> {
+        Step { kind, span, at_panic: None }
+    }
 }
 
 #[derive(Clone, Debug)]
+#[expect(clippy::large_enum_variant, reason = "nearly every step is the large one")]
 pub enum StepKind<'db> {
     /// Works `value` out and writes it over the bytes of `to`. Drops nothing:
     /// what was there before was dropped by an `End::Drop`, or was never set.
@@ -300,6 +332,31 @@ pub struct Built<'db> {
     /// `&[1, 2, 3]` and the like: each as the steps that make the value,
     /// with no parameter. `Constant::Promoted` is its address.
     pub promoted: Vec<Steps<'db>>,
+    /// Only for the body of an `async` block: `steps` is its `Future::poll`.
+    pub coroutine: Option<Coroutine<'db>>,
+}
+
+/// What an `async` block needs beside its `poll`.
+///
+/// Its fields: what it captured, then its state, a `u32`, then `Kept::types`.
+#[derive(Clone, Debug)]
+pub struct Coroutine<'db> {
+    /// Drops the future behind its one parameter, a `*mut`.
+    pub at_drop: Steps<'db>,
+    pub kept: Kept,
+}
+
+/// The variables of an `async` block that a future keeps while it waits.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Kept {
+    /// As the function around it has them, with its own parameters.
+    pub types: Vec<StoredTy>,
+    /// For each place where it waits, those it needs later: indexes into
+    /// `types`.
+    pub at_waits: Vec<Vec<u32>>,
+    /// Pairs that can hold a value at the same time. All others may share
+    /// their memory.
+    pub together: Vec<(u32, u32)>,
 }
 
 impl<'db> Place<'db> {

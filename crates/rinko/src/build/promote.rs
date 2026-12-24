@@ -6,13 +6,16 @@
 //! rustc_const_eval (MIT or Apache-2.0).
 
 use hir_def::expr_store::path::Path;
-use hir_def::hir::{Array, BinaryOp as WrittenOp, ArithOp, ClosureKind, Expr, ExprId, LogicOp, RecordSpread, UnaryOp};
+use hir_def::hir::{ArithOp, Array, BinaryOp as WrittenOp, BindingAnnotation, ClosureKind, Expr, ExprId, LogicOp, PatId, RecordSpread, UnaryOp};
 use hir_def::type_ref::Rawness;
-use hir_def::{AdtId, ConstId, DefWithBodyId, ItemContainerId, Lookup, VariantId};
+use hir_def::signatures::{FnFlags, FunctionSignature};
+use hir_def::src::HasSource;
+use hir_def::{AdtId, CallableDefId, ConstId, DefWithBodyId, HasModule, ItemContainerId, Lookup, VariantId};
 use hir_ty::next_solver::{Ty, TyKind};
 use hir_ty::{Adjust, AutoBorrow};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
+use syntax::ast::{AstNode as _, HasAttrs as _};
 
 use super::names::Meaning;
 use super::places::Spot;
@@ -44,6 +47,16 @@ impl<'db> Builder<'db> {
             self.promoted_exprs.insert(value, index);
         }
         Ok((value == place).then(|| self.promoted_exprs[&value]))
+    }
+
+    /// As `promote`, of a value that these patterns take apart: a `ref` in one
+    /// is a `&`.
+    pub fn promote_for(&mut self, value: Adjusted, patterns: impl Iterator<Item = PatId> + Clone) -> Done<()> {
+        let any = |which| patterns.clone().any(|pat| self.says_ref(pat, &[which]));
+        if any(BindingAnnotation::Ref) && !any(BindingAnnotation::RefMut) {
+            self.promote(value, Mutability::Not)?;
+        }
+        Ok(())
     }
 
     /// Where the value of an expression is that `promote` made apart.
@@ -82,7 +95,7 @@ impl<'db> Builder<'db> {
     }
 
     /// Whether an expression gives the same value each time, runs no function
-    /// and can't fail.
+    /// that `core` does not name for it, and can't fail.
     fn is_constant(&mut self, expr: Adjusted) -> Done<bool> {
         if expr.count > 0 {
             let inner: Adjusted = expr.without_last();
@@ -109,7 +122,10 @@ impl<'db> Builder<'db> {
                 RecordSpread::Expr(rest) => self.is_constant(Adjusted::fully(self, rest))?,
                 RecordSpread::FieldDefaults => false,
             } && self.are_constant(fields.iter().map(|field| field.expr))?),
-            Expr::Call { callee, args } if self.is_constructor(*callee) => self.are_constant(args.iter().copied()),
+            Expr::Call { callee, args } => {
+                let is_constant: bool = self.are_constant(args.iter().copied())?;
+                Ok(is_constant && (self.is_constructor(*callee) || self.is_promotable(*callee)))
+            }
             &Expr::Field { expr: whole, .. } => {
                 let whole = Adjusted::fully(self, whole);
                 let is_union: bool = matches!(
@@ -138,6 +154,16 @@ impl<'db> Builder<'db> {
             Expr::Closure { closure_kind: ClosureKind::Closure, .. } => Ok(self.captured(expr.id).next().is_none()),
             _ => Ok(false),
         }
+    }
+
+    /// Whether a call of this function is a constant expression too. `core`
+    /// says so for a few: `size_of`, `RangeInclusive::new`.
+    fn is_promotable(&self, callee: ExprId) -> bool {
+        let TyKind::FnDef(id, _) = self.type_of(Adjusted::plain(callee)).kind() else { return false };
+        let CallableDefId::FunctionId(id) = id.0 else { return false };
+        id.krate(self.db).data(self.db).origin.is_lang()
+            && FunctionSignature::of(self.db, id).flags.contains(FnFlags::CONST)
+            && id.lookup(self.db).source(self.db).value.attrs().any(|attr| attr.syntax().text() == "#[rustc_promotable]")
     }
 
     fn are_constant(&mut self, exprs: impl Iterator<Item = ExprId>) -> Done<bool> {

@@ -82,7 +82,6 @@ fn run(program: &Program, made: Made, player: &Path, folder: &Path, is_shown: bo
             Verdict::Refused(why)
         }
         Ended::Not(why) => first_refused.map_or(Verdict::Broken(why), Verdict::Refused),
-        _ if first_refused.is_some() => Verdict::Refused(first_refused.unwrap_or_default()),
         Ended::Panicked(text) => Verdict::Wrong(format!("panics: {text}")),
         Ended::With(0) => Verdict::Wrong("prints something else".into()),
         Ended::With(code) => match crash_of(code) {

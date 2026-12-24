@@ -128,6 +128,13 @@ impl Metadata {
 }
 
 impl Metadata {
+    /// The function of the package in this folder that takes new values of the
+    /// project's types, relative to its crate: `live::convert`. From its own
+    /// `[package.metadata.rinko]`.
+    pub fn convert_of(&self, folder: &Path) -> Option<&str> {
+        self.described.get(folder)?["metadata"]["rinko"]["convert"].as_str()
+    }
+
     /// Where Rinko keeps what it builds.
     pub fn own_dir(&self) -> PathBuf {
         self.target_dir.join("rinko")

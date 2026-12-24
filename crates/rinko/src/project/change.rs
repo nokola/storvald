@@ -7,7 +7,7 @@
 use std::hash::{Hash, Hasher};
 
 use rustc_hash::FxHasher;
-use syntax::ast::{self, AstNode, HasName};
+use syntax::ast::{self, AstNode};
 use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
 
 /// A file in short: enough to tell what an edit changed.

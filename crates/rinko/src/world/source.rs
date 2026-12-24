@@ -4,16 +4,19 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use base_db::FileId;
+use base_db::{Crate, FileId};
+use cfg::CfgAtom;
+use hir_def::expr_store::ExpressionStore;
 use hir_def::src::HasSource;
-use hir_def::{AdtId, DefWithBodyId, EnumId, EnumVariantId, ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ItemContainerId, Lookup, StaticId, VariantId};
-use hir_expand::HirFileId;
+use hir_def::{AdtId, DefWithBodyId, EnumId, EnumVariantId, ExpressionStoreOwnerId, FunctionId, GenericDefId, ItemContainerId, Lookup, StaticId, VariantId};
+use hir_expand::{HirFileId, InFile};
 use hir_ty::InferBodyId;
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
-use syntax::ast::{AstNode, HasAttrs, HasName};
+use syntax::ast::{self, AstNode, HasAttrs, HasName};
+use syntax::{SyntaxKind, TextRange, TextSize};
 
-use super::{Instance, World};
+use super::{ClosureId, Instance, What, World};
 use crate::steps::Span;
 
 /// A place in the source as a person reads it. Lines and columns count from 1.
@@ -134,10 +137,13 @@ impl<'db> World<'db> {
         found
     }
 
-    /// Where the function's own name is.
-    pub fn span_of_name(&self, id: FunctionId) -> Span {
-        let name = id.lookup(self.db).source(self.db).value.name();
-        name.map_or_else(Span::default, |name| Span { start: name.syntax().text_range().start().into() })
+    /// Where the function starts, after its attributes.
+    pub fn location_of_function(&self, id: FunctionId) -> Location {
+        let source = id.lookup(self.db).source(self.db);
+        let own = source.value.syntax().children_with_tokens().find(|part| !matches!(part.kind(), SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::WHITESPACE));
+        let start: TextSize = own.map_or(source.value.syntax().text_range(), |part| part.text_range()).start();
+        let place = InFile::new(source.file_id, TextRange::empty(start)).original_node_file_range_rooted(self.db);
+        location_in(self.db, place.file_id.file_id(self.db), place.range.start().into())
     }
 
     /// `#[track_caller]`, which rust-analyzer does not keep: read in the
@@ -158,14 +164,35 @@ impl<'db> World<'db> {
         of.trait_items(self.db).method_by_name(&hir_def::signatures::FunctionSignature::of(self.db, id).name)
     }
 
-    /// Whether arithmetic in this function panics when a number grows too
-    /// large. As rustc has it: in a debug build's own crates, and in the parts
-    /// of `core` that ask to be treated like their caller.
-    pub fn checks_overflow(&self, id: FunctionId) -> bool {
-        match id.krate(self.db).data(self.db).origin.is_lang() {
-            true => self.has_attribute(id, "rustc_inherit_overflow_checks"),
-            false => true,
+    /// Whether arithmetic in this piece panics when a number grows too large.
+    /// As rustc has it: in the crates of a debug build, and there also in the
+    /// parts of `core` that ask to be treated like their caller.
+    pub fn checks_overflow(&self, instance: &Instance<'db>) -> bool {
+        const ASKS: &str = "rustc_inherit_overflow_checks";
+        let goes_by_caller: bool = match instance.what {
+            What::Function(id) => self.has_attribute(id, ASKS),
+            What::Closure(id) => self.closure_has_attribute(id, ASKS),
+            _ => false,
+        };
+        match self.crate_of(instance) {
+            Some(own) if !goes_by_caller => !own.data(self.db).origin.is_lang() && self.has_debug_assertions(own),
+            _ => self.has_debug_assertions(self.krate),
         }
+    }
+
+    /// `cfg(debug_assertions)`.
+    pub fn has_debug_assertions(&self, krate: Crate) -> bool {
+        krate.cfg_options(self.db).check_atom(&CfgAtom::Flag(intern::sym::debug_assertions))
+    }
+
+    /// `#[name] |a, b| a + b`.
+    fn closure_has_attribute(&self, id: ClosureId<'db>, name: &str) -> bool {
+        let of = id.loc(self.db);
+        let (_, places) = ExpressionStore::with_source_map(self.db, of.owner.expression_store_owner(self.db));
+        let Ok(place) = places.expr_syntax(of.expr) else { return false };
+        let node = place.value.to_node(&place.file_id.parse_or_expand(self.db));
+        let Some(ast::Expr::ClosureExpr(closure)) = node.left() else { return false };
+        closure.attrs().any(|attr| attr.meta().is_some_and(|meta| meta.to_string().contains(name)))
     }
 
     pub(super) fn has_attribute(&self, id: FunctionId, name: &str) -> bool {

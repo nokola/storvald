@@ -1,0 +1,208 @@
+//! Puts real types in for parameters, associated types and `impl Trait`.
+
+use either::Either;
+use hir_def::{FunctionId, ItemContainerId, Lookup};
+use hir_ty::ImplTraitId;
+use hir_ty::ParamEnvAndCrate;
+use hir_ty::db::InternedOpaqueTyId;
+use hir_ty::next_solver::infer::InferCtxt;
+use hir_ty::next_solver::infer::traits::ObligationCause;
+use hir_ty::next_solver::obligation_ctxt::ObligationCtxt;
+use hir_ty::next_solver::{Binder, ClauseKind, Const, ConstKind, DbInterner, GenericArgs, Region, RegionKind, Ty, TyKind};
+use rustc_type_ir::inherent::{IntoKind, Term as _};
+use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeSuperFoldable, TypeVisitableExt as _};
+
+use crate::refusal::Refusal;
+
+/// `value` with `args` for the type parameters it names, as `World::fill`.
+pub fn fill<'db, T: TypeFoldable<DbInterner<'db>>>(infcx: &InferCtxt<'db>, env: ParamEnvAndCrate<'db>, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
+    value.try_fold_with(&mut Filler { infcx, env, args, depth: DebruijnIndex::ZERO })
+}
+
+struct Filler<'a, 'db> {
+    infcx: &'a InferCtxt<'db>,
+    env: ParamEnvAndCrate<'db>,
+    args: GenericArgs<'db>,
+    /// How many `for<'a>` the walk is inside of.
+    depth: DebruijnIndex,
+}
+
+/// Erases the lifetimes of every `for<'a>` around the type.
+///
+/// Needed to work out an associated type or an `impl Trait` that names one:
+/// rust-analyzer takes only whole types there.
+struct BoundEraser<'db> {
+    interner: DbInterner<'db>,
+    depth: DebruijnIndex,
+}
+
+impl<'db> TypeFolder<DbInterner<'db>> for BoundEraser<'db> {
+    fn cx(&self) -> DbInterner<'db> {
+        self.interner
+    }
+
+    fn fold_binder<T: TypeFoldable<DbInterner<'db>>>(&mut self, bound: Binder<'db, T>) -> Binder<'db, T> {
+        self.depth.shift_in(1);
+        let bound = bound.super_fold_with(self);
+        self.depth.shift_out(1);
+        bound
+    }
+
+    fn fold_region(&mut self, region: Region<'db>) -> Region<'db> {
+        match region.kind() {
+            RegionKind::ReBound(BoundVarIndexKind::Bound(of), _) if of >= self.depth => Region::new_erased(self.interner),
+            _ => region,
+        }
+    }
+}
+
+impl<'db> Filler<'_, 'db> {
+    fn missing(&self, what: impl std::fmt::Debug) -> Refusal {
+        Refusal::anywhere(format!("a type parameter nothing gives: {what:?} of {:?}", self.args))
+    }
+}
+
+/// An `impl Trait` that a trait's function returns, or an `async` one's future.
+/// It is another type in each `impl`.
+///
+/// Needed because rust-analyzer gives the one of the trait's own body for all
+/// of them.
+impl<'db> Filler<'_, 'db> {
+    /// The `impl`'s type for it. `None`: `ty` is something else, or the `impl`
+    /// leaves the trait's own body as it is.
+    fn of_impl(&self, ty: Ty<'db>) -> Result<Option<Ty<'db>>, Refusal> {
+        let db = self.infcx.interner.db;
+        let Some((id, args)) = opaque(ty) else { return Ok(None) };
+        let ImplTraitId::ReturnTypeImplTrait(function, _) = id.loc(db) else { return Ok(None) };
+        let ItemContainerId::TraitId(_) = function.lookup(db).container else { return Ok(None) };
+        let (Either::Left(found), found_args) = db.lookup_impl_method(self.env, function, args) else { return Ok(None) };
+        if found == function {
+            return Ok(None);
+        }
+        let (declared, written) = (self.output(function, args), self.output(found, found_args));
+        let found: Option<Ty<'db>> = self.find_opposite(id, declared, written)?;
+        found.map(Some).ok_or_else(|| Refusal::anywhere(format!("a type it can't work out: {ty:?}")))
+    }
+
+    fn output(&self, id: FunctionId, args: GenericArgs<'db>) -> Ty<'db> {
+        let signature = self.infcx.interner.db.callable_item_signature(id.into());
+        signature.instantiate(self.infcx.interner, args).skip_norm_wip().skip_binder().output()
+    }
+
+    /// Goes through both types side by side, and gives the part of `written`
+    /// that is where `declared` has `wanted`.
+    fn find_opposite(&self, wanted: InternedOpaqueTyId<'db>, declared: Ty<'db>, written: Ty<'db>) -> Result<Option<Ty<'db>>, Refusal> {
+        if !declared.has_opaque_types() {
+            return Ok(None);
+        }
+        let Some((id, args)) = opaque(declared) else {
+            for (declared, written) in types_in(declared).into_iter().zip(types_in(written)) {
+                if let Some(found) = self.find_opposite(wanted, declared, written)? {
+                    return Ok(Some(found));
+                }
+            }
+            return Ok(None);
+        };
+        if id == wanted {
+            return Ok(Some(written));
+        }
+        // `impl Iterator<Item = impl Display>`: the second one is what the
+        // first one's `Item` is.
+        for clause in id.predicates(self.infcx.interner.db).iter_instantiated_copied(self.infcx.interner, args.as_slice()) {
+            let ClauseKind::Projection(item) = clause.skip_norm_wip().kind().skip_binder() else { continue };
+            let Some(declared) = item.term.as_type().filter(|ty| ty.has_opaque_types()) else { continue };
+            let written: Ty<'db> = item.projection_term.with_replaced_self_ty(self.infcx.interner, written).expect_ty().to_ty(self.infcx.interner);
+            let written: Ty<'db> = fill(self.infcx, self.env, written, GenericArgs::empty())?;
+            if let Some(found) = self.find_opposite(wanted, declared, written)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn opaque<'db>(ty: Ty<'db>) -> Option<(InternedOpaqueTyId<'db>, GenericArgs<'db>)> {
+    match ty.kind() {
+        TyKind::Alias(alias) => match alias.kind {
+            AliasTyKind::Opaque { def_id } => Some((def_id.0, alias.args)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The types that a type is made of.
+fn types_in<'db>(ty: Ty<'db>) -> Vec<Ty<'db>> {
+    match ty.kind() {
+        TyKind::Adt(_, args) => args.types().collect(),
+        TyKind::Tuple(items) => items.iter().collect(),
+        TyKind::Ref(_, to, _) | TyKind::RawPtr(to, _) => vec![to],
+        TyKind::Array(item, _) | TyKind::Slice(item) => vec![item],
+        TyKind::FnPtr(types, _) => types.skip_binder().inputs_and_output.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
+    type Error = Refusal;
+
+    fn cx(&self) -> DbInterner<'db> {
+        self.infcx.interner
+    }
+
+    fn try_fold_binder<T: TypeFoldable<DbInterner<'db>>>(&mut self, bound: Binder<'db, T>) -> Result<Binder<'db, T>, Refusal> {
+        self.depth.shift_in(1);
+        let bound = bound.try_super_fold_with(self);
+        self.depth.shift_out(1);
+        bound
+    }
+
+    fn try_fold_ty(&mut self, ty: Ty<'db>) -> Result<Ty<'db>, Refusal> {
+        match ty.kind() {
+            TyKind::Param(param) => self.args.as_slice().get(param.index as usize).and_then(|arg| arg.ty()).ok_or_else(|| self.missing(param)),
+            TyKind::Alias(..) => {
+                let ty: Ty<'db> = ty.try_super_fold_with(self)?.fold_with(&mut BoundEraser { interner: self.cx(), depth: DebruijnIndex::ZERO });
+                if let Some(found) = self.of_impl(ty)? {
+                    return self.try_fold_ty(found);
+                }
+                let mut ocx = ObligationCtxt::new(self.infcx);
+                let found: Ty<'db> = ocx
+                    .structurally_normalize_ty(&ObligationCause::dummy(), self.env.param_env, ty)
+                    .map_err(|_| Refusal::anywhere(format!("a type it can't work out: {ty:?}")))?
+                    .replace_infer_with_error(self.cx());
+                if found == ty || found.references_non_lt_error() {
+                    return Err(Refusal::anywhere(format!("a type it can't work out: {ty:?}")));
+                }
+                self.try_fold_ty(found)
+            }
+            TyKind::Error(_) => Err(Refusal::anywhere("a type that does not compile")),
+            _ => ty.try_super_fold_with(self),
+        }
+    }
+
+    fn try_fold_const(&mut self, value: Const<'db>) -> Result<Const<'db>, Refusal> {
+        match value.kind() {
+            ConstKind::Param(param) => self.args.as_slice().get(param.index as usize).and_then(|arg| arg.konst()).ok_or_else(|| self.missing(param)),
+            ConstKind::Unevaluated(_) => {
+                let value: Const<'db> = value.try_super_fold_with(self)?.fold_with(&mut BoundEraser { interner: self.cx(), depth: DebruijnIndex::ZERO });
+                let mut ocx = ObligationCtxt::new(self.infcx);
+                let found: Const<'db> = ocx
+                    .structurally_normalize_const(&ObligationCause::dummy(), self.env.param_env, value)
+                    .map_err(|_| Refusal::anywhere(format!("a constant in a type it can't work out: {value:?}")))?;
+                match found.is_error() || found.is_ct_infer() {
+                    true => Err(Refusal::anywhere(format!("a constant in a type it can't work out: {value:?}"))),
+                    false => Ok(found),
+                }
+            }
+            _ => value.try_super_fold_with(self),
+        }
+    }
+
+    fn try_fold_region(&mut self, region: Region<'db>) -> Result<Region<'db>, Refusal> {
+        Ok(match region.kind() {
+            // The callers of `fill` take a function's type out of its own `for`.
+            RegionKind::ReBound(BoundVarIndexKind::Bound(of), _) if of < self.depth => region,
+            _ => Region::new_erased(self.cx()),
+        })
+    }
+}

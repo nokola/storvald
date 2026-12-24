@@ -38,7 +38,7 @@ impl<'db> Maker<'_, 'db> {
                 };
                 return Ok(Held::one(self.int(ty, bits), to));
             }
-            Variants::Multiple { tag, tag_field, tag_encoding, .. } => (*tag, *tag_field, tag_encoding.clone()),
+            Variants::Multiple { tag, tag_field, tag_encoding, .. } => (*tag, *tag_field, *tag_encoding),
         };
         let at: u64 = of.layout.fields.offset(tag_field.index()).bytes();
         let tag_value: Value = self.scalar_at(held, at, super::shape::type_of(tag, self.world.data_layout()))?;

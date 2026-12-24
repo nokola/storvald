@@ -36,7 +36,7 @@ impl<'db> Maker<'_, 'db> {
             }
             "type_name" => {
                 let ty: Ty<'db> = self.asked_type(ask, 0)?;
-                let name: String = self.world.type_name(ty);
+                let name: String = self.world.type_name_to_show(ty);
                 let text: Held<'db> = self.text(&name)?;
                 self.store(ask.to, &text)?;
                 Ok(Did::It)
@@ -68,13 +68,11 @@ impl<'db> Maker<'_, 'db> {
         }
     }
 
-    /// `TypeId`: 16 bytes, different for each type.
-    ///
-    /// WARNING: not the ones rustc makes. A type's number in live code is
-    /// another one than in compiled code.
+    /// `TypeId`: 16 bytes, different for each type, and rustc's own for a type
+    /// that compiled code may have too.
     fn type_number(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let ty: Ty<'db> = self.asked_type(ask, 0)?;
-        let number: u128 = type_number_of(&self.world.type_name(ty));
+        let number: u128 = self.world.compiled_type_id(ty).unwrap_or_else(|| type_number_of(&self.world.type_identity(ty)));
         let at: crate::code::pointer::Pointer = self.stack_space(16, 16)?;
         for half in 0..2_u64 {
             let bits: Value = self.int(cranelift_codegen::ir::types::I64, number >> (half * 64) & u128::from(u64::MAX));
@@ -99,7 +97,7 @@ impl<'db> Maker<'_, 'db> {
 
     fn assert_valid(&mut self, ask: &Ask<'_, 'db>) -> Done<Did> {
         let of: TypeLayout<'db> = self.asked_layout(ask, 0)?;
-        let name: String = self.world.type_name(of.ty);
+        let name: String = self.world.type_name_to_show(of.ty);
         let text: String = match ask.name {
             _ if of.layout.is_uninhabited() => format!("attempted to instantiate uninhabited type `{name}`"),
             "assert_zero_valid" if !can_be_zero(&of) => format!("attempted to zero-initialize type `{name}`, which is invalid"),

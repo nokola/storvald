@@ -86,7 +86,7 @@ impl<'db> Builder<'db> {
             Expr::Become { .. } => Err(self.refuse("`become`")),
             Expr::Yield { .. } => Err(self.refuse("`yield`")),
             Expr::Yeet { .. } => Err(self.refuse("`do yeet`")),
-            Expr::Await { .. } => Err(self.refuse("`.await`")),
+            &Expr::Await { expr } => self.write_await(to, expr),
             Expr::Field { .. } | Expr::Index { .. } | Expr::UnaryOp { op: UnaryOp::Deref, .. } => {
                 self.write_place(to, expr)
             }

@@ -23,7 +23,7 @@ pub fn tidy<'db>(mut blocks: Vec<OpenBlock<'db>>) -> Result<Vec<Block<'db>>, Str
         let open: OpenBlock<'db> = std::mem::replace(&mut blocks[block.0 as usize], OpenBlock::new(true));
         let mut end: End<'db> = open.end.ok_or("steps that stop nowhere")?;
         for_each_target_mut(&mut end, |to| *to = new_ids[to.0 as usize]);
-        tidied.push(Block { steps: open.steps, end, end_span: open.end_span });
+        tidied.push(Block { steps: open.steps, end, end_span: open.end_span, end_at_panic: None });
     }
     Ok(tidied)
 }

@@ -1,0 +1,144 @@
+//! Which types an edit changed, and what in the program has values of them.
+
+use std::ops::ControlFlow;
+
+use base_db::Crate;
+use hir_def::{AdtId, HasModule};
+use hir_ty::next_solver::{DbInterner, Ty, TyKind};
+use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
+use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
+
+use super::Edit;
+use crate::world::{OwnType, World};
+
+pub struct Changed<'a, 'db> {
+    world: &'a World<'db>,
+    before: FxHashMap<Ty<'db>, &'a OwnType<'db>>,
+    /// The types whose values look different now, and those with such a value
+    /// in them, however deep.
+    types: FxHashSet<Ty<'db>>,
+    /// Types the source had before and has no more, or not with these
+    /// arguments.
+    gone: FxHashSet<Ty<'db>>,
+}
+
+impl<'a, 'db> Changed<'a, 'db> {
+    pub fn of(edit: &Edit<'a, 'db>) -> Changed<'a, 'db> {
+        let in_source: FxHashSet<AdtId> = declared(edit);
+        let mut gone: FxHashSet<Ty<'db>> = FxHashSet::default();
+        let mut types: FxHashSet<Ty<'db>> = FxHashSet::default();
+        for one in edit.before.values() {
+            let ty: Ty<'db> = one.definition.ty;
+            let is_same: bool = match edit.now.get(&one.name) {
+                Some(now) => now.shape == one.shape,
+                None if !in_source.contains(&one.definition.id) || !edit.world.has_right_args(ty) => {
+                    gone.insert(ty);
+                    continue;
+                }
+                // The newest code has no value of it.
+                None => edit.world.own_type(ty).is_some_and(|now| now.shape == one.shape),
+            };
+            if !is_same {
+                types.insert(ty);
+            }
+        }
+        loop {
+            let has_changed = |ty: Ty<'db>| any_in(ty, &mut |part| types.contains(&part));
+            let around = edit.before.values().map(|one| &one.definition).filter(|one| !types.contains(&one.ty));
+            let more: Vec<Ty<'db>> = around.filter(|one| one.variants.iter().flat_map(|variant| &variant.fields).any(|field| has_changed(field.ty))).map(|one| one.ty).collect();
+            if more.is_empty() {
+                return Changed { world: edit.world, before: edit.before.values().map(|one| (one.definition.ty, one)).collect(), types, gone };
+            }
+            types.extend(more);
+        }
+    }
+
+    pub fn types(&self) -> impl Iterator<Item = &'a OwnType<'db>> {
+        self.types.iter().filter_map(|ty| self.before(*ty))
+    }
+
+    /// A type of the project as it was.
+    pub fn before(&self, ty: Ty<'db>) -> Option<&'a OwnType<'db>> {
+        self.before.get(&ty).copied()
+    }
+
+    /// A name for a message. rust-analyzer knows none for a type that is gone.
+    pub fn name(&self, world: &World<'db>, ty: Ty<'db>) -> String {
+        match self.before(ty) {
+            Some(known) => known.name.clone(),
+            None if any_in(ty, &mut |part| self.is_gone(part)) => "a type that is gone".to_string(),
+            None => world.type_name(ty),
+        }
+    }
+
+    /// Whether source needs a copy of this very type to name the old one.
+    pub fn has_copy(&self, ty: Ty<'db>) -> bool {
+        self.types.contains(&ty) || self.gone.contains(&ty)
+    }
+
+    pub fn is_gone(&self, ty: Ty<'db>) -> bool {
+        self.gone.contains(&ty)
+    }
+
+    /// Whether the type names one that changed or is gone.
+    pub fn is_in(&self, ty: Ty<'db>) -> bool {
+        any_in(ty, &mut |part| self.has_copy(part))
+    }
+
+    /// Whether a value of this type has a changed one in it, and can live
+    /// from one moment to the next: it borrows nothing.
+    pub fn is_held_in(&self, ty: Ty<'db>) -> bool {
+        match ty.kind() {
+            TyKind::Adt(_, args) => args.as_slice().iter().all(|arg| arg.region().is_none()) && (self.types.contains(&ty) || args.as_slice().iter().filter_map(|arg| arg.ty()).any(|arg| self.is_held_in(arg))),
+            TyKind::Tuple(items) => items.as_slice().iter().any(|item| self.is_held_in(*item)),
+            TyKind::Array(item, _) | TyKind::Slice(item) | TyKind::RawPtr(item, _) => self.is_held_in(item),
+            TyKind::Closure(_, args) => self.is_held_in(args.as_closure().tupled_upvars_ty()),
+            TyKind::Coroutine(id, args) => {
+                // What it has while it waits.
+                let kept = self.world.kept_types(id.0, args);
+                self.is_held_in(args.as_coroutine().tupled_upvars_ty()) || kept.map_or(true, |kept| kept.into_iter().any(|one| self.is_held_in(one)))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Every struct, union and enum the project declares now, but for those
+/// inside of functions.
+fn declared(edit: &Edit<'_, '_>) -> FxHashSet<AdtId> {
+    let db = edit.world.db;
+    let modules = edit.live.iter().flat_map(|krate| hir::Crate::from(*krate).modules(db));
+    let items = modules.flat_map(|module| module.declarations(db));
+    items.filter_map(|item| if let hir::ModuleDef::Adt(adt) = item { Some(adt.into()) } else { None }).collect()
+}
+
+/// Whether `is_it` says yes to the type or to any it names.
+pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool {
+    struct Walk<'a, 'db>(&'a mut dyn FnMut(Ty<'db>) -> bool);
+    impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
+        type Result = ControlFlow<()>;
+
+        fn visit_ty(&mut self, ty: Ty<'db>) -> ControlFlow<()> {
+            match (self.0)(ty) {
+                true => ControlFlow::Break(()),
+                false => ty.super_visit_with(self),
+            }
+        }
+    }
+    ty.visit_with(&mut Walk(is_it)).is_break()
+}
+
+/// The crates of the project whose types it names.
+pub fn own_crates<'db>(world: &World<'db>, ty: Ty<'db>, to: &mut Vec<Crate>) {
+    any_in(ty, &mut |part| {
+        if let TyKind::Adt(adt, _) = part.kind()
+            && world.is_live_adt(part)
+            && let krate = adt.def_id().krate(world.db)
+            && !to.contains(&krate)
+        {
+            to.push(krate);
+        }
+        false
+    });
+}

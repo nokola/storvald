@@ -32,13 +32,13 @@ mod written;
 
 use std::sync::Arc;
 
+use base_db::Crate;
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::{Function as IrFunction, UserFuncName};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use hir_def::DefWithBodyId;
-use hir_ty::next_solver::GenericArgs;
-use hir_ty::InferBodyId;
+use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rinko_player::message::{Data, Function};
+use rustc_type_ir::inherent::IntoKind;
 
 use crate::refusal::Refusal;
 use crate::steps::{Block, Built, End, Local, Span, Steps};
@@ -65,6 +65,18 @@ pub struct Made<'db> {
     /// with several functions: its name says that it is the same.
     pub data: Vec<Data>,
     pub needs: Vec<Need<'db>>,
+    pub boxed: Vec<Boxed<'db>>,
+}
+
+/// A value the code puts behind a `Box<dyn Trait>`, an `Rc<dyn Trait>` or the
+/// like. From then on no type tells that the value is there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Boxed<'db> {
+    pub ty: Ty<'db>,
+    /// The trait, and the crate it is of. `None`: a `dyn Send`.
+    pub of: Option<(Crate, String)>,
+    /// The crate whose source puts it there. `None`: no source does.
+    pub by: Option<Crate>,
 }
 
 /// Something live that the code, or its data, refers to by name.
@@ -83,6 +95,14 @@ pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, 
             let steps: &Steps<'db> = body.promoted.get(index as usize).ok_or_else(|| Refusal::anywhere("a borrowed constant that is not there"))?;
             make_steps(world, target, bodies, instance, steps, false)
         }
+        (What::Drop(ty), Some(Built { coroutine: Some(coroutine), .. })) => {
+            // Its steps name the parameters of the function around the block.
+            let args: GenericArgs<'db> = match ty.kind() {
+                TyKind::Coroutine(_, args) => args,
+                _ => instance.args,
+            };
+            make_steps(world, target, bodies, Instance { args, ..instance }, &coroutine.at_drop, false)
+        }
         (_, Some(body)) => make_steps(world, target, bodies, instance, &body.steps, false),
         (_, None) => make_steps(world, target, bodies, instance, &written::steps(world, &instance)?, true),
     }
@@ -98,9 +118,10 @@ pub fn make_refused<'db>(world: &World<'db>, target: &Target, instance: Instance
     let steps = Steps {
         locals: types.map(|ty| Local { ty, name: None }).collect(),
         param_count: signature.params.len(),
-        blocks: vec![Block { steps: Vec::new(), end: End::Unreachable { why: Some(text.into()) }, end_span: Span::default() }],
+        blocks: vec![Block { steps: Vec::new(), end: End::Unreachable { why: Some(text.into()) }, end_span: Span::default(), end_at_panic: None }],
         flag_count: 0,
         closures: Vec::new(),
+        cleanups: Vec::new(),
     };
     make_steps(world, target, &NoBodies, instance, &steps, true)
 }
@@ -116,10 +137,7 @@ impl<'db> Bodies<'db> for NoBodies {
 fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>, is_written: bool) -> Result<Made<'db>, Refusal> {
     let signature: Signature<'db> = world.signature(&instance)?;
     let passing: Passing<'db> = Passing::new(world, target, &signature, &[])?;
-    let checks_overflow: bool = match world.body_id(instance.what) {
-        Some(InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id))) => world.checks_overflow(id),
-        _ => true,
-    };
+    let checks_overflow: bool = world.checks_overflow(&instance);
     let mut context = Context::new();
     context.func = IrFunction::with_name_signature(UserFuncName::default(), passing.signature(target)?);
     let mut builder_context = FunctionBuilderContext::new();
@@ -142,11 +160,12 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         span: Span::default(),
         links: Links::default(),
         filled: Default::default(),
+        constant_names: Default::default(),
     };
     make.body(&passing).map_err(|why| make.at_span(why))?;
     let lines: Option<LineTable> = if make.is_live() { world.line_table(&instance) } else { None };
     let Maker { bcx, links, .. } = make;
     bcx.finalize(target.config);
     let function: Function = finish::finish(target, &mut context, world.name(&instance), lines.as_ref())?;
-    Ok(Made { function, data: links.data, needs: links.needs })
+    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed })
 }

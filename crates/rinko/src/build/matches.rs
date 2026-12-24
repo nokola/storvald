@@ -21,6 +21,7 @@ use crate::steps::*;
 impl<'db> Builder<'db> {
     pub fn write_match(&mut self, to: &Place<'db>, value: ExprId, arms: &[MatchArm]) -> Done<()> {
         let value = Adjusted::fully(self, value);
+        self.promote_for(value, arms.iter().map(|arm| arm.pat))?;
         let spot: Spot<'db> = self.spot(value, Use::Later)?;
         let mut candidates: Vec<Candidate<'db>> = Vec::with_capacity(arms.len());
         for arm in arms {
@@ -160,6 +161,7 @@ impl<'db> Builder<'db> {
     /// `let pattern = value` as a condition. The caller declares the
     /// variables.
     pub fn condition_let(&mut self, pat: PatId, value: Adjusted) -> Done<()> {
+        self.promote_for(value, std::iter::once(pat))?;
         let spot: Spot<'db> = self.spot(value, Use::Later)?;
         let mut candidates = [Candidate::new(self.wanted(pat, spot)?, false)];
         let otherwise: BlockId = self.decide(&mut candidates)?;

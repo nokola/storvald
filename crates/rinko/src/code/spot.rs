@@ -65,6 +65,29 @@ impl<'db> Maker<'_, 'db> {
         Ok(spot)
     }
 
+    /// As `spot`, for a drop, which takes a reference: a field of a `packed`
+    /// struct may be at an address that none can have, and is copied first.
+    /// Nothing reads a dropped value again.
+    pub fn spot_to_drop(&mut self, place: &Place<'db>) -> Done<Spot<'db>> {
+        let mut spot: Spot<'db> = self.locals[place.local.0 as usize].clone();
+        // What the address is a multiple of, by the types around the field.
+        let mut align_bytes: u64 = u64::MAX;
+        for part in &place.path {
+            align_bytes = match part {
+                Part::Deref => u64::MAX,
+                _ => align_bytes.min(spot.of.align_bytes()),
+            };
+            spot = self.step_into(spot, *part)?;
+        }
+        let SpotForm::At(from) = spot.form else { return Ok(spot) };
+        if spot.of.align_bytes() <= align_bytes || !self.world.needs_drop(spot.of.ty) {
+            return Ok(spot);
+        }
+        let to: Pointer = self.stack_space(spot.of.size_bytes(), spot.of.align_bytes())?;
+        self.write(to, &Held::at(from, spot.of.clone()))?;
+        Ok(Spot::at(to, spot.of))
+    }
+
     fn step_into(&mut self, spot: Spot<'db>, part: Part<'db>) -> Done<Spot<'db>> {
         match part {
             Part::Deref => {

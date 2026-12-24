@@ -14,6 +14,8 @@ use triomphe::Arc;
 use vfs::file_set::FileSet;
 use vfs::{FileId, VfsPath};
 
+use rinko::build::library::readable;
+
 use crate::programs::Program;
 
 pub struct Loaded {
@@ -59,7 +61,7 @@ pub fn load(empty: &Path, programs: &[Program]) -> Result<Loaded, String> {
     let mut change = ChangeWithProcMacros::default();
     let library: PathBuf = workspace.sysroot.rust_lib_src_root().map(|path| AsRef::<Path>::as_ref(path).to_path_buf()).ok_or("the standard library's source is missing")?;
     for (path, text) in texts_in(&library) {
-        change.change_file(files.add(&path, false), Some(text));
+        change.change_file(files.add(&path, false), Some(readable(&text).unwrap_or(text)));
     }
     let mut programs_text: Vec<FileId> = Vec::with_capacity(programs.len());
     let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
@@ -138,11 +140,10 @@ fn atom(word: &str) -> CfgAtom {
 
 /// As rustc has it: rust-analyzer adds a word of its own, and `std` comes
 /// built without its checks.
-fn changed(old: &CfgOptions, on: Vec<CfgAtom>, is_release: bool) -> CfgOptions {
+fn changed(old: &CfgOptions, mut on: Vec<CfgAtom>, is_release: bool) -> CfgOptions {
     let mut off: Vec<CfgAtom> = vec![atom("rust_analyzer"), atom("miri"), atom("test")];
-    if is_release {
-        off.push(atom("debug_assertions"));
-    }
+    let to: &mut Vec<CfgAtom> = if is_release { &mut off } else { &mut on };
+    to.push(atom("debug_assertions"));
     let mut cfg: CfgOptions = old.clone();
     cfg.apply_diff(CfgDiff::new(on, off));
     cfg
@@ -163,7 +164,7 @@ fn texts_in(folder: &Path) -> Vec<(PathBuf, String)> {
     found
 }
 
-/// Every Rust file in a program's folder, and in the folders of its modules.
+/// Every file in a program's folder, and in the folders of its modules.
 fn texts_beside(folder: &Path) -> Vec<(PathBuf, String)> {
     let files = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<PathBuf>>();
     let all: Vec<PathBuf> = files(folder);
@@ -172,9 +173,11 @@ fn texts_beside(folder: &Path) -> Vec<(PathBuf, String)> {
 }
 
 fn text_of(path: PathBuf) -> Option<(PathBuf, String)> {
-    if path.extension().is_none_or(|it| it != "rs") {
+    let is_rust: bool = path.extension().is_some_and(|it| it == "rs");
+    // What a program takes in with `include_str!`.
+    if !is_rust && path.extension().is_none_or(|it| it != "bin" && it != "txt") {
         return None;
     }
     let text: String = String::from_utf8(std::fs::read(&path).ok()?).ok()?;
-    Some((path, text.replace("\r\n", "\n")))
+    Some((path, if is_rust { text.replace("\r\n", "\n") } else { text }))
 }

@@ -93,25 +93,25 @@ functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
 names would. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
-rustc's own programs: 2,409 of 2,630 pass at the first full run (3 minutes);
-92 refused (32 `asm!`, 15 `async`), 70 print something else, 1 crash, 1 hang,
-57 never start (most need a C library of rustc's own).
+rustc's own programs: 2,451 of the 2,539 that build here pass (2026-12-23,
+evening), none crashes. The rest needs `asm!`, or prints what a panic does to
+the values in the functions it passes (being written now).
 
 Written side by side, each in a copy of the repository under
 `target/w<n>/repo`, and joined here by hand when its checks pass:
 
 | Copy | Part | State |
 |---|---|---|
-| w1 | `crates/rinko/src/build`: a function's steps, `world/layout*` | joined: 49,764 of 49,816 functions of `std`, TurboDot, gogo and serde have steps; types lie in memory as rustc lays them; next: `async`, rustc's spaces in `stringify!` |
-| w2 | `crates/rinko/src/code`: machine code | joined, `tests/live.rs` passes; now rustc's own run-and-compare programs (`rinko-check`; 152 of 169 in `ui/traits` at the first try), then the best code for functions that run often |
-| w3 | the player and its build | joined; next: names several crates share, old code freed, an installed Rinko carries the player's source, `#[link]` libraries |
-| w4 | TurboDot's feature `live` | joined; next: a project's tests make half the functions, Storvald's own `Hooks` live |
-| w5 | `turbodot::inside`: a program's picture in another's window | joined: `examples/inside`, a mouse move shows 0.4 ms later (Windows, shared texture), 1.2 to 4.3 ms through memory; next: its first picture (450 ms), Linux and Mac |
-| w6 | `project/convert`: values stay when a struct changes (RK6) | written, in its tests |
-| w7 | Storvald's **Run live** (RK9) | joined, tested with a stand-in for Rinko; `tests/live/templates.rs` runs the templates with the real one; next: `rinko ask` for Claude (RK11) |
+| w1 | `crates/rinko/src/build`: a function's steps | joined, `async` too: a future that waits goes on with the new code while it keeps the same values, else with its old code to its end; next: which values a panic drops (RK19 #5) |
+| w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: the player's half of a panic's drops, then the best code for functions that run often |
+| w3 | the player and its build | joined: one `rinko-player`, one build of a crate, old code freed; next: a check at each start that types lie in memory as this rustc lays them (RK14) |
+| w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live |
+| w5 | `turbodot::inside`: a program's picture in another's window | joined, also without a graphics card and with an input method; next: RK21, Rinko in Storvald's releases |
+| w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
+| w7 | Storvald's **Run live** (RK9) | joined; next: `rinko ask` and `storvald live` for Claude (RK11), the reason beside "Started again" |
 
-After them: the templates live end to end (RK18), `rinko test` (RK10),
-Storvald live, Claude's commands (RK11), Rinko in Storvald's releases.
+After them: the templates live end to end (RK18), a program's pages as you
+type, values beside the line, **Play again** (RK10).
 
 More numbers, measured before the start: rust-analyzer types about 40,000
 functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
@@ -326,6 +326,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     (`[package.metadata.rinko]`).
   - A closure's name holds what it captures. So a boxed closure from before
     the edit keeps its old code, when an edit changed what it captures.
+  - A future that waits and keeps a changed value can't be converted: nobody
+    can reach what is inside of it. The program starts again.
+  - Built 2026-12-23: in the game template a field in `Game` took 88 to 100
+    ms, one in `Kept` 172 to 251 ms, with no new start (PC under load).
 
 - P1 · <span style='color:red'>TODO</span> · **RK7: Mistakes.**
   - *Does not compile*: that function keeps its last good version. A new one

@@ -62,6 +62,7 @@ rustc_apfloat = "0.2.3"
 cranelift-native = "0.139.1"
 gimli = { version = "0.33", default-features = false, features = ["write", "std"] }
 salsa = { version = "0.28.7", default-features = false, features = ["macros", "inventory"] }
+rustc-stable-hash = "0.1.2"
 
 [profile.dev.package."*"]
 opt-level = 3

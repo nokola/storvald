@@ -314,10 +314,15 @@ impl<'db> Maker<'_, 'db> {
                     self.bcx.seal_block(drop);
                     self.bcx.switch_to_block(drop);
                 }
-                let spot: Spot<'db> = self.spot(place)?;
                 match what {
-                    DropWhat::All => self.drop_spot(&spot)?,
-                    DropWhat::BoxMemory => self.free_box(&spot)?,
+                    DropWhat::All => {
+                        let spot: Spot<'db> = self.spot_to_drop(place)?;
+                        self.drop_spot(&spot)?;
+                    }
+                    DropWhat::BoxMemory => {
+                        let spot: Spot<'db> = self.spot(place)?;
+                        self.free_box(&spot)?;
+                    }
                 }
                 self.bcx.ins().jump(next, &[]);
             }

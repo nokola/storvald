@@ -73,6 +73,14 @@ impl crate::world::Compiled for Compiled {
     fn symbol(&self, name: &str) -> Option<&str> {
         self.find(name)
     }
+
+    fn crate_number(&self, name: &str) -> Option<u64> {
+        let start: String = format!("{name}::");
+        let first: usize = self.lines.partition_point(|line| self.line_at(*line).0 < start.as_str());
+        let (path, symbol) = self.line_at(*self.lines.get(first)?);
+        let (name, _) = name.split_once('@').unwrap_or((name, ""));
+        path.starts_with(&start).then(|| crate_number_in(symbol, name))?
+    }
 }
 
 /// Writes the symbols with their paths, for `Compiled::read`.
@@ -109,6 +117,25 @@ fn versions_of(crates: &[Rlib]) -> Versions<'_> {
         }
     }
     versions
+}
+
+/// The number `hash` stands for in `_RNvNtCshash_4core9panicking9panic_fmt`:
+/// digits, small and large letters, and `_` after 0, 1 and so on.
+fn crate_number_in(symbol: &str, name: &str) -> Option<u64> {
+    let between: &str = if name.starts_with('_') { "_" } else { "" };
+    let (before, _) = symbol.split_once(&format!("_{}{between}{name}", name.len()))?;
+    let (_, digits) = before.rsplit_once("Cs")?;
+    let number: u64 = digits.bytes().try_fold(0_u64, |number, digit| {
+        let digit: u8 = match digit {
+            b'0'..=b'9' => digit - b'0',
+            b'a'..=b'z' => digit - b'a' + 10,
+            b'A'..=b'Z' => digit - b'A' + 36,
+            _ => return None,
+        };
+        number.checked_mul(62)?.checked_add(u64::from(digit))
+    })?;
+    // No digits are 0, and `s_` without them is 1 already.
+    number.checked_add(if digits.is_empty() { 1 } else { 2 })
 }
 
 /// `_RNvNtCshash_4core9panicking9panic_fmt` as `core::panicking::panic_fmt`,

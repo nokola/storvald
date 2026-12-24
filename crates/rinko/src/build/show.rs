@@ -15,13 +15,16 @@ pub fn show(db: &dyn HirDatabase, built: &Built<'_>) -> String {
     for (index, steps) in built.promoted.iter().enumerate() {
         text.push_str(&format!("\npromoted {index}: {}", Shown { db, what: steps }));
     }
+    if let Some(Coroutine { at_drop, kept }) = &built.coroutine {
+        text.push_str(&format!("\nto drop it: {}\nkeeps {kept:?}", Shown { db, what: at_drop }));
+    }
     shorten(&text)
 }
 
 /// Takes out what rust-analyzer's own text of a type says too much: lifetimes,
 /// which it does not work out, and how it keeps an array's length.
 fn shorten(text: &str) -> String {
-    let text: String = ["&'{region error} ", "&'static ", "&'?"].iter().fold(text.to_owned(), |text, name| text.replace(name, "&"));
+    let text: String = ["&'{region error} ", "&'{erased} ", "&'static ", "&'?"].iter().fold(text.to_owned(), |text, name| text.replace(name, "&"));
     let text: String = text.replace("'{region error}, ", "").replace("'{region error}", "'_");
     let (start, end) = ("ValueConst { ty: usize, value: ValTreeInterned(Leaf(0x", ")) }");
     let mut short = String::with_capacity(text.len());

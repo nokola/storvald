@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use cranelift_codegen::ir::immediates::{Ieee32, Ieee64};
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types};
 use hir_def::StaticId;
-use hir_ty::next_solver::{Const, ConstKind, GenericArgs, Ty};
+use hir_ty::next_solver::{Const, ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
@@ -70,24 +70,14 @@ impl<'db> Maker<'_, 'db> {
             }
             Constant::Promoted { index, ty } => {
                 let of: TypeLayout<'db> = self.layout(*ty)?;
-                let key: BodyKey<'db> = self.body_key().ok_or_else(|| self.refuse("a borrowed constant without a function"))?;
+                let key: BodyKey<'db> = self.instance.what.body().ok_or_else(|| self.refuse("a borrowed constant without a function"))?;
                 let to: Ty<'db> = of.ty.builtin_deref(true).ok_or_else(|| self.refuse_type("a borrowed constant as", &of))?;
-                let address: Value = self.constant_address(Instance::new(What::Promoted { of: key, index: *index }, self.args), to)?;
+                // Behind a `&mut` a constant's own code writes its value.
+                let is_only_read: bool = matches!(of.ty.kind(), TyKind::Ref(_, _, Mutability::Not));
+                let address: Value = self.constant_address(Instance::new(What::Promoted { of: key, index: *index }, self.args), to, is_only_read)?;
                 Ok(Held::one(address, of))
             }
         }
-    }
-
-    /// The function whose list of borrowed constants is meant.
-    fn body_key(&self) -> Option<BodyKey<'db>> {
-        Some(match self.instance.what {
-            What::Function(id) => BodyKey::Function(id),
-            What::Closure(id) => BodyKey::Closure(id),
-            What::Const(id) => BodyKey::Const(id),
-            What::Static(id) => BodyKey::Static(id),
-            What::Promoted { of, .. } => of,
-            _ => return None,
-        })
     }
 
     pub fn reference_to(&self, ty: Ty<'db>) -> Ty<'db> {
@@ -161,33 +151,52 @@ impl<'db> Maker<'_, 'db> {
             bits[..plain.bytes.len().min(16)].copy_from_slice(&plain.bytes[..plain.bytes.len().min(16)]);
             return Ok(Held::one(self.scalar(ty, u128::from_le_bytes(bits)), of));
         }
-        let address: Value = self.constant_address(instance, of.ty)?;
+        let address: Value = self.constant_address(instance, of.ty, true)?;
         Ok(self.in_registers(Held::at(Pointer::new(address), of)))
     }
 
-    /// Where the constant's value is. The first code that uses it brings it
-    /// along.
-    fn constant_address(&mut self, instance: Instance<'db>, ty: Ty<'db>) -> Done<Value> {
-        let name: String = self.world.name(&instance);
-        if self.links.is_new_data(&name) {
-            let of: TypeLayout<'db> = self.world.layout(ty)?;
-            let data: Data = match plain::of_constant(self.world, self.bodies, &instance) {
-                Some(Plain { bytes, links, data }) => {
-                    for one in data {
-                        if self.links.is_new_data(&one.name) {
-                            self.links.data.push(one);
-                        }
+    /// Where the constant's value is.
+    fn constant_address(&mut self, instance: Instance<'db>, ty: Ty<'db>, is_only_read: bool) -> Done<Value> {
+        let of: TypeLayout<'db> = self.world.layout(ty)?;
+        if of.has_no_bytes() {
+            return Ok(self.usize(of.align_bytes()));
+        }
+        let name: String = match self.constant_names.get(&instance) {
+            Some(known) => known.clone(),
+            None => {
+                let name: String = self.constant_data(instance, &of, is_only_read);
+                self.constant_names.insert(instance, name.clone());
+                name
+            }
+        };
+        Ok(self.address_of_name(message::Target::Data(name)))
+    }
+
+    /// Brings the constant's data along, and answers its name.
+    fn constant_data(&mut self, instance: Instance<'db>, of: &TypeLayout<'db>, is_only_read: bool) -> String {
+        let align: u32 = of.align_bytes() as u32;
+        let data: Data = match plain::of_constant(self.world, self.bodies, &instance) {
+            // Equal ones share an address, as rustc has it.
+            Some(Plain { bytes, links, .. }) if is_only_read && links.is_empty() => Data { name: format!("{} at {align}", bytes_name(&bytes)), kind: DataKind::Constant, bytes, align, links, init: None },
+            Some(Plain { bytes, links, data }) => {
+                for one in data {
+                    if self.links.is_new_data(&one.name) {
+                        self.links.data.push(one);
                     }
-                    Data { name: name.clone(), kind: DataKind::Constant, bytes, align: of.align_bytes() as u32, links, init: None }
                 }
-                None => {
-                    self.links.need(instance);
-                    Data { name: name.clone(), kind: DataKind::Constant, bytes: vec![0; of.size_bytes() as usize], align: of.align_bytes() as u32, links: Vec::new(), init: Some(name.clone()) }
-                }
-            };
+                Data { name: self.world.name(&instance), kind: DataKind::Constant, bytes, align, links, init: None }
+            }
+            None => {
+                self.links.need(instance);
+                let name: String = self.world.name(&instance);
+                Data { name: name.clone(), kind: DataKind::Constant, bytes: vec![0; of.size_bytes() as usize], align, links: Vec::new(), init: Some(name) }
+            }
+        };
+        let name: String = data.name.clone();
+        if self.links.is_new_data(&name) {
             self.links.data.push(data);
         }
-        Ok(self.address_of_name(message::Target::Data(name)))
+        name
     }
 
     /// Calls a compiled `fn() -> *mut T`.

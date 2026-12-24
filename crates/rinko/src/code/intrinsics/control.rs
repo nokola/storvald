@@ -22,8 +22,10 @@ impl<'db> Maker<'_, 'db> {
             }
             "assume" | "cold_path" | "forget" | "const_deallocate" => {}
             "is_val_statically_known" | "ub_checks" => return self.give_bool(ask, false),
-            // `core`'s own checks for `+` are only in code made from source.
-            "overflow_checks" => return self.give_bool(ask, true),
+            "overflow_checks" => {
+                let checks: bool = self.world.has_debug_assertions(self.world.krate);
+                return self.give_bool(ask, checks);
+            }
             "likely" | "unlikely" | "black_box" | "rustc_peek" => {
                 let held: Held<'db> = self.asked_held(ask, 0)?;
                 self.store(ask.to, &held)?;

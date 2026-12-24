@@ -9,7 +9,7 @@ use super::held::Held;
 use super::maker::{Done, Maker};
 use crate::refusal::Refusal;
 use crate::steps::{BinaryOp, Span};
-use crate::world::{Location, TypeLayout};
+use crate::world::{Location, TypeLayout, What};
 
 impl<'db> Maker<'_, 'db> {
     /// Panics with this text when `is_wrong`.
@@ -66,7 +66,11 @@ impl<'db> Maker<'_, 'db> {
 
     fn location_at(&mut self, span: Span) -> Done<Value> {
         let nowhere = || Location { file: "".into(), line: 0, column: 0 };
-        let at: Location = self.world.location(&self.instance, span).unwrap_or_else(nowhere);
+        let at: Location = match self.instance.what {
+            // Who calls through a pointer does not say from where.
+            What::WithoutLocation(id) => self.world.location_of_function(id),
+            _ => self.world.location(&self.instance, span).unwrap_or_else(nowhere),
+        };
         let name: String = format!("location {}:{}:{}", at.file, at.line, at.column);
         if self.links.is_new_data(&name) {
             let data: Data = self.location_data(&name, &at)?;

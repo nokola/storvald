@@ -16,6 +16,7 @@ use project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspac
 use rustc_hash::{FxHashMap, FxHashSet};
 use triomphe::Arc;
 
+use super::convert::Taker;
 use super::files::{self, Files, Folder, Texts};
 use super::metadata::{Metadata, Options};
 use super::scripts::Prepared;
@@ -27,6 +28,7 @@ pub struct Loaded {
     pub program: Crate,
     /// The crates Rinko makes everything of, by their folder and kind.
     pub live: Vec<Crate>,
+    pub takers: Vec<Taker>,
     /// Runs procedural macros as long as it is held.
     _macros: Option<ProcMacroClient>,
 }
@@ -79,8 +81,8 @@ pub fn load(workspace: &ProjectWorkspace, metadata: &Metadata, prepared: &Prepar
     db.enable_proc_attr_macros();
     db.apply_change(change);
 
-    let (program, live) = kept.find_in(&db, &graph);
-    Ok(Loaded { db, files, program, live, _macros: macros })
+    let (program, live, takers) = kept.find_in(&db, &graph, metadata);
+    Ok(Loaded { db, files, program, live, takers, _macros: macros })
 }
 
 fn start_macros(workspace: &ProjectWorkspace) -> Result<ProcMacroClient, String> {
@@ -222,26 +224,27 @@ impl Kept {
         let flag = |name: &str| CfgAtom::Flag(Symbol::intern(name));
         // rust-analyzer adds both: `miri` makes `std` easier for it to run.
         let mut off: Vec<CfgAtom> = vec![flag("rust_analyzer"), flag("miri")];
-        if is_from_rust {
-            off.push(flag("debug_assertions"));
-        }
-        let on: Vec<CfgAtom> = from_script
+        let mut on: Vec<CfgAtom> = from_script
             .iter()
             .map(|words| match words.split_once('=') {
                 Some((key, value)) => CfgAtom::KeyValue { key: Symbol::intern(key), value: Symbol::intern(value.trim_matches('"')) },
                 None => flag(words),
             })
             .collect();
+        // rust-analyzer has it the other way round.
+        let to: &mut Vec<CfgAtom> = if is_from_rust { &mut off } else { &mut on };
+        to.push(flag("debug_assertions"));
         let mut cfg: CfgOptions = old.clone();
         cfg.apply_diff(CfgDiff::new(on, off));
         cfg
     }
 
-    fn find_in(&self, db: &RootDatabase, graph: &CrateGraphBuilder) -> (Crate, Vec<Crate>) {
+    fn find_in(&self, db: &RootDatabase, graph: &CrateGraphBuilder, metadata: &Metadata) -> (Crate, Vec<Crate>, Vec<Taker>) {
         let same = |krate: Crate, id: CrateBuilderId| krate.data(db).root_file_id == graph[id].basic.root_file_id && krate.data(db).target_kind == graph[id].basic.target_kind;
         let all = base_db::all_crates(db);
         let find = |id: CrateBuilderId| all.iter().copied().find(|&krate| same(krate, id)).expect("each crate given to the database is in it");
-        (find(self.program), self.live.iter().map(|&id| find(id)).collect())
+        let takers = self.crates.iter().filter(|id| !self.live.contains(id)).filter_map(|&id| Some(Taker { krate: find(id), convert: metadata.convert_of(&folder_of(graph, id))?.to_string() }));
+        (find(self.program), self.live.iter().map(|&id| find(id)).collect(), takers.collect())
     }
 }
 

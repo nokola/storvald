@@ -11,10 +11,10 @@ use hir_ty::next_solver::{GenericArgs, Region, Ty, TyKind};
 use either::Either;
 use rustc_abi::ExternAbi;
 use rustc_ast_ir::Mutability;
-use rustc_type_ir::ClosureKind;
+use rustc_type_ir::{ClosureKind, TypeVisitableExt as _};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
-use super::{ClosureId, World, source};
+use super::{ClosureId, CoroutineId, World, source};
 use crate::refusal::Refusal;
 use crate::steps::{ConstBody, NamedConst};
 
@@ -38,6 +38,8 @@ pub enum What<'db> {
     /// `FnOnce::call_once` of a closure whose body takes it behind a
     /// reference: takes the closure itself, calls the body, drops it.
     ClosureByValue(ClosureId<'db>),
+    /// `Future::poll` of an `async` block.
+    Poll(CoroutineId<'db>),
     /// `Fn::call`, `FnMut::call_mut` or `FnOnce::call_once` of this function
     /// pointer or function type. The first parameter is it, or a reference to
     /// it.
@@ -57,7 +59,8 @@ pub enum What<'db> {
     Main(FunctionId),
     /// `Some` or `Point` as a function.
     Constructor(VariantId),
-    /// Drops the value behind a `*mut` to this type.
+    /// Drops the value behind a `*mut` to this type. Of an `async` block's
+    /// future its source has the steps (`steps::Coroutine::at_drop`).
     Drop(Ty<'db>),
     /// `Clone::clone` of a type whose copy the compiler writes: a tuple, an
     /// array, a closure.
@@ -77,6 +80,7 @@ pub enum What<'db> {
 pub enum BodyKey<'db> {
     Function(FunctionId),
     Closure(ClosureId<'db>),
+    Coroutine(CoroutineId<'db>),
     Const(ConstBody<'db>),
     Static(StaticId),
 }
@@ -129,9 +133,29 @@ impl<'db> From<BodyKey<'db>> for What<'db> {
         match of {
             BodyKey::Function(id) => What::Function(id),
             BodyKey::Closure(id) => What::Closure(id),
+            BodyKey::Coroutine(id) => What::Poll(id),
             BodyKey::Const(body) => What::Const(body),
             BodyKey::Static(id) => What::Static(id),
         }
+    }
+}
+
+impl<'db> What<'db> {
+    /// The body whose steps have this one's. `None`: no source has it.
+    pub fn body(self) -> Option<BodyKey<'db>> {
+        Some(match self {
+            What::Function(id) => BodyKey::Function(id),
+            What::Closure(id) => BodyKey::Closure(id),
+            What::Poll(id) => BodyKey::Coroutine(id),
+            What::Drop(ty) => match ty.kind() {
+                TyKind::Coroutine(id, _) => BodyKey::Coroutine(id.0),
+                _ => return None,
+            },
+            What::Const(id) => BodyKey::Const(id),
+            What::Static(id) => BodyKey::Static(id),
+            What::Promoted { of, .. } => of,
+            _ => return None,
+        })
     }
 }
 
@@ -148,7 +172,14 @@ impl<'db> Instance<'db> {
 
 /// Functions of std that rustc copies into their callers and that are made of
 /// `asm!`, with a compiled one that does the same.
-const SAME_AS: [(&str, &str); 1] = [("std::sys::pal::windows::abort_internal", "std::process::abort")];
+const SAME_AS: [(&str, &str); 1] = [("std::sys::pal::windows::abort_internal", "__rustc::__rust_abort")];
+
+/// Functions of `core::mem` that only hand on what the intrinsic of their name
+/// says.
+///
+/// Answered on the spot, so that `if needs_drop::<T>()` has one way to go:
+/// the other can use what the compiled crates don't have.
+const QUESTIONS: [&str; 3] = ["needs_drop", "size_of", "align_of"];
 
 impl<'db> World<'db> {
     /// Which code a call of `id` runs. `args`: with every type known.
@@ -221,13 +252,16 @@ impl<'db> World<'db> {
             let source = id.lookup(self.db).source(self.db);
             return Resolved::Foreign { name: source::link_name(&source.value), instance };
         }
+        if QUESTIONS.contains(&signature.name.as_str()) && self.is_in_core_mem(id) {
+            return Resolved::Intrinsic { name: signature.name.as_str().to_string(), instance, fallback: true };
+        }
         if signature.name.as_str() == "drop_glue"
             && id.krate(self.db).data(self.db).origin.is_lang()
             && let Some(ty) = args.as_slice().first().and_then(|arg| arg.ty())
         {
             return self.drop_of(ty);
         }
-        if !self.is_live(id.krate(self.db)) && !has_types_or_consts(args) {
+        if !self.is_live(id.krate(self.db)) && !has_types_or_consts(args) && !self.returns_future(id, args) {
             let name: String = self.name(&instance);
             let compiled: &str = SAME_AS.iter().find(|(inline, _)| *inline == name).map_or(name.as_str(), |(_, compiled)| compiled);
             if let Some(symbol) = self.compiled.symbol(compiled) {
@@ -235,6 +269,20 @@ impl<'db> World<'db> {
             }
         }
         Resolved::Made(instance)
+    }
+
+    fn is_in_core_mem(&self, id: FunctionId) -> bool {
+        let ItemContainerId::ModuleId(module) = id.lookup(self.db).container else { return false };
+        module.krate(self.db).data(self.db).origin.is_lang() && module.name(self.db).is_some_and(|name| name.as_str() == "mem")
+    }
+
+    /// Whether what it returns has the future of an `async` block in it. Those
+    /// of rustc keep other locals than Rinko's, so none that a compiled function
+    /// makes can be used here.
+    fn returns_future(&self, id: FunctionId, args: GenericArgs<'db>) -> bool {
+        let declared = self.db.callable_item_signature(CallableDefId::FunctionId(id)).instantiate_identity().skip_norm_wip().skip_binder();
+        let returns: Ty<'db> = declared.output();
+        returns.has_opaque_types() && self.fill(returns, args).is_ok_and(|returns| returns.has_coroutines())
     }
 
     /// A trait's function for a type whose `impl` the compiler writes.
@@ -273,6 +321,11 @@ impl<'db> World<'db> {
                 _ if self.is_copy(this) => made(What::Clone(this)),
                 _ => Ok(None),
             };
+        }
+        if Some(of) == lang.Future
+            && let TyKind::Coroutine(id, args) = this.kind()
+        {
+            return Ok(Some(Resolved::Made(Instance::new(What::Poll(id.0), args))));
         }
         if Some(of) == lang.FnPtrTrait {
             return Ok(Some(Resolved::Intrinsic { name: "rinko_fn_ptr_addr".to_string(), instance: Instance::new(What::Function(id), args), fallback: false }));
@@ -354,6 +407,11 @@ impl<'db> World<'db> {
                 };
                 Signature { params: std::iter::once(itself).chain(params.iter().copied()).collect(), returns: *returns, convention: Convention::RustCall, takes_location: false, is_variadic: false }
             }
+            What::Poll(id) => {
+                let poll = self.lang_items().FuturePoll.ok_or_else(|| Refusal::anywhere("a future without `core`"))?;
+                let ty: Ty<'db> = Ty::new_coroutine(interner, id.into(), instance.args);
+                self.signature(&Instance::new(What::Function(poll), GenericArgs::new_from_slice(&[ty.into()])))?
+            }
             What::CallThroughPointer(by) => {
                 let target: Ty<'db> = by.strip_reference();
                 let sig = target.callable_sig(interner).ok_or_else(|| Refusal::anywhere("a call of something that is no function"))?.skip_binder();
@@ -432,14 +490,16 @@ impl<'db> World<'db> {
 
     /// The steps' owner, for its generic parameters and its source.
     pub fn body_id(&self, what: What<'db>) -> Option<InferBodyId<'db>> {
-        Some(match what {
-            What::Function(id) => InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id)),
-            What::Closure(id) | What::ClosureByValue(id) => id.loc(self.db).owner,
-            What::Const(ConstBody::Const(id)) => InferBodyId::DefWithBodyId(DefWithBodyId::ConstId(id)),
-            What::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
-            What::Static(id) => InferBodyId::DefWithBodyId(DefWithBodyId::StaticId(id)),
-            What::Promoted { of, .. } => return self.body_id(of.into()),
-            _ => return None,
+        if let What::ClosureByValue(id) = what {
+            return Some(id.loc(self.db).owner);
+        }
+        Some(match what.body()? {
+            BodyKey::Function(id) => InferBodyId::DefWithBodyId(DefWithBodyId::FunctionId(id)),
+            BodyKey::Closure(id) => id.loc(self.db).owner,
+            BodyKey::Coroutine(id) => id.loc(self.db).owner,
+            BodyKey::Const(ConstBody::Const(id)) => InferBodyId::DefWithBodyId(DefWithBodyId::ConstId(id)),
+            BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
+            BodyKey::Static(id) => InferBodyId::DefWithBodyId(DefWithBodyId::StaticId(id)),
         })
     }
 

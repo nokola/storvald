@@ -79,7 +79,7 @@ fn a_field_has_its_place_in_the_type() {
 
 #[test]
 fn what_rinko_cant_do_is_named() {
-    assert_eq!(refusal_of("pub async fn wait() {}", "wait").what, "async functions");
+    assert_eq!(refusal_of("pub fn wait() { let _ = async || 1; }", "wait").what, "async closures");
     let assembly: &str = "pub fn stop() { unsafe { std::arch::asm!(\"nop\") } }";
     assert_eq!(refusal_of(assembly, "stop").what, "inline assembly");
 }
@@ -144,7 +144,7 @@ fn the_check_finds_what_is_wrong() {
     assert!(not_set.contains("used before it was set"), "{not_set}");
     let moved_twice = faults_after(&|built| {
         let from = Operand::Move(Place::of(LocalId(1)));
-        let step = Step { kind: StepKind::Set { to: Place::of(LocalId(2)), value: Value::Use(from) }, span: Default::default() };
+        let step = Step::new(StepKind::Set { to: Place::of(LocalId(2)), value: Value::Use(from) }, Default::default());
         built.steps.blocks[0].steps.insert(0, step);
     });
     assert!(moved_twice.contains("it was moved after"), "{moved_twice}");

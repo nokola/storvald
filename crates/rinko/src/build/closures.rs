@@ -11,9 +11,9 @@ use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 use smallvec::SmallVec;
 
 use super::places::{Base, Spot};
-use super::{Adjusted, Builder, Done, Param};
+use super::{Adjusted, Builder, Done, Param, states};
 use crate::steps::*;
-use crate::world::ClosureId;
+use crate::world::{BodyKey, ClosureId};
 
 /// What a closure's body finds in the closure.
 pub struct Captures<'db> {
@@ -28,6 +28,12 @@ struct Capture<'db> {
     /// Which part of the variable. Empty: all of it.
     path: SmallVec<[Part<'db>; 2]>,
     is_reference: bool,
+}
+
+impl Captures<'_> {
+    pub fn count(&self) -> u32 {
+        self.fields.len() as u32
+    }
 }
 
 impl<'db> Builder<'db> {
@@ -76,21 +82,24 @@ impl<'db> Builder<'db> {
         };
         self.new_local(ty, None);
         self.made.param_count = 1;
-        let fields: Vec<Capture<'db>> = self
-            .captured(expr)
-            .map(|place| Capture {
-                variable: place.captured_local(),
-                path: self.captured_path(&place.place),
-                is_reference: place.is_by_ref(),
-            })
-            .collect();
-        self.made.captures = Some(Captures { this, fields });
+        self.made.captures = Some(self.captures_at(expr, this));
 
         let params: Vec<Param> = params.iter().map(|&pat| Param::Pattern(pat)).collect();
         for (&param, &ty) in params.iter().zip(signature.inputs()) {
             self.add_param(param, ty);
         }
         self.body_with_params(&params, root)
+    }
+
+    /// Where the body of the closure `expr` finds what it holds. `this`: the
+    /// closure.
+    pub fn captures_at(&self, expr: ExprId, this: Place<'db>) -> Captures<'db> {
+        let fields = self.captured(expr).map(|place| Capture {
+            variable: place.captured_local(),
+            path: self.captured_path(&place.place),
+            is_reference: place.is_by_ref(),
+        });
+        Captures { this, fields: fields.collect() }
     }
 
     pub fn captured(&self, closure: ExprId) -> impl Iterator<Item = &'db CapturedPlace> + use<'db> {
@@ -122,10 +131,11 @@ impl<'db> Builder<'db> {
     /// The value of a closure expression: what it takes along, as its fields.
     pub fn closure_value(&mut self, expr: ExprId) -> Done<Value<'db>> {
         let ty: Ty<'db> = self.infer.expr_ty(expr);
-        let TyKind::Closure(id, _) = ty.kind() else {
-            return Err(self.refuse("async blocks and async closures"));
-        };
-        self.made.closures.push(id.0);
+        match ty.kind() {
+            TyKind::Closure(id, _) => self.made.closures.push(BodyKey::Closure(id.0)),
+            TyKind::Coroutine(id, _) => self.made.closures.push(BodyKey::Coroutine(id.0)),
+            _ => return Err(self.refuse("async closures")),
+        }
         let mut fields: Vec<Operand<'db>> = Vec::new();
         for capture in self.captured(expr) {
             let mut spot: Spot<'db> = self.variable_spot(capture.captured_local());
@@ -141,6 +151,10 @@ impl<'db> Builder<'db> {
                 }
                 UpvarCapture::ByUse => return Err(self.refuse("`use` closures")),
             });
+        }
+        if let TyKind::Coroutine(..) = ty.kind() {
+            let state = Constant::Bits { bits: states::NEW.into(), ty: states::state_type(self.types.interner()) };
+            fields.push(Operand::Constant(state));
         }
         Ok(Value::Aggregate { of: Aggregate::Closure(ty), fields })
     }
@@ -160,6 +174,9 @@ impl<'db> Builder<'db> {
         }
         let name: String = self.store[id].name.as_str().to_owned();
         let local: LocalId = self.new_local(self.infer.binding_ty(id), Some(name));
+        if let Some(scope) = self.made.scopes.variables {
+            self.made.homes[local.0 as usize] = self.made.scopes.id(scope);
+        }
         self.made.variables.insert(id, local);
         local
     }

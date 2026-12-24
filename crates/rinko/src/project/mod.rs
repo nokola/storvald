@@ -11,6 +11,7 @@
 //! ```
 
 mod change;
+mod convert;
 mod files;
 mod load;
 mod made;
@@ -18,12 +19,13 @@ mod metadata;
 mod mistakes;
 mod prime;
 mod scripts;
+mod values;
 
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use hir_def::FunctionId;
+use hir_def::{AdtId, FunctionId};
 use hir_ty::next_solver::GenericArgs;
 use ide_db::ChangeWithProcMacros;
 use rinko_player::message::Change;
@@ -37,8 +39,9 @@ use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::refusal::Refusal;
 use crate::steps::Span;
 use crate::symbols;
-use crate::world::{Instance, What};
+use crate::world::{Instance, What, World};
 use change::{Changed, Digest};
+use convert::Paths;
 use load::Loaded;
 use made::{Made, Redo, Round, Source};
 use metadata::Metadata;
@@ -47,6 +50,7 @@ use scripts::Prepared;
 pub use metadata::Options;
 pub use mistakes::Mistake;
 pub use scripts::skip_checks;
+pub use values::Values;
 
 /// An open project.
 pub struct Project {
@@ -57,6 +61,9 @@ pub struct Project {
     compiled: symbols::Compiled,
     target: Target,
     made: Made,
+    /// The project's types that the crate which runs the program may hold.
+    held: FxHashSet<AdtId>,
+    paths: Paths,
     /// The files edited so far, as they were in the last update.
     digests: FxHashMap<FileId, Digest>,
     /// What is wrong with the way a file is written, by place.
@@ -79,10 +86,8 @@ pub struct Update {
     /// Nothing of the edits is in `change`: they fit together or not at all,
     /// and a mistake keeps them from it.
     pub is_held: bool,
-    /// The types whose values look different in memory now: a program that
-    /// runs has such values and can't take the change in. It has to start
-    /// again (`Project::everything`).
-    pub reshaped: Vec<String>,
+    /// What becomes of the values a running program has.
+    pub values: Values,
     /// How many functions were made, and how long everything took.
     pub made_count: usize,
     pub took: Duration,
@@ -115,11 +120,13 @@ impl Project {
         Ok(Project {
             metadata,
             prepared,
-            loaded,
-            player,
             compiled,
             target: Target::host(code::Options { speed: Speed::Quick, is_checked: false, has_stop_checks: true })?,
             made: Made::default(),
+            held: FxHashSet::default(),
+            paths: Paths::new(&loaded.live),
+            loaded,
+            player,
             digests: FxHashMap::default(),
             syntax: FxHashMap::default(),
             edits: Vec::new(),
@@ -190,7 +197,7 @@ impl Project {
             self.owed = redo;
             return Update { mistakes: outside, is_held: true, took: started.elapsed(), ..update };
         }
-        let round: Round = self.round(&redo, &broken);
+        let round: Round = self.round(&self.roots(), &redo, &broken);
         update.made_count = round.made_count;
         update.mistakes = outside.into_iter().chain(broken.into_values().map(|(_, mistake)| mistake)).collect();
         update.mistakes.extend(mistakes::of_failed(&self.loaded.db, &self.loaded.files, &round.failed));
@@ -202,8 +209,14 @@ impl Project {
         if has_to_wait {
             self.owed = redo;
         } else {
-            update.reshaped = self.made.reshaped(&round);
+            let planned = self.plan_values(&round);
             update.change = self.change_of(round);
+            if let Some(planned) = planned {
+                update.values = self.convert_values(planned, update.change.get_or_insert_default());
+            }
+            if redo.is_live() {
+                self.note_held();
+            }
             self.is_started = true;
         }
         update.took = started.elapsed();
@@ -222,22 +235,32 @@ impl Project {
     /// All there is, for a player that has just started.
     pub fn everything(&mut self) -> Change {
         self.last_change += 1;
+        self.made.forget_old(&main_of(&self.loaded.db, self.loaded.program).into_iter().collect::<Vec<_>>());
         let (functions, data) = self.made.everything();
         Change { number: self.last_change, functions, data, ..Change::default() }
     }
 
     /// The name to run (`ToPlayer::Run`). `None`: the program has no `main`.
     pub fn main(&self) -> Option<String> {
-        let db = &self.loaded.db;
-        let main: Instance<'_> = main_of(db, self.loaded.program)?;
-        hir::attach_db(db, || Some(crate::world::World::new(db, self.loaded.program, self.loaded.live.iter().copied(), &self.compiled).name(&main)))
+        let main: Instance<'_> = main_of(&self.loaded.db, self.loaded.program)?;
+        Some(self.in_world(|world| world.name(&main)))
     }
 
-    fn round(&self, redo: &Redo, broken: &FxHashMap<FunctionId, (Refusal, Mistake)>) -> Round {
+    /// The project's types as its source is now.
+    fn in_world<'db, T>(&'db self, work: impl FnOnce(&World<'db>) -> T) -> T {
+        let db: &'db ide_db::RootDatabase = &self.loaded.db;
+        hir::attach_db(db, || work(&World::new(db, self.loaded.program, self.loaded.live.iter().copied(), &self.compiled)))
+    }
+
+    /// What the program starts with.
+    fn roots(&self) -> Vec<Instance<'_>> {
+        main_of(&self.loaded.db, self.loaded.program).into_iter().collect()
+    }
+
+    fn round(&self, roots: &[Instance<'_>], redo: &Redo, broken: &FxHashMap<FunctionId, (Refusal, Mistake)>) -> Round {
         let db = &self.loaded.db;
         let source = Source { program: self.loaded.program, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken: broken.iter().map(|(id, (why, _))| (*id, why.clone())).collect() };
-        let roots: Vec<Instance<'_>> = main_of(db, self.loaded.program).into_iter().collect();
-        self.made.round(db, &source, &roots, redo)
+        self.made.round(db, &source, roots, redo)
     }
 
     /// Gives rust-analyzer the new texts. Returns what they can have changed.

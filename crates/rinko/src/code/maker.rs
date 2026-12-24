@@ -8,7 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::spot::Spot;
 use super::target::Target;
-use super::{Bodies, Need};
+use super::{Bodies, Boxed, Need};
 use crate::refusal::Refusal;
 use crate::steps::{Span, Steps};
 use crate::world::{Instance, TypeLayout, World};
@@ -43,6 +43,8 @@ pub(crate) struct Maker<'a, 'db> {
     pub span: Span,
     pub links: Links<'db>,
     pub filled: FxHashMap<Ty<'db>, Ty<'db>>,
+    /// The data of the constants this function has used.
+    pub constant_names: FxHashMap<Instance<'db>, String>,
 }
 
 /// What the function's code refers to by name.
@@ -51,6 +53,7 @@ pub(crate) struct Links<'db> {
     pub data: Vec<Data>,
     data_names: FxHashSet<String>,
     pub needs: Vec<Need<'db>>,
+    pub boxed: Vec<Boxed<'db>>,
     needed: FxHashSet<Instance<'db>>,
     functions: FxHashMap<UserExternalNameRef, FuncRef>,
     addresses: FxHashMap<UserExternalNameRef, GlobalValue>,

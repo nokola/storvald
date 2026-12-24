@@ -144,7 +144,7 @@ fn body_id(key: BodyKey<'_>) -> DefWithBodyId {
         BodyKey::Function(id) => id.into(),
         BodyKey::Static(id) => id.into(),
         BodyKey::Const(ConstBody::Const(id)) => id.into(),
-        BodyKey::Const(ConstBody::Anon(_)) | BodyKey::Closure(_) => unreachable!("only items are listed"),
+        BodyKey::Const(ConstBody::Anon(_)) | BodyKey::Closure(_) | BodyKey::Coroutine(_) => unreachable!("only items are listed"),
     }
 }
 
@@ -160,6 +160,7 @@ pub fn owner<'db>(db: &'db RootDatabase, key: BodyKey<'db>) -> InferBodyId<'db> 
         BodyKey::Const(ConstBody::Const(id)) => DefWithBodyId::from(id).into(),
         BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
         BodyKey::Closure(id) => id.loc(db).owner,
+        BodyKey::Coroutine(id) => id.loc(db).owner,
     }
 }
 
@@ -174,8 +175,8 @@ pub fn build_all<'db>(db: &'db RootDatabase, body: Body<'db>, each: &mut dyn FnM
         if let Ok(built) = &built {
             let is_constant: bool = matches!(body.key, BodyKey::Const(_) | BodyKey::Static(_));
             faults = check(db, owner(db, body.key), built, is_constant);
-            for &closure in &built.steps.closures {
-                waiting.push(Body { name: format!("{}{{closure}}", body.name), key: BodyKey::Closure(closure) });
+            for &key in &built.steps.closures {
+                waiting.push(Body { name: format!("{}{{closure}}", body.name), key });
             }
         }
         each(&body, &built, &faults, took);

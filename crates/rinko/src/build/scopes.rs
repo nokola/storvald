@@ -14,6 +14,10 @@ use crate::steps::*;
 /// A scope by its place on the stack, the outermost first.
 pub type ScopeIndex = usize;
 
+/// A scope by a number that no other one gets, also after it has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ScopeId(pub u32);
+
 pub struct Scopes<'db> {
     open: Vec<Scope>,
     /// Loops, labeled blocks, and first of all the function itself: where
@@ -21,6 +25,10 @@ pub struct Scopes<'db> {
     breakable: Vec<Breakable<'db>>,
     /// Where a condition that is not met goes.
     condition: Option<Condition>,
+    /// Where a future that is dropped while it waits goes.
+    dropped: Exits,
+    /// By `ScopeId`, the scope around it. The outermost one has itself.
+    around: Vec<ScopeId>,
     /// The scope whose end drops the temporaries made now. `None`: nothing
     /// does, they live as long as the program.
     pub temporaries: Option<ScopeIndex>,
@@ -30,8 +38,8 @@ pub struct Scopes<'db> {
 
 /// From where to where something stays, and what its end drops: the last one
 /// first.
-#[derive(Default)]
 pub struct Scope {
+    id: ScopeId,
     drops: SmallVec<[LocalId; 2]>,
 }
 
@@ -82,7 +90,28 @@ pub enum Leave {
 
 impl Scopes<'_> {
     pub fn new() -> Self {
-        Scopes { open: Vec::new(), breakable: Vec::new(), condition: None, temporaries: None, variables: None }
+        Scopes {
+            open: Vec::new(),
+            breakable: Vec::new(),
+            condition: None,
+            dropped: Exits::default(),
+            around: Vec::new(),
+            temporaries: None,
+            variables: None,
+        }
+    }
+
+    pub fn id(&self, scope: ScopeIndex) -> ScopeId {
+        self.open[scope].id
+    }
+
+    /// Whether `inner` is `outer`, or a scope inside it.
+    pub fn is_inside(&self, mut inner: ScopeId, outer: ScopeId) -> bool {
+        // A scope inside another one is always the newer one.
+        while inner > outer {
+            inner = self.around[inner.0 as usize];
+        }
+        inner == outer
     }
 }
 
@@ -91,8 +120,15 @@ impl<'db> Builder<'db> {
         self.made.scopes.open.len() - 1
     }
 
+    pub fn top_scope_id(&self) -> ScopeId {
+        self.made.scopes.open.last().map_or(ScopeId(0), |scope| scope.id)
+    }
+
     pub fn push_scope(&mut self) {
-        self.made.scopes.open.push(Scope::default());
+        let around: ScopeId = self.top_scope_id();
+        let id = ScopeId(self.made.scopes.around.len() as u32);
+        self.made.scopes.around.push(around);
+        self.made.scopes.open.push(Scope { id, drops: SmallVec::new() });
     }
 
     /// Ends the innermost scope: drops what it has, the last one first.
@@ -153,6 +189,7 @@ impl<'db> Builder<'db> {
     /// for a type without anything to drop.
     pub fn drop_at_end_of(&mut self, scope: Option<ScopeIndex>, local: LocalId) {
         let Some(scope) = scope else { return };
+        self.made.homes[local.0 as usize] = self.made.scopes.open[scope].id;
         if self.types.needs_drop(self.made.locals[local.0 as usize].ty) {
             self.made.scopes.open[scope].drops.push(local);
         }
@@ -252,6 +289,21 @@ impl<'db> Builder<'db> {
         leave_scopes(&open[target.keeps + 1..], exits, current);
         self.stop();
         Ok(())
+    }
+
+    /// The way that is in `current` now is one of a future that is dropped:
+    /// drops everything that any scope has.
+    pub fn leave_dropped(&mut self) {
+        let current: BlockId = self.made.current;
+        let Scopes { open, dropped, .. } = &mut self.made.scopes;
+        leave_scopes(open, dropped, current);
+        self.stop();
+    }
+
+    /// The block where all the ways of `leave_dropped` end.
+    pub fn build_dropped_exits(&mut self) -> Option<BlockId> {
+        let dropped: Exits = std::mem::take(&mut self.made.scopes.dropped);
+        self.build_exits(dropped, None)
     }
 
     /// Runs `make`, which goes on where a condition is met. Gives the block
