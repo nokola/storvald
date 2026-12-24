@@ -18,7 +18,7 @@ on:
 
 jobs:
   # A system whose Rinko fails is not published, and holds nothing up for the
-  # others.
+  # other.
   rinko:
     strategy:
       fail-fast: false
@@ -30,11 +30,8 @@ jobs:
           - os: ubuntu-latest
             built: rinko
             name: rinko-linux-x64
-          - os: macos-latest
-            built: rinko
-            name: rinko-macos-arm64
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: &rinko-steps
       - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update
       # Rinko's half inside the running program. Needed beside `test`: these
@@ -77,19 +74,31 @@ jobs:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}
 
+  # The one for macOS, apart from the others: GitHub has no Mac free for hours,
+  # and then cancels this.
+  rinko-mac:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            built: rinko
+            name: rinko-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps: *rinko-steps
+
   publish:
     needs: rinko
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &publish-permissions
       contents: write
     # One at a time, with all that write the release's list. Each waits for its
     # turn: without `max`, GitHub cancels one that waits when the next comes.
-    concurrency:
+    concurrency: &publish-turns
       group: publish
       cancel-in-progress: false
       queue: max
-    steps:
+    steps: &publish-steps
       # Every commit, without its files: Rinko's version is a count of them
       # (scripts/rinko-version.sh).
       - uses: actions/checkout@v7
@@ -105,3 +114,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STORVALD_UPDATE_KEY: ${{ secrets.STORVALD_UPDATE_KEY }}
         run: sh scripts/publish-rinko.sh pre-release
+
+  # Adds the one for macOS to the version that `publish` put there, once a Mac
+  # has made it. When a newer version is there by then, it does nothing.
+  publish-mac:
+    needs: rinko-mac
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: *publish-permissions
+    concurrency: *publish-turns
+    steps: *publish-steps
