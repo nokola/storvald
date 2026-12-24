@@ -793,7 +793,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 7 | Working out a number: one `low_bytes`, `BinaryOp::is_comparison()`, no two functions `worked_out` | <span style='color:red'>TODO</span> |
   | 8 | `build/bits.rs`: one set of bits for `moves.rs` and `uses.rs` | <span style='color:lightgreen'>DONE</span> |
   | 9 | `written::number_of(&impl Hash)` in place of the same three lines ten times | <span style='color:red'>TODO</span> |
-  | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:red'>TODO</span> |
+  | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:lightgreen'>DONE</span>: `made.rs`, `round.rs`, `bodies.rs`, `redo.rs`, `reach.rs` |
   | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:red'>TODO</span> |
   | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:red'>TODO</span> |
   | 13 | One name for one idea: `Scope` of a copied function -> `Copied`; `plain::Local` -> `Bytes`; the second `Filler`, `Spot`, `Asked` and `Kept` get names of their own | <span style='color:red'>TODO</span> |

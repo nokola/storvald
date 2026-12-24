@@ -194,6 +194,23 @@ fn a_function_that_no_longer_fits_its_use_is_a_mistake() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when Rinko asks for the text of a file that has none yet.
+#[test]
+fn a_new_file_comes_with_the_source_that_names_it() {
+    let folder: PathBuf = folder_with("reach-new", PROGRAM);
+    let mut edited = Edited::open(&folder);
+    for (file, text) in [("words.txt", "salt"), ("words.rs", "pub const FIRST: &str = include_str!(\"words.txt\");\n")] {
+        edited.project.set_text(&folder.join("src").join(file), text.to_string());
+    }
+    let (path, text): (PathBuf, String) = edited.texts[0].clone();
+    let uses: String = text.replace("fn main() {\n", "mod words;\n\nfn main() {\n    println!(\"{}\", words::FIRST);\n");
+    assert_ne!(uses, text);
+    let update: Update = edited.set(&[(path, uses)]);
+    assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
+    edited.compare("the files came");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// `RINKO_TEST_PROJECT`: its folder. No file of it is written.
 #[test]
 #[ignore = "takes a project of your own"]

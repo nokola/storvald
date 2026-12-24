@@ -106,6 +106,8 @@ impl Sources {
         let mut redo: Redo = if std::mem::take(&mut self.reaches_all) { Redo::everything() } else { Redo::default() };
         // With how each was. `None`: rust-analyzer did not have it.
         let mut edited: Vec<(FileId, Option<Digest>)> = Vec::new();
+        // Those that are no source of their own.
+        let mut others: Vec<PathBuf> = Vec::new();
         let mut has_other_files: bool = false;
         let mut seen: FxHashSet<String> = FxHashSet::default();
         // From the end: of two texts for one file the later one counts.
@@ -118,13 +120,14 @@ impl Sources {
             let Some(text) = text else {
                 if let Some(id) = known.filter(|id| files.set_gone(*id)) {
                     has_other_files = true;
-                    if files::is_rust(&path) || can_take_in(db, files, &self.prepared, &path) {
-                        redo = Redo::everything();
-                    }
                     change.change_file(id, None);
                     self.digests.remove(&id);
                     self.syntax.remove(&id);
                     absent.remove(&id);
+                    match files::is_rust(&path) {
+                        true => redo = Redo::everything(),
+                        false => others.push(path),
+                    }
                 }
                 continue;
             };
@@ -142,8 +145,8 @@ impl Sources {
                 missing.iter().for_each(|one| files.add_awaited(&one.path));
                 absent.insert(id, missing);
                 files.add_taken_in(&files::bytes_in(&path, &text, &env_of));
-            } else if can_take_in(db, files, &self.prepared, &path) {
-                redo = Redo::everything();
+            } else {
+                others.push(path);
             }
             has_other_files |= files.set_has_text(id);
             change.change_file(id, Some(text));
@@ -153,6 +156,10 @@ impl Sources {
         }
         db.apply_change(change);
 
+        // Only now: source that came with them can be what names them.
+        if others.iter().any(|path| can_take_in(db, files, &self.prepared, path)) {
+            redo = Redo::everything();
+        }
         let mut found = Edited::default();
         for (id, old) in edited {
             let new: Digest = Digest::of(&parsed(db, id));

@@ -133,16 +133,25 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
             }
         });
     }
+    let mut watch: Option<Watch> = None;
     loop {
-        let project = TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string())))?;
-        let watch: Option<Watch> = match settings.runs_once {
-            true => None,
-            false => {
-                let events: Sender<Event> = events.clone();
-                Some(Watch::new(move |path| _ = events.send(Event::File(path)))?)
+        let project = match TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string()))) {
+            Ok(project) => project,
+            // It was open before: the next save can mend it.
+            Err(why) if watch.is_some() => {
+                on_news(News::Failed(why));
+                match hears_of_save(&waiting) {
+                    true => continue,
+                    false => return Ok(false),
+                }
             }
+            Err(why) => return Err(why),
         };
-        let mut session = Session::new(project, watch, &settings, &events, &on_news);
+        if watch.is_none() && !settings.runs_once {
+            let events: Sender<Event> = events.clone();
+            watch = Some(Watch::new(move |path| _ = events.send(Event::File(path)))?);
+        }
+        let mut session = Session::new(project, watch.take(), &settings, &events, &on_news);
         session.update();
         match session.serve(&waiting) {
             Over::Quit => {
@@ -153,9 +162,20 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
                 return Ok(has_passed);
             }
             // Its `Cargo.toml` is another, or it has another program.
-            Over::OpenAgain => {}
+            Over::OpenAgain => watch = session.watch.take(),
         }
     }
+}
+
+/// Waits for a changed file. Returns false when everything is over before one
+/// comes.
+fn hears_of_save(waiting: &Receiver<Event>) -> bool {
+    let over = |event| match event {
+        Event::File(_) => Some(false),
+        Event::Ask(Ask::Quit) => Some(true),
+        _ => None,
+    };
+    waiting.iter().find_map(over) == Some(false)
 }
 
 enum Over {

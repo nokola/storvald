@@ -69,6 +69,19 @@ impl Tested {
         panic!("the round never ended. Before that: {seen:#?}");
     }
 
+    fn until(&self, is_it: impl Fn(&News) -> bool) {
+        let started: Instant = Instant::now();
+        let mut seen: Vec<News> = Vec::new();
+        while let Some(left) = TIME_TO_START.checked_sub(started.elapsed()) {
+            match self.news.recv_timeout(left) {
+                Ok(news) if is_it(&news) => return,
+                Ok(news) => seen.push(news),
+                Err(_) => break,
+            }
+        }
+        panic!("it never came. Before that: {seen:#?}");
+    }
+
     /// Writes the file as an editor that has not saved, and waits for the
     /// round. Returns the names of the tests that ran.
     fn edit(&mut self, file: &str, text: &str) -> (Vec<String>, Summary) {
@@ -352,6 +365,40 @@ fn a_file_that_is_no_source_runs_nothing() {
     std::thread::sleep(Duration::from_secs(1));
     let (ran, _) = project.edit("src/lib.rs", &library.replace("    assert_eq!", "    println!(\"one more\");\n    assert_eq!"));
     assert_eq!(ran, ["adds"]);
+}
+
+/// What a build script refuses, such as a page of TurboDot's, and a
+/// `Cargo.toml` that cargo can't read: both are told of, and over with the save
+/// that mends them.
+#[test]
+fn a_file_that_cargo_can_not_use_ends_no_session() {
+    const BUILD: &str = r#"fn main() {
+    println!("cargo::rerun-if-changed=words.txt");
+    if std::fs::read_to_string("words.txt").unwrap().contains("bad") {
+        eprintln!("words.txt: bad words");
+        std::process::exit(1);
+    }
+}
+"#;
+    let library: &str = "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
+    let good: String = manifest("mended");
+    let mut project = Tested::start("mended", &[("Cargo.toml", &good), ("src/lib.rs", library), ("build.rs", BUILD), ("words.txt", "good")], TIME_TO_RUN);
+    project.round(TIME_TO_START);
+    let write = |file: &str, text: &str| std::fs::write(project.folder.join(file), text).unwrap();
+    let is_bad = |news: &News| matches!(news, News::Mistakes { mistakes, .. } if mistakes.iter().any(|one| one.text.contains("bad words")));
+    write("words.txt", "bad");
+    project.until(is_bad);
+    // Still so after an edit of something else.
+    write("src/lib.rs", &library.replace("    assert_eq!", "    println!(\"one more\");\n    assert_eq!"));
+    project.until(is_bad);
+    write("words.txt", "good");
+    project.until(|news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
+    project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
+
+    write("Cargo.toml", &good.replace("version = ", "version ? "));
+    project.until(|news| matches!(news, News::Failed(why) if why.contains("version ?")));
+    write("Cargo.toml", &good);
+    project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
 }
 
 /// Cargo turns on for `part` alone what `part` asks for, not what the rest of
