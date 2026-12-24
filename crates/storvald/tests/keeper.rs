@@ -14,13 +14,24 @@ use storvald::keeper::KeptRun;
 use storvald::keeper_link::{KeeperStart, KeptPrograms};
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, Programs};
 
-/// A data folder of one test's own, with a keeper for it on a thread.
-fn keeper_for(name: &str) -> PathBuf {
+/// A data folder of one test's own.
+fn data_for(name: &str) -> PathBuf {
     let data: PathBuf = std::env::temp_dir().join(format!("storvald_keeper_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).expect("a test folder can be made");
-    let keeper: PathBuf = data.clone();
-    std::thread::spawn(move || storvald::keeper::run(&keeper).expect("the keeper runs"));
+    data
+}
+
+/// Runs a keeper for the data folder `data` on a thread.
+fn run_keeper(data: &Path) {
+    let data: PathBuf = data.to_path_buf();
+    std::thread::spawn(move || storvald::keeper::run(&data).expect("the keeper runs"));
+}
+
+/// A data folder of one test's own, with a keeper for it that listens.
+fn keeper_for(name: &str) -> PathBuf {
+    let data: PathBuf = data_for(name);
+    run_keeper(&data);
     wait("the keeper says where it listens", || data.join(storvald::keeper::FILE_NAME).is_file());
     data
 }
@@ -55,6 +66,27 @@ fn written_into(written: &Arc<Mutex<Vec<u8>>>) -> HearConsole {
 
 fn text(written: &Arc<Mutex<Vec<u8>>>) -> String {
     String::from_utf8_lossy(&written.lock().unwrap()).into_owned()
+}
+
+/// A window whose keeper still starts goes on meanwhile: what it says of its
+/// chats waits for no keeper. The keeper is found once it listens.
+///
+/// Red when a first chat holds the window until its keeper runs.
+#[test]
+fn a_window_goes_on_while_its_keeper_starts() {
+    let data: PathBuf = data_for("slow");
+    let programs: Arc<dyn Programs> = window(&data);
+    let of_thread: Arc<dyn Programs> = programs.clone();
+    let start = std::thread::spawn(move || of_thread.get_ready());
+    // The thread waits for the keeper by then.
+    std::thread::sleep(Duration::from_millis(100));
+    let asked: Instant = Instant::now();
+    programs.keep_note("chat:1", json!({ "is_working": true }));
+    programs.turn_over("chat:1");
+    assert!(asked.elapsed() < Duration::from_secs(2) && !start.is_finished(), "{:?}", asked.elapsed());
+    run_keeper(&data);
+    assert_eq!(start.join().expect("it ends"), Ok(()));
+    programs.leave(true);
 }
 
 /// A terminal's program goes on while its window is gone, and the next window

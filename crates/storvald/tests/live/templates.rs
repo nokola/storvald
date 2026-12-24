@@ -12,8 +12,10 @@
 mod examples;
 
 use super::*;
+use storvald::keeper_link::{KeeperStart, KeptPrograms};
 use storvald::live_program::find_rinko;
 use storvald::live_run::StartedAgain;
+use storvald::programs::Programs;
 
 pub const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -193,7 +195,10 @@ impl LiveTemplate {
             if answer.contains(part) {
                 return;
             }
-            assert!(started.elapsed() < TIME_TO_CHANGE, "no `{part}` in the answer to `{words}`:\n{answer}");
+            if started.elapsed() > TIME_TO_CHANGE {
+                let page: String = self.ask("page").unwrap_or_else(|answer| answer);
+                panic!("no `{part}` in the answer to `{words}`:\n{answer}\nThe page:\n{page}\nWhat was said: {}", self.said());
+            }
         }
     }
 
@@ -530,31 +535,64 @@ fn storvald_itself_changes_while_it_runs() {
     own.check_folders();
 }
 
-/// The live one has a keeper of its own, which runs a chat and a terminal in it,
-/// and both go on while its code changes.
+impl Drop for OwnStorvald {
+    /// Ends its keeper, and the programs in it: they would go on for a minute,
+    /// and the next run of this test could not put its files in their place.
+    fn drop(&mut self) {
+        let programs: KeptPrograms = KeptPrograms::new(&self.data, KeeperStart::None);
+        // Connects to the keeper, when there is one.
+        programs.kept();
+        programs.leave(true);
+    }
+}
+
+/// The live one has a keeper of its own, which runs a chat and a terminal in it.
+/// Both go on while its code changes, and when it starts again. The chat's page
+/// shows while its program still starts.
 ///
 /// Red when a live program cannot start itself again: its file alone has none of
-/// the project's code.
+/// the project's code. Or when its programs end with its window.
 #[test]
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
 fn storvald_itself_runs_a_chat_and_a_terminal() {
     let mut own: OwnStorvald = OwnStorvald::run();
     let live: &mut LiveTemplate = &mut own.live;
     live.tell("press Moon");
+    let pressed: Instant = Instant::now();
+    live.tell("press + New session");
+    live.ask_until("page prompt", "Message Claude");
+    println!("storvald: the first chat shows after {} ms", pressed.elapsed().as_millis());
+    live.tell("type Hello, press send");
+    live.ask_until("page talk", "1: I heard Hello.");
+    println!("storvald: and answers after {} ms", pressed.elapsed().as_millis());
+
+    let pressed: Instant = Instant::now();
     live.tell("press + New session in a terminal");
     live.ask_until("page grid", "has the keyboard");
+    println!("storvald: a terminal shows after {} ms", pressed.elapsed().as_millis());
     let heard: PathBuf = own.programs.join("heard.txt");
     let has_heard = |words: &str| std::fs::read_to_string(&heard).is_ok_and(|line| line == words);
     live.tell("type Go on, key Enter");
     live.wait(TIME_TO_CHANGE, |_| has_heard("Go on"));
 
-    live.tell("press + New session");
+    live.change("src/chat_page.rs", "chat.say(Message { words, pictures", "chat.say(Message { words: format!(\"{words} live\"), pictures");
+    live.tell(r#"press "New session, idle""#);
     live.ask_until("page prompt", "Message Claude");
-    live.tell("type Hello, press send");
-    live.ask_until("page talk", "1: I heard Hello.");
-    live.change("src/chat_page.rs", "Message { words, pictures", "Message { words: format!(\"{words} live\"), pictures");
     live.tell("press prompt, type Again, press send");
     live.ask_until("page talk", "2: I heard Again live.");
+
+    // The programs are the same: the chat's counts on.
+    live.tell("start again");
+    live.ask_until("page talk", "2: I heard Again live.");
+    live.tell("press prompt, type More, press send");
+    live.ask_until("page talk", "3: I heard More live.");
+    live.tell(r#"press "New session, starting""#);
+    live.ask_until("page grid", "has the keyboard");
+    live.tell("type Once more, key Enter");
+    live.wait(TIME_TO_CHANGE, |_| has_heard("Once more"));
+    // It says so there when it does not find the pane, and opens a window.
+    let log: String = std::fs::read_to_string(own.data.join("log.txt")).unwrap_or_default();
+    assert!(!log.contains("TURBODOT_INSIDE"), "{log}");
     live.wait(TIME_TO_CHANGE, |_| true).save_png(&Path::new(REPOSITORY).join("target/pictures/live_storvald_chat.png")).expect("the picture is saved");
     own.check_folders();
 }

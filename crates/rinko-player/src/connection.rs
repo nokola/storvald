@@ -107,7 +107,7 @@ impl Player {
         // A small message must not wait for a second one to travel with.
         stream.set_nodelay(true)?;
         stream.write_all(greeting(word).as_bytes())?;
-        let from_rinko: TcpStream = stream.try_clone()?;
+        let from_rinko: TcpStream = second_handle(&stream)?;
         let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(stream), state: Mutex::default(), news: Condvar::new() }) };
 
         let reporter: Player = player.clone();
@@ -417,6 +417,23 @@ impl Player {
             wake();
         }
     }
+}
+
+/// Another handle to `connection`, for another thread.
+///
+/// Needed in place of `TcpStream::try_clone`: on Windows a program that this
+/// one starts then gets the handle too, and the other side does not hear that
+/// the connection ended while that program runs.
+fn second_handle(connection: &TcpStream) -> io::Result<TcpStream> {
+    let second: TcpStream = connection.try_clone()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
+        // SAFETY: `second` keeps its handle open.
+        unsafe { SetHandleInformation(second.as_raw_socket() as HANDLE, HANDLE_FLAG_INHERIT, 0) };
+    }
+    Ok(second)
 }
 
 /// Calls a live function `extern "C" fn() -> i32`. An error: what ended it.

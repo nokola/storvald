@@ -10,7 +10,7 @@ use gogo_ui::{MouseCursor, WholeSizePx};
 
 use super::message::{Drawn, FromGuest, GuestSize, NewPictures, PictureId, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{CpuDrawing, GuestPictures, pictures_of};
-use super::{Address, VARIABLE};
+use super::{Address, VARIABLE, second_handle};
 
 /// The longest this program waits, at its start, for the outer one to be there.
 const LONGEST_CONNECT: Duration = Duration::from_millis(500);
@@ -115,7 +115,7 @@ impl Outer {
     }
 
     fn of_connection(from_outer: BufReader<TcpStream>, wake: impl Fn() + Send + 'static) -> Option<Outer> {
-        let connection: TcpStream = from_outer.get_ref().try_clone().ok()?;
+        let connection: TcpStream = second_handle(from_outer.get_ref()).ok()?;
         let (tell, told) = mpsc::channel();
         let hear = move || {
             let (mut from_outer, mut line): (BufReader<TcpStream>, Vec<u8>) = (from_outer, Vec::new());

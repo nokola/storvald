@@ -14,6 +14,7 @@ use super::guest::GuestPlace;
 use super::message::{Drawn, FromGuest, PictureId, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
+use super::second_handle;
 use crate::Waker;
 
 /// How often a program that has not connected yet is looked for: in the first
@@ -213,7 +214,7 @@ impl Link {
     /// A second thread writes to it, so that a program that reads nothing holds
     /// up nobody.
     fn talk(&self, mut from_program: BufReader<TcpStream>, process_id: u32) {
-        let (Ok(writer), Ok(connection)) = (from_program.get_ref().try_clone(), from_program.get_ref().try_clone()) else { return };
+        let (Ok(writer), Ok(connection)) = (second_handle(from_program.get_ref()), second_handle(from_program.get_ref())) else { return };
         let (to_program, messages): (Sender<ToGuest>, Receiver<ToGuest>) = mpsc::channel();
         if std::thread::Builder::new().name("turbodot-to-guest".to_string()).spawn(move || write_all(writer, messages)).is_err() {
             return;

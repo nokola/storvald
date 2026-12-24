@@ -838,14 +838,15 @@ fn no_line_is_lost_as_a_pane_is_dragged() {
     counts.chars().for_each(|letter| terminal.key(if letter == '\r' { Key::Enter } else { Key::Char(letter) }, Mods::NONE));
     wait(&terminal, "it counts", &|| is_at_rest_after(&terminal, &last));
     is_dragged(&terminal);
+    let prompt: String = terminal.text().lines().last().unwrap_or_default().to_string();
     KeptText::of(&data, 0).keep(&terminal);
     terminal.close();
 
     let again: Arc<Terminal> = Terminal::new(std::env::temp_dir(), OpenTerminal::default(), Begin { kept: Some(KeptText::of(&data, 0)), ..Begin::with(start) });
     fit(&again, 100, 40);
     let says: &str = "The shell below is new.";
-    let has_prompt = || again.text().lines().skip_while(|line| !line.contains(says)).nth(1).is_some_and(|line| !line.is_empty());
-    wait(&again, "the new shell says who it is", &has_prompt);
+    let has_prompt = || again.text().lines().skip_while(|line| !line.contains(says)).skip(1).last().is_some_and(|line| line == prompt);
+    wait(&again, "the new shell waits for a command", &has_prompt);
     std::thread::sleep(Duration::from_millis(400));
     assert!(again.text().lines().any(|line| line == last), "{}", again.text());
     is_dragged(&again);

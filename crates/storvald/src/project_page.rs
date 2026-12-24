@@ -42,7 +42,7 @@ use turbodot::prelude::*;
 use crate::ai_files::{AiFiles, AiFolders, path_text};
 use crate::chat::Chat;
 use crate::chat_page::ChatPage;
-use crate::claude_code::{Conversation, LiveSession, ProgramStart, RunsIn, new_session_id};
+use crate::claude_code::{LiveSession, ProgramStart, RunsIn, new_session_id};
 use crate::conversations::Kept;
 use crate::file_icons::icon_of;
 use crate::file_names::Made;
@@ -64,7 +64,7 @@ use crate::settings::UpdatesFrom;
 use crate::settings_page::SettingsPage;
 use crate::side_rows::{List, RowKey, Sessions, SideRow, ai_rows, private_memory_group, project_file_rows, terminal_rows, todo_rows, work_rows};
 use crate::system_set::{SETS, carried_words, is_carried};
-use crate::terminal::{Run, Terminal, terminal_of_path, terminal_path};
+use crate::terminal::{Begin, Run, Terminal, terminal_of_path, terminal_path};
 use crate::terminal_page::TerminalPage;
 use crate::tracker::Progress;
 use crate::ui::assets::icons;
@@ -949,7 +949,7 @@ impl ProjectPage {
     /// One in which nothing was said yet shows in its place: a second press on
     /// "+ New session" makes no second one.
     ///
-    /// Returns the folder's name of the new one, once its program starts.
+    /// Returns the folder's name of the new one.
     fn start_session(&mut self, host: &mut Host<AppState>, shown_in: ShownIn) -> Option<String> {
         if let Some(unused) = self.show_unused(host, shown_in) {
             // Not "+ New session", which was pressed.
@@ -963,7 +963,7 @@ impl ProjectPage {
                 self.sessions.insert(0, session.clone());
                 let started: Result<(), String> = match shown_in {
                     ShownIn::Chat => self.start_in_chat(host, &session),
-                    ShownIn::Terminal => self.open_session(host, &session, Conversation::New(&id)),
+                    ShownIn::Terminal => self.open_session(host, &session, true),
                 };
                 match started {
                     Ok(()) => started_in = Some(session.folder),
@@ -1030,9 +1030,9 @@ impl ProjectPage {
     }
 
     /// Opens a chat for the new session `session`. Its `claude` starts now,
-    /// so the first message does not wait for it.
+    /// so the first message does not wait for it (`AppState::start_chat`).
     ///
-    /// Returns why it did not start, in words for the person.
+    /// Returns why there is none, in words for the person.
     fn start_in_chat(&mut self, host: &mut Host<AppState>, session: &Session) -> Result<(), String> {
         let path: String = chat_path(&session.folder);
         let file: PathBuf = self.folder.join(&path);
@@ -1057,12 +1057,11 @@ impl ProjectPage {
         self.give_keyboard(host, &path);
     }
 
-    /// Opens a terminal with `claude` on `conversation` of `session`.
+    /// Opens a terminal with `claude` for `session` (`AppState::open_session`).
     ///
-    /// Returns why it cannot start, in words for the person.
-    fn open_session(&mut self, host: &mut Host<AppState>, session: &Session, conversation: Conversation<'_>) -> Result<(), String> {
-        let start: ProgramStart = host.app.claude_start(&self.folder, session, conversation, ShownIn::Terminal)?;
-        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, "claude", Some(session.folder.clone()));
+    /// Returns why there is none, in words for the person.
+    fn open_session(&mut self, host: &mut Host<AppState>, session: &Session, is_new: bool) -> Result<(), String> {
+        let terminal: Arc<Terminal> = host.app.open_session(&self.folder, session, is_new)?;
         self.show_terminal(host, terminal.id);
         Ok(())
     }
@@ -1071,7 +1070,7 @@ impl ProjectPage {
     fn open_shell(&mut self, host: &mut Host<AppState>) {
         let start: ProgramStart = shell_in(&self.folder);
         let title: String = start.program.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, &title, None);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, Begin::with(start), &title, None);
         self.show_terminal(host, terminal.id);
     }
 
@@ -1092,7 +1091,7 @@ impl ProjectPage {
         if let Some(before) = self.terminals.iter().find(|terminal| Some(terminal.id) == self.run_terminal && !terminal.has_ended()) {
             before.close();
         }
-        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, shell_in(&self.folder), &command, None);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, Begin::with(shell_in(&self.folder)), &command, None);
         terminal.type_line(&command);
         self.run_terminal = Some(terminal.id);
         self.show_terminal(host, terminal.id);
@@ -1132,7 +1131,7 @@ impl ProjectPage {
     /// line.
     pub fn open_own_build(&mut self, host: &mut Host<AppState>) {
         let start: ProgramStart = crate::own_build::start_in_terminal(&self.folder);
-        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, start, "cargo build", None);
+        let terminal: Arc<Terminal> = host.app.open_terminal(&self.folder, Begin::with(start), "cargo build", None);
         self.show_terminal(host, terminal.id);
     }
 
@@ -1272,8 +1271,7 @@ impl ProjectPage {
                     self.show_terminal(host, terminal);
                     return;
                 }
-                let conversation = session.to_go_on(&self.folder, host.app.claude_folder.as_deref());
-                if let Err(why) = conversation.and_then(|conversation| self.open_session(host, &session, conversation)) {
+                if let Err(why) = self.open_session(host, &session, false) {
                     self.say(host, &why);
                 }
             }

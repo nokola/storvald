@@ -156,7 +156,7 @@ pub mod zoom_parts;
 
 turbodot::built_pages!();
 
-use chat::Chat;
+use chat::{Chat, ChatStart};
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
 use keeper_link::{KeeperStart, KeptPrograms};
 use kept_rinko::{Coming, ComingRinko, KeptRinko, NewerRinko, WhyNot};
@@ -173,7 +173,7 @@ use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
 use system_set::{write_plugin, write_rules};
-use terminal::{Begin, FindStart, Terminal};
+use terminal::{Begin, Terminal};
 use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::{Texts, TypedGogo};
 use turbodot::updates::{self, Release, ReleasePart, RunningProgram, UpdateCheck};
@@ -332,7 +332,10 @@ impl turbodot::App for AppState {
         host.app.kept_typing.settle();
         host.app.live_runs.iter().for_each(|run| run.borrow_mut().end());
         if let Some(programs) = &host.app.programs {
-            programs.leave(!updates::is_restart_asked());
+            // One that runs live may start again, for a change or because the
+            // person asked: it finds them then, as after an update. Else its
+            // keeper ends them in a minute.
+            programs.leave(!updates::is_restart_asked() && turbodot::live_data_dir().is_none());
         }
     }
 }
@@ -398,14 +401,14 @@ impl AppState {
         self.terminals.iter().filter(move |terminal| terminal.project == folder && !terminal.has_ended())
     }
 
-    /// Makes a terminal for `start` in the project in `project`. Its program
-    /// starts once a pane shows it. `title`: what its row says; `session`:
-    /// the folder's name of the session it is for.
-    pub fn open_terminal(&mut self, project: &Path, start: ProgramStart, title: &str, session: Option<String>) -> Arc<Terminal> {
+    /// Makes a terminal in the project in `project`, which begins with `begin`
+    /// once a pane shows it. `title`: what its row says; `session`: the
+    /// folder's name of the session it is for.
+    pub fn open_terminal(&mut self, project: &Path, begin: Begin, title: &str, session: Option<String>) -> Arc<Terminal> {
         let stamp: String = stamp_now();
         let opened: String = format!("{}:{}", &stamp[11..13], &stamp[13..15]);
         let open: OpenTerminal = OpenTerminal { id: self.next_terminal, title: title.to_string(), opened, session };
-        let terminal: Arc<Terminal> = Terminal::new(project.to_path_buf(), open, Begin::with(start));
+        let terminal: Arc<Terminal> = Terminal::new(project.to_path_buf(), open, begin);
         self.next_terminal += 1;
         self.terminals.push(terminal.clone());
         terminal
@@ -420,15 +423,15 @@ impl AppState {
         for project in &self.tabs.projects {
             for open in &project.terminals {
                 let folder: PathBuf = project.folder.clone();
-                let find: FindStart = match open.session.clone() {
+                let begin: Begin = match open.session.clone() {
                     Some(session) => {
                         let starter: ClaudeStarter = self.claude_starter();
-                        Box::new(move || starter.go_on(&folder, &session))
+                        Begin::finding(move || starter.start_in_terminal(&folder, &session, false))
                     }
-                    None => Box::new(move || Ok(shell_in(&folder))),
+                    None => Begin::finding(move || Ok(shell_in(&folder))),
                 };
                 let kept: Option<KeptText> = self.data_folder.as_deref().map(|data| KeptText::of(data, open.id));
-                self.terminals.push(Terminal::new(project.folder.clone(), open.clone(), Begin { find, is_of_earlier_run: true, kept }));
+                self.terminals.push(Terminal::new(project.folder.clone(), open.clone(), Begin { is_of_earlier_run: true, kept, ..begin }));
                 self.next_terminal = self.next_terminal.max(open.id + 1);
             }
         }
@@ -615,32 +618,42 @@ impl AppState {
 
     /// What starts `claude`, for a thread to have.
     fn claude_starter(&self) -> ClaudeStarter {
-        ClaudeStarter { programs: self.programs.clone(), claude_folder: self.claude_folder.clone(), data_folder: self.data_folder.clone(), rinko: self.rinko() }
+        ClaudeStarter { programs: self.programs.clone(), claude_folder: self.claude_folder.clone(), data_folder: self.data_folder.clone(), own_sources: self.own_sources.clone() }
     }
 
-    /// As `ClaudeStarter::start`.
-    pub fn claude_start(&self, project: &Path, session: &Session, conversation: Conversation<'_>, shown_in: ShownIn) -> Result<ProgramStart, String> {
-        self.claude_starter().start(project, session, conversation, shown_in)
+    /// The programs, when Claude Code is among them.
+    ///
+    /// Returns that it is not, in words for the person.
+    fn programs_with_claude(&self) -> Result<&Arc<dyn Programs>, String> {
+        Ok(self.programs.as_ref().filter(|programs| programs.claude().is_some()).ok_or(NO_CLAUDE_NOTE)?)
+    }
+
+    /// Makes a terminal with `claude` for `session` of the project in
+    /// `project`: on its last conversation, or on its first when `is_new`. The
+    /// terminal finds that program itself, on its thread, and says why when it
+    /// cannot start.
+    ///
+    /// Returns that there is no Claude Code, in words for the person.
+    pub fn open_session(&mut self, project: &Path, session: &Session, is_new: bool) -> Result<Arc<Terminal>, String> {
+        self.programs_with_claude()?;
+        let (starter, folder, name): (ClaudeStarter, PathBuf, String) = (self.claude_starter(), project.to_path_buf(), session.folder.clone());
+        let begin: Begin = Begin::finding(move || starter.start_in_terminal(&folder, &name, is_new));
+        Ok(self.open_terminal(project, begin, "claude", Some(session.folder.clone())))
     }
 
     /// Has Claude Code answer in `chat`, when it does not yet: on its
     /// conversation from where it was left, or on a new one when nothing was
-    /// said in it before.
+    /// said in it before. Returns at once: what goes wrong then, the chat says
+    /// (`Chat::start`).
     ///
-    /// Returns why it cannot, in words for the person.
+    /// Returns that there is no Claude Code, in words for the person.
     pub fn start_chat(&self, chat: &Arc<Chat>) -> Result<(), String> {
         if chat.is_running() {
             return Ok(());
         }
-        let session: Session = session_in(&chat.project, &chat.session)?;
-        let id: &str = session.conversation().ok_or_else(|| format!("{} names no conversation to go on with.", chat_path(&chat.session)))?;
-        // Its file says whether something was said in it before. Read already,
-        // but for a message in the page's first moment.
-        chat.load();
-        let conversation: Conversation<'_> = if chat.has_begun() { Conversation::GoOn(id) } else { Conversation::New(id) };
-        let start: ProgramStart = self.claude_start(&chat.project, &session, conversation, ShownIn::Chat)?;
-        let programs: &Arc<dyn Programs> = self.programs.as_ref().ok_or(NO_CLAUDE_NOTE)?;
-        chat.start(programs, start, session.name.is_none());
+        let programs: &Arc<dyn Programs> = self.programs_with_claude()?;
+        let starter: ClaudeStarter = self.claude_starter();
+        chat.start(programs, move |chat| starter.start_in_chat(chat));
         Ok(())
     }
 
@@ -980,8 +993,9 @@ struct ClaudeStarter {
     programs: Option<Arc<dyn Programs>>,
     claude_folder: Option<PathBuf>,
     data_folder: Option<PathBuf>,
-    /// The Rinko `claude` asks a program that runs live with.
-    rinko: Option<PathBuf>,
+    /// Where a Rinko may be, which `claude` asks a program that runs live with
+    /// (`Programs::rinko`).
+    own_sources: Option<PathBuf>,
 }
 
 impl ClaudeStarter {
@@ -1015,7 +1029,8 @@ impl ClaudeStarter {
         let folder: PathBuf = session.path(project);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
-        let settings: PathBuf = write_settings(&folder, &storvald, self.rinko.as_deref())?;
+        let rinko: Option<PathBuf> = programs.rinko(self.own_sources.as_deref(), self.data_folder.as_deref());
+        let settings: PathBuf = write_settings(&folder, &storvald, rinko.as_deref())?;
         let start_of = match shown_in {
             ShownIn::Chat => session_in_chat,
             ShownIn::Terminal => session_in_terminal,
@@ -1026,13 +1041,31 @@ impl ClaudeStarter {
         Ok(start)
     }
 
-    /// The start of `claude` in a terminal on the last conversation of the
-    /// session in the folder `session` of the project in `project`.
+    /// The start of `claude` in a terminal for the session in the folder
+    /// `session` of the project in `project`: on its last conversation, or on
+    /// its first when `is_new`.
     ///
     /// Returns why it cannot start, in words for the person.
-    fn go_on(&self, project: &Path, session: &str) -> Result<ProgramStart, String> {
+    fn start_in_terminal(&self, project: &Path, session: &str, is_new: bool) -> Result<ProgramStart, String> {
         let session: Session = session_in(project, session)?;
-        self.start(project, &session, session.to_go_on(project, self.claude_folder.as_deref())?, ShownIn::Terminal)
+        let conversation: Conversation<'_> = match session.conversation() {
+            Some(id) if is_new => Conversation::New(id),
+            _ => session.to_go_on(project, self.claude_folder.as_deref())?,
+        };
+        self.start(project, &session, conversation, ShownIn::Terminal)
+    }
+
+    /// The start of `claude` in `chat`.
+    ///
+    /// Returns why it cannot start, in words for the person.
+    fn start_in_chat(&self, chat: &Chat) -> Result<ChatStart, String> {
+        let session: Session = session_in(&chat.project, &chat.session)?;
+        let id: &str = session.conversation().ok_or_else(|| format!("{} names no conversation to go on with.", chat_path(&chat.session)))?;
+        // Its file says whether something was said in it before.
+        chat.load();
+        let conversation: Conversation<'_> = if chat.has_begun() { Conversation::GoOn(id) } else { Conversation::New(id) };
+        let start: ProgramStart = self.start(&chat.project, &session, conversation, ShownIn::Chat)?;
+        Ok(ChatStart { start, is_nameless: session.name.is_none() })
     }
 }
 

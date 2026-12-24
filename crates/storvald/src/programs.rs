@@ -116,6 +116,16 @@ pub trait Programs: Send + Sync {
     /// Returns why there is no list.
     fn sessions(&self) -> Result<Vec<LiveSession>, String>;
 
+    /// Starts what the programs run in (`keeper`), when that does not run yet.
+    ///
+    /// Returns why it did not start, in words for the person.
+    ///
+    /// Needed before `start_piped` on the thread of a window, which would wait
+    /// for it there. WARNING: can take seconds: call it on a thread.
+    fn get_ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Starts `start` on a console of its own, `size` large, and calls `hear`
     /// with what it writes and with its end, on a thread. It ends with
     /// Storvald, however that ends. `key`: what a window after a restart
@@ -197,7 +207,8 @@ pub trait Programs: Send + Sync {
     }
 
     /// The window closes. `ends_all`: for good, and every program ends; else
-    /// for an update, and those that outlive it go on.
+    /// it opens again, after an update or a change of the Storvald that runs
+    /// live, and those that outlive it go on.
     fn leave(&self, ends_all: bool) {
         let _ = ends_all;
     }

@@ -118,7 +118,12 @@ pub struct Begin {
 impl Begin {
     /// With the program `start`, and no line yet.
     pub fn with(start: ProgramStart) -> Begin {
-        Begin { find: Box::new(move || Ok(start)), is_of_earlier_run: false, kept: None }
+        Begin::finding(move || Ok(start))
+    }
+
+    /// With the program `find` finds, and no line yet.
+    pub fn finding(find: impl FnOnce() -> Result<ProgramStart, String> + Send + 'static) -> Begin {
+        Begin { find: Box::new(find), is_of_earlier_run: false, kept: None }
     }
 }
 

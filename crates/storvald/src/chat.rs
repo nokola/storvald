@@ -144,6 +144,8 @@ const THINKING: &str = "Claude is thinking…";
 const WRITING: &str = "Claude is writing…";
 const STOPPING: &str = "Stopping…";
 const COMPACTING: &str = "Claude is compacting the conversation…";
+/// While a message waits for it.
+const STARTING: &str = "Claude Code is starting…";
 
 /// The words that have Claude Code sum a chat up.
 const COMPACT: &str = "/compact";
@@ -159,6 +161,17 @@ const SAID_BEFORE: &str = "What was said before this is in Claude Code. Claude k
 /// written with nothing new in it, in seconds: it adds lines of its own after
 /// a turn.
 const WRITTEN_AFTER: i64 = 10;
+
+/// What answers in a chat (`Chat::start`).
+pub struct ChatStart {
+    pub start: ProgramStart,
+    /// The person gave the session no name, so Claude Code names it after what
+    /// is said first.
+    pub is_nameless: bool,
+}
+
+/// What the person asked of the agent itself: another model, Remote Control.
+type AskOfAgent = Box<dyn FnOnce(&mut dyn Agent) + Send>;
 
 /// What a chat is now.
 #[derive(Default)]
@@ -181,6 +194,13 @@ struct State {
     has_begun: bool,
     /// It runs. Dropped, its program ends.
     agent: Option<Box<dyn Agent>>,
+    /// A thread starts its program (`Chat::start`).
+    is_starting: bool,
+    /// What was asked of the agent meanwhile, for when it is there.
+    due: Vec<AskOfAgent>,
+    /// What was to be said to a program that could not start, until the page
+    /// takes it (`take_given_back`).
+    given_back: Message,
     /// Counts the programs this chat had: what one that was let go of still
     /// says is not heard.
     program: u32,
@@ -220,12 +240,30 @@ struct State {
     picked_before: Option<Picked>,
     background: Arc<Background>,
     remote_control: RemoteControl,
-    /// Why what the person asked of Claude Code itself could not be: Remote
-    /// Control, another model. "" when nothing went wrong.
+    /// Why its program could not start, or what the person asked of Claude
+    /// Code itself could not be: Remote Control, another model. "" when
+    /// nothing went wrong.
     trouble: String,
 }
 
 impl State {
+    /// Its program runs, or is about to.
+    fn is_running(&self) -> bool {
+        self.agent.is_some() || self.is_starting
+    }
+
+    /// Asks `ask` of the agent: now, or once its program has started.
+    ///
+    /// Returns false when no program runs, and nothing was asked.
+    fn ask_agent(&mut self, ask: impl FnOnce(&mut dyn Agent) + Send + 'static) -> bool {
+        match &mut self.agent {
+            Some(agent) => ask(&mut **agent),
+            None if self.is_starting => self.due.push(Box::new(ask)),
+            None => return false,
+        }
+        true
+    }
+
     /// Takes in what the agent says of itself. `models`: what every chat knows
     /// of them.
     fn hear_about_itself(&mut self, event: AgentEvent, models: &KnownModels) {
@@ -273,9 +311,18 @@ impl State {
         }
     }
 
-    /// Lets go of its program, which ends, and what it had at work with it.
+    /// Its program does not start: `why`.
+    fn give_up_start(&mut self, why: String) {
+        self.let_go();
+        self.trouble = why;
+        self.given_back = Message::joined(std::mem::take(&mut self.queued));
+    }
+
+    /// Lets go of its program, which ends, or does not start any more, and
+    /// what it had at work with it.
     fn let_go(&mut self) {
-        self.agent = None;
+        (self.agent, self.is_starting) = (None, false);
+        self.due.clear();
         (self.background, self.remote_control, self.has_no_models) = (Arc::default(), RemoteControl::Off, false);
     }
 }
@@ -314,7 +361,7 @@ pub struct Look {
     pub more_questions: usize,
     /// What the person said that waits for Claude's turn to end.
     pub queued: Vec<Message>,
-    /// Its program runs.
+    /// Its program runs, or is about to.
     pub is_running: bool,
     /// Which model answers, and how full its memory of the chat is. While its
     /// program does not run: which one answered last, or the one picked since.
@@ -325,8 +372,9 @@ pub struct Look {
     /// elsewhere too.
     pub background: Arc<Background>,
     pub remote_control: RemoteControl,
-    /// Why what the person asked of Claude Code itself could not be: Remote
-    /// Control, another model. "" when nothing went wrong.
+    /// Why its program could not start, or what the person asked of Claude
+    /// Code itself could not be: Remote Control, another model. "" when
+    /// nothing went wrong.
     pub trouble: String,
 }
 
@@ -388,25 +436,46 @@ impl Chat {
     pub fn reattach(self: &Arc<Self>, programs: &Arc<dyn Programs>) -> bool {
         self.load();
         let mut state = self.state();
-        if state.agent.is_some() {
+        if state.is_running() {
             return true;
         }
         state.program += 1;
-        let Some((mut agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
-        agent.tell_about_itself();
-        agent.list_models();
+        self.go_on(&mut state, programs)
+    }
+
+    /// Hears again the agent a keeper ran on, as program number
+    /// `state.program`, and says to it what is queued.
+    ///
+    /// Returns false when no keeper runs it.
+    fn go_on(self: &Arc<Self>, state: &mut State, programs: &Arc<dyn Programs>) -> bool {
+        let Some((agent, note)) = ClaudeAgent::attach(programs, &self.keeper_key(), self.hearer(state.program)) else { return false };
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
-        state.agent = Some(Box::new(agent));
-        (state.is_working, state.is_stopping, state.queued, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.queued, note.said, note.is_nameless, note.answered);
+        (state.is_working, state.is_stopping, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.said, note.is_nameless, note.answered);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
         state.name = note.name.or(state.name.take());
+        state.queued.splice(0..0, note.queued);
         if state.is_working {
             state.doing = if state.is_stopping { STOPPING } else { THINKING }.to_string();
         }
-        self.keep_note(&mut state);
-        drop(state);
-        self.waker.wake();
+        self.take_agent(state, agent);
         true
+    }
+
+    /// Has `agent`, whose program runs now, answer in this chat: what was
+    /// asked of it and said to it meanwhile goes to it. Wakes the window.
+    fn take_agent(&self, state: &mut State, mut agent: ClaudeAgent) {
+        agent.tell_about_itself();
+        agent.list_models();
+        for ask in std::mem::take(&mut state.due) {
+            ask(&mut agent);
+        }
+        state.agent = Some(Box::new(agent));
+        state.is_starting = false;
+        self.say_queued(state);
+        // The note was kept with the program before, when it was.
+        state.noted = None;
+        self.keep_note(state);
+        self.waker.wake();
     }
 
     /// Keeps what a window after a restart needs to know of this chat, when
@@ -510,8 +579,8 @@ impl Chat {
         }
         state.trouble.clear();
         self.show_picked(&mut state, &picked);
-        if let Some(agent) = &mut state.agent {
-            agent.pick(pick);
+        let asked: Pick = pick.clone();
+        if state.ask_agent(move |agent| agent.pick(&asked)) {
             state.picked_before = Some(before);
         }
         picked.write(self.folder())
@@ -560,14 +629,21 @@ impl Chat {
     /// Claude does now.
     pub fn look(&self, shown: usize) -> Look {
         let state = self.state();
+        let doing: &str = if state.is_working && state.questions.is_empty() {
+            &state.doing
+        } else if state.is_starting && !state.queued.is_empty() {
+            STARTING
+        } else {
+            ""
+        };
         Look {
             more: state.markdown.get(shown..).unwrap_or_default().to_string(),
             is_working: state.is_working,
-            doing: if state.is_working && state.questions.is_empty() { state.doing.clone() } else { String::new() },
+            doing: doing.to_string(),
             question: state.questions.front().cloned(),
             more_questions: state.questions.len().saturating_sub(1),
             queued: state.queued.clone(),
-            is_running: state.agent.is_some(),
+            is_running: state.is_running(),
             answerer: state.answerer.clone(),
             context: state.context,
             background: state.background.clone(),
@@ -584,9 +660,15 @@ impl Chat {
         std::mem::take(&mut self.state().unheard)
     }
 
-    /// Whether its agent's program runs.
+    /// Whether its agent's program runs, or is about to.
     pub fn is_running(&self) -> bool {
-        self.state().agent.is_some()
+        self.state().is_running()
+    }
+
+    /// The words and pictures the person said to a program that then could not
+    /// start: the page puts them back into its box. Empty when there are none.
+    pub fn take_given_back(&self) -> Message {
+        std::mem::take(&mut self.state().given_back)
     }
 
     /// Whether the person said something in it before. False until its file
@@ -605,39 +687,76 @@ impl Chat {
     /// person is to answer.
     pub fn status(&self) -> Option<&'static str> {
         let state = self.state();
-        state.agent.as_ref()?;
-        Some(if !state.questions.is_empty() {
-            "asks"
-        } else if state.is_working || state.background.agents() > 0 {
-            "busy"
-        } else {
-            "idle"
+        state.is_running().then(|| {
+            if !state.questions.is_empty() {
+                "asks"
+            } else if state.is_working || state.background.agents() > 0 || (state.is_starting && !state.queued.is_empty()) {
+                "busy"
+            } else {
+                "idle"
+            }
         })
     }
 
-    /// Has `start` (`claude_code::session_in_chat`) answer in this chat. Does
-    /// nothing when its program runs. `is_nameless`: the person gave the
-    /// session no name, so Claude Code names it after what is said first.
-    pub fn start(self: &Arc<Self>, programs: &Arc<dyn Programs>, start: ProgramStart, is_nameless: bool) {
-        // Held until the agent is in its place: a program that ends at once is
-        // heard after that.
+    /// Has the program `find` finds (`claude_code::session_in_chat`) answer in
+    /// this chat. Returns at once: a thread finds it and starts it, and what is
+    /// said meanwhile is said once it runs. Does nothing when it runs already.
+    ///
+    /// When it cannot start, the chat says why (`Look::trouble`) and gives back
+    /// what was said meanwhile (`take_given_back`).
+    ///
+    /// One that a keeper runs on goes on in its place (`reattach`): the person
+    /// may write in the first moment after a restart. A second one would end
+    /// both.
+    ///
+    /// Needed on a thread because a start asks another program where the
+    /// conversation is open, a fifth of a second, and the first one waits
+    /// until the keeper runs: seconds in a Storvald that runs live.
+    pub fn start(self: &Arc<Self>, programs: &Arc<dyn Programs>, find: impl FnOnce(&Chat) -> Result<ChatStart, String> + Send + 'static) {
         let mut state = self.state();
-        if state.agent.is_some() {
+        if state.is_running() {
             return;
         }
         state.program += 1;
-        let mut agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(state.program));
-        agent.tell_about_itself();
-        agent.list_models();
-        state.agent = Some(Box::new(agent));
+        state.is_starting = true;
         state.trouble.clear();
-        state.is_nameless = is_nameless;
-        self.say_queued(&mut state);
-        self.keep_note(&mut state);
+        let number: u32 = state.program;
+        let (chat, programs): (Arc<Chat>, Arc<dyn Programs>) = (self.clone(), programs.clone());
+        let thread = std::thread::Builder::new().name("storvald-chat-start".to_string()).spawn(move || chat.start_program(&programs, number, find));
+        if let Err(why) = thread {
+            state.give_up_start(why.to_string());
+        }
     }
 
-    /// Says `message`, the person's, to Claude: now, or once its turn is over.
-    /// Its program must run (`start`).
+    /// What `start` does on its thread, for the program number `number`.
+    fn start_program(self: &Arc<Self>, programs: &Arc<dyn Programs>, number: u32, find: impl FnOnce(&Chat) -> Result<ChatStart, String>) {
+        // Held until the agent is in its place: a program that ends at once is
+        // heard after that. `None`: the program was let go of meanwhile.
+        let starting = || Some(self.state()).filter(|state| state.is_starting && state.program == number);
+        if programs.kept().iter().any(|run| run.key == self.keeper_key()) {
+            self.load();
+            let Some(mut state) = starting() else { return };
+            if self.go_on(&mut state, programs) {
+                return;
+            }
+        }
+        let found: Result<ChatStart, String> = find(self).and_then(|found| programs.get_ready().map(|()| found));
+        let Some(mut state) = starting() else { return };
+        match found {
+            Ok(ChatStart { start, is_nameless }) => {
+                state.is_nameless = is_nameless;
+                let agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(number));
+                self.take_agent(&mut state, agent);
+            }
+            Err(why) => {
+                state.give_up_start(why);
+                self.waker.wake();
+            }
+        }
+    }
+
+    /// Says `message`, the person's, to Claude: now, once its turn is over, or
+    /// once its program has started. Its program must run (`start`).
     pub fn say(&self, message: impl Into<Message>) {
         let mut state = self.state();
         state.queued.push(message.into());
@@ -737,8 +856,9 @@ impl Chat {
     pub fn set_remote_control(&self, is_on: bool) {
         let mut state = self.state();
         state.trouble.clear();
-        let Some(agent) = &mut state.agent else { return };
-        agent.set_remote_control(is_on);
+        if !state.ask_agent(move |agent| agent.set_remote_control(is_on)) {
+            return;
+        }
         state.remote_control = if is_on { RemoteControl::Connecting } else { RemoteControl::Off };
         self.keep_note(&mut state);
     }
@@ -754,8 +874,9 @@ impl Chat {
 
     fn end_unseen(&self, state: &mut State) {
         // What it started ends with it. The turn Claude begins when that is
-        // done comes here again.
-        if !state.has_page && !state.is_working && state.background.is_none() {
+        // done comes here again, and so does the one that answers what is
+        // still queued.
+        if !state.has_page && !state.is_working && state.background.is_none() && state.queued.is_empty() {
             state.let_go();
         }
     }
@@ -1016,19 +1137,25 @@ fn now() -> String {
 mod tests {
     use super::*;
     use crate::claude_code::LiveSession;
-    use crate::programs::{Console, ConsoleSize, FromProgram, HearConsole, HearProgram};
+    use crate::programs::{Console, ConsoleSize, FromProgram, HearConsole, HearProgram, KeptRun};
     use serde_json::json;
     use std::sync::mpsc::{self, Receiver, Sender};
 
     /// A keeper's programs, as a test says: the one chat's agent runs on, and
     /// says `lines` when heard again.
     struct Kept {
+        /// The chat's (`Chat::keeper_key`).
+        key: String,
         lines: Mutex<Vec<FromProgram>>,
         note: serde_json::Value,
         to_program: Mutex<Option<Receiver<String>>>,
     }
 
     impl Programs for Kept {
+        fn kept(&self) -> Vec<KeptRun> {
+            vec![KeptRun { key: self.key.clone(), has_console: false, has_ended: false }]
+        }
+
         fn has(&self, _needed: crate::needed::Needed) -> bool {
             true
         }
@@ -1142,9 +1269,8 @@ mod tests {
         ].into_iter().map(FromProgram::Again).collect();
         let new: Vec<FromProgram> = vec![FromProgram::CaughtUp, FromProgram::Line(line(json!({ "type": "stream_event", "event": { "delta": { "text": ": the speed" } } }))), FromProgram::Line(line(json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "Found it: the speed." }] } })))];
         let note: serde_json::Value = serde_json::to_value(ChatNote { is_working: true, answered: vec!["answered".to_string()], ..ChatNote::default() }).unwrap();
-        let programs: Arc<dyn Programs> = Arc::new(Kept { lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
-
         let chat: Arc<Chat> = Chat::new(&folder, "s", file.clone(), None, Arc::new(KnownModels::new(None)), Waker::default());
+        let programs: Arc<dyn Programs> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(again.into_iter().chain(new).collect()), note, to_program: Mutex::new(None) });
         assert!(chat.reattach(&programs), "its agent runs on in the keeper");
         let began: std::time::Instant = std::time::Instant::now();
         while !chat.state().newest.as_ref().is_some_and(|piece| piece.text == "Found it: the speed.") {
@@ -1158,6 +1284,31 @@ mod tests {
         assert!(look.is_working, "the note says Claude works");
         assert_eq!(look.question.map(|question| question.id).as_deref(), Some("asks"));
         assert_eq!(look.more_questions, 0, "the answered one does not ask again");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// What the person says in the first moment after a restart goes to the
+    /// program that ran on, after what waited there.
+    ///
+    /// Red when another program starts beside it: the keeper then ends both.
+    #[test]
+    fn words_right_after_a_restart_go_to_the_same_program() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_chat_first_words_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::default());
+        let note: serde_json::Value = serde_json::to_value(ChatNote { queued: vec!["Before".into()], ..ChatNote::default() }).unwrap();
+        let kept: Arc<Kept> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(vec![FromProgram::CaughtUp]), note, to_program: Mutex::new(None) });
+        let programs: Arc<dyn Programs> = kept.clone();
+        chat.say("After");
+        chat.start(&programs, |_| Err("another program is looked for".to_string()));
+        let has_heard = || kept.to_program.lock().unwrap().as_ref().is_some_and(|lines| lines.try_iter().any(|line| line.contains("Before\\n\\nAfter")));
+        let began: std::time::Instant = std::time::Instant::now();
+        while !has_heard() {
+            assert!(began.elapsed() < std::time::Duration::from_secs(10), "it hears them: {:?}", chat.look(0));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(chat.is_running() && chat.look(0).queued.is_empty());
         let _ = std::fs::remove_dir_all(&folder);
     }
 

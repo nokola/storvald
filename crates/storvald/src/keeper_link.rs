@@ -29,8 +29,9 @@ use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsol
 /// How long a window waits for the keeper's answer.
 const LONGEST_ANSWER: Duration = Duration::from_secs(10);
 
-/// How long a keeper may take to start and say where it listens.
-const LONGEST_KEEPER_START: Duration = Duration::from_secs(10);
+/// How long a keeper may take to start and say where it listens. On a PC that
+/// is busy, the one of a Storvald that runs live takes ten seconds.
+const LONGEST_KEEPER_START: Duration = Duration::from_secs(30);
 
 /// What a window that lost its keeper tells its programs.
 const KEEPER_GONE: &str = "Storvald's keeper of programs ended";
@@ -63,7 +64,7 @@ struct Link {
     next_line: Mutex<HashMap<String, u64>>,
     starts: Waiter<Result<Option<u32>, String>>,
     attaches: Waiter<Option<(Option<u32>, ConsoleSize, Value)>>,
-    lists: Mutex<Option<Sender<Vec<KeptRun>>>>,
+    lists: Mutex<Vec<Sender<Vec<KeptRun>>>>,
     /// The window left: nothing more is sent, and no line is heard.
     has_left: AtomicBool,
     /// The keeper is gone.
@@ -195,8 +196,8 @@ impl Link {
                 }
             }
             FromKeeper::Kept { programs } => {
-                if let Some(waiter) = locked(&self.lists).take() {
-                    let _ = waiter.send(programs);
+                for waiter in std::mem::take(&mut *locked(&self.lists)) {
+                    let _ = waiter.send(programs.clone());
                 }
             }
         }
@@ -290,12 +291,18 @@ pub struct KeptPrograms {
     data: PathBuf,
     starts_keeper: KeeperStart,
     link: Mutex<Option<Arc<Link>>>,
+    /// Held by the one that connects or starts a keeper: the others wait for
+    /// that one.
+    ///
+    /// Needed apart from `link`, which the window's own thread asks for: it
+    /// would wait for a keeper that starts.
+    connecting: Mutex<()>,
 }
 
 impl KeptPrograms {
     /// For the window whose data is in `data`.
     pub fn new(data: &Path, starts_keeper: KeeperStart) -> KeptPrograms {
-        KeptPrograms { os: Arc::new(OsPrograms::default()), data: data.to_path_buf(), starts_keeper, link: Mutex::new(None) }
+        KeptPrograms { os: Arc::new(OsPrograms::default()), data: data.to_path_buf(), starts_keeper, link: Mutex::new(None), connecting: Mutex::new(()) }
     }
 
     /// The connection with the keeper: the one there is, else a new one to
@@ -303,9 +310,10 @@ impl KeptPrograms {
     ///
     /// Returns why there is none.
     fn link(&self, may_start: bool) -> Result<Arc<Link>, String> {
-        let mut link = locked(&self.link);
-        if let Some(kept) = link.as_ref().filter(|kept| !kept.is_lost.load(Ordering::Acquire)) {
-            return Ok(kept.clone());
+        let _connecting = locked(&self.connecting);
+        let kept: Option<Arc<Link>> = locked(&self.link).clone();
+        if let Some(kept) = kept.filter(|kept| !kept.is_lost.load(Ordering::Acquire)) {
+            return Ok(kept);
         }
         let connected: Arc<Link> = match Link::connect(&self.data) {
             Ok(connected) => connected,
@@ -313,12 +321,13 @@ impl KeptPrograms {
             Err(why) => return Err(why),
         };
         self.os.count_in_storvald(connected.keeper_pid);
-        *link = Some(connected.clone());
+        *locked(&self.link) = Some(connected.clone());
         Ok(connected)
     }
 
     /// Starts a keeper and connects to it.
     fn start_keeper(&self) -> Result<Arc<Link>, String> {
+        let mut keeper: Option<std::process::Child> = None;
         if let KeeperStart::ThisProgram = self.starts_keeper {
             let program: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;
             let command = |is_on_its_own: bool| {
@@ -329,13 +338,15 @@ impl KeptPrograms {
             };
             // A job that lets no program out refuses the first: the keeper then
             // ends with it, as the window's programs did before.
-            command(true).spawn().or_else(|_| command(false).spawn()).map_err(|e| format!("{}: {e}", program.display()))?;
+            keeper = Some(command(true).spawn().or_else(|_| command(false).spawn()).map_err(|e| format!("{}: {e}", program.display()))?);
         }
         let began: Instant = Instant::now();
         loop {
+            // Looked at before the file is: one that ended wrote none after.
+            let has_ended: bool = keeper.as_mut().is_some_and(|keeper| !matches!(keeper.try_wait(), Ok(None)));
             match Link::connect(&self.data) {
                 Ok(link) => return Ok(link),
-                Err(why) if began.elapsed() > LONGEST_KEEPER_START => return Err(format!("Storvald's keeper of programs did not start: {why}")),
+                Err(why) if has_ended || began.elapsed() > LONGEST_KEEPER_START => return Err(format!("Storvald's keeper of programs did not start: {why}")),
                 Err(_) => std::thread::sleep(Duration::from_millis(20)),
             }
         }
@@ -391,6 +402,10 @@ impl Programs for KeptPrograms {
         self.os.sessions()
     }
 
+    fn get_ready(&self) -> Result<(), String> {
+        self.link(true).map(drop)
+    }
+
     fn start_on_console(&self, key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
         let link: Arc<Link> = self.link(true)?;
         locked(&link.consoles).insert(key.to_string(), Arc::new(Mutex::new(hear)));
@@ -423,7 +438,11 @@ impl Programs for KeptPrograms {
                 link.send(&ToKeeper::StartPiped { key: key.to_string(), start }, &[]);
                 link.forward(key.to_string(), lines);
             }
-            Err(why) => hear(FromProgram::Ended(why)),
+            // On a thread, as all it hears: the one who calls may hold what
+            // the hearer waits for.
+            // An error: the OS has no thread to give, and the chat shows that
+            // it runs until the person closes it.
+            Err(why) => drop(std::thread::Builder::new().name("storvald-no-keeper".to_string()).spawn(move || hear(FromProgram::Ended(why)))),
         }
         to_program
     }
@@ -447,7 +466,7 @@ impl Programs for KeptPrograms {
     fn kept(&self) -> Vec<KeptRun> {
         let Ok(link) = self.link(false) else { return Vec::new() };
         let (waiter, answer): (Sender<Vec<KeptRun>>, Receiver<Vec<KeptRun>>) = mpsc::channel();
-        *locked(&link.lists) = Some(waiter);
+        locked(&link.lists).push(waiter);
         link.send(&ToKeeper::List, &[]);
         answer.recv_timeout(LONGEST_ANSWER).unwrap_or_default()
     }

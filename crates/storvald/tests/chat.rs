@@ -124,9 +124,9 @@ fn tab_titles(program: &Program<AppState>) -> Vec<String> {
         .collect()
 }
 
-/// A project with a new chat in it, opened by "+ New session". Returns its
-/// session's folder too.
-fn with_chat(place: &Place) -> (Program<AppState>, String) {
+/// A project with a new chat in it, opened by "+ New session", whose program
+/// may still start. Returns its session's folder too.
+fn with_chat_that_starts(place: &Place) -> (Program<AppState>, String) {
     let mut program: Program<AppState> = place.start_and_look();
     start_session_by(&mut program, &RowKey::NewSession);
     let [session] = place.sessions().try_into().expect("one session's folder");
@@ -134,6 +134,116 @@ fn with_chat(place: &Place) -> (Program<AppState>, String) {
     // frames later on a busy machine.
     until(&mut program, |program| program.app().chats.iter().all(|chat| chat.is_running()) && is_there(program, &session, CHAT.nothing_said));
     (program, session)
+}
+
+/// As `with_chat_that_starts`, once the program runs.
+fn with_chat(place: &Place) -> (Program<AppState>, String) {
+    let with_chat: (Program<AppState>, String) = with_chat_that_starts(place);
+    place.programs.chat(0);
+    with_chat
+}
+
+/// The words in the box to write in.
+fn typed(program: &Program<AppState>, session: &str) -> String {
+    chat_ui(program, session).text_of(CHAT.prompt).unwrap_or_default().to_string()
+}
+
+/// The page of a new chat takes words while its program still starts, which
+/// can take seconds. They are said once it runs, also when the chat's tab was
+/// closed before; another model that was picked meanwhile is asked of it too.
+///
+/// Red when "+ New session" or Enter waits for the program, or the words are
+/// lost.
+#[test]
+fn a_chat_takes_words_while_its_program_starts() {
+    let place: Place = Place::new("chat_slow_start", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 0, room: 600_000 });
+    let start = place.programs.starts.lock().unwrap();
+    let (mut program, session) = with_chat_that_starts(&place);
+    assert!(place.programs.chats.lock().unwrap().is_empty() && label(&program, &session, CHAT.doing).is_empty());
+    say(&mut program, "First");
+    say(&mut program, "Second");
+    assert_eq!((queued_words(&program, &session), typed(&program, &session)), (vec!["First".to_string(), "Second".to_string()], String::new()));
+    assert_eq!(label(&program, &session, CHAT.doing), "Claude Code is starting…");
+    until(&mut program, |program| working_on(program) == ["  New session [busy]"]);
+    drop(start);
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |_| claude.messages() == ["First\n\nSecond"]);
+    until(&mut program, |program| label(program, &session, CHAT.doing) == "Claude is thinking…");
+    assert!(queued(&program, &session).is_empty());
+    assert_eq!(talk(&program, &session), "> First  \n>   \n> Second");
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, |program| is_at_rest(program) && label(program, &session, CHAT.model.node()) == "Opus 5.6");
+    claude.end("");
+    until(&mut program, |program| !program.app().chats[0].is_running());
+
+    let start = place.programs.starts.lock().unwrap();
+    say(&mut program, "Third");
+    press(&mut program, &session, CHAT.model);
+    frame(&mut program);
+    pick_model(&mut program, &session, "Haiku 5.5");
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program);
+    frame(&mut program);
+    assert!(page(&program).open_files().is_empty(), "its tab is closed");
+    drop(start);
+    let claude: ChatProgram = place.programs.chat(1);
+    until(&mut program, |_| claude.messages() == ["Third"]);
+    assert_eq!(*claude.picks.lock().unwrap(), [json!({ "subtype": "set_model", "model": "haiku" })]);
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut program, |_| claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// Words said to a program that then does not start come back into the box,
+/// before what was typed meanwhile, and the chat says why. Enter tries again.
+/// A chat closed before its program started starts none.
+///
+/// Red when the words are lost, or the chat tries again by itself without end.
+#[test]
+fn words_come_back_from_a_program_that_does_not_start() {
+    let place: Place = Place::new("chat_no_start", &["main.rs"]);
+    *place.programs.not_ready.lock().unwrap() = "Storvald's keeper of programs did not start".to_string();
+    let start = place.programs.starts.lock().unwrap();
+    let (mut program, session) = with_chat_that_starts(&place);
+    program.paste_picture(picture(30, 20, [200, 20, 20]));
+    until(&mut program, |program| is_there(program, &session, CHAT.pasted));
+    say(&mut program, "Work");
+    assert_eq!(queued(&program, &session).len(), 1);
+    assert!(!is_there(&program, &session, CHAT.pasted));
+    program.key(Key::Char('x'), Mods::NONE);
+    drop(start);
+    until(&mut program, |program| label(program, &session, CHAT.problem) == "Storvald's keeper of programs did not start");
+    assert_eq!(typed(&program, &session), "Work\n\nx");
+    assert!(is_there(&program, &session, CHAT.pasted) && queued(&program, &session).is_empty());
+    assert!(!program.app().chats[0].is_running() && talk(&program, &session).is_empty());
+
+    // The same again shows again.
+    program.key(Key::Enter, Mods::NONE);
+    until(&mut program, |program| typed(program, &session) == "Work\n\nx" && label(program, &session, CHAT.problem) == "Storvald's keeper of programs did not start");
+
+    place.programs.not_ready.lock().unwrap().clear();
+    program.key(Key::Enter, Mods::NONE);
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |_| claude.messages() == ["Work\n\nx"]);
+    until(&mut program, |program| label(program, &session, CHAT.problem).is_empty() && typed(program, &session).is_empty());
+    assert_eq!(kept_pictures(&place, &session).len(), 1);
+    program.quitting();
+    drop(program);
+
+    let place: Place = Place::new("chat_closed_early", &["main.rs"]);
+    let start = place.programs.starts.lock().unwrap();
+    let (mut program, _) = with_chat_that_starts(&place);
+    let chat = program.app().chats[0].clone();
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    until(&mut program, |_| !chat.is_running());
+    drop(start);
+    // Its thread has the chat no more: it is over.
+    until(&mut program, |program| std::sync::Arc::strong_count(&chat) <= 1 + program.app().chats.iter().filter(|kept| std::sync::Arc::ptr_eq(kept, &chat)).count());
+    assert!(place.programs.chats.lock().unwrap().is_empty());
 }
 
 /// The finished pieces in the chat's file.
@@ -549,8 +659,8 @@ fn a_conversation_held_elsewhere_goes_on_here() {
 
     place.programs.set_live(&[(7, "a-1", None, "idle", &place.folder)]);
     say(&mut program, "Faster");
-    assert!(label(&program, &session, CHAT.problem).contains("is open in VS Code"), "{}", label(&program, &session, CHAT.problem));
-    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("Faster"));
+    until(&mut program, |program| label(program, &session, CHAT.problem).contains("is open in VS Code"));
+    assert_eq!(typed(&program, &session), "Faster");
     assert!(place.programs.chats.lock().unwrap().is_empty());
     place.programs.set_live(&[]);
     program.key(Key::Enter, Mods::NONE);
@@ -725,8 +835,8 @@ fn a_chat_that_cannot_start_keeps_the_words() {
     until(&mut program, |program| program.app().chats.iter().all(|chat| !chat.is_running()));
     std::fs::remove_file(place.folder.join(".storvald/sessions").join(&session).join("session.json")).expect("the person deleted it");
     say(&mut program, "More");
-    assert!(label(&program, &session, CHAT.problem).contains("no session any more"), "{}", label(&program, &session, CHAT.problem));
-    assert_eq!(chat_ui(&program, &session).text_of(CHAT.prompt), Some("More"));
+    until(&mut program, |program| label(program, &session, CHAT.problem).contains("no session any more"));
+    assert_eq!(typed(&program, &session), "More");
 }
 
 /// A line a crash tore is passed over, and what comes next is a line of its
@@ -749,6 +859,7 @@ fn a_torn_line_costs_itself_alone() {
     until(&mut program, |program| talk(program, &session) == "> Work\n\nDone.");
     press(&mut program, &session, CHAT.prompt);
     say(&mut program, "More");
+    until(&mut program, |_| pieces(&place, &session).len() == 3);
     assert_eq!(pieces(&place, &session).iter().map(|piece| piece.text.as_str()).collect::<Vec<_>>(), ["Work", "Done.", "More"]);
 }
 

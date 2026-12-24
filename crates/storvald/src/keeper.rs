@@ -98,7 +98,7 @@ pub enum ToKeeper {
     /// Say which programs run.
     List,
     /// The window closes. `ends_all`: for good, and every program ends with
-    /// the keeper; else for an update, and the next window goes on.
+    /// the keeper; else the next window goes on.
     Goodbye { ends_all: bool },
 }
 

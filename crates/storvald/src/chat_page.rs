@@ -208,6 +208,7 @@ impl ChatPage {
             return;
         }
         let Some(chat) = self.chat.clone() else { return };
+        self.take_given_back(host, &chat);
         for said in chat.take_unheard() {
             host.platform.announce(&markdown_words(&said));
         }
@@ -215,6 +216,8 @@ impl ChatPage {
             self.show_models(host, &chat);
         }
         let mut look: Look = chat.look(self.shown);
+        // Nobody says them any more: the start failed.
+        self.is_model_list_due &= look.is_running;
         let more: String = std::mem::take(&mut look.more);
         if !more.is_empty() {
             self.shown += more.len();
@@ -226,7 +229,7 @@ impl ChatPage {
             return;
         }
         // Its program ended with something left to say to it: another says it.
-        if !look.queued.is_empty() && !chat.is_running() {
+        if !look.queued.is_empty() && !look.is_running {
             self.start(host, &chat);
         }
         ChatPage::say(host, NAMES.doing, &look.doing);
@@ -415,12 +418,32 @@ impl ChatPage {
         host.with_parent_page(|project: &mut ProjectPage, host| project.keep_file(host, &path));
     }
 
-    /// Starts the chat's program when it does not run, and says why when that
-    /// cannot be. Returns whether it runs.
-    fn start(&self, host: &mut Host<AppState>, chat: &Arc<Chat>) -> bool {
+    /// Starts the chat's program when it does not run, and says why when there
+    /// is none (`AppState::start_chat`). Returns whether it runs, or is about
+    /// to.
+    fn start(&mut self, host: &mut Host<AppState>, chat: &Arc<Chat>) -> bool {
+        let was_running: bool = chat.is_running();
         let started: Result<(), String> = host.app.start_chat(chat);
         ChatPage::say(host, NAMES.problem, started.as_ref().err().map(String::as_str).unwrap_or_default());
+        // The chat forgot what went wrong before: the same again shows again.
+        if started.is_ok() && !was_running {
+            self.look.trouble.clear();
+        }
         started.is_ok()
+    }
+
+    /// Puts what was said to a program that could not start back into the box,
+    /// before what was typed since, and its pictures over it.
+    fn take_given_back(&mut self, host: &mut Host<AppState>, chat: &Chat) {
+        let Message { words, pictures } = chat.take_given_back();
+        if !words.is_empty() {
+            let typed: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().to_string();
+            host.ui.set_text(NAMES.prompt, &if typed.is_empty() { words } else { format!("{words}\n\n{typed}") });
+        }
+        if !pictures.is_empty() {
+            pictures.into_iter().for_each(|picture| self.pasted.add(picture));
+            self.show_pasted(host);
+        }
     }
 
     /// Has the picture `read` gives go with the message, from a file a thread
@@ -499,7 +522,8 @@ impl ChatPage {
 
     /// Says what is in the box, and empties it. While Claude asks a question
     /// with choices, the words are the answer. A chat whose program does not
-    /// run starts it first; when that cannot be, the words stay.
+    /// run starts it first; when that cannot be, the words stay in the box, or
+    /// come back to it (`take_given_back`).
     fn send(&mut self, host: &mut Host<AppState>) {
         let words: String = host.ui.text_of(NAMES.prompt).unwrap_or_default().trim().to_string();
         if !self.pasting.is_empty() {

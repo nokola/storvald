@@ -51,6 +51,11 @@ pub struct StandIn {
     pub no_console: Mutex<String>,
     /// The chats' `claude`s that were started, in their order.
     pub chats: Mutex<Vec<ChatProgram>>,
+    /// No chat's `claude` starts while a test holds it: what they run in is
+    /// not there yet (`Programs::get_ready`).
+    pub starts: Mutex<()>,
+    /// Why what they run in does not start. Empty: it does.
+    pub not_ready: Mutex<String>,
     /// What a chat's `claude` answers: a recorded one (`recorded`), from its
     /// first line on. Empty: what a test has it say (`ChatProgram::say`).
     pub recorded: Mutex<Vec<(bool, Value)>>,
@@ -195,9 +200,10 @@ impl ChatProgram {
         self.start.args.iter().position(|arg| arg == word).map(|found| self.start.args[found + 1].clone())
     }
 
-    /// What the person said to it, in order.
+    /// The words of what the person said to it, in order.
     pub fn messages(&self) -> Vec<String> {
-        self.sent.lock().unwrap().iter().filter(|line| line["type"] == "user").filter_map(|line| line["message"]["content"][0]["text"].as_str().map(str::to_string)).collect()
+        let words = |line: &Value| line["message"]["content"].as_array()?.iter().find_map(|part| part["text"].as_str().map(str::to_string));
+        self.sent.lock().unwrap().iter().filter(|line| line["type"] == "user").filter_map(words).collect()
     }
 }
 
@@ -252,6 +258,20 @@ fn models_answer(request: &Value, about_claude: &Mutex<Option<AboutClaude>>) -> 
     }
 }
 
+/// The program at `at` of `started`, once it is there.
+#[track_caller]
+fn once_started<T: Clone>(started: &Mutex<Vec<T>>, at: usize) -> T {
+    let asked: std::time::Instant = std::time::Instant::now();
+    loop {
+        let started: Vec<T> = started.lock().unwrap().clone();
+        if let Some(program) = started.get(at) {
+            return program.clone();
+        }
+        assert!(asked.elapsed() < std::time::Duration::from_secs(20), "{} of {at} + 1 started", started.len());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 impl StandIn {
     fn delete(&self, place: &Path, is_for_good: bool) -> Result<(), String> {
         let why: String = self.no_delete.lock().unwrap().clone();
@@ -298,6 +318,12 @@ impl Programs for StandIn {
 
     fn has(&self, needed: Needed) -> bool {
         !self.missing.lock().unwrap().contains(&needed)
+    }
+
+    fn get_ready(&self) -> Result<(), String> {
+        let _start = self.starts.lock().unwrap();
+        let why_not: String = self.not_ready.lock().unwrap().clone();
+        if why_not.is_empty() { Ok(()) } else { Err(why_not) }
     }
 
     fn start_on_console(&self, _key: &str, start: &ProgramStart, size: ConsoleSize, hear: HearConsole) -> Result<Box<dyn Console>, String> {
@@ -387,24 +413,17 @@ impl Programs for StandIn {
 }
 
 impl StandIn {
-    /// The chat's `claude` started at `at`.
+    /// The chat's `claude` started at `at`, once its thread has started it.
+    #[track_caller]
     pub fn chat(&self, at: usize) -> ChatProgram {
-        self.chats.lock().unwrap()[at].clone()
+        once_started(&self.chats, at)
     }
 
     /// The program in the terminal started at `at`, once its thread has started
     /// it.
     #[track_caller]
     pub fn console(&self, at: usize) -> ConsoleProgram {
-        let asked: std::time::Instant = std::time::Instant::now();
-        loop {
-            let started: Vec<ConsoleProgram> = self.started.lock().unwrap().clone();
-            if let Some(program) = started.get(at) {
-                return program.clone();
-            }
-            assert!(asked.elapsed() < std::time::Duration::from_secs(20), "{} of {at} + 1 started", started.len());
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        once_started(&self.started, at)
     }
 
     /// What follows `word` in the call of the program in the terminal started
