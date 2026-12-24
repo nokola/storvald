@@ -225,7 +225,8 @@ fn the_first_press_gets_what_is_missing() {
 
     place.programs.missing.lock().unwrap().clear();
     press(&mut program, LIVE.needed.check);
-    wait_for_now(&mut program, "Gets Rinko, 1 MB, once");
+    // How large the stand-in is depends on the system.
+    wait(&mut program, |program| now(program).starts_with("Gets Rinko, ") && now(program).ends_with(" MB, once"));
     assert!(shows(&program, LIVE.note), "what Rinko is");
     assert!(!shows(&program, LIVE.needed.root) && KeptRinko::in_data(&place.data).newest().is_none());
     release.hold_zip(false);
