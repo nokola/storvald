@@ -1,4 +1,4 @@
-# `scroll_step` at commit 5a54b6909a24d2ddc1f8f227a6ef5986125cfa7f: instructions by function, 3364716 in all.
+# `scroll_step` at commit 02a5be91e4d455703129eefc319ca1e7c5632e79: instructions by function, 3364704 in all.
 # A function's own code only: what it calls is counted at the called function.
 711605 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -7,7 +7,7 @@
 410633 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 77770 <gogo_ui::layout::LookCopy>::diff
-63874 __memcpy_avx_unaligned_erms
+63858 __memcpy_avx_unaligned_erms
 42681 gogo_ui::runtime::resolve_into
 29393 <gogo_ui::layout::Lay>::show_under
 25326 gogo_ui::runtime::resolve_into::{closure#47}
@@ -61,7 +61,7 @@
 164 <turbodot::pages::PageUi>::frame
 153 <gogo_ui::layout::LayoutCache>::run
 151 <gogo_ui::input::Input>::touch
-136 __memcmp_avx2_movbe
+140 __memcmp_avx2_movbe
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 134 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#2}>, <gogo_ui::input::Input>::tell_kept::{closure#3}>>
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out

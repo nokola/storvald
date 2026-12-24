@@ -1,13 +1,13 @@
-# `dock_drop` at commit 5a54b6909a24d2ddc1f8f227a6ef5986125cfa7f: instructions by function, 2227332 in all.
+# `dock_drop` at commit 02a5be91e4d455703129eefc319ca1e7c5632e79: instructions by function, 2221720 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 167015 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_as_written
-121486 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
-119494 __memcpy_avx_unaligned_erms
+119468 __memcpy_avx_unaligned_erms
+115900 __memcmp_avx2_movbe
 47645 gogo_ui::draw::walk'2
 43100 <gogo_ui::tree::PlacedTree>::build
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next

@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 5a54b6909a24d2ddc1f8f227a6ef5986125cfa7f: instructions by function, 7229390 in all.
+# `field_letter_typed` at commit 02a5be91e4d455703129eefc319ca1e7c5632e79: instructions by function, 7229438 in all.
 # A function's own code only: what it calls is counted at the called function.
 632198 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -64,9 +64,9 @@
 8088 <gogo_text::parley_parts::ParleyParts>::build
 8064 <parlance::font_family::ParseCssList as core::iter::traits::iterator::Iterator>::next
 8064 <parley::resolve::ResolveContext>::resolve_font_family
-7194 __memset_avx2_unaligned_erms
 7182 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 6930 <fontique::collection::Inner>::family
+6914 __memset_avx2_unaligned_erms
 6432 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 6342 <parley::layout::line_break::LineBoxMetrics>::add_style
 6132 <fontique::collection::query::Query>::first_available_font
@@ -91,11 +91,11 @@
 4227 <gogo_ui::page::Page>::kind_default::{closure#0}
 4160 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
 4116 <parley::resolve::ResolveContext>::resolve_property::<()>
+4094 __memcmp_avx2_movbe
 4032 <fontique::family_name::FamilyNameMap>::get
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
-3766 __memcmp_avx2_movbe
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
 3444 <core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>::{closure#0}>::{closure#0}>
 3362 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -394,7 +394,7 @@
 5 alloc_perturb
 4 gogo_edit::letters::snap
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
-2 0x00000000051fa680
+2 0x00000000051fb680
 2 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 2 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity
 1 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

@@ -1,12 +1,12 @@
-# `open_code_page` at commit 5a54b6909a24d2ddc1f8f227a6ef5986125cfa7f: instructions by function, 128771433 in all.
+# `open_code_page` at commit 02a5be91e4d455703129eefc319ca1e7c5632e79: instructions by function, 128815954 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 23369102 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13962888 __memcmp_avx2_movbe
-5562322 __memcpy_avx_unaligned_erms
+14007185 __memcmp_avx2_movbe
+5562468 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
-3240408 core::slice::memchr::memchr_aligned
+3240440 core::slice::memchr::memchr_aligned
 1391079 <gogo_ui::blocks::Blocks>::push_block
 1391062 gogo_ui::document::read_start_of_code_line
 1254705 <gogo_ui::document::DocumentView>::lay_out
@@ -21,8 +21,8 @@
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 105702 core::str::converts::from_utf8
 104535 gogo_text::parley_parts::rich_keys
+100174 _int_malloc
 100119 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-100115 _int_malloc
 94936 <gogo_ui::rich::RichText>::push_run
 87655 parley::shape::shape_text::<()>
 86539 parley_engine::analysis::analyze_text
@@ -60,11 +60,11 @@
 10984 <gogo_text::TextEngine>::caret_places
 10926 harfrust::ot::layout::substitute_start_with_digest
 10752 <harfrust::buffer::Buffer>::push
-10649 __libc_malloc2
+10626 __libc_malloc2
 10504 fontique::collection::query::load_bucket
 10496 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 10475 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
-10374 malloc
+10382 malloc
 9409 <harfrust::ot::OtData>::glyph_class
 9299 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 9072 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -221,7 +221,7 @@
 480 <fontique::family_name::FamilyNameMap>::get
 472 <gogo_ui::layout::LayoutCache>::full
 467 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeInstanceId, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeInstanceKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#1}>
-464 0x00000000051fa680
+464 0x00000000051fb680
 459 <fontique::font::FontInfo>::synthesis
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear
@@ -298,7 +298,7 @@
 234 <gogo_ui::layout::Lay>::stack_min
 232 <read_fonts::TableDirectory>::is_sorted
 230 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
-227 <turbodot::pages::PageUi>::new
+229 <turbodot::pages::PageUi>::new
 226 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gpos
 226 <gogo_ui::runtime::Runtime>::resolve_retained
 224 <parley::layout::run::Clusters<u16>>::new
