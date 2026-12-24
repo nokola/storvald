@@ -44,22 +44,31 @@ pub(super) fn separate(steps: &mut Steps<'_>, about: &mut [About], before: &Befo
 
 /// Of the locals that one step sets: notes whether something reads one where a
 /// way leads to that does not go through that step.
+///
+/// The others count as unset. Needed because a job after this one may leave out
+/// a step that sets one, and nobody would have looked at the one that is left.
 fn note_unset(steps: &mut Steps<'_>, about: &mut [About], before: &Before, at_panic: &ReadAtPanic) {
     let mut set_in: Vec<Option<BlockId>> = vec![None; about.len()];
-    set_in[..=steps.param_count].fill(Some(START));
-    about.iter_mut().for_each(|about| about.may_be_unset = false);
+    set_in[1..=steps.param_count].fill(Some(START));
+    about.iter_mut().for_each(|about| about.may_be_unset = about.writes > 1);
     for (index, block) in (0..).zip(&mut steps.blocks) {
-        accesses(block, at_panic, &mut |local, is_set| {
+        let is_last: bool = matches!(block.end, End::Return);
+        let mut note = |local: &mut LocalId, is_set: bool| {
             let about: &mut About = &mut about[local.0 as usize];
             let set_in: &mut Option<BlockId> = &mut set_in[local.0 as usize];
             match set_in {
-                _ if about.writes > 1 || about.may_be_unset => {}
+                _ if about.may_be_unset => {}
                 // What every way here leads through stands before it.
                 None if is_set => *set_in = Some(BlockId(index)),
                 None => about.may_be_unset = true,
                 Some(set_in) => about.may_be_unset = !before.comes_before(*set_in, BlockId(index)),
             }
-        });
+        };
+        accesses(block, at_panic, &mut note);
+        if is_last {
+            // The caller reads it.
+            note(&mut RETURNED.clone(), false);
+        }
     }
 }
 

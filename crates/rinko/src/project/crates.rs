@@ -23,6 +23,7 @@ use super::files;
 use super::metadata::CargoSaid;
 use super::metadata::{Metadata, Options};
 use super::targets::{Kind, RootCrate};
+use crate::tools;
 
 /// What the programs are made of, the programs themselves first.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -276,7 +277,25 @@ fn workspace_anew(options: &Options, features: &[String]) -> Result<ProjectWorks
     };
     let folder: PathBuf = files::followed(&options.folder).map_err(|why| format!("{}: {why}", options.folder.display()))?;
     let manifest: ProjectManifest = ProjectManifest::from_manifest_file(files::absolute(&folder.join("Cargo.toml"))).map_err(|why| why.to_string())?;
-    ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))
+    let mut workspace: ProjectWorkspace = ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))?;
+    let of_library: String = tools::rustc_cfg_of_library(&folder)?;
+    add_missing(&mut workspace.rustc_cfg, of_library.lines().filter(|line| line.starts_with("target_")).map(atom_of));
+    Ok(workspace)
+}
+
+/// Adds those with a name that `cfg` lacks.
+///
+/// Needed because rust-analyzer does not ask rustc for what only Rust's own
+/// crates can ask for, and its own list of these is of an older Rust: `c_long`
+/// is no type in Rust 1.102 without `target_c_long="i64"`.
+fn add_missing(cfg: &mut Vec<CfgAtom>, of_library: impl Iterator<Item = CfgAtom>) {
+    let known: FxHashSet<Symbol> = cfg.iter().map(name_of).collect();
+    cfg.extend(of_library.filter(|atom| !known.contains(&name_of(atom))));
+}
+
+fn name_of(atom: &CfgAtom) -> Symbol {
+    let (CfgAtom::Flag(name) | CfgAtom::KeyValue { key: name, .. }) = atom;
+    name.clone()
 }
 
 /// A crate of rust-analyzer's, built with `cfg(test)` or without.
@@ -422,6 +441,16 @@ fn sorted<T: Ord>(all: impl IntoIterator<Item = T>) -> Vec<T> {
 mod tests {
     use super::*;
 
+    /// What rust-analyzer knows stays as it is: a project can turn a
+    /// `target_feature` off.
+    #[test]
+    fn only_settings_with_a_name_that_is_missing_are_added() {
+        let atoms = |words: &[&str]| words.iter().map(|words| atom_of(words)).collect::<Vec<_>>();
+        let mut cfg: Vec<CfgAtom> = atoms(&["unix", "target_feature=\"sse2\""]);
+        add_missing(&mut cfg, atoms(&["target_feature=\"sse3\"", "target_has_threads", "target_c_long=\"i64\""]).into_iter());
+        assert_eq!(cfg, atoms(&["unix", "target_feature=\"sse2\"", "target_has_threads", "target_c_long=\"i64\""]));
+    }
+
     /// With crates of a registry, a feature, a build script and macros.
     #[test]
     fn what_is_known_of_rust_gives_the_same_crates() {
@@ -438,6 +467,7 @@ mod tests {
         let metadata: Metadata = Metadata::of(&said, &options).unwrap();
         let anew: Crates = Crates::ask(&options, &metadata, all.clone(), None).unwrap();
         assert!(anew.env.contains(&("SKY".to_string(), "dark".to_string())) && anew.cfg.len() > 10 && anew.all.len() > 10);
+        assert!(anew.cfg.iter().any(|words| words == "target_has_threads"), "{:?}", anew.cfg);
         // Once with cargo asked about the standard library, and once without.
         for _ in 0..2 {
             assert!(anew.workspace_of(all.clone(), &metadata.host).is_some());

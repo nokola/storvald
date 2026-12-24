@@ -21,6 +21,7 @@ cfg = { package = "ra_ap_cfg", version = "=0.0.373" }
 hir = { package = "ra_ap_hir", version = "=0.0.373" }
 hir-def = { package = "ra_ap_hir_def", version = "=0.0.373" }
 hir-expand = { package = "ra_ap_hir_expand", version = "=0.0.373" }
+hir-ide = { package = "ra_ap_hir-ide", version = "=0.0.373" }
 hir-ty = { package = "ra_ap_hir_ty", version = "=0.0.373" }
 ide-db = { package = "ra_ap_ide_db", version = "=0.0.373" }
 ide-diagnostics = { package = "ra_ap_ide_diagnostics", version = "=0.0.373" }

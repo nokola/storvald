@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use rinko_player::message::Panic;
 use serde_json::{Value, json};
 
-use crate::project::Mistake;
+use crate::project::{Mistake, MistakeKind};
 
 /// All mistakes there are now.
 pub fn of_mistakes(mistakes: &[Mistake], is_held: bool) -> Value {
@@ -14,8 +14,8 @@ pub fn of_mistakes(mistakes: &[Mistake], is_held: bool) -> Value {
 }
 
 fn of_mistake(mistake: &Mistake) -> Value {
-    let Mistake { file, line, column, text, function, is_limit } = mistake;
-    json!({ "file": file.display().to_string(), "line": line, "column": column, "text": text, "function": function, "is_limit": is_limit })
+    let Mistake { file, line, column, text, function, kind } = mistake;
+    json!({ "file": file.display().to_string(), "line": line, "column": column, "text": text, "function": function, "is_limit": *kind == MistakeKind::Limit })
 }
 
 pub fn of_panic(panic: &Panic) -> Value {

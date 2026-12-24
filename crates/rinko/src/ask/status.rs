@@ -9,7 +9,7 @@ use std::time::Instant;
 use rinko_player::message::Panic;
 
 use super::from_folder;
-use crate::project::Mistake;
+use crate::project::{Mistake, MistakeKind};
 use crate::session::News;
 
 /// Why the program started again, with what it held forgotten.
@@ -116,16 +116,18 @@ impl Status {
         if self.is_behind {
             out.push_str("The program does not answer. Your last change goes in when the program answers again, or ask `start again`.\n");
         }
-        for Mistake { file, line, column, text, is_limit, .. } in &self.mistakes {
+        for Mistake { file, line, column, text, kind, .. } in &self.mistakes {
             let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };
-            let _ = writeln!(out, "{place}{}{text}", if *is_limit { "Rinko can't run " } else { "" });
+            let _ = writeln!(out, "{place}{}{text}", if *kind == MistakeKind::Limit { "Rinko can't run " } else { "" });
         }
+        let mut others = self.mistakes.iter().filter(|mistake| mistake.kind != MistakeKind::Runs).peekable();
         if self.is_held {
             out.push_str("Your last change is not in the program: Rinko waits until these mistakes are fixed.\n");
-        } else if self.mistakes.iter().any(|mistake| mistake.function.is_some()) {
-            out.push_str("A function with a mistake runs with its old code.\n");
+        } else if others.peek().is_some() {
+            let has_functions: bool = others.any(|mistake| mistake.function.is_some());
+            out.push_str(if has_functions { "A function with a mistake runs with its old code.\n" } else { "The program runs on with its old code.\n" });
         } else if !self.mistakes.is_empty() {
-            out.push_str("The program runs on with its old code.\n");
+            out.push_str("Your last change is in the program. The program panics at a value that has no code yet.\n");
         } else if self.failed.is_none() && self.changes_wait.is_none() {
             out.push_str("No mistakes.\n");
         }

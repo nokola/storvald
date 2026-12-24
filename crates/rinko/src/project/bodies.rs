@@ -23,7 +23,7 @@ use crate::build;
 use crate::code::Bodies;
 use crate::refusal::{Refusal, caught};
 use crate::shorten::{MadeShort, Short};
-use crate::steps::{Built, Names};
+use crate::steps::{Built, Gap, Names};
 use crate::world::{BodyKey, Home, Instance, Read, Reads, What, World, source_of};
 
 /// As `build` makes them.
@@ -113,17 +113,18 @@ impl SharedBodies {
     }
 
     /// `live`: the project's crates.
-    pub fn names(self, db: &RootDatabase, live: &[Crate]) -> impl Iterator<Item = (Read, BodyNames)> {
+    pub fn names(self, db: &RootDatabase, live: &[Crate]) -> impl Iterator<Item = (Read, BodyNames, Vec<Gap>)> {
         let known = self.known.into_inner().unwrap().into_iter();
         known.filter_map(|(key, built)| {
             let home: Home = Home::of(db, key.owner(db))?;
-            let Names { all, in_lengths, functions, types } = built.map(|built| built.names.clone()).unwrap_or_default();
+            let Names { all, in_lengths, functions, types } = built.as_ref().map(|built| built.names.clone()).unwrap_or_default();
+            let gaps: Vec<Gap> = built.map(|built| built.gaps.to_vec()).unwrap_or_default();
             let functions = functions.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| place_of(db, id));
             let types = types.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| source_of(db, id));
             // An old piece can ask for a function that no source has any more:
             // rust-analyzer panics about that.
             let own: Option<Cause> = caught(|| Ok(cause_of(db, home))).ok().flatten();
-            Some((home.read(db), BodyNames { all: all.into_vec(), in_lengths: in_lengths.into_vec(), functions: functions.collect(), types: types.collect(), own }))
+            Some((home.read(db), BodyNames { all: all.into_vec(), in_lengths: in_lengths.into_vec(), functions: functions.collect(), types: types.collect(), own }, gaps))
         })
     }
 }

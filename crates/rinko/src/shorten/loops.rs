@@ -254,6 +254,9 @@ impl<'db> Finder<'_, 'db> {
     }
 
     /// Whether the step makes a pointer of nothing that `changes`.
+    ///
+    /// A read of it before the step gets, from the second turn on, what the turn
+    /// before has made: the same pointer. In the first turn nothing had set it.
     fn is_same_each_turn(&self, step: &mut Step<'db>, locals: &[Local<'db>], changes: &FxHashSet<LocalId>) -> bool {
         let Some(to) = target_of(step) else { return false };
         let is_pointer: bool = matches!(locals[to.local.0 as usize].ty.kind(), TyKind::RawPtr(..) | TyKind::Ref(..));

@@ -20,7 +20,7 @@ use super::load::Loaded;
 use super::made::Made;
 use super::prime;
 use super::sources::{Broken, Sources, db_text};
-use super::{Mistake, Project, Start, Update, imports, needed};
+use super::{Mistake, MistakeKind, Project, Start, Update, imports, needed};
 use crate::world::Used;
 
 /// Which of the project's crates are read, and what its code goes by.
@@ -285,7 +285,7 @@ impl Project {
 
     /// `mistakes`: those of the first update.
     pub(super) fn note_limits(&mut self, mistakes: &[Mistake]) {
-        self.sources.left_out.limits = mistakes.iter().filter(|one| one.is_limit).cloned().collect();
+        self.sources.left_out.limits = mistakes.iter().filter(|one| one.kind == MistakeKind::Limit).cloned().collect();
     }
 
     /// Whether what `update` found can come from a crate that was left out.
@@ -309,6 +309,6 @@ impl Project {
 
     /// Whatever line it is in now.
     fn is_known_limit(&self, mistake: &Mistake) -> bool {
-        self.sources.left_out.limits.iter().any(|one| mistake.is_limit && (&one.function, &one.text) == (&mistake.function, &mistake.text))
+        self.sources.left_out.limits.iter().any(|one| mistake.kind == MistakeKind::Limit && (&one.function, &one.text) == (&mistake.function, &mistake.text))
     }
 }

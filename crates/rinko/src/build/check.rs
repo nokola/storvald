@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use base_db::Crate;
 use hir_def::{AdtId, HasModule as _, VariantId};
 use hir_ty::InferBodyId;
 use hir_ty::db::HirDatabase;
@@ -23,9 +24,10 @@ use crate::steps::*;
 ///
 /// `is_constant`: of a constant or a static, which never drops what it makes.
 pub fn check<'db>(db: &'db dyn HirDatabase, owner: InferBodyId<'db>, built: &Built<'db>, is_constant: bool) -> Vec<String> {
-    let interner: DbInterner<'db> = DbInterner::new_with(db, owner.krate(db));
+    let krate: Crate = owner.krate(db);
+    let interner: DbInterner<'db> = DbInterner::new_with(db, krate);
     let infcx = interner.infer_ctxt().build(TypingMode::non_body_analysis());
-    let types = Types::new(db, infcx, db.trait_environment(owner.generic_def(db)));
+    let types = Types::new(db, krate, infcx, db.trait_environment(owner.generic_def(db)));
     let mut faults: Vec<String> = Vec::new();
     let mut all: Vec<(&Steps<'db>, bool)> = vec![(&built.steps, is_constant)];
     all.extend(built.promoted.iter().map(|steps| (steps, true)));

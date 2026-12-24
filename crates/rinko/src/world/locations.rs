@@ -142,7 +142,11 @@ impl<'db> World<'db> {
 
 /// Where the item starts that some code is in: `Span`s count from there.
 pub fn start_of(db: &dyn HirDatabase, owner: ExpressionStoreOwnerId) -> (FileId, u32) {
-    let item: ErasedAstId = item_of(db, owner);
+    start_of_item(db, item_of(db, owner))
+}
+
+/// rust-analyzer panics about an item that no source has any more.
+pub fn start_of_item(db: &dyn HirDatabase, item: ErasedAstId) -> (FileId, u32) {
     let start: TextSize = item.file_id.ast_id_map(db).get_erased(item.value).text_range().start();
     let place: FileRange = written_place(db, item.file_id, start);
     (place.file_id.file_id(db), place.range.start().into())

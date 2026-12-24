@@ -74,6 +74,12 @@ pub struct Sources {
     pub(super) reaches_all: bool,
 }
 
+/// With up to so many source files of its own, a project keeps the syntax trees
+/// of all that was read until its first code is made: that takes half the time
+/// with them. Their memory is Rinko's from then on: 70 MB for a project of 266
+/// functions, but 1 GB for one of 14,000, all day for 3 s at the start.
+const FILES_OF_A_SMALL_PROJECT: usize = 100;
+
 /// Functions whose body can't be read as Rust, and why.
 pub type Broken = FxHashMap<ErasedAstId, (Refusal, Mistake)>;
 
@@ -100,7 +106,9 @@ impl Sources {
         prime::prime(&loaded.db, &base_db::all_crates(&loaded.db), false);
         // The syntax trees of all that was read. rust-analyzer makes one again
         // when it needs it, but drops none before something changes.
-        loaded.db.trigger_lru_eviction();
+        if loaded.files.live().count() > FILES_OF_A_SMALL_PROJECT {
+            loaded.db.trigger_lru_eviction();
+        }
         let compiled = symbols::Compiled::read(&player.names).map_err(|why| format!("{}: {why}", player.names.display()))?;
         if let (Some(types), Some(from_rustc)) = (loaded.layout_types, &from_rustc) {
             layouts.compare(&loaded.db, types, &compiled, from_rustc)?;
@@ -316,8 +324,14 @@ impl Sources {
         made.round(&self.loaded.db, &source, roots, redo)
     }
 
-    /// All mistakes. `outside`, `broken`: see `broken_functions`. `failed`: what
-    /// could not be made.
+    /// These, and what the code lacks that runs now.
+    pub fn with_gaps(&self, mut mistakes: Vec<Mistake>, made: &Made) -> Vec<Mistake> {
+        mistakes.extend(mistakes::of_gaps(&self.loaded.db, &self.loaded.files, made.gaps()));
+        mistakes::in_order(mistakes)
+    }
+
+    /// All mistakes that keep code from running. `outside`, `broken`: see
+    /// `broken_functions`. `failed`: what could not be made.
     pub fn mistakes_of(&self, outside: Vec<Mistake>, broken: &Broken, failed: &[&Failed]) -> Vec<Mistake> {
         let db = &self.loaded.db;
         let place = |failed: &Failed| failed.function.map(|id| id.lookup(db).id.map(|id| id.erase()));

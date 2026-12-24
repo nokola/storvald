@@ -262,7 +262,7 @@ impl TestedProject {
         if redo.is_everything {
             self.made_mut().forget_unread_data();
         }
-        update.mistakes = self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>());
+        update.mistakes = self.sources.with_gaps(self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>()), &self.made);
         self.find_due(changed, &mut update);
         if !mem::replace(&mut self.has_code, true) {
             // As in `Project::update`.

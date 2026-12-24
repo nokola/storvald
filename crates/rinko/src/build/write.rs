@@ -54,7 +54,7 @@ impl<'db> Builder<'db> {
             &Expr::If { condition, then_branch, else_branch } => {
                 self.write_if(to, id, condition, then_branch, else_branch)
             }
-            Expr::Match { expr: value, arms } => self.write_match(to, *value, arms),
+            Expr::Match { expr: value, arms } => self.write_match(to, id, *value, arms),
             &Expr::Loop { body, label, .. } => self.write_loop(to, body, label),
             Expr::Call { callee, args } => self.in_scope(|builder| builder.call_of(to, id, *callee, args)),
             Expr::MethodCall { receiver, args, .. } => {

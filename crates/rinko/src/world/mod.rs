@@ -64,7 +64,7 @@ pub use layout_query::{FieldIndex, Layout, VariantIndex};
 pub use live_crates::is_tested;
 pub use mentions::{Home, Mentions, Read, Reads, any_in};
 pub use shapes::{FieldShape, LiveType, Shape, VariantShape};
-pub use locations::{LineTable, Location, StartLine, location_in, start_of, start_of_macro, written_at};
+pub use locations::{LineTable, Location, StartLine, location_in, start_of, start_of_item, start_of_macro, written_at};
 pub use source::Inlining;
 pub use tables::TableEntry;
 pub use used::{Used, UseOf, UsedItem};
@@ -204,6 +204,12 @@ impl<'db> World<'db> {
             .try_to_target_usize(self.db.target_data_layout_or_default(self.krate))
             .ok_or_else(|| Refusal::anywhere("a constant it can't work out"))
     }
+}
+
+/// Whether the project's Rust is older than 1.`minor`. No, where it is not
+/// known. `krate`: any of the project.
+pub fn is_rust_before(db: &dyn HirDatabase, krate: Crate, minor: u64) -> bool {
+    krate.workspace_data(db).toolchain.as_ref().is_some_and(|rust| (rust.major, rust.minor) < (1, minor))
 }
 
 /// Asks only once for each type.

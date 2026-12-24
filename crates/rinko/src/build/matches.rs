@@ -5,21 +5,19 @@
 //! `decide` chooses the tests.
 
 use hir_def::hir::{BinaryOp as WrittenOp, Expr, ExprId, LogicOp, MatchArm, PatId, UnaryOp};
-use hir_def::signatures::EnumSignature;
-use hir_def::{EnumId, EnumVariantId};
-use hir_expand::name::Name;
 use hir_ty::ByRef;
 use hir_ty::next_solver::Ty;
 use rustc_ast_ir::Mutability;
 
 use super::decide::{Candidate, Way};
+use super::gaps::Taker;
 use super::places::{OpenPlace, Use};
 use super::scopes::ScopeIndex;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
 
 impl<'db> Builder<'db> {
-    pub fn write_match(&mut self, to: &Place<'db>, value: ExprId, arms: &[MatchArm]) -> Done<()> {
+    pub fn write_match(&mut self, to: &Place<'db>, id: ExprId, value: ExprId, arms: &[MatchArm]) -> Done<()> {
         let value = Adjusted::fully(self, value);
         self.promote_for(value, arms.iter().map(|arm| arm.pat))?;
         let open: OpenPlace<'db> = self.open_place(value, Use::Later)?;
@@ -27,12 +25,10 @@ impl<'db> Builder<'db> {
         for arm in arms {
             candidates.push(Candidate::new(self.wanted(arm.pat, open.clone())?, arm.guard.is_some()));
         }
-        let missing: Option<EnumVariantId> = self.variant_without_arm(&candidates);
+        let has_range: bool = candidates.iter().any(Candidate::has_range);
         let otherwise: BlockId = self.decide(&mut candidates)?;
         self.start(otherwise);
-        // Some arm always matches, but while the person still writes them.
-        let why: Option<Box<str>> = missing.map(|id| format!("no arm for `{}`", self.name_of_variant(id)).into());
-        self.end(End::Unreachable { why });
+        self.end_at_gap(Taker::Match(id), has_range);
 
         let around: ScopeIndex = self.top_scope();
         let mut ends: Vec<BlockId> = Vec::with_capacity(arms.len());
@@ -42,13 +38,6 @@ impl<'db> Builder<'db> {
         }
         self.join_all(&ends);
         Ok(())
-    }
-
-    /// `Handler::Saved`.
-    fn name_of_variant(&self, id: EnumVariantId) -> String {
-        let of: EnumId = id.loc(self.db).parent;
-        let name: Option<Name> = of.enum_variants(self.db).variant_name_by_id(id);
-        format!("{}::{}", EnumSignature::of(self.db, of).name.as_str(), name.as_ref().map_or("", Name::as_str))
     }
 
     fn write_arm(&mut self, to: &Place<'db>, arm: &MatchArm, candidate: Candidate<'db>, around: ScopeIndex) -> Done<()> {
@@ -89,12 +78,12 @@ impl<'db> Builder<'db> {
         }
     }
 
-    /// Takes a value apart with a pattern that always matches.
+    /// Takes a value apart with a pattern that always matches, or should.
     pub fn take_apart(&mut self, pat: PatId, open: OpenPlace<'db>) -> Done<()> {
         let mut candidates = [Candidate::new(self.wanted(pat, open)?, false)];
         let otherwise: BlockId = self.decide(&mut candidates)?;
         self.start(otherwise);
-        self.end(End::Unreachable { why: None });
+        self.end_at_gap(Taker::Let(pat), false);
         let [candidate] = candidates;
         self.bind(candidate, None, 0)
     }

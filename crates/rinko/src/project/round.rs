@@ -22,6 +22,7 @@ use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kep
 use super::redo::{Origin, Redo};
 use crate::code::{self, Bodies, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
+use crate::steps::Gap;
 use crate::world::{Compiled, Home, Instance, LiveType, Read, Used, What, World, written_for};
 
 /// The project's source as one round sees it.
@@ -60,6 +61,8 @@ pub struct Round {
     pub(super) redo: Redo,
     /// The names in the bodies of the project that were made.
     pub(super) names: FxHashMap<Read, BodyNames>,
+    /// What the source lacks in those that lack something.
+    pub(super) gaps: FxHashMap<Read, Vec<Gap>>,
     /// What the pieces made go by, but for what `Source::known_use` has.
     pub used: Used,
     /// How many pieces were made, for measuring.
@@ -117,7 +120,7 @@ impl Made {
         let used: Used = source.known_use.map(|known| round.used(db, known)).unwrap_or_default();
         let mut found: Round = round.work.into_inner().unwrap().round;
         found.used = used;
-        for (read, names) in round.bodies.names(db, source.live) {
+        for (read, names, gaps) in round.bodies.names(db, source.live) {
             // A file can be in two crates, with other macros in each.
             let known: &mut BodyNames = found.names.entry(read).or_default();
             known.all.extend(names.all);
@@ -125,6 +128,10 @@ impl Made {
             known.functions.extend(names.functions);
             known.types.extend(names.types);
             known.own = names.own;
+            // A closure has the gaps of the function it is in.
+            if !gaps.is_empty() {
+                found.gaps.entry(read).or_default().extend(gaps);
+            }
         }
         found.shorts = round.shorts.into_inner().unwrap();
         // The order in which threads finished says nothing to anyone.

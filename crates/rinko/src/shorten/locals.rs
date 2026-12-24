@@ -17,15 +17,16 @@ pub(super) struct About {
     /// A panic drops it: it has to stay where it is.
     pub is_dropped_at_panic: bool,
     /// It may be read before anything has set it, for all that `separate`
-    /// knows.
+    /// knows. In a loop such a read gets the value of the turn before.
     pub may_be_unset: bool,
 }
 
 impl About {
     /// Whether it has one value, for as long as anyone reads it.
     ///
-    /// The one write is on every way to a read, or in a loop the value of the
-    /// turn before could be read.
+    /// In a loop that is one value in each turn. What is made of it may stand
+    /// for it all the same: the one write is on every way to that, and that is
+    /// on every way to its readers. So no way sets it again in between.
     pub fn has_one_value(self) -> bool {
         self.writes == 1 && !self.is_borrowed && !self.may_be_unset
     }

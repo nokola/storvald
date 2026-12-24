@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 
+use base_db::Crate;
 use hir_def::layout::{Integer, IntegerType};
 use hir_def::signatures::EnumSignature;
 use hir_def::{AdtId, EnumVariantId, VariantId};
@@ -25,6 +26,8 @@ use crate::world::{has_effect_when_dropped, holds_future, kept_of};
 
 pub struct Types<'db> {
     pub db: &'db dyn HirDatabase,
+    /// The one the function is in.
+    pub krate: Crate,
     pub infcx: InferCtxt<'db>,
     /// What the function's bounds say of its parameters.
     pub env: ParamEnv<'db>,
@@ -37,9 +40,9 @@ pub struct Types<'db> {
 type FieldOf<'db> = (Ty<'db>, Option<EnumVariantId>, u32);
 
 impl<'db> Types<'db> {
-    pub fn new(db: &'db dyn HirDatabase, infcx: InferCtxt<'db>, env: ParamEnv<'db>) -> Types<'db> {
+    pub fn new(db: &'db dyn HirDatabase, krate: Crate, infcx: InferCtxt<'db>, env: ParamEnv<'db>) -> Types<'db> {
         let (copy, drop, effects, fields) = Default::default();
-        Types { db, infcx, env, copy, drop, effects, fields }
+        Types { db, krate, infcx, env, copy, drop, effects, fields }
     }
 
     pub fn interner(&self) -> DbInterner<'db> {

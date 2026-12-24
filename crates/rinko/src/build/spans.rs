@@ -66,6 +66,11 @@ impl<'db> Spans<'db> {
         span
     }
 
+    pub fn of_pat(&mut self, pat: PatId) -> Span {
+        let Ok(source) = self.source_map.pat_syntax(pat) else { return Span::default() };
+        self.in_file(source.file_id, source.value.syntax_node_ptr().text_range().start())
+    }
+
     /// Where a method's name is, or the `[` of an index: what a panic in
     /// `a\n.b()\n.unwrap()` or in `list[9]` names.
     pub fn of_name(&mut self, call: ExprId) -> Span {

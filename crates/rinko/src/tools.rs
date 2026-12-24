@@ -46,6 +46,12 @@ pub fn rustc_cfg(folder: &Path) -> Result<String, String> {
     rustc_says("--print=cfg", folder)
 }
 
+/// As `rustc_cfg`, with those that only Rust's own crates can ask for beside:
+/// `target_c_long="i64"`, `target_has_threads`.
+pub fn rustc_cfg_of_library(folder: &Path) -> Result<String, String> {
+    output_of(Command::new("rustc").arg("--print=cfg").env("RUSTC_BOOTSTRAP", "1").current_dir(folder))
+}
+
 /// In this folder: a `rust-toolchain.toml` can choose another Rust there. Asks
 /// once: starting rustc takes up to half a second.
 fn rustc_says(question: &'static str, folder: &Path) -> Result<String, String> {

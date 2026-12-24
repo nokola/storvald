@@ -23,7 +23,7 @@ Runs your project, and puts each save into it:
 
 From its second start on, a program shows at once as it was, and what you changed since a few seconds later. The first mistake after that can take a few seconds to show, too.
 
-A save with a mistake waits, and the program runs on as it was. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
+A save with a mistake waits, and the program runs on as it was. A `match` that leaves a case out runs until that case comes: Rinko names the case and the line. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
 
 Rinko runs code that rustc refuses for its borrows, so `cargo check` it. It can't run inline assembly, or on a phone.
 

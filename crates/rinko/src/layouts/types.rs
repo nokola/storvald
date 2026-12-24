@@ -72,6 +72,7 @@ sizes! {
     std::iter::Peekable<std::str::Chars<'static>>, std::iter::Enumerate<std::array::IntoIter<u16, 3>>,
     std::path::PathBuf, std::thread::JoinHandle<u8>, ControlFlow<String, u8>,
     [u32; 3], [Mixed; 2], [Option<u16>; 5], [(); 7], (), (u8,), (u8, u64), (u64, u8), (u8, u8, u32), ((u8, u32), u8),
+    std::ffi::c_char, std::ffi::c_short, std::ffi::c_int, std::ffi::c_long, std::ffi::c_longlong, std::ffi::c_float, std::ffi::c_double,
     MaybeUninit<String>, Option<MaybeUninit<bool>>, ManuallyDrop<String>, Option<ManuallyDrop<bool>>, u128, (u8, u128), f64,
 }
 

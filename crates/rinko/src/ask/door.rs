@@ -19,6 +19,7 @@ use super::status::{Status, told_panic};
 use super::words::commands_in;
 use super::{Answer, SESSIONS, TIME_TO_HEAR, read_line, target_folder, whole_path, write_line};
 use crate::player::secret_word;
+use crate::project::MistakeKind;
 use crate::session::{Ask, News};
 
 /// The program gets this long for one command. What it does in answer to one
@@ -242,7 +243,7 @@ impl Shared {
             };
         }
         // What Rinko can't run stays so, and `status` tells of it.
-        if status.is_held || status.failed.is_some() || status.mistakes.iter().any(|mistake| !mistake.is_limit) {
+        if status.is_held || status.failed.is_some() || status.mistakes.iter().any(|mistake| mistake.kind == MistakeKind::Waits) {
             text.push_str("\nYour last change has a mistake, and is not all in the program: see `status`.");
         }
         // Once: what was done in the program before is gone.

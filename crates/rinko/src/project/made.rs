@@ -6,6 +6,7 @@ use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hir_def::StaticId;
+use hir_expand::ErasedAstId;
 use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
 use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -14,6 +15,7 @@ use super::bodies::{BodyNames, SharedBodies, Shorts};
 use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
+use crate::steps::Gap;
 use crate::world::{Instance, LiveType, Read, StartLine, What};
 
 #[derive(Default)]
@@ -38,6 +40,8 @@ pub struct Made {
     waited: FxHashMap<KeptInstance, bool>,
     /// The names in each of the project's own bodies.
     names: FxHashMap<Read, BodyNames>,
+    /// What the source lacks in those that lack something.
+    gaps: FxHashMap<Read, Vec<Gap>>,
     /// Bodies that could not be made. Any edit can mend one, or change what is
     /// made of it.
     pub(super) broken: Vec<Read>,
@@ -142,6 +146,13 @@ impl Made {
         self.data.get(&name).is_some_and(|known| known.digest == digest)
     }
 
+    /// What the source lacks in the bodies that the program is made of, each
+    /// with the item it is in.
+    pub fn gaps(&self) -> impl Iterator<Item = (ErasedAstId, &Gap)> {
+        let is_needed = |read: &Read| self.pieces.iter().flatten().any(|piece| piece.origin.reads.contains(read));
+        self.gaps.iter().filter(move |(read, _)| is_needed(read)).flat_map(|(read, gaps)| gaps.iter().map(|gap| (read.place(), gap)))
+    }
+
     /// The names in each of the project's own bodies.
     pub fn names(&self) -> &FxHashMap<Read, BodyNames> {
         &self.names
@@ -188,6 +199,8 @@ impl Made {
         let unneeded = self.pieces.iter_mut().enumerate().filter(|(at, _)| !round.needed.get(*at).is_some_and(|is_needed| *is_needed));
         unneeded.for_each(|(_, piece)| *piece = None);
         self.broken = round.failed.iter().filter_map(|failed| failed.read).collect();
+        self.gaps.retain(|read, _| !round.names.contains_key(read));
+        self.gaps.extend(round.gaps);
         self.names.extend(round.names);
         self.shorts.retain(|of, kept| {
             let stays: bool = kept.is_current(of, &round.redo);

@@ -378,7 +378,7 @@ pub enum End<'db> {
     Switch { value: Operand<'db>, targets: Vec<(u128, BlockId)>, otherwise: BlockId },
     Return,
     /// No way leads here. Machine code stops the program if one does, and
-    /// says what the source lacks: `why`.
+    /// says what the source lacks: `why`, as in `Gap::text`.
     Unreachable { why: Option<Box<str>> },
     /// What comes here can't be made into code. The whole function is refused
     /// for it when a way still leads here at the end.
@@ -445,6 +445,18 @@ pub struct Built<'db> {
     pub coroutine: Option<Coroutine<'db>>,
     /// Empty in a crate that nobody edits.
     pub names: Names,
+    /// What the source lacks here, in all closures too. Empty in a crate that
+    /// nobody edits.
+    pub gaps: Box<[Gap]>,
+}
+
+/// A `match` or a `let` that has no code for some values. It runs until one of
+/// them comes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gap {
+    pub span: Span,
+    /// "no code for `Handler::Saved` yet".
+    pub text: Box<str>,
 }
 
 /// What an `async` block needs beside its `poll`.

@@ -7,6 +7,7 @@ use hir_def::nameres::crate_def_map;
 use hir_def::nameres::diagnostics::DefDiagnosticKind;
 use hir_def::src::HasSource;
 use hir_def::{FunctionId, Lookup};
+use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
 use ide_db::assists::AssistResolveStrategy;
 use ide_db::Severity;
@@ -18,10 +19,12 @@ use vfs::FileId;
 use super::files::{Absent, Files};
 use super::round::Failed;
 use super::sources::parsed;
-use crate::refusal;
+use crate::refusal::{self, Refusal, caught};
+use crate::steps::Gap;
+use crate::world::start_of_item;
 
 /// Something in the source that keeps a change, or a part of it, from
-/// running.
+/// running, or that can end the program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mistake {
     pub file: PathBuf,
@@ -31,20 +34,35 @@ pub struct Mistake {
     pub text: String,
     /// The function it is in, by its full name.
     pub function: Option<String>,
-    /// The code compiles, and Rinko can't run it.
-    pub is_limit: bool,
+    pub kind: MistakeKind,
+}
+
+/// What becomes of the code that a mistake is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MistakeKind {
+    /// It does not compile, and waits.
+    Waits,
+    /// It compiles, and Rinko can't run it.
+    Limit,
+    /// It runs, up to a value that it has no code for (`Gap`).
+    Runs,
 }
 
 impl Mistake {
     /// Of a file as a whole.
     pub fn of_file(file: &Path, text: String) -> Mistake {
-        Mistake { file: file.to_path_buf(), line: 1, column: 1, text, function: None, is_limit: false }
+        Mistake { file: file.to_path_buf(), line: 1, column: 1, text, function: None, kind: MistakeKind::Waits }
     }
 
     /// Where it is and what it says: two with the same are one.
     pub fn place(&self) -> (&Path, u32, u32, &str) {
         (&self.file, self.line, self.column, &self.text)
     }
+}
+
+/// Of the first thing that stopped Rinko.
+fn kind_of(why: &Refusal) -> MistakeKind {
+    if why.is_mistake { MistakeKind::Waits } else { MistakeKind::Limit }
 }
 
 /// By their places, and none twice.
@@ -75,7 +93,7 @@ pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mi
     let has_live: bool = failed.iter().any(|one| one.is_live);
     for one in failed.iter().filter(|one| one.is_live || !one.has_old || !has_live) {
         let Some((file, range)) = one.function.and_then(|id| place_of(db, id)) else {
-            mistakes.push(Mistake { file: PathBuf::new(), line: 0, column: 0, text: one.why.what.clone(), function: Some(one.name.clone()), is_limit: !one.why.is_mistake });
+            mistakes.push(Mistake { file: PathBuf::new(), line: 0, column: 0, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
             continue;
         };
         if one.is_live && one.why.is_mistake {
@@ -91,9 +109,20 @@ pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mi
         }
         let at: u32 = u32::from(range.start()).wrapping_add(one.why.span.start);
         let (line, column) = line_and_column(db, file, at);
-        mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), is_limit: !one.why.is_mistake });
+        mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
     }
     mistakes
+}
+
+/// What to tell about code that runs and lacks something (`Made::gaps`).
+pub fn of_gaps<'a>(db: &RootDatabase, files: &Files, gaps: impl Iterator<Item = (ErasedAstId, &'a Gap)>) -> Vec<Mistake> {
+    // Of an item that is gone from the source old code may still need the body.
+    let told = |(item, gap): (ErasedAstId, &Gap)| {
+        let (file, start) = caught(|| Ok(start_of_item(db, item))).ok()?;
+        let (line, column) = line_and_column(db, file, start.wrapping_add(gap.span.start));
+        Some(Mistake { line, column, kind: MistakeKind::Runs, ..Mistake::of_file(&files.get(file).path, gap.text.to_string()) })
+    };
+    gaps.filter_map(told).collect()
 }
 
 /// `mod name;` without a file. `has_failed`: also a name in a `use` or a macro's
@@ -212,7 +241,7 @@ fn place_of(db: &RootDatabase, id: FunctionId) -> Option<(FileId, TextRange)> {
 
 fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Option<&str>) -> Mistake {
     let (line, column) = line_and_column(db, from.range.file_id, from.range.range.start().into());
-    Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: with_word(db, from), function: function.map(str::to_string), is_limit: false }
+    Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: with_word(db, from), function: function.map(str::to_string), kind: MistakeKind::Waits }
 }
 
 /// What is wrong, and about which word: "no such value in this scope" alone

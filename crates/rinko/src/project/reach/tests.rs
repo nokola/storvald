@@ -20,7 +20,7 @@ use rustc_hash::FxHashMap;
 use super::super::made::{Made, digest_of_data, digest_of_function};
 use super::super::redo::Redo;
 use super::super::sources::db_text;
-use super::super::{Options, Project, Update, Values};
+use super::super::{MistakeKind, Options, Project, Update, Values};
 use edits::{Dice, Edit};
 
 const PROGRAM: &str = include_str!("tests/program.rs");
@@ -273,7 +273,7 @@ fn a_function_that_no_longer_fits_its_use_is_a_mistake() {
     // One that is refused stays as it was, and is gone in the next text.
     let (path, text): (PathBuf, String) = edited.texts[0].clone();
     let refused: Update = edited.set(&[(path.clone(), text.replace("    x * 2\n", "    _ = async || x;\n    x * 2\n"))]);
-    assert!(refused.mistakes.iter().any(|one| one.is_limit), "{refused:#?}");
+    assert!(refused.mistakes.iter().any(|one| one.kind == MistakeKind::Limit), "{refused:#?}");
     assert!(edited.set(&[(path, "fn main() { println!(\"other\"); }\n".to_string())]).mistakes.is_empty());
     edited.compare("another program came");
     std::fs::remove_dir_all(&folder).unwrap();

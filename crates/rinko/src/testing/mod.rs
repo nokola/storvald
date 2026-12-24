@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use rinko_player::message::Panic;
 
-use crate::project::{Mistake, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::project::{Mistake, MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
 use crate::session::{self, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
 use players::{Place, Planned, ProgramRun, Running, USUAL_TEST};
@@ -305,7 +305,7 @@ impl<'a> Session<'a> {
             self.has_mistakes = !update.mistakes.is_empty();
             (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });
         }
-        self.is_wrong = update.is_held || update.mistakes.iter().any(|mistake| !mistake.is_limit);
+        self.is_wrong = update.is_held || update.mistakes.iter().any(|mistake| mistake.kind != MistakeKind::Limit);
         if update.is_held {
             return;
         }

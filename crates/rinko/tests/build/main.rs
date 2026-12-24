@@ -99,7 +99,26 @@ fn a_mistake_says_where() {
 fn a_match_without_an_arm_runs_until_it_gets_there() {
     let source: &str = "pub enum Handler { Opened, Saved } pub fn run(handler: Handler) -> i32 { match handler { Handler::Opened => 1 } }";
     let steps: String = steps_of(source, "run");
-    assert!(steps.contains("unreachable: no arm for `Handler::Saved`"), "{steps}");
+    assert!(steps.contains("unreachable: no code for `Handler::Saved` yet"), "{steps}");
+    // Which number it is nobody works out.
+    let steps: String = steps_of("pub fn run(at: u8) -> u8 { match at { 0..=9 => 1, 11.. => 2 } }", "run");
+    assert!(steps.contains("unreachable: no code for this value yet"), "{steps}");
+}
+
+#[test]
+fn what_has_no_code_is_told_with_its_place() {
+    let gaps_of = |source: &str| {
+        in_source(source, |db, krate| {
+            let built = build(db, bodies(db, krate).remove(0).key).unwrap();
+            built.gaps.iter().map(|gap| (source[gap.span.start as usize..].split(' ').next().unwrap().to_string(), gap.text.to_string())).collect::<Vec<_>>()
+        })
+    };
+    let one = |at: &str, text: &str| vec![(at.to_string(), format!("no code for {text} yet"))];
+    assert_eq!(gaps_of("pub fn run(at: (Option<u8>, bool)) -> u8 { match at { (Some(n), true) => n, (None, _) => 0 } }"), one("match", "`(Some(_), false)`"));
+    assert_eq!(gaps_of("pub fn run(at: &Star) { let show = move || match at { Star::Blue => 1 }; show(); } pub enum Star { Red(u8), Blue, White }"), one("match", "`&Star::Red(_)` and `&Star::White`"));
+    assert_eq!(gaps_of("pub fn run(at: Option<u8>) -> u8 { let Some(n) = at; n }"), one("Some(n)", "`None`"));
+    assert_eq!(gaps_of("pub fn run(at: u8) -> u8 { match at {} }"), one("match", "any value"));
+    assert_eq!(gaps_of("pub fn run(at: Result<u8, std::convert::Infallible>) -> u8 { let Ok(n) = at; match n { 0 => 1, n if n > 3 => 2, _ => 3 } }"), []);
 }
 
 #[test]

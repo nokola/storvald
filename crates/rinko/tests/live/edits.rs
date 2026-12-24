@@ -306,3 +306,60 @@ fn a_value_that_is_used_after_it_moved_is_a_mistake() {
     live.edit("let long = name;", "let long = name.to_uppercase();");
     live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
 }
+
+const HANDLERS: &str = r#"
+#[derive(Clone, Copy)]
+enum Handler {
+    Opened,
+}
+
+fn handle(handler: Handler) -> u32 {
+    match handler {
+        Handler::Opened => 1,
+    }
+}
+
+fn all() -> Vec<Handler> {
+    vec![Handler::Opened]
+}
+
+fn main() {
+    let mut at = 0;
+    loop {
+        at += 1;
+        let all = all();
+        println!("at = {at} {}", handle(all[at % all.len()]));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+
+/// Red when the rest of such an edit waits, when nobody says what is left to
+/// write, or when it is forgotten at the next edit.
+#[test]
+fn a_match_that_leaves_a_case_out_runs_and_is_told() {
+    let mut live = Live::start("live-handlers", HANDLERS);
+    live.until_printed("at =");
+    let told = |live: &Live| match live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { .. })) {
+        News::Mistakes { mistakes, is_held } => (mistakes.into_iter().map(|one| (one.line, one.text, one.kind)).collect::<Vec<_>>(), is_held),
+        _ => unreachable!(),
+    };
+    let one = |line: u32| (vec![(line, "no code for `Handler::Saved` yet".to_string(), MistakeKind::Runs)], false);
+    live.edit("    Opened,\n}", "    Opened,\n    Saved,\n}");
+    assert_eq!(told(&live), one(9));
+
+    // Another function changes, and this one moves down.
+    live.edit("fn all() -> Vec<Handler> {", "fn all() -> Vec<Handler> {\n    println!(\"all of them\");");
+    assert_eq!(told(&live), one(9));
+    live.until_printed("all of them");
+    live.edit("fn handle(", "// What the person did.\nfn handle(");
+    assert_eq!(told(&live), one(10));
+
+    live.edit("vec![Handler::Opened]", "vec![Handler::Opened, Handler::Saved]");
+    let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
+    assert_eq!(panic.message, "no code for `Handler::Saved` yet");
+
+    live.edit("        Handler::Opened => 1,", "        Handler::Opened => 1,\n        Handler::Saved => 2,");
+    live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
+    while !live.until_printed("at =").ends_with(" 2") {}
+}

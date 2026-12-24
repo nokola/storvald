@@ -6,7 +6,7 @@
 //! for a struct of its path, its fields and their visibility. This is the same
 //! hash of the same facts.
 //!
-//! WARNING: goes by rustc 1.100 and 1.101. Another version may put in other
+//! WARNING: goes by rustc 1.100 to 1.102. Another version may put in other
 //! facts, and then the two sides differ again. `tests/same_as_rustc/programs/type_ids.rs`
 //! compares them.
 //!
@@ -28,7 +28,7 @@ use rustc_stable_hash::{FromStableHash, SipHasher128Hash, StableSipHasher128};
 use rustc_type_ir::inherent::IntoKind;
 use rustc_type_ir::{FloatTy, IntTy, UintTy};
 
-use super::World;
+use super::{World, is_rust_before};
 
 /// 128 bits of hash, or the number of an item: its crate's, then its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,8 +339,7 @@ impl<'db> World<'db> {
     /// `RegionKind::ReErased`. Until Rust 1.100 its place in the enum, since
     /// then its place in a list for the hash alone.
     fn erased(&self) -> isize {
-        let rust = self.krate.workspace_data(self.db).toolchain.as_ref();
-        if rust.is_some_and(|rust| (rust.major, rust.minor) < (1, 101)) { 6 } else { 0 }
+        if is_rust_before(self.db, self.krate, 101) { 6 } else { 0 }
     }
 }
 

@@ -75,7 +75,7 @@ pub use last::{Last, Start};
 pub use left_out::LeftOutWork;
 pub use made::HeldCode;
 pub use metadata::{Options, Purpose};
-pub use mistakes::Mistake;
+pub use mistakes::{Mistake, MistakeKind};
 pub use scripts::skip_checks;
 pub use tested::{TestCode, TestUpdate, TestedProject};
 pub use values::Values;
@@ -277,6 +277,7 @@ impl Project {
                 update.change.get_or_insert_default();
                 update.values = Values::Lost { changed: Vec::new(), why };
             }
+            update.mistakes = self.sources.with_gaps(mem::take(&mut update.mistakes), &self.made);
         }
         update.took = started.elapsed();
         update

@@ -85,6 +85,12 @@ impl<'db> Candidate<'db> {
         outer.pop();
     }
 
+    /// Whether it asks for a range of numbers, `1..=9`. rust-analyzer does not
+    /// say which numbers a `match` with one leaves out.
+    pub fn has_range(&self) -> bool {
+        has_range(&self.tests)
+    }
+
     fn sort(&mut self) {
         self.tests.sort_by_key(|test| matches!(test, Test::Any(_)));
     }
@@ -106,6 +112,13 @@ impl<'db> Candidate<'db> {
     }
 }
 
+fn has_range(tests: &[Test<'_>]) -> bool {
+    tests.iter().any(|test| match test {
+        Test::Is { is, .. } => matches!(is, Is::Range { .. }),
+        Test::Any(all) => all.iter().any(|one| has_range(&one.tests)),
+    })
+}
+
 /// `deeper`: the variables of the alternatives inside, one level each.
 fn add_variables<'a, 'db: 'a>(
     level: &'a [Taken<'db>],
@@ -125,29 +138,6 @@ fn add_variables<'a, 'db: 'a>(
 }
 
 impl<'db> Builder<'db> {
-    /// A variant that no pattern asks for, and none takes without asking.
-    ///
-    /// Looks only at the enum itself, not at enums inside its fields.
-    pub fn variant_without_arm(&self, candidates: &[Candidate<'db>]) -> Option<EnumVariantId> {
-        let mut asked: Vec<EnumVariantId> = Vec::new();
-        let mut of_place: Option<&Place<'db>> = None;
-        for candidate in candidates.iter().filter(|candidate| !candidate.has_guard) {
-            let alternatives: Vec<&[Test<'db>]> = match candidate.tests.first()? {
-                Test::Any(all) => all.iter().map(|one| one.tests.as_slice()).collect(),
-                Test::Is { .. } => vec![&candidate.tests],
-            };
-            for tests in alternatives {
-                let Test::Is { place, is: Is::Variant(id), .. } = tests.first()? else { return None };
-                if *of_place.get_or_insert(place) != place {
-                    return None;
-                }
-                asked.push(*id);
-            }
-        }
-        let of = asked.first()?.loc(self.db).parent;
-        of.enum_variants(self.db).variants.values().map(|&(id, _)| id).find(|id| !asked.contains(id))
-    }
-
     /// Writes the tests that find the first pattern that matches, from the
     /// current block on. Gives the block where none does.
     pub fn decide(&mut self, candidates: &mut [Candidate<'db>]) -> Done<BlockId> {

@@ -21,6 +21,7 @@ mod constants;
 mod coroutines;
 mod decide;
 mod drops;
+mod gaps;
 mod include;
 mod kept;
 pub mod library;
@@ -64,6 +65,7 @@ use rustc_hash::FxHashMap;
 use crate::refusal::Refusal;
 use crate::steps::*;
 use crate::world::BodyKey;
+use gaps::Taker;
 use scopes::Scopes;
 use spans::Spans;
 use types::Types;
@@ -89,10 +91,11 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
     builder.checks_uses = builder.is_local_crate || checks_all;
     builder.refuse_errors()?;
     let names: Names = if builder.is_local_crate { named::names_in(builder.store, builder.infer, db) } else { Names::default() };
+    let gaps: Box<[Gap]> = builder.find_gaps();
     match of {
         BodyKey::Coroutine(id) => {
             let (steps, coroutine) = builder.coroutine(id)?;
-            return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine), names });
+            return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine), names, gaps });
         }
         BodyKey::Function(id) => builder.function(id)?,
         BodyKey::Closure(id) => builder.closure(id)?,
@@ -102,7 +105,7 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
         }
     }
     let steps: Steps<'db> = builder.finish()?;
-    Ok(Built { steps, promoted: builder.promoted, coroutine: None, names })
+    Ok(Built { steps, promoted: builder.promoted, coroutine: None, names, gaps })
 }
 
 /// An expression with the first `count` of its adjustments: the `&`, `*` and
@@ -145,6 +148,8 @@ pub(crate) struct Builder<'db> {
     promoted_exprs: FxHashMap<Adjusted, u32>,
     /// Of the files that `include_bytes!` has put in so far.
     included_lengths: Vec<u64>,
+    /// As `Built::gaps`, with their texts.
+    gaps: Vec<(Taker, Box<str>)>,
     /// Whether the person can change this source: a crate of the project.
     is_local_crate: bool,
     /// Whether to look for values that are used after they moved. rustc has
@@ -279,7 +284,7 @@ impl<'db> Builder<'db> {
             store_owner,
             store,
             infer: InferenceResult::of(db, owner),
-            types: Types::new(db, infcx, db.trait_environment(owner.generic_def(db))),
+            types: Types::new(db, krate, infcx, db.trait_environment(owner.generic_def(db))),
             names: names::Names::new(resolver),
             spans: Spans::new(db, source_map, store_owner, krate.data(db).edition),
             here: root,
@@ -287,9 +292,33 @@ impl<'db> Builder<'db> {
             promoted: Vec::new(),
             promoted_exprs: FxHashMap::default(),
             included_lengths: Vec::new(),
+            gaps: Vec::new(),
             is_local_crate: krate.data(db).origin.is_local(),
             checks_uses: false,
         }
+    }
+
+    fn find_gaps(&mut self) -> Box<[Gap]> {
+        if !self.is_local_crate {
+            return Box::default();
+        }
+        self.gaps = gaps::gaps_in(self.db, self.owner, self.store);
+        let with_place = |(taker, text): &(Taker, Box<str>)| {
+            let span: Span = match *taker {
+                Taker::Match(id) => self.spans.of_expr(id),
+                Taker::Let(id) => self.spans.of_pat(id),
+            };
+            Gap { span, text: text.clone() }
+        };
+        self.gaps.iter().map(with_place).collect()
+    }
+
+    /// The end of a way that only a value with no code takes. `may_be_one`: when
+    /// `gaps` has none there, one may come all the same.
+    fn end_at_gap(&mut self, of: Taker, may_be_one: bool) {
+        let known: Option<Box<str>> = self.gaps.iter().find(|(taker, _)| *taker == of).map(|(_, text)| text.clone());
+        let why: Option<Box<str>> = known.or_else(|| (may_be_one && self.is_local_crate).then(|| "no code for this value yet".into()));
+        self.end(End::Unreachable { why });
     }
 
     /// Steps of a body with a type error would do anything at all.

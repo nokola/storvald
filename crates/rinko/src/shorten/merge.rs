@@ -64,14 +64,19 @@ fn handed_on(step: &Step<'_>) -> Option<(LocalId, LocalId, bool)> {
 
 /// Whether `to` can have the memory of `from`, whose value it gets.
 ///
-/// Each is set in one step. Where `from` is set again, in a loop, `to` is over:
-/// it is not read before it is set again too.
+/// Each is set in one step, and none is read before that. So every way that
+/// reads `to` sets `from`, then `to`, then reads it, in each turn of a loop.
+///
+/// WARNING: both halves are needed. In `loop { old = last; last = new; use(old)
+/// }` the copy reads what the turn before has set, and `old` is still read when
+/// `last` has its next value. `last` may be unset there: the first turn has none.
 fn can_be_one<'db>(world: &World<'db>, steps: &Steps<'db>, about: &[About], to: LocalId, from: LocalId, is_moved: bool) -> bool {
     let (about_to, about_from): (&About, &About) = (&about[to.0 as usize], &about[from.0 as usize]);
     let ty = steps.local(from).ty;
     about_to.writes == 1
         && !about_to.may_be_unset
         && about_from.writes == 1
+        && !about_from.may_be_unset
         && about_from.reads == 1
         && steps.local(to).ty == ty
         // A reference to a value that was moved is over. One to a value that

@@ -5,13 +5,15 @@
 //! value there whose `drop` prints it. A few functions are one small loop
 //! over a list, with sums and indexes that fail at some turn. A few others
 //! move values out of larger ones and set them again, and some of these values
-//! panic when they are dropped. The same seed gives the same program.
+//! panic when they are dropped. The last few keep a value from one turn of a
+//! loop to the next. The same seed gives the same program.
 
 use std::fmt::Write;
 
 const FUNCTIONS: u32 = 16;
 const LOOPS: u32 = 8;
 const MOVES: u32 = 8;
+const KEEPS: u32 = 8;
 const DEPTH_AT_MOST: u32 = 3;
 
 const HEAD: &str = r#"
@@ -142,6 +144,20 @@ fn put<T>(to: &mut T, new: T) {
     *to = new;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Last {
+    maybe: Option<u32>,
+    count: u32,
+}
+
+const WORDS: [&str; 4] = ["", "a", "bc", "def"];
+
+fn show_kept(run: fn(&[u32]) -> String) {
+    for list in [&[1, 2, 2, 3][..], &[], &[5], &[5, 5, 5], &[0, 3, 3, 0, 7, 7, 7, 1, 2, 1, 2], &[4, 4, 6, 6, 4, 9, 9, 9, 8, 0, 0]] {
+        println!("{} {}", list.len(), run(list));
+    }
+}
+
 fn show_moves(run: fn(u32)) {
     for x in 0..12 {
         let result = std::panic::catch_unwind(|| run(x * x));
@@ -191,6 +207,9 @@ pub fn random_program(seed: u32) -> String {
     for number in 0..MOVES {
         maker.moves(number);
     }
+    for number in 0..KEEPS {
+        maker.keeps_last(number);
+    }
     // The seed is in it because a function that only moves keeps the lines that
     // its panics name: no two programs may have the same `main`.
     _ = writeln!(maker.text, "\nfn main() {{\n    // Program {seed}.\n    std::panic::set_hook(Box::new(|_| {{}}));");
@@ -203,6 +222,9 @@ pub fn random_program(seed: u32) -> String {
     }
     for number in 0..MOVES {
         _ = writeln!(maker.text, "    show_moves(m{number});");
+    }
+    for number in 0..KEEPS {
+        _ = writeln!(maker.text, "    show_kept(k{number});");
     }
     maker.text.push_str("}\n");
     maker.text
@@ -487,6 +509,83 @@ impl Maker {
             }
         }
         self.line(0, "print!(\"end \");");
+        self.text.push_str("}\n");
+    }
+
+    /// A function with a loop that takes what the turn before has left, puts a
+    /// new value there, and then asks about the old one.
+    ///
+    /// Most read each value only once, and none takes an address of one. The
+    /// functions above print every local at their end: that is a second reader,
+    /// and hides a mistake with a value that has one.
+    fn keeps_last(&mut self, number: u32) {
+        /// A type, the value before the first turn, new ones made of `one`, and
+        /// what is asked about the old one: a pattern, and a number of it.
+        type OfType = (&'static str, &'static str, [&'static str; 3], [(&'static str, &'static str); 2]);
+        const TYPES: [OfType; 10] = [
+            ("Option<u32>", "None", ["Some(one)", "Some(one / 2)", "(one % 3 != 0).then_some(one)"], [("Some(x)", "x"), ("None", "5")]),
+            ("Option<(u32, u32)>", "None", ["Some((one, 1))", "Some((1, one / 2))", "one.checked_sub(3).map(|x| (x, one))"], [("Some((x, _))", "x"), ("Some((_, y))", "y")]),
+            ("Option<&'static str>", "None", ["Some(WORDS[one as usize % 4])", "WORDS.get(one as usize).copied()", "Some(WORDS[one as usize % 2])"], [("Some(text)", "text.len() as u32"), ("None", "3")]),
+            ("Option<Option<u32>>", "None", ["Some(Some(one))", "Some((one > 2).then_some(one))", "Some(None)"], [("Some(Some(x))", "x"), ("Some(None)", "9")]),
+            ("Result<u32, bool>", "Err(false)", ["Ok(one)", "if one > 3 { Ok(one / 2) } else { Err(one == 2) }", "Err(true)"], [("Ok(x)", "x"), ("Err(x)", "u32::from(x) + 2")]),
+            ("Kind", "Kind::Nothing", ["Kind::One(one)", "Kind::Two { a: one, pair: Pair { left: 1, both: (one, 2) } }", "if one > 3 { Kind::One(one) } else { Kind::Nothing }"], [("Kind::One(x)", "x"), ("Kind::Two { pair, .. }", "pair.both.0")]),
+            ("Last", "Last { maybe: None, count: 0 }", ["Last { maybe: Some(one), count: one / 2 }", "Last { maybe: Some(one), ..last }", "Last { maybe: None, count: last.count + 1 }"], [("Last { maybe: Some(x), .. }", "x"), ("Last { count, .. }", "count")]),
+            ("(Option<u32>, bool)", "(None, true)", ["(Some(one), one > 2)", "(last.0, one > 2)", "(Some(one), last.1)"], [("(Some(x), _)", "x"), ("(_, true)", "8")]),
+            ("[Option<u32>; 2]", "[None; 2]", ["[Some(one), last[0]]", "[last[1], Some(one)]", "[Some(one), None]"], [("[Some(x), _]", "x"), ("[_, Some(x)]", "x")]),
+            ("(u32, u32)", "(0, 0)", ["(one, last.0)", "(last.1, one)", "(one, one / 2)"], [("(x, _)", "x"), ("(1, y)", "y")]),
+        ];
+        let (ty, first, new, asked): OfType = TYPES[self.below(TYPES.len() as u32) as usize];
+        let new: &str = new[self.below(3) as usize];
+        let has_older: bool = self.below(3) == 0;
+        let is_printed: bool = self.below(4) == 0;
+        _ = writeln!(self.text, "\nfn k{number}(list: &[u32]) -> String {{");
+        self.line(0, &format!("let mut last: {ty} = {first};"));
+        if has_older {
+            self.line(0, &format!("let mut older: {ty} = {first};"));
+        }
+        self.line(0, "let (mut count, mut sum, mut at): (u32, u32, usize) = (0, 1, 0);");
+        self.line(0, "let mut text = String::new();");
+        match self.below(3) {
+            0 => self.line(0, "for &one in list {"),
+            1 => self.line(0, "while at < list.len() { let one = list[at];"),
+            _ => self.line(0, "loop { if at == list.len() { break; } let one = list[at];"),
+        }
+        self.line(1, "at += 1;");
+        let when: String = format!("one % {} == {}", 2 + self.below(3), self.below(2));
+        if self.below(4) == 0 {
+            self.line(1, &format!("if {when} {{ sum += one; continue; }}"));
+        }
+        match self.below(6) {
+            0 | 1 => self.line(1, &format!("let old = last; last = {new};")),
+            2 => self.line(1, &format!("let new = {new}; let old = std::mem::replace(&mut last, new);")),
+            3 => self.line(1, &format!("let old = last; if {when} {{ last = {new}; }}")),
+            4 => self.line(1, &format!("let old = last; let new = {new}; if old != new {{ last = new; count += 1000; }}")),
+            _ if ty.starts_with("Option") => self.line(1, &format!("let old = match {new} {{ Some(x) => last.replace(x), None => last.take() }};")),
+            _ => self.line(1, &format!("let old = last; for turn in 0..2 {{ if turn == one {{ continue; }} last = {new}; }}")),
+        }
+        for _ in 0..1 + self.below(4) {
+            let (pattern, answer): (&str, &str) = asked[self.below(2) as usize];
+            match self.below(7) {
+                0 => self.line(1, "if old != last { count += 1; }"),
+                1 => self.line(1, &format!("if old == ({new}) {{ count += 10; }}")),
+                2 | 3 => self.line(1, &format!("if let {pattern} = old {{ sum = sum.wrapping_mul(31) ^ ({answer}); }}")),
+                4 => self.line(1, &format!("sum = sum.wrapping_mul(17) ^ match old {{ {pattern} => {answer}, _ => 77 }};")),
+                5 if has_older => self.line(1, &format!("if older == old {{ count += 100; }} else if let {pattern} = older {{ sum = sum.wrapping_add({answer}); }}")),
+                _ => self.line(1, &format!("if {when} && old == last {{ sum ^= count; }}")),
+            }
+        }
+        if has_older {
+            self.line(1, "older = old;");
+        }
+        if is_printed {
+            self.line(1, "text += &format!(\"{:?} \", { old });");
+        }
+        if self.below(5) == 0 {
+            self.line(1, "if count > 40 { break; }");
+        }
+        self.line(0, "}");
+        let end: &str = if self.below(3) == 0 { "format!(\"{count} {sum} {at} {:?} {text}\", { last })" } else { "format!(\"{count} {sum} {at} {text}\")" };
+        self.line(0, end);
         self.text.push_str("}\n");
     }
 

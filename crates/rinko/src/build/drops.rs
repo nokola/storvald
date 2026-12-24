@@ -18,6 +18,7 @@ use super::moves::{Change, Flow, MovePath, MovePaths, PathId, State, for_each_ta
 use super::types::Types;
 use super::{Made, OpenBlock, coroutines};
 use crate::steps::*;
+use crate::world::is_rust_before;
 
 /// Gives how many flags the steps use, or what stopped it.
 pub fn settle<'db>(types: &Types<'db>, made: &mut Made<'db>) -> Result<usize, String> {
@@ -225,8 +226,8 @@ impl<'a, 'db> Settler<'a, 'db> {
         (0..count as u32).filter_map(field).collect()
     }
 
-    /// The last item that something moved out of comes first, and items between
-    /// two of these come together.
+    /// Items between two that something moved out of come together. Rust drops
+    /// the first item first since 1.102, and dropped the last one first before.
     fn items_of(&self, of: PathId, item: Ty<'db>, count: u64) -> Result<Vec<PartToDrop<'db>>, String> {
         let place_of = |&(part, child): &(Part<'db>, PathId)| if let Part::ConstantIndex { offset, .. } = part { Some((offset, Some(child))) } else { None };
         let mut touched: Vec<(u64, Option<PathId>)> = self.paths.get(of).children.iter().filter_map(place_of).collect();
@@ -246,7 +247,9 @@ impl<'a, 'db> Settler<'a, 'db> {
             parts.extend(path.map(|path| one(at, Some(path))));
             from = at + 1;
         }
-        parts.reverse();
+        if is_rust_before(self.types.db, self.types.krate, 102) {
+            parts.reverse();
+        }
         Ok(parts)
     }
 
