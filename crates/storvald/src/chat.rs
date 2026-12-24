@@ -1037,6 +1037,10 @@ mod tests {
             None
         }
 
+        fn rinko(&self, _own_sources: Option<&Path>) -> Option<PathBuf> {
+            None
+        }
+
         fn make_repository(&self, _folder: &Path) -> Result<(), String> {
             Ok(())
         }

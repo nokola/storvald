@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use turbodot::recycle_bin::{self, NotPut};
 
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
+use crate::live_program::find_rinko;
 use crate::needed::{self, Needed};
 use crate::own_build;
 pub use crate::keeper::KeptRun;
@@ -79,6 +80,11 @@ pub trait Console: Send {
 pub trait Programs: Send + Sync {
     /// Where the person's `claude` is. `None`: it is not installed.
     fn claude(&self) -> Option<PathBuf>;
+
+    /// Where Rinko is, which runs a project live (`live_program::find_rinko`).
+    /// `own_sources`: the folder of Storvald's own sources, while they are open
+    /// as a project. `None`: it is not on this PC.
+    fn rinko(&self, own_sources: Option<&Path>) -> Option<PathBuf>;
 
     /// Whether `needed` is on this PC.
     ///
@@ -278,6 +284,10 @@ impl Programs for OsPrograms {
         }
         let found: PathBuf = find_claude()?;
         Some(self.claude.get_or_init(|| found).clone())
+    }
+
+    fn rinko(&self, own_sources: Option<&Path>) -> Option<PathBuf> {
+        find_rinko(own_sources)
     }
 
     fn has(&self, needed: Needed) -> bool {

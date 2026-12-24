@@ -3382,6 +3382,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
+ "toml",
  "turbodot",
  "windows-sys 0.52.0",
 ]

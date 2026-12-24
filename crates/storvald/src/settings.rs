@@ -51,6 +51,9 @@ pub struct Settings {
     /// How a `.gogo` file's page is tried, as picked last on a preview's
     /// toolbar: a preview opened next starts so.
     pub preview: PreviewLook,
+    /// How a program that runs live shows (`live_page`), as picked last on its
+    /// tools: the next one starts so.
+    pub live: LiveLook,
     /// Whether Storvald builds each change of its own sources by itself, with
     /// updates from "Local build"; else at a press on Build.
     pub is_auto_build_on: bool,
@@ -95,7 +98,7 @@ impl UpdatesFrom {
 /// each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
+        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -136,6 +139,21 @@ impl Default for PreviewLook {
     fn default() -> PreviewLook {
         PreviewLook { size: PreviewSize::Fill, orientation: PreviewOrientation::Portrait, screen_class: None, sample_rows: 3, has_longer_texts: false, variant: None, reveals_line: true, shows_docs: true, docs_height: None }
     }
+}
+
+/// How a program that runs live shows in its pane. A first one: as large as
+/// the pane, with what it prints out of the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveLook {
+    pub size: PreviewSize,
+    /// How a screen of that size is held.
+    pub orientation: PreviewOrientation,
+    /// Side of the "Output" button: whether what the program prints shows.
+    pub shows_output: bool,
+    /// How high that is, in epx, as the person dragged it last. `None`: as
+    /// designed.
+    pub output_height: Option<u32>,
 }
 
 /// The screen a preview lays a page out on: the pane's own size, or a
@@ -246,7 +264,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240) }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

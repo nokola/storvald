@@ -1,0 +1,68 @@
+// The project's program while it runs live (`src/live_run.rs`): the tools over
+// it, its mistakes, the program itself and what it prints
+// (`src/live_page.rs`).
+uses "look.gogo"
+
+// The mistakes: a line each, its place a link.
+text_theme MistakeText spacing=4 {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+}
+
+View livePage background=$back {
+    Column width=fill, height=fill {
+        Row width=fill, background=$side {
+            Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, overflow=more {
+                template More .ToolPick, font_size=12, font_color=$ink
+                // How large the program is: as the pane, or as a screen
+                // (`src/screen_size.rs`), drawn smaller where the pane is.
+                choice size value=fill, on:change=SizePicked {
+                    Radio fill .ToolPick { Label text="Fill", font_size=12, font_color=$ink }
+                    Radio phone .ToolPick { Label text="Phone", font_size=12, font_color=$ink }
+                    Radio tablet .ToolPick { Label text="Tablet", font_size=12, font_color=$ink }
+                }
+                Divider height=16, color=$rule
+                // Greyed out under Fill: the pane does not turn.
+                choice orientation value=portrait, on:change=OrientationPicked {
+                    Radio portrait .ToolPick { Label text="Portrait", font_size=12, font_color=$ink }
+                    Radio landscape .ToolPick { Label text="Landscape", font_size=12, font_color=$ink }
+                }
+                Divider height=16, color=$rule
+                // "Bring back" while the program is in a window of its own.
+                Button ownWindow .ToolPick, text="Own window", font_size=12, font_color=$ink, on:activate=WindowPressed
+                Button startAgain .ToolPick, text="Start again", font_size=12, font_color=$ink, on:activate=StartPressed
+                Button stop .ToolPick, text="Stop", font_size=12, font_color=$ink, on:activate=StopPressed
+                // On: what the program prints shows under it. Kept between
+                // runs.
+                Button output .ToolPick, text="Output", font_size=12, font_color=$ink, toggle=true, on:change=OutputToggled
+            }
+            // What happens now.
+            Label now text="", padding_left=8, padding_right=16, font_size=12, font_color=$dim, valign=center
+        }
+        // Words the reader selects and copies, as tall as they are to a cap,
+        // then it scrolls.
+        Document mistakes width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
+            font_size=12, font_color=$warn, text_theme=MistakeText, visibility=gone, on:run_activate=MistakePressed
+        Label held text="The app runs on as it was until this is fixed.", width=fill, wrap=true, padding_bottom=8, padding_left=16, padding_right=16,
+            font_size=12, font_color=$dim, visibility=gone
+        Layers room width=fill, height=fill {
+            // Around a screen picked: the program's background may be the
+            // pane's own. The code writes its size.
+            Rectangle edge color=#00000000, border_color=$rule, border_thickness=1, visibility=gone
+            // The program: it draws this box, and hears the mouse, the fingers
+            // and the keys over it. The code writes its size for a screen
+            // picked, and that it is in the middle of the room then.
+            Surface app draw=picture, width=fill, height=fill, interactive=true, mouse_buttons=any,
+                accessibility_name="The running app",
+                on:pointer_multi=App, on:hover=App, on:wheel=App, on:key=App
+            // Why there is no program to see here.
+            Label note text="", max_width=360, wrap=true, horizontal_alignment=center, halign=center, valign=center,
+                font_size=13, font_color=$dim, visibility=gone
+        }
+        Splitter outputSplit color=$rule, on:change=OutputSized
+        // The last lines printed. For a program with no window it has all the
+        // room.
+        Document printed width=fill, height=160, min_height=48, padding=8, padding_left=16, padding_right=16, wrap=true,
+            font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$ink, background=$side, visibility=gone
+    }
+}

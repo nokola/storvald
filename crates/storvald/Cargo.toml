@@ -38,6 +38,9 @@ serde_json = "1.0.154"
 # Finds the lines two texts differ in: what was typed into an open file and
 # what another program wrote into it come together (`merge`).
 similar = { version = "3.3.0", default-features = false, features = ["std"] }
+# Reads a project's `Cargo.toml`: which program of it runs live
+# (`live_program`). Version: the one TurboDot's `import` uses.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # `hot-reload`: a debug build run from this repository follows the pages'
 # files in `ui/` while its window is open. Every other build carries the
 # pages as they were built and reads no file, so the feature does nothing

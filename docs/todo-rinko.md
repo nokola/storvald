@@ -254,6 +254,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Every loop can be stopped. A page that hangs is ended with **Stop**, and
     says which line it was in.
   - Array bounds and number overflow are checked as in a debug build.
+  - To do, for the 30 ms of RK18: an edit outside a function's body (a new
+    function, a field) makes all live functions again, 607 in the app
+    template: 50 to 100 ms on a busy PC. More than half of it is their steps.
+    Made as a query of rust-analyzer's own database, as the layouts are, only
+    the steps whose types or names changed are made again. Measure on a quiet
+    PC first.
 
 - P1 · <span style='color:red'>TODO</span> · **RK5: The player and the bridge.**
   The hard part of the whole design: rustc promises nothing about how one

@@ -15,7 +15,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 use turbodot::gogo::markdown::markdown_words;
-use turbodot::gogo::{Key, PointEpx, WholeSizePx};
+use turbodot::gogo::{Key, WholeSizePx};
 use turbodot::Picture;
 use turbodot::prelude::*;
 
@@ -24,6 +24,7 @@ use crate::agent::{Answer, Answerer, Asked, Background, ContextUse, Model, Pick,
 use crate::chat::{Chat, Look, Message};
 use crate::chat_pictures::{self, Pasted};
 use crate::chat_text::{about_task, answers_as, effort_name, model_name, short_number, what_it_would_do};
+use crate::end_in_view::{EndInView, PAST_THE_END};
 use crate::file_page::linked_file;
 use crate::project_page::ProjectPage;
 use crate::sessions::chat_path;
@@ -33,9 +34,6 @@ use crate::zoom_parts;
 /// How long a page that is made waits for its chat: a short one is read in a
 /// millisecond, and the pane opens with its words in it.
 const WAIT_FOR_CHAT: Duration = Duration::from_millis(10);
-
-/// Further down than any chat goes: gogo brings it back to its end.
-const PAST_THE_END: PointEpx = PointEpx { x: Epx::ZERO, y: Epx(1.0e9) };
 
 /// The title of a question for leave to use a tool.
 fn asks_to_use(question: &Question) -> String {
@@ -145,7 +143,7 @@ pub struct ChatPage {
     has_line: bool,
     /// What Claude asks with choices; nothing asked while it asks none.
     choices: Choices,
-    end: TalkEnd,
+    end: EndInView,
     /// The box to write in takes the keyboard after the next layout.
     is_keyboard_due: bool,
     /// The pictures of the message that is written now, pasted or dropped.
@@ -161,48 +159,12 @@ pub struct ChatPage {
     is_model_list_due: bool,
 }
 
-/// Whether a talk's end stays in view as the talk grows: until the person
-/// scrolls back in it.
-struct TalkEnd {
-    is_in_view: bool,
-    /// How far the talk was scrolled, and could be, at the frame before.
-    scrolled: Epx,
-    range: Epx,
-}
-
-impl Default for TalkEnd {
-    fn default() -> TalkEnd {
-        TalkEnd { is_in_view: true, scrolled: Epx::ZERO, range: Epx::ZERO }
-    }
-}
-
-impl TalkEnd {
-    /// Takes how far the talk is `scrolled` in this frame, and can be
-    /// (`range`). `has_news`: as `ChatPage::stay_at_end` has it.
-    ///
-    /// Returns whether the talk is to be scrolled to its end.
-    fn is_to_be_shown(&mut self, scrolled: Epx, range: Epx, has_news: bool) -> bool {
-        /// Less than this from the end is at the end.
-        const SLACK: Epx = Epx(2.0);
-        let is_at_end: bool = scrolled >= range - SLACK;
-        // A shorter range moves a talk at its end back too: that was not the
-        // person.
-        let has_gone_back: bool = scrolled < self.scrolled - SLACK && range >= self.range - SLACK;
-        self.is_in_view = is_at_end || (self.is_in_view && !has_gone_back);
-        // Never past the end, where the page itself scrolls to
-        // (`PAST_THE_END`): the layout puts that back, to the start for a talk
-        // not laid out yet, and it would look like the person's doing.
-        (self.scrolled, self.range) = (scrolled.min(range), range);
-        self.is_in_view && (!is_at_end || (has_news && range == Epx::ZERO))
-    }
-}
-
 impl ChatPage {
     /// The page of the chat of the session in the folder `session` of the
     /// project in `folder`. `is_keyboard_due`: the person opened it, and
     /// writes next.
     pub fn new(folder: PathBuf, session: String, is_keyboard_due: bool) -> ChatPage {
-        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: TalkEnd::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
+        ChatPage { folder, session, chat: None, zoom: PageZoom::new(zoom_parts::AI_SESSIONS), reading: None, shown: 0, look: Look::default(), has_line: false, choices: Choices::default(), end: EndInView::default(), is_keyboard_due, pasted: Pasted::default(), pasting: Vec::new(), is_send_due: false, is_large_shown: false, is_model_list_due: false }
     }
 
     /// Takes the keyboard: the chat's pane was picked. What of the page has
@@ -259,7 +221,7 @@ impl ChatPage {
             host.ui.append_markdown(NAMES.talk, &more);
         }
         host.ui.set_visible(NAMES.nothing_said, self.shown == 0);
-        self.stay_at_end(host, !more.is_empty() || look != self.look);
+        self.end.keep(host.ui, NAMES.talk, !more.is_empty() || look != self.look);
         if look == self.look {
             return;
         }
@@ -295,18 +257,6 @@ impl ChatPage {
         let more: String = if look.more_questions > 0 { format!("and {} more", look.more_questions) } else { String::new() };
         host.ui.set_text(NAMES.more_questions, &more);
         self.look = look;
-    }
-
-    /// Keeps the talk's end in view, unless the person scrolled back in it.
-    /// `has_news`: the talk grows in this frame, or what is under it does.
-    ///
-    /// Needed beside gogo's own rule, which keeps a Document at its end once
-    /// it was scrolled there: one whose text fits keeps its start in view, at
-    /// the first line too many and when a question takes of its room.
-    fn stay_at_end(&mut self, host: &mut Host<AppState>, has_news: bool) {
-        if self.end.is_to_be_shown(host.ui.scroll_of(NAMES.talk).y, host.ui.scroll_range(NAMES.talk).y, has_news) {
-            host.ui.set_scroll(NAMES.talk, PAST_THE_END);
-        }
     }
 
     /// Shows the messages that are queued, a row each.
@@ -800,33 +750,6 @@ fn in_a_line(message: &Message) -> String {
 mod tests {
     use super::*;
     use crate::agent::Choice;
-
-    /// A chat read a moment after its page is there is scrolled to its end
-    /// before it is laid out, which puts it at its start: its end shows once
-    /// it is.
-    ///
-    /// Red when that is taken for the person scrolling back, and the chat
-    /// stays at its start.
-    #[test]
-    fn a_talk_laid_out_late_shows_its_end() {
-        let mut end: TalkEnd = TalkEnd::default();
-        assert!(end.is_to_be_shown(PAST_THE_END.y, Epx::ZERO, true));
-        assert!(end.is_to_be_shown(Epx::ZERO, Epx(500.0), false), "laid out now");
-        assert!(!end.is_to_be_shown(Epx(500.0), Epx(500.0), false), "there");
-        assert!(end.is_to_be_shown(Epx(500.0), Epx(620.0), true), "it grew");
-    }
-
-    /// Red when a chat jumps to its end while the person reads further up, or
-    /// does not stay at it once they are back.
-    #[test]
-    fn a_talk_scrolled_back_stays_where_it_is() {
-        let mut end: TalkEnd = TalkEnd::default();
-        assert!(!end.is_to_be_shown(Epx(500.0), Epx(500.0), false));
-        assert!(!end.is_to_be_shown(Epx(300.0), Epx(500.0), false), "the person scrolled");
-        assert!(!end.is_to_be_shown(Epx(300.0), Epx(620.0), true), "it grew");
-        assert!(!end.is_to_be_shown(Epx(620.0), Epx(620.0), false), "back at the end");
-        assert!(end.is_to_be_shown(Epx(620.0), Epx(700.0), true), "it grew");
-    }
 
     #[test]
     fn a_message_is_said_in_a_line() {

@@ -78,7 +78,7 @@ fn compare(svg: &str, scale: f32) -> (u8, u8) {
 fn outlines_draw_the_pixels_resvg_draws() {
     let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../storvald/assets/icons");
     let mut cases: Vec<(String, String)> = std::fs::read_dir(&icons).expect("Storvald's icons").map(|e| e.expect("an entry").path()).filter(|p| p.extension().is_some_and(|e| e == "svg")).map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).expect("reads"))).collect();
-    assert_eq!(cases.len(), 26, "Storvald's 16 file icons, a chat's, a terminal's, the 2 arrows, a tab's cross, the dot of a file that is not saved, and the 4 signs on the window's buttons");
+    assert_eq!(cases.len(), 27, "Storvald's 16 file icons, a chat's, a terminal's, a live run's, the 2 arrows, a tab's cross, the dot of a file that is not saved, and the 4 signs on the window's buttons");
     cases.extend(MORE.iter().map(|(name, svg)| (name.to_string(), svg.to_string())));
     let mut report: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();

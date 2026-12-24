@@ -1,0 +1,484 @@
+//! "Run live": a project's program in a pane of its page (`storvald::live_page`),
+//! run by a stand-in for Rinko that says what a test has it say (`FakeRinko`).
+
+mod place;
+#[path = "live/templates.rs"]
+mod templates;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use place::*;
+use storvald::{AppState, WINDOW_SIZE_EPX};
+use storvald::live_run::Stage;
+use storvald::pane_kind::LIVE_PATH;
+use storvald::settings::{LiveLook, PreviewOrientation, PreviewSize};
+use storvald::ui::{file_page, live_page};
+use turbodot::inside::GuestPlace;
+use turbodot::{Gpu, Picture, Program};
+use turbodot::gogo::runtime::DISABLED;
+use turbodot::gogo::{Buttons, Key, LinkId, Mods, MouseCursor, NodeId, NodeName, SourceByte};
+use turbodot::prelude::{Epx, ItemKey, PageUi, PointEpx, RectEpx};
+
+const LIVE: live_page::Names = live_page::NAMES;
+
+/// Rinko's stand-in, and the files it talks with the test through.
+struct FakeRinko {
+    says: PathBuf,
+    hears: PathBuf,
+}
+
+impl FakeRinko {
+    /// Puts it on the PC of `place`, and makes that project a Rust program.
+    fn on(place: &Place) -> FakeRinko {
+        static BUILT: OnceLock<PathBuf> = OnceLock::new();
+        let file: &PathBuf = BUILT.get_or_init(|| {
+            let source: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/place/fake_rinko.rs");
+            let file: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fake_rinko{}", std::env::consts::EXE_SUFFIX));
+            let built = Command::new("rustc").args(["--edition", "2024", "-o"]).arg(&file).arg(source).status().expect("rustc starts");
+            assert!(built.success(), "the stand-in builds");
+            file
+        });
+        *place.programs.rinko.lock().unwrap() = Some(file.clone());
+        make_rust_program(&place.folder);
+        FakeRinko { says: place.folder.with_file_name("rinko-says.txt"), hears: place.folder.with_file_name("rinko-hears.txt") }
+    }
+
+    fn say(&self, line: &str) {
+        let mut file = std::fs::File::options().create(true).append(true).open(&self.says).expect("the file can be written");
+        writeln!(file, "{line}").expect("the disk has room");
+    }
+
+    /// What it was started with and told so far, a line each.
+    fn heard(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.hears).unwrap_or_default().lines().map(str::to_string).collect()
+    }
+}
+
+fn make_rust_program(folder: &Path) {
+    std::fs::create_dir_all(folder.join("src")).expect("the folder can be made");
+    std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"moon\"\n").expect("the file can be written");
+    std::fs::write(folder.join("src/main.rs"), "fn main() {\n    let score: u32 = \"none\";\n}\n").expect("the file can be written");
+}
+
+/// The page of the program that runs live. `None`: it has no pane, or one that
+/// does not show.
+fn live_ui(program: &Program<AppState>) -> Option<&PageUi> {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(LIVE_PATH))?;
+    program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])
+}
+
+fn live(program: &Program<AppState>) -> &PageUi {
+    live_ui(program).expect("its pane shows")
+}
+
+fn live_rect(program: &Program<AppState>, node: impl NodeName) -> RectEpx {
+    live(program).layout().expect("laid out").rect(node)
+}
+
+fn shows(program: &Program<AppState>, node: impl NodeName) -> bool {
+    let rect: RectEpx = live_rect(program, node);
+    rect.w > Epx::ZERO && rect.h > Epx::ZERO
+}
+
+fn now(program: &Program<AppState>) -> String {
+    live(program).text_of(LIVE.now).unwrap_or_default().to_string()
+}
+
+fn is_off(program: &Program<AppState>, node: NodeId) -> bool {
+    live(program).runtime.has(node, DISABLED)
+}
+
+fn press(program: &mut Program<AppState>, node: impl NodeName) {
+    let at: PointEpx = live_rect(program, node).center();
+    tap_at(program, at);
+}
+
+fn press_run_live(program: &mut Program<AppState>) {
+    let at: PointEpx = rect(program, PROJECT.run_live).center();
+    tap_at(program, at);
+}
+
+/// Frames until `is_it`.
+#[track_caller]
+fn wait(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
+    let started: Instant = Instant::now();
+    while !is_it(program) {
+        assert!(started.elapsed() < Duration::from_secs(20), "it never came: {:?}", live_ui(program).map(|ui| (now(program), ui.source_of(LIVE.mistakes), live_rect(program, LIVE.mistakes))));
+        std::thread::sleep(Duration::from_millis(2));
+        frame(program);
+    }
+    frame(program);
+}
+
+#[track_caller]
+fn wait_for_now(program: &mut Program<AppState>, words: &str) {
+    wait(program, |program| now(program) == words);
+}
+
+/// Red when the button shows for a project nothing can run live, or a
+/// `Cargo.toml` that comes later brings none.
+#[test]
+fn run_live_shows_for_a_rust_program_when_rinko_is_there() {
+    let place: Place = Place::new("live_button", &["notes.md"]);
+    let mut program: Program<AppState> = place.start();
+    assert!(!is_shown(&program, PROJECT.run_live));
+    make_rust_program(&place.folder);
+    program.files_changed(&[place.folder.join("src/main.rs")]);
+    frame(&mut program);
+    assert!(!is_shown(&program, PROJECT.run_live), "no Rinko");
+    FakeRinko::on(&place);
+    program.files_changed(&[place.folder.join("src/main.rs")]);
+    frame(&mut program);
+    assert!(is_shown(&program, PROJECT.run_live));
+    assert!(is_shown(&place.start(), PROJECT.run_live), "from the start");
+}
+
+/// From the first press on "Run live" to the tab's end: what the pane says, and
+/// what Rinko hears.
+#[test]
+fn the_pane_follows_the_run_and_ends_it() {
+    let place: Place = Place::new("live_run", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some());
+    assert_eq!(page(&program).open_files(), [LIVE_PATH]);
+    wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
+    assert_eq!((now(&program).as_str(), is_off(&program, LIVE.start_again), is_off(&program, LIVE.stop), is_off(&program, LIVE.own_window)), ("Starts", true, false, true));
+
+    rinko.say(r#"{"step":"builds the crates the project uses"}"#);
+    wait_for_now(&mut program, "Builds the crates it uses, once");
+    assert!(shows(&program, LIVE.note), "why it takes so long");
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "Runs");
+    assert!(!shows(&program, LIVE.note) && !is_off(&program, LIVE.start_again));
+
+    // A program with no window: what it prints has all the room.
+    rinko.say(r#"{"printed":{"line":"Hello from the moon","is_error":false}}"#);
+    wait(&mut program, |program| live(program).source_of(LIVE.printed) == Some("Hello from the moon"));
+    wait(&mut program, |program| !shows(program, LIVE.room) && live_rect(program, LIVE.printed).h > Epx(400.0));
+
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
+    wait_for_now(&mut program, "Changed in 12 ms");
+    rinko.say(r#"{"ended":{"code":3}}"#);
+    wait_for_now(&mut program, "Ended with code 3");
+    assert!(is_off(&program, LIVE.stop));
+    press(&mut program, LIVE.start_again);
+    wait(&mut program, |_| rinko.heard().last().is_some_and(|line| line == "\"start_again\""));
+    assert_eq!((now(&program).as_str(), live(&program).source_of(LIVE.printed)), ("Runs", Some("")));
+
+    // Another press shows the pane there is.
+    press_run_live(&mut program);
+    frame(&mut program);
+    assert_eq!((page(&program).open_files().len(), rinko.heard().len()), (1, 2));
+
+    let run = program.app().live_run(&place.folder).expect("it runs");
+    close_live_pane(&mut program);
+    assert!(program.app().live_run(&place.folder).is_none() && page(&program).open_files().is_empty());
+    wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
+}
+
+/// The last lines printed are in view once nothing moves, also of a program
+/// that printed them before it was known that it has no window.
+///
+/// Red when the output opens at its first line and stays there.
+#[test]
+fn the_end_of_what_is_printed_shows() {
+    let place: Place = Place::new("live_output", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    for line in 0..80 {
+        rinko.say(&serde_json::json!({ "printed": { "line": format!("Star {line}"), "is_error": false } }).to_string());
+    }
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some_and(|ui| ui.source_of(LIVE.printed).is_some_and(|text| text.ends_with("Star 79"))));
+    let started: Instant = Instant::now();
+    // As a window does: no frame comes when none is asked for.
+    while program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0) || !shows(&program, LIVE.printed) {
+        assert!(started.elapsed() < Duration::from_secs(20), "the output never showed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let (scrolled, range): (Epx, Epx) = (live(&program).scroll_of(LIVE.printed).y, live(&program).scroll_range(LIVE.printed).y);
+    assert!(range > Epx(100.0) && scrolled >= range - Epx(1.0), "{scrolled:?} of {range:?}");
+}
+
+/// Closes the pane as a press on its tab's cross does.
+fn close_live_pane(program: &mut Program<AppState>) {
+    let ui: &PageUi = content(program);
+    let side: RectEpx = rect(program, PROJECT.side_pane);
+    let tab: PointEpx = (0..ui.page.nodes.len()).map(NodeId::from_index).filter(|node| ui.text_of(*node) == Some("Live")).map(|node| rect(program, node)).find(|tab| tab.w > Epx::ZERO && tab.x > side.x + side.w).expect("its tab").center();
+    let t: f64 = program_clock();
+    program.mouse_button(Buttons::MIDDLE, true, tab, t, Mods::NONE);
+    program.mouse_button(Buttons::MIDDLE, false, tab, t + 0.04, Mods::NONE);
+    frame(program);
+    frame(program);
+}
+
+/// A line of JSON for one mistake of `file`.
+fn mistake(file: &Path, line: u32, text: &str, is_held: bool) -> String {
+    serde_json::json!({ "mistakes": { "is_held": is_held, "all": [{ "file": file, "line": line, "column": 5, "text": text, "function": "moon::main", "is_limit": false }] } }).to_string()
+}
+
+/// A mistake's link opens the file at its line, with the program running on.
+#[test]
+fn a_mistake_leads_to_its_line() {
+    let place: Place = Place::new("live_mistake", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    let main: PathBuf = std::fs::canonicalize(&place.folder).expect("it is there").join("src").join("main.rs");
+    // As Rinko names files, not as Windows' `canonicalize` does.
+    let main: PathBuf = PathBuf::from(main.display().to_string().trim_start_matches(r"\\?\"));
+    rinko.say(&mistake(&main, 2, "expected `u32`, found `&str`", true));
+    wait(&mut program, |program| live_ui(program).is_some_and(|_| shows(program, LIVE.mistakes)));
+    let shown: String = live(&program).source_of(LIVE.mistakes).expect("words").to_string();
+    assert_eq!(shown, "[src/main.rs:2](place:0) expected `u32`, found `&str`");
+    assert!(shows(&program, LIVE.held));
+    assert_eq!(live(&program).link_url(LIVE.mistakes, LinkId(0)), Some("place:0"));
+
+    // At the start of the first line, where the link is.
+    let mistakes: RectEpx = live_rect(&program, LIVE.mistakes);
+    tap_at(&mut program, PointEpx { x: mistakes.x + Epx(40.0), y: mistakes.y + Epx(16.0) });
+    wait(&mut program, |program| page(program).open_files().len() == 2);
+    let pane: NodeId = content(&program).row_for_key(PROJECT.panes, &ItemKey::from("src/main.rs")).expect("the file has a pane");
+    let file = PROJECT.open_files.at(pane).content;
+    wait(&mut program, |program| program.child_page_ui_in(&[SHELL.content, file]).is_some_and(|ui| ui.runtime.selection_start(file_page::NAMES.code) == Some(SourceByte("fn main() {\n    ".len()))));
+
+    press_run_live(&mut program);
+    rinko.say(r#"{"mistakes":{"is_held":false,"all":[]}}"#);
+    wait(&mut program, |program| live_ui(program).is_some_and(|_| !shows(program, LIVE.mistakes) && !shows(program, LIVE.held)));
+}
+
+/// Rinko's own last words show when it cannot start the program, and "Start
+/// again" starts another one.
+#[test]
+fn a_run_that_fails_says_why_and_can_start_again() {
+    let place: Place = Place::new("live_fails", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say("!fails error: could not compile `moon`");
+    wait_for_now(&mut program, "Couldn't start");
+    assert_eq!(live(&program).source_of(LIVE.printed), Some("error: could not compile `moon`"));
+    assert!(shows(&program, LIVE.printed) && !shows(&program, LIVE.room));
+    std::fs::remove_file(&rinko.says).expect("it is there");
+    press(&mut program, LIVE.start_again);
+    wait(&mut program, |_| rinko.heard().len() == 2);
+    rinko.say(r#"{"started":{"seconds":0.5}}"#);
+    wait_for_now(&mut program, "Runs");
+    press(&mut program, LIVE.stop);
+    wait_for_now(&mut program, "Stopped");
+    assert!(is_off(&program, LIVE.stop) && !is_off(&program, LIVE.start_again) && program.app().live_run(&place.folder).is_some());
+    // "Run live" runs what was stopped.
+    press_run_live(&mut program);
+    wait(&mut program, |_| rinko.heard().iter().filter(|line| line.starts_with("run ")).count() == 3);
+    wait_for_now(&mut program, "Runs");
+}
+
+/// The program goes on while another tab is in front, and ends with the tab of
+/// its project.
+#[test]
+fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
+    let place: Place = Place::new("live_behind", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "Runs");
+    let run = program.app().live_run(&place.folder).expect("it runs");
+    program.tap(SHELL.home, 40.0);
+    frame(&mut program);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
+    wait(&mut program, |_| run.borrow().said().change.is_some());
+    let tab: NodeId = program.ui().rows(SHELL.projects)[0];
+    program.tap(tab, 50.0);
+    frame(&mut program);
+    wait_for_now(&mut program, "Changed in 7 ms");
+
+    let tab: PointEpx = program.ui().layout().expect("laid out").rect(tab).center();
+    program.mouse_button(Buttons::MIDDLE, true, tab, 60.0, Mods::NONE);
+    program.mouse_button(Buttons::MIDDLE, false, tab, 60.05, Mods::NONE);
+    frame(&mut program);
+    assert!(program.app().tabs.projects.is_empty() && program.app().live_run(&place.folder).is_none());
+    wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
+}
+
+/// A phone is as large in the pane as it fits, the program has as many pixels,
+/// and the picks hold for the next run and the next start. What ran live is not
+/// brought back.
+#[test]
+fn a_screen_picked_is_kept_and_the_pane_is_not() {
+    let place: Place = Place::new("live_size", &["notes.md"]);
+    let _rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some());
+    assert!(is_off(&program, LIVE.orientation.radios()[1]), "the pane does not turn");
+    press(&mut program, LIVE.size.radios()[1]);
+    let (room, app): (RectEpx, RectEpx) = (live_rect(&program, LIVE.room), live_rect(&program, LIVE.app));
+    assert!((app.w.0 / app.h.0 - 412.0 / 915.0).abs() < 0.005 && (room.h.0 - app.h.0 - 2.0).abs() <= 1.0, "in a line around it: {app:?} in {room:?}");
+    assert!((app.center().x.0 - room.center().x.0).abs() <= 1.0, "in the middle");
+    press(&mut program, LIVE.orientation.radios()[1]);
+    let on_its_side: RectEpx = live_rect(&program, LIVE.app);
+    assert!(on_its_side.w > on_its_side.h, "{on_its_side:?}");
+    press(&mut program, LIVE.output);
+    assert!(shows(&program, LIVE.printed) && shows(&program, LIVE.room));
+    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None });
+
+    program.focus_lost();
+    drop(program);
+    let mut again: Program<AppState> = place.start();
+    assert!(page(&again).open_files().is_empty());
+    press_run_live(&mut again);
+    wait(&mut again, |program| live_ui(program).is_some());
+    let app: RectEpx = live_rect(&again, LIVE.app);
+    assert!(app.w > app.h && !is_off(&again, LIVE.orientation.radios()[1]), "{app:?}");
+}
+
+/// The file of the notes example, built with this test: in its folder, or one
+/// above.
+fn notes_program() -> PathBuf {
+    let file: String = format!("notes{}", std::env::consts::EXE_SUFFIX);
+    let this: PathBuf = std::env::current_exe().expect("this test has a file");
+    this.ancestors().skip(1).map(|folder| folder.join(&file)).find(|file| file.is_file()).expect("build it first: cargo build -p turbodot-example-notes")
+}
+
+/// Storvald, drawn by a GPU, with a program in its pane.
+struct Drawn {
+    gpu: Gpu,
+    program: Program<AppState>,
+}
+
+impl Drawn {
+    /// Draws frame by frame until `is_it`, and nothing moves in Storvald.
+    ///
+    /// Returns the last picture.
+    #[track_caller]
+    fn once(&mut self, is_it: impl Fn(&Program<AppState>) -> bool) -> Picture {
+        let started: Instant = Instant::now();
+        loop {
+            let is_moving: bool = self.program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0);
+            let picture: Picture = self.gpu.draw_program(&mut self.program).expect("the window is drawn");
+            if !is_moving && is_it(&self.program) {
+                return picture;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "it never came: {:?}", now(&self.program));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// As `once`, and saves the picture as `target/pictures/live_<name>.png`.
+    #[track_caller]
+    fn save(&mut self, name: &str, is_it: impl Fn(&Program<AppState>) -> bool) {
+        let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+        self.once(is_it).save_png(&folder.join(format!("live_{name}.png"))).expect("the picture is saved");
+    }
+
+    fn press(&mut self, node: impl NodeName) {
+        press(&mut self.program, node);
+    }
+}
+
+/// The program in the pane shows all it was sent, and nothing moves in it.
+fn is_at_rest(program: &Program<AppState>) -> bool {
+    let run = program.app().live_run(page(program).folder()).expect("it runs");
+    let run = run.borrow();
+    run.app.guest().is_some_and(|guest| guest.picture().is_some() && guest.is_at_rest())
+}
+
+fn place_of(program: &Program<AppState>) -> Option<GuestPlace> {
+    program.app().live_run(page(program).folder()).and_then(|run| run.borrow().place())
+}
+
+/// The notes example in the pane, in each state it has, for a look by eye:
+/// `target/pictures/live_*.png`. A press on its button and a letter reach it,
+/// and it goes to a window of its own and back.
+#[test]
+#[ignore = "needs a GPU adapter, and the notes example built: run with --include-ignored on a machine that has both"]
+fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
+    let place: Place = Place::new("live_pictures", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
+    press_run_live(&mut drawn.program);
+    rinko.say(r#"{"step":"builds the crates the project uses"}"#);
+    drawn.save("building", |program| now(program).starts_with("Builds"));
+
+    rinko.say(&format!("!runs {}", notes_program().display()));
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    drawn.save("running", |program| now(program) == "Runs" && is_at_rest(program));
+
+    // The button "Add note" of the example, then letters into its new note.
+    let app: RectEpx = live_rect(&drawn.program, LIVE.app);
+    let press_in_app = |drawn: &mut Drawn, at: PointEpx| {
+        let t: f64 = program_clock();
+        drawn.program.mouse_moved(at, t, Mods::NONE);
+        drawn.program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::NONE);
+        drawn.program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::NONE);
+        drawn.once(is_at_rest)
+    };
+    let before: Picture = drawn.once(is_at_rest);
+    let pressed: Picture = press_in_app(&mut drawn, PointEpx { x: app.x + Epx(56.0), y: app.bottom() - Epx(85.0) });
+    assert!(pressed != before, "the press opens a page of the program");
+    press_in_app(&mut drawn, PointEpx { x: app.x + Epx(200.0), y: app.y + Epx(90.0) });
+    for letter in "Buy milk".chars() {
+        drawn.program.key(Key::Char(letter), Mods::NONE);
+    }
+    let typed: Picture = drawn.once(is_at_rest);
+    assert!(typed != pressed, "the letters show");
+    assert_eq!(drawn.program.mouse_cursor(), MouseCursor::Text, "the program's own, over its field");
+    // Nothing moves in it: Storvald draws no frame either.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!drawn.program.frame(WINDOW_SIZE_EPX, 1.0 / 60.0) && is_at_rest(&drawn.program));
+    drawn.save("typed", is_at_rest);
+
+    drawn.press(LIVE.size.radios()[1]);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
+    drawn.save("phone", |program| now(program) == "Changed in 12 ms" && is_at_rest(program));
+    drawn.press(LIVE.size.radios()[0]);
+
+    rinko.say(&mistake(&place.folder.join("src/main.rs"), 2, "expected `u32`, found `&str`", true));
+    drawn.save("mistakes", |program| shows(program, LIVE.held) && is_at_rest(program));
+    rinko.say(r#"{"mistakes":{"is_held":false,"all":[]}}"#);
+    for line in ["Loaded 3 notes", "Saved notes.json", "warning: no sound device, the program goes on without one"] {
+        rinko.say(&serde_json::json!({ "printed": { "line": line, "is_error": false } }).to_string());
+    }
+    drawn.press(LIVE.output);
+    drawn.save("output", |program| shows(program, LIVE.printed) && !shows(program, LIVE.mistakes) && is_at_rest(program));
+    drawn.press(LIVE.output);
+
+    drawn.press(LIVE.own_window);
+    drawn.save("own_window", |program| place_of(program) == Some(GuestPlace::InOwnWindow) && shows(program, LIVE.note));
+    drawn.press(LIVE.own_window);
+    drawn.once(|program| place_of(program) == Some(GuestPlace::Inside) && is_at_rest(program));
+
+    rinko.say(r#"{"panicked":{"message":"index out of bounds: the len is 3 but the index is 3","file":"src/main.rs","line":2,"calls":[]}}"#);
+    rinko.say(r#"{"ended":{"code":null}}"#);
+    drawn.save("crashed", |program| now(program) == "Crashed" && shows(program, LIVE.mistakes));
+    drawn.press(LIVE.start_again);
+    drawn.press(LIVE.stop);
+    drawn.save("stopped", |program| now(program) == "Stopped" && matches!(place_of(program), None | Some(GuestPlace::Ended { .. })));
+}
+
+/// The pane of a program with no window, and of one that cannot start, for a
+/// look by eye.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn pictures_of_a_run_with_no_window() {
+    let place: Place = Place::new("live_console_pictures", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
+    press_run_live(&mut drawn.program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    for line in 1..60 {
+        rinko.say(&serde_json::json!({ "printed": { "line": format!("Star {line}: {} light years", line * 7), "is_error": false } }).to_string());
+    }
+    drawn.save("console", |program| !shows(program, LIVE.room) && live(program).source_of(LIVE.printed).is_some_and(|text| text.contains("Star 59")));
+    rinko.say("!fails error[E0308]: mismatched types");
+    drawn.save("ended_by_itself", |program| now(program) == "Ended");
+}

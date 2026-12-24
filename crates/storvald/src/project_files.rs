@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::ai_files::{AiFiles, AiFolders};
+use crate::live_program::LiveProgram;
 use crate::run_command;
 use crate::sessions::{Session, sessions_of};
 use crate::tracker::{Progress, progress_of};
@@ -195,6 +196,8 @@ pub(crate) struct Read {
     pub sessions: Vec<Session>,
     /// The command that runs it.
     pub run_command: Option<String>,
+    /// Its program that can run live.
+    pub live_program: Option<LiveProgram>,
     /// What each file that was counted tracks. A read of what shows may
     /// not come to all of them; a read of everything does.
     pub counted: HashMap<String, Option<Progress>>,
@@ -232,7 +235,7 @@ impl Reading {
             let in_view_first = todos.iter().chain(rows[first..].iter().chain(&rows[..first]).filter(|row| row.is_file && is_todo_file(&row.path)).map(|row| &row.path)).enumerate().take_while(|(at, _)| *at < COUNT_AT_LEAST || started.elapsed() < COUNT_WITH_ROWS);
             let counted: HashMap<String, Option<Progress>> = in_view_first.map(|(_, path)| (path.clone(), count(folder, path))).collect();
             let gone_files: Vec<String> = open_files.into_iter().filter(|path| !folder.join(path).is_file()).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), run_command: run_command::of(folder), counted, gone_files, todo_files: None }
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), run_command: run_command::of(folder), live_program: LiveProgram::of(folder), counted, gone_files, todo_files: None }
         })
     }
 
@@ -247,7 +250,7 @@ impl Reading {
             // The rows hold files git ignores too, in a folder that is open.
             let of_rows = rows.iter().filter(|row| row.is_file && is_todo_file(&row.path) && !todo_files.files.contains(&row.path)).map(|row| &row.path);
             let counted: HashMap<String, Option<Progress>> = todo_files.files.iter().chain(of_rows).map(|path| (path.clone(), count(folder, path))).collect();
-            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), run_command: run_command::of(folder), counted, gone_files: Vec::new(), todo_files: Some(todo_files) }
+            Read { is_there: !rows.is_empty() || folder.is_dir(), rows, ai_files, sessions: sessions_of(folder), run_command: run_command::of(folder), live_program: LiveProgram::of(folder), counted, gone_files: Vec::new(), todo_files: Some(todo_files) }
         })
     }
 

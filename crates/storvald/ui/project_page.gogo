@@ -69,6 +69,9 @@ View projectPage background=$back {
                             // While the project says what runs it, in
                             // `.storvald/run.txt` (`src/run_command.rs`).
                             Button run .QuietButton, text="Run", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunPressed
+                            // In a Rust project: its program in a pane here,
+                            // changed at each save (`src/live_run.rs`).
+                            Button runLive .QuietButton, text="Run live", font_size=12, padding=4, padding_left=12, padding_right=12, valign=baseline, visibility=gone, on:activate=RunLivePressed
                         }
                         // As over a file: in a narrow pane the path loses folders
                         // from its middle, so the project's own folder and "Copy"

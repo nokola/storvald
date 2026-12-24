@@ -26,6 +26,7 @@ use turbodot::{FileOnlyPage, MarkLook};
 
 use crate::AppState;
 use crate::gogo_names::GogoNames;
+use crate::screen_size::{fit_in, picks_are_settings, screen_of};
 use crate::settings::{PreviewLook, PreviewOrientation, PreviewSize};
 use crate::project_files::is_in;
 use crate::typed_gogo::{Texts, TypedGogo};
@@ -189,30 +190,6 @@ impl ClassTried {
     }
 }
 
-/// A phone's screen and a tablet's, held upright.
-pub(crate) const PHONE: SizeEpx = SizeEpx { w: Epx(412.0), h: Epx(915.0) };
-pub(crate) const TABLET: SizeEpx = SizeEpx { w: Epx(800.0), h: Epx(1280.0) };
-
-/// The screen the page is laid out on for `size` held as `orientation`
-/// says, both picks of the preview's toolbar: a phone's or a tablet's, which
-/// on its side is a laptop's window. `None`: the pane (Fill), whatever class
-/// "Layout" tries the page in.
-///
-/// Needed so a page is tried at the sizes it is written for: its `when
-/// screen` lines and its rows that wrap read the screen's size, and a pane
-/// beside a file's text is a size of no screen.
-fn screen_of(size: Size, orientation: Orientation) -> Option<SizeEpx> {
-    let upright: SizeEpx = match size {
-        Size::Fill => return None,
-        Size::Phone => PHONE,
-        Size::Tablet => TABLET,
-    };
-    Some(match orientation {
-        Orientation::Portrait => upright,
-        Orientation::Landscape => SizeEpx { w: upright.h, h: upright.w },
-    })
-}
-
 /// How many made-up rows each repeat of the page shows for `rows`, a pick
 /// of the preview's toolbar.
 fn count_of(rows: SampleRows) -> usize {
@@ -233,43 +210,7 @@ fn rows_of(count: usize) -> SampleRows {
     }
 }
 
-impl From<PreviewSize> for Size {
-    fn from(size: PreviewSize) -> Size {
-        match size {
-            PreviewSize::Fill => Size::Fill,
-            PreviewSize::Phone => Size::Phone,
-            PreviewSize::Tablet => Size::Tablet,
-        }
-    }
-}
-
-impl From<Size> for PreviewSize {
-    fn from(size: Size) -> PreviewSize {
-        match size {
-            Size::Fill => PreviewSize::Fill,
-            Size::Phone => PreviewSize::Phone,
-            Size::Tablet => PreviewSize::Tablet,
-        }
-    }
-}
-
-impl From<PreviewOrientation> for Orientation {
-    fn from(orientation: PreviewOrientation) -> Orientation {
-        match orientation {
-            PreviewOrientation::Portrait => Orientation::Portrait,
-            PreviewOrientation::Landscape => Orientation::Landscape,
-        }
-    }
-}
-
-impl From<Orientation> for PreviewOrientation {
-    fn from(orientation: Orientation) -> PreviewOrientation {
-        match orientation {
-            Orientation::Portrait => PreviewOrientation::Portrait,
-            Orientation::Landscape => PreviewOrientation::Landscape,
-        }
-    }
-}
+picks_are_settings!(Size, Orientation);
 
 /// Whether the file at `path` is a `.gogo` file: one that has a preview.
 pub fn is_gogo(path: &str) -> bool {
@@ -476,14 +417,14 @@ impl PreviewPage {
     /// Called after each layout too: the pane may have another size, and a
     /// zoom that glides back to 100% is there.
     fn size_page(&self, host: &mut Host<AppState>) {
-        let screen: Option<SizeEpx> = screen_of(self.size, self.orientation);
+        let screen: Option<SizeEpx> = screen_of(self.size.into(), self.orientation.into());
         let is_zoomed: bool = host.ui.runtime.resolved().zoom_of(NAMES.page) != 1.0 || host.app.settings.zoom.of(zoom_parts::UI_PREVIEW) != 1.0;
         let pane: Option<RectEpx> = host.ui.layout().map(|layout| layout.rect(NAMES.pan)).filter(|pane| is_zoomed && pane.w > Epx::ZERO && pane.h > Epx::ZERO);
         let (laid_out, width, height): (Option<SizeEpx>, Sizing, Sizing) = match pane {
             None => (screen, Sizing::Fill(1.0), Sizing::Fill(1.0)),
             Some(pane) => {
                 let size: SizeEpx = screen.unwrap_or(SizeEpx { w: pane.w, h: pane.h });
-                let fit: f32 = (pane.w / size.w).min(pane.h / size.h).min(1.0);
+                let fit: f32 = fit_in(SizeEpx { w: pane.w, h: pane.h }, size);
                 (Some(size), Sizing::Exact(size.w * fit), Sizing::Exact(size.h * fit))
             }
         };

@@ -70,6 +70,8 @@ pub struct StandIn {
     pub no_template: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
     pub missing: Mutex<Vec<Needed>>,
+    /// The file of Rinko. `None`: the PC has none.
+    pub rinko: Mutex<Option<PathBuf>>,
 }
 
 /// Which model answers in a chat, and how full its memory of the chat is.
@@ -262,6 +264,10 @@ impl StandIn {
 impl Programs for StandIn {
     fn claude(&self) -> Option<PathBuf> {
         self.has_claude.then(|| PathBuf::from("claude"))
+    }
+
+    fn rinko(&self, _own_sources: Option<&Path>) -> Option<PathBuf> {
+        self.rinko.lock().unwrap().clone()
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {

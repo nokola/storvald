@@ -367,6 +367,10 @@ impl Programs for KeptPrograms {
         self.os.claude()
     }
 
+    fn rinko(&self, own_sources: Option<&Path>) -> Option<PathBuf> {
+        self.os.rinko(own_sources)
+    }
+
     fn has(&self, needed: Needed) -> bool {
         self.os.has(needed)
     }

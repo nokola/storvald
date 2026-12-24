@@ -1,0 +1,379 @@
+//! A project's program while it runs live, as its pane of the project's page
+//! shows it. Picture: `ui/live_page.gogo`; the program and what is known of it
+//! are `live_run`'s.
+//!
+//! The program is as good here as in a window of its own: it draws every
+//! picture itself, in the size of its box, and hears the mouse, the fingers, a
+//! pen and every key (`turbodot::inside`). "Own window" gives it one, and it
+//! goes on there as it is.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+use turbodot::gogo::prop::{Halign, Sizing, Valign};
+use turbodot::gogo::runtime::DISABLED;
+use turbodot::inside::GuestPlace;
+use turbodot::prelude::*;
+
+use crate::AppState;
+use crate::ai_files::path_text;
+use crate::end_in_view::EndInView;
+use crate::live_run::{Change, LiveRun, Said, Stage};
+use crate::project_files::key_of;
+use crate::project_page::ProjectPage;
+use crate::screen_size::{fit_in, picks_are_settings, screen_of};
+use crate::settings::{LiveLook, PreviewSize};
+use crate::ui::live_page::{Handler, NAMES, Orientation, PAGE, Size};
+
+/// How high the output is until the person drags its bar.
+const OUTPUT_HEIGHT_EPX: u32 = 160;
+
+/// How thick the line around a screen picked is.
+const EDGE: Epx = Epx(1.0);
+
+/// The step of Rinko that takes long, in its own words.
+const BUILDS_THE_CRATES: &str = "builds the crates the project uses";
+
+/// A line break inside a Markdown paragraph: two spaces at a line's end.
+const HARD_BREAK: &str = "  \n";
+
+/// What the address of a link of the mistakes begins with, before its place in
+/// `LivePage::places`.
+const PLACE: &str = "place:";
+
+picks_are_settings!(Size, Orientation);
+
+/// What the page shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    /// `Said::version`.
+    version: u64,
+    place: Option<GuestPlace>,
+    /// The program has no window: what it prints takes all the room.
+    is_console: bool,
+    picks: LiveLook,
+}
+
+/// The page of a program that runs live.
+pub struct LivePage {
+    run: Rc<RefCell<LiveRun>>,
+    look: Option<Look>,
+    /// Where each link of the mistakes leads: a file as the project's page
+    /// names it, and a line, 0 for the file alone.
+    places: Vec<(String, u32)>,
+    output_end: EndInView,
+    /// The output has other words since the last frame, or another height: its
+    /// end is brought into view once it is laid out.
+    is_output_new: bool,
+    /// The program has just begun, and it is not known yet whether it has a
+    /// window.
+    waits_for_window: bool,
+    /// It takes the keyboard once it is laid out.
+    is_keyboard_due: bool,
+}
+
+impl LivePage {
+    /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
+    /// program next.
+    pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due }
+    }
+
+    /// Gives the program the keyboard: its pane was picked.
+    pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
+        host.focus(NAMES.app);
+    }
+
+    /// Shows what is new in the run.
+    fn follow(&mut self, host: &mut Host<AppState>) {
+        let run = self.run.borrow();
+        let may_show_itself: bool = run.may_show_itself();
+        let said = run.said();
+        // One that has just started again, or was stopped, is what it was
+        // before.
+        let was_console: bool = self.look.is_some_and(|look| look.is_console);
+        let is_undecided: bool = run.place().is_none() || may_show_itself;
+        let is_ready: bool = !matches!(said.stage, Stage::Prepares(_));
+        let is_console: bool = is_ready && !run.has_shown_itself() && (was_console || !is_undecided);
+        self.waits_for_window = may_show_itself && !is_console;
+        let look: Look = Look { version: said.version, place: run.place(), is_console, picks: host.app.settings.live };
+        let is_news: bool = self.look != Some(look);
+        if is_news {
+            self.look = Some(look);
+            self.is_output_new = true;
+            self.places.clear();
+            let mistakes: String = mistakes_in_markdown(&said, &run.on_disk, |file| file.is_file(), &mut self.places);
+            // Only when they are others: what is selected in them stays.
+            if host.ui.source_of(NAMES.mistakes) != Some(&mistakes) {
+                host.ui.set_markdown(NAMES.mistakes, &mistakes);
+            }
+            host.ui.set_visible(NAMES.mistakes, !mistakes.is_empty());
+            show(host, &said, &look);
+        }
+        self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
+    }
+
+    /// Gives the program the size picked: that of its room, or a screen's. A
+    /// screen is drawn as many pixels large as it takes here, so the program
+    /// draws each of them itself and nothing is blurred.
+    fn size_app(&self, host: &mut Host<AppState>) {
+        let LiveLook { size, orientation, .. } = host.app.settings.live;
+        let Some(room) = host.ui.layout().map(|layout| layout.rect(NAMES.room)).filter(|room| room.w > Epx::ZERO && room.h > Epx::ZERO) else { return };
+        let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
+        let on_screen: Option<(WholeSizePx, PxPerEpx)> = screen_of(size, orientation).map(|screen| {
+            let inside_edge: SizeEpx = SizeEpx { w: room.w - EDGE * 2.0, h: room.h - EDGE * 2.0 };
+            let of_screen: PxPerEpx = PxPerEpx(px_per_epx.0 * fit_in(inside_edge, screen));
+            let px = |side: Epx| (side.0 * of_screen.0).round() as u32;
+            (WholeSizePx::new(px(screen.w), px(screen.h)).at_least_one(), of_screen)
+        });
+        let rt = &mut host.ui.runtime;
+        match on_screen {
+            None => {
+                rt.set_prop(NAMES.app, prop::WIDTH, Sizing::Fill(1.0));
+                rt.set_prop(NAMES.app, prop::HEIGHT, Sizing::Fill(1.0));
+            }
+            Some((size, _)) => {
+                let [w, h]: [Epx; 2] = [size.w, size.h].map(|side| Epx(side as f32 / px_per_epx.0));
+                rt.set_prop(NAMES.app, prop::WIDTH, Sizing::Exact(w));
+                rt.set_prop(NAMES.app, prop::HEIGHT, Sizing::Exact(h));
+                rt.set_prop(NAMES.edge, prop::WIDTH, Sizing::Exact(w + EDGE * 2.0));
+                rt.set_prop(NAMES.edge, prop::HEIGHT, Sizing::Exact(h + EDGE * 2.0));
+            }
+        }
+        self.run.borrow_mut().app.set_guest_size(on_screen);
+    }
+
+    /// Keeps a pick of the tools, made by `change`, for the next run too. A
+    /// settings file that cannot be written keeps it for this run of Storvald
+    /// alone.
+    fn keep_pick(host: &mut Host<AppState>, change: impl FnOnce(&mut LiveLook)) {
+        let mut picks: LiveLook = host.app.settings.live;
+        change(&mut picks);
+        let _ = host.app.set_live_look(picks);
+    }
+}
+
+/// Shows how far the run is, what can be done with it, and what it printed.
+fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
+    let Look { place, is_console, picks, .. } = *look;
+    let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
+    let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
+    let is_prepared: bool = matches!(said.stage, Stage::Prepares(_)) && !said.is_stopped;
+
+    host.ui.set_text(NAMES.now, &now_in_words(said, place));
+    host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
+    let off: [(NodeId, bool); 4] = [
+        (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
+        (NAMES.start_again, is_prepared),
+        (NAMES.stop, !runs && !is_prepared),
+        // It shows whatever the button says.
+        (NAMES.output, is_console),
+    ];
+    let of_screen = NAMES.orientation.radios().iter().map(|radio| (*radio, picks.size == PreviewSize::Fill));
+    for (node, is_off) in off.into_iter().chain(of_screen) {
+        host.ui.runtime.set_state(node, DISABLED, is_off);
+    }
+    host.ui.runtime.pick(NAMES.size, Size::from(picks.size));
+    host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
+    host.ui.set_checked(NAMES.output, picks.shows_output);
+
+    host.ui.set_visible(NAMES.held, said.is_held && runs && !said.mistakes.is_empty());
+    host.ui.set_visible(NAMES.room, !is_console);
+    host.ui.set_visible(NAMES.app, !is_in_own_window);
+    host.ui.set_visible(NAMES.edge, picks.size != PreviewSize::Fill && place.is_some() && !is_in_own_window);
+    // Its last picture, once it has ended: nothing in it answers.
+    host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
+    let note: &str = match &said.stage {
+        _ if is_in_own_window => "The app is in its own window.",
+        Stage::Prepares(step) if step == BUILDS_THE_CRATES => "The first start takes a minute or more. After it, each save shows at once.",
+        _ => "",
+    };
+    host.ui.set_text(NAMES.note, note);
+    host.ui.set_visible(NAMES.note, !note.is_empty());
+
+    let printed: String = said.lines.iter().map(String::as_str).collect::<Vec<&str>>().join("\n");
+    if host.ui.source_of(NAMES.printed) != Some(&printed) {
+        host.ui.set_text(NAMES.printed, &printed);
+    }
+    host.ui.set_visible(NAMES.printed, is_console || picks.shows_output);
+    let height: Sizing = if is_console { Sizing::Fill(1.0) } else { Sizing::Exact(Epx(picks.output_height.unwrap_or(OUTPUT_HEIGHT_EPX) as f32)) };
+    host.ui.runtime.set_prop(NAMES.printed, prop::HEIGHT, height);
+}
+
+/// What happens in the run now, in a few words.
+fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
+    if said.is_stopped {
+        return "Stopped".to_string();
+    }
+    match (&said.stage, &said.change) {
+        (Stage::Prepares(step), _) if step == BUILDS_THE_CRATES => "Builds the crates it uses, once".to_string(),
+        (Stage::Prepares(step), _) => {
+            let mut letters = step.chars();
+            letters.next().map_or_else(|| "Starts".to_string(), |first| format!("{}{}", first.to_uppercase(), letters.as_str()))
+        }
+        (Stage::Runs, _) if place == Some(GuestPlace::Waiting) => "Starts again".to_string(),
+        (Stage::Runs, None) => "Runs".to_string(),
+        (Stage::Runs, Some(Change { milliseconds, started_again_for })) => {
+            let took: String = if *milliseconds < 1000.0 { format!("{milliseconds:.0} ms") } else { format!("{:.1} s", milliseconds / 1000.0) };
+            if started_again_for.is_empty() { format!("Changed in {took}") } else { format!("Started again in {took}: {} changed", started_again_for.join(", ")) }
+        }
+        (Stage::Ended(Some(0)), _) => "Ended".to_string(),
+        (Stage::Ended(Some(code)), _) => format!("Ended with code {code}"),
+        (Stage::Ended(None), _) => "Crashed".to_string(),
+        (Stage::Over, _) => if said.has_run { "Ended" } else { "Couldn't start" }.to_string(),
+    }
+}
+
+/// Where the program panicked, its mistakes and what else went wrong, a line
+/// each: its place, then what it is. The place is a link when the file
+/// `is_there`; a panic may be in a file of Rust's own that is not. `project`:
+/// the project's folder, as Rinko names files in it. `places` gets where each
+/// link leads.
+fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path) -> bool, places: &mut Vec<(String, u32)>) -> String {
+    let mut place_of = |file: &Path, line: u32| {
+        // One the compiler names from the project's folder.
+        let file: &Path = &project.join(file);
+        // One beside the project is named by its file alone.
+        let (path, shown): (String, String) = match key_of(project, file) {
+            Some(path) => (path.clone(), path),
+            None => (path_text(file), file.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+        };
+        let line_shown: String = if line == 0 { String::new() } else { format!(":{line}") };
+        let shown: String = escaped(&shown) + &line_shown;
+        if !is_there(file) {
+            return shown;
+        }
+        places.push((path, line));
+        format!("[{shown}]({PLACE}{})", places.len() - 1)
+    };
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(panic) = &said.panic {
+        // A function that was stopped ends as a panic does, and says so.
+        let what: String = if panic.message.starts_with("stopped") { escaped(&panic.message) } else { format!("panicked: {}", escaped(&panic.message)) };
+        lines.push(format!("{} {what}", place_of(&panic.file, panic.line)));
+    }
+    for mistake in &said.mistakes {
+        let what: String = if mistake.is_limit { format!("can't run live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
+        let of: String = mistake.function.as_ref().filter(|_| mistake.line == 0).map(|name| format!(" (in `{name}`)")).unwrap_or_default();
+        lines.push(format!("{} {what}{of}", place_of(&mistake.file, mistake.line)));
+    }
+    lines.extend(said.trouble.as_deref().map(escaped));
+    lines.join(HARD_BREAK)
+}
+
+/// `text` as Markdown that shows it as it is, but for what is in backticks,
+/// which shows as code.
+fn escaped(text: &str) -> String {
+    let mut out: String = String::with_capacity(text.len());
+    let mut is_code: bool = false;
+    for letter in text.chars() {
+        is_code ^= letter == '`';
+        match letter {
+            '\n' | '\r' => out.push(' '),
+            '\\' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~' | '#' | '|' if !is_code => out.extend(['\\', letter]),
+            _ => out.push(letter),
+        }
+    }
+    out
+}
+
+impl Page<AppState> for LivePage {
+    const PAGE: &'static BuiltPage = &PAGE;
+    type Handler = Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        for node in [NAMES.app.node(), NAMES.edge] {
+            host.ui.runtime.set_prop(node, prop::HALIGN, Halign::Center);
+            host.ui.runtime.set_prop(node, prop::VALIGN, Valign::Center);
+        }
+        self.follow(host);
+    }
+
+    fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+        self.is_output_new = false;
+        self.follow(host);
+    }
+
+    fn needs_frames(&self, _app: &AppState) -> bool {
+        self.waits_for_window || self.is_output_new
+    }
+
+    fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
+        if std::mem::take(&mut self.is_keyboard_due) {
+            self.take_keyboard(host);
+        }
+        self.size_app(host);
+    }
+
+    fn before_draw(&mut self, host: &mut Host<AppState>, gpu: &mut PageGpu) {
+        self.run.borrow_mut().before_draw(host, gpu);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::App => self.run.borrow_mut().app.handle(event.kind),
+            Handler::SizePicked(size) => {
+                LivePage::keep_pick(host, |picks| picks.size = size.into());
+                self.size_app(host);
+            }
+            Handler::OrientationPicked(orientation) => {
+                LivePage::keep_pick(host, |picks| picks.orientation = orientation.into());
+                self.size_app(host);
+            }
+            Handler::WindowPressed => self.run.borrow_mut().change_window(),
+            Handler::StartPressed => self.run.borrow_mut().start_again(),
+            Handler::StopPressed => self.run.borrow_mut().stop(host.ui),
+            Handler::OutputToggled(is_on) => LivePage::keep_pick(host, |picks| picks.shows_output = is_on),
+            Handler::OutputSized(height) => LivePage::keep_pick(host, |picks| picks.output_height = Some(height.round().max(0.0) as u32)),
+            Handler::MistakePressed(link) => {
+                let place: Option<usize> = host.ui.link_url(NAMES.mistakes, link).and_then(|address| address.strip_prefix(PLACE)?.parse().ok());
+                let Some((path, line)) = place.and_then(|place| self.places.get(place)).cloned() else { return };
+                host.with_parent_page(|project: &mut ProjectPage, host| project.go_to(host, path, (line > 0).then(|| line.into())));
+            }
+        }
+        // What the press did shows in this frame.
+        self.follow(host);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live_run::{Mistake, Panic};
+
+    fn mistake(file: &str, line: u32, text: &str, is_limit: bool) -> Mistake {
+        Mistake { file: file.into(), line, text: text.to_string(), function: Some("game::step".to_string()), is_limit }
+    }
+
+    /// Red when a sign in a mistake's words is taken for Markdown, a file
+    /// beside the project gets no link, or one that is not there does.
+    #[test]
+    fn each_mistake_is_a_line_with_a_link_to_its_place() {
+        let said = Said {
+            panic: Some(Panic { message: "index 3 of [_; 3]".to_string(), file: "src/sky.rs".into(), line: 9 }),
+            mistakes: vec![mistake("/games/moon/src/main.rs", 12, "expected `Vec<u8>`,\nfound *u8", false), mistake("/games/rules/src/lib.rs", 0, "inline assembly", true), mistake("/rustc/library/vec.rs", 7, "gone", false)],
+            trouble: Some("the disk is full".to_string()),
+            ..Said::default()
+        };
+        let mut places: Vec<(String, u32)> = Vec::new();
+        let markdown: String = mistakes_in_markdown(&said, Path::new("/games/moon"), |file| !file.ends_with("vec.rs"), &mut places);
+        assert_eq!(markdown.split(HARD_BREAK).collect::<Vec<&str>>(), [
+            r"[src/sky.rs:9](place:0) panicked: index 3 of \[\_; 3\]",
+            r"[src/main.rs:12](place:1) expected `Vec<u8>`, found \*u8",
+            "[lib.rs](place:2) can't run live: inline assembly (in `game::step`)",
+            "vec.rs:7 gone",
+            "the disk is full",
+        ]);
+        assert_eq!(places, [("src/sky.rs".to_string(), 9), ("src/main.rs".to_string(), 12), ("/games/rules/src/lib.rs".to_string(), 0)]);
+    }
+
+    #[test]
+    fn the_run_says_what_it_does_now() {
+        let now = |stage: Stage| now_in_words(&Said { stage, ..Said::default() }, None);
+        assert_eq!([now(Stage::Prepares(String::new())), now(Stage::Prepares("reads the source".to_string())), now(Stage::Prepares(BUILDS_THE_CRATES.to_string()))], ["Starts", "Reads the source", "Builds the crates it uses, once"]);
+        assert_eq!([now(Stage::Runs), now(Stage::Ended(Some(0))), now(Stage::Ended(Some(3))), now(Stage::Ended(None)), now(Stage::Over)], ["Runs", "Ended", "Ended with code 3", "Crashed", "Couldn't start"]);
+        let changed = |milliseconds: f32, types: &[&str]| now_in_words(&Said { stage: Stage::Runs, change: Some(Change { milliseconds, started_again_for: types.iter().map(ToString::to_string).collect() }), ..Said::default() }, None);
+        assert_eq!([changed(12.4, &[]), changed(1240.0, &[]), changed(80.0, &["Game", "Star"])], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms: Game, Star changed"]);
+    }
+}

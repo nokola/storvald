@@ -99,8 +99,8 @@ impl DrawPage {
 /// The screen `word` names, upright, or a size (`800x600`).
 fn screen(word: &str) -> Option<SizeEpx> {
     match word {
-        "phone" => Some(crate::preview_page::PHONE),
-        "tablet" => Some(crate::preview_page::TABLET),
+        "phone" => Some(crate::screen_size::PHONE),
+        "tablet" => Some(crate::screen_size::TABLET),
         // As wide as a laptop's window beside another, and no larger: an agent
         // pays for each pixel.
         "window" => Some(SizeEpx::new(1000.0, 700.0)),

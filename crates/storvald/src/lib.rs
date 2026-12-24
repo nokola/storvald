@@ -14,6 +14,9 @@
 //!   [`template`]: the template, from GitHub.
 //! - [`project_page`]: a project's page (`ui/project_page.gogo`).
 //! - [`run_command`]: the command that runs a project, for its button "Run".
+//! - [`live_run`]: a project's program that changes while it runs, for its
+//!   button "Run live"; [`live_page`]: its pane (`ui/live_page.gogo`);
+//!   [`live_program`]: which program that is, and what runs it.
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills Storvald carries, read from the `SKILL.md`
 //!   files under `system/skills/` when the program is built.
@@ -68,7 +71,9 @@
 //! Pages run on TurboDot: [`program`] makes them with no window, the
 //! command shows that program in one.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -89,6 +94,7 @@ pub mod crash_page;
 pub mod file_names;
 pub mod file_page;
 pub mod docs_search;
+mod end_in_view;
 pub mod gogo_docs;
 pub mod gogo_names;
 pub mod home_page;
@@ -98,6 +104,9 @@ pub mod kept_terminals;
 pub mod key_folder;
 pub mod kept_typing;
 pub mod known_models;
+pub mod live_page;
+pub mod live_program;
+pub mod live_run;
 pub mod merge;
 pub mod needed;
 pub mod new_project;
@@ -107,6 +116,7 @@ pub mod open_tabs;
 pub mod own_build;
 pub mod file_icons;
 pub mod page_commands;
+pub mod pane_kind;
 pub mod preview_page;
 pub mod programs;
 pub mod run_command;
@@ -115,6 +125,7 @@ pub mod project_files;
 pub mod project_page;
 pub mod project_setup;
 pub mod session_watch;
+mod screen_size;
 pub mod sessions;
 pub mod settings;
 pub mod settings_page;
@@ -143,6 +154,8 @@ use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_i
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use known_models::{KnownModels, Picked};
+use live_program::LiveProgram;
+use live_run::LiveRun;
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
@@ -234,6 +247,11 @@ pub struct AppState {
     /// Needed here, not in a chat's page: one goes on while its tab is
     /// closed, until Claude's turn is over.
     pub chats: Vec<Arc<Chat>>,
+    /// The programs that run live, one a project (`live_run`).
+    ///
+    /// Needed here, not in a program's page: it goes on while another
+    /// project's tab is in front.
+    live_runs: Vec<Rc<RefCell<LiveRun>>>,
     /// The open files with changes that are not on the disk, of every project.
     /// Each file's page puts its own here and takes it out.
     ///
@@ -300,6 +318,7 @@ impl turbodot::App for AppState {
         host.app.keep_terminals();
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
+        host.app.live_runs.iter().for_each(|run| run.borrow_mut().end());
         if let Some(programs) = &host.app.programs {
             programs.leave(!updates::is_restart_asked());
         }
@@ -350,6 +369,7 @@ impl AppState {
         for chat in self.chats_of(folder) {
             chat.set_has_page(false);
         }
+        self.end_live_run(folder);
         self.tabs.projects.retain(|open| open.folder != folder);
         self.write_tabs();
         if self.own_sources.as_deref() == Some(folder) {
@@ -464,6 +484,44 @@ impl AppState {
         let chat: Arc<Chat> = Chat::new(project, session, project.join(chat_path(session)), self.claude_folder.clone(), self.models.clone(), self.waker.clone());
         self.chats.push(chat.clone());
         chat
+    }
+
+    /// Whether Rinko is on this PC: with none, nothing runs live.
+    pub fn has_rinko(&self) -> bool {
+        self.rinko().is_some()
+    }
+
+    fn rinko(&self) -> Option<PathBuf> {
+        self.programs.as_ref()?.rinko(self.own_sources.as_deref())
+    }
+
+    /// The program of the project in `folder` that runs live.
+    pub fn live_run(&self, folder: &Path) -> Option<Rc<RefCell<LiveRun>>> {
+        self.live_runs.iter().find(|run| run.borrow().project == folder).cloned()
+    }
+
+    /// Runs `program` of the project in `folder` live, in place of what does so
+    /// there now.
+    ///
+    /// Returns why it does not start, in words for the person.
+    pub fn start_live_run(&mut self, folder: &Path, program: LiveProgram) -> Result<(), String> {
+        let rinko: PathBuf = self.rinko().ok_or("Rinko, which runs it live, is not on this PC.")?;
+        self.end_live_run(folder);
+        let run: LiveRun = LiveRun::start(rinko, program, folder, self.waker.clone())?;
+        self.live_runs.push(Rc::new(RefCell::new(run)));
+        Ok(())
+    }
+
+    /// Ends the program of the project in `folder` that runs live.
+    pub fn end_live_run(&mut self, folder: &Path) {
+        self.live_runs.retain(|run| {
+            let mut run = run.borrow_mut();
+            let is_other: bool = run.project != folder;
+            if !is_other {
+                run.end();
+            }
+            is_other
+        });
     }
 
     /// What starts `claude`, for a thread to have.
@@ -637,6 +695,15 @@ impl AppState {
     /// Returns why the settings could not be written.
     pub fn set_preview_look(&mut self, look: settings::PreviewLook) -> Result<(), String> {
         self.settings.preview = look;
+        self.write_settings()
+    }
+
+    /// Keeps `look` as how the next program that runs live shows, for the next
+    /// runs too, and writes the settings.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_live_look(&mut self, look: settings::LiveLook) -> Result<(), String> {
+        self.settings.live = look;
         self.write_settings()
     }
 
@@ -964,7 +1031,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
     let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();
