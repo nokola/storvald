@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rinko::player_build::{PlayerBuilt, PlayerPlan, build};
 use rinko::symbols::Compiled;
 use rinko_player::encode::{read_frame, write_frame};
-use rinko_player::message::{Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Target, ToPlayer, Unwind, WHERE, greeting};
+use rinko_player::message::{AtPanic, Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Target, ToPlayer, Unwind, WHERE, greeting};
 
 /// A player that runs, and the connection to it.
 struct Running {
@@ -59,7 +59,7 @@ impl Running {
 fn calls(name: &str, symbol: &str) -> Function {
     let link: Link = Link { at: 5, kind: LinkKind::Relative32, to: Target::Compiled(symbol.into()), add: -4 };
     let code: Vec<u8> = vec![0x48, 0x83, 0xec, 0x28, 0xe8, 0, 0, 0, 0, 0x48, 0x83, 0xc4, 0x28, 0xc3];
-    Function { name: name.into(), code, links: vec![link], unwind: Unwind::None, file: String::new(), lines: vec![] }
+    Function { name: name.into(), code, links: vec![link], unwind: Unwind::None, at_panic: AtPanic::default(), file: String::new(), lines: vec![] }
 }
 
 /// The addresses of these.

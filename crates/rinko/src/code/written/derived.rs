@@ -118,8 +118,10 @@ impl<'db> Writer<'_, 'db> {
                 let from: Operand<'db> = write.borrow_field(&this, index as u32, field, is_packed);
                 let to: Place<'db> = write.local(field);
                 write.call_function(clone, &[field.into()], vec![from], to.clone());
+                write.at_panic = write.cleanup(to.clone(), field, write.at_panic);
                 fields.push(Operand::Move(to));
             }
+            write.at_panic = None;
             write.set(Place::of(RETURNED), Value::Aggregate { of: Self::whole(ty, variant), fields });
             Ok(())
         })
@@ -138,6 +140,7 @@ impl<'db> Writer<'_, 'db> {
         for field in self.field_types(ty, variant)? {
             let to: Place<'db> = self.local(field);
             self.call_function(default, &[field.into()], Vec::new(), to.clone());
+            self.at_panic = self.cleanup(to.clone(), field, self.at_panic);
             fields.push(Operand::Move(to));
         }
         self.set(Place::of(RETURNED), Value::Aggregate { of: Self::whole(ty, variant), fields });

@@ -11,6 +11,7 @@ mod body;
 mod c_rules;
 mod call;
 mod cast;
+mod cleanup;
 mod constant;
 mod finish;
 mod fold;
@@ -160,12 +161,13 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
         span: Span::default(),
         links: Links::default(),
         filled: Default::default(),
+        cleanups: Default::default(),
         constant_names: Default::default(),
     };
     make.body(&passing).map_err(|why| make.at_span(why))?;
     let lines: Option<LineTable> = if make.is_live() { world.line_table(&instance) } else { None };
-    let Maker { bcx, links, .. } = make;
+    let Maker { bcx, links, cleanups, .. } = make;
     bcx.finalize(target.config);
-    let function: Function = finish::finish(target, &mut context, world.name(&instance), lines.as_ref())?;
+    let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines.as_ref())?;
     Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed })
 }

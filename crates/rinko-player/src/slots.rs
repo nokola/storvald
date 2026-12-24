@@ -92,7 +92,7 @@ impl Slots {
     }
 
     fn start_block(&mut self, memory: &mut Memory, regions: &mut Regions) -> Result<(), String> {
-        let jumps: usize = regions.next(Kind::Slots, SLOTS_IN_BLOCK * JUMP_BYTES)?;
+        let jumps: usize = regions.next(Kind::Slots, SLOTS_IN_BLOCK * JUMP_BYTES)?.at;
         let words: usize = memory.take_data(SLOTS_IN_BLOCK * size_of::<usize>(), size_of::<usize>())?;
         let code: Vec<u8> = (0..SLOTS_IN_BLOCK).flat_map(|at| jump(jumps + at * JUMP_BYTES, words + at * size_of::<usize>())).collect();
         regions.put(Kind::Slots, &code, &[], memory)?;

@@ -48,6 +48,13 @@ struct Region {
     unwind: UnwindTable,
 }
 
+/// Where new code goes.
+pub struct Room {
+    /// Where its region starts.
+    pub region: usize,
+    pub at: usize,
+}
+
 impl Region {
     fn range(&self) -> Range<usize> {
         self.start..self.start + self.size
@@ -74,7 +81,7 @@ impl Regions {
     }
 
     /// Where the next code goes: at least `size` bytes of room.
-    pub fn next(&mut self, kind: Kind, size: usize) -> Result<usize, String> {
+    pub fn next(&mut self, kind: Kind, size: usize) -> Result<Room, String> {
         if !self.have_room(kind, size) {
             let blocks: usize = size.div_ceil(BLOCK_BYTES);
             let first: usize = self.are_taken.windows(blocks).position(|blocks| !blocks.contains(&true)).ok_or("the memory for live code is used up: start the program again")?;
@@ -82,7 +89,8 @@ impl Regions {
             let (start, size) = (self.start + first * BLOCK_BYTES, blocks * BLOCK_BYTES);
             self.all.push(Region { kind, start, size, used: 0, newest_bytes: 0, unwind: UnwindTable::new(start, size) });
         }
-        Ok(self.open(kind).map_or(0, |region| self.all[region].start + self.all[region].used))
+        let region: &Region = self.open(kind).map(|region| &self.all[region]).ok_or("no region is open")?;
+        Ok(Room { region: region.start, at: region.start + region.used })
     }
 
     /// Puts code where `next` said. `functions`: start, size and the place of

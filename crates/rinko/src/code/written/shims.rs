@@ -60,7 +60,9 @@ impl<'db> Writer<'_, 'db> {
         let reference: Ty<'db> = self.reference(*this, mutability);
         let borrowed: Place<'db> = self.local(reference);
         self.set(borrowed.clone(), Value::Address(self.param(0)));
+        self.at_panic = self.cleanup(self.param(0), *this, None);
         self.call_function(call, &[(*this).into(), (*args).into()], vec![Operand::Move(borrowed), Operand::Move(self.param(1))], Place::of(RETURNED));
+        self.at_panic = None;
         if self.world.needs_drop(*this) {
             self.drop(self.param(0), DropWhat::All);
         }

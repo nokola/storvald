@@ -58,6 +58,7 @@ impl<'db> World<'db> {
             What::Main(id) => format!("run {}", spelled(&|to| to.function(id, args))),
             What::Constructor(variant) => format!("make {}", spelled(&|to| to.variant(variant, args))),
             What::Drop(ty) => format!("drop `{}`", self.type_name(ty)),
+            What::DropParts(ty) => format!("drop the parts of `{}`", self.type_name(ty)),
             What::Clone(ty) => format!("clone `{}`", self.type_name(ty)),
             What::Derived { id, method } => spelled(&|to| {
                 let of = id.loc(self.db);

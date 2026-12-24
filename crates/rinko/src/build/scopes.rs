@@ -1,8 +1,8 @@
 //! What is dropped at the end of a statement, an arm or a block, and on every
 //! way out of one.
 //!
-//! Follows `builder/scope.rs` of rustc_mir_build (MIT or Apache-2.0), without
-//! the ways a panic takes: Rinko's code drops nothing on those.
+//! Follows `builder/scope.rs` of rustc_mir_build (MIT or Apache-2.0). The ways
+//! a panic takes are lists here and not blocks: `Steps::cleanups`.
 
 use hir_def::hir::LabelId;
 use rustc_hash::FxHashMap;
@@ -29,6 +29,11 @@ pub struct Scopes<'db> {
     dropped: Exits,
     /// By `ScopeId`, the scope around it. The outermost one has itself.
     around: Vec<ScopeId>,
+    /// `Made::cleanups` by what is in them.
+    cleanups: FxHashMap<(LocalId, Option<CleanupId>), CleanupId>,
+    /// What a panic would drop here. `None`: not known since the scopes last
+    /// changed.
+    at_panic: Option<Option<CleanupId>>,
     /// The scope whose end drops the temporaries made now. `None`: nothing
     /// does, they live as long as the program.
     pub temporaries: Option<ScopeIndex>,
@@ -96,6 +101,8 @@ impl Scopes<'_> {
             condition: None,
             dropped: Exits::default(),
             around: Vec::new(),
+            cleanups: FxHashMap::default(),
+            at_panic: None,
             temporaries: None,
             variables: None,
         }
@@ -133,21 +140,23 @@ impl<'db> Builder<'db> {
 
     /// Ends the innermost scope: drops what it has, the last one first.
     pub fn pop_scope(&mut self) {
-        let scope: Scope = self.made.scopes.open.pop().expect("a scope is open");
-        if self.is_dead() {
-            return;
-        }
-        for &local in scope.drops.iter().rev() {
+        while !self.is_dead()
+            && let Some(local) = self.made.scopes.open.last_mut().and_then(|scope| scope.drops.pop())
+        {
+            self.made.scopes.at_panic = None;
             self.drop_then_go_on(Place::of(local));
         }
+        self.take_top_scope();
     }
 
     /// Closes the innermost scope without its drops, to be put back later.
     pub fn take_top_scope(&mut self) -> Scope {
+        self.made.scopes.at_panic = None;
         self.made.scopes.open.pop().expect("a scope is open")
     }
 
     pub fn put_back_scope(&mut self, scope: Scope) {
+        self.made.scopes.at_panic = None;
         self.made.scopes.open.push(scope);
     }
 
@@ -192,12 +201,45 @@ impl<'db> Builder<'db> {
         self.made.homes[local.0 as usize] = self.made.scopes.open[scope].id;
         if self.types.needs_drop(self.made.locals[local.0 as usize].ty) {
             self.made.scopes.open[scope].drops.push(local);
+            self.made.scopes.at_panic = None;
         }
+    }
+
+    /// What a panic here drops: all that any scope has, the last one first,
+    /// moved or not.
+    pub fn at_panic(&mut self) -> Option<CleanupId> {
+        if let Some(known) = self.made.scopes.at_panic {
+            return known;
+        }
+        let mut first: Option<CleanupId> = None;
+        for scope in 0..self.made.scopes.open.len() {
+            for index in 0..self.made.scopes.open[scope].drops.len() {
+                let local: LocalId = self.made.scopes.open[scope].drops[index];
+                first = self.cleanup(local, first);
+            }
+        }
+        self.made.scopes.at_panic = Some(first);
+        first
+    }
+
+    /// `then` with `local` before it, where its drop does more than to free
+    /// memory.
+    fn cleanup(&mut self, local: LocalId, then: Option<CleanupId>) -> Option<CleanupId> {
+        if !self.types.has_effect_when_dropped(self.made.locals[local.0 as usize].ty) {
+            return then;
+        }
+        let all: &mut Vec<Cleanup<'db>> = &mut self.made.cleanups;
+        let id: &mut CleanupId = self.made.scopes.cleanups.entry((local, then)).or_insert_with(|| {
+            all.push(Cleanup::new(Place::of(local), None, then));
+            CleanupId(all.len() as u32 - 1)
+        });
+        Some(*id)
     }
 
     /// Takes back `drop_at_end_of` in the innermost scope: a temporary was
     /// moved into the call or the value it was made for.
     pub fn forget_moved(&mut self, operands: &[Operand<'db>]) {
+        self.made.scopes.at_panic = None;
         let Some(scope) = self.made.scopes.open.last_mut() else { return };
         for operand in operands {
             if let Operand::Move(place) = operand
@@ -213,6 +255,7 @@ impl<'db> Builder<'db> {
     /// Forgets what the arm's and the guard's scopes would drop: the next
     /// alternative of the arm's pattern declares it again.
     pub fn forget_arm_drops(&mut self) {
+        self.made.scopes.at_panic = None;
         for scope in self.made.scopes.open.iter_mut().rev().take(2) {
             scope.drops.clear();
         }
@@ -239,6 +282,7 @@ impl<'db> Builder<'db> {
         });
         let again: Option<BlockId> = is_loop.then(|| {
             let block: BlockId = self.new_block();
+            self.made.blocks[block.0 as usize].start_at_panic = self.at_panic();
             self.goto(block);
             self.start(block);
             block
@@ -348,10 +392,16 @@ impl<'db> Builder<'db> {
             }
         }
         let span: Span = self.span();
+        // By node, what a panic still has to drop there.
+        let mut at_panic: Vec<Option<CleanupId>> = vec![self.at_panic()];
         for (index, &(local, next)) in exits.nodes.iter().enumerate() {
+            let rest: Option<CleanupId> = at_panic[next as usize];
+            let here: Option<CleanupId> = self.cleanup(local, rest);
+            at_panic.push(here);
             let (Some(block), Some(then)) = (blocks[index + 1], blocks[next as usize]) else { continue };
             let place: Place<'db> = Place::of(local);
             self.end_at(block, End::Drop { place, what: DropWhat::All, flag: None, then }, span);
+            self.made.blocks[block.0 as usize].end_at_panic = rest;
         }
         for &(from, first) in &exits.entries {
             let to: BlockId = blocks[first as usize].expect("made above");

@@ -48,10 +48,10 @@ impl<'db> Builder<'db> {
     pub fn finish_coroutine(&mut self, ty: Ty<'db>) -> Done<(Steps<'db>, Coroutine<'db>)> {
         let mut made: Made<'db> = self.take_made();
         let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
-        self.keep_flags(&mut made, flag_count);
+        let flags: Vec<LocalId> = self.copy_flags(&mut made, flag_count);
         let mut never: Vec<LocalId> = vec![RETURNED, ITSELF, CONTEXT];
         never.extend(made.is_dropped_now);
-        let found: KeptLocals = find_kept(&mut made, &never);
+        let found: KeptLocals = find_kept(&mut made, &never, &flags);
 
         let state_field: u32 = made.captures.as_ref().map_or(0, Captures::count);
         let mut field_of: Vec<Option<u32>> = vec![None; made.locals.len()];
@@ -66,46 +66,55 @@ impl<'db> Builder<'db> {
         for index in 0..made.blocks.len() {
             future.keep_in_block(&mut made, index, self.types.usize());
         }
-        let ways: Vec<Ways> = end_waits(&mut made);
-        let at_drop: Steps<'db> = self.steps_of_drop(&made, &future, &ways)?;
-        let steps: Steps<'db> = self.steps_of_poll(made, &future, &ways)?;
+        for cleanup in &mut made.cleanups {
+            future.keep_whole(&mut cleanup.place);
+        }
+        let mut ways: Vec<Ways> = end_waits(&mut made);
+        for (index, ways) in ways.iter_mut().enumerate() {
+            let is_kept = |local: &LocalId| kept.at_waits[index].iter().any(|&kept| found.locals[kept as usize] == *local);
+            for (flag, local) in flags.iter().enumerate().filter(|(_, local)| is_kept(local)) {
+                let mut copy: Place<'db> = Place::of(*local);
+                future.keep_whole(&mut copy);
+                ways.goes_on = set_flag_again(&mut made.blocks, FlagId(flag as u32), &copy, ways.goes_on);
+                ways.dropped = set_flag_again(&mut made.blocks, FlagId(flag as u32), &copy, ways.dropped);
+            }
+        }
+        let at_drop: Steps<'db> = self.steps_of_drop(&made, &future, &ways, flag_count)?;
+        let steps: Steps<'db> = self.steps_of_poll(made, &future, &ways, flag_count)?;
         Ok((steps, Coroutine { at_drop, kept }))
     }
 
-    /// Makes a local of each drop flag, so that it can be kept like any other.
-    fn keep_flags(&mut self, made: &mut Made<'db>, count: usize) {
+    /// Has a local follow each drop flag. A flag is gone when `poll` returns, a
+    /// local can be kept.
+    fn copy_flags(&mut self, made: &mut Made<'db>, count: usize) -> Vec<LocalId> {
         let bool: Ty<'db> = self.types.bool();
-        let first: usize = made.locals.len();
-        let place = |flag: FlagId| Place::of(LocalId(first as u32 + flag.0));
-        let set = |flag: FlagId, to: bool| {
+        let first = made.locals.len() as u32;
+        let set = |flag: u32, to: bool| {
             let value = Value::Use(Operand::Constant(Constant::Bits { bits: to.into(), ty: bool }));
-            StepKind::Set { to: place(flag), value }
+            Step::new(StepKind::Set { to: Place::of(LocalId(first + flag)), value }, Span::default())
         };
         made.locals.extend((0..count).map(|_| Local { ty: bool, name: None }));
         // They live as long as the body does.
         made.homes.resize(made.locals.len(), super::scopes::ScopeId(0));
-        for index in 0..made.blocks.len() {
-            for step in &mut made.blocks[index].steps {
-                if let StepKind::SetFlag { flag, to } = step.kind {
-                    step.kind = set(flag, to);
-                }
+        for block in &mut made.blocks {
+            if !block.steps.iter().any(|step| matches!(step.kind, StepKind::SetFlag { .. })) {
+                continue;
             }
-            let block: &mut OpenBlock<'db> = &mut made.blocks[index];
-            let Some(End::Drop { flag, then, .. }) = &mut block.end else { continue };
-            let (Some(flag), then) = (flag.take(), *then) else { continue };
-            let end_span: Span = block.end_span;
-            let drop = OpenBlock { end: block.end.take(), end_span, ..OpenBlock::new(false) };
-            let otherwise = BlockId(made.blocks.len() as u32);
-            let value = Operand::Copy(place(flag));
-            made.blocks[index].end = Some(End::Switch { value, targets: vec![(0, then)], otherwise });
-            made.blocks.push(drop);
+            for step in std::mem::take(&mut block.steps) {
+                let copy: Option<Step<'db>> = match step.kind {
+                    StepKind::SetFlag { flag, to } => Some(set(flag.0, to)),
+                    StepKind::Set { .. } => None,
+                };
+                block.steps.push(step);
+                block.steps.extend(copy);
+            }
         }
-        let start = (0..count as u32).map(|flag| Step::new(set(FlagId(flag), false), Span::default()));
-        made.blocks[START.0 as usize].steps.splice(0..0, start);
+        made.blocks[START.0 as usize].steps.splice(0..0, (0..count as u32).map(|flag| set(flag, false)));
+        (first..first + count as u32).map(LocalId).collect()
     }
 
     /// `poll`: goes on where the body has stopped.
-    fn steps_of_poll(&mut self, mut made: Made<'db>, future: &Future<'db>, ways: &[Ways]) -> Done<Steps<'db>> {
+    fn steps_of_poll(&mut self, mut made: Made<'db>, future: &Future<'db>, ways: &[Ways], flag_count: usize) -> Done<Steps<'db>> {
         let pinned = Place::of(ITSELF).then(Part::Field(0));
         made.locals[ITSELF.0 as usize].ty = self.pin(self.types.reference(future.ty, Mutability::Mut))?;
 
@@ -125,11 +134,11 @@ impl<'db> Builder<'db> {
         let running = Constant::Bits { bits: PANICKED.into(), ty: state_type(self.types.interner()) };
         let kind = StepKind::Set { to: future.field(future.state_field), value: Value::Use(Operand::Constant(running)) };
         made.blocks[START.0 as usize].steps.push(Step::new(kind, Span::default()));
-        self.finished(made.locals, made.param_count, made.blocks, made.closures, 0)
+        self.finished(made, flag_count)
     }
 
     /// Drops a future, wherever it is.
-    fn steps_of_drop(&mut self, made: &Made<'db>, future: &Future<'db>, ways: &[Ways]) -> Done<Steps<'db>> {
+    fn steps_of_drop(&mut self, made: &Made<'db>, future: &Future<'db>, ways: &[Ways], flag_count: usize) -> Done<Steps<'db>> {
         let interner: DbInterner<'db> = self.types.interner();
         let mut blocks: Vec<OpenBlock<'db>> = made.blocks.clone();
         let mut locals: Vec<Local<'db>> = made.locals.clone();
@@ -151,9 +160,9 @@ impl<'db> Builder<'db> {
         for (index, ways) in ways.iter().enumerate() {
             targets.push(((FIRST_WAIT + index as u32).into(), ways.dropped));
         }
-        let mut parts = Made { locals, blocks, ..Made::new() };
-        self.look_at_state(&mut parts, future, Operand::Copy(Place::of(ITSELF)), targets, end);
-        self.finished(parts.locals, 1, parts.blocks, Vec::new(), 0)
+        let mut dropping = Made { locals, param_count: 1, blocks, cleanups: made.cleanups.clone(), ..Made::new() };
+        self.look_at_state(&mut dropping, future, Operand::Copy(Place::of(ITSELF)), targets, end);
+        self.finished(dropping, flag_count)
     }
 
     /// Fills the first block: goes to the target for the future's state.
@@ -232,6 +241,11 @@ impl<'db> Future<'db> {
                 before.push(Step::new(StepKind::Set { to: Place::of(*index), value }, span));
             }
         }
+        self.keep_whole(place);
+    }
+
+    /// As `keep`, for a place without an index.
+    fn keep_whole(&self, place: &mut Place<'db>) {
         let mut kept: Place<'db> = match self.field_of.get(place.local.0 as usize) {
             _ if place.local == ITSELF => Place::of(self.address).then(Part::Deref),
             Some(&Some(field)) => self.field(field),
@@ -260,6 +274,16 @@ fn end_waits(made: &mut Made<'_>) -> Vec<Ways> {
         }
     }
     ways
+}
+
+/// Gives a block that sets a flag to what its copy says, then goes to `then`.
+/// Every flag starts false.
+fn set_flag_again<'db>(blocks: &mut Vec<OpenBlock<'db>>, flag: FlagId, copy: &Place<'db>, then: BlockId) -> BlockId {
+    let mut set: OpenBlock<'db> = OpenBlock::ending(End::Goto(then));
+    set.steps.push(Step::new(StepKind::SetFlag { flag, to: true }, Span::default()));
+    let otherwise: BlockId = add_block(blocks, set);
+    let look = End::Switch { value: Operand::Copy(copy.clone()), targets: vec![(0, then)], otherwise };
+    add_block(blocks, OpenBlock::ending(look))
 }
 
 fn add_block<'db>(blocks: &mut Vec<OpenBlock<'db>>, block: OpenBlock<'db>) -> BlockId {

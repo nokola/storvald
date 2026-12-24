@@ -10,11 +10,11 @@ use rinko_player::message;
 use rustc_type_ir::inherent::IntoKind;
 
 use super::held::Held;
-use super::maker::{Done, Maker};
+use super::maker::{Done, Flag, Maker};
 use super::pass::{Pass, Passing};
 use super::pointer::Pointer;
 use super::spot::{Spot, SpotForm};
-use crate::steps::{BlockId, DropWhat, End, Operand, RETURNED, START, Step, StepKind, Value};
+use crate::steps::{BlockId, DropWhat, End, FlagId, Operand, RETURNED, START, Step, StepKind, Value};
 use crate::world::{TypeLayout, What};
 
 /// The ways through a function: in which order its blocks are made, and which
@@ -35,7 +35,8 @@ impl<'db> Maker<'_, 'db> {
         for local in &steps.locals {
             layouts.push(self.layout(local.ty)?);
         }
-        let in_memory: Vec<bool> = self.locals_in_memory(&layouts)?;
+        let mut in_memory: Vec<bool> = self.locals_in_memory(&layouts)?;
+        self.find_cleanups(&layouts, &mut in_memory)?;
         self.span = Default::default();
 
         let entry: ir::Block = self.bcx.create_block();
@@ -43,6 +44,7 @@ impl<'db> Maker<'_, 'db> {
         self.bcx.switch_to_block(entry);
         self.bcx.seal_block(entry);
         self.enter(passing, entry, layouts, &in_memory)?;
+        self.settle_cleanups()?;
 
         let ways: Ways = ways(steps.blocks.len(), |block| next_blocks(&steps.block(block).end));
         self.blocks = steps.blocks.iter().map(|_| self.bcx.create_block()).collect();
@@ -61,9 +63,11 @@ impl<'db> Maker<'_, 'db> {
             self.bcx.switch_to_block(self.blocks[id.0 as usize]);
             for step in &block.steps {
                 self.at(step.span);
+                self.at_panic(step.at_panic)?;
                 self.step(step)?;
             }
             self.at(block.end_span);
+            self.at_panic(block.end_at_panic)?;
             if ways.back.iter().any(|(from, _)| *from == id) {
                 self.stop_when_asked()?;
             }
@@ -117,13 +121,30 @@ impl<'db> Maker<'_, 'db> {
             };
             self.locals.push(spot);
         }
-        for _ in 0..self.steps.flag_count {
-            let flag = self.bcx.declare_var(types::I8);
-            let no: IrValue = self.bool(false);
-            self.bcx.def_var(flag, no);
+        for id in 0..self.steps.flag_count {
+            let flag: Flag = match self.cleanups.flags.get(&FlagId(id as u32)) {
+                Some(slot) => Flag::InMemory(*slot),
+                None => Flag::InRegister(self.bcx.declare_var(types::I8)),
+            };
             self.flags.push(flag);
+            self.set_flag(FlagId(id as u32), false);
         }
         Ok(())
+    }
+
+    fn set_flag(&mut self, flag: FlagId, to: bool) {
+        let value: IrValue = self.bool(to);
+        match self.flags[flag.0 as usize] {
+            Flag::InRegister(variable) => self.bcx.def_var(variable, value),
+            Flag::InMemory(slot) => Pointer::stack(slot).store(self, value),
+        }
+    }
+
+    fn flag(&mut self, flag: FlagId) -> IrValue {
+        match self.flags[flag.0 as usize] {
+            Flag::InRegister(variable) => self.bcx.use_var(variable),
+            Flag::InMemory(slot) => Pointer::stack(slot).load(self, types::I8),
+        }
     }
 
     fn param(&mut self, held: Held<'db>, of: TypeLayout<'db>, is_in_memory: bool) -> Done<Spot<'db>> {
@@ -188,8 +209,7 @@ impl<'db> Maker<'_, 'db> {
     fn step(&mut self, step: &Step<'db>) -> Done<()> {
         match &step.kind {
             StepKind::SetFlag { flag, to } => {
-                let value: IrValue = self.bool(*to);
-                self.bcx.def_var(self.flags[flag.0 as usize], value);
+                self.set_flag(*flag, *to);
                 Ok(())
             }
             StepKind::Set { to, value } => {
@@ -308,7 +328,7 @@ impl<'db> Maker<'_, 'db> {
             End::Drop { place, what, flag, then } => {
                 let next: ir::Block = self.way_to(*then);
                 if let Some(flag) = flag {
-                    let is_there: IrValue = self.bcx.use_var(self.flags[flag.0 as usize]);
+                    let is_there: IrValue = self.flag(*flag);
                     let drop: ir::Block = self.bcx.create_block();
                     self.bcx.ins().brif(is_there, drop, &[], next, &[]);
                     self.bcx.seal_block(drop);

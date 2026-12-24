@@ -11,14 +11,16 @@ use crate::make::Shared;
 use crate::programs::Program;
 use crate::run::Verdict;
 
+type IsKind = fn(&Verdict) -> bool;
+
 /// How many reasons of each kind are named.
 const REASONS: usize = 45;
 
 pub fn table(outcomes: &[Outcome], left_out: &[Program], took: Duration, shared: &Shared) -> String {
     let mut text = String::new();
-    let count = |is_it: fn(&Verdict) -> bool| outcomes.iter().filter(|one| is_it(&one.verdict)).count();
+    let count = |is_it: IsKind| outcomes.iter().filter(|one| is_it(&one.verdict)).count();
     let passed: usize = count(|it| *it == Verdict::Passed);
-    let kinds: [(&str, fn(&Verdict) -> bool); 5] = [
+    let kinds: [(&str, IsKind); 5] = [
         ("refused", |it| matches!(it, Verdict::Refused(_))),
         ("wrong", |it| matches!(it, Verdict::Wrong(_))),
         ("crashed", |it| matches!(it, Verdict::Crashed(_))),

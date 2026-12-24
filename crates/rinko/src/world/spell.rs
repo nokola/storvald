@@ -286,7 +286,7 @@ impl<'a, 'db> Speller<'a, 'db> {
     pub fn adt(&mut self, id: AdtId) {
         self.module(self.world.module_of_adt(id));
         self.text("::");
-        self.text(&self.world.short_name_of_adt(id));
+        self.text(self.world.short_name_of_adt(id));
     }
 }
 

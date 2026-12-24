@@ -21,7 +21,7 @@ use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
 use super::states::state_type;
 use crate::steps::{Local, Part, Place};
-use crate::world::{holds_future, kept_of};
+use crate::world::{has_effect_when_dropped, holds_future, kept_of};
 
 pub struct Types<'db> {
     pub db: &'db dyn HirDatabase,
@@ -30,6 +30,7 @@ pub struct Types<'db> {
     pub env: ParamEnv<'db>,
     copy: RefCell<FxHashMap<Ty<'db>, bool>>,
     drop: RefCell<FxHashMap<Ty<'db>, bool>>,
+    effects: RefCell<FxHashMap<Ty<'db>, bool>>,
     fields: RefCell<FxHashMap<FieldOf<'db>, Ty<'db>>>,
 }
 
@@ -37,7 +38,8 @@ type FieldOf<'db> = (Ty<'db>, Option<EnumVariantId>, u32);
 
 impl<'db> Types<'db> {
     pub fn new(db: &'db dyn HirDatabase, infcx: InferCtxt<'db>, env: ParamEnv<'db>) -> Types<'db> {
-        Types { db, infcx, env, copy: RefCell::default(), drop: RefCell::default(), fields: RefCell::default() }
+        let (copy, drop, effects, fields) = Default::default();
+        Types { db, infcx, env, copy, drop, effects, fields }
     }
 
     pub fn interner(&self) -> DbInterner<'db> {
@@ -104,6 +106,20 @@ impl<'db> Types<'db> {
             || holds_future(&self.infcx, self.env, ty);
         self.drop.borrow_mut().insert(ty, needs);
         needs
+    }
+
+    /// Whether anyone can tell that a value was not dropped: it gives a lock
+    /// back, closes a file, says something. Not for one that only holds memory.
+    pub fn has_effect_when_dropped(&self, ty: Ty<'db>) -> bool {
+        if !self.needs_drop(ty) {
+            return false;
+        }
+        if let Some(&known) = self.effects.borrow().get(&ty) {
+            return known;
+        }
+        let has: bool = has_effect_when_dropped(&self.infcx, self.env, ty);
+        self.effects.borrow_mut().insert(ty, has);
+        has
     }
 
     /// Whether its size is known where the function is written. A value of

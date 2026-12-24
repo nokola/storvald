@@ -62,8 +62,9 @@ pub struct Block<'db> {
     pub steps: Vec<Step<'db>>,
     pub end: End<'db>,
     pub end_span: Span,
-    /// As `Step::at_panic`, for a call or a drop at the end. Leaves out what
-    /// the call takes, and what is dropped.
+    /// As `Step::at_panic`, for a call or a drop at the end, and for a way back
+    /// to a loop's start, where the program can be told to stop. Leaves out
+    /// what the call takes, and what is dropped.
     pub end_at_panic: Option<CleanupId>,
 }
 
@@ -73,11 +74,20 @@ pub struct Block<'db> {
 /// value that only holds memory is left behind.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Cleanup<'db> {
-    /// A local, or a field of one. Never behind a pointer.
+    /// A local or a field of one. Or the same behind a local that is a
+    /// reference or a raw pointer.
     pub place: Place<'db>,
+    /// Its own `Drop` has run: only the fields are left.
+    pub is_own_drop_done: bool,
     /// Drops it only when this says that it still holds a value.
     pub flag: Option<FlagId>,
     pub then: Option<CleanupId>,
+}
+
+impl<'db> Cleanup<'db> {
+    pub fn new(place: Place<'db>, flag: Option<FlagId>, then: Option<CleanupId>) -> Cleanup<'db> {
+        Cleanup { place, is_own_drop_done: false, flag, then }
+    }
 }
 
 /// Where in the source something comes from, for a panic's message.

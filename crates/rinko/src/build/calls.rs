@@ -20,7 +20,7 @@ impl<'db> Builder<'db> {
     pub fn call_at(&mut self, span: Span, what: Callee<'db>, args: Vec<Operand<'db>>, to: Place<'db>) {
         self.forget_moved(&args);
         let then: BlockId = self.new_block();
-        self.end_at(self.made.current, End::Call(Call { what, args, to, then: Some(then) }), span);
+        self.end_from(span, End::Call(Call { what, args, to, then: Some(then) }));
         self.start(then);
     }
 
@@ -29,7 +29,7 @@ impl<'db> Builder<'db> {
         if !returns.is_never() {
             return self.call_at(span, what, args, to.clone());
         }
-        self.end_at(self.made.current, End::Call(Call { what, args, to: to.clone(), then: None }), span);
+        self.end_from(span, End::Call(Call { what, args, to: to.clone(), then: None }));
         self.stop();
     }
 

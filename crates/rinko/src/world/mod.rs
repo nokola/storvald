@@ -6,6 +6,8 @@
 //! function as it runs: an `Instance`.
 
 mod definition;
+mod effects;
+mod exported;
 mod fill;
 mod futures;
 mod instance;
@@ -16,6 +18,7 @@ mod layout_query;
 mod marks;
 mod mentions;
 mod names;
+mod only_impl;
 mod places;
 mod shapes;
 mod source;
@@ -24,7 +27,7 @@ mod spell_items;
 mod tables;
 mod type_id;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 
 use base_db::Crate;
 use hir_def::FunctionId;
@@ -40,6 +43,7 @@ use rustc_type_ir::TypeFoldable;
 use crate::refusal::Refusal;
 
 pub use definition::{Definition, DefinitionKind, Field, Variant};
+pub use effects::has_effect_when_dropped;
 pub use futures::{CoroutineId, holds_future, kept_of};
 pub use instance::{BodyKey, Convention, Instance, Resolved, Signature, What};
 pub use known::ResolvedStatic;
@@ -68,11 +72,13 @@ pub struct World<'db> {
     /// Crates Rinko makes everything of: the project's own.
     live: FxHashSet<Crate>,
     layouts: RefCell<FxHashMap<Ty<'db>, Result<TypeLayout<'db>, Refusal>>>,
+    effects: RefCell<FxHashMap<Ty<'db>, bool>>,
     names: names::Names<'db>,
     marks: marks::Marks<'db>,
     track_caller: RefCell<FxHashMap<FunctionId, bool>>,
     files: source::Files,
     known: known::Known,
+    exported: OnceCell<exported::Exported>,
     /// Names that two crates have.
     twice_named: FxHashSet<String>,
 }
@@ -100,11 +106,13 @@ impl<'db> World<'db> {
             compiled,
             live: live.into_iter().collect(),
             layouts: RefCell::default(),
+            effects: RefCell::default(),
             names: names::Names::default(),
             marks: marks::Marks::default(),
             track_caller: RefCell::default(),
             files: source::Files::default(),
             known: known::Known::default(),
+            exported: OnceCell::new(),
             twice_named: twice_named(db),
         }
     }

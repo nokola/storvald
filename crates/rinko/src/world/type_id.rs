@@ -189,11 +189,11 @@ impl<'db> World<'db> {
             AdtId::StructId(it) => {
                 to.write_usize(1);
                 let kind: Constructor = constructor_of(StructSignature::of(self.db, it).shape);
-                self.hash_variant(it.into(), own, kind, &self.short_name_of_adt(id), Number::After(0), is_open, to)?;
+                self.hash_variant(it.into(), own, Variant { constructor: kind, name: self.short_name_of_adt(id), number: Number::After(0), is_open }, to)?;
             }
             AdtId::UnionId(it) => {
                 to.write_usize(1);
-                self.hash_variant(it.into(), own, Constructor::None, &self.short_name_of_adt(id), Number::After(0), false, to)?;
+                self.hash_variant(it.into(), own, Variant { constructor: Constructor::None, name: self.short_name_of_adt(id), number: Number::After(0), is_open: false }, to)?;
             }
             AdtId::EnumId(it) => {
                 let variants = &it.enum_variants(self.db).variants;
@@ -207,7 +207,7 @@ impl<'db> World<'db> {
                     };
                     after = if matches!(number, Number::Written) { 1 } else { after + 1 };
                     let is_open: bool = AttrFlags::query(self.db, (*variant).into()).contains(AttrFlags::NON_EXHAUSTIVE);
-                    self.hash_variant((*variant).into(), path, constructor_of(*shape), name.as_str(), number, is_open, to)?;
+                    self.hash_variant((*variant).into(), path, Variant { constructor: constructor_of(*shape), name: name.as_str(), number, is_open }, to)?;
                 }
             }
         }
@@ -219,7 +219,8 @@ impl<'db> World<'db> {
         Some(hasher.finish())
     }
 
-    fn hash_variant(&self, id: VariantId, path: Print, constructor: Constructor, name: &str, number: Number, is_open: bool, to: &mut StableSipHasher128) -> Option<()> {
+    fn hash_variant(&self, id: VariantId, path: Print, variant: Variant<'_>, to: &mut StableSipHasher128) -> Option<()> {
+        let Variant { constructor, name, number, is_open } = variant;
         path.hash(to);
         match constructor {
             Constructor::None => to.write_u8(0),
@@ -352,6 +353,16 @@ fn constructor_of(shape: FieldsShape) -> Constructor {
         FieldsShape::Tuple => Constructor::Function,
         FieldsShape::Unit => Constructor::Constant,
     }
+}
+
+/// What rustc's `VariantDef` says of a variant, or of a struct as its own only
+/// one.
+struct Variant<'a> {
+    constructor: Constructor,
+    name: &'a str,
+    number: Number,
+    /// `#[non_exhaustive]`
+    is_open: bool,
 }
 
 /// A variant's number: written in the source, or this many after the last one

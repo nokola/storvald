@@ -5,7 +5,7 @@
 
 use std::io::{Error, ErrorKind, Read, Write};
 
-use crate::message::{Change, Data, DataKind, FromPlayer, Function, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
+use crate::message::{AtPanic, Change, Data, DataKind, DropAtPanic, FromPlayer, Function, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -213,7 +213,9 @@ macro_rules! structs {
 
 structs! {
     Change { number, libraries, functions, data, convert }
-    Function { name, code, links, unwind, file, lines }
+    Function { name, code, links, unwind, at_panic, file, lines }
+    AtPanic { calls, drops }
+    DropAtPanic { at, behind, extra_at, flag_at, function, then }
     Data { name, kind, bytes, align, links, init }
     Link { at, kind, to, add }
     Panic { message, file, line, calls }
@@ -249,7 +251,7 @@ macro_rules! enums {
 enums! {
     ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit }
     FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why } }
-    Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at } }
+    Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
     Target { 0 Function(name), 1 Data(name), 2 Compiled(name), 3 Foreign(name) }
@@ -261,12 +263,13 @@ mod tests {
 
     fn change() -> ToPlayer {
         let link: Link = Link { at: 7, kind: LinkKind::Relative32, to: Target::Compiled("_RNvC1a1b".into()), add: -4 };
+        let at_panic: AtPanic = AtPanic { calls: vec![(3, 0)], drops: vec![DropAtPanic { at: -8, behind: Some(16), extra_at: None, flag_at: Some(-9), function: "drop".into(), then: None }] };
         ToPlayer::Change(Change {
             number: 9,
             libraries: vec!["winmm".into()],
             functions: vec![
-                Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), file: "src/main.rs".into(), lines: vec![(0, 3), (2, 4)] },
-                Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28 }, file: String::new(), lines: vec![] },
+                Function { name: "app::main".into(), code: vec![1, 2, 3], links: vec![link.clone()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![(0, 3), (2, 4)] },
+                Function { name: "b".into(), code: vec![], links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: String::new(), lines: vec![] },
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16], align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],

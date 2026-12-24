@@ -129,6 +129,7 @@ impl<'db> Builder<'db> {
         self.in_scope(|builder| {
             let future: LocalId = builder.future_of(value)?;
             let again: BlockId = builder.new_block();
+            builder.made.blocks[again.0 as usize].start_at_panic = builder.at_panic();
             builder.goto(again);
             builder.start(again);
             let answer: LocalId = builder.poll(future, output)?;

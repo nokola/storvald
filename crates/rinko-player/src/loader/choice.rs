@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::links;
 use crate::message::{Change, Data, DataKind, Function, Target};
 
 /// A table of functions may grow by this and still be written over in place:
@@ -143,7 +144,9 @@ impl Known {
             }
             for link in new.get(name).or_else(|| self.functions.get(name).map(|known| &known.function)).into_iter().flat_map(|function| &function.links) {
                 match &link.to {
-                    Target::Function(name) => to_follow.push(name),
+                    // One whose address is taken is not called: a constant's
+                    // code can't call through a pointer.
+                    Target::Function(name) if links::is_call(link.kind) => to_follow.push(name),
                     Target::Data(name) => _ = uses.data.insert(name.clone()),
                     _ => {}
                 }

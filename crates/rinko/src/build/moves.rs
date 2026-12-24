@@ -65,6 +65,10 @@ impl State {
         has_bit(&self.may_lack, path)
     }
 
+    pub fn apply(&mut self, paths: &MovePaths<'_>, change: Change) {
+        paths.for_each_inside(change.path, &mut |path| self.set(path, change.holds));
+    }
+
     fn set(&mut self, path: PathId, holds: bool) {
         let (word, bit) = (path.0 as usize / 64, 1u64 << (path.0 % 64));
         let (on, off) =
@@ -278,6 +282,7 @@ fn parts_of<'db>(
 /// The state at the end of each block, before its end does anything.
 pub struct Flow {
     /// By block. `None`: no way leads there.
+    at_start: Vec<Option<State>>,
     at_end: Vec<Option<State>>,
     /// Of all blocks, one after the other.
     changes: Vec<Change>,
@@ -290,7 +295,7 @@ impl Flow {
     /// where there is no loop.
     pub fn new<'db>(types: &Types<'db>, made: &Made<'db>, paths: &MovePaths<'db>, order: &[BlockId]) -> Flow {
         let count: usize = made.blocks.len();
-        let mut flow = Flow { at_end: vec![None; count], changes: Vec::new(), ranges: vec![0..0; count] };
+        let mut flow = Flow { at_start: Vec::new(), at_end: vec![None; count], changes: Vec::new(), ranges: vec![0..0; count] };
         for &block in order {
             let from: usize = flow.changes.len();
             paths.add_changes(types, &made.blocks[block.0 as usize], &mut flow.changes);
@@ -327,7 +332,12 @@ impl Flow {
                 });
             }
         }
+        flow.at_start = at_start;
         flow
+    }
+
+    pub fn at_start(&self, block: BlockId) -> Option<&State> {
+        self.at_start[block.0 as usize].as_ref()
     }
 
     pub fn at_end(&self, block: BlockId) -> Option<&State> {
@@ -344,13 +354,9 @@ impl Flow {
         let end = made.blocks[block.0 as usize].steps.len() as u32;
         let changes: &[Change] = &self.changes[self.ranges[block.0 as usize].clone()];
         let (before, after) = changes.split_at(changes.partition_point(|change| change.step < end));
-        for change in before {
-            paths.for_each_inside(change.path, &mut |path| state.set(path, change.holds));
-        }
+        before.iter().for_each(|&change| state.apply(paths, change));
         self.at_end[block.0 as usize] = Some(state.clone());
-        for change in after {
-            paths.for_each_inside(change.path, &mut |path| state.set(path, change.holds));
-        }
+        after.iter().for_each(|&change| state.apply(paths, change));
     }
 }
 

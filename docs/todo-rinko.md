@@ -117,6 +117,9 @@ functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
 names would. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
+Rinko runs a project live on Linux too (GitHub's first run of `rinko.yml`,
+2026-12-23: a save, new code, the value kept). macOS waits for a free Mac.
+
 rustc's own programs: 2,494 of the 2,537 that build here pass (2026-12-23,
 evening). 29 are refused (most need `asm!`), 11 print something else, 2 crash
 (an array larger than its thread's stack; what is left of an array in an
@@ -530,7 +533,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 2 | Rinko writes its own steps from rust-analyzer's types. It does not use rust-analyzer's MIR | That MIR never says when a value is moved, and drops temporaries at the end of the block: `if a.borrow().is_empty() { a.borrow_mut() }` would panic | not advised |
   | 3 | No bridge crate (RK5). Live code calls rustc's functions by their symbols, with rustc's own calling convention, and makes generic ones from their source | A bridge would be thousands of small functions to build and keep in step; rustc already exports every function that generic code needs | a wrapper crate, as RK5 describes |
   | 4 | `Program` keeps the app's state behind a `Box` | The compiled TurboDot then runs any project's state without knowing its size | one field |
-  | 5 | A panic in live code drops only what matters in the functions it passes: guards, `Rc`, files, the app's own `Drop`. Plain memory (`String`, `Vec<u8>`) is leaked. Not built yet: today nothing is dropped | It is a table beside each function that the unwind reads, no machine code. Without it a `RefCell` borrowed at the panic stays borrowed for good | - |
+  | 5 | A panic in live code drops only what matters in the functions it passes: guards, `Rc`, files, the app's own `Drop`. Plain memory (`String`, `Vec<u8>`) is leaked. Built 2026-12-23 | It is a table beside each function that the unwind reads, no machine code. Without it a `RefCell` borrowed at the panic stays borrowed for good | - |
   | 6 | Rinko and the program talk over a loopback connection with a secret word | The same way works for a phone on a cable | another pipe, one file |
   | 7 | An edit inside one function's body makes that function again and nothing else. Any other edit makes all code again that has to do with the project, and sends what differs | Simple, and sure: nothing has to know which function reads which field | finer rules in `project/change.rs` |
   | 8 | A change that reaches further than one function goes in whole or waits: with a mistake anywhere in it the program runs on as it was | A new parameter without its new argument would crash | one `if` in `Project::update` |
@@ -543,7 +546,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 15 | In a program that runs live, a panic in the project's code stops that code, not the program: the picture stays, with a box over it that says what happened. The next save goes on. A project's own tests fail as always | You see where it was, and lose nothing | `live/code_state.rs` |
   | 16 | `turbodot` names `rinko-player` as a dependency (only its feature `live` uses it), so the next release on crates.io publishes `rinko-player` before `turbodot` | crates.io takes no crate that names one it does not have | - |
   | 17 | **Run live** on a run that is over starts it again. **Stop** ends the app and Rinko; when the app hangs, the first press ends only the function that hangs | - | `live_run.rs` |
-  | 18 | The line about **Run live** in `CHANGELOG.md` waits until Storvald comes with Rinko; until then no button shows on a PC without it | People would look for a button they don't have | - |
+  | 18 | The line about **Run live** in `CHANGELOG.md` waited until Storvald comes with Rinko, which it does since 2026-12-23 | People would have looked for a button they don't have | - |
   | 19 | A future that waits goes on with its old code to its end when an edit changed what it keeps; one that keeps a value of a changed struct starts the program again | Nobody can reach into it to convert the value | - |
   | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder (being built) | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
   | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two mends of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |

@@ -69,7 +69,13 @@ impl<'db> World<'db> {
 
     pub fn resolve_static(&self, id: StaticId) -> Result<ResolvedStatic, Refusal> {
         if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
-            return Ok(ResolvedStatic::Foreign(source::link_name(&id.lookup(self.db).source(self.db).value)));
+            let name: String = source::link_name(&id.lookup(self.db).source(self.db).value);
+            if self.is_live(id.krate(self.db))
+                && let Some(live) = self.exported_static(&name)
+            {
+                return self.resolve_static(live);
+            }
+            return Ok(ResolvedStatic::Foreign(name));
         }
         let name: String = self.static_name(id);
         if self.is_live(id.krate(self.db)) {

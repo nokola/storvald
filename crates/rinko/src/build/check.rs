@@ -14,6 +14,7 @@ use hir_ty::next_solver::infer::DbInternerInferExt;
 use hir_ty::next_solver::{DbInterner, Ty, TyKind, TypingMode};
 use rustc_type_ir::inherent::IntoKind;
 
+use super::cleanups;
 use super::moves::{for_each_operand, for_each_target};
 use super::types::Types;
 use crate::steps::*;
@@ -131,9 +132,12 @@ impl<'db> Checker<'_, 'db> {
     }
 
     fn pass(&mut self, block: u32, known: &mut Known<'db>) {
-        let Block { steps, end, .. } = &self.steps.blocks[block as usize];
+        let Block { steps, end, end_at_panic, .. } = &self.steps.blocks[block as usize];
         for step in steps {
             let StepKind::Set { to, value } = &step.kind else { continue };
+            if cleanups::can_step_panic(&mut step.kind.clone()) {
+                self.at_panic(step.at_panic, known);
+            }
             for_each_operand(value, &mut |operand| self.operand(operand, block, known));
             match value {
                 Value::Address(place) | Value::Len(place) => self.read(place, "its address was taken", known),
@@ -151,6 +155,7 @@ impl<'db> Checker<'_, 'db> {
                 for arg in args {
                     self.operand(arg, block, known);
                 }
+                self.at_panic(*end_at_panic, known);
                 if then.is_some() {
                     self.set(to, known);
                 }
@@ -163,10 +168,56 @@ impl<'db> Checker<'_, 'db> {
                     }
                 }
                 known.lose(place, block);
+                self.at_panic(*end_at_panic, known);
             }
             End::Return => self.at_return(known),
             End::Goto(_) | End::Unreachable { .. } => {}
         }
+    }
+
+    /// A panic here drops what is there: no more, and nothing twice. And no
+    /// less, where someone could tell.
+    fn at_panic(&mut self, first: Option<CleanupId>, known: &Known<'db>) {
+        let mut listed: Vec<LocalId> = Vec::new();
+        let mut next: Option<CleanupId> = first;
+        while let Some(id) = next {
+            let Cleanup { place, flag, then, .. } = &self.steps.cleanups[id.0 as usize];
+            if flag.is_none() {
+                self.drop_all(place, known);
+            }
+            listed.push(place.local);
+            next = *then;
+        }
+        for (index, &may_hold) in known.may_hold.iter().enumerate().skip(1) {
+            let local = LocalId(index as u32);
+            let mut touched = known.gone.iter().map(|(gone, _)| gone).chain(&known.empty);
+            let is_left: bool = may_hold
+                && known.is_set[index]
+                && !listed.contains(&local)
+                && !touched.any(|place| place.local == local)
+                && !self.is_taken_apart(local);
+            if is_left && self.types.has_effect_when_dropped(self.steps.local(local).ty) {
+                let place: String = self.text(&Place::of(local));
+                self.faults.push(format!("{place}: a panic leaves it behind"));
+            }
+        }
+    }
+
+    /// Whether something moves out of a variant of this enum. What is left of
+    /// it then stays behind.
+    fn is_taken_apart(&self, local: LocalId) -> bool {
+        let is_part = |operand: &Operand<'db>| match operand {
+            Operand::Move(place) => place.local == local && place.path.iter().any(|part| matches!(part, Part::Variant(_))),
+            Operand::Copy(_) | Operand::Constant(_) => false,
+        };
+        let steps = self.steps.blocks.iter().flat_map(|block| &block.steps);
+        let mut found: bool = false;
+        for step in steps {
+            if let StepKind::Set { value, .. } = &step.kind {
+                for_each_operand(value, &mut |operand| found |= is_part(operand));
+            }
+        }
+        found
     }
 
     fn operand(&mut self, operand: &Operand<'db>, block: u32, known: &mut Known<'db>) {

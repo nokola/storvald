@@ -14,6 +14,7 @@ mod assign;
 mod built_in;
 mod calls;
 pub mod check;
+mod cleanups;
 mod closures;
 mod constants;
 mod coroutines;
@@ -167,6 +168,9 @@ pub(crate) struct Made<'db> {
     /// What a closure's body reads of the function around it.
     pub captures: Option<closures::Captures<'db>>,
     pub closures: Vec<BodyKey<'db>>,
+    /// Up to `drops::settle` every list has all that its scopes have, moved or
+    /// not.
+    pub cleanups: Vec<Cleanup<'db>>,
     /// Places that a value with something to drop was moved out of.
     pub moved: Vec<Place<'db>>,
     /// The targets of `(a, b.c) = …`, each with the place of its new value.
@@ -194,6 +198,9 @@ pub(crate) struct OpenBlock<'db> {
     pub steps: Vec<Step<'db>>,
     pub end: Option<End<'db>>,
     pub end_span: Span,
+    pub end_at_panic: Option<CleanupId>,
+    /// Only for a loop's start: `Block::end_at_panic` of the ways back to it.
+    pub start_at_panic: Option<CleanupId>,
     /// No way leads here: it holds what follows a `return` or a `break`. Its
     /// steps are left out.
     is_dead: bool,
@@ -201,7 +208,7 @@ pub(crate) struct OpenBlock<'db> {
 
 impl<'db> OpenBlock<'db> {
     fn new(is_dead: bool) -> OpenBlock<'db> {
-        OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), is_dead }
+        OpenBlock { steps: Vec::new(), end: None, end_span: Span::default(), end_at_panic: None, start_at_panic: None, is_dead }
     }
 
     fn ending(end: End<'db>) -> OpenBlock<'db> {
@@ -223,6 +230,7 @@ impl<'db> Made<'db> {
             by_reference: Vec::new(),
             captures: None,
             closures: Vec::new(),
+            cleanups: Vec::new(),
             moved: Vec::new(),
             targets: None,
             is_constant: false,
@@ -385,23 +393,17 @@ impl<'db> Builder<'db> {
     pub(crate) fn finish(&mut self) -> Done<Steps<'db>> {
         let mut made: Made<'db> = self.take_made();
         let flag_count: usize = drops::settle(&self.types, &mut made).map_err(|what| self.refuse(what))?;
-        self.finished(made.locals, made.param_count, made.blocks, made.closures, flag_count)
+        self.finished(made, flag_count)
     }
 
     fn take_made(&mut self) -> Made<'db> {
         mem::replace(&mut self.made, Made::new())
     }
 
-    fn finished(
-        &mut self,
-        locals: Vec<Local<'db>>,
-        param_count: usize,
-        blocks: Vec<OpenBlock<'db>>,
-        closures: Vec<BodyKey<'db>>,
-        flag_count: usize,
-    ) -> Done<Steps<'db>> {
-        let blocks: Vec<Block<'db>> = tidy::tidy(blocks).map_err(|what| self.refuse(what))?;
-        let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups: Vec::new() };
+    fn finished(&mut self, made: Made<'db>, flag_count: usize) -> Done<Steps<'db>> {
+        let Made { locals, param_count, blocks, closures, cleanups, .. } = made;
+        let blocks: Vec<Block<'db>> = tidy::tidy(blocks, !cleanups.is_empty()).map_err(|what| self.refuse(what))?;
+        let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups };
         steps.closures.dedup();
         include::fill_lengths(self.types.interner(), &mut steps, &self.included_lengths);
         self.refuse_unknown_types(&steps)?;
@@ -507,12 +509,13 @@ impl<'db> Builder<'db> {
         self.made.blocks[self.made.current.0 as usize].is_dead
     }
 
-    pub fn push(&mut self, kind: StepKind<'db>) {
+    pub fn push(&mut self, mut kind: StepKind<'db>) {
         if self.is_dead() {
             return;
         }
         let span: Span = self.span();
-        self.made.blocks[self.made.current.0 as usize].steps.push(Step::new(kind, span));
+        let at_panic: Option<CleanupId> = if cleanups::can_step_panic(&mut kind) { self.at_panic() } else { None };
+        self.made.blocks[self.made.current.0 as usize].steps.push(Step { kind, span, at_panic });
     }
 
     pub fn set(&mut self, to: Place<'db>, value: Value<'db>) {
@@ -528,6 +531,14 @@ impl<'db> Builder<'db> {
     /// Ends the current block. The caller goes on with `start` or `stop`.
     pub fn end(&mut self, end: End<'db>) {
         let span: Span = self.span();
+        self.end_from(span, end);
+    }
+
+    /// As `end`, for one that comes from another place than `here`.
+    pub fn end_from(&mut self, span: Span, mut end: End<'db>) {
+        if cleanups::can_end_panic(&mut end) {
+            self.made.blocks[self.made.current.0 as usize].end_at_panic = self.at_panic();
+        }
         self.end_at(self.made.current, end, span);
     }
 

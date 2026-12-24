@@ -4,10 +4,21 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use windows_sys::Win32::System::Diagnostics::Debug::{IMAGE_RUNTIME_FUNCTION_ENTRY, IMAGE_RUNTIME_FUNCTION_ENTRY_0, RtlAddGrowableFunctionTable, RtlDeleteGrowableFunctionTable, RtlGrowFunctionTable};
+use windows_sys::Win32::System::Diagnostics::Debug::{DISPATCHER_CONTEXT, EXCEPTION_RECORD, IMAGE_RUNTIME_FUNCTION_ENTRY, IMAGE_RUNTIME_FUNCTION_ENTRY_0, RtlAddGrowableFunctionTable, RtlDeleteGrowableFunctionTable, RtlGrowFunctionTable};
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
 
+use super::Around;
+use crate::cleanup;
 use crate::message::Unwind;
+
+/// In the first byte of an `UNWIND_INFO` (`UNW_FLAG_UHANDLER`).
+const HAS_UNWIND_HANDLER: u8 = 2 << 3;
+
+/// In an exception's flags (`EXCEPTION_UNWINDING`, `EXCEPTION_EXIT_UNWIND`).
+const IS_ON_THE_WAY_OUT: u32 = 2 | 4;
+
+/// A handler's answer (`ExceptionContinueSearch`).
+const GO_ON: i32 = 1;
 
 /// No function takes less room than this.
 const MIN_FUNCTION_BYTES: usize = 16;
@@ -30,14 +41,36 @@ pub struct UnwindTable {
 // SAFETY: the entries belong to the table alone.
 unsafe impl Send for UnwindTable {}
 
-/// The bytes that `add` wants to find beside the code. Empty: the function
-/// has none, because it leaves the stack as it is.
-pub fn data_of(unwind: &Unwind, _function: usize) -> Result<Vec<u8>, String> {
-    match unwind {
-        Unwind::None => Ok(Vec::new()),
-        Unwind::Windows(info) => Ok(info.clone()),
-        Unwind::EhFrame { .. } => Err("the unwind data is another system's".into()),
+/// The bytes that `add` wants to find beside the code, the `list` of what a
+/// panic drops at their end. Empty: the function has none, because it leaves
+/// the stack as it is.
+pub fn data_of(unwind: &Unwind, list: &[u8], around: &Around) -> Result<Vec<u8>, String> {
+    let info: &Vec<u8> = match unwind {
+        Unwind::None => return Ok(Vec::new()),
+        Unwind::Windows(info) => info,
+        Unwind::EhFrame { .. } => return Err("the unwind data is another system's".into()),
+    };
+    let mut data: Vec<u8> = info.clone();
+    if !list.is_empty() {
+        *data.first_mut().ok_or("the unwind data is broken")? |= HAS_UNWIND_HANDLER;
+        data.extend_from_slice(&((around.handler - around.region) as u32).to_ne_bytes());
+        data.extend_from_slice(list);
     }
+    Ok(data)
+}
+
+/// Windows calls it for each function with a list that a panic passes, twice:
+/// to ask whether it stops there, and on the way out.
+pub unsafe extern "C" fn clean_up(why: *const EXCEPTION_RECORD, frame: *mut u8, _registers: *const c_void, at: *const DISPATCHER_CONTEXT) -> i32 {
+    // SAFETY: Windows fills both in. The list is what follows the handler's
+    // address in the function's unwind data.
+    unsafe {
+        if (*why).ExceptionFlags & IS_ON_THE_WAY_OUT != 0 {
+            let function: usize = (*at).ImageBase as usize + (*(*at).FunctionEntry).BeginAddress as usize;
+            cleanup::run((*at).HandlerData.cast(), (*at).ControlPc as usize - function, frame);
+        }
+    }
+    GO_ON
 }
 
 impl UnwindTable {

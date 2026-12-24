@@ -98,6 +98,7 @@ pub struct Function {
     pub code: Vec<u8>,
     pub links: Vec<Link>,
     pub unwind: Unwind,
+    pub at_panic: AtPanic,
     /// The source file, for a panic's trace. Empty: none.
     pub file: String,
     /// From this place in the code on, the source line. Sorted.
@@ -112,7 +113,43 @@ pub enum Unwind {
     Windows(Vec<u8>),
     /// Linux and Mac: an `.eh_frame` with one entry. The 8 bytes at
     /// `function_at` get the function's address.
-    EhFrame { bytes: Vec<u8>, function_at: u32 },
+    ///
+    /// `cleanup_at`, for a function with something in `at_panic`: the place
+    /// for the address of the player's handler, and the one for its list's.
+    EhFrame { bytes: Vec<u8>, function_at: u32, cleanup_at: Option<(u32, u32)> },
+}
+
+/// What a function holds that has to be dropped when a panic passes it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AtPanic {
+    /// Calls that a panic can come out of, by the place in the code they
+    /// return to, and which of `drops` is the first one there.
+    ///
+    /// WARNING: Windows takes `add rsp, …; ret` behind a call for the
+    /// function's end, where nothing is left to drop. Another instruction has
+    /// to stand between.
+    pub calls: Vec<(u32, u32)>,
+    pub drops: Vec<DropAtPanic>,
+}
+
+/// One value to drop.
+///
+/// Its places count from the stack pointer at the call. On Windows, where the
+/// unwind data names a frame register: from the place that one gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DropAtPanic {
+    /// Where the value is.
+    pub at: i32,
+    /// `at` has an address, and the value is so many bytes behind that.
+    pub behind: Option<u32>,
+    /// Where a second word for the function is: a slice's length.
+    pub extra_at: Option<i32>,
+    /// Where a byte is that is 0 when there is no value now.
+    pub flag_at: Option<i32>,
+    /// A live function `extern "C" fn(*mut u8, usize)`, or without the second.
+    pub function: String,
+    /// The one after it: an earlier one in the list.
+    pub then: Option<u32>,
 }
 
 /// Bytes the code reads or writes: a constant, a static, a table of functions.

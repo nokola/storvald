@@ -62,6 +62,8 @@ pub enum What<'db> {
     /// Drops the value behind a `*mut` to this type. Of an `async` block's
     /// future its source has the steps (`steps::Coroutine::at_drop`).
     Drop(Ty<'db>),
+    /// The same without the type's own `Drop`: only what its fields hold.
+    DropParts(Ty<'db>),
     /// `Clone::clone` of a type whose copy the compiler writes: a tuple, an
     /// array, a closure.
     Clone(Ty<'db>),
@@ -190,7 +192,13 @@ impl<'db> World<'db> {
     /// As `resolve`, for a function pointer: always something that has an
     /// address, and that is called as its type says.
     pub fn resolve_for_pointer(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
-        Ok(self.without_location(self.resolve_as(id, args, true)?))
+        let found: Resolved<'db> = self.resolve_as(id, args, true)?;
+        // An `extern` block's own function can stand for a live one. Its place
+        // is the one that counts.
+        if matches!(id.lookup(self.db).container, ItemContainerId::ExternBlockId(_)) && matches!(found, Resolved::Made(_)) && self.is_track_caller(id) {
+            return Ok(Resolved::Made(Instance::new(What::WithoutLocation(id), args)));
+        }
+        Ok(self.without_location(found))
     }
 
     /// As `resolve`, for an entry of a table. `id`: the trait's function.
@@ -236,6 +244,7 @@ impl<'db> World<'db> {
             Either::Left(_) => match self.resolve_builtin(of, id, this, args)? {
                 Some(found) => Ok(found),
                 None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
+                None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
                 None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
             },
         }
@@ -250,7 +259,13 @@ impl<'db> World<'db> {
         }
         if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
             let source = id.lookup(self.db).source(self.db);
-            return Resolved::Foreign { name: source::link_name(&source.value), instance };
+            let name: String = source::link_name(&source.value);
+            if self.is_live(id.krate(self.db))
+                && let Some(live) = self.exported_function(&name)
+            {
+                return Resolved::Made(live);
+            }
+            return Resolved::Foreign { name, instance };
         }
         if QUESTIONS.contains(&signature.name.as_str()) && self.is_in_core_mem(id) {
             return Resolved::Intrinsic { name: signature.name.as_str().to_string(), instance, fallback: true };
@@ -430,7 +445,7 @@ impl<'db> World<'db> {
                 rust((0..count as u32).map(|field| self.field_type(ty, of, field)).collect::<Result<_, _>>()?, ty)
             }
             What::Main(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.i32) },
-            What::Drop(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
+            What::Drop(ty) | What::DropParts(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
             What::Clone(ty) => rust(vec![reference(ty, Mutability::Not)], ty),
             What::Derived { id, method } => self.signature_of_derived(id, method, instance.args)?,
             What::Const(_) | What::Static(_) | What::Promoted { .. } => rust(vec![Ty::new_ptr(interner, types.u8, Mutability::Mut)], types.unit),

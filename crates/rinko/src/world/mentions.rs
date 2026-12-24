@@ -31,7 +31,7 @@ impl<'db> World<'db> {
         let mut walk = Walk { world: self, found: Mentions::default(), futures: FxHashSet::default() };
         let _ = instance.args.visit_with(&mut walk);
         match instance.what {
-            What::CallThroughPointer(ty) | What::Drop(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
+            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::Clone(ty) => _ = walk.visit_ty(ty),
             What::Closure(id) | What::ClosureByValue(id) => walk.closure(id.loc(self.db).owner),
             What::Poll(id) => walk.future(id, instance.args),
             What::Constructor(id) => walk.of_crate(id.module(self.db).krate(self.db)),

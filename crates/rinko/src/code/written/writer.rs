@@ -12,23 +12,33 @@ pub(super) struct Writer<'a, 'db> {
     pub world: &'a World<'db>,
     locals: Vec<Local<'db>>,
     param_count: usize,
-    /// A block without an end is not written yet.
-    blocks: Vec<(Vec<Step<'db>>, Option<End<'db>>)>,
+    blocks: Vec<Open<'db>>,
     /// Where the next step goes.
     current: BlockId,
+    cleanups: Vec<Cleanup<'db>>,
+    /// What a panic out of the next calls has to drop.
+    pub at_panic: Option<CleanupId>,
+}
+
+#[derive(Default)]
+struct Open<'db> {
+    steps: Vec<Step<'db>>,
+    /// `None`: it is not written yet.
+    end: Option<End<'db>>,
+    at_panic: Option<CleanupId>,
 }
 
 impl<'a, 'db> Writer<'a, 'db> {
     pub fn new(world: &'a World<'db>, params: &[Ty<'db>], returns: Ty<'db>) -> Writer<'a, 'db> {
         let types = std::iter::once(returns).chain(params.iter().copied());
-        Writer { world, locals: types.map(|ty| Local { ty, name: None }).collect(), param_count: params.len(), blocks: vec![(Vec::new(), None)], current: START }
+        Writer { world, locals: types.map(|ty| Local { ty, name: None }).collect(), param_count: params.len(), blocks: vec![Open::default()], current: START, cleanups: Vec::new(), at_panic: None }
     }
 
     /// The function's end is where its last step is.
     pub fn finish(mut self) -> Steps<'db> {
         self.end(End::Return);
-        let blocks = self.blocks.into_iter().map(|(steps, end)| Block { steps, end: end.unwrap_or(End::Unreachable { why: None }), end_span: Span::default(), end_at_panic: None });
-        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new() }
+        let blocks = self.blocks.into_iter().map(|open| Block { steps: open.steps, end: open.end.unwrap_or(End::Unreachable { why: None }), end_span: Span::default(), end_at_panic: open.at_panic });
+        Steps { locals: self.locals, param_count: self.param_count, blocks: blocks.collect(), flag_count: 0, closures: Vec::new(), cleanups: self.cleanups }
     }
 
     /// Parameter `index`, from 0.
@@ -46,11 +56,25 @@ impl<'a, 'db> Writer<'a, 'db> {
     }
 
     pub fn set(&mut self, to: Place<'db>, value: Value<'db>) {
-        self.blocks[self.current.0 as usize].0.push(Step::new(StepKind::Set { to, value }, Span::default()));
+        self.blocks[self.current.0 as usize].steps.push(Step::new(StepKind::Set { to, value }, Span::default()));
+    }
+
+    /// Something to drop at a panic, before `then`. Only a value that anyone
+    /// misses.
+    pub fn cleanup(&mut self, place: Place<'db>, ty: Ty<'db>, then: Option<CleanupId>) -> Option<CleanupId> {
+        if !self.world.has_effect_when_dropped(ty) {
+            return then;
+        }
+        self.add_cleanup(Cleanup::new(place, None, then))
+    }
+
+    pub fn add_cleanup(&mut self, cleanup: Cleanup<'db>) -> Option<CleanupId> {
+        self.cleanups.push(cleanup);
+        Some(CleanupId(self.cleanups.len() as u32 - 1))
     }
 
     pub fn new_block(&mut self) -> BlockId {
-        self.blocks.push((Vec::new(), None));
+        self.blocks.push(Open::default());
         BlockId(self.blocks.len() as u32 - 1)
     }
 
@@ -60,11 +84,15 @@ impl<'a, 'db> Writer<'a, 'db> {
 
     /// Ends the current block, unless it has its end already.
     pub fn end(&mut self, end: End<'db>) {
-        self.blocks[self.current.0 as usize].1.get_or_insert(end);
+        let at_panic: Option<CleanupId> = self.at_panic.filter(|_| matches!(end, End::Call(_) | End::Drop { .. }));
+        let open: &mut Open<'db> = &mut self.blocks[self.current.0 as usize];
+        if open.end.is_none() {
+            (open.end, open.at_panic) = (Some(end), at_panic);
+        }
     }
 
     /// Ends the current block and goes on in a new one after it.
-    fn end_and_go_on(&mut self, end: impl FnOnce(BlockId) -> End<'db>) {
+    pub fn end_and_go_on(&mut self, end: impl FnOnce(BlockId) -> End<'db>) {
         let next: BlockId = self.new_block();
         self.end(end(next));
         self.go_on_in(next);

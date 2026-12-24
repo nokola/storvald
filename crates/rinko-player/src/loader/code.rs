@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::cleanup;
 use crate::compiled::Found;
 use crate::links::{self, FAR_JUMP_BYTES};
 use crate::message::{Function, LinkKind, Target, Unwind};
-use crate::unwind;
+use crate::regions::Room;
+use crate::unwind::{self, Around};
 
 /// Processors like a function to start here.
 const FUNCTION_ALIGN: usize = 16;
@@ -14,6 +16,7 @@ const FUNCTION_ALIGN: usize = 16;
 /// Functions one behind the other, each with its unwind data, then the jumps
 /// they need to reach what is far away.
 pub struct Code {
+    region: usize,
     start: usize,
     pub bytes: Vec<u8>,
     pub functions: Vec<PlacedFunction>,
@@ -29,14 +32,16 @@ pub struct PlacedFunction {
     pub room_bytes: usize,
     /// Where its unwind data is. `None`: it has none.
     unwind_at: Option<usize>,
+    /// Where the list of what a panic drops is, at the unwind data's end.
+    list_at: usize,
     /// A copy that runs before the change is in place (`Places::early`).
     pub is_early: bool,
 }
 
 impl Code {
-    /// `start`: where the bytes will go.
-    pub fn new(start: usize) -> Code {
-        Code { start, bytes: Vec::new(), functions: Vec::new(), far_jumps: HashMap::new() }
+    /// `room`: where the bytes will go.
+    pub fn new(room: Room) -> Code {
+        Code { region: room.region, start: room.at, bytes: Vec::new(), functions: Vec::new(), far_jumps: HashMap::new() }
     }
 
     /// How much room these functions take at most.
@@ -45,11 +50,12 @@ impl Code {
             .map(|function| {
                 let unwind_bytes: usize = match &function.unwind {
                     Unwind::None => 0,
-                    Unwind::Windows(bytes) | Unwind::EhFrame { bytes, .. } => bytes.len() + unwind::DATA_ALIGN,
+                    Unwind::Windows(bytes) | Unwind::EhFrame { bytes, .. } => bytes.len() + cleanup::list_bytes(&function.at_panic) + unwind::EXTRA_BYTES,
                 };
                 // Each part starts at a place it likes, and each link can need
                 // a jump.
-                function.code.len() + unwind_bytes + 2 * FUNCTION_ALIGN + function.links.len() * FAR_JUMP_BYTES
+                let bytes: usize = function.code.len() + unwind_bytes + 2 * FUNCTION_ALIGN + function.links.len() * FAR_JUMP_BYTES;
+                if function.at_panic.calls.is_empty() { bytes } else { bytes + FAR_JUMP_BYTES }
             })
             .sum()
     }
@@ -59,11 +65,15 @@ impl Code {
         let bytes_before: usize = self.bytes.len();
         let address: usize = self.next_at(FUNCTION_ALIGN);
         self.bytes.extend_from_slice(&function.code);
-        let unwind_data: Vec<u8> = unwind::data_of(&function.unwind, address)?;
-        let unwind_at: Option<usize> = (!unwind_data.is_empty()).then(|| self.next_at(unwind::DATA_ALIGN));
+        let list: Vec<u8> = cleanup::list_of(&function.at_panic)?;
+        let handler: usize = if list.is_empty() { 0 } else { self.far_jump_to(unwind::clean_up as *const () as usize) };
+        let around = Around { region: self.region, function: address, data: self.next_at(unwind::DATA_ALIGN), handler };
+        let unwind_data: Vec<u8> = unwind::data_of(&function.unwind, &list, &around)?;
+        let unwind_at: Option<usize> = (!unwind_data.is_empty()).then_some(around.data);
         self.bytes.extend_from_slice(&unwind_data);
+        let list_at: usize = self.start + self.bytes.len() - list.len();
         let room_bytes: usize = self.bytes.len() - bytes_before;
-        self.functions.push(PlacedFunction { function, address, room_bytes, unwind_at, is_early });
+        self.functions.push(PlacedFunction { function, address, room_bytes, unwind_at, list_at, is_early });
         Ok(address)
     }
 
@@ -82,14 +92,19 @@ impl Code {
     /// early copy or not.
     pub fn link(&mut self, find: impl Fn(&Target, bool) -> Result<Found, String>) -> Result<(), String> {
         for index in 0..self.functions.len() {
-            let PlacedFunction { function, address, is_early, .. } = &self.functions[index];
-            let (function, address, is_early) = (function.clone(), *address, *is_early);
+            let PlacedFunction { function, address, list_at, is_early, .. } = &self.functions[index];
+            let (function, address, list_at, is_early) = (function.clone(), *address, *list_at, *is_early);
             for link in &function.links {
                 if link.at as usize + links::link_bytes(link.kind) > function.code.len() {
                     return Err(format!("a link of `{}` is outside of its code", function.name));
                 }
                 let found: Found = find(&link.to, is_early)?;
                 self.write_link(address - self.start + link.at as usize, link.kind, found, link.add).map_err(|_| format!("{:?} is too far away for `{}`", link.to, function.name))?;
+            }
+            for (index, drop) in function.at_panic.drops.iter().enumerate() {
+                let found: Found = find(&Target::Function(drop.function.clone()), is_early)?;
+                let at: usize = list_at - self.start + cleanup::function_at(&function.at_panic, index);
+                self.bytes[at..at + size_of::<usize>()].copy_from_slice(&found.address.to_ne_bytes());
             }
         }
         Ok(())

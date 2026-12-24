@@ -2,7 +2,7 @@
 //!
 //! Follows `value_and_place.rs` of rustc_codegen_cranelift (MIT or Apache-2.0).
 
-use cranelift_codegen::ir::{InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, Type, Value, types};
+use cranelift_codegen::ir::{InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Type, Value, types};
 
 use super::maker::{Done, Maker};
 use super::pointer::Pointer;
@@ -191,6 +191,11 @@ impl<'db> Maker<'_, 'db> {
         let start: Value = Pointer::stack(slot).address(self);
         let up: Value = self.bcx.ins().iadd_imm_s(start, align_bytes as i64 - 1);
         Ok(Pointer::new(self.bcx.ins().band_imm_s(up, -(align_bytes as i64))))
+    }
+
+    /// Room for a byte or an address.
+    pub fn small_slot(&mut self, size_bytes: u32) -> StackSlot {
+        self.bcx.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, size_bytes, size_bytes.trailing_zeros() as u8))
     }
 
     /// The same bits in a register of another type.

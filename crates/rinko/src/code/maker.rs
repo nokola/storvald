@@ -1,11 +1,12 @@
 //! What every part of making one function's code works with.
 
-use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, Signature, Type, UserExternalNameRef, Value, types};
+use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, Signature, StackSlot, Type, UserExternalNameRef, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 use hir_ty::next_solver::{GenericArgs, Ty};
 use rinko_player::message::{self, Data};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::cleanup::Cleanups;
 use super::spot::Spot;
 use super::target::Target;
 use super::{Bodies, Boxed, Need};
@@ -27,7 +28,7 @@ pub(crate) struct Maker<'a, 'db> {
     /// By `LocalId`.
     pub locals: Vec<Spot<'db>>,
     /// By `FlagId`.
-    pub flags: Vec<Variable>,
+    pub flags: Vec<Flag>,
     /// By `BlockId`.
     pub blocks: Vec<ir::Block>,
     /// By `BlockId`: whether the code so far jumps there.
@@ -43,8 +44,17 @@ pub(crate) struct Maker<'a, 'db> {
     pub span: Span,
     pub links: Links<'db>,
     pub filled: FxHashMap<Ty<'db>, Ty<'db>>,
+    pub cleanups: Cleanups<'db>,
     /// The data of the constants this function has used.
     pub constant_names: FxHashMap<Instance<'db>, String>,
+}
+
+/// Where a drop flag is.
+#[derive(Clone, Copy)]
+pub(crate) enum Flag {
+    InRegister(Variable),
+    /// Where a panic can read it.
+    InMemory(StackSlot),
 }
 
 /// What the function's code refers to by name.
@@ -176,6 +186,9 @@ impl<'db> Maker<'_, 'db> {
         signature.returns.extend(returns.iter().map(|ty| AbiParam::new(*ty)));
         let function: FuncRef = self.function(message::Target::Foreign(name.to_string()), &signature);
         let call = self.bcx.ins().call(function, args);
+        if name.starts_with("rinko_") {
+            self.may_panic(call);
+        }
         self.bcx.inst_results(call).to_vec()
     }
 

@@ -10,7 +10,7 @@ use rinko::build::check::check;
 use rinko::build::build;
 use rinko::steps::{BlockId, Built, DropWhat, End, LocalId, Operand, Place, Step, StepKind, Value};
 
-use source::{bodies, in_source, owner, refusal_of, steps_of};
+use source::{bodies, in_source, owner, refusal_of, steps_of, steps_of_all};
 
 #[test]
 fn a_match_on_many_numbers_is_one_switch() {
@@ -159,4 +159,44 @@ fn trial() {
     for (name, steps) in source::steps_of_all(&std::fs::read_to_string(path).unwrap()) {
         println!("=== {name}\n{steps}");
     }
+}
+
+#[test]
+fn a_panic_drops_what_others_can_see_and_leaves_memory_behind() {
+    let source: &str = "pub fn add(cell: &std::cell::RefCell<u32>, names: Vec<String>, index: usize) -> usize {
+        let mut held = cell.borrow_mut();
+        let copy = names.clone();
+        *held += 1;
+        copy[index].len()
+    }";
+    let steps: String = steps_of(source, "add");
+    let lists: Vec<&str> = steps.lines().filter_map(|line| line.split_once("// at a panic:")).map(|(_, list)| list.trim()).collect();
+    assert!(!lists.is_empty(), "{steps}");
+    assert!(lists.iter().all(|list| *list == lists[0] && list.matches("drop(").count() == 1), "{steps}");
+}
+
+#[test]
+fn a_loop_that_is_told_to_stop_gives_its_locks_back() {
+    let source: &str = "pub fn wait(lock: &std::sync::Mutex<u32>) {
+        let _outer = lock.lock();
+        loop {
+            let _inner = lock.lock();
+        }
+    }";
+    let steps: String = steps_of(source, "wait");
+    let back: &str = steps.lines().rfind(|line| line.contains("goto")).unwrap();
+    assert_eq!(back.matches("drop(").count(), 1, "{steps}");
+}
+
+#[test]
+fn a_futures_flags_outlive_its_waits() {
+    let source: &str = "pub async fn wait(lock: &std::sync::Mutex<u32>, moves: bool) {
+        let guard = lock.lock();
+        if moves { drop(guard); }
+        std::future::ready(1).await;
+        std::future::ready(2).await;
+    }";
+    let steps: String = steps_of_all(source).into_iter().map(|(_, steps)| steps).collect();
+    let (_, keeps) = steps.split_once("keeps").unwrap();
+    assert!(keeps.contains("types") && steps.contains("flag0 = true"), "{steps}");
 }

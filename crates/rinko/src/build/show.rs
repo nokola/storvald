@@ -65,7 +65,17 @@ impl<'a, 'db, T> Shown<'a, 'db, T> {
 
 impl Display for Shown<'_, '_, Steps<'_>> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let Steps { locals, param_count, blocks, flag_count, .. } = self.what;
+        let Steps { locals, param_count, blocks, flag_count, cleanups, .. } = self.what;
+        let at_panic = |mut next: Option<CleanupId>| {
+            let mut text = String::from(if next.is_some() { "  // at a panic:" } else { "" });
+            while let Some(id) = next {
+                let Cleanup { place, flag, then, .. } = &cleanups[id.0 as usize];
+                let flag: String = flag.map(|flag| format!(" if flag{}", flag.0)).unwrap_or_default();
+                text.push_str(&format!(" drop({}){flag}", self.with(place)));
+                next = *then;
+            }
+            text
+        };
         writeln!(f, "{param_count} parameters, {flag_count} flags {{")?;
         for (index, local) in locals.iter().enumerate() {
             let name: String = local.name.as_ref().map_or_else(String::new, |name| format!("  // {name}"));
@@ -74,9 +84,9 @@ impl Display for Shown<'_, '_, Steps<'_>> {
         for (index, block) in blocks.iter().enumerate() {
             writeln!(f, "\n    b{index}: {{")?;
             for step in &block.steps {
-                writeln!(f, "        {};", self.with(&step.kind))?;
+                writeln!(f, "        {};{}", self.with(&step.kind), at_panic(step.at_panic))?;
             }
-            writeln!(f, "        {};\n    }}", self.with(&block.end))?;
+            writeln!(f, "        {};{}\n    }}", self.with(&block.end), at_panic(block.end_at_panic))?;
         }
         writeln!(f, "}}")
     }

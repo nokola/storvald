@@ -30,11 +30,12 @@ struct Touched {
     writes: Vec<(LocalId, bool)>,
 }
 
-/// `never`: locals that each call sets anew.
-pub fn find_kept(made: &mut Made<'_>, never: &[LocalId]) -> KeptLocals {
+/// `never`: locals that each call sets anew. `flags`: by flag, the local that
+/// is a copy of it.
+pub fn find_kept(made: &mut Made<'_>, never: &[LocalId], flags: &[LocalId]) -> KeptLocals {
     let count: usize = made.locals.len();
     let mut borrowed: Set = DenseBitSet::new_empty(count);
-    let touched: Vec<Vec<Touched>> = touched_by_blocks(made, &mut borrowed);
+    let touched: Vec<Vec<Touched>> = touched_by_blocks(made, flags, &mut borrowed);
     let live_after: Vec<Set> = live_after_blocks(made, &touched);
 
     let mut kept: Set = DenseBitSet::new_empty(count);
@@ -62,17 +63,23 @@ fn is_there(made: &Made<'_>, local: usize, wait: &Wait) -> bool {
     local < wait.locals as usize && made.scopes.is_inside(wait.scope, made.homes[local])
 }
 
-fn touched_by_blocks(made: &mut Made<'_>, borrowed: &mut Set) -> Vec<Vec<Touched>> {
+fn touched_by_blocks(made: &mut Made<'_>, flags: &[LocalId], borrowed: &mut Set) -> Vec<Vec<Touched>> {
     let mut all: Vec<Vec<Touched>> = Vec::with_capacity(made.blocks.len());
-    for block in &mut made.blocks {
+    let Made { blocks, cleanups, .. } = made;
+    for block in blocks {
         let mut touched: Vec<Touched> = Vec::with_capacity(block.steps.len() + 1);
         for step in &mut block.steps {
             let mut now = Touched::default();
+            now.add_cleanups(cleanups, step.at_panic, flags);
             places_of_step(&mut step.kind, &mut |place, access| now.add(place, access, borrowed));
             touched.push(now);
         }
         let mut now = Touched::default();
+        now.add_cleanups(cleanups, block.end_at_panic, flags);
         if let Some(end) = &mut block.end {
+            if let End::Drop { flag: Some(flag), .. } = end {
+                now.reads.push(flags[flag.0 as usize]);
+            }
             places_of_end(end, &mut |place, access| now.add(place, access, borrowed));
         }
         touched.push(now);
@@ -95,6 +102,15 @@ impl Touched {
             _ => {}
         }
         self.reads.push(place.local);
+    }
+
+    fn add_cleanups(&mut self, all: &[Cleanup<'_>], mut next: Option<CleanupId>, flags: &[LocalId]) {
+        while let Some(id) = next {
+            let cleanup: &Cleanup<'_> = &all[id.0 as usize];
+            self.reads.push(cleanup.place.local);
+            self.reads.extend(cleanup.flag.map(|flag| flags[flag.0 as usize]));
+            next = cleanup.then;
+        }
     }
 
     /// From the locals that are needed after it to those needed before it.

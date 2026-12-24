@@ -10,12 +10,13 @@ macro_rules! files {
 }
 
 /// Each file, by its path in the crate. Without its tests and license texts.
-const FILES: [(&str, &str); 29] = files! {
+const FILES: [(&str, &str); 30] = files! {
     "Cargo.toml"
     "src/calls.rs"
     "src/calls/none.rs"
     "src/calls/unix.rs"
     "src/calls/windows.rs"
+    "src/cleanup.rs"
     "src/compiled.rs"
     "src/connection.rs"
     "src/encode.rs"

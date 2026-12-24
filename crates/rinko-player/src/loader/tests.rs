@@ -103,6 +103,19 @@ fn a_constant_is_made_after_those_it_is_made_with() {
     assert_eq!(call(&program, "c"), 12);
 }
 
+/// `KEY` is the address of a function that reads `COPY`, which is made of
+/// `KEY`: a `thread_local!` whose value uses it in its own `Drop`.
+#[test]
+fn a_constant_does_not_wait_for_what_a_function_uses_that_it_only_names() {
+    let mut program: Program = Program::new().unwrap();
+    let init_key: Function = Asm::new().keep_arg().store_address_at_kept_arg(function("copy")).end("init of KEY");
+    let init_copy: Function = Asm::new().keep_arg().load(data("KEY")).store_at_kept_arg().end("init of COPY");
+    let key: Data = Data { bytes: vec![0; 8], align: 8, ..made_by("KEY", DataKind::Constant, "init of KEY") };
+    let functions: Vec<Function> = vec![init_key, init_copy, Asm::new().load(data("COPY")).end("copy")];
+    program.apply(change(functions, vec![key, made_by("COPY", DataKind::Constant, "init of COPY")])).unwrap();
+    assert_eq!(call(&program, "copy"), program.function("copy").unwrap() as i32);
+}
+
 #[test]
 fn a_table_is_written_over_in_place() {
     let mut program: Program = Program::new().unwrap();
@@ -171,6 +184,42 @@ fn a_panic_passes_live_code_and_is_caught_above_it() {
     assert_eq!((panic.file.as_str(), panic.line), ("inner.rs", 11));
     let calls: Vec<(&str, &str, u32)> = panic.calls.iter().map(|(name, file, line)| (name.as_str(), file.as_str(), *line)).collect();
     assert_eq!(calls, [("inner", "inner.rs", 11), ("middle", "middle.rs", 11), ("outer", "outer.rs", 11)]);
+}
+
+/// `outer` keeps two numbers on its stack and hands the address of a pair, 9
+/// and 3, to `inner`, which holds the second of it. Each drop appends its number to `DROPPED`. A 0
+/// stands for a value that is not there.
+#[test]
+fn a_panic_drops_what_the_functions_on_its_way_hold() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let mut program: Program = Program::new().unwrap();
+    let outer = |second: i32| {
+        let holds: Asm = Asm::new().keep(1, 32).keep(second, 36).call(function("nothing")).then_drops("drop", 36, None, None);
+        holds.first_arg_is_address_of("THREE").call(function("inner")).then_drops("drop", 32, None, None).then_drops("drop", 36, None, Some(36)).end("outer")
+    };
+    let inner: Function = Asm::new().keep_arg().refuse("why", 3).then_drops("drop", 32, Some(4), None).end("inner");
+    let functions: Vec<Function> = vec![outer(2), inner, Asm::new().end("nothing"), Asm::new().keep_arg().append_to("DROPPED").end("drop"), Asm::new().load(data("DROPPED")).end("dropped")];
+    let [three, dropped] = [([9, 3], "THREE"), ([0, 0], "DROPPED")].map(|(values, name)| Data { bytes: values.map(i32::to_ne_bytes).concat(), init: None, ..made_by(name, DataKind::Static, "") });
+    program.apply(change(functions, vec![three, dropped, text("why", "why")])).unwrap();
+    crate::panics::watch(|_| ());
+    catch_unwind(AssertUnwindSafe(|| call(&program, "outer"))).unwrap_err();
+    assert_eq!(call(&program, "dropped"), 321);
+
+    program.apply(change(vec![outer(0), Asm::new().keep_arg().append_to("DROPPED").append_to("DROPPED").end("drop")], vec![])).unwrap();
+    catch_unwind(AssertUnwindSafe(|| call(&program, "outer"))).unwrap_err();
+    assert_eq!(call(&program, "dropped"), 3_213_311);
+}
+
+#[test]
+fn a_broken_list_of_drops_refuses_the_change() {
+    let mut program: Program = Program::new().unwrap();
+    let drops = |to: &str| Asm::new().call(function("main")).then_drops(to, 32, None, None).end("main");
+    assert_eq!(program.apply(change(vec![drops("nowhere")], vec![])).unwrap_err(), "there is no live function `nowhere`");
+    let mut broken: Function = drops("main");
+    broken.at_panic.drops[0].then = Some(0);
+    assert_eq!(program.apply(change(vec![broken.clone()], vec![])).unwrap_err(), "the list of what a panic drops is broken");
+    broken.at_panic.calls.clear();
+    assert_eq!(program.apply(change(vec![broken], vec![])).unwrap_err(), "a list of drops that no call needs");
 }
 
 type Payload = Box<dyn Any + Send>;

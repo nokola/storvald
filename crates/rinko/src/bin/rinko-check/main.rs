@@ -167,7 +167,7 @@ fn run_all(all: &'static All, db: &RootDatabase, jobs: usize) -> Vec<Outcome> {
             eprintln!("{}: {:?}", outcome.name, outcome.verdict);
         }
         outcomes.push(outcome);
-        if outcomes.len() % 500 == 0 {
+        if outcomes.len().is_multiple_of(500) {
             eprintln!("{} of {} after {:.1?}", outcomes.len(), all.programs.len(), started.elapsed());
         }
     }

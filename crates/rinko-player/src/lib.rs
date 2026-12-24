@@ -14,6 +14,7 @@
 //! ```
 
 mod calls;
+mod cleanup;
 pub mod compiled;
 mod connection;
 pub mod encode;

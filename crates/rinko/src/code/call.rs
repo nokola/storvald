@@ -204,7 +204,7 @@ impl<'db> Maker<'_, 'db> {
         if let Some(space) = space {
             return self.store(to, &Held::at(space, returned.clone()));
         }
-        let held: Held<'db> = self.from_registers(returns, returned, &results)?;
+        let held: Held<'db> = self.gathered(returns, returned, &results)?;
         match returns {
             Pass::Address(_) => Ok(()),
             _ => self.store(to, &held),
@@ -222,6 +222,7 @@ impl<'db> Maker<'_, 'db> {
                 self.bcx.ins().call_indirect(signature, address, values)
             }
         };
+        self.may_panic(call);
         self.bcx.inst_results(call).to_vec()
     }
 
@@ -286,7 +287,7 @@ impl<'db> Maker<'_, 'db> {
     }
 
     /// A value a function gave back, or got, in registers.
-    fn from_registers(&mut self, pass: &Pass, of: &TypeLayout<'db>, values: &[Value]) -> Done<Held<'db>> {
+    fn gathered(&mut self, pass: &Pass, of: &TypeLayout<'db>, values: &[Value]) -> Done<Held<'db>> {
         Ok(match (pass, values) {
             (Pass::One(_), [value]) => Held::one(*value, of.clone()),
             (Pass::Two(..), [first, second]) => Held::two(*first, *second, of.clone()),
@@ -371,7 +372,7 @@ impl<'db> Maker<'_, 'db> {
                 Pass::Two(..) => Held::two(next(self)?, next(self)?, of.clone()),
                 Pass::Pieces(pieces) => {
                     let values: Vec<Value> = pieces.iter().map(|_| next(self)).collect::<Done<_>>()?;
-                    self.from_registers(pass, of, &values)?
+                    self.gathered(pass, of, &values)?
                 }
             });
         }

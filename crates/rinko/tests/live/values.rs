@@ -70,15 +70,23 @@ fn convert_held(name: &str, old: Layout, new: Layout, convert: &mut dyn FnMut(*m
 }
 "#;
 
+/// Leaves a file alone that has this text already: cargo builds the crate again
+/// after a write, while another test may be reading what it built before.
+fn write_new(file: &Path, text: &str) {
+    if std::fs::read_to_string(file).ok().as_deref() != Some(text) {
+        std::fs::write(file, text).unwrap();
+    }
+}
+
 impl Live {
     /// A program that `WINDOW` runs.
     pub fn start_in_window(name: &str, source: &str) -> Live {
         let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-window");
         std::fs::create_dir_all(folder.join("src")).unwrap();
         let player: String = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rinko-player").display().to_string();
-        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"window\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[package.metadata.rinko]\nrun = \"run\"\nconvert = \"convert\"\n\n[dependencies]\nrinko-player = {{ path = '{player}' }}\n\n[workspace]\n")).unwrap();
-        std::fs::write(folder.join("src/lib.rs"), WINDOW).unwrap();
-        std::fs::write(folder.join("src/memory.rs"), include_str!("memory.rs")).unwrap();
+        write_new(&folder.join("Cargo.toml"), &format!("[package]\nname = \"window\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[package.metadata.rinko]\nrun = \"run\"\nconvert = \"convert\"\n\n[dependencies]\nrinko-player = {{ path = '{player}' }}\n\n[workspace]\n"));
+        write_new(&folder.join("src/lib.rs"), WINDOW);
+        write_new(&folder.join("src/memory.rs"), include_str!("memory.rs"));
         Live::start_with(name, source, "window = { path = \"../live-window\" }\n")
     }
 

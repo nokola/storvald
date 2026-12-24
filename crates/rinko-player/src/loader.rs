@@ -113,11 +113,15 @@ impl Program {
         let data: HashSet<&str> = choice.data.iter().map(|data| data.message.name.as_str()).collect();
         let mut outside: HashMap<Target, Found> = HashMap::new();
         let copied = early.iter().filter_map(|name| self.known.functions.get(name)).map(|known| &known.function);
+        let is_live = |function: &str| choice.functions.contains_key(function) || self.known.functions.contains_key(function);
+        if let Some(drop) = choice.functions.values().flat_map(|function| &function.at_panic.drops).find(|drop| !is_live(&drop.function)) {
+            return Err(format!("there is no live function `{}`", drop.function));
+        }
         let functions_links = choice.functions.values().chain(copied).flat_map(|function| &function.links);
         for link in functions_links.chain(choice.data.iter().flat_map(|data| &data.message.links)) {
             let (found, what, name) = match &link.to {
                 to if outside.contains_key(to) => continue,
-                Target::Function(name) if choice.functions.contains_key(name) || self.known.functions.contains_key(name) => continue,
+                Target::Function(name) if is_live(name) => continue,
                 Target::Data(name) if data.contains(name.as_str()) || self.known.data.contains_key(name) => continue,
                 Target::Function(name) => (None, "live function", name),
                 Target::Data(name) => (None, "live data", name),

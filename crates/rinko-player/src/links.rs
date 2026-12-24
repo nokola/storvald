@@ -125,6 +125,11 @@ pub fn link_bytes(kind: LinkKind) -> usize {
     if kind == LinkKind::Absolute64 { 8 } else { 4 }
 }
 
+/// Whether the link is a call, and not the address of what it leads to.
+pub fn is_call(kind: LinkKind) -> bool {
+    matches!(kind, LinkKind::Relative32 | LinkKind::ArmCall26)
+}
+
 fn signed_bits(value: isize, count: u32) -> Result<u32, TooFar> {
     let limit: isize = 1 << (count - 1);
     if (-limit..limit).contains(&value) { Ok(value as u32 & ((1 << count) - 1)) } else { Err(TooFar) }

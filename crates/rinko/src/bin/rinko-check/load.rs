@@ -119,7 +119,7 @@ fn with_programs(old: &CrateGraphBuilder, about: &Arc<CrateWorkspaceData>, progr
     let one = &old[empty];
     for (program, text) in programs.iter().zip(texts) {
         let edition: Edition = program.edition.parse().map_err(|_| format!("{}: the edition `{}`", program.name, program.edition))?;
-        let stem: String = program.path.file_stem().unwrap_or_default().to_string_lossy().replace('-', "_").replace('.', "_");
+        let stem: String = program.path.file_stem().unwrap_or_default().to_string_lossy().replace(['-', '.'], "_");
         let mut env = one.env.clone();
         env.extend(program.env.iter().cloned());
         let cfg: CfgOptions = changed(&one.cfg_options, program.cfgs.iter().map(|word| atom(word)).collect(), !program.has_debug_assertions);

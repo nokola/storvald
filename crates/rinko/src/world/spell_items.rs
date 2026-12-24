@@ -115,7 +115,7 @@ impl<'db> Speller<'_, 'db> {
         let of = id.loc(self.world.db);
         self.expression(of.owner, of.expr, args);
         if !self.is_type_name() {
-            self.text(&self.world.mark_of_closure(args));
+            self.text(&self.world.mark_of_closure(id, args));
         }
     }
 

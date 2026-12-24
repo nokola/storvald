@@ -110,7 +110,6 @@ fn wait(said: &Receiver<Said>) -> Ended {
             // Several can come: threads, and the ones that are caught.
             Said::Message(FromPlayer::Panicked(one)) => panic = Some(format!("{} ({}:{})", one.message, short(&one.file), one.line)),
             Said::Message(FromPlayer::Finished { panicked: true, .. }) => return Ended::Panicked(panic.unwrap_or_default()),
-            Said::Message(FromPlayer::Finished { code, .. }) if code == 0 => return Ended::With(0),
             Said::Message(FromPlayer::Finished { code, .. }) => return Ended::With(code),
             Said::Message(_) => {}
             Said::Ended(status) => return ended_with(status, panic),

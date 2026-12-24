@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use hir_def::{FunctionId, StaticId};
 use ide_db::RootDatabase;
-use rinko_player::message::{Data, Function, Link};
+use rinko_player::message::{AtPanic, Data, DropAtPanic, Function, Link};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use smallvec::SmallVec;
 
@@ -491,6 +491,11 @@ fn digest_of_function(function: &Function) -> u64 {
     let mut digest = FxHasher::default();
     function.code.hash(&mut digest);
     digest_of_links(&function.links, &mut digest);
+    let AtPanic { calls, drops } = &function.at_panic;
+    calls.hash(&mut digest);
+    for DropAtPanic { at, behind, extra_at, flag_at, function, then } in drops {
+        (at, behind, extra_at, flag_at, function, then).hash(&mut digest);
+    }
     digest.finish()
 }
 

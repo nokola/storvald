@@ -32,15 +32,18 @@ pub fn settle<'db>(types: &Types<'db>, made: &mut Made<'db>) -> Result<usize, St
             dropped.push(place.clone());
         }
     }
-    if sites.is_empty() {
+    if sites.is_empty() && made.cleanups.is_empty() {
         return Ok(0);
     }
+    let sites_end: usize = dropped.len();
+    dropped.extend(made.cleanups.iter().map(|cleanup| cleanup.place.clone()));
     let paths: MovePaths<'db> = MovePaths::new(types, made, &dropped);
     let flow = Flow::new(types, made, &paths, &order);
     let is_in_loop: Vec<bool> = blocks_in_loops(&made.blocks, &order);
-    let mut settler = Settler { types, made, paths: &paths, flags: FxHashMap::default(), span: Span::default() };
+    let mut settler = Settler::new(types, made, &paths);
+    settler.settle_cleanups(&flow, &order);
     let mut resets: Vec<(BlockId, PathId)> = Vec::new();
-    for (&block, place) in sites.iter().zip(&dropped) {
+    for (&block, place) in sites.iter().zip(&dropped[..sites_end]) {
         let Some(state) = flow.at_end(block) else { continue };
         let &[path] = paths.find(types, place).as_slice() else { continue };
         let reset: Option<BlockId> = is_in_loop[block.0 as usize].then(|| settler.empty_block());
@@ -59,13 +62,16 @@ pub fn settle<'db>(types: &Types<'db>, made: &mut Made<'db>) -> Result<usize, St
     Ok(flags.len())
 }
 
-struct Settler<'a, 'db> {
-    types: &'a Types<'db>,
-    made: &'a mut Made<'db>,
-    paths: &'a MovePaths<'db>,
+pub(super) struct Settler<'a, 'db> {
+    pub types: &'a Types<'db>,
+    pub made: &'a mut Made<'db>,
+    pub paths: &'a MovePaths<'db>,
     flags: FxHashMap<PathId, FlagId>,
+    /// Those of `made.cleanups`, by what is in them.
+    pub cleanups: FxHashMap<Cleanup<'db>, CleanupId>,
     /// Of the drop that is worked on.
     span: Span,
+    at_panic: Option<CleanupId>,
 }
 
 /// A value that is dropped in parts.
@@ -76,12 +82,17 @@ struct Whole<'a> {
     path: PathId,
 }
 
-impl<'db> Settler<'_, 'db> {
+impl<'a, 'db> Settler<'a, 'db> {
+    fn new(types: &'a Types<'db>, made: &'a mut Made<'db>, paths: &'a MovePaths<'db>) -> Self {
+        let (flags, cleanups) = (FxHashMap::default(), FxHashMap::default());
+        Settler { types, made, paths, flags, cleanups, span: Span::default(), at_panic: None }
+    }
+
     /// Replaces the drop at the end of `block`. After it everything goes
     /// through `reset`, if there is one.
     fn settle_one(&mut self, block: BlockId, path: PathId, state: &State, reset: Option<BlockId>) -> Result<(), String> {
         let open: &mut OpenBlock<'db> = &mut self.made.blocks[block.0 as usize];
-        self.span = open.end_span;
+        (self.span, self.at_panic) = (open.end_span, open.end_at_panic.take());
         let Some(End::Drop { then, .. }) = open.end.take() else { return Ok(()) };
         let then: BlockId = match reset {
             Some(reset) => {
@@ -103,24 +114,32 @@ impl<'db> Settler<'_, 'db> {
     fn ended_block(&mut self, end: End<'db>) -> BlockId {
         let block: BlockId = self.empty_block();
         let open: &mut OpenBlock<'db> = &mut self.made.blocks[block.0 as usize];
+        open.end_at_panic = if let End::Drop { .. } = end { self.at_panic } else { None };
         open.end = Some(end);
         open.end_span = self.span;
         block
     }
 
-    fn flag(&mut self, path: PathId) -> FlagId {
+    pub fn flag(&mut self, path: PathId) -> FlagId {
         let next = FlagId(self.flags.len() as u32);
         *self.flags.entry(path).or_insert(next)
     }
 
-    /// Drops what the path still holds, then goes to `then`. Gives the block
-    /// that starts with it.
-    fn drop_path(&mut self, path: PathId, state: &State, then: BlockId) -> Result<BlockId, String> {
+    /// Whether any part of the path may hold a value, and whether any may lack
+    /// its one.
+    pub fn look_inside(&self, path: PathId, state: &State) -> (bool, bool) {
         let (mut may_hold, mut may_lack) = (false, false);
         self.paths.for_each_inside(path, &mut |inside| {
             may_hold |= state.may_hold(inside);
             may_lack |= state.may_lack(inside);
         });
+        (may_hold, may_lack)
+    }
+
+    /// Drops what the path still holds, then goes to `then`. Gives the block
+    /// that starts with it.
+    fn drop_path(&mut self, path: PathId, state: &State, then: BlockId) -> Result<BlockId, String> {
+        let (may_hold, may_lack) = self.look_inside(path, state);
         if !may_hold {
             return Ok(then);
         }
@@ -135,7 +154,7 @@ impl<'db> Settler<'_, 'db> {
 
     /// Whether this is the future whose body it is. At its end only what it
     /// captured is left.
-    fn is_running_coroutine(&self, path: PathId) -> bool {
+    pub fn is_running_coroutine(&self, path: PathId) -> bool {
         self.made.is_coroutine && self.paths.get(path).place == Place::of(coroutines::ITSELF)
     }
 

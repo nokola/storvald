@@ -50,6 +50,18 @@ impl Pointer {
         self.base == other.base
     }
 
+    /// The stack slot that it is the start of.
+    pub fn slot(&self) -> Option<StackSlot> {
+        match self.base {
+            Base::Stack(slot) if self.offset_bytes == 0 => Some(slot),
+            _ => None,
+        }
+    }
+
+    pub fn is_nowhere(&self) -> bool {
+        matches!(self.base, Base::Nowhere(_))
+    }
+
     pub fn address(self, make: &mut Maker<'_, '_>) -> Value {
         let ty: Type = make.pointer();
         match self.base {
