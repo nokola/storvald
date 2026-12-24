@@ -5,7 +5,6 @@
 //! about as long as making that one.
 
 use std::cell::RefCell;
-use std::hash::Hash;
 use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::Scope;
@@ -13,13 +12,13 @@ use std::thread::Scope;
 use hir_def::{FunctionId, Lookup};
 use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
-use rinko_player::message::{self, Data, Function};
+use rinko_player::message::{Data, Function};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::{BodiesOf, Names, RoundShorts, SharedBodies};
 use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
 use super::redo::{Origin, Redo};
-use crate::code::{self, Made as MadeCode, Need, Target};
+use crate::code::{self, Bodies as _, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::shorten;
 use crate::world::{Compiled, Home, Instance, OwnType, Read, What, World, written_for};
@@ -289,6 +288,7 @@ impl Making<'_> {
             }
         };
         let piece: Option<MadePiece> = made.map(|made| self.piece_of(id, &bodies, made, failed.as_ref()));
+        bodies.forget_steps(&instance);
         Outcome { piece, failed, old_needs: old.map(|old| old.needs.to_vec()).unwrap_or_default() }
     }
 
@@ -296,7 +296,7 @@ impl Making<'_> {
     fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
         let data: Box<[String]> = made.data.iter().map(|data| data.name.clone()).collect();
         let piece = Piece {
-            digest: made::digest_of_function(&made.function, &message::Target::hash),
+            digest: made::digest_of_named(&made.function),
             meaning: made::digest_of_function(&made.function, &made::hash_without_line),
             origin: origin_of(bodies, &made),
             needs: self.ids(made.needs.iter().map(|Need::Code(instance)| kept(*instance))).into_boxed_slice(),
@@ -307,7 +307,7 @@ impl Making<'_> {
             is_refused: failed.is_some(),
             has_mistake: failed.is_some_and(|failed| failed.why.is_mistake),
         };
-        let is_new: bool = self.made.piece(id).is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
+        let is_new: bool = self.made.piece(id).is_none_or(|old| old.digest != piece.digest);
         let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(&data.name, *digest));
         MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect(), wait_change: self.wait_change(bodies) }
     }

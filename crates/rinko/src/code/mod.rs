@@ -73,6 +73,11 @@ pub trait Bodies<'db> {
     /// callers, with all that it calls.
     fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>>;
 
+    /// Forgets the steps of a function that others only call, for ever or until
+    /// its own code is made. Needed because those are the long ones: all of them
+    /// take hundreds of MB.
+    fn forget_steps(&self, _of: &Instance<'db>) {}
+
     /// Whether this is the first thread that asks. The others leave the
     /// function for later: it may be done by then.
     fn is_first_at_short(&self, _of: &Instance<'db>) -> bool {

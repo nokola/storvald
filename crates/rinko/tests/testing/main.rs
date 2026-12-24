@@ -346,6 +346,46 @@ fn a_test_that_ends_its_player_takes_no_other_with_it() {
     assert!(words_of(&ended["uses_all_of_the_stack"]).contains("it crashed"), "{ended:#?}");
 }
 
+const COUNTER: &str = r#"
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static SEEN: AtomicU32 = AtomicU32::new(FIRST);
+const FIRST: u32 = 0;
+
+pub fn step() -> u32 {
+    1
+}
+
+#[test]
+fn counts_from_the_start() {
+    assert_eq!(SEEN.fetch_add(step(), Ordering::Relaxed), 0);
+}
+"#;
+
+/// The players of a later round had their code before the edit, and no test ran
+/// in them: each static is as the newest source has it, and as nobody touched
+/// it.
+#[test]
+fn statics_are_new_in_each_round() {
+    let mut project = Tested::start("counter", &[("Cargo.toml", &manifest("counter", "")), ("src/lib.rs", COUNTER)], TIME_TO_RUN);
+    assert_eq!(project.round(TIME_TO_START).1.passed, 1);
+    let mut source: String = COUNTER.to_string();
+    let edits = [
+        ("    1\n", "    2\n"),
+        ("FIRST: u32 = 0;", "FIRST: u32 = 7;"),
+        ("Relaxed), 0)", "Relaxed), 7)"),
+        ("AtomicU32", "AtomicU64"),
+        ("u32", "u64"),
+        ("#[test]", "#[test]\nfn is_new() {\n    assert_eq!(format!(\"{SEEN:?}\").len(), 1);\n}\n\n#[test]"),
+    ];
+    // Whether the source is right after each.
+    for ((old, new), passes) in edits.into_iter().zip([true, false, true, false, true, true]) {
+        source = source.replace(old, new);
+        let (_, summary) = project.edit("src/lib.rs", &source);
+        assert_eq!(summary.has_passed(), passes, "{old} -> {new}: {summary:?}");
+    }
+}
+
 /// Red when such a file starts a round: one that runs is cut short then, and one
 /// that has ended is told of twice.
 #[test]

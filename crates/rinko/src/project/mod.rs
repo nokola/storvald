@@ -63,6 +63,7 @@ pub use again::{NewCrates, Question};
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};
+pub use made::HeldCode;
 pub use metadata::{Options, Purpose};
 pub use mistakes::Mistake;
 pub use scripts::skip_checks;

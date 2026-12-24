@@ -62,9 +62,11 @@ pub struct Short<'db> {
     weight: usize,
     /// Whether a call of it may take long, once the steps of another function
     /// depended on it.
-    waits: OnceLock<bool>,
+    waits: Arc<OnceLock<bool>>,
     /// Whether an edit can change these steps while the program runs.
     is_live: bool,
+    /// Whether `steps` are all there are, and not `only_calls`.
+    pub is_whole: bool,
 }
 
 /// A function with more steps than this is called, and not copied.
@@ -89,6 +91,38 @@ const TURNS_AT_MOST: usize = 24;
 /// copy can show it another one, once around a loop at a time.
 const COPIED_STEPS_AT_MOST: usize = 400;
 const COPYING_TURNS_AT_MOST: usize = 12;
+
+/// How many steps a function may have to be copied into others. `None`: it is
+/// always called.
+fn steps_to_copy(world: &World<'_>, what: What<'_>, is_compiled: bool) -> Option<usize> {
+    match (what, is_compiled) {
+        (What::Function(id), _) => match (world.inlining(id), is_compiled) {
+            (Inlining::Never, _) | (Inlining::Unsaid, true) => None,
+            (Inlining::Unsaid, false) => Some(STEPS_AT_MOST),
+            (Inlining::Asked, _) => Some(ASKED_STEPS_AT_MOST),
+            (Inlining::Always, _) => Some(ALWAYS_STEPS_AT_MOST),
+        },
+        (What::Closure(_), _) => Some(CLOSURE_STEPS_AT_MOST),
+        (What::ClosureByValue(_) | What::CallThroughPointer(_) | What::Constructor(_) | What::Clone(_) | What::Derived { .. }, _) => Some(STEPS_AT_MOST),
+        _ => None,
+    }
+}
+
+impl<'db> Short<'db> {
+    /// What the functions that call this one want to know of it: which others it
+    /// calls (`waits`). `None`: they need all of its steps, to copy them or to
+    /// look into them.
+    pub fn only_calls(&self, world: &World<'db>, instance: &Instance<'db>) -> Option<Short<'db>> {
+        let is_looked_into: bool = matches!(instance.what, What::Const(_) | What::Drop(_));
+        if is_looked_into || !self.is_whole || self.weight <= steps_to_copy(world, instance.what, false).unwrap_or(0) {
+            return None;
+        }
+        let calls = self.steps.blocks.iter().filter(|block| matches!(block.end, End::Call(_)));
+        let blocks: Vec<Block<'db>> = calls.map(|block| Block { steps: Vec::new(), end: block.end.clone(), end_span: block.end_span, end_at_panic: None }).collect();
+        let steps = Steps { locals: Vec::new(), param_count: 0, blocks, flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), scopes: Vec::new() };
+        Some(Short { steps, copied: Vec::new(), weight: self.weight, waits: self.waits.clone(), is_live: self.is_live, is_whole: false })
+    }
+}
 
 /// What machine code adds to the steps of each scope.
 pub(crate) struct Checks {
@@ -141,7 +175,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
     pub fn short(&self, instance: Instance<'db>, from: &Steps<'db>, args: GenericArgs<'db>, copies: bool) -> Result<Short<'db>, Refusal> {
         let mut steps: Steps<'db> = fill::filled(self, instance, from, args)?;
         jumps::tidy(&mut steps);
-        let mut short = Short { steps, copied: Vec::new(), weight: 0, waits: OnceLock::new(), is_live: waits::is_live(self.world, &instance) };
+        let mut short = Short { steps, copied: Vec::new(), weight: 0, waits: Arc::default(), is_live: waits::is_live(self.world, &instance), is_whole: true };
         if copies {
             self.open.borrow_mut().push(instance);
             self.copy_calls(&mut short);
@@ -311,6 +345,10 @@ impl<'a, 'db> Shortener<'a, 'db> {
     fn to_copy(&self, resolved: &Resolved<'db>) -> Option<(Instance<'db>, Arc<Short<'db>>)> {
         let (instance, at_most): (Instance<'db>, usize) = self.can_copy(resolved)?;
         let short: Arc<Short<'db>> = self.known(instance)?;
+        if matches!(resolved, Resolved::Compiled { .. }) {
+            // rustc made its code.
+            self.bodies.forget_steps(&instance);
+        }
         let is_right: bool = short.weight <= at_most && !short.steps.blocks.iter().any(|block| matches!(block.end, End::Refused(_)));
         is_right.then_some((instance, short))
     }
@@ -322,18 +360,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
             Resolved::Compiled { instance, .. } => (*instance, true),
             _ => return None,
         };
-        let at_most: usize = match (instance.what, is_compiled) {
-            (What::Function(id), _) => match (self.world.inlining(id), is_compiled) {
-                (Inlining::Never, _) | (Inlining::Unsaid, true) => return None,
-                (Inlining::Unsaid, false) => STEPS_AT_MOST,
-                (Inlining::Asked, _) => ASKED_STEPS_AT_MOST,
-                (Inlining::Always, _) => ALWAYS_STEPS_AT_MOST,
-            },
-            (What::Closure(_), _) => CLOSURE_STEPS_AT_MOST,
-            (What::ClosureByValue(_) | What::CallThroughPointer(_) | What::Constructor(_) | What::Clone(_) | What::Derived { .. }, _) => STEPS_AT_MOST,
-            _ => return None,
-        };
-        Some((instance, at_most))
+        Some((instance, steps_to_copy(self.world, instance.what, is_compiled)?))
     }
 
     /// The short steps of a function that something calls. `None`: they can't

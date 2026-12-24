@@ -151,8 +151,10 @@ impl<'db> BodiesOf<'_, 'db> {
     /// Runs `ask` with the short steps of a function, from before or from this
     /// round. `None`: nobody made them yet.
     fn with_short<T>(&self, of: &Instance<'db>, ask: impl FnOnce(Option<&KeptShort>) -> T) -> Option<T> {
+        // Its code is made of all of them.
+        let has_enough = |short: &Short<'_>| short.is_whole || *of != self.instance;
         let of: KeptInstance = kept(*of);
-        match self.made.shorts.get(&of).filter(|kept| !self.redo.changes(&of, &kept.origin)) {
+        match self.made.shorts.get(&of).filter(|kept| has_enough(&kept.short) && !self.redo.changes(&of, &kept.origin)) {
             Some(kept) => Some(ask(Some(kept))),
             None => self.shorts.lock().unwrap().get(&of).map(|kept| ask(kept.as_ref())),
         }
@@ -209,6 +211,20 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         });
         self.shorts.lock().unwrap().insert(kept(of), kept_one);
         self.short(&of).flatten()
+    }
+
+    fn forget_steps(&self, of: &Instance<'db>) {
+        let mut shorts = self.shorts.lock().unwrap();
+        let Some(Some(kept)) = shorts.get_mut(&kept(*of)) else { return };
+        // SAFETY: as `made::in_round`, and as `made::kept` for the way back.
+        let whole: &Short<'db> = unsafe { mem::transmute::<&Short<'static>, &Short<'db>>(&kept.short) };
+        if let Some(short) = whole.only_calls(self.world, of) {
+            let short: Short<'static> = unsafe { mem::transmute::<Short<'db>, Short<'static>>(short) };
+            let whole: Arc<Short<'static>> = mem::replace(&mut kept.short, Arc::new(short));
+            drop(shorts);
+            // Takes a while, and the other threads need `shorts`.
+            drop(whole);
+        }
     }
 
     fn is_first_at_short(&self, of: &Instance<'db>) -> bool {

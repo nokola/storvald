@@ -103,8 +103,9 @@ pub struct Settings {
 /// of the session. As a program that shows inside Storvald.
 pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 
-/// How long nothing happens before the program is kept for the next start.
-const TIME_TO_KEEP: Duration = Duration::from_secs(5);
+/// How long nothing happens before the session does what nobody waits for: it
+/// keeps the program for the next start and frees memory.
+pub(crate) const TIME_TO_REST: Duration = Duration::from_secs(5);
 
 enum Event {
     File(PathBuf),
@@ -139,6 +140,13 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         mem::forget(session.project);
     }
     code
+}
+
+/// Gives the system what was freed. Needed because the allocator holds on to
+/// it, hundreds of MB after a first round, and gives nothing back while the
+/// program waits.
+pub(crate) fn give_memory_back() {
+    mimalloc::collect(true);
 }
 
 /// A panic is on its way to ending the program for a moment, and that moment
@@ -368,13 +376,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         loop {
             let event = match self.is_kept && self.is_tidied {
                 true => waiting.recv().map_err(RecvTimeoutError::from),
-                false => waiting.recv_timeout(TIME_TO_KEEP),
+                false => waiting.recv_timeout(TIME_TO_REST),
             };
             let mut next: Option<Event> = match event {
                 Ok(event) => Some(event),
                 Err(RecvTimeoutError::Timeout) => {
                     self.keep();
                     self.tidy();
+                    give_memory_back();
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),

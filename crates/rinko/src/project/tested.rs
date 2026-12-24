@@ -5,6 +5,7 @@
 //! are made as one: they use the same library, whose code is made once. A
 //! player gets what the tests need that it runs.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -14,8 +15,9 @@ use std::time::{Duration, Instant};
 use hir_def::StaticId;
 use rinko_player::message::{Change, NamedTest, TESTS};
 use rustc_hash::FxHashSet;
+use salsa::Database as _;
 
-use super::made::{KeptInstance, Made, in_round, kept};
+use super::made::{HeldCode, KeptInstance, Made, in_round, kept};
 use super::metadata::{Options, Purpose};
 use super::find_tests::Test;
 use super::mistakes::Mistake;
@@ -48,9 +50,25 @@ pub struct TestedProject {
     /// Programs with a test that starts them again (`message::TESTS`): the code
     /// of all their tests is made.
     start_themselves: FxHashSet<usize>,
+    starters: Starters,
     /// What an update held back still has to do.
     owed: Redo,
+    /// The code of the first round is made.
+    has_code: bool,
 }
+
+/// The code that starts programs, and all that uses it, as the last round left
+/// it.
+#[derive(Default)]
+struct Starters {
+    /// By program, the code that names its place.
+    of: BTreeMap<usize, FxHashSet<KeptInstance>>,
+    /// The code that may start its own program again for some of its tests.
+    own: FxHashSet<KeptInstance>,
+}
+
+/// Arguments that a program with tests takes.
+const TEST_ARGUMENTS: [&str; 5] = ["--exact", "--ignored", "--include-ignored", "--nocapture", "--test-threads"];
 
 /// What some tests need to run, for a player that runs only those.
 pub struct TestCode {
@@ -75,6 +93,23 @@ impl TestCode {
     pub fn changes(&self) -> Vec<Change> {
         let first = self.allocator.iter().map(|one| Change { allocator: Some(one.name.clone()), ..self.change(1, [one.root].into_iter()) });
         first.chain([self.change(2, self.roots.iter().copied())]).collect()
+    }
+
+    /// Notes which code this is, for `since`.
+    pub fn held(&self) -> HeldCode {
+        self.made.held(self.roots.iter().copied().chain(self.allocator.iter().map(|one| one.root)))
+    }
+
+    /// Whether a player with `held` can take the rest. Not when the program's
+    /// own allocator is another one now: what it gave out is in use.
+    pub fn can_follow(&self, held: &HeldCode) -> bool {
+        self.made.is_held(held, self.allocator.iter().map(|one| one.root))
+    }
+
+    /// What a player with `held` lacks of it. `None`: nothing.
+    pub fn since(&self, held: &HeldCode) -> Option<Change> {
+        let (functions, data) = self.made.code_since(held, self.roots.iter().copied());
+        (!functions.is_empty() || !data.is_empty()).then(|| Change { number: 3, functions, data, ..Change::default() })
     }
 
     fn change(&self, number: u64, roots: impl Iterator<Item = KeptInstance>) -> Change {
@@ -109,7 +144,10 @@ impl TestedProject {
         let sources: Sources = Sources::open(&Options { purpose: Purpose::Test, ..options.clone() }, skipper, None, on_step)?;
         std::fs::create_dir_all(sources.metadata.test_folder()).map_err(|why| why.to_string())?;
         let test_files: FxHashSet<PathBuf> = sources.metadata.programs.iter().flat_map(|program| files_in(program.folder.join("tests"))).collect();
-        Ok(TestedProject { sources, test_files, made: Arc::default(), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), owed: Redo::everything() })
+        let not_tests = sources.metadata.programs.iter().filter(|program| !program.is_test);
+        let places = not_tests.map(|program| sources.metadata.program_to_start(program).display().to_string());
+        let made = Made::looking_for(places.chain(TEST_ARGUMENTS.map(str::to_string)).collect());
+        Ok(TestedProject { sources, test_files, made: Arc::new(made), tests: Vec::new(), part_of_name, asked: FxHashSet::default(), roots: Vec::new(), allocators: Vec::new(), started: Vec::new(), start_themselves: FxHashSet::default(), starters: Starters::default(), owed: Redo::everything(), has_code: false })
     }
 
     pub fn programs(&self) -> &[RootCrate] {
@@ -203,8 +241,8 @@ impl TestedProject {
         }
         let mut failed: Vec<Failed> = Vec::new();
         let mut changed: FxHashSet<KeptInstance> = self.take_round(&redo, &broken, &mut update, &mut failed);
-        let newly_started: Vec<usize> = self.programs_to_start().into_iter().filter(|program| !self.started.contains(program)).collect();
-        let start_themselves: FxHashSet<usize> = self.programs_of(&self.own_starters());
+        let newly_started: Vec<usize> = self.starters.of.keys().copied().filter(|program| !self.started.contains(program)).collect();
+        let start_themselves: FxHashSet<usize> = self.programs_of(&self.starters.own);
         if !newly_started.is_empty() || !start_themselves.is_subset(&self.start_themselves) {
             self.started.extend(newly_started);
             self.start_themselves.extend(start_themselves);
@@ -215,6 +253,10 @@ impl TestedProject {
         }
         update.mistakes = self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>());
         self.find_due(changed, &mut update);
+        if !mem::replace(&mut self.has_code, true) {
+            // As in `Project::update`.
+            self.sources.loaded.db.trigger_lru_eviction();
+        }
         update.took = started.elapsed();
         update
     }
@@ -244,6 +286,7 @@ impl TestedProject {
         update.made_count += round.made_count;
         let changed: FxHashSet<KeptInstance> = self.made.changed(&round);
         failed.extend(self.made_mut().keep(round));
+        self.starters = self.find_starters();
         changed
     }
 
@@ -268,11 +311,10 @@ impl TestedProject {
             reached.extend(self.main_of(program));
         }
         let changed_programs = self.started.iter().filter(|program| self.main_of(**program).is_some_and(|main| reached.contains(&main)));
-        let starters: FxHashSet<KeptInstance> = changed_programs.flat_map(|program| self.starters_of(*program)).collect();
-        reached.extend(self.made.users(starters));
+        let starters: Vec<KeptInstance> = changed_programs.filter_map(|program| self.starters.of.get(program)).flatten().copied().collect();
+        reached.extend(starters);
         // Nobody knows which of its program's tests such a one starts.
-        let own_starters: FxHashSet<KeptInstance> = self.own_starters();
-        reached.extend(self.programs_of(&reached).into_iter().flat_map(|program| self.roots_of(program)).filter(|root| own_starters.contains(root)));
+        reached.extend(self.programs_of(&reached).into_iter().flat_map(|program| self.roots_of(program)).filter(|root| self.starters.own.contains(root)));
         (0..self.roots.len()).filter(|at| reached.contains(&self.roots[*at]) && self.is_wanted(*at)).collect()
     }
 
@@ -302,14 +344,12 @@ impl TestedProject {
     /// Writes the programs that these tests start, as they are now.
     pub fn write_programs(&self, tests: &[usize]) -> io::Result<()> {
         let roots: Vec<KeptInstance> = tests.iter().map(|at| self.roots[*at]).collect();
-        for &program in &self.started {
-            let starters: FxHashSet<KeptInstance> = self.made.users(self.starters_of(program));
+        for (program, starters) in &self.starters.of {
             if roots.iter().any(|root| starters.contains(root)) {
-                self.write_program(program)?;
+                self.write_program(*program)?;
             }
         }
-        let own_starters: FxHashSet<KeptInstance> = self.own_starters();
-        for program in self.programs_of(&roots.into_iter().filter(|root| own_starters.contains(root)).collect()) {
+        for program in self.programs_of(&roots.into_iter().filter(|root| self.starters.own.contains(root)).collect()) {
             self.write_tests_of(program)?;
         }
         Ok(())
@@ -332,21 +372,19 @@ impl TestedProject {
         player_build::write_tests(&file, self.code_of(program, &tests).changes(), tests.iter().map(named).collect())
     }
 
-    /// The code that names the program's place.
-    fn starters_of(&self, program: usize) -> FxHashSet<KeptInstance> {
-        self.made.that_name(&[&self.place_of_program(program)])
-    }
-
-    /// The code that may start its own program again for some of its tests: it
-    /// asks for the program's file, and names an argument that a program with
-    /// tests takes.
-    fn own_starters(&self) -> FxHashSet<KeptInstance> {
+    fn find_starters(&self) -> Starters {
         const ASKS: &str = "std::env::current_exe";
-        const ARGUMENTS: [&str; 5] = ["--exact", "--ignored", "--include-ignored", "--nocapture", "--test-threads"];
-        let named: FxHashSet<KeptInstance> = self.made.users(self.made.that_name(&ARGUMENTS));
-        let mut both: FxHashSet<KeptInstance> = self.made.users(self.made.that_call(ASKS, self.sources.symbol(ASKS)));
-        both.retain(|one| named.contains(one));
-        both
+        // As a constant of the source has it (`env!("CARGO_BIN_EXE_…")`).
+        let place_of = |program: usize| self.place(program).display().to_string();
+        let not_tests = self.programs().iter().enumerate().filter(|(_, program)| !program.is_test).map(|(at, _)| at);
+        let of = not_tests.map(|at| (at, self.made.users(self.made.that_name(&[&place_of(at)])))).filter(|(_, starters)| !starters.is_empty()).collect();
+        // It asks for the program's file, and names an argument.
+        let mut own: FxHashSet<KeptInstance> = self.made.users(self.made.that_name(&TEST_ARGUMENTS));
+        if !own.is_empty() {
+            let asks: FxHashSet<KeptInstance> = self.made.users(self.made.that_call(ASKS, self.sources.symbol(ASKS)));
+            own.retain(|one| asks.contains(one));
+        }
+        Starters { of, own }
     }
 
     /// The programs of the tests among these.
@@ -360,17 +398,6 @@ impl TestedProject {
 
     fn place(&self, program: usize) -> PathBuf {
         self.sources.metadata.program_to_start(&self.programs()[program])
-    }
-
-    /// As a constant of the source has it (`env!("CARGO_BIN_EXE_…")`).
-    fn place_of_program(&self, program: usize) -> String {
-        self.place(program).display().to_string()
-    }
-
-    /// The programs whose place some test's code names.
-    fn programs_to_start(&self) -> Vec<usize> {
-        let not_tests = self.programs().iter().enumerate().filter(|(_, program)| !program.is_test).map(|(at, _)| at);
-        not_tests.filter(|at| !self.starters_of(*at).is_empty()).collect()
     }
 
     fn find_allocators(&self) -> Vec<Option<AllocatorCode>> {

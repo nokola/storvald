@@ -4,17 +4,20 @@
 mod outcome;
 mod players;
 mod show;
+mod spare;
 mod talk;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use crate::project::{Mistake, Options, Test, TestUpdate, TestedProject};
+use crate::project::{Mistake, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::session::{self, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
-use players::{ProgramRun, Running};
+use players::{Place, Planned, ProgramRun, Running, USUAL_TEST};
+use spare::Spares;
 
 pub use outcome::{Failure, Outcome};
 pub use show::show;
@@ -186,8 +189,14 @@ struct Session<'a> {
     /// How each test ended last, by its program and its name: its place is
     /// another when the list is.
     failed: BTreeMap<(usize, String), bool>,
+    /// How long each ran the last time, by the same.
+    took: BTreeMap<(usize, String), Duration>,
+    /// By program.
+    spares: BTreeMap<usize, Spares>,
     broken: usize,
     running: Option<Running>,
+    /// The tests that are over in this round.
+    ran: Vec<usize>,
     round: u32,
     begun: Instant,
     now: Summary,
@@ -196,18 +205,34 @@ struct Session<'a> {
     /// Whether some of the source does not compile, for which cargo runs no
     /// test, or the tests could not start.
     is_wrong: bool,
+    /// Whether nothing is left to do until the next event.
+    is_at_rest: bool,
     /// Whether this session has looked after the build folder.
     is_tidied: bool,
 }
 
 impl<'a> Session<'a> {
     fn new(project: TestedProject, watch: Option<Watch>, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
-        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), broken: 0, running: None, round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_tidied: false }
+        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, begun: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Over {
         while !(self.settings.runs_once && self.running.is_none()) {
-            let Ok(event) = waiting.recv() else { break };
+            let event = match self.is_at_rest {
+                true => waiting.recv().map_err(RecvTimeoutError::from),
+                false => waiting.recv_timeout(TIME_TO_REST),
+            };
+            let event: Event = match event {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.running.is_none() {
+                        session::give_memory_back();
+                        self.is_at_rest = true;
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
             let mut next: Option<Event> = Some(event);
             let mut edited = Gathered::new();
             while let Some(event) = next.take() {
@@ -248,6 +273,7 @@ impl<'a> Session<'a> {
     /// Takes the edits in, and runs what they reach.
     fn update(&mut self) {
         let begun: Instant = Instant::now();
+        self.is_at_rest = false;
         self.cancel();
         let tests: Vec<Test> = self.project.tests().to_vec();
         let update: TestUpdate = self.project.update();
@@ -266,6 +292,7 @@ impl<'a> Session<'a> {
             // The same tests have other places now.
             let place = |old: usize| self.project.tests().iter().position(|test| (test.program, &test.name) == (tests[old].program, &tests[old].name));
             self.due = mem::take(&mut self.due).into_iter().filter_map(place).collect();
+            self.ran = mem::take(&mut self.ran).into_iter().filter_map(place).collect();
             (self.on_news)(News::Tests(self.shown_tests()));
         }
         self.broken = update.broken.len();
@@ -285,6 +312,7 @@ impl<'a> Session<'a> {
         if let Some(running) = self.running.take() {
             running.cancel();
         }
+        self.spares.values().for_each(Spares::leave_code);
         self.round += 1;
     }
 
@@ -312,26 +340,58 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn programs_of(&self, due: &[usize]) -> Result<Vec<ProgramRun>, String> {
+    fn programs_of(&mut self, due: &[usize]) -> Result<Vec<ProgramRun>, String> {
         self.project.write_programs(due).map_err(|why| format!("the programs that tests start: {why}"))?;
-        let mut by_program: BTreeMap<usize, Vec<(usize, Test)>> = BTreeMap::new();
-        for &at in due {
-            let test: &Test = &self.project.tests()[at];
-            by_program.entry(test.program).or_default().push((at, test.clone()));
+        self.by_program(due).into_iter().map(|(program, tests)| self.run_of(program, tests)).collect()
+    }
+
+    fn by_program(&self, tests: &[usize]) -> BTreeMap<usize, Vec<usize>> {
+        let mut by_program: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        tests.iter().for_each(|at| by_program.entry(self.project.tests()[*at].program).or_default().push(*at));
+        by_program
+    }
+
+    fn run_of(&mut self, program: usize, tests: Vec<usize>) -> Result<ProgramRun, String> {
+        let (place, code): (Place, TestCode) = (self.place_of(program)?, self.project.code_of(program, &tests));
+        let spare = self.spares.remove(&program).and_then(|spare| spare.take_for(&place, &code));
+        let planned = |at: usize| Planned { at, test: self.project.tests()[at].clone(), takes: self.took.get(&self.key_of(at)).copied().unwrap_or(USUAL_TEST) };
+        Ok(ProgramRun { place, code, tests: tests.into_iter().map(planned).collect(), spare })
+    }
+
+    fn place_of(&self, program: usize) -> Result<Place, String> {
+        let player: PathBuf = self.project.player_of(program).map_err(|why| format!("the program for the tests: {why}"))?;
+        Ok(Place { player, folder: self.project.programs()[program].folder.clone(), env: self.project.env_of(program)? })
+    }
+
+    /// Has players ready for the next round. `ran`: the tests of this one.
+    fn prepare_spares(&mut self, ran: &[usize]) {
+        let programs: BTreeMap<usize, Vec<usize>> = self.by_program(ran);
+        let took = |test: &usize| self.took.get(&self.key_of(*test)).copied().unwrap_or_default();
+        let work: Vec<(usize, Duration)> = programs.iter().map(|(program, tests)| (*program, tests.iter().map(took).sum())).collect();
+        let shares: Vec<(usize, usize)> = spare::shares(&work);
+        // Those of earlier rounds make room.
+        let new_count: usize = shares.iter().map(|(_, count)| count).sum();
+        while self.spares.values().map(Spares::count).sum::<usize>() + new_count > spare::AT_MOST && self.spares.pop_first().is_some() {}
+        for (program, count) in shares {
+            // An error comes again when they are to run.
+            if let Ok(place) = self.place_of(program) {
+                self.spares.insert(program, Spares::prepare(place, self.project.code_of(program, &programs[&program]), count));
+            }
         }
-        let run_of = |(program, tests): (usize, Vec<(usize, Test)>)| {
-            let places: Vec<usize> = tests.iter().map(|(at, _)| *at).collect();
-            let player: PathBuf = self.project.player_of(program).map_err(|why| format!("the program for the tests: {why}"))?;
-            Ok(ProgramRun { player, folder: self.project.programs()[program].folder.clone(), env: self.project.env_of(program)?, code: self.project.code_of(program, &places), tests })
-        };
-        by_program.into_iter().map(run_of).collect()
+    }
+
+    /// What a test is known by when the list is another.
+    fn key_of(&self, test: usize) -> (usize, String) {
+        let about: &Test = &self.project.tests()[test];
+        (about.program, about.name.clone())
     }
 
     fn take(&mut self, test: usize, outcome: Outcome, took: Duration) {
         let has_failed: bool = matches!(outcome, Outcome::Failed(_));
         self.due.remove(&test);
-        let about: &Test = &self.project.tests()[test];
-        self.failed.insert((about.program, about.name.clone()), has_failed);
+        self.failed.insert(self.key_of(test), has_failed);
+        self.took.insert(self.key_of(test), took);
+        self.ran.push(test);
         *(if has_failed { &mut self.now.failed } else { &mut self.now.passed }) += 1;
         (self.on_news)(News::Tested { test, outcome, seconds: took.as_secs_f32() });
         if self.due.is_empty() {
@@ -349,6 +409,10 @@ impl<'a> Session<'a> {
         self.project.ask_for([]);
         // Its players are ending: they hold the code no longer than that.
         self.cancel();
+        let ran: Vec<usize> = mem::take(&mut self.ran);
+        if !self.settings.runs_once {
+            self.prepare_spares(&ran);
+        }
         // An error costs the next start its time, and nothing else.
         _ = self.project.keep_asked();
         if !mem::replace(&mut self.is_tidied, true) {
