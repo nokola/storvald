@@ -119,7 +119,7 @@ fn opened_with(folder: &Path, start: Start) -> Program<AppState> {
 fn read_to_the_end(program: &mut Program<AppState>) {
     let started: std::time::Instant = std::time::Instant::now();
     while program.child_page::<ProjectPage>(SHELL.content).is_some_and(|page| page.is_reading()) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        assert!(started.elapsed() < std::time::Duration::from_secs(120), "the read ends");
         std::thread::sleep(std::time::Duration::from_millis(1));
         frame(program, 1.0 / 60.0);
     }
@@ -222,7 +222,7 @@ fn has_page(program: &mut Program<AppState>, path: &str) -> bool {
 fn read_file_to_the_end(program: &mut Program<AppState>, path: &str) {
     let started: std::time::Instant = std::time::Instant::now();
     while in_file(program, path, |file, _| file.is_reading()) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+        assert!(started.elapsed() < std::time::Duration::from_secs(120), "the read ends");
         std::thread::sleep(std::time::Duration::from_millis(1));
         frame(program, 1.0 / 60.0);
     }

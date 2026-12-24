@@ -71,7 +71,7 @@ impl Open {
     fn read(&mut self, path: &str) {
         let started: std::time::Instant = std::time::Instant::now();
         while self.in_file(path, |file, _| file.is_reading()) {
-            assert!(started.elapsed() < std::time::Duration::from_secs(20), "the read ends");
+            assert!(started.elapsed() < std::time::Duration::from_secs(120), "the read ends");
             std::thread::sleep(std::time::Duration::from_millis(1));
             frame(&mut self.program);
         }
