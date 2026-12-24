@@ -16,12 +16,11 @@ use ide_db::RootDatabase;
 use rinko_player::message::{Data, Function};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::bodies::{BodiesOf, Names, RoundShorts, SharedBodies};
+use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
 use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
 use super::redo::{Origin, Redo};
-use crate::code::{self, Bodies as _, Made as MadeCode, Need, Target};
+use crate::code::{self, Bodies, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
-use crate::shorten;
 use crate::world::{Compiled, Home, Instance, LiveType, Read, Used, What, World, written_for};
 
 /// The project's source as one round sees it.
@@ -59,12 +58,9 @@ pub struct Round {
     /// What it made again.
     pub(super) redo: Redo,
     /// The names in the bodies of the project that were made.
-    pub(super) names: FxHashMap<Read, Names>,
+    pub(super) names: FxHashMap<Read, BodyNames>,
     /// What the pieces made go by, but for what `Source::known_use` has.
     pub used: Used,
-    /// Functions that may take long now and did not when their callers were
-    /// made, or the other way round: which it is now.
-    pub(super) wait_changes: Vec<(KeptInstance, bool)>,
     /// How many pieces were made, for measuring.
     pub made_count: usize,
 }
@@ -89,8 +85,11 @@ impl Made {
         let mut redo: Redo = redo.clone();
         loop {
             let found: Round = self.round_of(db, source, roots, &redo);
-            let callers: FxHashSet<KeptInstance> = self.callers_of(&found.wait_changes);
-            if redo.is_everything || callers.is_subset(&redo.callers) {
+            if redo.is_everything {
+                return found;
+            }
+            let callers: FxHashSet<KeptInstance> = self.callers_after(&found);
+            if callers.is_subset(&redo.callers) {
                 return found;
             }
             // Few edits lead here, and few functions are made for them: so
@@ -117,11 +116,14 @@ impl Made {
         let used: Used = source.known_use.map(|known| round.used(db, known)).unwrap_or_default();
         let mut found: Round = round.work.into_inner().unwrap().round;
         found.used = used;
-        for (read, names) in round.bodies.names(db) {
+        for (read, names) in round.bodies.names(db, source.live) {
             // A file can be in two crates, with other macros in each.
-            let known: &mut Names = found.names.entry(read).or_default();
-            known.used.extend(names.used);
-            known.in_types = names.in_types;
+            let known: &mut BodyNames = found.names.entry(read).or_default();
+            known.all.extend(names.all);
+            known.in_lengths.extend(names.in_lengths);
+            known.functions.extend(names.functions);
+            known.types.extend(names.types);
+            known.own = names.own;
         }
         found.shorts = round.shorts.into_inner().unwrap();
         // The order in which threads finished says nothing to anyone.
@@ -314,7 +316,7 @@ impl Making<'_> {
             Failed { name: world.name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
         };
         let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
-        let (made, types) = world.noting(|| bodies.of(&instance).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref()))));
+        let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));
         types.into_iter().for_each(|ty| Read::Type(ty).add_to(&mut bodies.reads.borrow_mut()));
         let (made, failed): (Option<MadeCode<'db>>, Option<Failed>) = match made {
             Ok(made) => match old.and_then(|old| lost_copy(&bodies, old, &made)) {
@@ -348,14 +350,7 @@ impl Making<'_> {
         };
         let is_new: bool = self.made.piece(id).is_none_or(|old| old.digest != piece.digest);
         let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(&data.name, *digest));
-        MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect(), wait_change: self.wait_change(bodies) }
-    }
-
-    fn wait_change(&self, bodies: &BodiesOf<'_, '_>) -> Option<(KeptInstance, bool)> {
-        let instance: KeptInstance = kept(bodies.instance);
-        let before: bool = self.made.waited(&instance)?;
-        let now: bool = shorten::may_wait(bodies.world, bodies, bodies.instance);
-        (now != before).then_some((instance, now))
+        MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect() }
     }
 
     /// Returns how many pieces wait now.
@@ -365,8 +360,7 @@ impl Making<'_> {
         work.round.made_count += 1;
         work.round.failed.extend(outcome.failed);
         match outcome.piece {
-            Some(MadePiece { piece, is_new, data, wait_change }) => {
-                work.round.wait_changes.extend(wait_change);
+            Some(MadePiece { piece, is_new, data }) => {
                 self.add(&mut work, &piece.needs);
                 if is_new {
                     work.round.functions.push(piece.function.clone());
@@ -392,8 +386,6 @@ struct MadePiece {
     is_new: bool,
     /// What the player does not have yet, each with its number.
     data: Vec<(Data, u64)>,
-    /// See `Round::wait_changes`.
-    wait_change: Option<(KeptInstance, bool)>,
 }
 
 struct Outcome {
@@ -407,9 +399,13 @@ struct Outcome {
 /// while the code was made.
 fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, made: &MadeCode<'db>) -> Origin {
     let world: &World<'db> = bodies.world;
-    let mut origin: Origin = bodies.origin_with(Origin::of(world, &bodies.instance), &made.copied);
+    let mut origin: Origin = Origin::of(world, &bodies.instance);
+    // With all that is copied into it.
+    bodies.add_origin(&mut origin, &bodies.instance);
     bodies.reads.take().into_iter().for_each(|read| read.add_to(&mut origin.reads));
+    made.copied.iter().for_each(|one| origin.add_call(world.db, one));
     for Need::Code(called) in &made.needs {
+        origin.add_call(world.db, called);
         // One that a `#[derive]` made can be called in another way after an
         // edit of the type.
         if let What::Function(id) = called.what {
@@ -428,5 +424,5 @@ fn lost_copy<'db>(bodies: &BodiesOf<'_, 'db>, old: &Piece, made: &MadeCode<'db>)
     let db = bodies.world.db;
     let own = |of: &Instance<'db>| Some(Home::of(db, bodies.world.body_id(of.what)?)?.read(db));
     let is_copied = |of: &&Instance<'db>| own(of).is_some_and(|read| Some(read) != own(&bodies.instance) && old.origin.reads.contains(&read));
-    made.needs.iter().map(|Need::Code(need)| need).filter(is_copied).find_map(|need| Some((*need, bodies.of(need).err()?)))
+    made.needs.iter().map(|Need::Code(need)| need).filter(is_copied).find_map(|need| Some((*need, bodies.built(need.what.body()?).err()?)))
 }

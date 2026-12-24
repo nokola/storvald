@@ -5,24 +5,32 @@
 //! it. A field changes the functions that read it, with the closures in them,
 //! and those of them that return an `impl Trait` change all that call them.
 
+mod places;
+#[cfg(test)]
+mod tests;
+mod within;
+
+use std::collections::BTreeSet;
+
 use base_db::Crate;
-use hir_def::include_macro_invoc;
-use hir_def::nameres::crate_def_map;
-use hir_expand::{ErasedAstId, HirFileId, InFile};
+use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
 use intern::Symbol;
 use rustc_hash::FxHashSet;
-use span::{AstIdMap, AstIdNode, ErasedFileAstId};
 use syntax::SourceFile;
 use syntax::ast::{self, AstNode, HasName};
 use vfs::FileId;
 
+use super::bodies::{BodyNames, Cause};
 use super::change::{self, Parts, These, User, users_of, users_of_static, users_of_type};
-use super::files::Files;
+use super::files::{self, Files};
 use super::made::Made;
 use super::redo::Redo;
 use super::sources::{db_text, parsed};
 use crate::world::Read;
+use within::Within;
+
+pub use places::Places;
 
 /// What edits changed, by place and by name.
 #[derive(Default)]
@@ -30,12 +38,30 @@ pub struct Edited {
     pub reads: FxHashSet<Read>,
     /// Of functions and constants that stand for something else.
     pub names: Vec<String>,
+    /// Of functions that are not `const`, and are new, gone or found by other
+    /// calls.
+    pub function_names: Vec<String>,
+    /// Functions with other parameters, that return another type, or one that
+    /// nobody has written out.
+    pub called: Vec<ErasedAstId>,
+    /// Of those with another value alone.
+    pub value_names: Vec<String>,
     /// Of statics that start with another value.
     pub static_names: Vec<String>,
     /// Of types with something else inside.
     pub type_names: Vec<String>,
-    /// Of the fields and variants of those.
-    pub part_names: Vec<String>,
+    /// Variants that are new or gone, each after the name of its enum.
+    pub variants: Vec<(String, String)>,
+    /// Of what a file takes from elsewhere for itself, each with its path.
+    pub imports: Vec<(FileId, (String, String))>,
+    /// Of types, traits and statics that are new or gone in a file.
+    pub new_names: Vec<(FileId, String)>,
+    /// Functions that a type has for a trait now and did not before, or the
+    /// other way round.
+    pub trait_names: Vec<String>,
+    /// Those that a type did not have at all: a call by this name in a body can
+    /// be one of them.
+    pub method_names: Vec<String>,
 }
 
 impl Edited {
@@ -50,16 +76,21 @@ impl Edited {
             return false;
         }
         for function in these.functions.iter().map(|at| &parts.functions[*at]) {
-            self.reads.extend(places.all(function).map(Read::Body));
-            if function.name().is_some_and(|name| these.names.contains(change::plain(name.text()))) {
+            self.reads.extend(places.all(function).map(Read::Body).chain(places.inside(function.syntax())));
+            let is_among = |names: &BTreeSet<String>| function.name().is_some_and(|name| names.contains(change::plain(name.text())));
+            if is_among(&these.names) || is_among(&these.function_names) {
                 self.reads.extend(places.all(function).map(Read::Head));
             }
         }
+        for function in these.called.iter().map(|at| &parts.functions[*at]) {
+            self.reads.extend(places.all(function).map(Read::Head));
+            self.called.extend(places.all(function));
+        }
         for constant in these.constants.iter().map(|at| &parts.constants[*at]) {
-            self.reads.extend(places.all(constant).map(Read::Value));
+            self.reads.extend(places.all(constant).map(Read::Value).chain(places.inside(constant.syntax())));
         }
         for of in these.statics.iter().map(|at| &parts.statics[*at]) {
-            self.reads.extend(places.all(of).map(Read::Value));
+            self.reads.extend(places.all(of).map(Read::Value).chain(places.inside(of.syntax())));
             self.static_names.extend(of.name().map(|name| change::plain(name.text()).to_string()));
         }
         for ty in these.types.iter().map(|at| &parts.types[*at]) {
@@ -69,58 +100,22 @@ impl Edited {
             }
             self.reads.extend(places.all(ty).map(Read::Type));
         }
+        for block in these.impls.iter().map(|at| &parts.blocks[*at]) {
+            let Some(names) = places.names_in_trait(block) else { return false };
+            self.trait_names.extend(names.iter().cloned());
+            self.method_names.extend(names);
+        }
+        self.trait_names.extend(these.trait_names);
+        self.new_names.extend(these.new_names.into_iter().map(|name| (id, name)));
         self.names.extend(these.names);
+        self.function_names.extend(these.function_names);
+        self.value_names.extend(these.value_names);
         self.type_names.extend(these.type_names);
-        self.part_names.extend(these.part_names);
+        self.variants.extend(these.variants);
+        self.imports.extend(these.imports.into_iter().map(|one| (id, one)));
         true
     }
 }
-
-/// Where rust-analyzer has what is in a file.
-pub struct Places<'db> {
-    semantics: hir::Semantics<'db, RootDatabase>,
-    pub tree: SourceFile,
-    ids: &'db AstIdMap,
-    /// The file itself, if it is a module, and the macro call of each `include!`
-    /// of it. Empty when no code is made of it.
-    files: Vec<HirFileId>,
-}
-
-impl<'db> Places<'db> {
-    /// `live`: the project's crates.
-    pub fn of(db: &'db RootDatabase, live: &[Crate], id: FileId) -> Places<'db> {
-        let semantics = hir::Semantics::new(db);
-        let own: HirFileId = semantics.attach_first_edition(id).into();
-        let is_module: bool = live.iter().any(|krate| crate_def_map(db, *krate).modules_for_file(db, id).next().is_some());
-        let mut files: Vec<HirFileId> = if is_module { vec![own] } else { Vec::new() };
-        for krate in live {
-            for (call, file) in include_macro_invoc(db, *krate).values().flatten() {
-                if file.file_id(db) == id && !files.contains(&(*call).into()) {
-                    files.push((*call).into());
-                }
-            }
-        }
-        Places { tree: semantics.parse_guess_edition(id), ids: own.ast_id_map(db), semantics, files }
-    }
-
-    pub fn all<'a>(&'a self, item: &impl AstIdNode) -> impl Iterator<Item = ErasedAstId> + 'a {
-        let id: ErasedFileAstId = self.ids.ast_id(item).erase();
-        self.files.iter().map(move |file| InFile::new(*file, id))
-    }
-
-    /// Whether an attribute of the type is a macro.
-    fn has_macro(&self, ty: &ast::Adt) -> bool {
-        self.files.iter().any(|file| match file {
-            HirFileId::FileId(_) => self.semantics.expand_attr_macro(&ast::Item::from(ty.clone())).is_some(),
-            // rust-analyzer tells it of modules alone.
-            HirFileId::MacroFile(_) => change::has_macro(ty.syntax()),
-        })
-    }
-}
-
-/// To look for the users of more names takes longer than to make everything
-/// again.
-const MOST_NAMES: usize = 50;
 
 pub struct Reach<'a> {
     pub db: &'a RootDatabase,
@@ -131,53 +126,207 @@ pub struct Reach<'a> {
 
 impl Reach<'_> {
     /// All that has to be made again.
-    pub fn of(&self, edited: Edited) -> Redo {
-        let Edited { reads, names, static_names, type_names, part_names } = edited;
-        let reaches_others: bool = !names.is_empty() || !type_names.is_empty();
-        let mut redo = Redo { reads, reaches_others, ..Redo::default() };
-        // Names whose users are still to be found, and all names so far.
-        let mut open: Vec<String> = names;
-        self.add_bodies(self.made.broken.clone(), &mut redo, &mut open);
-        let mut all: FxHashSet<Symbol> = part_names.iter().map(|name| Symbol::intern(name)).collect();
-        if !self.add_types(type_names, &mut open, &mut all) || !self.add_statics(static_names, &mut redo, &mut open) {
-            return Redo::everything();
+    pub fn of(self, edited: Edited) -> Redo {
+        let Edited { reads, names, function_names, called, value_names, static_names, type_names, variants, imports, new_names, trait_names, method_names } = edited;
+        let reaches_others: bool = [&names, &function_names, &value_names, &type_names, &trait_names].iter().any(|names| !names.is_empty()) || !called.is_empty() || !new_names.is_empty();
+        let trait_names: FxHashSet<Symbol> = trait_names.iter().map(|name| Symbol::intern(name)).collect();
+        let mut search = Search { reach: self, redo: Redo { reads, reaches_others, trait_names, ..Redo::default() }, open: Vec::new(), meanings: FxHashSet::default(), values: FxHashSet::default(), called: FxHashSet::default(), types: FxHashSet::default() };
+        names.iter().for_each(|name| search.add(Cause::Meaning(Symbol::intern(name))));
+        function_names.iter().for_each(|name| search.add(Cause::Function(Symbol::intern(name))));
+        called.into_iter().for_each(|function| search.add(Cause::Called(function)));
+        value_names.iter().for_each(|name| search.add(Cause::Value(Symbol::intern(name))));
+        search.meanings.extend(method_names.iter().map(|name| Symbol::intern(name)));
+        search.types = search.redo.reads.iter().filter(|read| matches!(read, Read::Type(_))).map(|read| read.place()).collect();
+        search.variants(variants);
+        if search.types(type_names) && search.statics(static_names) && search.imports(imports) && search.new_items(new_names) && search.all() { search.redo } else { Redo::everything() }
+    }
+
+    /// `find`: what in one file is made of `name`.
+    fn in_files<T>(&self, name: &str, find: fn(&str, &SourceFile, &str) -> Vec<T>) -> Vec<(FileId, T)> {
+        let source = self.files.live().filter(|(_, path)| path.extension().is_some_and(|it| it == "rs"));
+        let texts = source.map(|(id, _)| (id, db_text(self.db, id)));
+        let found = texts.filter(|(_, text)| text.contains(name)).map(|(id, text)| (id, find(name, &parsed(self.db, id), text)));
+        found.flat_map(|(id, users)| users.into_iter().map(move |user| (id, user))).collect()
+    }
+}
+
+/// Goes from one thing to the next. What returns a `bool` says whether all that
+/// it had to find is known.
+struct Search<'a> {
+    reach: Reach<'a>,
+    redo: Redo,
+    /// Those whose users are still to be found.
+    open: Vec<Cause>,
+    /// All so far.
+    meanings: FxHashSet<Symbol>,
+    values: FxHashSet<Symbol>,
+    called: FxHashSet<ErasedAstId>,
+    /// Where the types are written that have something else inside.
+    types: FxHashSet<ErasedAstId>,
+}
+
+impl Search<'_> {
+    fn add(&mut self, one: Cause) {
+        let is_new: bool = match &one {
+            Cause::Meaning(name) | Cause::Function(name) => self.meanings.insert(name.clone()),
+            Cause::Called(function) => self.called.insert(*function),
+            Cause::Value(name) => self.values.insert(name.clone()),
+        };
+        if is_new {
+            self.open.push(one);
         }
-        let of_types: Vec<Read> = self.made.functions_with(&redo).collect();
-        self.add_bodies(of_types, &mut redo, &mut open);
-        let mut count: usize = 0;
+    }
+
+    fn all(&mut self) -> bool {
+        self.bodies(self.reach.made.broken.clone());
+        self.users_of_types();
         loop {
-            while let Some(name) = open.pop() {
-                if !all.insert(Symbol::intern(&name)) {
-                    continue;
-                }
-                count += 1;
-                if count > MOST_NAMES || !self.add_users(&name, &mut redo, &mut open) {
-                    return Redo::everything();
+            while let Some(one) = self.open.pop() {
+                if !self.users(&one) {
+                    return false;
                 }
             }
-            let users: Vec<Read> = self.made.users_of(&all).collect();
-            self.add_bodies(users, &mut redo, &mut open);
-            if open.is_empty() {
-                return redo;
+            self.users_in_bodies();
+            if self.open.is_empty() {
+                return true;
+            }
+        }
+    }
+
+    /// What code returns can be something else where a type is, or where the type
+    /// has another function for a trait. That code itself is made again for what
+    /// it reads.
+    fn users_of_types(&mut self) {
+        let types = self.redo.reads.iter().copied().filter(|read| matches!(read, Read::Type(_)));
+        let decided = Redo { reads: types.collect(), trait_names: self.redo.trait_names.clone(), ..Redo::default() };
+        if !decided.is_nothing() {
+            let functions: FxHashSet<Read> = self.reach.made.functions_with(&decided).collect();
+            functions.iter().for_each(|read| self.cause_of(read));
+        }
+    }
+
+    /// What others can see of this body is something else.
+    fn cause_of(&mut self, body: &Read) {
+        if let Some(own) = self.reach.made.names().get(body).and_then(|names| names.own.clone()) {
+            self.add(own);
+        }
+    }
+
+    /// What is made of this one outside of bodies.
+    fn users(&mut self, of: &Cause) -> bool {
+        let (name, cause): (&Symbol, fn(Symbol) -> Cause) = match of {
+            Cause::Called(_) => return true,
+            Cause::Function(name) => {
+                let aliases: Vec<String> = self.reach.in_files(name.as_str(), change::aliases_of).into_iter().map(|(_, other)| other).collect();
+                aliases.iter().for_each(|other| self.add(Cause::Function(Symbol::intern(other))));
+                return true;
+            }
+            Cause::Meaning(name) => (name, Cause::Meaning),
+            Cause::Value(name) => (name, Cause::Value),
+        };
+        let mut statics: Vec<String> = Vec::new();
+        for (file, user) in self.reach.in_files(name.as_str(), users_of) {
+            match user {
+                User::Nothing => {}
+                User::Alias(other) => self.add(cause(Symbol::intern(&other))),
+                User::Value(constant) => self.add(Cause::Value(Symbol::intern(&constant))),
+                User::Static(at) => statics.extend(self.static_at(file, at)),
+                User::Anything => return false,
+            }
+        }
+        self.statics(statics)
+    }
+
+    /// Bodies that have to do with what changed. Those that only use a value say
+    /// so themselves, but a constant gives what it makes of it to others.
+    fn users_in_bodies(&mut self) {
+        let mut found: Vec<Read> = Vec::new();
+        let mut values: Vec<Cause> = Vec::new();
+        for (read, names) in self.reach.made.names() {
+            let has = |names: &[Symbol], changed: &FxHashSet<Symbol>| !changed.is_empty() && names.iter().any(|name| changed.contains(name));
+            let has_place = |places: &[ErasedAstId], changed: &FxHashSet<ErasedAstId>| !changed.is_empty() && places.iter().any(|place| changed.contains(place));
+            if has(&names.all, &self.meanings) || has(&names.in_lengths, &self.values) || has_place(&names.functions, &self.called) || has_place(&names.types, &self.types) {
+                found.push(*read);
+            } else if let Some(own @ Cause::Value(_)) = &names.own
+                && has(&names.all, &self.values)
+            {
+                values.push(own.clone());
+            }
+        }
+        values.into_iter().for_each(|one| self.add(one));
+        self.bodies(found);
+    }
+
+    /// Bodies that are made again. One that others can see something of changes
+    /// its name.
+    fn bodies(&mut self, bodies: Vec<Read>) {
+        for read in bodies {
+            if self.redo.reads.insert(read) {
+                self.cause_of(&read);
+            }
+        }
+    }
+
+    /// Finds the bodies that can see what a file has other `use`s for.
+    fn imports(&mut self, imports: Vec<(FileId, (String, String))>) -> bool {
+        let db = self.reach.db;
+        let mut left = imports;
+        while let Some((file, _)) = left.first().cloned() {
+            let of_file: Vec<(String, String)> = left.extract_if(.., |(of, _)| *of == file).map(|(_, one)| one).collect();
+            let Some(within) = Within::of(db, self.reach.live, file, &of_file) else { return false };
+            let names: FxHashSet<Symbol> = of_file.iter().map(|(name, _)| Symbol::intern(name)).collect();
+            let has_to_do = |(read, of): &(&Read, &BodyNames)| {
+                let own: FileId = read.place().file_id.original_file_respecting_includes(db).file_id(db);
+                let is_every: bool = within.is_every_body || (within.is_every_function && matches!(read, Read::Body(_)));
+                within.files.contains(&own) && (is_every || of.all.iter().any(|name| names.contains(name)))
+            };
+            let found: Vec<Read> = self.reach.made.names().iter().filter(has_to_do).map(|(read, _)| *read).collect();
+            self.bodies(found);
+        }
+        true
+    }
+
+    /// Bodies that have the name of something that is new or gone. Nobody else
+    /// could have it, but in a file that takes in all names of a module.
+    fn new_items(&mut self, names: Vec<(FileId, String)>) -> bool {
+        let db = self.reach.db;
+        for (file, name) in names {
+            for (id, _) in self.reach.files.live().filter(|(id, path)| *id != file && files::is_rust(path) && db_text(db, *id).contains(&name)) {
+                let tree: SourceFile = parsed(db, id);
+                if change::has_star(&tree) && change::names_outside(&tree).contains(&name) {
+                    return false;
+                }
+            }
+            self.meanings.insert(Symbol::intern(&name));
+        }
+        true
+    }
+
+    /// `use Kind::*;` gives a new variant its name in place of something else.
+    fn variants(&mut self, variants: Vec<(String, String)>) {
+        for (name, variant) in variants {
+            if !self.reach.in_files(&name, |_, file, _| if change::has_star(file) { vec![()] } else { Vec::new() }).is_empty() {
+                self.meanings.insert(Symbol::intern(&variant));
             }
         }
     }
 
     /// Finds the other names of the types, and the constants that have to do
-    /// with them. Returns whether all of that is known.
-    fn add_types(&self, type_names: Vec<String>, names: &mut Vec<String>, all: &mut FxHashSet<Symbol>) -> bool {
-        let mut open: Vec<String> = type_names;
-        while let Some(name) = open.pop() {
-            // Bodies that have the name of the type: they may give it all its
-            // fields, or ask for its size.
-            if !all.insert(Symbol::intern(&name)) {
+    /// with them.
+    fn types(&mut self, names: Vec<String>) -> bool {
+        let mut left: Vec<String> = names;
+        let mut seen: FxHashSet<String> = FxHashSet::default();
+        while let Some(name) = left.pop() {
+            if !seen.insert(name.clone()) {
                 continue;
             }
-            for (_, user) in self.in_files(&name, users_of_type) {
+            // For its size in the length of an array.
+            self.values.insert(Symbol::intern(&name));
+            for (_, user) in self.reach.in_files(&name, users_of_type) {
                 match user {
                     User::Nothing => {}
-                    User::Named(name) => names.push(name),
-                    User::Type(name) => open.push(name),
+                    User::Alias(other) => left.push(other),
+                    User::Value(constant) => self.add(Cause::Value(Symbol::intern(&constant))),
                     User::Static(_) | User::Anything => return false,
                 }
             }
@@ -185,68 +334,31 @@ impl Reach<'_> {
         true
     }
 
-    /// Finds the names of all that is made of `name`. Returns whether that is
-    /// known.
-    fn add_users(&self, name: &str, redo: &mut Redo, open: &mut Vec<String>) -> bool {
-        let mut statics: Vec<String> = Vec::new();
-        for (file, user) in self.in_files(name, users_of) {
-            match user {
-                User::Nothing => {}
-                User::Named(name) | User::Type(name) => open.push(name),
-                User::Static(at) => statics.extend(self.add_static(file, at, redo)),
-                User::Anything => return false,
-            }
-        }
-        self.add_statics(statics, redo, open)
-    }
-
-    /// Finds what gets its value from these statics. Returns whether all of
-    /// that is known.
-    fn add_statics(&self, names: Vec<String>, redo: &mut Redo, open: &mut Vec<String>) -> bool {
+    /// Finds what gets its value from these statics.
+    fn statics(&mut self, names: Vec<String>) -> bool {
         let mut left: Vec<String> = names;
         let mut seen: FxHashSet<String> = FxHashSet::default();
         while let Some(name) = left.pop() {
             if !seen.insert(name.clone()) {
                 continue;
             }
-            for (file, user) in self.in_files(&name, users_of_static) {
+            for (file, user) in self.reach.in_files(&name, users_of_static) {
                 match user {
                     User::Nothing => {}
-                    User::Named(name) => open.push(name),
-                    User::Static(at) => left.extend(self.add_static(file, at, redo)),
-                    User::Type(_) | User::Anything => return false,
+                    User::Value(constant) => self.add(Cause::Value(Symbol::intern(&constant))),
+                    User::Static(at) => left.extend(self.static_at(file, at)),
+                    User::Alias(_) | User::Anything => return false,
                 }
             }
         }
         true
     }
 
-    /// Returns its name.
-    fn add_static(&self, file: FileId, at: usize, redo: &mut Redo) -> Option<String> {
-        let places = Places::of(self.db, self.live, file);
+    /// Has it made again. Returns its name.
+    fn static_at(&mut self, file: FileId, at: usize) -> Option<String> {
+        let places = Places::of(self.reach.db, self.reach.live, file);
         let of: ast::Static = Parts::of(&places.tree).statics.swap_remove(at);
-        redo.reads.extend(places.all(&of).map(Read::Value));
+        self.redo.reads.extend(places.all(&of).map(Read::Value));
         of.name().map(|name| change::plain(name.text()).to_string())
     }
-
-    /// `find`: what in one file is made of `name`.
-    fn in_files(&self, name: &str, find: fn(&str, &SourceFile, &str) -> Vec<User>) -> Vec<(FileId, User)> {
-        let source = self.files.live().filter(|(_, path)| path.extension().is_some_and(|it| it == "rs"));
-        let texts = source.map(|(id, _)| (id, db_text(self.db, id)));
-        let found = texts.filter(|(_, text)| text.contains(name)).map(|(id, text)| (id, find(name, &parsed(self.db, id), text)));
-        found.flat_map(|(id, users)| users.into_iter().map(move |user| (id, user))).collect()
-    }
-
-    /// Bodies that are made again. Where a type somewhere else can depend on
-    /// one, its name stands for something else.
-    fn add_bodies(&self, bodies: Vec<Read>, redo: &mut Redo, open: &mut Vec<String>) {
-        for read in bodies {
-            if redo.reads.insert(read) {
-                open.extend(self.made.name_in_types(read).map(|name| name.as_str().to_string()));
-            }
-        }
-    }
 }
-
-#[cfg(test)]
-mod tests;

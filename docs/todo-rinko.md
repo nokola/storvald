@@ -273,6 +273,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   DESIGN, confidence high on A over C and D, medium on A over B until RK14's
   first two points are tried.
   - DECIDED 2026-12-23 (the user): "start with your proposal". Way A.
+  - Confirmed 2026-12-24 (the user: "sounds good"), after Rust 1.101 broke most
+    programs: rust-analyzer stays, and a new Rust now and then takes a small
+    mend. rustc's own code would always match its `std`, and is far slower to
+    redo one function.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK3: rust-analyzer reads the code.**
   - It stays loaded while the project is open, so the 10 s are paid once,
@@ -540,6 +544,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
   | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
   | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live/edits.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that mended (w1, being joined); until then Rinko empties that memory before each of its own questions |
+  | Each new Rust, every six weeks: `std` and rustc change what only they know of each other. 1.101 (2026-12-24) renamed `abort`, gave `#[derive(Debug)]` other helpers, moved `Rc` and `Arc`, and works out the number of a `&` type in another way: most programs did not run. All mended the same day | Rinko's tests with beta on GitHub. 1.102 lays out a type in another way: the check at the start says so (w3 looks which) | says that it doesn't know this Rust yet; **Run** goes on working |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
   | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
 
@@ -776,6 +781,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Its memory: 0.5 GB for a tiny project, 5 to 6 GB for these: too much, being
     made smaller. A
     program that starts itself runs its live code there too.
+  - From a save to the last answer, one edit in one function, on a full PC
+    (2026-12-24; the size holds, not the exact factor):
+
+    | crate | Rinko | tests it ran | cargo | tests it ran |
+    |---|---|---|---|---|
+    | gogo-text | 1.1 to 1.6 s | 13 | 46 and 60 s | 97 |
+    | turbodot | 3.9 to 5.5 s | 77 | 105 and 123 s | 221 |
+    | gogo-ui | 46 to 62 s | 2,143 | 274 and 302 s | 2,292 |
+    | Storvald | 51 to 76 s | 248 | 742 s | 475 |
+
+    In gogo-ui the edit made all code again, for the sake of one much used
+    `const fn` that was copied into it: being mended (w1).
+  - Tried (w6): each name once in what a player gets, code and constants not
+    twice. Storvald's code is in its place after 193 ms in place of 471, and
+    takes 67 MB in place of 138. Comes after w1's piece.
   - Other than with cargo: the tests of one program run in several processes at
     once, so two that share a file by a fixed name, or take turns by a `Mutex`,
     can clash.

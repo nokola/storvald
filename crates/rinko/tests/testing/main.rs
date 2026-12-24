@@ -424,12 +424,13 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
     let is_bad = |news: &News| matches!(news, News::Mistakes { mistakes, .. } if mistakes.iter().any(|one| one.text.contains("bad words")));
     write("words.txt", "bad");
     project.until(is_bad);
-    // Still so after an edit of something else.
+    // Still so after an edit of something else, whose test runs all the same.
     write("src/lib.rs", &library.replace("    assert_eq!", "    println!(\"one more\");\n    assert_eq!"));
     project.until(is_bad);
+    project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
     write("words.txt", "good");
     project.until(|news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
-    project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
+    project.until(|news| matches!(news, News::Ran(summary) if (summary.passed, summary.left_alone) == (0, 1)));
 
     write("Cargo.toml", &good.replace("version = ", "version ? "));
     project.until(|news| matches!(news, News::Failed(why) if why.contains("version ?")));

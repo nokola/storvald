@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use either::Either;
-use hir_def::signatures::FunctionSignature;
+use hir_def::signatures::{FunctionSignature, TypeAliasSignature};
 use hir_def::{CallableDefId, FunctionId, ItemContainerId, Lookup};
 use hir_ty::ImplTraitId;
 use hir_ty::ParamEnvAndCrate;
@@ -102,7 +102,7 @@ impl<'db> Filler<'_, 'db> {
     }
 
     fn missing(&self, what: impl std::fmt::Debug) -> Refusal {
-        Refusal::anywhere(format!("a type parameter nothing gives: {what:?} of {:?}", self.args))
+        Refusal::anywhere(format!("a type parameter nothing gives: {what:?}"))
     }
 
     fn unknown(&self, ty: Ty<'db>) -> Refusal {
@@ -115,7 +115,18 @@ impl<'db> Filler<'_, 'db> {
             let signature = FunctionSignature::of(self.infcx.interner.db, id);
             return Refusal::mistake(format!("`{}` is used as a function with other parameters than it has", signature.name.symbol()), Span::default());
         }
-        Refusal::anywhere(format!("a type it can't work out: {ty:?}"))
+        // By name: `{ty:?}` has numbers in it that are others at each start, and
+        // the function that says why it can't run would be another one too.
+        let db = self.infcx.interner.db;
+        let what: String = match ty.kind() {
+            TyKind::Alias(alias) => match alias.kind {
+                AliasTyKind::Projection { def_id } => format!(": `{}`", TypeAliasSignature::of(db, def_id.0).name.symbol()),
+                AliasTyKind::Opaque { def_id } if let ImplTraitId::ReturnTypeImplTrait(id, _) = def_id.0.loc(db) => format!(": what `{}` returns", FunctionSignature::of(db, id).name.symbol()),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        Refusal::anywhere(format!("a type it can't work out{what}"))
     }
 }
 
@@ -138,7 +149,7 @@ impl<'db> Filler<'_, 'db> {
         }
         let (declared, written) = (self.output(function, args), self.output(found, found_args));
         let found: Option<Ty<'db>> = self.find_opposite(id, declared, written)?;
-        found.map(Some).ok_or_else(|| Refusal::anywhere(format!("a type it can't work out: {ty:?}")))
+        found.map(Some).ok_or_else(|| self.unknown(ty))
     }
 
     fn output(&self, id: FunctionId, args: GenericArgs<'db>) -> Ty<'db> {
@@ -242,9 +253,9 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
                 let mut ocx = ObligationCtxt::new(self.infcx);
                 let found: Const<'db> = ocx
                     .structurally_normalize_const(&ObligationCause::dummy(), self.env.param_env, value)
-                    .map_err(|_| Refusal::anywhere(format!("a constant in a type it can't work out: {value:?}")))?;
+                    .map_err(|_| Refusal::anywhere("a constant in a type it can't work out"))?;
                 match found.is_error() || found.is_ct_infer() {
-                    true => Err(Refusal::anywhere(format!("a constant in a type it can't work out: {value:?}"))),
+                    true => Err(Refusal::anywhere("a constant in a type it can't work out")),
                     false => Ok(found),
                 }
             }

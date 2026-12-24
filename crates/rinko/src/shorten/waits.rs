@@ -5,14 +5,10 @@
 //! loop all day, and would go on with the steps of the old `draw` when it had
 //! them copied in. A call by name gets the new ones.
 
-use std::sync::Arc;
-
 use base_db::{CrateOrigin, LangCrateOrigin};
 use hir_def::{HasModule, ItemContainerId, Lookup};
-use rustc_hash::FxHashMap;
 
 use super::{Short, Shortener, visit};
-use crate::code::Bodies;
 use crate::steps::*;
 use crate::world::{Instance, Resolved, What, World};
 
@@ -26,14 +22,14 @@ const QUICK_FOREIGN: [&str; 22] = [
 ];
 
 /// Whether a call may take long.
-enum Waits<'db> {
+pub(super) enum Waits<'db> {
     Yes,
     No,
     /// When this function does.
     As(Instance<'db>),
 }
 
-fn waits<'db>(world: &World<'db>, call: &Call<'db>) -> Waits<'db> {
+pub(super) fn waits<'db>(world: &World<'db>, call: &Call<'db>) -> Waits<'db> {
     let Callee::Known(resolved) = &call.what else { return Waits::Yes };
     let does: bool = match &**resolved {
         Resolved::Made(instance) => return Waits::As(*instance),
@@ -47,7 +43,7 @@ fn waits<'db>(world: &World<'db>, call: &Call<'db>) -> Waits<'db> {
     if does { Waits::Yes } else { Waits::No }
 }
 
-fn calls<'a, 'db>(steps: &'a Steps<'db>) -> impl Iterator<Item = &'a Call<'db>> {
+pub(super) fn calls<'a, 'db>(steps: &'a Steps<'db>) -> impl Iterator<Item = &'a Call<'db>> {
     steps.blocks.iter().filter_map(|block| match &block.end {
         End::Call(call) => Some(call),
         _ => None,
@@ -81,63 +77,28 @@ impl<'db> Shortener<'_, 'db> {
         })[index]
     }
 
-    fn function_waits(&self, instance: Instance<'db>) -> bool {
-        let mut look = Look::default();
-        let waits: bool = self.finds_wait(instance, &mut look);
-        if !waits && !look.has_open {
-            look.seen.values().for_each(|short| _ = short.waits.set(false));
-        }
-        waits
+    /// Whether a call of this function may take long.
+    pub(super) fn function_waits(&self, instance: Instance<'db>) -> bool {
+        // One that is not done: those of a circle do not wait for each other
+        // alone.
+        let unfinished: Option<bool> = self.unfinished.borrow().get(&instance).map(|unfinished| unfinished.waits);
+        unfinished.unwrap_or_else(|| self.short(instance).is_none_or(|short| short.waits))
     }
-
-    /// Whether a way leads from the function to a call that may take long.
-    fn finds_wait(&self, instance: Instance<'db>, look: &mut Look<'db>) -> bool {
-        let Some(short) = self.known(instance) else {
-            // One that calls itself does not wait for that alone.
-            let is_open: bool = self.is_open(&instance);
-            look.has_open |= is_open;
-            return !is_open;
-        };
-        if let Some(known) = short.waits.get() {
-            return *known;
-        }
-        if look.seen.insert(instance, short.clone()).is_some() {
-            return false;
-        }
-        let waits: bool = calls(&short.steps).any(|call| match waits(self.world, call) {
-            Waits::Yes => true,
-            Waits::No => false,
-            Waits::As(inner) => self.finds_wait(inner, look),
-        });
-        if waits {
-            _ = short.waits.set(true);
-        }
-        waits
-    }
-}
-
-/// A search for a call that may take long.
-#[derive(Default)]
-struct Look<'db> {
-    seen: FxHashMap<Instance<'db>, Arc<Short<'db>>>,
-    /// Whether a function that is still being made is on the way: it may get
-    /// such a call yet.
-    has_open: bool,
-}
-
-/// Whether a call of this function may take long.
-pub fn may_wait<'db>(world: &World<'db>, bodies: &dyn Bodies<'db>, instance: Instance<'db>) -> bool {
-    Shortener::new(world, bodies).function_waits(instance)
 }
 
 impl<'db> Short<'db> {
-    /// What `may_wait` said, if the steps of another function depend on it.
-    pub fn waited(&self) -> Option<bool> {
-        self.waits.get().copied()
+    /// The functions that Rinko makes and that it calls, after what is copied
+    /// in.
+    pub fn callees(&self) -> impl Iterator<Item = Instance<'db>> {
+        calls(&self.steps).filter_map(made_function)
     }
+}
 
-    pub fn calls(&self, instance: &Instance<'db>) -> bool {
-        calls(&self.steps).any(|call| matches!(&call.what, Callee::Known(resolved) if matches!(&**resolved, Resolved::Made(to) if to == instance)))
+/// The function that is called, if Rinko makes it.
+pub(super) fn made_function<'db>(call: &Call<'db>) -> Option<Instance<'db>> {
+    match &call.what {
+        Callee::Known(resolved) if let Resolved::Made(instance) = &**resolved => Some(*instance),
+        _ => None,
     }
 }
 

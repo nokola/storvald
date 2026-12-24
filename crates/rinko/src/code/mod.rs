@@ -38,13 +38,13 @@ use base_db::Crate;
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::{Function as IrFunction, UserFuncName};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use hir_ty::next_solver::{GenericArgs, Ty};
+use hir_ty::next_solver::Ty;
 use rinko_player::message::{Data, Function};
 
 use crate::refusal::Refusal;
-use crate::shorten::{Checks, Short, Shortener, own_steps};
+use crate::shorten::{Checks, MadeShort, Short, Shortener};
 use crate::steps::{Block, Built, End, Local, Span, Steps};
-use crate::world::{BodyKey, Instance, Signature, TypeLayout, World};
+use crate::world::{BodyKey, Instance, Reads, Signature, TypeLayout, World};
 use lines::Lines;
 use maker::{Links, Maker};
 use pass::Passing;
@@ -59,19 +59,21 @@ pub use target::{Options, Target};
 /// Needed for constants, where a simple one is worked out where it is used,
 /// and for small functions, which are copied into those that call them.
 pub trait Bodies<'db> {
-    /// `None`: it can't be run. Whoever uses it finds out why when it asks for
-    /// that function itself.
-    fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>>;
+    fn built(&self, of: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal>;
 
-    /// What `make_short` returned for this function. `None`: nobody asked yet.
+    /// What `keep_shorts` got for this function. `None`: nothing yet.
     fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>>;
 
-    /// Makes a function's short steps, and keeps them for the next one that
-    /// calls it. `None`: it has none.
+    /// Whether `short` has an answer. For one who does not look at it.
+    fn has_short(&self, of: &Instance<'db>) -> bool;
+
+    /// Keeps short steps for the next one that calls these functions.
     ///
-    /// WARNING: without that each function is made anew for each of its
-    /// callers, with all that it calls.
-    fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>>;
+    /// WARNING: no other thread may see one of them before it sees all. Those
+    /// that come together call each other in a circle, and one that finds only
+    /// some of them would make the others in another way. For the same reason
+    /// an edit of one makes all of them out of date.
+    fn keep_shorts(&self, made: Vec<MadeShort<'db>>);
 
     /// Forgets the steps of a function that others only call, for ever or until
     /// its own code is made. Needed because those are the long ones: all of them
@@ -80,9 +82,11 @@ pub trait Bodies<'db> {
 
     /// Whether this is the first thread that asks. The others leave the
     /// function for later: it may be done by then.
-    fn is_first_at_short(&self, _of: &Instance<'db>) -> bool {
-        false
-    }
+    fn is_first_at_short(&self, of: &Instance<'db>) -> bool;
+
+    /// Runs `work`, and adds to `reads` what of the project's source it looked
+    /// at. That is then no part of what goes on around it.
+    fn noting(&self, reads: &mut Reads, work: &mut dyn FnMut());
 }
 
 /// The machine code of one function.
@@ -115,32 +119,15 @@ pub enum Need<'db> {
     Code(Instance<'db>),
 }
 
-/// Makes the function's machine code. `body`: `None` for what no source has.
-///
-/// Of a borrowed constant (`What::Promoted`) `body` is the function's that has
-/// it.
-pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, body: Option<&Built<'db>>) -> Result<Made<'db>, Refusal> {
+/// Makes the function's machine code.
+pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>) -> Result<Made<'db>, Refusal> {
     let shorten = Shortener::new(world, bodies);
-    let written: Steps<'db>;
-    let (steps, args): (&Steps<'db>, GenericArgs<'db>) = match body {
-        Some(body) => own_steps(&instance, body)?,
-        None => {
-            written = written::steps(world, &instance)?;
-            (&written, GenericArgs::empty())
-        }
-    };
-    let short: Arc<Short<'db>> = match bodies.short(&instance).flatten() {
-        Some(known) => known,
-        None => {
-            let mut why: Option<Refusal> = None;
-            let short = bodies.make_short(instance, &mut || shorten.short(instance, steps, args, true).map_err(|refusal| why = Some(refusal)).ok());
-            short.ok_or_else(|| why.unwrap_or_else(|| Refusal::anywhere("a function whose steps are lost")))?
-        }
-    };
+    let alone = || make_steps(world, target, bodies, instance, &shorten.alone(instance)?);
+    let Some(short) = shorten.short(instance) else { return alone() };
     match make_steps(world, target, bodies, instance, &short.steps) {
         // Something in a function that was copied in. Alone it is only refused
         // when it is called.
-        Err(_) if !short.copied.is_empty() => make_steps(world, target, bodies, instance, &shorten.short(instance, steps, args, false)?.steps),
+        Err(_) if !short.copied.is_empty() => alone(),
         made => Ok(Made { copied: short.copied.clone(), ..made? }),
     }
 }
@@ -182,16 +169,26 @@ pub(crate) fn is_same_in_registers<'db>(world: &World<'db>, one: &TypeLayout<'db
 struct NoBodies;
 
 impl<'db> Bodies<'db> for NoBodies {
-    fn built(&self, _: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
-        None
+    fn built(&self, _: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
+        Err(Refusal::anywhere("a function without steps"))
     }
 
     fn short(&self, _: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>> {
         None
     }
 
-    fn make_short(&self, _: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>> {
-        make().map(Arc::new)
+    fn has_short(&self, _: &Instance<'db>) -> bool {
+        false
+    }
+
+    fn keep_shorts(&self, _: Vec<MadeShort<'db>>) {}
+
+    fn is_first_at_short(&self, _: &Instance<'db>) -> bool {
+        true
+    }
+
+    fn noting(&self, _: &mut Reads, work: &mut dyn FnMut()) {
+        work();
     }
 }
 

@@ -1,0 +1,231 @@
+use syntax::Edition;
+
+use super::*;
+
+fn parse(text: &str) -> SourceFile {
+    SourceFile::parse(text, Edition::Edition2024).tree()
+}
+
+fn digest_of(text: &str) -> Digest {
+    let file: SourceFile = parse(text);
+    Digest::of(&file, &AstIdMap::from_source(file.syntax()))
+}
+
+fn changed(old: &str, new: &str) -> Option<These> {
+    digest_of(old).changed(&digest_of(new))
+}
+
+/// These functions and names, nothing else.
+fn these(functions: &[usize], names: &[&str]) -> Option<These> {
+    Some(These { functions: functions.to_vec(), names: names.iter().map(|name| name.to_string()).collect(), ..These::default() })
+}
+
+/// These functions, with those that are found or called in another way.
+fn in_another_way(functions: &[usize], function_names: &[&str], called: &[usize]) -> Option<These> {
+    Some(These { functions: functions.to_vec(), function_names: function_names.iter().map(|name| name.to_string()).collect(), called: called.to_vec(), ..These::default() })
+}
+
+/// These functions and constants, with names whose value alone is another.
+fn with_values(functions: &[usize], constants: &[usize], names: &[&str]) -> Option<These> {
+    Some(These { functions: functions.to_vec(), constants: constants.to_vec(), value_names: names.iter().map(|name| name.to_string()).collect(), ..These::default() })
+}
+
+const GAME: &str = "struct Game { score: u32 }\nconst STEP: u32 = 1;\nimpl Game {\n    fn step(&mut self) { self.score += STEP; }\n    const fn best() -> u32 { 10 }\n}\nfn all() -> impl Iterator<Item = u32> { 0..3 }\n";
+
+#[test]
+fn an_edit_in_a_body_changes_that_function_alone() {
+    assert_eq!(changed(GAME, &GAME.replace("+= STEP", "+= 2")), these(&[0], &[]));
+    let new = parse(&GAME.replace("+= STEP", "+= 2"));
+    assert!(Parts::of(&new).functions[0].syntax().text().to_string().contains("+= 2"));
+    let with = |inside: &str| GAME.replace("+= STEP", &format!("+= {{ {inside} 1 }}"));
+    assert_eq!(changed(&with("const ONE: u32 = 1;"), &with("const ONE: u32 = 2; static TWO: u32 = 2; fn three() {}")), these(&[0], &[]));
+}
+
+#[test]
+fn what_a_macro_gives_is_a_part_of_what_it_is_in() {
+    let text = "fn icon() -> &'static [u8] { include_bytes!(\"a.png\") }\npub static ALL: &[&[u8]] = &[include_bytes!(\"a.png\"), include_bytes!(\"b.png\")];\nconst ONE: &[u8] = include_bytes!(\"b.png\");\nmacro_rules! more { () => { include_bytes!(\"c.png\") } }\n";
+    let of = |name: &str| at_macros(text, &text.match_indices("include_bytes!").map(|(at, _)| at as u32).filter(|at| text[*at as usize..].starts_with(&format!("include_bytes!(\"{name}"))).collect::<Vec<u32>>());
+    assert_eq!(of("a"), Some(These { functions: vec![0], statics: vec![0], ..These::default() }));
+    assert_eq!(of("b"), Some(These { statics: vec![0], constants: vec![0], value_names: ["ONE".to_string()].into(), ..These::default() }));
+    assert_eq!(of("c"), None);
+}
+
+#[test]
+fn a_comment_or_a_blank_line_changes_nothing() {
+    assert_eq!(changed(GAME, &GAME.replace("impl Game", "\n// the rules\nimpl Game")), these(&[], &[]));
+    // The function's own: its body starts later in it.
+    assert_eq!(changed(GAME, &GAME.replace("const fn best", "/// So far.\n    const fn best")), these(&[1], &[]));
+    let with_docs = |doc: &str| GAME.replace("struct Game { ", &format!("//! {doc}\n\n/// {doc}\nstruct Game {{ /** {doc} */ ")).replace("impl Game", &format!("/// {doc}\nimpl Game"));
+    assert_eq!(changed(&with_docs("One"), &with_docs("Other")), these(&[], &[]));
+}
+
+#[test]
+fn a_macro_can_read_a_doc_comment() {
+    let text = |derives: &str, doc: &str| format!("#[derive({derives})]\nstruct Options {{\n    /// {doc}\n    path: u32,\n}}\n");
+    assert_eq!(changed(&text("Clone, Debug", "a"), &text("Clone, Debug", "b")), these(&[], &[]));
+    assert_ne!(changed(&text("Clone, clap::Parser", "a"), &text("Clone, clap::Parser", "b")), these(&[], &[]));
+    let item = |doc: &str| format!("#[component]\nmod all {{\n    /// {doc}\n    pub fn one() {{}}\n}}\n");
+    assert_eq!(changed(&item("a"), &item("b")), None);
+}
+
+#[test]
+fn a_function_that_comes_goes_or_is_found_in_another_way_changes_its_name() {
+    assert_eq!(changed(GAME, &GAME.replace("fn all", "fn one() {}\nfn all")), in_another_way(&[2], &["one"], &[]));
+    assert_eq!(changed(&GAME.replace("fn all", "fn one() {}\nfn all"), GAME), in_another_way(&[], &["one"], &[]));
+    assert_eq!(changed(GAME, &GAME.replace("    const fn", "    #[inline]\n    fn one(&self) {}\n    const fn")), in_another_way(&[1], &["one"], &[]));
+    // Another function of the same name.
+    assert_eq!(changed(GAME, &(GAME.to_string() + "fn step() {}")), in_another_way(&[3], &["step"], &[]));
+    for (from, to) in [("&mut self", "&self"), ("fn step", "pub fn step"), ("fn step", "fn step<T>")] {
+        assert_eq!(changed(GAME, &GAME.replace(from, to)), in_another_way(&[0], &["step"], &[]), "{to}");
+    }
+    assert_eq!(changed(GAME, &GAME.replace("const fn best", "fn best")), these(&[1], &["best"]));
+}
+
+#[test]
+fn another_parameter_or_result_changes_what_calls_that_function() {
+    for (from, to) in [("&mut self", "&mut self, by: u32"), ("&mut self)", "&mut self) -> u32")] {
+        assert_eq!(changed(GAME, &GAME.replace(from, to)), in_another_way(&[0], &[], &[0]), "{to}");
+    }
+    // It gives constants their value.
+    assert_eq!(changed(GAME, &GAME.replace("best()", "best(by: u32)")), these(&[1], &["best"]));
+}
+
+#[test]
+fn what_others_see_of_a_body_changes_its_name() {
+    assert_eq!(changed(GAME, &GAME.replace("{ 10 }", "{ 11 }")), with_values(&[1], &[], &["best"]));
+    assert_eq!(changed(GAME, &GAME.replace("0..3", "0..4")), in_another_way(&[2], &[], &[2]));
+}
+
+#[test]
+fn a_constant_changes_its_name() {
+    assert_eq!(changed(GAME, &GAME.replace("= 1", "= 2")), with_values(&[], &[0], &["STEP"]));
+    let another = These { constants: vec![0], names: BTreeSet::from(["STEP".to_string()]), ..These::default() };
+    assert_eq!(changed(GAME, &GAME.replace("STEP: u32", "STEP: u64")), Some(another));
+    assert_eq!(changed(GAME, &GAME.replace("const STEP: u32 = 1;", "")), these(&[], &["STEP"]));
+}
+
+#[test]
+fn a_use_changes_what_its_names_stand_for_in_its_module() {
+    let names = |new: &str| match changed(GAME, new) {
+        Some(these) => these.imports.into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
+        None => vec!["anything".to_string()],
+    };
+    assert_eq!(names(&format!("use std::fmt::{{self, Write as _, Debug as Shown}};\n{GAME}")), ["Shown", "_", "fmt"]);
+    assert_eq!(changed("use a::*;\nfn one() {}", "use b::Two;\nuse a::*;\nfn one() {}").unwrap().imports, BTreeSet::from([("Two".to_string(), "::b::Two".to_string())]));
+    // It stands for something else in the type of `best` too.
+    for anything in ["use sizes::u32;\n", "use sizes::*;\n", "pub use sizes::Wide;\n", "#[cfg(windows)]\nuse sizes::Wide;\n"] {
+        assert_eq!(names(&format!("{anything}{GAME}")), ["anything"], "{anything}");
+    }
+    assert_eq!(changed("use a::One;\nuse b::Two;", "use b::Two;\nuse a::{One};"), these(&[], &[]));
+}
+
+#[test]
+fn a_static_that_starts_with_another_value_changes_alone() {
+    let text: &str = "const STEP: u32 = 1;\npub static ALL: &[u32] = &[1, 2];\npub static ONE: u32 = 1;\n";
+    assert_eq!(changed(text, &text.replace("static ONE: u32 = 1", "static ONE: u32 = 2")), Some(These { statics: vec![1], ..These::default() }));
+    for anything in [text.replace("ONE: u32", "ONE: u64"), text.replace("pub static ONE", "pub static mut ONE")] {
+        assert_eq!(changed(text, &anything), None, "{anything}");
+    }
+}
+
+#[test]
+fn a_static_reaches_what_gets_its_value_from_it() {
+    let with = |text: &str| users_of_static("PAGE", &parse(text), text);
+    assert_eq!(with("static PAGE: Page = Page { wide: 1 }; static ALL: &[&Page] = &[&PAGE, &home::PAGE]; fn show() { draw(PAGE.wide) } pub use home::PAGE; impl View for Home { const PAGE: &'static Page = &PAGE; }"), []);
+    assert_eq!(with("static ONE: u32 = 1; static WIDE: u32 = PAGE.wide; const HIGH: u32 = PAGE.high; const fn all() -> u32 { PAGE.all }"), [User::Static(1), User::Value("HIGH".to_string()), User::Value("all".to_string())]);
+    for anything in ["use home::PAGE as HOME;", "macro_rules! page { () => { PAGE.wide } }", "thread_local! { static WIDE: u32 = PAGE.wide; }"] {
+        assert_eq!(with(anything), [User::Anything], "{anything}");
+    }
+}
+
+#[test]
+fn another_field_changes_its_type() {
+    let Some(these) = changed(GAME, &GAME.replace("score: u32", "score: u64, name: String")) else { panic!("anything") };
+    assert_eq!((these.types, these.functions, these.names.len()), (vec![0], vec![], 0));
+    assert_eq!(these.type_names.into_iter().collect::<Vec<_>>(), ["Game"]);
+    let kinds: &str = "enum Kind { A, B(u32), C { a: u8 } }";
+    let these: These = changed(kinds, &kinds.replace("B(u32)", "B(u64), D").replace("A, ", "")).unwrap();
+    assert_eq!(these.variants, ["A", "D"].map(|name| ("Kind".to_string(), name.to_string())).into());
+    let new = parse("const SIZE: u32 = 1; fn one() { struct Inside; } enum Two { A, B }");
+    assert_eq!(Parts::of(&new).types[0].syntax().text().to_string(), "enum Two { A, B }");
+}
+
+/// These functions and `impl`s, with names that are new or gone.
+fn with_new(functions: &[usize], impls: &[usize], new_names: &[&str], trait_names: &[&str]) -> Option<These> {
+    let all = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<BTreeSet<String>>();
+    Some(These { functions: functions.to_vec(), impls: impls.to_vec(), new_names: all(new_names), trait_names: all(trait_names), ..These::default() })
+}
+
+#[test]
+fn a_new_type_changes_its_name_and_none_of_what_comes_with_it() {
+    let with_row: String = format!("{GAME}struct Row {{ a: u8 }}\nimpl Row {{ fn step() -> Row {{ Row {{ a: 1 }} }} }}\nimpl Drop for Row {{ fn drop(&mut self) {{}} }}\nstatic ROWS: u32 = 1;\ntrait Shape {{ fn area(&self) -> u32; }}\n");
+    assert_eq!(changed(GAME, &with_row), with_new(&[3, 4], &[], &["ROWS", "Row", "Shape"], &[]));
+    assert_eq!(changed(&with_row, GAME), with_new(&[], &[], &["ROWS", "Row", "Shape"], &[]));
+    // A macro can make anything of it.
+    assert_eq!(changed(GAME, &format!("{GAME}#[component]\nstruct Row;")), None);
+    // Its name stood for something else, in the type of `best` too.
+    assert_eq!(changed(GAME, &format!("{GAME}struct u32;")), None);
+}
+
+#[test]
+fn a_new_impl_changes_the_names_in_it() {
+    assert_eq!(changed(GAME, &format!("{GAME}impl Game {{ fn more(&self) {{}} }}")), in_another_way(&[3], &["more"], &[]));
+    // The other one has another id with it.
+    assert_eq!(changed(GAME, &GAME.replace("impl Game", "impl Game { fn more(&self) {} }\nimpl Game")), None);
+    assert_eq!(changed(GAME, &format!("{GAME}impl Hash for Game {{ fn hash(&self) {{}} }}")), with_new(&[3], &[1], &[], &["hash"]));
+    for anything in ["impl Drop for Game { fn drop(&mut self) {} }", "impl Copy for Game {}", "unsafe impl Send for Game {}"] {
+        assert_eq!(changed(GAME, &format!("{GAME}{anything}")), None, "{anything}");
+    }
+}
+
+#[test]
+fn a_function_for_a_trait_changes_its_name_there() {
+    let text: &str = "trait Shape { fn area(&self) -> u32; fn size(&self) -> u32 { 1 } }\nimpl Shape for Game { fn area(&self) -> u32 { 2 } }\n";
+    assert_eq!(changed(text, &text.replace("{ 1 }", "{ 3 }")), these(&[0], &[]));
+    assert_eq!(changed(text, &text.replace("{ 2 }", "{ 3 }")), these(&[1], &[]));
+    let with_own: String = text.replace("{ 2 }", "{ 2 } fn size(&self) -> u32 { 4 }");
+    assert_eq!(changed(text, &with_own), with_new(&[2], &[], &[], &["size"]));
+    assert_eq!(changed(&with_own, text), with_new(&[], &[], &[], &["size"]));
+    assert_eq!(changed(text, &text.replace("fn size(&self)", "fn size(&mut self)")), None);
+}
+
+#[test]
+fn an_attribute_or_something_inside_of_a_body_can_change_anything() {
+    assert_eq!(changed(GAME, &GAME.replace("struct Game", "#[derive(Clone)]\nstruct Game")), None);
+    assert_eq!(changed(GAME, &GAME.replace("fn all", "#[test]\nfn one() {}\nfn all")), None);
+    for inside in ["impl Copy for Game {}", "struct Row;", "#[component] fn one() {}", "macro_rules! one { () => {} }"] {
+        assert_eq!(changed(GAME, &GAME.replace("+= STEP", &format!("+= {{ {inside} 1 }}"))), None, "{inside}");
+    }
+}
+
+#[test]
+fn a_macro_can_make_anything_of_what_it_is_an_attribute_of() {
+    for around in ["#[tokio::main]\nfn main() { 1 }", "#[async_trait]\nimpl Game { fn one() { 1 } }", "#[gen]\nmod game { const ONE: u32 = 1; }"] {
+        assert_eq!(changed(around, &around.replace("1", "2")), None, "{around}");
+    }
+    let test: &str = "#[cfg(windows)]\nmod game { #[test] fn one() { 1 } }";
+    assert_eq!(changed(test, &test.replace("1", "2")), these(&[0], &[]));
+}
+
+#[test]
+fn a_name_reaches_what_is_made_of_it() {
+    let with = |text: &str| users_of("PAD", &parse(text), text);
+    assert_eq!(with("const PAD: f32 = 1.0; fn show() { draw(PAD) } use sizes::PAD; struct Sizes { PAD: f32 }"), []);
+    assert_eq!(with("const WIDE: f32 = PAD * 2.0; use sizes::PAD as SPACE;"), [User::Value("WIDE".to_string()), User::Alias("SPACE".to_string())]);
+    assert_eq!(with("impl Wide for Row { const WIDE: f32 = PAD; }"), [User::Value("WIDE".to_string())]);
+    assert_eq!(with("static ALL: f32 = PAD;"), [User::Static(0)]);
+    assert_eq!(with("fn show() { const WIDE: f32 = PAD; fn one() { PAD } }"), [User::Value("WIDE".to_string())]);
+    for anything in ["struct Row { cells: [u8; PAD] }", "fn show() { static ALL: f32 = PAD; }", "fn show() { struct Row { cells: [u8; PAD] } }", "fn row() -> [u8; PAD] { todo!() }", "static ALL: [u8; PAD] = todo!();", "macro_rules! pad { () => { PAD } }", "#[serde(default = \"PAD\")] struct Row;"] {
+        assert_eq!(with(anything), [User::Anything], "{anything}");
+    }
+}
+
+#[test]
+fn a_type_reaches_its_other_names_and_constants() {
+    let with = |text: &str| users_of_type("Row", &parse(text), text);
+    assert_eq!(with("struct Row { a: u8 } struct Table { rows: Vec<Row> } impl Row { fn new() -> Row { Row { a: 1 } } } static ROWS: Vec<Row> = vec![]; thread_local! { static ROW: Row = Row::new(); }"), []);
+    assert_eq!(with("type Line = Row; use table::Row as Other; const SIZE: usize = size_of::<Row>();"), [User::Alias("Line".to_string()), User::Alias("Other".to_string()), User::Value("SIZE".to_string())]);
+    for anything in ["struct Bytes([u8; size_of::<Row>()]);", "macro_rules! row { () => { [u8; size_of::<Row>()] } }"] {
+        assert_eq!(with(anything), [User::Anything], "{anything}");
+    }
+}

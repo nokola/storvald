@@ -59,7 +59,6 @@ use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::infer::DbInternerInferExt;
 use hir_ty::next_solver::{DbInterner, Ty, TypingMode};
 use hir_ty::{Adjustment, InferBodyId, InferenceResult};
-use intern::Symbol;
 use rustc_hash::FxHashMap;
 
 use crate::refusal::Refusal;
@@ -89,7 +88,7 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
     let mut builder: Builder<'db> = Builder::new(db, owner);
     builder.checks_uses = builder.is_local_crate || checks_all;
     builder.refuse_errors()?;
-    let names: Box<[Symbol]> = if builder.is_local_crate { named::names_in(builder.store) } else { Box::default() };
+    let names: Names = if builder.is_local_crate { named::names_in(builder.store, builder.infer, db) } else { Names::default() };
     match of {
         BodyKey::Coroutine(id) => {
             let (steps, coroutine) = builder.coroutine(id)?;

@@ -1,0 +1,160 @@
+//! Functions that a new start makes in another way because of one that they
+//! call, though nothing that they are made of was edited.
+//!
+//! Needed because what is copied into a function depends on those it calls. One
+//! that was too long to copy is short now. One may take long now. Or one calls
+//! back now, and those of a circle are made together.
+
+use std::hash::Hash;
+use std::mem;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::bodies::KeptShort;
+use super::made::{KeptInstance, Made};
+use super::round::Round;
+use crate::shorten::Short;
+
+impl Made {
+    /// Those that the round has to make too. Ask before `keep`.
+    pub fn callers_after(&self, round: &Round) -> FxHashSet<KeptInstance> {
+        let mut callers: FxHashSet<KeptInstance> = self.callers_of_waiting(round);
+        callers.extend(self.callers_that_copy(round));
+        callers.extend(self.in_new_circles(round));
+        self.with_users(callers)
+    }
+
+    /// The short steps that an edit can change.
+    fn open_shorts(&self) -> impl Iterator<Item = (&KeptInstance, &KeptShort)> {
+        self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
+    }
+
+    /// Of functions that may take long now and did not before, or the other way
+    /// round.
+    fn callers_of_waiting(&self, round: &Round) -> FxHashSet<KeptInstance> {
+        let waits = |of: &KeptInstance| round.shorts[of].as_ref().is_none_or(|new| new.short.waits);
+        let mut open: FxHashMap<KeptInstance, bool> = round.shorts.keys().map(|of| (*of, waits(of))).filter(|(of, now)| self.waited(of).is_some_and(|before| before != *now)).collect();
+        let mut callers: FxHashSet<KeptInstance> = FxHashSet::default();
+        while !open.is_empty() {
+            let changed: FxHashMap<KeptInstance, bool> = mem::take(&mut open);
+            for (caller, kept) in self.open_shorts() {
+                let Some(now) = kept.short.uses.iter().find_map(|one| changed.get(one)) else { continue };
+                // It may take long because of another call too. Then its callers
+                // are made again for nothing.
+                if callers.insert(*caller) && kept.short.waits != *now {
+                    open.insert(*caller, *now);
+                }
+            }
+        }
+        callers
+    }
+
+    /// Of functions that can be copied now, and that were passed over.
+    fn callers_that_copy(&self, round: &Round) -> Vec<KeptInstance> {
+        let before = |of: &KeptInstance| self.shorts.get(of).map(|kept| &*kept.short);
+        let is_new = |(of, new): &(&KeptInstance, &KeptShort)| new.short.is_new_to_copy(before(of));
+        let new: FxHashSet<KeptInstance> = round.shorts.iter().filter_map(|(of, new)| Some((of, new.as_ref()?))).filter(is_new).map(|(of, _)| *of).collect();
+        if new.is_empty() {
+            return Vec::new();
+        }
+        self.open_shorts().filter(|(_, kept)| kept.short.passed_over.iter().any(|one| new.contains(one))).map(|(caller, _)| *caller).collect()
+    }
+
+    /// Those in a circle with a function that calls one that it did not call
+    /// before.
+    fn in_new_circles(&self, round: &Round) -> Vec<KeptInstance> {
+        let short_of = |of: &KeptInstance| -> Option<&KeptShort> {
+            let kept: Option<&KeptShort> = round.shorts.get(of).map_or_else(|| self.shorts.get(of), Option::as_ref);
+            kept.filter(|kept| !kept.origin.is_settled)
+        };
+        let uses = |of: &KeptInstance| -> &[KeptInstance] { short_of(of).map_or(&[], |kept| &kept.short.uses) };
+        let is_old = |of: &KeptInstance| !round.shorts.contains_key(of) && short_of(of).is_some();
+        let has_new_use = |of: &&KeptInstance| {
+            let before: Option<&Short<'_>> = self.shorts.get(of).map(|kept| &*kept.short);
+            uses(of).iter().any(|one| is_old(one) && !before.is_some_and(|before| before.uses.contains(one)))
+        };
+        let from: Vec<KeptInstance> = round.shorts.keys().filter(has_new_use).copied().collect();
+        circles(from, |of| uses(&of).to_vec()).into_iter().flatten().filter(is_old).collect()
+    }
+
+    /// Those that have one of these copied in too, or are made together with
+    /// one.
+    fn with_users(&self, of: FxHashSet<KeptInstance>) -> FxHashSet<KeptInstance> {
+        if of.is_empty() {
+            return of;
+        }
+        let mut users: FxHashMap<KeptInstance, Vec<KeptInstance>> = FxHashMap::default();
+        for (user, kept) in self.open_shorts() {
+            kept.short.copied.iter().for_each(|one| users.entry(*one).or_default().push(*user));
+        }
+        let mut found: FxHashSet<KeptInstance> = of;
+        let mut open: Vec<KeptInstance> = found.iter().copied().collect();
+        while let Some(next) = open.pop() {
+            let circle = self.shorts.get(&next).into_iter().flat_map(|kept| kept.circle.iter());
+            open.extend(circle.chain(users.get(&next).into_iter().flatten()).copied().filter(|one| found.insert(*one)));
+        }
+        found
+    }
+}
+
+/// All that lead to each other, among what `from` leads to: each time two or
+/// more. Tarjan's way to find them.
+fn circles<T: Copy + Eq + Hash>(from: Vec<T>, next: impl Fn(T) -> Vec<T>) -> Vec<Vec<T>> {
+    struct Node<T> {
+        of: T,
+        next: Vec<T>,
+        /// The first of the nodes that a way leads to from here.
+        first_reached: usize,
+    }
+    let mut nodes: Vec<Node<T>> = Vec::new();
+    // `None`: all that lead to it are found.
+    let mut numbers: FxHashMap<T, Option<usize>> = FxHashMap::default();
+    let mut path: Vec<usize> = Vec::new();
+    let mut found: Vec<Vec<T>> = Vec::new();
+    for start in from {
+        let mut entered: Option<T> = (!numbers.contains_key(&start)).then_some(start);
+        loop {
+            if let Some(of) = entered.take() {
+                numbers.insert(of, Some(nodes.len()));
+                path.push(nodes.len());
+                nodes.push(Node { of, next: next(of), first_reached: nodes.len() });
+            }
+            let Some(&at) = path.last() else { break };
+            if let Some(one) = nodes[at].next.pop() {
+                match numbers.get(&one) {
+                    None => entered = Some(one),
+                    Some(Some(number)) => nodes[at].first_reached = nodes[at].first_reached.min(*number),
+                    Some(None) => {}
+                }
+                continue;
+            }
+            path.pop();
+            let first_reached: usize = nodes[at].first_reached;
+            if first_reached == at {
+                let circle: Vec<T> = nodes.split_off(at).into_iter().map(|node| node.of).collect();
+                circle.iter().for_each(|one| _ = numbers.insert(*one, None));
+                found.extend((circle.len() > 1).then_some(circle));
+            } else if let Some(&before) = path.last() {
+                nodes[before].first_reached = nodes[before].first_reached.min(first_reached);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn circles_are_found_once_each() {
+    let next = |of: u32| match of {
+        1 => vec![2, 5],
+        2 => vec![3],
+        3 => vec![4, 2],
+        4 => vec![2, 6],
+        6 => vec![7, 6],
+        7 => vec![6],
+        _ => Vec::new(),
+    };
+    let mut found: Vec<Vec<u32>> = circles(vec![1, 3, 7], next);
+    found.iter_mut().for_each(|circle| circle.sort_unstable());
+    found.sort_unstable();
+    assert_eq!(found, [vec![2, 3, 4], vec![6, 7]]);
+}

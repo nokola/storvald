@@ -1,16 +1,16 @@
 //! Edits that a person could make, picked at random. Most of them compile.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use syntax::ast::{self, AstNode, HasArgList, HasAttrs, HasName};
-use syntax::{Edition, SourceFile, SyntaxKind, SyntaxNode, TextRange, TextSize};
+use syntax::ast::{self, AstNode, HasArgList, HasAttrs, HasGenericParams, HasModuleItem, HasName};
+use syntax::{Edition, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 
 pub struct Edit {
     pub kind: &'static str,
     /// For a message: where, and what is there now.
     pub what: String,
-    /// The new text of each file it changes.
-    pub new: Vec<(PathBuf, String)>,
+    /// The new text of each file it changes. `None`: the file is gone.
+    pub new: Vec<(PathBuf, Option<String>)>,
 }
 
 /// The same numbers for the same seed (`xorshift64`).
@@ -36,11 +36,20 @@ impl Dice {
 /// A part of a file, by its place in the list, and what stands there next.
 type Change = (usize, TextRange, String);
 
+/// With files that come and go.
+type WithFiles = (Vec<Change>, Vec<(PathBuf, Option<String>)>);
+
 /// `number`: tells what this edit adds from what others added.
 pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option<Edit> {
     let files: Vec<SourceFile> = texts.iter().map(|(_, text)| SourceFile::parse(text, Edition::Edition2024).tree()).collect();
-    let work = Work { files: &files, number };
-    let kinds: [(&'static str, Kind<'_>); 10] = [
+    let paths: Vec<&Path> = texts.iter().map(|(path, _)| path.as_path()).collect();
+    let work = Work { files: &files, paths, number };
+    let of_files: [(&'static str, KindWithFiles<'_>); 3] = [
+        ("a module", Work::another_module),
+        ("a module with another name", Work::another_name_of_a_module),
+        ("no module", Work::no_module),
+    ];
+    let kinds: [(&'static str, Kind<'_>); 16] = [
         ("a number", Work::another_number),
         ("a number", Work::another_number),
         ("a constant", Work::another_constant),
@@ -49,19 +58,31 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("a type of a field", Work::another_type),
         ("a function", Work::another_function),
         ("a call that waits", Work::another_wait),
+        ("an import", Work::another_import),
+        ("no import", Work::no_import),
+        ("a type", Work::another_type_with_impls),
+        ("an impl for a type", Work::another_impl),
+        ("a method of a trait", Work::another_method_of_a_trait),
+        ("no method of a trait", Work::no_method_of_a_trait),
         ("a parameter", Work::another_parameter),
         ("a variant", Work::another_variant),
     ];
-    let (kind, edit) = kinds[dice.below(kinds.len())];
-    let mut changes: Vec<Change> = edit(&work, dice)?;
+    let chosen: usize = dice.below(kinds.len() + of_files.len());
+    let (kind, (mut changes, files)): (&'static str, WithFiles) = match kinds.get(chosen) {
+        Some((kind, edit)) => (kind, (edit(&work, dice)?, Vec::new())),
+        None => {
+            let (kind, edit) = of_files[chosen - kinds.len()];
+            (kind, edit(&work, dice)?)
+        }
+    };
     changes.sort_by_key(|(file, range, _)| (*file, std::cmp::Reverse(range.start())));
     let what: Vec<String> = changes.iter().map(|(file, range, new)| format!("`{}` for `{}` at {}:{}", new, &texts[*file].1[*range], texts[*file].0.display(), 1 + texts[*file].1[..usize::from(range.start())].matches('\n').count())).collect();
-    let mut new: Vec<(PathBuf, String)> = Vec::new();
+    let mut new: Vec<(PathBuf, Option<String>)> = files;
     for (index, (path, text)) in texts.iter().enumerate() {
         let mut changed: String = text.clone();
         changes.iter().filter(|(file, ..)| *file == index).for_each(|(_, range, new)| changed.replace_range(std::ops::Range::<usize>::from(*range), new));
         if changed != *text {
-            new.push((path.clone(), changed));
+            new.push((path.clone(), Some(changed)));
         }
     }
     (!new.is_empty()).then(|| Edit { kind, what: format!("{kind}: {}", what.join(", ")), new })
@@ -69,8 +90,11 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
 
 type Kind<'a> = fn(&Work<'a>, &mut Dice) -> Option<Vec<Change>>;
 
+type KindWithFiles<'a> = fn(&Work<'a>, &mut Dice) -> Option<WithFiles>;
+
 struct Work<'a> {
     files: &'a [SourceFile],
+    paths: Vec<&'a Path>,
     number: u32,
 }
 
@@ -143,6 +167,140 @@ impl<'a> Work<'a> {
     fn another_wait(&self, dice: &mut Dice) -> Option<Vec<Change>> {
         let (file, body) = self.plain_body(dice)?;
         Some(vec![(file, after_brace(&body), " std::thread::yield_now();".to_string())])
+    }
+
+    /// A `use` more, of a trait, a type or a function: with a call that needs
+    /// it, or for nothing.
+    fn another_import(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let (file, body) = self.plain_body(dice)?;
+        let (import, call) = *dice.pick(&[
+            ("use std::collections::BTreeSet;", " _ = std::hint::black_box(BTreeSet::from([1]));"),
+            ("use std::hash::{Hash, Hasher as _};", " 5_u8.hash(&mut std::hash::DefaultHasher::new());"),
+            ("use std::mem::swap as thin_swap;", ""),
+            ("use std::iter::once as double;", ""),
+        ])?;
+        let start = TextRange::empty(self.files[file].items().next()?.syntax().text_range().start());
+        Some(vec![(file, start, format!("{import} ")), (file, after_brace(&body), call.to_string())])
+    }
+
+    fn no_import(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let uses: Vec<Of<ast::Use>> = self.all();
+        let (file, of) = dice.pick(&uses)?;
+        Some(vec![(*file, of.syntax().text_range(), String::new())])
+    }
+
+    /// A new file, and a call of a function in it.
+    fn another_module(&self, dice: &mut Dice) -> Option<WithFiles> {
+        let root: usize = self.root()?;
+        let (file, body) = self.plain_body(dice)?;
+        let name: String = self.new_name_of_module();
+        let start = TextRange::empty(self.files[root].items().next()?.syntax().text_range().start());
+        let by: usize = dice.below(100);
+        let changes: Vec<Change> = vec![(root, start, format!("mod {name}; ")), (file, after_brace(&body), format!(" _ = std::hint::black_box(crate::{name}::hit({by}));"))];
+        Some((changes, vec![(self.path_of_module(root, &name), Some(format!("pub fn hit(x: u32) -> u32 {{\n    x + {by}\n}}\n")))]))
+    }
+
+    fn another_name_of_a_module(&self, dice: &mut Dice) -> Option<WithFiles> {
+        let (name, path, text) = self.module(dice)?;
+        let new: String = self.new_name_of_module();
+        let changes = self.places_of(&name).into_iter().map(|(file, token)| (file, token.text_range(), new.clone()));
+        Some((changes.collect(), vec![(self.path_of_module(self.root()?, &new), Some(text)), (path, None)]))
+    }
+
+    /// Without the statements that call something in it.
+    fn no_module(&self, dice: &mut Dice) -> Option<WithFiles> {
+        let (name, path, _) = self.module(dice)?;
+        let whole = |token: &SyntaxToken| token.parent_ancestors().find(|node| matches!(node.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::MODULE)).map(|node| node.text_range());
+        let changes = self.places_of(&name).into_iter().map(|(file, token)| Some((file, whole(&token)?, String::new())));
+        Some((changes.collect::<Option<Vec<Change>>>()?, vec![(path, None)]))
+    }
+
+    /// One that another edit added: its name, its file and what is in it.
+    fn module(&self, dice: &mut Dice) -> Option<(String, PathBuf, String)> {
+        let name_of = |path: &Path| path.file_stem().and_then(|name| name.to_str()).filter(|name| name.starts_with("part_")).map(str::to_string);
+        let added: Vec<(usize, String)> = self.paths.iter().enumerate().filter_map(|(file, path)| Some((file, name_of(path)?))).collect();
+        let (file, name) = dice.pick(&added)?.clone();
+        Some((name, self.paths[file].to_path_buf(), self.files[file].syntax().text().to_string()))
+    }
+
+    fn new_name_of_module(&self) -> String {
+        (0..).map(|number| format!("part_{number}")).find(|name| self.places_of(name).is_empty()).expect("one of so many is free")
+    }
+
+    fn path_of_module(&self, root: usize, name: &str) -> PathBuf {
+        self.paths[root].with_file_name(format!("{name}.rs"))
+    }
+
+    /// The file that a crate starts with.
+    fn root(&self) -> Option<usize> {
+        self.paths.iter().position(|path| path.ends_with("src/main.rs") || path.ends_with("src/lib.rs"))
+    }
+
+    fn places_of(&self, name: &str) -> Vec<(usize, SyntaxToken)> {
+        let tokens = |file: &SourceFile| file.syntax().descendants_with_tokens().filter_map(|it| it.into_token()).filter(|token| token.text() == name).collect::<Vec<SyntaxToken>>();
+        self.files.iter().enumerate().flat_map(|(index, file)| tokens(file).into_iter().map(move |token| (index, token))).collect()
+    }
+
+    /// A new type with all that belongs to it, and a use of that.
+    fn another_type_with_impls(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let (file, body) = self.plain_body(dice)?;
+        let names: Vec<String> = self.all::<ast::Struct>().iter().filter_map(|(_, one)| Some(one.name()?.text().to_string())).collect();
+        let name: String = (0..).map(|number| format!("Another{number}")).find(|name| !names.contains(name))?;
+        let by: usize = dice.below(100);
+        let text = format!(
+            "\n#[derive(Clone, Debug)]\nstruct {name} {{\n    size: u32,\n}}\n\nimpl {name} {{\n    fn new(size: u32) -> {name} {{\n        {name} {{ size }}\n    }}\n\n    fn hit(&self) -> u32 {{\n        self.size + {by}\n    }}\n}}\n\nimpl std::fmt::Display for {name} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        write!(f, \"{{}}\", self.hit())\n    }}\n}}\n"
+        );
+        let end = TextRange::empty(self.files[file].syntax().text_range().end());
+        Some(vec![(file, after_brace(&body), format!(" _ = std::hint::black_box(format!(\"{{}} {{:?}}\", self::{name}::new(3), self::{name}::new(4)));")), (file, end, text)])
+    }
+
+    /// One more trait for a type that is there.
+    fn another_impl(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let structs: Vec<Of<ast::Struct>> = self.all::<ast::Struct>().into_iter().filter(|(_, one)| one.generic_param_list().is_none()).collect();
+        let (file, of) = dice.pick(&structs)?;
+        let name: String = of.name()?.text().to_string();
+        let text: String = match dice.below(3) {
+            0 => format!(" impl std::fmt::LowerHex for {name} {{ fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ f.write_str(\"hex\") }} }}"),
+            1 => format!(" impl Iterator for {name} {{ type Item = u32; fn next(&mut self) -> Option<u32> {{ None }} }}"),
+            _ => format!(" impl {name} {{ fn hit_{}(&self) -> u32 {{ 5 }} }}", self.number),
+        };
+        Some(vec![(*file, TextRange::empty(of.syntax().text_range().end()), text)])
+    }
+
+    /// A type has its own function where it had the trait's.
+    fn another_method_of_a_trait(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let own = self.functions_of_impls().into_iter().filter(|(.., own)| own.is_none());
+        let (file, of, given, _) = dice.pick(&own.collect::<Vec<_>>())?.clone();
+        // On one line: what is below stays where it is.
+        let text: String = given.syntax().text().to_string().replacen('{', "{ _ = 1;", 1).replace('\n', " ");
+        Some(vec![(file, after_brace(of.assoc_item_list()?.syntax()), format!(" {text}"))])
+    }
+
+    /// A type has the trait's function where it had its own.
+    fn no_method_of_a_trait(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let own: Vec<Of<ast::Fn>> = self.functions_of_impls().into_iter().filter_map(|(file, .., own)| Some((file, own?))).collect();
+        let (file, own) = dice.pick(&own)?;
+        let lines: usize = own.syntax().text().to_string().matches('\n').count();
+        Some(vec![(*file, own.syntax().text_range(), "\n".repeat(lines))])
+    }
+
+    /// Each function with a body in a trait of this file, once for each `impl`
+    /// of it: with that, and its own function of the name.
+    fn functions_of_impls(&self) -> Vec<(usize, ast::Impl, ast::Fn, Option<ast::Fn>)> {
+        let functions = |list: Option<ast::AssocItemList>| list.into_iter().flat_map(|list| list.assoc_items()).filter_map(|item| if let ast::AssocItem::Fn(one) = item { Some(one) } else { None }).collect::<Vec<ast::Fn>>();
+        let name_of = |one: &ast::Fn| one.name().map(|name| name.text().to_string());
+        let traits: Vec<Of<ast::Trait>> = self.all();
+        let mut found = Vec::new();
+        for (file, of) in self.all::<ast::Impl>() {
+            let Some(given) = of.trait_() else { continue };
+            let Some((_, given)) = traits.iter().find(|(_, one)| one.name().is_some_and(|name| given.syntax().text() == *name.text())) else { continue };
+            let own: Vec<ast::Fn> = functions(of.assoc_item_list());
+            for function in functions(given.assoc_item_list()).into_iter().filter(|one| one.body().is_some()) {
+                let own: Option<ast::Fn> = own.iter().find(|one| name_of(one) == name_of(&function)).cloned();
+                found.push((file, of.clone(), function, own));
+            }
+        }
+        found
     }
 
     /// One more parameter of a function, and of all calls of it.

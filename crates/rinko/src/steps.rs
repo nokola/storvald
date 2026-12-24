@@ -11,7 +11,7 @@
 
 mod path;
 
-use hir_def::{EnumVariantId, FunctionId, StaticId, VariantId};
+use hir_def::{AdtId, EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
 use intern::Symbol;
 
@@ -382,6 +382,22 @@ pub enum Callee<'db> {
 }
 
 /// A function's steps, with the constants it borrows.
+/// The names in a body, with all that macros put there: of everything the source
+/// uses, and of its variables.
+#[derive(Clone, Debug, Default)]
+pub struct Names {
+    pub all: Box<[Symbol]>,
+    /// Those whose value or size makes a type what it is: `[0; COUNT]`,
+    /// `[0; size_of::<Head>()]`.
+    pub in_lengths: Box<[Symbol]>,
+    /// The functions that it calls or has the address of, but for those of
+    /// traits.
+    pub functions: Box<[FunctionId]>,
+    /// The project's types that its expressions, patterns and variables have,
+    /// however deep.
+    pub types: Box<[AdtId]>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Built<'db> {
     pub steps: Steps<'db>,
@@ -390,9 +406,8 @@ pub struct Built<'db> {
     pub promoted: Vec<Steps<'db>>,
     /// Only for the body of an `async` block: `steps` is its `Future::poll`.
     pub coroutine: Option<Coroutine<'db>>,
-    /// The names of everything the source uses here, and of its variables.
     /// Empty in a crate that nobody edits.
-    pub names: Box<[Symbol]>,
+    pub names: Names,
 }
 
 /// What an `async` block needs beside its `poll`.

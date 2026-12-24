@@ -6,11 +6,10 @@ use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hir_def::StaticId;
-use intern::Symbol;
 use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
-use super::bodies::{Names, SharedBodies, Shorts};
+use super::bodies::{BodyNames, SharedBodies, Shorts};
 use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
@@ -33,11 +32,11 @@ pub struct Made {
     /// as long as the project is open.
     pub(super) lasting: SharedBodies,
     pub(super) shorts: Shorts,
-    /// What `Short::waited` was of functions that have no steps now, or had
+    /// What `Short::waits` was of functions that have no steps now, or had
     /// others before.
     waited: FxHashMap<KeptInstance, bool>,
     /// The names in each of the project's own bodies.
-    names: FxHashMap<Read, Names>,
+    names: FxHashMap<Read, BodyNames>,
     /// Bodies that could not be made. Any edit can mend one, or change what is
     /// made of it.
     pub(super) broken: Vec<Read>,
@@ -146,17 +145,12 @@ impl Made {
         self.data.get(name).is_some_and(|known| known.digest == digest)
     }
 
-    /// The project's own bodies that have one of these names in them.
-    pub fn users_of(&self, names: &FxHashSet<Symbol>) -> impl Iterator<Item = Read> {
-        self.names.iter().filter(|(_, of)| of.used.iter().any(|name| names.contains(name))).map(|(read, _)| *read)
+    /// The names in each of the project's own bodies.
+    pub fn names(&self) -> &FxHashMap<Read, BodyNames> {
+        &self.names
     }
 
-    /// The body's name, if the type of something else can depend on it.
-    pub fn name_in_types(&self, body: Read) -> Option<Symbol> {
-        self.names.get(&body)?.in_types.clone()
-    }
-
-    /// The functions of all pieces that are made of one of these.
+    /// The functions of all pieces that `redo` changes.
     ///
     /// Not the constants: a piece has the value of each one it uses in it.
     pub fn functions_with(&self, redo: &Redo) -> impl Iterator<Item = Read> {
@@ -174,29 +168,10 @@ impl Made {
         !piece.origin.is_settled && redo.changes(&self.instances.lock().unwrap().get(id), &piece.origin)
     }
 
-    /// Whether a call of this function might take long when others were made
-    /// that depend on it. `None`: none does.
+    /// Whether a call of this function might take long when those that call it
+    /// were made. `None`: none was.
     pub fn waited(&self, of: &KeptInstance) -> Option<bool> {
-        self.shorts.get(of).and_then(|kept| kept.short.waited()).or_else(|| self.waited.get(of).copied())
-    }
-
-    /// All functions that have to be made again because of these, each with
-    /// whether it may take long now.
-    pub fn callers_of(&self, others: &[(KeptInstance, bool)]) -> FxHashSet<KeptInstance> {
-        let mut callers: FxHashSet<KeptInstance> = FxHashSet::default();
-        let mut found: FxHashSet<(KeptInstance, bool)> = others.iter().copied().collect();
-        let mut open: Vec<(KeptInstance, bool)> = others.to_vec();
-        while let Some((of, waits)) = open.pop() {
-            for (caller, kept) in self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled && kept.short.calls(&of)) {
-                callers.insert(*caller);
-                // It may take long because of another call too. Then its callers
-                // are made again for nothing.
-                if kept.short.waited() == Some(!waits) && found.insert((*caller, waits)) {
-                    open.push((*caller, waits));
-                }
-            }
-        }
-        callers
+        self.shorts.get(of).map(|kept| kept.short.waits).or_else(|| self.waited.get(of).copied())
     }
 
     /// What the round made is what there is: the next one starts from here.
@@ -219,9 +194,9 @@ impl Made {
         self.broken = round.failed.iter().filter_map(|failed| failed.read).collect();
         self.names.extend(round.names);
         self.shorts.retain(|of, kept| {
-            let stays: bool = !round.redo.changes(of, &kept.origin);
-            if !stays && let Some(waited) = kept.short.waited() {
-                self.waited.insert(*of, waited);
+            let stays: bool = kept.is_current(of, &round.redo);
+            if !stays {
+                self.waited.insert(*of, kept.short.waits);
             }
             stays
         });

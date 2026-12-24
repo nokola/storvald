@@ -5,16 +5,16 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::{Arc, Mutex};
 
+use base_db::Crate;
 use hir_def::hir::type_ref::TypeRef;
 use hir_def::signatures::{ConstSignature, FunctionSignature};
-use hir_def::{ConstId, DefWithBodyId, FunctionId};
+use hir_def::{DefWithBodyId, FunctionId, HasModule, ItemContainerId, Lookup};
 use hir_expand::ErasedAstId;
 use hir_ty::db::HirDatabase;
-use hir_ty::next_solver::TyKind;
 use ide_db::RootDatabase;
 use intern::Symbol;
 use rustc_hash::{FxHashMap, FxHashSet};
-use rustc_type_ir::inherent::IntoKind;
+use smallvec::SmallVec;
 
 use super::made::{KeptInstance, Made, kept};
 use super::redo::{Origin, Redo};
@@ -22,9 +22,9 @@ use crate::at_work::AtWork;
 use crate::build;
 use crate::code::Bodies;
 use crate::refusal::{Refusal, caught};
-use crate::shorten::Short;
-use crate::steps::Built;
-use crate::world::{BodyKey, Home, Instance, Read, Reads, What, World};
+use crate::shorten::{MadeShort, Short};
+use crate::steps::{Built, Names};
+use crate::world::{BodyKey, Home, Instance, Read, Reads, What, World, source_of};
 
 /// As `build` makes them.
 #[derive(Default)]
@@ -44,15 +44,44 @@ pub type RoundShorts = FxHashMap<KeptInstance, Option<KeptShort>>;
 pub struct KeptShort {
     pub short: Arc<Short<'static>>,
     pub origin: Origin,
+    /// Those it was made together with: they call each other in a circle.
+    pub circle: Arc<[KeptInstance]>,
+}
+
+impl KeptShort {
+    pub fn is_current(&self, of: &KeptInstance, redo: &Redo) -> bool {
+        !redo.changes(of, &self.origin)
+    }
 }
 
 /// Which names lead from a body to others that depend on it.
 #[derive(Default)]
-pub struct Names {
-    /// Those in the body.
-    pub used: Vec<Symbol>,
-    /// Its own, if the type of something else can depend on what it does.
-    pub in_types: Option<Symbol>,
+pub struct BodyNames {
+    /// See `steps::Names`.
+    pub all: Vec<Symbol>,
+    pub in_lengths: Vec<Symbol>,
+    /// Where the functions are that it calls.
+    pub functions: Vec<ErasedAstId>,
+    /// Where the types are written that it has to do with.
+    pub types: Vec<ErasedAstId>,
+    /// What changes with it, if others can depend on what it does.
+    pub own: Option<Cause>,
+}
+
+/// Something that is no longer what it was, and makes other code out of date.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Cause {
+    /// Code that has the name in it can become other code.
+    Meaning(Symbol),
+    /// The same for the name of a function that is not `const`: only bodies
+    /// have to do with that.
+    Function(Symbol),
+    /// What calls this function, and none of another one with its name.
+    Called(ErasedAstId),
+    /// Only the value of a constant, or of what a `const fn` returns. Code that
+    /// uses it says so (`Read::Value`, `Read::Body`), but for the length of an
+    /// array.
+    Value(Symbol),
 }
 
 impl SharedBodies {
@@ -74,37 +103,49 @@ impl SharedBodies {
         }
     }
 
-    pub fn names(self, db: &RootDatabase) -> impl Iterator<Item = (Read, Names)> {
+    /// `live`: the project's crates.
+    pub fn names(self, db: &RootDatabase, live: &[Crate]) -> impl Iterator<Item = (Read, BodyNames)> {
         let known = self.known.into_inner().unwrap().into_iter();
         known.filter_map(|(key, built)| {
             let home: Home = Home::of(db, key.owner(db))?;
-            let used = built.map(|built| built.names.to_vec()).unwrap_or_default();
+            let Names { all, in_lengths, functions, types } = built.map(|built| built.names.clone()).unwrap_or_default();
+            let functions = functions.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| place_of(db, id));
+            let types = types.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| source_of(db, id));
             // An old piece can ask for a function that no source has any more:
             // rust-analyzer panics about that.
-            let in_types: Option<Symbol> = caught(|| Ok(name_in_types(db, home))).ok().flatten();
-            Some((home.read(db), Names { used, in_types }))
+            let own: Option<Cause> = caught(|| Ok(cause_of(db, home))).ok().flatten();
+            Some((home.read(db), BodyNames { all: all.into_vec(), in_lengths: in_lengths.into_vec(), functions: functions.collect(), types: types.collect(), own }))
         })
     }
 }
 
-fn name_in_types(db: &RootDatabase, of: Home) -> Option<Symbol> {
+fn place_of(db: &RootDatabase, id: FunctionId) -> ErasedAstId {
+    id.lookup(db).id.map(|id| id.erase())
+}
+
+fn cause_of(db: &RootDatabase, of: Home) -> Option<Cause> {
     match of {
-        Home::Body(DefWithBodyId::FunctionId(id)) if is_seen_through(db, id) => Some(FunctionSignature::of(db, id).name.symbol().clone()),
-        Home::Body(DefWithBodyId::ConstId(id)) if can_be_in_type(db, id) => Some(ConstSignature::of(db, id).name.as_ref()?.symbol().clone()),
+        Home::Body(DefWithBodyId::FunctionId(id)) => {
+            let signature = FunctionSignature::of(db, id);
+            let name: Symbol = signature.name.symbol().clone();
+            // As `change::seen_of`, for a function that a macro wrote too.
+            let has_hidden_type: bool = signature.is_async() || signature.store.types.iter().any(|(_, ty)| matches!(ty, TypeRef::ImplTrait(_)));
+            // Whoever calls a trait's function gets that of a type, and names
+            // neither.
+            let is_of_trait = || match id.lookup(db).container {
+                ItemContainerId::TraitId(_) => true,
+                ItemContainerId::ImplId(within) => db.impl_trait(within).is_some(),
+                _ => false,
+            };
+            match has_hidden_type {
+                true if is_of_trait() => Some(Cause::Meaning(name)),
+                true => Some(Cause::Called(place_of(db, id))),
+                false => signature.is_const().then_some(Cause::Value(name)),
+            }
+        }
+        Home::Body(DefWithBodyId::ConstId(id)) => Some(Cause::Value(ConstSignature::of(db, id).name.as_ref()?.symbol().clone())),
         _ => None,
     }
-}
-
-/// As `change::is_seen_through`, for a function that a macro wrote too.
-fn is_seen_through(db: &RootDatabase, id: FunctionId) -> bool {
-    let signature = FunctionSignature::of(db, id);
-    signature.is_const() || signature.is_async() || signature.store.types.iter().any(|(_, ty)| matches!(ty, TypeRef::ImplTrait(_)))
-}
-
-/// Whether a type can have the constant's value in it, as `[u8; COUNT]`.
-fn can_be_in_type(db: &RootDatabase, id: ConstId) -> bool {
-    let ty = db.value_ty(id.into()).map(|ty| ty.instantiate_identity().skip_norm_wip());
-    ty.is_none_or(|ty| matches!(ty.kind(), TyKind::Int(_) | TyKind::Uint(_) | TyKind::Bool | TyKind::Char | TyKind::Error(_)))
 }
 
 /// Where one piece gets steps from.
@@ -126,11 +167,6 @@ pub struct BodiesOf<'a, 'db> {
 }
 
 impl<'db> BodiesOf<'_, 'db> {
-    /// `None`: no source has this one.
-    pub fn of(&self, instance: &Instance<'db>) -> Result<Option<Arc<Built<'db>>>, Refusal> {
-        instance.what.body().map(|key| self.find(key)).transpose()
-    }
-
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
         let db = self.world.db;
         let owner = key.owner(db);
@@ -166,28 +202,43 @@ impl<'db> BodiesOf<'_, 'db> {
         found.map(|built| unsafe { mem::transmute::<Arc<Built<'static>>, Arc<Built<'db>>>(built) })
     }
 
+    /// Whether the short steps from before will do. This piece's own code is made
+    /// of all of its steps. Where they are forgotten, its whole circle is made
+    /// again: so the steps are those of the first time.
+    fn has_enough(&self, of: &KeptInstance, short: &KeptShort) -> bool {
+        let mine: KeptInstance = kept(self.instance);
+        let is_in_circle: bool = *of == mine || short.circle.contains(&mine);
+        !is_in_circle || self.made.shorts.get(&mine).is_none_or(|mine| mine.short.is_whole)
+    }
+
     /// Runs `ask` with the short steps of a function, from before or from this
     /// round. `None`: nobody made them yet.
     fn with_short<T>(&self, of: &Instance<'db>, ask: impl FnOnce(Option<&KeptShort>) -> T) -> Option<T> {
-        // Its code is made of all of them.
-        let has_enough = |short: &Short<'_>| short.is_whole || *of != self.instance;
         let of: KeptInstance = kept(*of);
-        match self.made.shorts.get(&of).filter(|kept| has_enough(&kept.short) && !self.redo.changes(&of, &kept.origin)) {
+        match self.made.shorts.get(&of).filter(|kept| self.has_enough(&of, kept) && kept.is_current(&of, self.redo)) {
             Some(kept) => Some(ask(Some(kept))),
             None => self.shorts.lock().unwrap().get(&of).map(|kept| ask(kept.as_ref())),
         }
     }
 
-    /// What a function is made of whose steps these were copied into.
-    ///
-    /// `copied`: the functions they are of. `about`: what is known of the
-    /// function by itself.
-    pub fn origin_with(&self, about: Origin, copied: &[Instance<'db>]) -> Origin {
-        let mut origin: Origin = about;
-        for one in copied {
-            self.with_short(one, |short| short.into_iter().for_each(|short| origin.add(&short.origin)));
+    /// What short steps are made of. `reads`: what was looked at for them.
+    /// `together`: those of its circle that were made before.
+    fn origin_of(&self, of: &Instance<'db>, reads: Reads, short: &Short<'db>, together: &RoundShorts) -> Origin {
+        let mut origin: Origin = Origin::of(self.world, of);
+        reads.into_iter().for_each(|read| read.add_to(&mut origin.reads));
+        short.callees().chain(short.copied.iter().copied()).for_each(|one| origin.add_call(self.world.db, &one));
+        for one in &short.copied {
+            match together.get(&kept(*one)) {
+                Some(short) => short.iter().for_each(|short| origin.add(&short.origin)),
+                None => self.add_origin(&mut origin, one),
+            }
         }
         origin
+    }
+
+    /// Adds what a function that was copied is made of.
+    pub fn add_origin(&self, to: &mut Origin, copied: &Instance<'db>) {
+        self.with_short(copied, |short| short.into_iter().for_each(|short| to.add(&short.origin)));
     }
 }
 
@@ -198,14 +249,14 @@ fn is_looked_into(what: What<'_>) -> bool {
 }
 
 impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
-    fn built(&self, of: BodyKey<'db>) -> Option<Arc<Built<'db>>> {
-        self.find(of).ok()
+    fn built(&self, of: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
+        self.find(of)
     }
 
     fn short(&self, of: &Instance<'db>) -> Option<Option<Arc<Short<'db>>>> {
         let found: Option<Arc<Short<'static>>> = self.with_short(of, |kept| {
             let kept: &KeptShort = kept?;
-            if is_looked_into(of.what) || *of == self.instance {
+            if is_looked_into(of.what) {
                 kept.origin.reads.iter().for_each(|read| read.add_to(&mut self.reads.borrow_mut()));
             }
             Some(kept.short.clone())
@@ -214,30 +265,38 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         Some(found.map(|short| unsafe { mem::transmute::<Arc<Short<'static>>, Arc<Short<'db>>>(short) }))
     }
 
-    fn make_short(&self, of: Instance<'db>, make: &mut dyn FnMut() -> Option<Short<'db>>) -> Option<Arc<Short<'db>>> {
-        // What this one is made of is no part of the one that calls it, unless
-        // it is copied.
-        let of_caller: Reads = self.reads.take();
-        let (short, types) = self.world.noting(make);
-        let own: Reads = self.reads.replace(of_caller);
-        let kept_one: Option<KeptShort> = short.map(|short| {
-            let mut about: Origin = Origin::of(self.world, &of);
-            own.into_iter().chain(types.into_iter().map(Read::Type)).for_each(|read| read.add_to(&mut about.reads));
-            let origin: Origin = self.origin_with(about, &short.copied);
-            // SAFETY: as `made::kept`.
-            KeptShort { origin, short: Arc::new(unsafe { mem::transmute::<Short<'db>, Short<'static>>(short) }) }
-        });
-        self.shorts.lock().unwrap().insert(kept(of), kept_one);
-        self.short(&of).flatten()
+    fn has_short(&self, of: &Instance<'db>) -> bool {
+        self.with_short(of, |_| ()).is_some()
+    }
+
+    fn keep_shorts(&self, made: Vec<MadeShort<'db>>) {
+        let circle: Arc<[KeptInstance]> = if made.len() > 1 { made.iter().map(|one| kept(one.of)).collect() } else { Arc::default() };
+        let mut all: RoundShorts = RoundShorts::default();
+        for MadeShort { of, short, reads } in made {
+            let one: Option<KeptShort> = short.map(|short| {
+                let origin: Origin = self.origin_of(&of, reads, &short, &all);
+                // SAFETY: as `made::kept`.
+                KeptShort { origin, circle: circle.clone(), short: unsafe { mem::transmute::<Arc<Short<'db>>, Arc<Short<'static>>>(short) } }
+            });
+            all.insert(kept(of), one);
+        }
+        if !circle.is_empty() {
+            // An edit of one can change what is copied into any other.
+            let mut origin = Origin { reads: Reads::default(), trait_names: SmallVec::new(), is_settled: true };
+            all.values().flatten().for_each(|one| origin.add(&one.origin));
+            all.values_mut().flatten().for_each(|one| one.origin = origin.clone());
+        }
+        self.shorts.lock().unwrap().extend(all);
     }
 
     fn forget_steps(&self, of: &Instance<'db>) {
         let mut shorts = self.shorts.lock().unwrap();
         let Some(Some(kept)) = shorts.get_mut(&kept(*of)) else { return };
-        // SAFETY: as `made::in_round`, and as `made::kept` for the way back.
-        let whole: &Short<'db> = unsafe { mem::transmute::<&Short<'static>, &Short<'db>>(&kept.short) };
-        if let Some(short) = whole.only_calls(self.world, of) {
-            let short: Short<'static> = unsafe { mem::transmute::<Short<'db>, Short<'static>>(short) };
+        if let Some(mut short) = kept.short.without_steps() {
+            if kept.origin.is_settled {
+                // No edit reaches it, and so nobody asks for them.
+                (short.copied, short.uses, short.passed_over) = Default::default();
+            }
             let whole: Arc<Short<'static>> = mem::replace(&mut kept.short, Arc::new(short));
             drop(shorts);
             // Takes a while, and the other threads need `shorts`.
@@ -247,5 +306,12 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
 
     fn is_first_at_short(&self, of: &Instance<'db>) -> bool {
         self.begun.lock().unwrap().insert(kept(*of))
+    }
+
+    fn noting(&self, reads: &mut Reads, work: &mut dyn FnMut()) {
+        let of_others: Reads = self.reads.take();
+        let ((), types) = self.world.noting(work);
+        let own: Reads = self.reads.replace(of_others);
+        own.into_iter().chain(types.into_iter().map(Read::Type)).for_each(|read| read.add_to(reads));
     }
 }

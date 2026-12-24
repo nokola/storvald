@@ -45,7 +45,7 @@ fn of_constant_at<'db>(world: &World<'db>, bodies: &dyn Bodies<'db>, instance: &
         What::Promoted { of, index } => (of, Some(index)),
         _ => return None,
     };
-    let built = bodies.built(key)?;
+    let built = bodies.built(key).ok()?;
     let steps: &Steps<'db> = match promoted {
         Some(index) => built.promoted.get(index as usize)?,
         None => &built.steps,

@@ -24,6 +24,7 @@ use super::super::{Options, Project, Update, Values};
 use edits::{Dice, Edit};
 
 const PROGRAM: &str = include_str!("tests/program.rs");
+const CIRCLES: &str = include_str!("tests/circles.rs");
 const TABLES: &str = include_str!("tests/tables.rs");
 
 /// What is made of every function and piece of data, by name.
@@ -52,10 +53,21 @@ impl Edited {
     }
 
     fn set(&mut self, texts: &[(PathBuf, String)]) -> Update {
-        for (path, text) in texts {
-            self.project.set_text(path, text.clone());
-            let known = self.texts.iter_mut().find(|(known, _)| known == path);
-            known.expect("an edited file is one of them").1 = text.clone();
+        let files: Vec<(PathBuf, Option<String>)> = texts.iter().map(|(path, text)| (path.clone(), Some(text.clone()))).collect();
+        self.set_files(&files)
+    }
+
+    /// `None`: the file is gone.
+    fn set_files(&mut self, files: &[(PathBuf, Option<String>)]) -> Update {
+        for (path, text) in files {
+            self.project.sources.take_edit(path.clone(), text.clone());
+            let known: Option<usize> = self.texts.iter().position(|(known, _)| known == path);
+            match (known, text.clone()) {
+                (Some(at), Some(text)) => self.texts[at].1 = text,
+                (Some(at), None) => _ = self.texts.remove(at),
+                (None, Some(text)) => self.texts.push((path.clone(), text)),
+                (None, None) => {}
+            }
         }
         let mut update: Update = self.project.update();
         if matches!(update.values, Values::Lost { .. }) {
@@ -84,7 +96,10 @@ impl Edited {
         let wrong = wants.iter().filter(|(name, digest)| self.player.get(*name) != Some(*digest)).map(|(name, _)| format!("{}: {name}", if self.player.contains_key(name) { "old" } else { "missing" }));
         let left_over = known.keys().filter(|name| !wants.contains_key(*name)).map(|name| format!("not needed: {name}"));
         let wrong: Vec<String> = wrong.chain(left_over).collect();
-        assert!(wrong.is_empty(), "after {after}: {wrong:#?}");
+        if !wrong.is_empty() {
+            let is_same: bool = (0..5).all(|_| self.code_of_new_start() == wants);
+            panic!("after {after}{}: {wrong:#?}", if is_same { "" } else { " (new starts differ too)" });
+        }
     }
 
     /// Edits the project at random. Every other edit that compiles stays.
@@ -93,13 +108,15 @@ impl Edited {
         let mut found: BTreeMap<&str, Tally> = BTreeMap::new();
         for number in 1..=count {
             let Some(Edit { kind, what, new }) = edits::pick(&self.texts, number, &mut dice) else { continue };
-            let old: Vec<(PathBuf, String)> = self.texts.iter().filter(|(path, _)| new.iter().any(|(edited, _)| edited == path)).cloned().collect();
+            let before = |path: &PathBuf| self.texts.iter().find(|(known, _)| known == path).map(|(_, text)| text.clone());
+            let old: Vec<(PathBuf, Option<String>)> = new.iter().map(|(path, _)| (path.clone(), before(path))).collect();
             let place: String = format!("edit {number} of seed {seed}, {what}");
-            let update: Update = self.set(&new);
+            println!("{place}");
+            let update: Update = self.set_files(&new);
             let tally: &mut Tally = found.entry(kind).or_default();
             if !update.mistakes.is_empty() {
                 tally.mistakes += 1;
-                let mended: Update = self.set(&old);
+                let mended: Update = self.set_files(&old);
                 assert!(mended.mistakes.is_empty(), "{place}, taken back: {:#?}", mended.mistakes);
                 self.compare(&format!("{place}, which was a mistake and was taken back"));
                 continue;
@@ -109,7 +126,7 @@ impl Edited {
             tally.took += update.took;
             self.compare(&place);
             if dice.below(2) == 0 {
-                self.set(&old);
+                self.set_files(&old);
                 self.compare(&format!("{place}, taken back"));
             }
         }
@@ -154,6 +171,74 @@ fn folder_with(name: &str, program: &str) -> PathBuf {
 fn edits_at_random_give_the_code_of_a_new_start() {
     let folder: PathBuf = folder_with("reach", PROGRAM);
     Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", 30), from_env("RINKO_SEED", 1));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when a type reaches what has to do with another one of the same name.
+#[test]
+fn a_type_reaches_only_what_has_to_do_with_it() {
+    let folder: PathBuf = folder_with("reach-type", PROGRAM);
+    let mut edited = Edited::open(&folder);
+    let (path, text): (PathBuf, String) = edited.texts[0].clone();
+    let other: String = text.replace("        pub deep: u64,\n        pub thin: u8,\n", "        pub thin: u8,\n        pub deep: u64,\n");
+    assert_ne!(other, text);
+    let update: Update = edited.set(&[(path, other)]);
+    assert!(update.mistakes.is_empty() && update.made_count == 1, "{} made, {:#?}", update.made_count, update.mistakes);
+    edited.compare("another order of fields");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when an edit of a function's body reaches all that names another one whose
+/// code was copied into it: with `opaque`, that is the whole of a large program.
+#[test]
+fn an_edited_body_reaches_nobody_who_names_what_it_calls() {
+    let program: &str = "const fn opaque(color: u32) -> u32 {\n    color << 8 | 255\n}\n\nstruct Page<const COLOR: u32>;\n\nimpl<const COLOR: u32> Page<COLOR> {\n    fn color(&self) -> u32 {\n        std::hint::black_box(COLOR)\n    }\n}\n\nconst RED: Page<{ opaque(0xff0000) }> = Page;\n\n#[inline(never)]\nfn picked(at: u32) -> u32 {\n    opaque(at)\n}\n\nfn main() {\n    println!(\"{} {}\", RED.color(), picked(3));\n}\n";
+    let folder: PathBuf = folder_with("reach-body", program);
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    let update: Update = edited.set(&[(path, program.replace("opaque(at)", "opaque(at + 1)"))]);
+    assert_eq!((update.made_count, update.mistakes.len()), (1, 0));
+    edited.compare("the body changed");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when a caller stays as it is though a new start copies something else into
+/// it: a function that is short now, that may take long now, or that calls back.
+#[test]
+fn callers_follow_what_can_be_copied() {
+    let program: &str = "fn one(x: u32) -> u32 {\n    x + 1\n}\nfn up(x: u32) -> u32 {\n    one(x) * 3\n}\nfn down(x: u32) -> u32 {\n    if x == 0 { 1 } else { up(x - 1) + 2 }\n}\nfn main() {\n    println!(\"{} {}\", down(std::env::args().count() as u32), up(4));\n}\n";
+    let long: String = (1..30).map(|n| format!("    if y % 7 == {n} {{\n        y ^= x / {n};\n    }}\n")).collect();
+    let edits: [(&str, &str, &str); 3] = [
+        ("a long function", "    x + 1\n", &format!("    let mut y = x;\n{long}    y\n")),
+        ("one that prints", "    x + 1\n", "    println!(\"{x}\");\n    x + 1\n"),
+        ("a circle", "    one(x) * 3\n", "    if x > 5 { down(x - 2) } else { one(x) }\n"),
+    ];
+    let folder: PathBuf = folder_with("reach-callers", program);
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    for (what, old, new) in edits {
+        assert!(program.contains(old));
+        for text in [program.replace(old, new), program.to_string()] {
+            let update: Update = edited.set(&[(path.clone(), text)]);
+            assert!(update.mistakes.is_empty(), "{what}: {:#?}", update.mistakes);
+            edited.compare(what);
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Whatever thread comes first to one of the functions that call each other.
+#[test]
+fn a_new_start_gives_the_same_code_each_time() {
+    let folder: PathBuf = folder_with("reach-circles", CIRCLES);
+    let mut edited = Edited::open(&folder);
+    let first: Code = edited.code_of_new_start();
+    for _ in 0..from_env("RINKO_STARTS", 20) {
+        let other: Code = edited.code_of_new_start();
+        let changed: Vec<&String> = first.keys().chain(other.keys()).filter(|name| first.get(*name) != other.get(*name)).collect();
+        assert!(changed.is_empty(), "{changed:#?}");
+    }
+    edited.edit_at_random(from_env("RINKO_EDITS", 30), from_env("RINKO_SEED", 1));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

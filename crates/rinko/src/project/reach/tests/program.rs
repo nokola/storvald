@@ -5,6 +5,7 @@ use std::fmt::{Debug, Write};
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll, Waker};
 
 mod sizes {
@@ -27,6 +28,20 @@ mod sizes {
     }
 
     pub const PAD: Pad = Pad { left: 7, right: 21 };
+}
+
+mod far {
+    /// Has the name of another type, and nothing else in common with it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Pad {
+        pub deep: u64,
+        pub thin: u8,
+    }
+
+    pub fn deepest() -> u64 {
+        let pad = Pad { deep: 4, thin: 5 };
+        pad.deep.max(u64::from(pad.thin))
+    }
 }
 
 /// As a build script's file is.
@@ -253,10 +268,18 @@ fn largest<'a, T: Debug>(all: &'a [T], size: impl Fn(&T) -> i64) -> Option<&'a T
 }
 
 fn weigh(kind: &Kind) -> u32 {
+    const PER_SPEED: f32 = 10.0;
+    const LONGER: u32 = sizes::wide(1) + 5;
+    static WEIGHED: AtomicU32 = AtomicU32::new(4);
+
+    fn of_name(name: &str) -> u32 {
+        name.len() as u32 + ten() + LONGER
+    }
+
     match kind {
-        Kind::Empty => 0,
-        Kind::Named(name) => name.len() as u32 + ten(),
-        Kind::At { place: Place { x, .. }, speed } => (*speed * 10.0) as u32 + *x as u32 + twelve(),
+        Kind::Empty => WEIGHED.fetch_add(1, Ordering::Relaxed),
+        Kind::Named(name) => of_name(name),
+        Kind::At { place: Place { x, .. }, speed } => (*speed * PER_SPEED) as u32 + *x as u32 + twelve(),
     }
 }
 
@@ -283,7 +306,19 @@ fn run<T>(future: impl Future<Output = T>) -> T {
 
 fn table_sum() -> u32 {
     let texts: u32 = tables::PAGE.texts.iter().map(|text| text.len() as u32).sum();
-    texts + tables::PAGES[0].1.wide + tables::COPY.wide + tables::WIDEST + tables::weight(&tables::PAGE)
+    let kind: u32 = match texts / 3 {
+        sizes::STEP => 1,
+        sizes::TWICE => 2,
+        _ => 3,
+    };
+    kind + texts + tables::PAGES[0].1.wide + tables::COPY.wide + tables::WIDEST + tables::weight(&tables::PAGE)
+}
+
+/// Has to do with types that no expression in it has.
+fn of_types_alone() -> String {
+    let bytes = [1_u8; size_of::<Place>()];
+    let count: usize = ["a", "b"].iter().map(|name| name.to_string()).map(Kind::Named).count();
+    format!("{} {count} {} {}", bytes.len(), std::mem::offset_of!(Place, y), align_of::<Meters>())
 }
 
 fn say_all(all: &[&dyn Says]) -> String {
@@ -307,4 +342,5 @@ fn main() {
     println!("{} {:?}", long * f32::from(times), LAST.with_borrow_mut(|last| std::mem::replace(last, Place { x: 8, y: 9 })));
     println!("{:?} {:?}", game.enemies == game.enemies.clone(), kinds(&["a", "b"]));
     println!("{} {:?}", table_sum(), tables::KEYS);
+    println!("{} {}", far::deepest(), of_types_alone());
 }

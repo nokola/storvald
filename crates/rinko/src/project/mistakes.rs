@@ -124,12 +124,15 @@ pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: 
 /// `None`: it is there now, or the place is in a comment, or in something that
 /// is not always part of the program.
 pub fn of_absent(db: &RootDatabase, files: &Files, file: FileId, absent: &Absent) -> Option<(TextRange, Mistake)> {
-    if files.find(&absent.path).is_some_and(|id| !files.is_gone(id)) || (absent.is_bytes && files.takes_in(&absent.path)) {
+    // Before the file is read as Rust: one of a test is in no program.
+    let is_module: bool = hir::Semantics::new(db).file_to_module_defs(file).next().is_some();
+    let is_there: bool = files.find(&absent.path).is_some_and(|id| !files.is_gone(id)) || (absent.is_bytes && files.takes_in(&absent.path));
+    if is_there || !is_module {
         return None;
     }
     let token = parsed(db, file).syntax().token_at_offset(absent.at.into()).right_biased().filter(|token| !matches!(token.kind(), SyntaxKind::COMMENT | SyntaxKind::STRING))?;
     let is_optional = |node: SyntaxNode| node.children().filter(|child| child.kind() == SyntaxKind::ATTR).any(|attribute| attribute.to_string().contains("cfg"));
-    if token.parent_ancestors().any(is_optional) || !hir::Semantics::new(db).file_to_module_defs(file).any(|_| true) {
+    if token.parent_ancestors().any(is_optional) {
         return None;
     }
     let (line, column) = line_and_column(db, file, absent.at);

@@ -5,8 +5,8 @@
 //! ten functions for each item, and each takes a reference to a struct. None of
 //! it is left in a release, and all of it in a debug build.
 //!
-//! How to read it: `fill` puts the real types in, `copy_in` the functions that
-//! are called. Then the others run in turns, until none finds anything:
+//! How to read it: `circles` has the order in which functions are made. `fill`
+//! puts the real types in, `copy_in` the functions that are called. Then the others run in turns, until none finds anything:
 //! `separate` gives each value a local, `once` looks through references,
 //! `merge` makes one local of two, `split` gives each field a local, `ways`
 //! leaves out questions with a known answer, `unused` steps that nobody needs,
@@ -18,6 +18,7 @@
 //! it came, with the same text and the same place in the source.
 
 mod choose;
+mod circles;
 mod copy_in;
 mod fill;
 mod intrinsic;
@@ -37,20 +38,22 @@ mod waits;
 mod ways;
 
 use std::cell::{Cell, RefCell};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
+use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
 use crate::code::{Bodies, number_of_constant, written};
 use crate::refusal::Refusal;
 use crate::steps::*;
-use crate::world::{Convention, Inlining, Instance, Resolved, What, World};
+use crate::world::{Convention, Inlining, Instance, Resolved, Signature, What, World};
 use jumps::{Before, before_each};
+pub use circles::MadeShort;
+use circles::Unfinished;
 use locals::{About, about_locals, count_again};
 use split::HasParts;
 use waits::Late;
-pub use waits::may_wait;
 
 /// A function's steps with everything in them known, ready for machine code.
 #[derive(Clone, Debug)]
@@ -59,13 +62,24 @@ pub struct Short<'db> {
     /// The functions that were copied in, also where nothing of one is left: an
     /// edit of it changes this one.
     pub copied: Vec<Instance<'db>>,
+    /// What it called and dropped before others were copied in.
+    pub uses: Box<[Instance<'db>]>,
+    /// Those that it only calls because of the steps they have: too many, say.
+    /// The same of a drop that does something, and of a constant that takes
+    /// code to know.
+    pub passed_over: Box<[Instance<'db>]>,
     weight: usize,
-    /// Whether a call of it may take long, once the steps of another function
-    /// depended on it.
-    waits: Arc<OnceLock<bool>>,
+    /// Whether its steps can take the place of a call. Of a drop: whether it
+    /// does nothing. Of a constant: whether one block makes its value.
+    can_be_copied: bool,
+    /// Whether a call of it may take long.
+    pub waits: bool,
+    /// Whether it is no Rust function to those that call it: a panic must not
+    /// come out of it.
+    is_foreign: bool,
     /// Whether an edit can change these steps while the program runs.
     is_live: bool,
-    /// Whether `steps` are all there are, and not `only_calls`.
+    /// Whether it still has its steps (`without_steps`).
     pub is_whole: bool,
 }
 
@@ -83,8 +97,6 @@ const TINY_STEPS: usize = 8;
 const CONSTANT_STEPS_AT_MOST: usize = 8;
 /// A call is worth so many steps: what goes into registers and comes back.
 const CALL_STEPS: usize = 5;
-/// How many functions, each called by the one before, are looked into.
-const DEPTH_AT_MOST: usize = 200;
 /// How often the parts take turns.
 const TURNS_AT_MOST: usize = 24;
 /// How many steps `ways` may copy in one function, and in how many turns: each
@@ -109,18 +121,20 @@ fn steps_to_copy(world: &World<'_>, what: What<'_>, is_compiled: bool) -> Option
 }
 
 impl<'db> Short<'db> {
-    /// What the functions that call this one want to know of it: which others it
-    /// calls (`waits`). `None`: they need all of its steps, to copy them or to
-    /// look into them.
-    pub fn only_calls(&self, world: &World<'db>, instance: &Instance<'db>) -> Option<Short<'db>> {
-        let is_looked_into: bool = matches!(instance.what, What::Const(_) | What::Drop(_));
-        if is_looked_into || !self.is_whole || self.weight <= steps_to_copy(world, instance.what, false).unwrap_or(0) {
+    /// The same without its steps. `None`: others need them, to copy them.
+    pub fn without_steps(&self) -> Option<Short<'db>> {
+        if self.can_be_copied || !self.is_whole {
             return None;
         }
-        let calls = self.steps.blocks.iter().filter(|block| matches!(block.end, End::Call(_)));
-        let blocks: Vec<Block<'db>> = calls.map(|block| Block { steps: Vec::new(), end: block.end.clone(), end_span: block.end_span, end_at_panic: None }).collect();
-        let steps = Steps { locals: Vec::new(), param_count: 0, blocks, flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), scopes: Vec::new() };
-        Some(Short { steps, copied: Vec::new(), weight: self.weight, waits: self.waits.clone(), is_live: self.is_live, is_whole: false })
+        let steps = Steps { locals: Vec::new(), param_count: 0, blocks: Vec::new(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), scopes: Vec::new() };
+        Some(Short { steps, copied: self.copied.clone(), uses: self.uses.clone(), passed_over: self.passed_over.clone(), is_whole: false, ..*self })
+    }
+
+    /// Whether one that passed this function over might copy it now.
+    ///
+    /// `before`: its steps when that one was made. `None`: it had none.
+    pub fn is_new_to_copy(&self, before: Option<&Short<'db>>) -> bool {
+        self.can_be_copied && before.is_none_or(|before| !before.can_be_copied || before.weight != self.weight)
     }
 }
 
@@ -158,35 +172,63 @@ type Job<'a, 'db> = &'a dyn Fn(&mut Steps<'db>, &mut Vec<About>, &Before) -> boo
 pub(crate) struct Shortener<'a, 'db> {
     pub world: &'a World<'db>,
     pub bodies: &'a dyn Bodies<'db>,
-    /// The functions whose steps are being made, each called by the one
-    /// before.
-    open: RefCell<Vec<Instance<'db>>>,
+    /// Those that are being made, by this thread.
+    unfinished: RefCell<FxHashMap<Instance<'db>, Unfinished<'db>>>,
+    /// See `Short::passed_over`: of the function that is being made.
+    passed_over: RefCell<Vec<Instance<'db>>>,
     has_parts: HasParts<'db>,
 }
 
 impl<'a, 'db> Shortener<'a, 'db> {
     pub fn new(world: &'a World<'db>, bodies: &'a dyn Bodies<'db>) -> Shortener<'a, 'db> {
-        Shortener { world, bodies, open: RefCell::default(), has_parts: HasParts::default() }
+        Shortener { world, bodies, unfinished: RefCell::default(), passed_over: RefCell::default(), has_parts: HasParts::default() }
     }
 
-    /// `from`: the function's steps as `build` or `written` has them. `args`:
-    /// what the type parameters in them stand for. `copies`: whether other
-    /// functions may be copied in.
-    pub fn short(&self, instance: Instance<'db>, from: &Steps<'db>, args: GenericArgs<'db>, copies: bool) -> Result<Short<'db>, Refusal> {
-        let mut steps: Steps<'db> = fill::filled(self, instance, from, args)?;
-        jumps::tidy(&mut steps);
-        let mut short = Short { steps, copied: Vec::new(), weight: 0, waits: Arc::default(), is_live: waits::is_live(self.world, &instance), is_whole: true };
-        if copies {
-            self.open.borrow_mut().push(instance);
-            self.copy_calls(&mut short);
-            self.leave_out_drops(&mut short.steps);
-            self.open.borrow_mut().pop();
+    /// The short steps of a function. `None`: it has none, or they are being
+    /// made right now.
+    pub fn short(&self, instance: Instance<'db>) -> Option<Arc<Short<'db>>> {
+        if let Some(unfinished) = self.unfinished.borrow().get(&instance) {
+            return unfinished.short.clone();
         }
+        if !self.bodies.has_short(&instance) {
+            self.make_with_all_it_needs(instance);
+        }
+        self.bodies.short(&instance).flatten()
+    }
+
+    /// The same without any other function copied in.
+    pub fn alone(&self, instance: Instance<'db>) -> Result<Steps<'db>, Refusal> {
+        let mut short: Short<'db> = self.begin(instance)?;
         self.settle(&mut short.steps, &instance);
+        Ok(short.steps)
+    }
+
+    /// Reads a function's steps, and puts in what its type parameters stand
+    /// for.
+    fn begin(&self, instance: Instance<'db>) -> Result<Short<'db>, Refusal> {
+        let signature: Signature<'db> = self.world.signature(&instance)?;
+        let mut steps: Steps<'db> = match instance.what.body() {
+            Some(key) => {
+                let built: Arc<Built<'db>> = self.bodies.built(key)?;
+                let (steps, args) = own_steps(&instance, &built)?;
+                fill::filled(self, instance, steps, args)?
+            }
+            None => fill::filled(self, instance, &written::steps(self.world, &instance)?, GenericArgs::empty())?,
+        };
+        jumps::tidy(&mut steps);
+        let is_foreign: bool = !matches!(signature.convention, Convention::Rust | Convention::RustCall) || signature.is_variadic;
+        let uses: Box<[Instance<'db>]> = self.uses(&steps).into_boxed_slice();
+        Ok(Short { steps, copied: Vec::new(), uses, passed_over: Box::default(), weight: 0, can_be_copied: false, waits: false, is_foreign, is_live: waits::is_live(self.world, &instance), is_whole: true })
+    }
+
+    fn copy_and_settle(&self, short: &mut Short<'db>, instance: &Instance<'db>) {
+        self.leave_out_drops(&mut short.steps);
+        self.copy_calls(short);
+        self.settle(&mut short.steps, instance);
         short.weight = weight(&short.steps);
+        short.can_be_copied = self.can_be_copied(short, instance);
         // They are kept for as long as the project is open.
         short.steps.blocks.iter_mut().for_each(|block| block.steps.shrink_to_fit());
-        Ok(short)
     }
 
     fn settle(&self, steps: &mut Steps<'db>, instance: &Instance<'db>) {
@@ -247,15 +289,6 @@ impl<'a, 'db> Shortener<'a, 'db> {
     fn copy_calls(&self, into: &mut Short<'db>) {
         let Short { steps, copied, is_live, .. } = into;
         let calls: Vec<(BlockId, Resolved<'db>)> = calls_to_copy(steps);
-        // First those that no other thread has begun with. Once they are done,
-        // the others may be there too.
-        for (_, resolved) in &calls {
-            if let Some((instance, _)) = self.can_copy(resolved)
-                && self.bodies.is_first_at_short(&instance)
-            {
-                self.known(instance);
-            }
-        }
         // Some are only found to be late now, while all calls are still there.
         let mut late = Late::default();
         let calls = calls.into_iter().filter_map(|(at, resolved)| {
@@ -267,7 +300,11 @@ impl<'a, 'db> Shortener<'a, 'db> {
             }
             let (instance, short) = self.to_copy(&resolved)?;
             // An edit of it has to show at the next call.
-            (!short.is_live || !self.is_late(&mut late, steps, at)).then_some((at, instance, short))
+            if short.is_live && self.is_late(&mut late, steps, at) {
+                self.pass_over(instance);
+                return None;
+            }
+            Some((at, instance, short))
         });
         let calls: Vec<(BlockId, Instance<'db>, Arc<Short<'db>>)> = calls.collect();
         if calls.is_empty() {
@@ -276,10 +313,10 @@ impl<'a, 'db> Shortener<'a, 'db> {
         let about: Vec<About> = about_locals(steps);
         let mut weight: usize = weight(steps);
         for (at, instance, short) in calls {
-            if weight + short.weight > GROWN_STEPS && short.weight > TINY_STEPS {
-                continue;
-            }
-            if copy_in::copy_in(self.world, steps, &about, at, instance, &short) {
+            let is_too_much: bool = weight + short.weight > GROWN_STEPS && short.weight > TINY_STEPS;
+            if is_too_much || !copy_in::copy_in(self.world, steps, &about, at, instance, &short) {
+                self.pass_over(instance);
+            } else {
                 weight += short.weight;
                 *is_live |= short.is_live;
                 for one in std::iter::once(&instance).chain(&short.copied) {
@@ -296,8 +333,15 @@ impl<'a, 'db> Shortener<'a, 'db> {
         for index in 0..steps.blocks.len() {
             let End::Drop { place, what: DropWhat::All, then, .. } = &steps.blocks[index].end else { continue };
             let does_nothing = |ty: Ty<'db>| {
-                let short: Option<Arc<Short<'db>>> = self.known(Instance::whole(What::Drop(ty)));
-                short.is_some_and(|short| !short.is_live && matches!(short.steps.blocks.as_slice(), [Block { steps, end: End::Return, .. }] if steps.is_empty()))
+                let drop: Instance<'db> = Instance::whole(What::Drop(ty));
+                // Not in a circle: which one is made first says nothing there.
+                let is_done: bool = !self.unfinished.borrow().contains_key(&drop);
+                let short: Option<Arc<Short<'db>>> = is_done.then(|| self.short(drop)).flatten();
+                let does_nothing: bool = short.is_some_and(|short| short.can_be_copied);
+                if !does_nothing {
+                    self.pass_over(drop);
+                }
+                does_nothing
             };
             if types::type_of_place(self.world, &steps.locals, place).is_some_and(does_nothing) {
                 steps.blocks[index].end = End::Goto(*then);
@@ -310,8 +354,12 @@ impl<'a, 'db> Shortener<'a, 'db> {
     /// The steps that make the constant's value, when they are one block that
     /// calls nothing.
     fn simple(&self, constant: &NamedConst<'db>) -> Option<Arc<Short<'db>>> {
-        let short: Arc<Short<'db>> = self.known(Instance::new(What::Const(constant.id), constant.args))?;
-        matches!(short.steps.blocks.as_slice(), [Block { end: End::Return, .. }]).then_some(short)
+        let constant: Instance<'db> = Instance::new(What::Const(constant.id), constant.args);
+        let short: Option<Arc<Short<'db>>> = self.short(constant).filter(|short| short.can_be_copied);
+        if short.is_none() {
+            self.pass_over(constant);
+        }
+        short
     }
 
     /// The bits of a constant that is a number. `None`: it takes code to know.
@@ -328,6 +376,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
     fn parts_of(&self, constant: &NamedConst<'db>) -> Option<Vec<ConstantPart<'db>>> {
         let short: Arc<Short<'db>> = self.simple(constant)?;
         if short.steps.locals.len() > 1 || short.weight > CONSTANT_STEPS_AT_MOST {
+            self.pass_over(Instance::new(What::Const(constant.id), constant.args));
             return None;
         }
         let part = |step: &Step<'db>| {
@@ -343,54 +392,41 @@ impl<'a, 'db> Shortener<'a, 'db> {
 
     /// The steps to copy instead of the call. `None`: it stays a call.
     fn to_copy(&self, resolved: &Resolved<'db>) -> Option<(Instance<'db>, Arc<Short<'db>>)> {
-        let (instance, at_most): (Instance<'db>, usize) = self.can_copy(resolved)?;
-        let short: Arc<Short<'db>> = self.known(instance)?;
-        if matches!(resolved, Resolved::Compiled { .. }) {
-            // rustc made its code.
-            self.bodies.forget_steps(&instance);
+        let instance: Instance<'db> = self.can_copy(resolved)?;
+        let short: Option<Arc<Short<'db>>> = self.short(instance).filter(|short| short.can_be_copied);
+        if short.is_none() {
+            self.pass_over(instance);
+            if matches!(resolved, Resolved::Compiled { .. }) {
+                // rustc made its code.
+                self.bodies.forget_steps(&instance);
+            }
         }
-        let is_right: bool = short.weight <= at_most && !short.steps.blocks.iter().any(|block| matches!(block.end, End::Refused(_)));
-        is_right.then_some((instance, short))
+        Some((instance, short?))
     }
 
-    /// With how many steps it may have.
-    fn can_copy(&self, resolved: &Resolved<'db>) -> Option<(Instance<'db>, usize)> {
+    /// The function that is called, if one like it can be copied.
+    fn can_copy(&self, resolved: &Resolved<'db>) -> Option<Instance<'db>> {
         let (instance, is_compiled): (Instance<'db>, bool) = match resolved {
             Resolved::Made(instance) => (*instance, false),
             Resolved::Compiled { instance, .. } => (*instance, true),
             _ => return None,
         };
-        Some((instance, steps_to_copy(self.world, instance.what, is_compiled)?))
+        steps_to_copy(self.world, instance.what, is_compiled).map(|_| instance)
     }
 
-    /// The short steps of a function that something calls. `None`: they can't
-    /// be made, or are being made right now.
-    fn known(&self, instance: Instance<'db>) -> Option<Arc<Short<'db>>> {
-        if let Some(known) = self.bodies.short(&instance) {
-            return known;
+    fn can_be_copied(&self, short: &Short<'db>, instance: &Instance<'db>) -> bool {
+        let blocks: &[Block<'db>] = &short.steps.blocks;
+        match instance.what {
+            What::Drop(_) => !short.is_live && matches!(blocks, [Block { steps, end: End::Return, .. }] if steps.is_empty()),
+            What::Const(_) => matches!(blocks, [Block { end: End::Return, .. }]),
+            _ => !short.is_foreign && steps_to_copy(self.world, instance.what, false).is_some_and(|most| short.weight <= most) && !blocks.iter().any(|block| matches!(block.end, End::Refused(_))),
         }
-        if self.open.borrow().len() > DEPTH_AT_MOST || self.is_open(&instance) {
-            return None;
-        }
-        self.bodies.make_short(instance, &mut || self.short_of(instance))
     }
 
-    fn is_open(&self, instance: &Instance<'db>) -> bool {
-        self.open.borrow().contains(instance)
-    }
-
-    fn short_of(&self, instance: Instance<'db>) -> Option<Short<'db>> {
-        let signature = self.world.signature(&instance).ok()?;
-        if !matches!(signature.convention, Convention::Rust | Convention::RustCall) || signature.is_variadic {
-            return None;
-        }
-        match instance.what.body() {
-            Some(key) => {
-                let built: Arc<Built<'db>> = self.bodies.built(key)?;
-                let (steps, args) = own_steps(&instance, &built).ok()?;
-                self.short(instance, steps, args, true).ok()
-            }
-            None => self.short(instance, &written::steps(self.world, &instance).ok()?, GenericArgs::empty(), true).ok(),
+    fn pass_over(&self, instance: Instance<'db>) {
+        let mut all = self.passed_over.borrow_mut();
+        if !all.contains(&instance) {
+            all.push(instance);
         }
     }
 }

@@ -202,7 +202,7 @@ impl<'db> World<'db> {
     pub fn usize_of(&self, value: Const<'db>) -> Result<u64, Refusal> {
         value
             .try_to_target_usize(self.db.target_data_layout_or_default(self.krate))
-            .ok_or_else(|| Refusal::anywhere(format!("a constant it can't work out: {value:?}")))
+            .ok_or_else(|| Refusal::anywhere("a constant it can't work out"))
     }
 }
 

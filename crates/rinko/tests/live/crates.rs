@@ -67,7 +67,7 @@ fn a_new_dependency_is_built_and_the_program_starts_again_with_it() {
     });
     assert!(matches!(&news, News::StartsAgain { why, .. } if why == "it uses `itoa` now, so it is another program"), "{news:?}");
     assert!(waits > 0);
-    project.live.until_printed("at = 1 1001");
+    project.until_shown("at = 1 1001");
     project.save("Cargo.toml", &manifest(name, "no-such-crate-of-ours = \"1\"\n"));
     let mistakes = project.mistakes();
     assert!(mistakes[0].line == 7 && mistakes[0].text.contains("no-such-crate-of-ours"), "{mistakes:?}");
@@ -108,7 +108,7 @@ fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
     project.save("units/src/lib.rs", &engine("two"));
     let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Failed(_)));
     assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates it uses are built anew, so it is another program"), "{news:?}");
-    project.live.until_printed("two");
+    project.until_shown("two");
 }
 
 /// Red when the new crates get the old source first: it can call what they have

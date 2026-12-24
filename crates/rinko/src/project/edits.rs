@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use base_db::{Crate, Env};
+use hir_expand::HirFileId;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use rustc_hash::FxHashSet;
 use vfs::FileId;
 
-use super::change::{self, Changed, Digest};
+use super::change::{self, Digest};
 use super::files::{self, Files, TakenIn};
 use super::load::Loaded;
 use super::made::Made;
@@ -139,7 +140,7 @@ impl Sources {
             }
             let id: FileId = known.unwrap_or_else(|| files.add(&path, true));
             if files::is_rust(&path) {
-                edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| Digest::of(&parsed(db, id))))));
+                edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| digest_of(db, id)))));
                 let TakenIn { there, absent: missing, bytes } = files::taken_in(&path, &text, &env_of);
                 let new = there.into_iter().filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
                 let new: Vec<(PathBuf, Option<String>)> = new.map(|one| (files::read_text(&one), one)).map(|(text, one)| (one, text)).collect();
@@ -166,20 +167,14 @@ impl Sources {
         let places: Vec<(FileId, Vec<u32>)> = if new_bytes.is_empty() { Vec::new() } else { places_of_bytes(db, files, live, &new_bytes) };
         let mut found = Edited::default();
         for (id, at) in places {
-            let is_known: bool = match change::at_macros(db_text(db, id), &at) {
-                Changed::Anything => false,
-                Changed::These(these) => found.add(db, live, id, these),
-            };
+            let is_known: bool = change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));
             if !is_known {
                 redo = Redo::everything();
             }
         }
         for (id, old) in edited {
-            let new: Digest = Digest::of(&parsed(db, id));
-            let is_known: bool = match old.map_or(Changed::Anything, |old| old.changed(&new)) {
-                Changed::Anything => false,
-                Changed::These(these) => found.add(db, live, id, these),
-            };
+            let new: Digest = digest_of(db, id);
+            let is_known: bool = old.and_then(|old| old.changed(&new)).is_some_and(|these| found.add(db, live, id, these));
             if !is_known {
                 redo = Redo::everything();
             }
@@ -195,6 +190,11 @@ impl Sources {
         }
         redo
     }
+}
+
+fn digest_of(db: &RootDatabase, id: FileId) -> Digest {
+    let file: HirFileId = hir::Semantics::new(db).attach_first_edition(id).into();
+    Digest::of(&parsed(db, id), file.ast_id_map(db))
 }
 
 /// The source files that take in one of `bytes` (`Sources::new_bytes`) by
