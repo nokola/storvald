@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use crate::project::{Mistake, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::project::{Mistake, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
 use crate::session::{self, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
 use players::{Place, Planned, ProgramRun, Running, USUAL_TEST};
@@ -129,7 +129,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     }
     let mut watch: Option<Watch> = None;
     loop {
-        let project = match TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|step| on_news(News::Step(step.to_string()))) {
+        let project = match TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) }) {
             Ok(project) => project,
             // It was open before: the next save can mend it.
             Err(why) if watch.is_some() => {
@@ -414,7 +414,7 @@ impl<'a> Session<'a> {
             self.prepare_spares(&ran);
         }
         // An error costs the next start its time, and nothing else.
-        _ = self.project.keep_asked();
+        _ = self.project.keep_answers();
         if !mem::replace(&mut self.is_tidied, true) {
             std::thread::spawn(self.project.tidy());
         }

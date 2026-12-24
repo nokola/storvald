@@ -1,4 +1,4 @@
-//! A program that is one crate of a database, made as a whole.
+//! Programs that are one crate each of the same database, made as a whole.
 //!
 //! Needed by `rinko-check`: it reads the standard library once for thousands of
 //! small programs. What it finds is true for a project too, as both are made by
@@ -35,21 +35,33 @@ pub struct WholeProgram {
     pub refused: Vec<String>,
 }
 
-impl ProgramSource<'_> {
+/// Makes one program after the other. The steps of functions that are of none
+/// of them, such as `Vec::push`, it makes once.
+///
+/// All have to be with debug assertions, or all without: `core`'s checks for
+/// `+` go by that.
+#[derive(Default)]
+pub struct ProgramMaker {
+    made: Made,
+}
+
+impl ProgramMaker {
     /// `on_steps`: gets the steps of each of the program's own functions, as
     /// they are read and as they are shortened.
-    pub fn make(&self, on_steps: Option<&dyn Fn(String)>) -> Result<WholeProgram, String> {
-        let main: Instance<'_> = main_of(self.db, self.krate).ok_or("it has no `main`")?;
-        let source = Source { root: self.krate, live: &[self.krate], compiled: self.compiled, target: self.target, broken: FxHashMap::default(), keeps_old: false, known_use: None };
-        let made = Made::default();
-        let round: Round = made.round(self.db, &source, &[main], &Redo::everything());
-        hir::attach_db(self.db, || {
-            let world: World<'_> = World::new(self.db, self.krate, [self.krate], self.compiled);
+    pub fn make(&mut self, program: &ProgramSource<'_>, on_steps: Option<&dyn Fn(String)>) -> Result<WholeProgram, String> {
+        let &ProgramSource { db, krate, compiled, target } = program;
+        let main: Instance<'_> = main_of(db, krate).ok_or("it has no `main`")?;
+        let source = Source { root: krate, live: &[krate], compiled, target, broken: FxHashMap::default(), keeps_old: false, known_use: None };
+        let round: Round = self.made.round(db, &source, &[main], &Redo::everything());
+        hir::attach_db(db, || {
+            let world: World<'_> = World::new(db, krate, [krate], compiled);
             if let Some(on_steps) = on_steps {
-                show_steps(&world, &made, &round, on_steps);
+                show_steps(&world, &self.made, &round, on_steps);
             }
-            let refused: Vec<String> = round.failed.iter().map(|failed| why_with_place(&world, &made, failed)).collect();
-            let (functions, data) = round.into_parts();
+            let failed: Vec<Failed> = self.made.keep(round);
+            let refused: Vec<String> = failed.iter().map(|failed| why_with_place(&world, &self.made, failed)).collect();
+            self.made.forget_unread_data();
+            let (functions, data) = self.made.everything();
             Ok(WholeProgram { main: world.name(&main), code: Change { number: 1, functions, data, ..Change::default() }, refused })
         })
     }

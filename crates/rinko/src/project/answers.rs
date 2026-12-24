@@ -21,7 +21,7 @@ const KIND: &str = "crates";
 const SCRIPT: &str = "build.rs";
 
 #[derive(Clone, Debug, Default)]
-pub struct Asked {
+pub struct Answers {
     pub said: CargoSaid,
     pub crates: Crates,
     /// The files of other people's crates, and of the standard library, that
@@ -47,38 +47,38 @@ pub struct Asked {
 }
 
 encoded_structs! {
-    Asked { said, crates, library_files, needed, too_few, library_of, maker, rust, deciders, programs }
+    Answers { said, crates, library_files, needed, too_few, library_of, maker, rust, deciders, programs }
 }
 
-impl Asked {
+impl Answers {
     /// `None`: cargo has to be asked. It has to be, too, when `rust` is not
     /// what `rustc -vV` says now.
-    pub fn find(options: &Options) -> Option<Asked> {
-        let asked: Asked = kept::read(options, KIND)?;
-        let is_same: bool = asked.maker == kept::maker_of(options)
-            && asked.changed().is_none()
-            && asked.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
+    pub fn find(options: &Options) -> Option<Answers> {
+        let answers: Answers = kept::read(options, KIND)?;
+        let is_same: bool = answers.maker == kept::maker_of(options)
+            && answers.changed().is_none()
+            && answers.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
             // They are in cargo's own folders, which a person can empty.
-            && asked.crates.are_there();
-        is_same.then_some(asked)
+            && answers.crates.are_there();
+        is_same.then_some(answers)
     }
 
     /// What cargo has just said. `started`: when it was asked. `crates` come
     /// later: rust-analyzer asks for them while the player is built.
-    pub fn new(options: &Options, said: CargoSaid, metadata: &Metadata, started: SystemTime) -> Asked {
+    pub fn new(options: &Options, said: CargoSaid, metadata: &Metadata, started: SystemTime) -> Answers {
         let mut deciders: Seen = kept::see(deciders(metadata, options));
         // One that was written since may have been read before. It counts as
         // changed at the next start.
         let lock: String = kept::text(&metadata.workspace_root.join("Cargo.lock"));
         let is_newer = |file: &str| fs::metadata(file).and_then(|about| about.modified()).is_ok_and(|time| time >= started);
         deciders.iter_mut().filter(|(file, _)| *file != lock && is_newer(file)).for_each(|(_, number)| *number = None);
-        Asked {
+        Answers {
             said,
             maker: kept::maker_of(options),
             rust: metadata.rust.clone(),
             deciders,
             programs: metadata.local_folders().map(|folder| (kept::text(folder), programs_in(folder))).collect(),
-            ..Asked::default()
+            ..Answers::default()
         }
     }
 

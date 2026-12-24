@@ -10,6 +10,7 @@ use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::tools::CargoNews;
 use crate::written::number_of;
 
 /// Names another place for it.
@@ -19,18 +20,24 @@ use crate::written::number_of;
 /// folder take up to 150.
 const MOVED_TO: &str = "RINKO_BUILD";
 
+/// What a person who waits for a build is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildNews<'a> {
+    /// Another Rinko builds in the folder: this one waits until that is done.
+    Waits,
+    Cargo(CargoNews<'a>),
+}
+
 /// The build folder in the hands of one Rinko.
 pub struct BuildFolder<'a> {
     path: PathBuf,
-    /// Runs when another Rinko builds in it: this one waits until that is
-    /// done.
-    on_wait: &'a dyn Fn(),
+    on_news: &'a dyn Fn(BuildNews<'_>),
     held: RefCell<Option<File>>,
 }
 
 impl<'a> BuildFolder<'a> {
     /// The one of this computer's user.
-    pub fn of_user(on_wait: &'a dyn Fn()) -> Result<BuildFolder<'a>, String> {
+    pub fn of_user(on_news: &'a dyn Fn(BuildNews<'_>)) -> Result<BuildFolder<'a>, String> {
         let from = |name: &str| std::env::var_os(name).filter(|path| !path.is_empty()).map(PathBuf::from);
         let caches = || match std::env::consts::OS {
             "windows" => from("LOCALAPPDATA"),
@@ -41,11 +48,16 @@ impl<'a> BuildFolder<'a> {
         let usual = || caches().map(|caches| caches.join("rinko/build")).filter(is_writable);
         let path: PathBuf = from(MOVED_TO).or_else(usual).unwrap_or_else(|| std::env::temp_dir().join("rinko/build"));
         let path: PathBuf = std::path::absolute(&path).map_err(|why| format!("{}: {why}", path.display()))?;
-        Ok(BuildFolder::at(path, on_wait))
+        Ok(BuildFolder::at(path, on_news))
     }
 
-    pub fn at(path: PathBuf, on_wait: &'a dyn Fn()) -> BuildFolder<'a> {
-        BuildFolder { path, on_wait, held: RefCell::default() }
+    pub fn at(path: PathBuf, on_news: &'a dyn Fn(BuildNews<'_>)) -> BuildFolder<'a> {
+        BuildFolder { path, on_news, held: RefCell::default() }
+    }
+
+    /// Tells what a cargo that builds in the folder is at.
+    pub fn tell(&self, news: CargoNews<'_>) {
+        (self.on_news)(BuildNews::Cargo(news));
     }
 
     pub fn path(&self) -> &Path {
@@ -62,7 +74,7 @@ impl<'a> BuildFolder<'a> {
     pub fn hold(&self) -> Result<(), String> {
         let wait = || -> io::Result<()> {
             if !self.try_hold()? {
-                (self.on_wait)();
+                (self.on_news)(BuildNews::Waits);
                 let file: File = self.lock_file()?;
                 file.lock()?;
                 *self.held.borrow_mut() = Some(file);
@@ -110,14 +122,14 @@ mod tests {
     #[test]
     fn one_waits_for_the_other_and_says_so() {
         let path: PathBuf = std::env::temp_dir().join(format!("rinko-hold-{}", std::process::id()));
-        let nobody = || panic!("nobody is in it");
+        let nobody = |_: BuildNews<'_>| panic!("nobody is in it");
         let first = BuildFolder::at(path.clone(), &nobody);
         first.hold().unwrap();
         first.hold().unwrap();
         let (waits, is_waiting) = mpsc::channel();
         let second = std::thread::spawn({
             let path: PathBuf = path.clone();
-            move || BuildFolder::at(path, &|| waits.send(()).unwrap()).hold().unwrap()
+            move || BuildFolder::at(path, &|_| waits.send(()).unwrap()).hold().unwrap()
         });
         is_waiting.recv().unwrap();
         assert!(!second.is_finished());

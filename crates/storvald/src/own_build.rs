@@ -215,13 +215,26 @@ pub(crate) fn at_low_priority(command: &mut std::process::Command) {
 /// would go on without it, at the work this is to stop. On Windows cargo
 /// itself has them end with it.
 pub(crate) fn end(program: &mut Child) {
+    kill(program);
+    let _ = program.wait();
+}
+
+/// `end`, but a thread waits until it is gone.
+///
+/// Needed on the window's thread: a program that holds much memory takes a
+/// second and more to be gone, and the window would stand still.
+pub(crate) fn end_behind(mut program: Child) {
+    kill(&mut program);
+    std::thread::spawn(move || program.wait());
+}
+
+fn kill(program: &mut Child) {
     #[cfg(unix)]
     {
         const SIGTERM: i32 = 15;
         libc_kill(-(program.id() as i32), SIGTERM);
     }
     let _ = program.kill();
-    let _ = program.wait();
 }
 
 #[cfg(unix)]

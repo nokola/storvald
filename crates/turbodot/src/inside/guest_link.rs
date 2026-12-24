@@ -14,8 +14,8 @@ use super::guest::GuestPlace;
 use super::message::{Drawn, FromGuest, PictureId, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
-use super::second_handle;
 use crate::Waker;
+use crate::handles::second_handle;
 
 /// How often a program that has not connected yet is looked for: in the first
 /// second, in which most connect, and after it.
@@ -127,16 +127,20 @@ impl Link {
         let is_told: bool = self.connection.lock().unwrap().as_ref().is_some_and(|connection| connection.shutdown(Shutdown::Write).is_ok());
         if !is_told {
             self.process.lock().unwrap().kill();
-            return;
         }
         let link: Arc<Link> = self.clone();
         let end = move || {
+            if !is_told {
+                return link.process.lock().unwrap().wait();
+            }
             let start: Instant = Instant::now();
             while link.connection.lock().unwrap().is_some() && start.elapsed() < LONGEST_GOODBYE {
                 std::thread::sleep(Duration::from_millis(5));
             }
             if link.exit_code_within(LONGEST_END).is_none() {
-                link.process.lock().unwrap().kill();
+                let mut process = link.process.lock().unwrap();
+                process.kill();
+                process.wait();
             }
         };
         // With no thread to be had, the program inside still ends by itself.

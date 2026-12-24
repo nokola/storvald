@@ -231,7 +231,7 @@ pub struct Known<'a> {
     pub live: Option<&'a LiveTexts>,
     /// Whether there can be live files that `live` lacks.
     pub has_new_live: bool,
-    /// The files in fixed folders that count (`Asked::library_files`). Empty:
+    /// The files in fixed folders that count (`Answers::library_files`). Empty:
     /// not known.
     pub library: &'a [String],
     /// The crates whose files rust-analyzer has.

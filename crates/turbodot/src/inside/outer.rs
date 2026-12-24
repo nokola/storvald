@@ -10,7 +10,8 @@ use gogo_ui::{MouseCursor, WholeSizePx};
 
 use super::message::{Drawn, FromGuest, GuestSize, NewPictures, PictureId, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{CpuDrawing, GuestPictures, pictures_of};
-use super::{Address, VARIABLE, second_handle};
+use super::{Address, VARIABLE};
+use crate::handles::second_handle;
 
 /// The longest this program waits, at its start, for the outer one to be there.
 const LONGEST_CONNECT: Duration = Duration::from_millis(500);

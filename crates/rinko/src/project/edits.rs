@@ -63,7 +63,7 @@ impl Sources {
         self.new_bytes.extend(self.loaded.files.new_bytes(|_| true));
         let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
         let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
-        for_scripts.chain(self.asked.changed().map(PathBuf::from)).collect()
+        for_scripts.chain(self.answers.changed().map(PathBuf::from)).collect()
     }
 
     /// Texts that an editor has and the disk has not.
@@ -96,7 +96,7 @@ impl Sources {
         }
         written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
         said.into_iter().for_each(|(file, mistakes)| self.take_wrong(&file, mistakes));
-        if has_other_settings { self.put_crates(&self.crates_read(), self.part.places()) } else { Ok(()) }
+        if has_other_settings { self.put_crates(&self.crates_read(), self.left_out.places()) } else { Ok(()) }
     }
 
     /// Gives rust-analyzer the new texts. Returns what of `made` they can have

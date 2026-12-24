@@ -26,6 +26,13 @@ UI changes, quick, in-place update for code changes.
 - After a change to Rust source code, Storvald builds itself once Claude's
   turn ends (8-30 seconds), and displays an **Update: 3 changes built** button
   to update in place.
+- **To see each Rust change as you save it**: press **Run live** beside the
+  clone's name. A second Storvald runs in a pane, with **Auto-build** on or
+  off.
+  - Its own: settings, open projects, chats and terminals. It never updates
+    itself.
+  - Shared: the projects you open in it, and Claude's rules, memory and
+    sessions in `~/.claude`.
 - **To keep the PC free**: turn **Auto-build** off in the title bar.
   **Build 3 changes** then builds when you press it.
 

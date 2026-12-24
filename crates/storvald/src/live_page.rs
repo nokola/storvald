@@ -8,6 +8,7 @@
 //! goes on there as it is.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -19,7 +20,7 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_run::{BUILDS_THE_CRATES, GETS_RINKO, LiveRun, Said, Stage, StartedAgain, capitalized};
+use crate::live_run::{BUILDS_THE_CRATES, Built, GETS_RINKO, LiveRun, Said, Stage, StartedAgain, capitalized};
 use crate::live_tests_page::LiveTestsPage;
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
@@ -72,6 +73,7 @@ pub struct LivePage {
     /// names it, and a line, 0 for the file alone.
     places: Vec<(String, u32)>,
     output_end: EndInView,
+    log_end: EndInView,
     /// The output has other words since the last frame, or another height: its
     /// end is brought into view once it is laid out.
     is_output_new: bool,
@@ -86,7 +88,7 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due }
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due }
     }
 
     /// Gives the program the keyboard: its pane was picked.
@@ -121,7 +123,9 @@ impl LivePage {
         let is_undecided: bool = run.place().is_none() || may_show_itself;
         let is_ready: bool = !matches!(said.stage, Stage::Prepares(_));
         let is_of_another_version: bool = run.is_of_another_version();
-        let is_console: bool = is_ready && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
+        // One that never ran has nothing to show: `trouble` says why.
+        let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
+        let is_console: bool = is_ready && has_output && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
         let look: Look = Look { version: said.version, is_asleep: run.is_asleep(), place: run.place(), is_console, is_of_another_version, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
@@ -135,6 +139,11 @@ impl LivePage {
                 host.ui.set_markdown(NAMES.mistakes, &mistakes);
             }
             host.ui.set_visible(NAMES.mistakes, !mistakes.is_empty());
+            let trouble: String = said.trouble.as_deref().map(escaped).unwrap_or_default();
+            if host.ui.source_of(NAMES.trouble) != Some(&trouble) {
+                host.ui.set_markdown(NAMES.trouble, &trouble);
+            }
+            host.ui.set_visible(NAMES.trouble, !trouble.is_empty());
             if said.needs_rust && !said.is_stopped {
                 needed::show_line(host, NAMES.needed, &[Needed::Rust]);
             } else {
@@ -143,6 +152,7 @@ impl LivePage {
             show(host, &said, &look);
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
+        self.log_end.keep_of_new_text(host.ui, NAMES.build_log, is_news);
     }
 
     /// Gives the program the size picked: that of its room, or a screen's. A
@@ -226,17 +236,13 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
         _ if is_asleep => "Press Run live: your app runs here, and changes each time you save.",
         _ if is_in_own_window => "The app is in its own window.",
         Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
-        Stage::Prepares(step) if step.starts_with(GETS_RINKO) => "Rinko runs your app, and changes it each time you save.",
-        Stage::Prepares(step) if step == BUILDS_THE_CRATES => "The first start takes a minute or more. After it, each save shows at once.",
         _ => "",
     };
     host.ui.set_text(NAMES.note, note);
     host.ui.set_visible(NAMES.note, !note.is_empty());
+    show_start(host, said, is_prepared && !is_in_own_window);
 
-    let printed: String = said.lines.iter().map(String::as_str).collect::<Vec<&str>>().join("\n");
-    if host.ui.source_of(NAMES.printed) != Some(&printed) {
-        host.ui.set_text(NAMES.printed, &printed);
-    }
+    show_lines(host, NAMES.printed, &said.lines);
     let shows_printed: bool = (is_console || picks.shows_output) && !is_asleep;
     let shows_tests: bool = picks.shows_tests && !is_asleep;
     host.ui.set_checked(NAMES.tests, picks.shows_tests);
@@ -245,6 +251,38 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     }
     let height: Sizing = if is_console { Sizing::Fill(1.0) } else { Sizing::Exact(Epx(picks.output_height.unwrap_or(OUTPUT_HEIGHT_EPX) as f32)) };
     host.ui.runtime.set_prop(NAMES.under, prop::HEIGHT, height);
+}
+
+/// Shows how far the first start is, over what cargo writes meanwhile.
+///
+/// A program that ran before runs again at once, with no step told: this does
+/// not flash by.
+fn show_start(host: &mut Host<AppState>, said: &Said, is_prepared: bool) {
+    let step: &str = match &said.stage {
+        Stage::Prepares(step) if is_prepared && !said.needs_rust && said.trouble.is_none() && said.mistakes.is_empty() => step,
+        _ => "",
+    };
+    host.ui.set_visible(NAMES.starting, !step.is_empty());
+    host.ui.set_visible(NAMES.build_log, !step.is_empty());
+    host.ui.set_text(NAMES.starting_note, match step.starts_with(GETS_RINKO) {
+        true => "Rinko runs your app, and changes it each time you save.",
+        false => "First start can take a minute or more. Afterwards, hot reload is instant.",
+    });
+    host.ui.set_visible(NAMES.built_so_far, said.built.is_some());
+    if let Some(Built { done, of }) = said.built {
+        host.ui.set_value(NAMES.built_bar.root, done as f32 * 100.0 / of.max(1) as f32);
+        host.ui.set_text(NAMES.built_count, &format!("{done} of {of}"));
+    }
+    show_lines(host, NAMES.build_log, &said.build_log);
+}
+
+/// Shows `lines` in the Document `node`, unless it has them already: what is
+/// selected in it stays.
+fn show_lines(host: &mut Host<AppState>, node: NodeId, lines: &VecDeque<String>) {
+    let text: String = lines.iter().map(String::as_str).collect::<Vec<&str>>().join("\n");
+    if host.ui.source_of(node) != Some(&text) {
+        host.ui.set_text(node, &text);
+    }
 }
 
 /// What happens in the run now, in a few words.
@@ -260,6 +298,7 @@ fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
         (Stage::Prepares(step), _) if step.is_empty() => "Starts".to_string(),
         (Stage::Prepares(step), _) => capitalized(step),
         (Stage::Runs, _) if place == Some(GuestPlace::Waiting) => "Starts again".to_string(),
+        (Stage::Runs, _) if said.is_behind => "App is not responding. Changes will show once app responds".to_string(),
         (Stage::Runs, _) if said.changes_wait.as_deref() == Some(BUILDS_THE_CRATES) => "Runs. Builds the crates it uses".to_string(),
         (Stage::Runs, _) if said.changes_wait.is_some() => "Runs. Changes show in a moment".to_string(),
         (Stage::Runs, None) => if said.started_again.is_some() { "Started again" } else { "Runs" }.to_string(),
@@ -304,8 +343,8 @@ pub fn place_in_project(project: &Path, file: &Path) -> (String, String) {
     }
 }
 
-/// Where the program panicked, its mistakes and what else went wrong, a line
-/// each: its place, then what it is. The place is a link when the file
+/// Where the program panicked and its mistakes, a line each: its place, then
+/// what it is. The place is a link when the file
 /// `is_there`; a panic may be in a file of Rust's own that is not. `project`:
 /// the project's folder, as Rinko names files in it. `places` gets where each
 /// link leads.
@@ -331,7 +370,6 @@ pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path
         let of: String = mistake.function.as_ref().filter(|_| mistake.line == 0).map(|name| format!(" (in `{name}`)")).unwrap_or_default();
         lines.push(format!("{} {what}{of}", place_of(&mistake.file, mistake.line)));
     }
-    lines.extend(said.trouble.as_deref().map(escaped));
     lines.join(HARD_BREAK)
 }
 
@@ -439,7 +477,6 @@ mod tests {
         let said = Said {
             panic: Some(Panic { message: "index 3 of [_; 3]".to_string(), file: "src/sky.rs".into(), line: 9 }),
             mistakes: vec![mistake("/games/moon/src/main.rs", 12, "expected `Vec<u8>`,\nfound *u8", false), mistake("/games/rules/src/lib.rs", 0, "inline assembly", true), mistake("/rustc/library/vec.rs", 7, "gone", false)],
-            trouble: Some("the disk is full".to_string()),
             ..Said::default()
         };
         let mut places: Vec<(String, u32)> = Vec::new();
@@ -449,7 +486,6 @@ mod tests {
             r"[src/main.rs:12](place:1) expected `Vec<u8>`, found \*u8",
             "[lib.rs](place:2) can't run live: inline assembly (in `game::step`)",
             "vec.rs:7 gone",
-            "the disk is full",
         ]);
         assert_eq!(places, [("src/sky.rs".to_string(), 9), ("src/main.rs".to_string(), 12), ("/games/rules/src/lib.rs".to_string(), 0)]);
     }
@@ -465,6 +501,7 @@ mod tests {
         assert_eq!([changed(Some(12.4), None), changed(Some(1240.0), None), changed(Some(80.0), again()), changed(None, again())], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms", "Started again"]);
         let waits = |stage: Stage, step: &str| now_in_words(&Said { stage, changes_wait: Some(step.to_string()), ..Said::default() }, None);
         assert_eq!([waits(Stage::Runs, "reads the source"), waits(Stage::Runs, BUILDS_THE_CRATES), waits(Stage::Ended(None), "")], ["Runs. Changes show in a moment", "Runs. Builds the crates it uses", "Crashed"]);
+        assert_eq!(now_in_words(&Said { stage: Stage::Runs, is_behind: true, change_ms: Some(12.4), ..Said::default() }, None), "App is not responding. Changes will show once app responds");
     }
 
     #[test]

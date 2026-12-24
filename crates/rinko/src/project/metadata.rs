@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -13,7 +13,7 @@ use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id,
 use super::manifest;
 use super::quick::Quick;
 use super::targets::{self, RootCrate};
-use crate::tools;
+use crate::tools::{self, CargoNews};
 use crate::written::number_of;
 
 /// How a project is loaded.
@@ -121,8 +121,10 @@ impl CargoSaid {
     /// Asks cargo. `[package.metadata.rinko]` of a dependency may name
     /// `features` it wants in a program that runs live: those are asked for in
     /// a second round. Tests get what cargo gives them.
-    pub fn ask(options: &Options) -> Result<CargoSaid, String> {
-        let first: Value = ask_cargo(options, &[])?;
+    ///
+    /// `on_news`: what cargo gets from the network on the way.
+    pub fn ask(options: &Options, on_news: &dyn Fn(CargoNews<'_>)) -> Result<CargoSaid, String> {
+        let first: Value = ask_cargo(options, &[], on_news)?;
         let mut wanted_features: Vec<String> = Vec::new();
         if options.purpose == Purpose::Run {
             check_turbodot(&first)?;
@@ -130,7 +132,7 @@ impl CargoSaid {
             wanted_features = live_features(&first, options)?;
         }
         wanted_features.extend(options.features.iter().cloned());
-        let mut json: Value = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features)? };
+        let mut json: Value = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features, on_news)? };
         let roots: Vec<String> = root_packages(&json, &packages_by_id(&json), options)?.into_iter().map(str::to_string).collect();
         features::narrow(&mut json, &roots, options, &wanted_features)?;
         Ok(CargoSaid { json: json.to_string(), wanted_features })
@@ -140,7 +142,7 @@ impl CargoSaid {
 impl Metadata {
     #[cfg(test)]
     pub fn read(options: &Options) -> Result<Metadata, String> {
-        Metadata::of(&CargoSaid::ask(options)?, options)
+        Metadata::of(&CargoSaid::ask(options, &|_| ())?, options)
     }
 
     pub fn of(said: &CargoSaid, options: &Options) -> Result<Metadata, String> {
@@ -355,14 +357,14 @@ fn cfg_values() -> Result<BTreeMap<String, Vec<String>>, String> {
     Ok(all)
 }
 
-fn ask_cargo(options: &Options, features: &[String]) -> Result<Value, String> {
+fn ask_cargo(options: &Options, features: &[String], on_news: &dyn Fn(CargoNews<'_>)) -> Result<Value, String> {
     let rust: String = tools::rustc_version(&options.folder)?;
     let mut command: Command = cargo("metadata", options);
     command.args(["--format-version", "1", "--filter-platform", tools::host_of(&rust)?]);
     for feature in features {
         command.args(["--features", feature]);
     }
-    serde_json::from_slice(&output_of(&mut command)?).map_err(|why| format!("cargo's answer: {why}"))
+    serde_json::from_slice(&stdout_of(tools::run_telling(&mut command, on_news)?)?).map_err(|why| format!("cargo's answer: {why}"))
 }
 
 /// Cargo with this command, in the project's folder.
@@ -374,7 +376,10 @@ pub fn cargo(name: &str, options: &Options) -> Command {
 
 /// What cargo prints. An error: what it says, and nothing before it.
 pub fn output_of(command: &mut Command) -> Result<Vec<u8>, String> {
-    let output = tools::run(command)?;
+    stdout_of(tools::run(command)?)
+}
+
+fn stdout_of(output: Output) -> Result<Vec<u8>, String> {
     match output.status.success() {
         true => Ok(output.stdout),
         false => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),

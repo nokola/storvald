@@ -5,5 +5,6 @@ set -eu
 for file in "$@"; do
     [ -f "$file" ] || continue
     text=$(tail -n 45 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
-    echo "::error title=$(basename "$file")::$text"
+    # Not `echo`: that of `sh` ends the note at a `\n` in the text.
+    printf '::error title=%s::%s\n' "$(basename "$file")" "$text"
 done

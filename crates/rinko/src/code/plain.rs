@@ -60,7 +60,7 @@ struct Work<'a, 'db> {
     key: BodyKey<'db>,
     args: GenericArgs<'db>,
     steps: &'a Steps<'db>,
-    locals: Vec<Local>,
+    locals: Vec<Bytes>,
     flags: Vec<bool>,
     data: Vec<Data>,
     depth: usize,
@@ -68,7 +68,7 @@ struct Work<'a, 'db> {
 
 /// A value's bytes, with the addresses in it.
 #[derive(Clone, Debug, Default)]
-struct Local {
+struct Bytes {
     bytes: Vec<u8>,
     links: Vec<Link>,
 }
@@ -87,7 +87,7 @@ impl<'db> Work<'_, 'db> {
             if !of.is_sized() || of.size_bytes() > BYTES_AT_MOST {
                 return None;
             }
-            self.locals.push(Local { bytes: vec![0; of.size_bytes() as usize], links: Vec::new() });
+            self.locals.push(Bytes { bytes: vec![0; of.size_bytes() as usize], links: Vec::new() });
         }
         let mut block: BlockId = START;
         let mut count: usize = 0;
@@ -103,7 +103,7 @@ impl<'db> Work<'_, 'db> {
                     StepKind::SetFlag { flag, to } => *self.flags.get_mut(flag.0 as usize)? = *to,
                     StepKind::Set { to, value } => {
                         let to: Found<'db> = self.find(to)?;
-                        let value: Local = self.value(value, &to)?;
+                        let value: Bytes = self.value(value, &to)?;
                         self.write(&to, value)?;
                     }
                 }
@@ -111,7 +111,7 @@ impl<'db> Work<'_, 'db> {
             block = match &now.end {
                 End::Goto(next) => *next,
                 End::Return => {
-                    let Local { bytes, links } = std::mem::take(&mut self.locals[RETURNED.0 as usize]);
+                    let Bytes { bytes, links } = std::mem::take(&mut self.locals[RETURNED.0 as usize]);
                     return Some(Plain { bytes, links, data: std::mem::take(&mut self.data) });
                 }
                 End::Switch { value, targets, otherwise } => {
@@ -163,8 +163,8 @@ impl<'db> Work<'_, 'db> {
         found.of.is_sized().then_some(found)
     }
 
-    fn write(&mut self, to: &Found<'db>, value: Local) -> Option<()> {
-        let local: &mut Local = self.locals.get_mut(to.local)?;
+    fn write(&mut self, to: &Found<'db>, value: Bytes) -> Option<()> {
+        let local: &mut Bytes = self.locals.get_mut(to.local)?;
         let end: usize = to.at + value.bytes.len();
         local.bytes.get_mut(to.at..end)?.copy_from_slice(&value.bytes);
         local.links.retain(|link| !(to.at..end).contains(&(link.at as usize)));
@@ -172,14 +172,14 @@ impl<'db> Work<'_, 'db> {
         Some(())
     }
 
-    fn read(&self, from: &Found<'db>) -> Option<Local> {
-        let local: &Local = self.locals.get(from.local)?;
+    fn read(&self, from: &Found<'db>) -> Option<Bytes> {
+        let local: &Bytes = self.locals.get(from.local)?;
         let end: usize = from.at + from.of.size_bytes() as usize;
         let links = local.links.iter().filter(|link| (from.at..end).contains(&(link.at as usize)));
-        Some(Local { bytes: local.bytes.get(from.at..end)?.to_vec(), links: links.map(|link| Link { at: link.at - from.at as u32, ..link.clone() }).collect() })
+        Some(Bytes { bytes: local.bytes.get(from.at..end)?.to_vec(), links: links.map(|link| Link { at: link.at - from.at as u32, ..link.clone() }).collect() })
     }
 
-    fn operand(&mut self, operand: &Operand<'db>) -> Option<(Local, Ty<'db>)> {
+    fn operand(&mut self, operand: &Operand<'db>) -> Option<(Bytes, Ty<'db>)> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => {
                 let from: Found<'db> = self.find(place)?;
@@ -189,14 +189,14 @@ impl<'db> Work<'_, 'db> {
         }
     }
 
-    fn constant(&mut self, constant: &Constant<'db>) -> Option<(Local, Ty<'db>)> {
+    fn constant(&mut self, constant: &Constant<'db>) -> Option<(Bytes, Ty<'db>)> {
         let interner = self.world.interner();
         let types = &interner.default_types().types;
         let erased = hir_ty::next_solver::Region::new_erased(interner);
         let reference = |to: Ty<'db>| Ty::new_ref(interner, erased, to, rustc_ast_ir::Mutability::Not);
         match constant {
             Constant::Bits { bits, ty } => self.number(*bits, *ty),
-            Constant::NoBytes(ty) => Some((Local::default(), self.world.fill(*ty, self.args).ok()?)),
+            Constant::NoBytes(ty) => Some((Bytes::default(), self.world.fill(*ty, self.args).ok()?)),
             Constant::Str(text) => Some((self.bytes(text.as_bytes(), Some(text.len())), reference(types.str))),
             Constant::Bytes(bytes) => Some((self.bytes(bytes, None), reference(Ty::new_array(interner, types.u8, bytes.len() as u64)))),
             Constant::Param { value, ty } => {
@@ -209,7 +209,7 @@ impl<'db> Work<'_, 'db> {
                 let found: NamedConst<'db> = self.world.resolve_const(NamedConst { args, ..**named }).ok()?;
                 let plain: Plain = of_constant_at(self.world, self.bodies, &Instance::new(What::Const(found.id), found.args), self.depth + 1)?;
                 self.data.extend(plain.data);
-                Some((Local { bytes: plain.bytes, links: plain.links }, self.world.fill(named.ty, self.args).ok()?))
+                Some((Bytes { bytes: plain.bytes, links: plain.links }, self.world.fill(named.ty, self.args).ok()?))
             }
             Constant::Promoted { index, ty } => {
                 let instance: Instance<'db> = Instance::new(What::Promoted { of: self.key, index: *index }, self.args);
@@ -227,24 +227,24 @@ impl<'db> Work<'_, 'db> {
         }
     }
 
-    fn number(&self, bits: u128, ty: Ty<'db>) -> Option<(Local, Ty<'db>)> {
+    fn number(&self, bits: u128, ty: Ty<'db>) -> Option<(Bytes, Ty<'db>)> {
         let of: TypeLayout<'db> = self.layout(ty)?;
         Some((from_number(bits, of.size_bytes()), of.ty))
     }
 
-    fn bytes(&mut self, bytes: &[u8], length: Option<usize>) -> Local {
+    fn bytes(&mut self, bytes: &[u8], length: Option<usize>) -> Bytes {
         let name: String = bytes_name(bytes);
         self.data.push(bytes_as_data(name.clone(), bytes));
         address_of(name, length)
     }
 
-    fn value(&mut self, value: &Value<'db>, to: &Found<'db>) -> Option<Local> {
+    fn value(&mut self, value: &Value<'db>, to: &Found<'db>) -> Option<Bytes> {
         match value {
             Value::Use(from) => Some(self.operand(from)?.0),
             Value::Repeat { item, .. } => {
                 let (item, _) = self.operand(item)?;
                 let size: usize = item.bytes.len();
-                let mut all = Local::default();
+                let mut all = Bytes::default();
                 if size == 0 {
                     return Some(all);
                 }
@@ -258,7 +258,7 @@ impl<'db> Work<'_, 'db> {
             Value::Address(place) => match place.path.split_last() {
                 Some((Part::Deref, before)) => {
                     let from: Found<'db> = self.find(&Place { local: place.local, path: before.iter().copied().collect() })?;
-                    let from: Local = self.read(&from)?;
+                    let from: Bytes = self.read(&from)?;
                     (from.bytes.len() as u64 == to.of.size_bytes()).then_some(from)
                 }
                 _ => None,
@@ -287,7 +287,7 @@ impl<'db> Work<'_, 'db> {
                         Some(from_number(bits ^ (1 << (size * 8 - 1)), size))
                     }
                     _ => {
-                        let zero: Local = from_number(0, from.bytes.len() as u64);
+                        let zero: Bytes = from_number(0, from.bytes.len() as u64);
                         calculate(BinaryOp::Sub, &zero, &from, ty)
                     }
                 }
@@ -297,7 +297,7 @@ impl<'db> Work<'_, 'db> {
         }
     }
 
-    fn cast(&mut self, how: Cast, from: Local, from_ty: Ty<'db>, to: Ty<'db>, size: u64) -> Option<Local> {
+    fn cast(&mut self, how: Cast, from: Bytes, from_ty: Ty<'db>, to: Ty<'db>, size: u64) -> Option<Bytes> {
         match how {
             Cast::Number => Some(from_number(cast_number(number(&from)?, from_ty, to, size)?, size)),
             Cast::Pointer if from.bytes.len() as u64 == size => Some(from),
@@ -306,7 +306,7 @@ impl<'db> Work<'_, 'db> {
                 let TyKind::Array(_, count) = from_ty.builtin_deref(true)?.kind() else { return None };
                 let TyKind::Slice(_) = to.builtin_deref(true)?.kind() else { return None };
                 let count: u64 = self.world.usize_of(count).ok()?;
-                let mut wide: Local = from;
+                let mut wide: Bytes = from;
                 wide.bytes.extend(count.to_le_bytes());
                 (wide.bytes.len() as u64 == size).then_some(wide)
             }
@@ -314,9 +314,9 @@ impl<'db> Work<'_, 'db> {
         }
     }
 
-    fn aggregate(&mut self, of: &Aggregate<'db>, fields: &[Operand<'db>], to: &Found<'db>) -> Option<Local> {
+    fn aggregate(&mut self, of: &Aggregate<'db>, fields: &[Operand<'db>], to: &Found<'db>) -> Option<Bytes> {
         let whole: TypeLayout<'db> = to.of.clone();
-        let mut made = Local { bytes: vec![0; whole.size_bytes() as usize], links: Vec::new() };
+        let mut made = Bytes { bytes: vec![0; whole.size_bytes() as usize], links: Vec::new() };
         let (part, first): (TypeLayout<'db>, u32) = match of {
             Aggregate::Adt { variant: VariantId::EnumVariantId(id), .. } => {
                 if let Variants::Multiple { tag, tag_field, tag_encoding, .. } = &whole.layout.variants {
@@ -328,7 +328,7 @@ impl<'db> Work<'_, 'db> {
                     };
                     if let Some(bits) = bits {
                         let at: usize = whole.layout.fields.offset(tag_field.index()).bytes() as usize;
-                        let tag: Local = from_number(bits, tag.size(self.world.data_layout()).bytes());
+                        let tag: Bytes = from_number(bits, tag.size(self.world.data_layout()).bytes());
                         made.bytes.get_mut(at..at + tag.bytes.len())?.copy_from_slice(&tag.bytes);
                     }
                 }
@@ -347,14 +347,14 @@ impl<'db> Work<'_, 'db> {
     }
 }
 
-fn address_of(data: String, length: Option<usize>) -> Local {
+fn address_of(data: String, length: Option<usize>) -> Bytes {
     let mut bytes: Vec<u8> = vec![0; 8];
     bytes.extend(length.into_iter().flat_map(|length| (length as u64).to_le_bytes()));
-    Local { bytes, links: vec![Link { at: 0, kind: LinkKind::Absolute64, to: Target::Data(data), add: 0 }] }
+    Bytes { bytes, links: vec![Link { at: 0, kind: LinkKind::Absolute64, to: Target::Data(data), add: 0 }] }
 }
 
 /// `None`: it has an address in it.
-fn number(from: &Local) -> Option<u128> {
+fn number(from: &Bytes) -> Option<u128> {
     if !from.links.is_empty() || from.bytes.len() > 16 {
         return None;
     }
@@ -363,13 +363,12 @@ fn number(from: &Local) -> Option<u128> {
     Some(u128::from_le_bytes(bytes))
 }
 
-fn from_number(bits: u128, size: u64) -> Local {
-    Local { bytes: bits.to_le_bytes()[..size.min(16) as usize].to_vec(), links: Vec::new() }
+fn from_number(bits: u128, size: u64) -> Bytes {
+    Bytes { bytes: bits.to_le_bytes()[..size.min(16) as usize].to_vec(), links: Vec::new() }
 }
 
-fn calculate(op: BinaryOp, left: &Local, right: &Local, ty: Ty<'_>) -> Option<Local> {
+fn calculate(op: BinaryOp, left: &Bytes, right: &Bytes, ty: Ty<'_>) -> Option<Bytes> {
     let size: u64 = left.bytes.len() as u64;
     let bits: u128 = calculated(op, number(left)?, number(right)?, size, ty)?;
-    let is_comparison: bool = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
-    Some(from_number(bits, if is_comparison { 1 } else { size }))
+    Some(from_number(bits, if op.is_comparison() { 1 } else { size }))
 }

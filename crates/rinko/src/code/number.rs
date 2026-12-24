@@ -67,9 +67,9 @@ impl<'db> Maker<'_, 'db> {
         let (Some(one_bits), Some(other_bits)) = (self.known_number(one), self.known_number(other)) else { return Ok(None) };
         let ty: Type = self.type_of(one);
         let Some(bits) = calculated(op, one_bits, other_bits, u64::from(ty.bytes()), left.of.ty) else { return Ok(None) };
-        Ok(Some(match conditions(op, false) {
-            Some(_) => Held::one(self.bool(bits != 0), self.world.layout(self.world.interner().default_types().types.bool)?),
-            None => Held::one(self.int(ty, bits), left.of.clone()),
+        Ok(Some(match op.is_comparison() {
+            true => Held::one(self.bool(bits != 0), self.world.layout(self.world.interner().default_types().types.bool)?),
+            false => Held::one(self.int(ty, bits), left.of.clone()),
         }))
     }
 

@@ -3,7 +3,7 @@
 //! ```no_run
 //! # use rinko::project::{Options, Project};
 //! # let (folder, file, text, options) = (".", "src/main.rs", String::new(), Options::default());
-//! let mut project = Project::open(&options, None, &|step| println!("{step}"))?;
+//! let mut project = Project::open(&options, None, &|opening| println!("{opening}"))?;
 //! project.set_text(file.as_ref(), text);  // from an editor, not saved yet
 //! project.file_changed("ui/menu.gogo".as_ref());  // saved
 //! let update = project.update();          // new code, and what is wrong
@@ -11,7 +11,7 @@
 //! ```
 
 mod again;
-mod asked;
+mod answers;
 mod bodies;
 mod callers;
 mod change;
@@ -26,13 +26,13 @@ mod graph;
 mod imports;
 mod kept;
 mod last;
+mod left_out;
 mod load;
 mod made;
 mod manifest;
 mod metadata;
 mod mistakes;
 mod needed;
-mod part;
 mod prime;
 mod quick;
 mod reach;
@@ -45,6 +45,7 @@ mod tested;
 mod values;
 mod whole_program;
 
+use std::fmt;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -65,18 +66,19 @@ use sources::Sources;
 use whole_program::main_of;
 use values::Planned;
 
+pub use crate::tools::CargoNews;
 pub use again::{NewCrates, Question};
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};
+pub use left_out::LeftOutWork;
 pub use made::HeldCode;
 pub use metadata::{Options, Purpose};
 pub use mistakes::Mistake;
-pub use part::RestWork;
 pub use scripts::skip_checks;
 pub use tested::{TestCode, TestUpdate, TestedProject};
 pub use values::Values;
-pub use whole_program::{ProgramSource, WholeProgram};
+pub use whole_program::{ProgramMaker, ProgramSource, WholeProgram};
 
 /// An open project with a program that runs.
 pub struct Project {
@@ -107,7 +109,7 @@ pub struct Update {
     /// What becomes of the values a running program has.
     pub values: Values,
     /// Crates were left out, and one may have to do with the edits: they have to
-    /// join first (`rest_work`), and then comes `update` again. Nothing else here
+    /// join first (`left_out_work`), and then comes `update` again. Nothing else here
     /// counts.
     pub needs_all: bool,
     /// How many functions were made, and how long everything took.
@@ -116,7 +118,24 @@ pub struct Update {
 }
 
 /// How far opening a project has come, for a person who waits.
-pub type OnStep<'a> = &'a (dyn Fn(&str) + Sync);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opening<'a> {
+    /// What Rinko is at: "reads the source".
+    Step(&'a str),
+    /// What cargo is at in that step.
+    Cargo(CargoNews<'a>),
+}
+
+impl fmt::Display for Opening<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Opening::Step(step) => f.write_str(step),
+            Opening::Cargo(news) => news.fmt(f),
+        }
+    }
+}
+
+pub type OnStep<'a> = &'a (dyn Fn(Opening<'_>) + Sync);
 
 impl Project {
     /// Loads the project and builds its player. `skipper`: see `skip_checks`.
@@ -127,7 +146,7 @@ impl Project {
     /// As `open`. `texts`: the project's source as a program was made of it
     /// that runs already. `look_again` takes in what has changed since.
     ///
-    /// The crates that program does not go by can be left out: `check_part` has
+    /// The crates that program does not go by can be left out: `check_left_out` has
     /// to come after the first `update`.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
@@ -328,7 +347,7 @@ impl Project {
     ///
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
-        self.sources.keep_asked()?;
+        self.sources.keep_answers()?;
         if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() {
             return Err("an edit waits for a mistake to be fixed".into());
         }

@@ -9,7 +9,7 @@ use rustc_ast_ir::Mutability;
 use rustc_type_ir::ClosureKind;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
-use super::places::{Base, Spot};
+use super::places::{Base, OpenPlace};
 use super::{Adjusted, Builder, Done, Param, states};
 use crate::steps::*;
 use crate::world::{BodyKey, ClosureId};
@@ -36,24 +36,24 @@ impl Captures<'_> {
 }
 
 impl<'db> Builder<'db> {
-    /// The place a spot is at. `None`: the closure around it holds nothing of
-    /// that variable.
-    pub fn settle(&self, spot: &Spot<'db>) -> Option<Place<'db>> {
-        let variable: BindingId = match spot.base {
-            Base::Local(local) => return Some(Place { local, path: spot.path.iter().copied().collect() }),
+    /// Where the place is. `None`: the closure around it holds nothing of that
+    /// variable.
+    pub fn settle(&self, open: &OpenPlace<'db>) -> Option<Place<'db>> {
+        let variable: BindingId = match open.base {
+            Base::Local(local) => return Some(Place { local, path: open.path.iter().copied().collect() }),
             Base::Captured(variable) => variable,
         };
         let captures: &Captures<'db> = self.made.captures.as_ref()?;
         let index: usize = captures
             .fields
             .iter()
-            .position(|field| field.variable == variable && spot.path.starts_with(&field.path))?;
+            .position(|field| field.variable == variable && open.path.starts_with(&field.path))?;
         let field: &Capture<'db> = &captures.fields[index];
         let mut place: Place<'db> = captures.this.then(Part::Field(index as u32));
         if field.is_reference {
             place.path.push(Part::Deref);
         }
-        place.path.extend(spot.path[field.path.len()..].iter().copied());
+        place.path.extend(open.path[field.path.len()..].iter().copied());
         Some(place)
     }
 
@@ -152,10 +152,10 @@ impl<'db> Builder<'db> {
         }
         let mut fields: Vec<Operand<'db>> = Vec::new();
         for capture in self.captured(expr) {
-            let mut spot: Spot<'db> = self.variable_spot(capture.captured_local());
-            spot.path.extend(self.captured_path(&capture.place).iter().copied());
+            let mut open: OpenPlace<'db> = self.variable_place(capture.captured_local());
+            open.path.extend(self.captured_path(&capture.place).iter().copied());
             let place: Place<'db> =
-                self.settle(&spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+                self.settle(&open).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
             fields.push(match capture.info.capture_kind {
                 UpvarCapture::ByValue => self.consume(place, capture.place.ty()),
                 UpvarCapture::ByRef(_) => {

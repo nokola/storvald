@@ -14,9 +14,9 @@ use syntax::ast::AstNode;
 use syntax::{SourceFile, TextRange};
 use vfs::FileId;
 
-use super::OnStep;
+use super::{OnStep, Opening};
 use super::again::CratesState;
-use super::asked::Asked;
+use super::answers::Answers;
 use super::change::{Digest, Parts};
 use super::crates_built::CratesBuilt;
 use super::files::{self, Files, Known, LiveTexts};
@@ -25,7 +25,7 @@ use super::load::{self, Before, Loaded};
 use super::made::Made;
 use super::metadata::{Metadata, Options, Purpose};
 use super::mistakes::{self, Mistake};
-use super::part::Part;
+use super::left_out::LeftOut;
 use super::prime;
 use super::reach::Places;
 use super::redo::Redo;
@@ -44,11 +44,11 @@ use crate::world::{Instance, World};
 pub struct Sources {
     pub options: Options,
     pub metadata: Metadata,
-    /// What cargo said. `is_asked_anew`: not at an earlier start.
-    pub(super) asked: Asked,
-    pub(super) is_asked_anew: bool,
+    /// What cargo said. `are_answers_new`: not at an earlier start.
+    pub(super) answers: Answers,
+    pub(super) are_answers_new: bool,
     pub(super) crates: CratesState,
-    pub(super) part: Part,
+    pub(super) left_out: LeftOut,
     pub(super) prepared: Prepared,
     pub loaded: Loaded,
     pub player: PlayerBuilt,
@@ -83,15 +83,15 @@ impl Sources {
         // it.
         let built = CratesBuilt::make(options, skipper, texts.is_none(), on_step)?;
         let crates = CratesState::new(&built);
-        let CratesBuilt { asked, is_asked_anew, metadata, player, prepared } = built;
-        on_step("reads the source");
+        let CratesBuilt { answers, are_answers_new, metadata, player, prepared } = built;
+        on_step(Opening::Step("reads the source"));
         let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.workspace_root), &player.rustc);
         let layout_types: Option<PathBuf> = layouts.ask()?;
-        let places: Option<Vec<u32>> = texts.and_then(|_| asked.needed_for(&player.program)).map(<[u32]>::to_vec);
-        let crates_read = asked.crates.only(places.as_deref());
+        let places: Option<Vec<u32>> = texts.and_then(|_| answers.needed_for(&player.program)).map(<[u32]>::to_vec);
+        let crates_read = answers.crates.only(places.as_deref());
         let (loaded, from_rustc) = std::thread::scope(|scope| {
             let from_rustc = scope.spawn(|| layout_types.as_deref().map(layouts::ask_rustc).transpose());
-            let known = Known { live: texts, has_new_live: false, library: asked.library_for(&player.program), crates: None };
+            let known = Known { live: texts, has_new_live: false, library: answers.library_for(&player.program), crates: None };
             (load::load(Before::default(), &crates_read, &metadata, &prepared, layout_types.as_deref(), &known), from_rustc.join().expect("asking rustc does not panic"))
         });
         let (mut loaded, from_rustc): (Loaded, Option<String>) = (loaded?, from_rustc?);
@@ -103,16 +103,16 @@ impl Sources {
         if let (Some(types), Some(from_rustc)) = (loaded.layout_types, &from_rustc) {
             layouts.compare(&loaded.db, types, &compiled, from_rustc)?;
         }
-        let part = Part::new(&asked.crates, places, &loaded, options.purpose == Purpose::Run);
+        let left_out = LeftOut::new(&answers.crates, places, &loaded, options.purpose == Purpose::Run);
         // Nobody asks a test to stop: its player ends.
         let has_stop_checks: bool = options.purpose == Purpose::Run;
         Ok(Sources {
             options: options.clone(),
             metadata,
-            asked,
-            is_asked_anew,
+            answers,
+            are_answers_new,
             crates,
-            part,
+            left_out,
             prepared,
             loaded,
             player,
@@ -129,14 +129,14 @@ impl Sources {
     }
 
     /// Writes down what cargo and rust-analyzer said, for the next start.
-    pub fn keep_asked(&mut self) -> Result<(), String> {
+    pub fn keep_answers(&mut self) -> Result<(), String> {
         // A part of the crates has a part of the files.
-        let lacks_files: bool = !self.has_left_out() && self.asked.library_for(&self.player.program).is_empty();
-        let is_new: bool = mem::take(&mut self.is_asked_anew) || lacks_files;
+        let lacks_files: bool = !self.has_left_out() && self.answers.library_for(&self.player.program).is_empty();
+        let is_new: bool = mem::take(&mut self.are_answers_new) || lacks_files;
         if is_new && !self.has_left_out() {
-            self.asked.set_library(self.loaded.library_files(), &self.player.program);
+            self.answers.set_library(self.loaded.library_files(), &self.player.program);
         }
-        if is_new { self.asked.keep(&self.metadata.rinko_folder(), &self.options) } else { Ok(()) }
+        if is_new { self.answers.keep(&self.metadata.rinko_folder(), &self.options) } else { Ok(()) }
     }
 
     /// The project's own source. An error where it is not what is on disk.
@@ -155,9 +155,9 @@ impl Sources {
     /// An error leaves the folder as it is.
     pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
         let said: [PathBuf; 2] = [self.player.messages.clone(), self.player.messages.with_file_name(scripts::SAID)];
-        let is_noted: bool = BuildFolder::of_user(&|| ()).is_ok_and(|build_folder| build_folder.note_uses(&self.player.program, &said).is_ok());
+        let is_noted: bool = BuildFolder::of_user(&|_| ()).is_ok_and(|build_folder| build_folder.note_uses(&self.player.program, &said).is_ok());
         move || {
-            if is_noted && let Ok(build_folder) = BuildFolder::of_user(&|| ()) {
+            if is_noted && let Ok(build_folder) = BuildFolder::of_user(&|_| ()) {
                 _ = build_folder.tidy(SystemTime::now());
             }
         }
@@ -309,7 +309,7 @@ impl Sources {
     /// `keeps_old`: see `Source`.
     pub fn round(&self, made: &Made, roots: &[Instance<'_>], redo: &Redo, broken: &Broken, keeps_old: bool) -> Round {
         let broken = broken.iter().map(|(place, (why, _))| (*place, why.clone())).collect();
-        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken, keeps_old, known_use: self.part.known_use() };
+        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken, keeps_old, known_use: self.left_out.known_use() };
         made.round(&self.loaded.db, &source, roots, redo)
     }
 
@@ -388,7 +388,7 @@ mod tests {
         std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
         let options = Options { folder: folder.clone(), ..Options::default() };
         let metadata: Metadata = Metadata::read(&options).unwrap();
-        let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap(), &BuildFolder::of_user(&|| {}).unwrap()).unwrap();
+        let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap(), &BuildFolder::of_user(&|_| ()).unwrap()).unwrap();
         let layouts = Layouts::new(&folder, &player.rustc);
         let types: PathBuf = layouts.ask().unwrap().unwrap();
         let from_rustc: String = layouts::ask_rustc(&types).unwrap();

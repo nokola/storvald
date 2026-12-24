@@ -390,8 +390,7 @@ pub(super) fn worked_out<'db>(world: &World<'db>, value: &Value<'db>) -> Option<
         Value::Binary { op, left, right } => {
             let ((left, ty, size), (right, ..)) = (number(left)?, number(right)?);
             let bits: u128 = calculated(*op, left, right, size, ty)?;
-            let is_answer: bool = matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
-            Some(Constant::Bits { bits, ty: if is_answer { world.interner().default_types().types.bool } else { ty } })
+            Some(Constant::Bits { bits, ty: if op.is_comparison() { world.interner().default_types().types.bool } else { ty } })
         }
         Value::Not(from) => {
             let (bits, ty, size) = number(from)?;

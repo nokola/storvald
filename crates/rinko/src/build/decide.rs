@@ -12,7 +12,7 @@ use rustc_ast_ir::Mutability;
 use rustc_type_ir::inherent::IntoKind;
 
 use super::patterns::{Is, Taken, Test, Variable, Wanted};
-use super::places::Spot;
+use super::places::OpenPlace;
 use super::types::is_scalar;
 use super::{Builder, Done};
 use crate::steps::*;
@@ -458,8 +458,8 @@ impl<'db> Builder<'db> {
             &Is::PointsTo { into, mutability, target } => {
                 let reference_ty: Ty<'db> = self.types.reference(ty, mutability);
                 let reference: LocalId = self.set_temp(reference_ty, Value::Address(place.clone()));
-                let spot: Spot<'db> = self.deref_call(Operand::Move(Place::of(reference)), ty, target, mutability)?;
-                let pointed: Place<'db> = self.settle(&spot).expect("starts at a local");
+                let open: OpenPlace<'db> = self.deref_call(Operand::Move(Place::of(reference)), ty, target, mutability)?;
+                let pointed: Place<'db> = self.settle(&open).expect("starts at a local");
                 self.set(Place::of(into), Value::Address(pointed));
                 self.goto(yes);
             }

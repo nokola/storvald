@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use rinko_player::handles::second_handle;
 use rinko_player::message::Asked;
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
@@ -162,7 +163,7 @@ impl Shared {
     fn serve(&self, stream: TcpStream, word: &str) -> io::Result<()> {
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(TIME_TO_HEAR))?;
-        let mut to: TcpStream = stream.try_clone()?;
+        let mut to: TcpStream = second_handle(&stream)?;
         let Some(asked) = read_line(&mut BufReader::new(stream)).filter(|asked| asked["word"] == word) else { return Ok(()) };
         write_line(&mut to, &json!({ "heard": true }))?;
         let words: Vec<String> = asked["words"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();

@@ -49,6 +49,8 @@ fn main() -> ExitCode {
     if let Some(code) = skip_checks() {
         return code;
     }
+    // Storvald hears by the end of its output that Rinko ended.
+    rinko_player::handles::keep_own_pipes();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ended: Option<ExitCode> = match args.split_first().map(|(command, args)| (command.as_str(), args)) {
         Some(("run", args)) => settings_of(args).map(run),
@@ -63,12 +65,18 @@ fn main() -> ExitCode {
 }
 
 fn run(settings: Settings) -> ExitCode {
-    let ended: Result<i32, String> = match settings.reads_output {
+    // For a program that runs Rinko.
+    let talks: bool = settings.reads_output;
+    let ended: Result<i32, String> = match talks {
         true => session::run(settings, Some(asks(session::ask_of, Ask::Quit)), |news| say(session::line_of(&news))),
         false => session::run(settings, None, session::show),
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
+        Err(why) if talks => {
+            say(session::line_of(&session::News::Failed(why)));
+            ExitCode::FAILURE
+        }
         Err(why) => failed(&why),
     }
 }
@@ -88,6 +96,10 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         // As `cargo test` ends.
         Ok(false) => ExitCode::from(101),
+        Err(why) if talks => {
+            say(testing::line_of(&testing::News::Failed(why)));
+            ExitCode::FAILURE
+        }
         Err(why) => failed(&why),
     }
 }
@@ -99,7 +111,7 @@ fn failed(why: &str) -> ExitCode {
 
 /// Where the crates are that every project uses, and how much room they take.
 fn about_build_folder() -> String {
-    let folder = match BuildFolder::of_user(&|| ()) {
+    let folder = match BuildFolder::of_user(&|_| ()) {
         Ok(folder) => folder,
         Err(why) => return why,
     };

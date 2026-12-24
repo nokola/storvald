@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use rinko::player::{self, Player, Said};
-use rinko::project::{ProgramSource, WholeProgram};
+use rinko::project::{ProgramMaker, ProgramSource, WholeProgram};
 use rinko_player::message::{FromPlayer, ToPlayer};
 
 use crate::Outcome;
@@ -30,10 +30,10 @@ pub enum Verdict {
     Broken(String),
 }
 
-pub fn check(program: &Program, source: &ProgramSource<'_>, player: &Path, folder: &Path, is_shown: bool) -> Outcome {
+pub fn check(program: &Program, maker: &mut ProgramMaker, source: &ProgramSource<'_>, player: &Path, folder: &Path, is_shown: bool) -> Outcome {
     let started: Instant = Instant::now();
     let print = |steps: String| eprintln!("{steps}");
-    let made: Result<WholeProgram, String> = source.make(is_shown.then_some(&print));
+    let made: Result<WholeProgram, String> = maker.make(source, is_shown.then_some(&print));
     let making: Duration = started.elapsed();
     let started: Instant = Instant::now();
     let (verdict, functions): (Verdict, usize) = match made {
@@ -112,7 +112,7 @@ fn wait(said: &Receiver<Said>) -> Ended {
             Said::Message(FromPlayer::Panicked(one)) => panic = Some(format!("{} ({}:{})", one.message, short(&one.file), one.line)),
             Said::Message(FromPlayer::Finished { panicked: true, .. }) => return Ended::Panicked(panic.unwrap_or_default()),
             Said::Message(FromPlayer::Finished { code, .. }) => return Ended::With(code),
-            Said::Message(_) => {}
+            Said::Message(_) | Said::Cut => {}
             Said::Ended(status) => return ended_with(status, panic),
         }
     }

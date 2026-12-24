@@ -10,8 +10,11 @@ use crate::talk::{of_mistakes, of_panic, set_text_of};
 pub fn line_of(news: &News) -> String {
     let value: Value = match news {
         News::Step(step) => json!({ "step": step }),
+        News::CargoSays(line) => json!({ "cargo_says": line }),
+        News::Builds { done, of } => json!({ "builds": { "done": done, "of": of } }),
         News::Started { seconds } => json!({ "started": { "seconds": seconds } }),
         News::ChangesWait(step) => json!({ "changes_wait": step }),
+        News::IsBehind(is_behind) => json!({ "is_behind": is_behind }),
         News::Changed { functions, milliseconds } => json!({ "changed": { "functions": functions, "milliseconds": milliseconds } }),
         News::StartsAgain { changed, why } => json!({ "starts_again": { "changed": changed, "why": why } }),
         News::Mistakes { mistakes, is_held } => json!({ "mistakes": of_mistakes(mistakes, *is_held) }),

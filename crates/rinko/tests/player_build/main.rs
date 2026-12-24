@@ -12,7 +12,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use project::{folder_of, package, write_all};
-use rinko::build_folder::BuildFolder;
+use rinko::build_folder::{BuildFolder, BuildNews};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
 use rinko_player::encode::{read_frame, write_frame};
@@ -112,7 +112,7 @@ fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
 
 /// In the folder that all projects share.
 fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
-    player_build::build(plan, &BuildFolder::of_user(&|| println!("{} waits", plan.folder.display())).unwrap())
+    player_build::build(plan, &BuildFolder::of_user(&|news| if news == BuildNews::Waits { println!("{} waits", plan.folder.display()) }).unwrap())
 }
 
 /// The names of the crates that cargo compiled for it, in the last run.

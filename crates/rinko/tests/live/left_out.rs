@@ -1,8 +1,8 @@
 //! A second start reads only the crates that the program goes by, and all of
 //! them as soon as an edit may have to do with another.
 
-use rinko::project::{Last, Mistake, Options, Project, RestWork, Update};
-use rinko::session::READS_THE_REST;
+use rinko::project::{Last, Mistake, Options, Project, LeftOutWork, Update};
+use rinko::session::READS_LEFT_OUT;
 
 use super::*;
 
@@ -88,7 +88,7 @@ fn open_again(folder: &Path) -> (Project, bool) {
 fn shows_at_once(live: &Live) -> bool {
     match live.until(TIME_TO_START, |news| matches!(news, News::Changed { .. } | News::ChangesWait(Some(_)))) {
         News::ChangesWait(step) => {
-            assert_eq!(step.as_deref(), Some(READS_THE_REST));
+            assert_eq!(step.as_deref(), Some(READS_LEFT_OUT));
             false
         }
         _ => true,
@@ -193,17 +193,17 @@ fn edits_show_while_the_other_crates_are_read() {
         project.set_text(&folder.join("src/main.rs"), source.replace("kit::greeting(count)", new));
         project.update()
     };
-    let work: RestWork = project.rest_work(false).unwrap().unwrap();
+    let work: LeftOutWork = project.left_out_work(false).unwrap().unwrap();
     let is_done = std::thread::spawn(move || work.run());
     let update: Update = edit(&mut project, "kit::greeting(count + 1)");
     assert!(!update.needs_all && update.change.is_some());
-    project.rest_done(is_done.join().unwrap());
+    project.left_out_done(is_done.join().unwrap());
     assert!(edit(&mut project, "kit::greetings(count)").needs_all);
     assert_eq!(project.left_out_count(), 4);
 
-    while let Some(work) = project.rest_work(true).unwrap() {
+    while let Some(work) = project.left_out_work(true).unwrap() {
         let is_done: bool = work.run();
-        project.rest_done(is_done);
+        project.left_out_done(is_done);
     }
     assert_eq!(project.left_out_count(), 0);
     let update: Update = project.update();

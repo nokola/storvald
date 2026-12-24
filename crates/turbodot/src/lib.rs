@@ -305,6 +305,8 @@ pub mod gpu_wait;
 #[cfg(feature = "ui")]
 mod guest_input;
 #[cfg(feature = "window")]
+pub mod handles;
+#[cfg(feature = "window")]
 pub mod hooks;
 #[cfg(feature = "window")]
 pub mod inside;

@@ -19,8 +19,9 @@ What changed in Storvald for the people who use it, newest first.
   part that does it: about 10 MB, once. A mistake's file opens beside your
   app, and the pane says why the app had to start again. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
-  built. New pictures and changed ones show too. After you open Storvald again
-  its **Live** tab is there: press **Run live** to start your app. **Tests**
+  built. New pictures and changed ones show too. The first start shows its
+  progress. After you open Storvald again its **Live** tab is there: press
+  **Run live** to start your app. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
 - **Claude can use your running app**: it reads the open page, presses, types

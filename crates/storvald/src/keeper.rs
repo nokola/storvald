@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use turbodot::handles::second_handle;
 
 use crate::claude_code::ProgramStart;
 use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, OsPrograms, Programs};
@@ -496,7 +497,7 @@ fn serve(keeper: &Arc<Keeper>, mut stream: TcpStream, token: &str, window: u64) 
         _ => return,
     }
     let _ = stream.set_read_timeout(None);
-    let Ok(writer) = stream.try_clone() else { return };
+    let Ok(writer) = second_handle(&stream) else { return };
     // The window before this one, if it is still there, hears no more.
     if let Some((_, before)) = keeper.window.lock().unwrap_or_else(PoisonError::into_inner).replace((window, writer)) {
         let _ = before.shutdown(std::net::Shutdown::Both);

@@ -8,7 +8,7 @@
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
 
-mod rest;
+mod left_out;
 mod show;
 mod talk;
 
@@ -26,7 +26,7 @@ use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
-use crate::project::{Last, LiveTexts, Mistake, NewCrates, Options, Project, Start, Update, Values};
+use crate::project::{CargoNews, Last, LiveTexts, Mistake, NewCrates, Opening, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
 use crate::watch::{Gathered, Watch};
 
@@ -38,12 +38,19 @@ pub use talk::{ask_of, line_of};
 pub enum News {
     /// What opening the project is at: "reads the source".
     Step(String),
+    /// A line cargo wrote on the way: `Compiling serde v1.0.228`.
+    CargoSays(String),
+    /// So many of the steps of the cargo that builds are done.
+    Builds { done: u32, of: u32 },
     /// The program runs.
     Started { seconds: f32 },
     /// The program runs, and does not show every change yet, because the
     /// project is read or its crates are built: what that is at. `None`: it is
     /// done.
     ChangesWait(Option<String>),
+    /// Whether the program has not put in what was sent to it a while ago: it
+    /// stands still. `false`: it has, after that.
+    IsBehind(bool),
     /// The running program has new code.
     Changed { functions: usize, milliseconds: f32 },
     /// The program starts again, because an edit changed these types and it
@@ -60,6 +67,18 @@ pub enum News {
     Ended { code: Option<i32> },
     /// Something went wrong that is no mistake in the source.
     Failed(String),
+}
+
+impl News {
+    /// `runs`: a program runs already, with the code it had before.
+    fn of_opening(opening: Opening<'_>, runs: bool) -> News {
+        match opening {
+            Opening::Step(step) if runs => News::ChangesWait(Some(step.to_string())),
+            Opening::Step(step) => News::Step(step.to_string()),
+            Opening::Cargo(CargoNews::Line(line)) => News::CargoSays(line.to_string()),
+            Opening::Cargo(CargoNews::Built { done, of }) => News::Builds { done, of },
+        }
+    }
 }
 
 /// What a session can be told.
@@ -106,11 +125,25 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_secs(3);
 
 /// `News::ChangesWait` says this when an edit may have to do with a crate that
 /// was not read, because the program did not go by it.
-pub const READS_THE_REST: &str = "reads the crates it had left out";
+pub const READS_LEFT_OUT: &str = "reads the crates it had left out";
 
 /// How long nothing happens before the session does what nobody waits for: it
 /// keeps the program for the next start and frees memory.
 pub(crate) const TIME_TO_REST: Duration = Duration::from_secs(5);
+
+/// How long the program may take to put a change in before that is told. A loop
+/// that does not end is stopped before (`rinko_player`), and the change goes in.
+const TIME_TO_TAKE: Duration = Duration::from_secs(4);
+
+/// What was sent to the program, and is not in it yet.
+struct Untaken {
+    /// The last change's.
+    number: u64,
+    /// When the first of them was sent.
+    since: Instant,
+    /// `News::IsBehind` was told.
+    is_told: bool,
+}
 
 enum Event {
     File(PathBuf),
@@ -119,8 +152,8 @@ enum Event {
     Read(Result<Box<(Project, Update)>, String>),
     /// What cargo says about the project's crates now.
     Crates(Result<Box<NewCrates>, String>),
-    /// The end of a `RestWork`, and what it returned.
-    Rest(bool),
+    /// The end of a `LeftOutWork`, and what it returned.
+    LeftOut(bool),
     /// From the player with this number: what an earlier one still says is out
     /// of date.
     Player(u32, Said),
@@ -138,7 +171,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_rest: false, waits_for_rest: false, echoes: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -192,9 +225,9 @@ struct Session<N> {
     /// are read, beside the edits: a project that only runs needs no room for
     /// them.
     has_edit: bool,
-    is_reading_rest: bool,
+    is_reading_left_out: bool,
     /// Whether an edit can't show before that is done.
-    waits_for_rest: bool,
+    waits_for_left_out: bool,
     /// The numbers of `Ask::Echo` that wait with it.
     echoes: Vec<u32>,
     /// How many times in a row a change made Rinko panic.
@@ -209,6 +242,7 @@ struct Session<N> {
     /// Whether what it prints is told: until another takes its place.
     is_heard: Arc<AtomicBool>,
     player_count: u32,
+    untaken: Option<Untaken>,
     has_mistakes: bool,
     after_panic: AfterPanic,
     /// An editor's texts of files the program reads itself, by their whole
@@ -242,17 +276,12 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let (runs, last): (bool, Option<Start>) = (self.player.is_some(), self.last.clone());
         self.is_read_behind = runs;
         std::thread::spawn(move || {
-            let on_step = |step: &str| {
-                on_news(match runs {
-                    true => News::ChangesWait(Some(step.to_string())),
-                    false => News::Step(step.to_string()),
-                })
-            };
+            let on_step = |opening: Opening<'_>| on_news(News::of_opening(opening, runs));
             let read = || {
                 let mut project = Project::open_as_it_was(&settings.options, settings.skipper.as_deref(), texts.as_ref(), &on_step)?;
                 let mut update: Update = project.update();
                 if let Some(last) = &last {
-                    update = project.check_part(last, update)?;
+                    update = project.check_left_out(last, update)?;
                 }
                 Ok(Box::new((project, update)))
             };
@@ -280,6 +309,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         if !is_newer {
             self.tell_mistakes(&update);
         }
+        let mut has_to_start: bool = false;
         match (lacks, &mut self.player) {
             (None, _) if self.why_anew.is_some() => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: self.why_anew.take().unwrap_or_default() });
@@ -292,28 +322,22 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             // It ended before.
             (Some(_), None) => {}
             (Some(Some(_)), Some(_)) if self.is_kept => {}
-            (Some(Some(lacks)), Some(player)) => _ = player.change(lacks),
+            (Some(Some(lacks)), Some(_)) => self.send_change(lacks),
             (Some(None), Some(_)) => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: "the crates it uses are built anew".into() });
                 // It starts with what changed since: the old source may call
                 // what the new crates no longer have.
                 self.end_program();
-                if is_newer && self.note_files(&changed) {
-                    self.show()?;
-                } else if is_newer {
-                    self.tell_mistakes(&update);
-                }
-                // `show` starts it only when there is other code.
-                return if self.player.is_none() { self.start() } else { Ok(()) };
+                has_to_start = true;
             }
         }
         if is_newer && self.note_files(&changed) {
-            return self.show();
-        }
-        if is_newer {
+            self.show()?;
+        } else if is_newer {
             self.tell_mistakes(&update);
         }
-        Ok(())
+        // `show` starts it only when there is other code.
+        if has_to_start && self.player.is_none() { self.start() } else { Ok(()) }
     }
 
     /// Keeps the program as it is for the next start.
@@ -364,11 +388,54 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     fn end_program(&mut self) {
+        self.forget_untaken();
         if let Some(old) = self.player.take() {
             // It still says that it was stopped, which nobody has to know.
             self.is_heard.store(false, Ordering::Relaxed);
             old.end();
         }
+    }
+
+    fn send_change(&mut self, change: Change) {
+        let Some(player) = &mut self.player else { return };
+        let Untaken { since, is_told, .. } = self.untaken.take().unwrap_or(Untaken { number: 0, since: Instant::now(), is_told: false });
+        self.untaken = Some(Untaken { number: change.number, since, is_told });
+        // An error: it is gone, and `Said::Ended` is on its way.
+        _ = player.change(change);
+    }
+
+    /// The program has all that was sent to it, or is over.
+    fn forget_untaken(&mut self) {
+        if self.untaken.take().is_some_and(|untaken| untaken.is_told) {
+            (self.on_news)(News::IsBehind(false));
+        }
+    }
+
+    /// The next event. `None`: nothing happened for a while, and what was due by
+    /// then is done.
+    fn wait(&mut self, waiting: &Receiver<Event>) -> Result<Option<Event>, RecvTimeoutError> {
+        let to_rest: Option<Duration> = (!self.is_kept || !self.is_tidied || self.has_left_out_to_read()).then_some(TIME_TO_REST);
+        let untaken: Option<&mut Untaken> = self.untaken.as_mut().filter(|untaken| !untaken.is_told);
+        let to_take: Option<Duration> = untaken.as_ref().map(|untaken| TIME_TO_TAKE.saturating_sub(untaken.since.elapsed()));
+        let Some(longest) = to_take.into_iter().chain(to_rest).min() else { return Ok(Some(waiting.recv()?)) };
+        match waiting.recv_timeout(longest) {
+            Ok(event) => return Ok(Some(event)),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(why) => return Err(why),
+        }
+        match untaken.filter(|untaken| untaken.since.elapsed() >= TIME_TO_TAKE) {
+            Some(untaken) => {
+                untaken.is_told = true;
+                (self.on_news)(News::IsBehind(true));
+            }
+            None => {
+                self.keep();
+                self.tidy();
+                give_memory_back();
+                self.read_left_out(true);
+            }
+        }
+        Ok(None)
     }
 
     /// For the change that came while the program ended.
@@ -393,21 +460,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
         loop {
-            let event = match self.is_kept && self.is_tidied && !self.has_rest_to_read() {
-                true => waiting.recv().map_err(RecvTimeoutError::from),
-                false => waiting.recv_timeout(TIME_TO_REST),
-            };
-            let mut next: Option<Event> = match event {
-                Ok(event) => Some(event),
-                Err(RecvTimeoutError::Timeout) => {
-                    self.keep();
-                    self.tidy();
-                    give_memory_back();
-                    self.read_rest(true);
-                    continue;
-                }
-                Err(RecvTimeoutError::Disconnected) => return Ok(0),
-            };
+            // An error: nobody is there to tell of any.
+            let Ok(mut next) = self.wait(waiting) else { return Ok(0) };
             let mut edited = Gathered::new();
             while let Some(event) = next.take() {
                 if let Some(code) = self.hear(event, &mut edited)? {
@@ -430,18 +484,18 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.why_anew = None;
                 (self.on_news)(News::Failed(why));
                 (self.on_news)(News::ChangesWait(None));
-                self.stop_waiting_for_rest();
+                self.stop_waiting_for_left_out();
             }
             Event::Read(read) => {
                 // Whatever waited did so for the project before.
-                self.stop_waiting_for_rest();
+                self.stop_waiting_for_left_out();
                 self.take_project(*read?)?;
-                if self.is_read_behind && !self.waits_for_rest {
+                if self.is_read_behind && !self.waits_for_left_out {
                     (self.on_news)(News::ChangesWait(None));
                 }
             }
             Event::Crates(crates) => self.take_crates(crates)?,
-            Event::Rest(is_done) => self.take_rest(is_done)?,
+            Event::LeftOut(is_done) => self.take_left_out(is_done)?,
             Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
                 (false, _) => self.tell_text(&file, Some(text)),
                 (true, Some(Opened { project, .. })) => {
@@ -485,7 +539,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 None => self.door.answered(asked.number, "The program does not run: see `status`.".to_string(), false),
             },
-            Ask::Echo(number) if self.waits_for_rest => self.echoes.push(number),
+            Ask::Echo(number) if self.waits_for_left_out => self.echoes.push(number),
             Ask::Echo(number) => self.door.answered(number, String::new(), true),
             Ask::Quit => {
                 if let Some(player) = self.player.take() {
@@ -550,7 +604,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let question = project.question(self.settings.skipper.as_deref());
         let (events, on_news) = (self.events.clone(), self.on_news.clone());
         std::thread::spawn(move || {
-            let ask = || question.ask(&|step| on_news(News::ChangesWait(Some(step.to_string())))).map(Box::new);
+            let ask = || question.ask(&|opening| on_news(News::of_opening(opening, true))).map(Box::new);
             _ = events.send(Event::Crates(caught(|| Ok(ask())).unwrap_or_else(|why| Err(why.to_string()))));
         });
     }
@@ -568,7 +622,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             return Ok(());
         }
         self.show()?;
-        if !self.waits_for_rest {
+        if !self.waits_for_left_out {
             (self.on_news)(News::ChangesWait(None));
         }
         Ok(())
@@ -588,7 +642,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let Some(Opened { project, watch }) = &mut self.project else { return Ok(()) };
         self.has_edit = true;
         if project.is_joining() {
-            self.wait_for_rest();
+            self.wait_for_left_out();
             return Ok(());
         }
         let update: Update = match project.try_update() {
@@ -605,14 +659,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         };
         self.panics = 0;
         if update.needs_all {
-            self.wait_for_rest();
+            self.wait_for_left_out();
             return Ok(());
         }
         watch.follow(project.watched());
         self.is_kept = false;
         self.tell(update)?;
-        self.stop_waiting_for_rest();
-        self.read_rest(false);
+        self.stop_waiting_for_left_out();
+        self.read_left_out(false);
         Ok(())
     }
 
@@ -629,9 +683,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     return Ok(());
                 }
             }
-            // An error: it is gone, and `Said::Ended` is on its way.
-            (Some(player), _) => {
-                _ = player.change(change);
+            (Some(_), _) => {
+                self.send_change(change);
                 if self.after_panic == AfterPanic::Waits {
                     self.after_panic = AfterPanic::HasChange;
                 }
@@ -667,7 +720,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.door.program_changed(false);
                 (self.on_news)(News::Step("reads the source".into()));
             }
-            Said::Message(FromPlayer::Applied { why_not: Some(why), .. }) => (self.on_news)(News::Failed(format!("the program did not take the change: {why}"))),
+            Said::Message(FromPlayer::Applied { change, why_not }) => {
+                if self.untaken.as_ref().is_some_and(|untaken| untaken.number <= change) {
+                    self.forget_untaken();
+                }
+                if let Some(why) = why_not {
+                    (self.on_news)(News::Failed(format!("the program did not take the change: {why}")));
+                }
+            }
             Said::Message(FromPlayer::ValuesLost { why, .. }) => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why });
                 self.start_again();
@@ -677,6 +737,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 (self.on_news)(News::Panicked(panic));
             }
             Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
+                self.forget_untaken();
                 if let Some(player) = self.player.take() {
                     player.end();
                 }
@@ -688,7 +749,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 return (!panicked && !self.settings.outlives_program).then_some(code);
             }
+            Said::Cut => (self.on_news)(News::Failed("the connection with the program was cut. Save a change, or start it again".into())),
             Said::Ended(status) => {
+                self.forget_untaken();
                 self.player = None;
                 self.door.program_changed(false);
                 (self.on_news)(News::Ended { code: status.code() });

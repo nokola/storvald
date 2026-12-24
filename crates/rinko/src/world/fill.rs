@@ -37,10 +37,10 @@ pub fn fill<'db, T: TypeFoldable<DbInterner<'db>>>(infcx: &InferCtxt<'db>, env: 
     if !value.has_type_flags(TO_FILL) {
         return Ok(value);
     }
-    value.try_fold_with(&mut Filler { infcx, env, aliases, args, depth: DebruijnIndex::ZERO })
+    value.try_fold_with(&mut TypeFiller { infcx, env, aliases, args, depth: DebruijnIndex::ZERO })
 }
 
-struct Filler<'a, 'db> {
+struct TypeFiller<'a, 'db> {
     infcx: &'a InferCtxt<'db>,
     env: ParamEnvAndCrate<'db>,
     aliases: &'a Aliases<'db>,
@@ -78,7 +78,7 @@ impl<'db> TypeFolder<DbInterner<'db>> for BoundEraser<'db> {
     }
 }
 
-impl<'db> Filler<'_, 'db> {
+impl<'db> TypeFiller<'_, 'db> {
     /// `ty`: an associated type or an `impl Trait`, with real types in it.
     fn of_alias(&mut self, ty: Ty<'db>) -> Result<Ty<'db>, Refusal> {
         if let Some(found) = self.of_impl(ty)? {
@@ -135,7 +135,7 @@ impl<'db> Filler<'_, 'db> {
 ///
 /// Needed because rust-analyzer gives the one of the trait's own body for all
 /// of them.
-impl<'db> Filler<'_, 'db> {
+impl<'db> TypeFiller<'_, 'db> {
     /// The `impl`'s type for it. `None`: `ty` is something else, or the `impl`
     /// leaves the trait's own body as it is.
     fn of_impl(&self, ty: Ty<'db>) -> Result<Option<Ty<'db>>, Refusal> {
@@ -211,7 +211,7 @@ fn types_in<'db>(ty: Ty<'db>) -> Vec<Ty<'db>> {
     }
 }
 
-impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'_, 'db> {
+impl<'db> FallibleTypeFolder<DbInterner<'db>> for TypeFiller<'_, 'db> {
     type Error = Refusal;
 
     fn cx(&self) -> DbInterner<'db> {

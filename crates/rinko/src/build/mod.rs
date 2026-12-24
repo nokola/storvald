@@ -382,7 +382,7 @@ impl<'db> Builder<'db> {
                         && builder.plain_variable(pat).is_none()
                     {
                         builder.declare_variables(pat);
-                        builder.take_apart(pat, places::Spot::of(local))?;
+                        builder.take_apart(pat, places::OpenPlace::of(local))?;
                     }
                 }
                 builder.in_temporary_scope(|builder| builder.write(&Place::of(RETURNED), root))

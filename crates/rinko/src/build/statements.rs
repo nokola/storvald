@@ -7,7 +7,7 @@ use hir_def::hir::{ExprId, PatId, Statement};
 use hir_ty::next_solver::Ty;
 use span::Edition;
 
-use super::places::{Spot, Use};
+use super::places::{OpenPlace, Use};
 use super::scopes::ScopeIndex;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
@@ -109,8 +109,8 @@ impl<'db> Builder<'db> {
             return Ok(());
         }
         self.promote_for(value, std::iter::once(pat))?;
-        let spot: Spot<'db> = self.spot(value, Use::Later)?;
-        self.take_apart(pat, spot)
+        let open: OpenPlace<'db> = self.open_place(value, Use::Later)?;
+        self.take_apart(pat, open)
     }
 
     /// `super let`: its variables, and what its value borrows, live as long as

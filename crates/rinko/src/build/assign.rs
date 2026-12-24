@@ -4,7 +4,7 @@ use hir_def::hir::{ArithOp, Expr, ExprId, Pat, PatId};
 use hir_ty::next_solver::Ty;
 
 use super::operators::arithmetic;
-use super::places::{Spot, Use};
+use super::places::{OpenPlace, Use};
 use super::scopes::ScopeIndex;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
@@ -58,9 +58,9 @@ impl<'db> Builder<'db> {
         self.in_scope(|builder| {
             let scope: ScopeIndex = builder.top_scope();
             let parts: Vec<(Adjusted, LocalId)> = builder.in_temporary_scope(|builder| {
-                let spot: Spot<'db> = builder.spot(value, Use::Later)?;
+                let open: OpenPlace<'db> = builder.open_place(value, Use::Later)?;
                 builder.made.targets = Some(Vec::new());
-                let wanted = builder.wanted(target, spot);
+                let wanted = builder.wanted(target, open);
                 let targets: Vec<(ExprId, Place<'db>)> = builder.made.targets.take().unwrap_or_default();
                 wanted?;
                 let mut parts: Vec<(Adjusted, LocalId)> = Vec::with_capacity(targets.len());

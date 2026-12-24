@@ -195,10 +195,24 @@ fn the_pane_follows_the_run_and_ends_it() {
 
     rinko.say(r#"{"step":"builds the crates the project uses"}"#);
     wait_for_now(&mut program, "Builds the crates it uses, once");
-    assert!(shows(&program, LIVE.note), "why it takes so long");
+    // Why it takes so long, and how far it is, over what cargo writes.
+    assert!(shows(&program, LIVE.starting) && !shows(&program, LIVE.built_so_far));
+    assert_eq!(live(&program).text_of(LIVE.starting_note), Some("First start can take a minute or more. Afterwards, hot reload is instant."));
+    for line in ["Compiling log v0.4.33", "Compiling serde v1.0.228"] {
+        rinko.say(&serde_json::json!({ "cargo_says": line }).to_string());
+    }
+    rinko.say(r#"{"builds":{"done":120,"of":287}}"#);
+    wait(&mut program, |program| shows(program, LIVE.built_so_far));
+    assert_eq!((live(&program).text_of(LIVE.built_count), live(&program).source_of(LIVE.build_log)), (Some("120 of 287"), Some("Compiling log v0.4.33\nCompiling serde v1.0.228")));
+    let (room, start): (RectEpx, RectEpx) = (live_rect(&program, LIVE.room), live_rect(&program, LIVE.starting));
+    assert!((room.center().x - start.center().x).abs() < Epx(1.0) && (room.center().y - start.center().y).abs() < Epx(1.0), "{start:?} in {room:?}");
+    // A step that builds nothing.
+    rinko.say(r#"{"step":"reads the source"}"#);
+    wait_for_now(&mut program, "Reads the source");
+    assert!(shows(&program, LIVE.starting) && !shows(&program, LIVE.built_so_far));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "Runs");
-    assert!(!shows(&program, LIVE.note) && !is_off(&program, LIVE.start_again));
+    assert!(!shows(&program, LIVE.starting) && !shows(&program, LIVE.build_log) && !is_off(&program, LIVE.start_again));
     // It runs with the code of last time, while Rinko reads what is new.
     rinko.say(r#"{"changes_wait":"reads the source"}"#);
     wait_for_now(&mut program, "Runs. Changes show in a moment");
@@ -311,7 +325,7 @@ fn the_first_press_gets_what_is_missing() {
     press(&mut program, LIVE.needed.check);
     // How large the stand-in is depends on the system.
     wait(&mut program, |program| now(program).starts_with("Gets Rinko, ") && now(program).ends_with(" MB, once"));
-    assert!(shows(&program, LIVE.note), "what Rinko is");
+    assert!(shows(&program, LIVE.starting) && live(&program).text_of(LIVE.starting_note).is_some_and(|note| note.starts_with("Rinko runs your app")), "what Rinko is");
     assert!(!shows(&program, LIVE.needed.root) && KeptRinko::in_data(&place.data).newest().is_none());
     release.hold_zip(false);
     wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
@@ -344,7 +358,7 @@ fn a_rinko_that_does_not_come_is_asked_for_again() {
     place.releases = Some(releases);
     let rinko: FakeRinko = FakeRinko::for_project(&place);
     let mut program: Program<AppState> = place.start();
-    let trouble = |program: &Program<AppState>| live(program).source_of(LIVE.mistakes).unwrap_or_default().to_string();
+    let trouble = |program: &Program<AppState>| live(program).source_of(LIVE.trouble).unwrap_or_default().to_string();
     press_run_live(&mut program);
     wait(&mut program, |program| live_ui(program).is_some());
     wait_for_now(&mut program, "Couldn't start");
@@ -515,6 +529,21 @@ fn a_run_that_fails_says_why_and_can_start_again() {
     press_run_live(&mut program);
     wait(&mut program, |_| rinko.heard().iter().filter(|line| line.starts_with("run ")).count() == 3);
     wait_for_now(&mut program, "Runs");
+}
+
+/// Red when the person has to look for the reason among what programs print.
+#[test]
+fn why_an_app_can_not_run_live_stands_by_itself() {
+    const WHY: &str = "Run live needs a newer TurboDot: this project has 0.7.0";
+    let place: Place = Place::new("live_too_old", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say(&serde_json::json!({ "failed": WHY }).to_string());
+    rinko.say("!fails ");
+    wait_for_now(&mut program, "Couldn't start");
+    assert_eq!(live(&program).source_of(LIVE.trouble), Some(WHY));
+    assert!(shows(&program, LIVE.trouble) && !shows(&program, LIVE.printed) && !shows(&program, LIVE.mistakes));
 }
 
 /// The program goes on while another tab is in front, and ends with the tab of
@@ -708,7 +737,11 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
     press_run_live(&mut drawn.program);
     rinko.say(r#"{"step":"builds the crates the project uses"}"#);
-    drawn.save("building", |program| now(program).starts_with("Builds"));
+    for built in 0..120 {
+        rinko.say(&serde_json::json!({ "cargo_says": format!("Compiling windows-sys-{built} v0.61.2") }).to_string());
+        rinko.say(&serde_json::json!({ "builds": { "done": built + 1, "of": 287 } }).to_string());
+    }
+    drawn.save("building", |program| live_ui(program).is_some_and(|ui| ui.text_of(LIVE.built_count) == Some("120 of 287")));
 
     rinko.say(&format!("!runs {}", notes_program().display()));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);

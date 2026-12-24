@@ -13,7 +13,7 @@ use hir_ty::next_solver::Ty;
 use rustc_ast_ir::Mutability;
 
 use super::decide::{Candidate, Way};
-use super::places::{Spot, Use};
+use super::places::{OpenPlace, Use};
 use super::scopes::ScopeIndex;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
@@ -22,10 +22,10 @@ impl<'db> Builder<'db> {
     pub fn write_match(&mut self, to: &Place<'db>, value: ExprId, arms: &[MatchArm]) -> Done<()> {
         let value = Adjusted::fully(self, value);
         self.promote_for(value, arms.iter().map(|arm| arm.pat))?;
-        let spot: Spot<'db> = self.spot(value, Use::Later)?;
+        let open: OpenPlace<'db> = self.open_place(value, Use::Later)?;
         let mut candidates: Vec<Candidate<'db>> = Vec::with_capacity(arms.len());
         for arm in arms {
-            candidates.push(Candidate::new(self.wanted(arm.pat, spot.clone())?, arm.guard.is_some()));
+            candidates.push(Candidate::new(self.wanted(arm.pat, open.clone())?, arm.guard.is_some()));
         }
         let missing: Option<EnumVariantId> = self.variant_without_arm(&candidates);
         let otherwise: BlockId = self.decide(&mut candidates)?;
@@ -90,8 +90,8 @@ impl<'db> Builder<'db> {
     }
 
     /// Takes a value apart with a pattern that always matches.
-    pub fn take_apart(&mut self, pat: PatId, spot: Spot<'db>) -> Done<()> {
-        let mut candidates = [Candidate::new(self.wanted(pat, spot)?, false)];
+    pub fn take_apart(&mut self, pat: PatId, open: OpenPlace<'db>) -> Done<()> {
+        let mut candidates = [Candidate::new(self.wanted(pat, open)?, false)];
         let otherwise: BlockId = self.decide(&mut candidates)?;
         self.start(otherwise);
         self.end(End::Unreachable { why: None });
@@ -162,8 +162,8 @@ impl<'db> Builder<'db> {
     /// variables.
     pub fn condition_let(&mut self, pat: PatId, value: Adjusted) -> Done<()> {
         self.promote_for(value, std::iter::once(pat))?;
-        let spot: Spot<'db> = self.spot(value, Use::Later)?;
-        let mut candidates = [Candidate::new(self.wanted(pat, spot)?, false)];
+        let open: OpenPlace<'db> = self.open_place(value, Use::Later)?;
+        let mut candidates = [Candidate::new(self.wanted(pat, open)?, false)];
         let otherwise: BlockId = self.decide(&mut candidates)?;
         self.start(otherwise);
         self.fail_condition();

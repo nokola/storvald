@@ -47,6 +47,9 @@ View livePage background=$back {
         // Rust, with which Rinko builds the crates the project uses
         // (`src/needed.rs`). The run goes on by itself once it is there.
         NeededLine needed visibility=gone, padding=16, on:get_pressed=NeededGot, on:check_pressed=NeededLookedFor
+        // Why the app can't run, or a change can't go in.
+        Document trouble width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
+            font_size=12, font_color=$wrong, text_theme=MistakeText, visibility=gone
         // Words the reader selects and copies, as tall as they are to a cap,
         // then it scrolls.
         Document mistakes width=fill, height=hug, max_height=160, padding=8, padding_left=16, padding_right=16,
@@ -66,6 +69,19 @@ View livePage background=$back {
             Surface app draw=picture, width=fill, height=fill, interactive=true, mouse_buttons=any,
                 accessibility_name="The running app",
                 on:pointer_multi=App, on:hover=App, on:wheel=App, on:key=App
+            // While it starts: what cargo writes, dim, behind the box that says
+            // how far it is.
+            Document buildLog width=fill, height=fill, padding=12, padding_left=16, padding_right=16, wrap=true,
+                font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$dim, opacity=0.5, visibility=gone
+            Column starting width=380, padding=20, spacing=10, halign=center, valign=center,
+                background=$side, border_color=$rule, border_thickness=1, corner_radius=8, visibility=gone {
+                Label startingTitle text="Starting…", halign=center, font_size=18, font_color=$ink
+                Label startingNote text="", width=fill, wrap=true, horizontal_alignment=center, font_size=13, font_color=$dim
+                Column builtSoFar width=fill, spacing=6, padding_top=6, visibility=gone {
+                    ProgressBar builtBar value=0, width=fill, height=3
+                    Label builtCount text="", halign=center, font_size=12, font_color=$dim
+                }
+            }
             // Why there is no program to see here.
             Label note text="", max_width=360, wrap=true, horizontal_alignment=center, halign=center, valign=center,
                 font_size=13, font_color=$dim, visibility=gone

@@ -11,6 +11,7 @@
 //! ```
 //!
 //! rust-analyzer is loaded once, with each program as a crate of its own.
+//! What programs share, such as `Vec<u32>::push`, each thread makes once.
 
 mod load;
 mod programs;
@@ -27,7 +28,7 @@ use ide_db::RootDatabase;
 use rinko::build_folder::BuildFolder;
 use rinko::code::{Options, Target};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
-use rinko::project::ProgramSource;
+use rinko::project::{ProgramMaker, ProgramSource};
 use rinko::symbols::Compiled;
 use rustc_hash::FxHashSet;
 
@@ -38,7 +39,7 @@ use run::Verdict;
 /// How deep the reader of types and the makers of code may go.
 const STACK_BYTES: usize = 64 << 20;
 
-pub struct Asked {
+pub struct Args {
     folder: PathBuf,
     words: Vec<String>,
     jobs: usize,
@@ -57,11 +58,11 @@ pub struct Outcome {
 }
 
 fn main() -> ExitCode {
-    let Some(asked) = asked(std::env::args().skip(1).collect()) else {
+    let Some(args) = args_of(std::env::args().skip(1).collect()) else {
         eprintln!("rinko-check <folder with tests> [words in the name] [--jobs 8] [--checked] [--no-stop] [--show] [--list <file>]");
         return ExitCode::from(2);
     };
-    match check(&asked) {
+    match check(&args) {
         // Not by returning: a stuck thread would keep the process.
         Ok(is_right) => std::process::exit(i32::from(!is_right)),
         Err(why) => {
@@ -71,51 +72,51 @@ fn main() -> ExitCode {
     }
 }
 
-fn asked(args: Vec<String>) -> Option<Asked> {
-    let mut args = args.into_iter();
-    let mut asked = Asked {
-        folder: args.next()?.into(),
+fn args_of(words: Vec<String>) -> Option<Args> {
+    let mut words = words.into_iter();
+    let mut args = Args {
+        folder: words.next()?.into(),
         words: Vec::new(),
         jobs: std::thread::available_parallelism().map_or(4, |count| count.get()).saturating_sub(4).max(1),
         options: Options { is_checked: false, has_stop_checks: true },
         is_shown: false,
         list: None,
     };
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--jobs" => asked.jobs = args.next()?.parse().ok()?,
-            "--checked" => asked.options.is_checked = true,
-            "--no-stop" => asked.options.has_stop_checks = false,
-            "--show" => asked.is_shown = true,
-            "--list" => asked.list = Some(args.next()?.into()),
-            word if !word.starts_with('-') => asked.words.push(word.replace('\\', "/")),
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--jobs" => args.jobs = words.next()?.parse().ok()?,
+            "--checked" => args.options.is_checked = true,
+            "--no-stop" => args.options.has_stop_checks = false,
+            "--show" => args.is_shown = true,
+            "--list" => args.list = Some(words.next()?.into()),
+            word if !word.starts_with('-') => args.words.push(word.replace('\\', "/")),
             _ => return None,
         }
     }
-    Some(asked)
+    Some(args)
 }
 
 /// Whether every program did what it should.
-fn check(asked: &Asked) -> Result<bool, String> {
+fn check(args: &Args) -> Result<bool, String> {
     let own: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/check");
     let own: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).map_or(own, |target| target.join("check"));
-    let programs: Vec<Program> = programs::find(&std::path::absolute(&asked.folder).map_err(|why| why.to_string())?, &asked.words)?;
+    let programs: Vec<Program> = programs::find(&std::path::absolute(&args.folder).map_err(|why| why.to_string())?, &args.words)?;
     let (left_out, programs): (Vec<Program>, Vec<Program>) = programs.into_iter().partition(|program| program.left_out.is_some());
     eprintln!("{} programs, {} left out", programs.len(), left_out.len());
 
-    let player: PlayerBuilt = player_build::build(&PlayerPlan { name: "player".to_string(), folder: own.join("player"), ..PlayerPlan::default() }, &BuildFolder::at(own.join("build"), &|| {}))?;
+    let player: PlayerBuilt = player_build::build(&PlayerPlan { name: "player".to_string(), folder: own.join("player"), ..PlayerPlan::default() }, &BuildFolder::at(own.join("build"), &|_| ()))?;
     let compiled: Compiled = Compiled::read(&player.names).map_err(|why| why.to_string())?;
     let started: Instant = Instant::now();
     let Loaded { db, crates } = load::load(&own.join("empty"), &programs)?;
     eprintln!("loaded in {:.1?}", started.elapsed());
 
-    let all = All { programs, crates, compiled, player: player.program, folder: own.join("run"), target: Target::host(asked.options)?, is_shown: asked.is_shown };
+    let all = All { programs, crates, compiled, player: player.program, folder: own.join("run"), target: Target::host(args.options)?, is_shown: args.is_shown };
     // Never freed: a thread that is stuck still has it when the rest is over.
     let all: &'static All = Box::leak(Box::new(all));
     let started: Instant = Instant::now();
-    let mut outcomes: Vec<Outcome> = run_all(all, &db, asked.jobs);
+    let mut outcomes: Vec<Outcome> = run_all(all, &db, args.jobs);
     outcomes.sort_by(|a, b| a.name.cmp(&b.name));
-    if let Some(list) = &asked.list {
+    if let Some(list) = &args.list {
         std::fs::write(list, table::list(&outcomes)).map_err(|why| format!("{}: {why}", list.display()))?;
     }
     println!("{}", table::table(&outcomes, &left_out, started.elapsed()));
@@ -145,10 +146,12 @@ fn run_all(all: &'static All, db: &RootDatabase, jobs: usize) -> Vec<Outcome> {
         // Made here: one for each thread, and no two at once.
         let db: RootDatabase = db.clone();
         let work = move || {
+            let mut makers: [ProgramMaker; 2] = Default::default();
             while let Some(program) = all.programs.get(NEXT.fetch_add(1, Ordering::Relaxed)) {
                 let Some((_, krate)) = all.crates.iter().find(|(name, _)| *name == program.name) else { continue };
                 let source = ProgramSource { db: &db, krate: *krate, compiled: &all.compiled, target: &all.target };
-                _ = to.send(run::check(program, &source, &all.player, &all.folder, all.is_shown));
+                let maker: &mut ProgramMaker = &mut makers[usize::from(program.has_debug_assertions)];
+                _ = to.send(run::check(program, maker, &source, &all.player, &all.folder, all.is_shown));
             }
         };
         if let Err(why) = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(work) {

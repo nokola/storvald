@@ -107,10 +107,16 @@ impl<T: Heard> Talk<T> {
     /// `waiting` has it.
     pub fn start(pipes: Pipes, version: u64, waker: Waker) -> std::io::Result<Arc<Talk<T>>> {
         let talk: Arc<Talk<T>> = Talk::waiting(version, waker);
-        *talk.to_rinko() = pipes.stdin;
-        let last_words = pipes.stderr.map(|errors| talk.hear(errors, T::keep_line)).transpose()?;
-        let news = pipes.stdout.map(|news| talk.hear(news, |said, line| said.take(&line))).transpose()?;
-        let of_thread: Arc<Talk<T>> = talk.clone();
+        talk.go_on_with(pipes)?;
+        Ok(talk)
+    }
+
+    /// Hears the Rinko that this waited for, until its end.
+    pub fn go_on_with(self: &Arc<Talk<T>>, pipes: Pipes) -> std::io::Result<()> {
+        *self.to_rinko() = pipes.stdin;
+        let last_words = pipes.stderr.map(|errors| self.hear(errors, T::keep_line)).transpose()?;
+        let news = pipes.stdout.map(|news| self.hear(news, |said, line| said.take(&line))).transpose()?;
+        let of_thread: Arc<Talk<T>> = self.clone();
         // Once both are read to their ends: why Rinko failed is there when the
         // pane says that it did.
         let end = move || {
@@ -118,6 +124,6 @@ impl<T: Heard> Talk<T> {
             of_thread.tell(T::end);
         };
         std::thread::Builder::new().name("storvald-live-end".to_string()).spawn(end)?;
-        Ok(talk)
+        Ok(())
     }
 }

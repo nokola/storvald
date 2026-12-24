@@ -56,11 +56,15 @@ impl Process {
         self.child.try_wait().ok().flatten().map(|status| status.code())
     }
 
-    /// Ends it now, and on Windows every program it started.
+    /// Has it end now, and on Windows every program it started. `wait` returns
+    /// once it is gone: one that holds much memory takes a second and more.
     pub(crate) fn kill(&mut self) {
         #[cfg(windows)]
         self.job.kill();
         let _ = self.child.kill();
+    }
+
+    pub(crate) fn wait(&mut self) {
         let _ = self.child.wait();
     }
 }

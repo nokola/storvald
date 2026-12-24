@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
+use crate::handles::{keep_own_pipes, second_handle};
 use crate::loader::Program;
 use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
 use crate::stop::{PATIENCE, Why};
@@ -94,6 +95,7 @@ pub fn connect() -> Option<Player> {
         // Programs that this one starts are not Rinko's.
         // SAFETY: no other thread is there to look at the environment.
         unsafe { env::remove_var(WHERE) };
+        keep_own_pipes();
         Player::connect_to(&address).inspect_err(|why| eprintln!("This program can't reach Rinko: {why}")).ok()
     }).clone()
 }
@@ -417,23 +419,6 @@ impl Player {
             wake();
         }
     }
-}
-
-/// Another handle to `connection`, for another thread.
-///
-/// Needed in place of `TcpStream::try_clone`: on Windows a program that this
-/// one starts then gets the handle too, and the other side does not hear that
-/// the connection ended while that program runs.
-fn second_handle(connection: &TcpStream) -> io::Result<TcpStream> {
-    let second: TcpStream = connection.try_clone()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawSocket;
-        use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
-        // SAFETY: `second` keeps its handle open.
-        unsafe { SetHandleInformation(second.as_raw_socket() as HANDLE, HANDLE_FLAG_INHERIT, 0) };
-    }
-    Ok(second)
 }
 
 /// Calls a live function `extern "C" fn() -> i32`. An error: what ended it.

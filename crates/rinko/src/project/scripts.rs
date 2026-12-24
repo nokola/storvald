@@ -36,7 +36,7 @@ pub struct Prepared {
     /// Whether cargo had to run for it.
     pub has_asked_cargo: bool,
     /// The same for the project's own packages, kept for the next start.
-    kept: Kept,
+    live_part: LivePart,
 }
 
 /// A build script that ran.
@@ -77,9 +77,9 @@ impl Prepared {
             return Ok(prepared);
         }
         let folder: &Path = player.messages.parent().unwrap_or(&metadata.workspace_root);
-        prepared.kept = Kept { folders, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
-        prepared.kept.made_of = made_of(metadata, options, build_folder);
-        if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
+        prepared.live_part = LivePart { folders, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..LivePart::default() };
+        prepared.live_part.made_of = made_of(metadata, options, build_folder);
+        if written::still_holds(&prepared.live_part.note, prepared.live_part.made_of) && prepared.read_kept().is_some() {
             return Ok(prepared);
         }
         build_folder.hold()?;
@@ -92,15 +92,15 @@ impl Prepared {
             return Err(format!("cargo did not prepare {}:\n{}", folder.display(), mistakes.trim()));
         }
         prepared.save()?;
-        let sources: Vec<PathBuf> = sources(metadata, &prepared.kept.folders);
-        written::note(&prepared.kept.note, prepared.kept.made_of, &sources, started).map_err(|why| why.to_string())?;
+        let sources: Vec<PathBuf> = sources(metadata, &prepared.live_part.folders);
+        written::note(&prepared.live_part.note, prepared.live_part.made_of, &sources, started).map_err(|why| why.to_string())?;
         Ok(prepared)
     }
 
     /// A package of the project whose build script did not run, or whose
     /// macros were not built.
     fn missing(&self, metadata: &Metadata) -> Option<&PathBuf> {
-        self.kept.folders.iter().find(|folder| {
+        self.live_part.folders.iter().find(|folder| {
             let has = |kind: &str| metadata.target_source(folder, kind).is_some();
             // One that failed was built, and wrote to no folder.
             let has_run: bool = self.scripts.get(*folder).is_some_and(|script| !script.out_dir.as_os_str().is_empty());
@@ -150,7 +150,7 @@ impl Prepared {
     /// Runs the scripts whose files changed while no Rinko was there to see.
     pub fn run_outdated(&mut self, metadata: &Metadata) -> Result<(), String> {
         let mut has_run: bool = false;
-        for folder in &self.kept.folders {
+        for folder in &self.live_part.folders {
             if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched_time() != script.ran_for) {
                 script.run(folder, metadata)?;
                 has_run = true;
@@ -162,20 +162,20 @@ impl Prepared {
     /// The note that says whether cargo has to build the project's own scripts
     /// and macros again. `None`: it has none.
     pub fn note(&self) -> Option<&Path> {
-        (!self.kept.folders.is_empty()).then_some(&self.kept.note)
+        (!self.live_part.folders.is_empty()).then_some(&self.live_part.note)
     }
 
     /// Writes down what the project's own packages have, for the next start.
     pub fn save(&self) -> Result<(), String> {
-        let scripts = self.kept.folders.iter().filter_map(|folder| Some((folder.display().to_string(), self.scripts.get(folder)?.to_json()))).collect::<serde_json::Map<_, _>>();
-        let macros = self.kept.folders.iter().filter_map(|folder| Some((folder.display().to_string(), json!(self.macros.get(folder)?)))).collect::<serde_json::Map<_, _>>();
+        let scripts = self.live_part.folders.iter().filter_map(|folder| Some((folder.display().to_string(), self.scripts.get(folder)?.to_json()))).collect::<serde_json::Map<_, _>>();
+        let macros = self.live_part.folders.iter().filter_map(|folder| Some((folder.display().to_string(), json!(self.macros.get(folder)?)))).collect::<serde_json::Map<_, _>>();
         let text: String = json!({ "scripts": scripts, "macros": macros }).to_string();
-        fs::write(&self.kept.file, text).map_err(|why| format!("{}: {why}", self.kept.file.display()))
+        fs::write(&self.live_part.file, text).map_err(|why| format!("{}: {why}", self.live_part.file.display()))
     }
 
     /// `None`: nothing was written down, or its files are gone.
     fn read_kept(&mut self) -> Option<()> {
-        let kept: Value = serde_json::from_str(&fs::read_to_string(&self.kept.file).ok()?).ok()?;
+        let kept: Value = serde_json::from_str(&fs::read_to_string(&self.live_part.file).ok()?).ok()?;
         for (folder, script) in kept["scripts"].as_object()? {
             let script: Script = Script::from_json(script)?;
             let is_there: bool = script.out_dir.exists() && script.program.as_ref().is_some_and(|program| program.exists());
@@ -191,7 +191,7 @@ impl Prepared {
 
 /// Where the project's own part of `Prepared` waits for the next start.
 #[derive(Clone, Debug, Default)]
-struct Kept {
+struct LivePart {
     /// The packages with a build script or macros.
     folders: Vec<PathBuf>,
     file: PathBuf,
@@ -246,7 +246,7 @@ fn is_built(path: &Path) -> bool {
 fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, build_folder: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
     fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command: Command = tools::cargo("check", &options.folder);
-    command.args(["--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path());
+    command.args(["--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path());
     for package in &metadata.packages {
         command.args(["--package", package]);
     }
@@ -263,7 +263,7 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, bui
     }
     // Not an error when cargo fails: mistakes in the project's source come
     // later, with their lines.
-    let output = tools::run(&mut command)?;
+    let output = tools::run_telling(&mut command, &|news| build_folder.tell(news))?;
     let words = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     Ok((words(&output.stdout), words(&output.stderr)))
 }
@@ -439,7 +439,7 @@ mod tests {
         fn try_to_prepare(&self) -> Result<Prepared, String> {
             let options = Options { folder: self.folder.join("app"), ..Options::default() };
             let metadata: Metadata = Metadata::read(&options).unwrap();
-            let build_folder = BuildFolder::of_user(&|| {}).unwrap();
+            let build_folder = BuildFolder::of_user(&|_| ()).unwrap();
             let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &build_folder).unwrap();
             let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &build_folder)?;
             prepared.run_outdated(&metadata).map(|()| prepared)
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!((first.scripts.len(), first.macros.len(), written(&first).as_str()), (1, 1, "one"));
         let script: &Script = first.scripts.values().next().unwrap();
         assert_eq!(script.env, [("WORD_COUNT".to_string(), "3".to_string())]);
-        assert!(script.watched.iter().eq([&first.kept.folders.iter().find(|folder| folder.ends_with("app")).unwrap().join("words.txt")]), "{:?}", script.watched);
+        assert!(script.watched.iter().eq([&first.live_part.folders.iter().find(|folder| folder.ends_with("app")).unwrap().join("words.txt")]), "{:?}", script.watched);
 
         let second: Prepared = fixture.prepare();
         assert!(!second.has_asked_cargo);

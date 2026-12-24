@@ -1,6 +1,6 @@
 //! What each `use` in the project's own source names.
 //!
-//! Needed where crates were left out (`part`): a `use` of a trait that is not
+//! Needed where crates were left out (`left_out`): a `use` of a trait that is not
 //! there is no mistake to rust-analyzer when another trait has a method of the
 //! same name.
 

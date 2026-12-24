@@ -1,9 +1,14 @@
 //! The code of a function does not depend on which one is made first.
 
+#[path = "../project/mod.rs"]
+mod project;
+
 use std::path::{Path, PathBuf};
 
 use rinko::project::{Options, Project};
 use rinko_player::message::Function;
+
+use project::{folder_of, manifest, write_all};
 
 /// `even` and `odd` call each other, and each is small enough to be copied.
 const CIRCLE: &str = "
@@ -18,10 +23,9 @@ fn odd(n: u32) -> bool {
 
 /// The functions of the circle, by name, of a program that calls `first` first.
 fn made(first: &str, second: &str) -> Vec<Function> {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("circle-{first}"));
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"circle\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n").unwrap();
-    std::fs::write(folder.join("src/main.rs"), format!("{CIRCLE}\nfn main() {{\n    let n = std::hint::black_box(9);\n    println!(\"{{}} {{}}\", {first}(n), {second}(n));\n}}\n")).unwrap();
+    let folder: PathBuf = folder_of(&format!("circle-{first}"));
+    let main: String = format!("{CIRCLE}\nfn main() {{\n    let n = std::hint::black_box(9);\n    println!(\"{{}} {{}}\", {first}(n), {second}(n));\n}}\n");
+    write_all(&folder, &[("Cargo.toml", &manifest("circle", "")), ("src/main.rs", &main)]);
     let options = Options { folder, ..Options::default() };
     let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap();
     project.update();

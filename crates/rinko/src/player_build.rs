@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::build_folder::{self, BuildFolder};
 use crate::player_source;
 use crate::symbols::{self, Rlib, Symbol};
-use crate::tools::{self, messages, output_of};
+use crate::tools::{self, messages, output_telling};
 use crate::written::{self, Stamp};
 
 /// What the player is made of.
@@ -140,7 +140,7 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     let step_started: Instant = Instant::now();
     let no_symbols: PathBuf = file("no-symbols.o");
     write(&no_symbols, &symbols::table_object(&[])?)?;
-    let output: String = output_of(cargo(plan, build_folder, host, &no_symbols).arg("--print=link-args"))?;
+    let output: String = output_telling(cargo(plan, build_folder, host, &no_symbols).arg("--print=link-args"), &|news| build_folder.tell(news))?;
     time("build the crates", step_started);
 
     let step_started: Instant = Instant::now();
@@ -151,7 +151,7 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     time("read their symbols", step_started);
 
     let step_started: Instant = Instant::now();
-    let output: String = output_of(&mut cargo(plan, build_folder, host, &table))?;
+    let output: String = output_telling(&mut cargo(plan, build_folder, host, &table), &|news| build_folder.tell(news))?;
     let program: PathBuf = messages(&output).filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back().ok_or("cargo built no program")?;
     put(&program, &built.program, |from, to| fs::copy(from, to).map(|_| ())).map_err(|why| format!("can't write `{}`: {why}", built.program.display()))?;
     // Code for the program that was there.

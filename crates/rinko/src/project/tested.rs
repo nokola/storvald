@@ -261,9 +261,9 @@ impl TestedProject {
         update
     }
 
-    /// See `Sources::keep_asked`.
-    pub fn keep_asked(&mut self) -> Result<(), String> {
-        self.sources.keep_asked()
+    /// See `Sources::keep_answers`.
+    pub fn keep_answers(&mut self) -> Result<(), String> {
+        self.sources.keep_answers()
     }
 
     /// See `Sources::tidy`.

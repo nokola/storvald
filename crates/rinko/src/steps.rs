@@ -331,6 +331,13 @@ pub enum BinaryOp {
     Ge,
 }
 
+impl BinaryOp {
+    /// Whether it gives a `bool`, whatever it is about.
+    pub fn is_comparison(self) -> bool {
+        matches!(self, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
+    }
+}
+
 /// How a block ends.
 #[derive(Clone, Debug)]
 pub enum End<'db> {

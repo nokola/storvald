@@ -8,7 +8,7 @@ use hir_ty::Adjust;
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 
-use super::places::{Spot, Use};
+use super::places::{OpenPlace, Use};
 use super::scopes::{Leave, ScopeIndex};
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
@@ -296,14 +296,14 @@ impl<'db> Builder<'db> {
             by_place[place as usize] = Some(value);
         }
         if let Some(rest) = rest {
-            let spot: Spot<'db> = self.spot(rest, Use::Now)?;
+            let open: OpenPlace<'db> = self.open_place(rest, Use::Now)?;
             let rest_ty: Ty<'db> = self.type_of(rest);
             for (index, value) in by_place.iter_mut().enumerate() {
                 if value.is_some() {
                     continue;
                 }
                 let field = index as u32;
-                let place = self.settle(&spot.clone().then(Part::Field(field)));
+                let place = self.settle(&open.clone().then(Part::Field(field)));
                 let field_ty = self.types.field(rest_ty, None, field);
                 let (Some(place), Some(field_ty)) = (place, field_ty) else {
                     return Err(self.mistake("`..` of another type"));

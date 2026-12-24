@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -25,7 +25,7 @@ use turbodot::Waker;
 use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
 use crate::live_program::LiveProgram;
 use crate::live_run::{BUILDS_THE_CRATES, Mistake, Panic, capitalized};
-use crate::own_build::{at_low_priority, end, path_with_rust};
+use crate::own_build::{at_low_priority, end_behind, path_with_rust};
 use crate::rinko_talk::{Heard, Pipes, Talk};
 
 /// How many lines of what a failed test printed are kept, the last ones: a
@@ -235,11 +235,65 @@ fn words_of(printed: &str, why: Option<&str>) -> String {
     last.iter().copied().chain(why).collect::<Vec<&str>>().join("\n")
 }
 
+/// The process of a Rinko, from its start on a thread to its end.
+///
+/// Needed because a start takes up to seconds on a PC that has much to do, and
+/// the window would stand still.
+#[derive(Default)]
+struct RinkoProcess(Mutex<HowFar>);
+
+#[derive(Default)]
+enum HowFar {
+    #[default]
+    Starts,
+    Runs(Child),
+    /// It is not wanted any more: one that has not started yet doesn't.
+    IsOver,
+}
+
+impl RinkoProcess {
+    fn how_far(&self) -> MutexGuard<'_, HowFar> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts `command` on a thread, and has `talk` hear it.
+    fn start(mut command: Command, talk: Arc<Talk<Known>>) -> Arc<RinkoProcess> {
+        let process: Arc<RinkoProcess> = Arc::default();
+        let of_thread: Arc<RinkoProcess> = process.clone();
+        std::thread::spawn(move || {
+            let mut how_far: MutexGuard<'_, HowFar> = of_thread.how_far();
+            if matches!(*how_far, HowFar::IsOver) {
+                return;
+            }
+            let started = command.spawn().and_then(|mut rinko| {
+                let pipes = Pipes { stdin: rinko.stdin.take(), stdout: rinko.stdout.take(), stderr: rinko.stderr.take() };
+                *how_far = HowFar::Runs(rinko);
+                talk.go_on_with(pipes)
+            });
+            if let Err(why) = started {
+                talk.tell(|known| (known.is_over, known.trouble) = (true, Some(why.to_string())));
+            }
+        });
+        process
+    }
+
+    /// Ends it, and waits for nothing: neither its start nor its end.
+    fn end(self: Arc<RinkoProcess>) {
+        let end = |how_far: &mut HowFar| if let HowFar::Runs(rinko) = std::mem::replace(how_far, HowFar::IsOver) { end_behind(rinko) };
+        match self.0.try_lock() {
+            Ok(mut how_far) => return end(&mut how_far),
+            // It is being started.
+            Err(_) => {}
+        }
+        std::thread::spawn(move || end(&mut self.how_far()));
+    }
+}
+
 /// The tests of a project while its program runs live. Dropped, they end.
 pub struct LiveTests {
     talk: Arc<Talk<Known>>,
     /// `None`: they wait for a Rinko (`start_with`).
-    rinko: Option<Child>,
+    rinko: Option<Arc<RinkoProcess>>,
     waker: Waker,
 }
 
@@ -256,14 +310,6 @@ impl LiveTests {
         if self.rinko.is_some() && !self.known().is_over {
             return;
         }
-        let version: u64 = self.known().version;
-        match self.start(rinko, program, version) {
-            Ok(talk) => self.talk = talk,
-            Err(why) => self.talk.tell(|known| (known.is_over, known.trouble) = (true, Some(why.to_string()))),
-        }
-    }
-
-    fn start(&mut self, rinko: &Path, program: &LiveProgram, version: u64) -> std::io::Result<Arc<Talk<Known>>> {
         self.end();
         let folder: PathBuf = as_on_disk(&program.folder);
         let args: Vec<String> = ["test", "--talk", &folder.display().to_string()].map(str::to_string).to_vec();
@@ -274,9 +320,9 @@ impl LiveTests {
         if let Some(path) = path_with_rust() {
             command.env("PATH", path);
         }
-        let rinko: &mut Child = self.rinko.insert(command.spawn()?);
-        let pipes = Pipes { stdin: rinko.stdin.take(), stdout: rinko.stdout.take(), stderr: rinko.stderr.take() };
-        Talk::start(pipes, version, self.waker.clone())
+        let version: u64 = self.known().version;
+        self.talk = Talk::waiting(version, self.waker.clone());
+        self.rinko = Some(RinkoProcess::start(command, self.talk.clone()));
     }
 
     pub fn known(&self) -> MutexGuard<'_, Known> {
@@ -295,8 +341,8 @@ impl LiveTests {
 
     fn end(&mut self) {
         self.talk.close();
-        if let Some(mut rinko) = self.rinko.take() {
-            end(&mut rinko);
+        if let Some(rinko) = self.rinko.take() {
+            rinko.end();
         }
     }
 }
@@ -365,5 +411,18 @@ mod tests {
         let printed: String = (0..100).map(|line| format!("line {line}\n")).collect();
         let words: String = words_of(&printed, Some("it ran longer than 60 s"));
         assert_eq!((words.lines().next(), words.lines().count(), words.lines().last()), (Some("line 60"), PRINTED_KEPT + 1, Some("it ran longer than 60 s")));
+    }
+
+    /// Red when the window stands still until a Rinko has started, only to end
+    /// it.
+    #[test]
+    fn a_rinko_that_is_being_started_is_ended_without_a_wait() {
+        let rinko: Arc<RinkoProcess> = Arc::default();
+        let starting = rinko.how_far();
+        rinko.clone().end();
+        drop(starting);
+        while !matches!(*rinko.how_far(), HowFar::IsOver) {
+            std::thread::yield_now();
+        }
     }
 }

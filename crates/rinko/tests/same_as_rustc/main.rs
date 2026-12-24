@@ -1,4 +1,4 @@
-//! Runs each program of a folder twice, built by rustc and in Rinko, and
+//! Runs each program of `programs` twice, built by rustc and in Rinko, and
 //! compares what it prints and its exit code.
 //!
 //! All of them run in one open project: each is only a new text of its
@@ -12,6 +12,9 @@
 //! A few more are made up. `RINKO_RANDOM=200`: how many, and `RINKO_SEED`: the
 //! first one's number.
 
+#[path = "../project/mod.rs"]
+mod project;
+#[path = "../random/mod.rs"]
 mod random;
 
 use std::io::Read;
@@ -24,6 +27,8 @@ use std::time::{Duration, Instant};
 use rinko::player::{self, Player, Said};
 use rinko::project::{Mistake, Options, Project, Update};
 use rinko_player::message::{Change, FromPlayer, ToPlayer};
+
+use project::{folder_of, manifest, write_all};
 
 /// A program that prints this long has a loop that never ends.
 const TIME_TO_END: Duration = Duration::from_secs(20);
@@ -80,7 +85,7 @@ fn programs_do_the_same_as_with_rustc() {
 }
 
 fn programs() -> Vec<Program> {
-    let folder: PathBuf = std::env::var_os("RINKO_PROGRAMS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/same_as_rustc"), PathBuf::from);
+    let folder: PathBuf = std::env::var_os("RINKO_PROGRAMS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/same_as_rustc/programs"), PathBuf::from);
     let only: String = std::env::var("RINKO_ONLY").unwrap_or_default();
     let mut found: Vec<Program> = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {
@@ -114,7 +119,7 @@ fn with_its_edits(program: Program) -> Vec<Program> {
 }
 
 fn with_rustc(program: &Program) -> Result<Outcome, String> {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("with-rustc");
+    let folder: PathBuf = folder_of("with-rustc");
     std::fs::create_dir_all(&folder).unwrap();
     let source: PathBuf = folder.join(format!("{}.rs", program.name));
     std::fs::write(&source, &program.text).unwrap();
@@ -127,18 +132,20 @@ fn with_rustc(program: &Program) -> Result<Outcome, String> {
     Ok(Outcome { printed: String::from_utf8_lossy(&ran.stdout).into_owned(), code: ran.status.code() })
 }
 
+fn project_folder(edition: &str) -> PathBuf {
+    folder_of(&format!("same-as-rustc-{edition}"))
+}
+
 fn open(edition: &str) -> Project {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("same-as-rustc-{edition}"));
-    std::fs::create_dir_all(folder.join("src")).unwrap();
-    std::fs::write(folder.join("Cargo.toml"), format!("[package]\nname = \"same-{edition}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\n[workspace]\n")).unwrap();
-    std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let folder: PathBuf = project_folder(edition);
+    write_all(&folder, &[("Cargo.toml", &manifest(&format!("same-{edition}"), "").replace("2024", edition)), ("src/main.rs", "fn main() {}\n")]);
     let options = Options { folder, ..Options::default() };
     Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap()
 }
 
 /// `Err`: Rinko could not make all of it, or it never ended.
 fn in_rinko(project: &mut Project, program: &Program) -> Result<Outcome, String> {
-    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("same-as-rustc-{}", program.edition));
+    let folder: PathBuf = project_folder(program.edition);
     project.set_text(&folder.join("src/main.rs"), program.text.clone());
     let update: Update = project.update();
     if !update.mistakes.is_empty() {
@@ -178,7 +185,7 @@ fn run(program: &Path, folder: &Path, everything: Change, main: String) -> Resul
                 ended = Err(format!("the player did not take the code: {why}"));
                 break;
             }
-            Ok(Said::Message(_)) => {}
+            Ok(Said::Message(_) | Said::Cut) => {}
             Err(_) => break,
         }
     }

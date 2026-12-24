@@ -45,8 +45,7 @@ pub use guest::{Guest, GuestPicture, GuestPlace};
 pub use guest_box::GuestBox;
 
 use std::hash::{BuildHasher, RandomState};
-use std::io;
-use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+use std::net::{Ipv4Addr, SocketAddrV4};
 
 /// The environment variable that tells a program it is started inside another
 /// one: `<port>:<word>`. It connects to that port of this PC and says the
@@ -85,50 +84,9 @@ impl Address {
     }
 }
 
-/// Another handle to `connection`, for another thread.
-///
-/// Needed in place of `TcpStream::try_clone`: on Windows a program that this
-/// one starts then gets the handle too, and the other side does not hear that
-/// the connection ended while that program runs.
-fn second_handle(connection: &TcpStream) -> io::Result<TcpStream> {
-    let second: TcpStream = connection.try_clone()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawSocket;
-        use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
-        // SAFETY: `second` keeps its handle open.
-        unsafe { SetHandleInformation(second.as_raw_socket() as HANDLE, HANDLE_FLAG_INHERIT, 0) };
-    }
-    Ok(second)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-    use std::net::TcpListener;
-    use std::process::{Child, Command, Stdio};
-    use std::time::Duration;
-
     use super::*;
-
-    /// Red when the other side waits for the end of a program that this one
-    /// started, and that knows nothing of the connection.
-    #[test]
-    fn a_program_that_is_started_gets_no_handle_of_a_connection() {
-        let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let connection: TcpStream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (mut other_side, _) = listener.accept().unwrap();
-        let second: TcpStream = second_handle(&connection).unwrap();
-        let mut sleeps: Command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
-        sleeps.args(if cfg!(windows) { &["-n", "30", "127.0.0.1"][..] } else { &["30"] }).stdout(Stdio::null());
-        let mut started: Child = sleeps.spawn().unwrap();
-        drop((connection, second));
-        other_side.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let end: io::Result<usize> = other_side.read(&mut [0]);
-        started.kill().unwrap();
-        started.wait().unwrap();
-        assert!(matches!(end, Ok(0)), "{end:?}");
-    }
 
     #[test]
     fn an_address_comes_back_from_its_variable_and_its_word_is_new_each_time() {

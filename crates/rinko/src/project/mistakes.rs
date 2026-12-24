@@ -40,14 +40,18 @@ impl Mistake {
     pub fn of_file(file: &Path, text: String) -> Mistake {
         Mistake { file: file.to_path_buf(), line: 1, column: 1, text, function: None, is_limit: false }
     }
+
+    /// Where it is and what it says: two with the same are one.
+    pub fn place(&self) -> (&Path, u32, u32, &str) {
+        (&self.file, self.line, self.column, &self.text)
+    }
 }
 
 /// By their places, and none twice.
 pub fn in_order(mut mistakes: Vec<Mistake>) -> Vec<Mistake> {
-    let place = |one: &Mistake| (one.file.clone(), one.line, one.column, one.text.clone());
     // Those of a function first: they say more than the same without it.
-    mistakes.sort_by_cached_key(|one| (place(one), one.function.is_none()));
-    mistakes.dedup_by(|a, b| place(a) == place(b));
+    mistakes.sort_by(|a, b| (a.place(), a.function.is_none()).cmp(&(b.place(), b.function.is_none())));
+    mistakes.dedup_by(|a, b| a.place() == b.place());
     mistakes
 }
 

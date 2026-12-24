@@ -42,6 +42,8 @@ pub struct Status {
     /// What it is at while the program runs already, with the code it had when
     /// it ran last: a change waits until that is done.
     pub changes_wait: Option<String>,
+    /// The program stands still, without the last change.
+    pub is_behind: bool,
     /// The project is read. What waits after that waits for its crates.
     pub is_read: bool,
     pub runs: bool,
@@ -69,6 +71,7 @@ impl Status {
                 self.is_read |= step.is_none();
                 self.changes_wait = step.clone();
             }
+            News::IsBehind(is_behind) => self.is_behind = *is_behind,
             News::Changed { functions, .. } => {
                 (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
                 if !self.started_again.as_mut().is_some_and(|again| mem::take(&mut again.is_change_due)) {
@@ -85,7 +88,7 @@ impl Status {
             }
             News::Ended { code } => self.ended = Some(*code),
             News::Failed(why) => self.failed = Some(why.clone()),
-            News::Printed { .. } => {}
+            News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } => {}
         }
     }
 
@@ -108,6 +111,9 @@ impl Status {
                 true => writeln!(out, "Rinko {step}. A change that needs it is not in the program yet."),
                 false => writeln!(out, "It has the code of its last run: Rinko {step}. Your changes come after that."),
             };
+        }
+        if self.is_behind {
+            out.push_str("The program does not answer, and your last change is not in it yet. It goes in when the program does, or ask `start again`.\n");
         }
         for Mistake { file, line, column, text, is_limit, .. } in &self.mistakes {
             let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };

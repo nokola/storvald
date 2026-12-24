@@ -1,6 +1,5 @@
 use std::io::Read;
 use std::net::TcpListener;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 
@@ -329,23 +328,4 @@ fn texts_wait_until_they_are_taken() {
     wakes.recv_timeout(Duration::from_secs(20)).expect("a text wakes the program");
     assert_eq!(player.take_texts(), [typed(Some("one")), typed(None)]);
     assert_eq!(player.take_texts(), []);
-}
-
-/// Red when the other side waits for the end of a program that this one
-/// started, and that knows nothing of the connection.
-#[test]
-fn a_program_that_is_started_gets_no_handle_of_a_connection() {
-    let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let connection: TcpStream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (mut other_side, _) = listener.accept().unwrap();
-    let second: TcpStream = second_handle(&connection).unwrap();
-    let mut sleeps: Command = if cfg!(windows) { Command::new("ping") } else { Command::new("sleep") };
-    sleeps.args(if cfg!(windows) { &["-n", "30", "127.0.0.1"][..] } else { &["30"] }).stdout(Stdio::null());
-    let mut started: Child = sleeps.spawn().unwrap();
-    drop((connection, second));
-    other_side.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let end: io::Result<usize> = other_side.read(&mut [0]);
-    started.kill().unwrap();
-    started.wait().unwrap();
-    assert!(matches!(end, Ok(0)), "{end:?}");
 }

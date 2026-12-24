@@ -6,7 +6,7 @@
 //! make, may only be missing here. The same goes for an edit that uses something
 //! which names what is not there: it may be another thing in truth.
 //!
-//! Reading them takes many seconds, so it is done beside the edits (`Rest`).
+//! Reading them takes many seconds, so it is done beside the edits (`Stage`).
 
 use std::mem;
 use std::path::PathBuf;
@@ -25,8 +25,8 @@ use crate::world::Used;
 
 /// Which of the project's crates are read, and what its code goes by.
 #[derive(Default)]
-pub struct Part {
-    /// By their places in `Asked::crates`. `None`: all are.
+pub struct LeftOut {
+    /// By their places in `Answers::crates`. `None`: all are.
     places: Option<Vec<u32>>,
     /// Those that use one that was left out.
     lacking: FxHashSet<Crate>,
@@ -34,7 +34,7 @@ pub struct Part {
     used: Option<Used>,
     /// Whether the next start knows which crates that is.
     is_noted: bool,
-    rest: Rest,
+    stage: Stage,
     /// What Rinko could not make when the project was opened.
     limits: Vec<Mistake>,
     /// The files that say something else than the program does: how they were
@@ -44,7 +44,7 @@ pub struct Part {
 
 /// How far the crates that were left out have come.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Rest {
+enum Stage {
     #[default]
     OnDisk,
     /// In the database, where those the program goes by do not know of them:
@@ -56,24 +56,24 @@ enum Rest {
     Joining,
 }
 
-/// Work for a thread of its own (`Project::rest_work`).
-pub struct RestWork {
+/// Work for a thread of its own (`Project::left_out_work`).
+pub struct LeftOutWork {
     db: RootDatabase,
     /// Whether it takes the time that is left over.
     is_quiet: bool,
 }
 
-impl RestWork {
-    /// For `Project::rest_done`. An edit stops it.
+impl LeftOutWork {
+    /// For `Project::left_out_done`. An edit stops it.
     pub fn run(self) -> bool {
         prime::prime(&self.db, &all_crates(&self.db), self.is_quiet)
     }
 }
 
-impl Part {
+impl LeftOut {
     /// `all`: the crates that `places` are in. `loaded`: what was read of them.
-    pub fn new(all: &Crates, places: Option<Vec<u32>>, loaded: &Loaded, notes_use: bool) -> Part {
-        Part { lacking: lacking(all, places.as_deref(), loaded), places, used: notes_use.then(Used::default), ..Part::default() }
+    pub fn new(all: &Crates, places: Option<Vec<u32>>, loaded: &Loaded, notes_use: bool) -> LeftOut {
+        LeftOut { lacking: lacking(all, places.as_deref(), loaded), places, used: notes_use.then(Used::default), ..LeftOut::default() }
     }
 
     pub fn places(&self) -> Option<Vec<u32>> {
@@ -94,13 +94,13 @@ fn lacking(all: &Crates, places: Option<&[u32]>, loaded: &Loaded) -> FxHashSet<C
 
 impl Sources {
     pub(super) fn has_left_out(&self) -> bool {
-        self.part.places.is_some()
+        self.left_out.places.is_some()
     }
 
     /// The crates that rust-analyzer has.
     pub(super) fn crates_read(&self) -> Crates {
-        let places: Option<&[u32]> = self.part.places.as_deref().filter(|_| self.part.rest == Rest::OnDisk);
-        self.asked.crates.only(places).into_owned()
+        let places: Option<&[u32]> = self.left_out.places.as_deref().filter(|_| self.left_out.stage == Stage::OnDisk);
+        self.answers.crates.only(places).into_owned()
     }
 
     /// Reads the crates that were left out, into the same database: all that is
@@ -115,9 +115,9 @@ impl Sources {
     /// the last one. Where some of them were left out, only what is new is read,
     /// and what that or the project names.
     pub(super) fn places_after(&self, old: &Crates) -> Option<Vec<u32>> {
-        let places: &[u32] = self.part.places.as_deref()?;
+        let places: &[u32] = self.left_out.places.as_deref()?;
         let old: FxHashMap<&str, bool> = (0..).zip(&old.all).map(|(place, one)| (one.root_file.as_str(), places.contains(&place))).collect();
-        let new: &[CrateFacts] = &self.asked.crates.all;
+        let new: &[CrateFacts] = &self.answers.crates.all;
         let mut is_read: Vec<bool> = new.iter().map(|one| old.get(one.root_file.as_str()).copied().unwrap_or(true)).collect();
         let is_live = |one: &CrateFacts| self.metadata.uses.contains_key(&one.folder());
         for used in new.iter().filter(|one| is_live(one) || !old.contains_key(one.root_file.as_str())).flat_map(|one| &one.uses) {
@@ -129,14 +129,14 @@ impl Sources {
 
     /// `places`: of the crates that are in the database now. `None`: all.
     pub(super) fn set_places(&mut self, places: Option<Vec<u32>>) {
-        self.part.lacking = lacking(&self.asked.crates, places.as_deref(), &self.loaded);
-        (self.part.places, self.part.rest) = (places, Rest::OnDisk);
+        self.left_out.lacking = lacking(&self.answers.crates, places.as_deref(), &self.loaded);
+        (self.left_out.places, self.left_out.stage) = (places, Stage::OnDisk);
     }
 
     /// Whether something in `used` names what is not there, perhaps because its
     /// crate was left out.
     pub(super) fn may_lack(&self, used: &Used) -> bool {
-        let Part { lacking, used: known, .. } = &self.part;
+        let LeftOut { lacking, used: known, .. } = &self.left_out;
         let is_known = |item| known.as_ref().is_some_and(|known| known.unsure.contains(item));
         used.unsure.iter().any(|item| lacking.contains(&item.krate(&self.loaded.db)) && !is_known(item))
     }
@@ -144,12 +144,12 @@ impl Sources {
     /// Forgets the steps of functions that only a round has built whose code
     /// nobody took: they can be made of names that were not there.
     pub(super) fn forget_unused(&self, made: &Made) {
-        made.lasting.retain(|body| self.part.used.as_ref().is_some_and(|used| used.has_body(body)));
+        made.lasting.retain(|body| self.left_out.used.as_ref().is_some_and(|used| used.has_body(body)));
     }
 
     pub(super) fn take_used(&mut self, used: Used) {
-        if let Some(known) = &mut self.part.used {
-            self.part.is_noted &= used.items.is_empty();
+        if let Some(known) = &mut self.left_out.used {
+            self.left_out.is_noted &= used.items.is_empty();
             known.extend(used);
         }
     }
@@ -157,36 +157,36 @@ impl Sources {
     /// Notes which crates the code goes by, for the next start. Not where some
     /// are left out already.
     pub(super) fn note_needed(&mut self) -> Result<(), String> {
-        let has_to: bool = !self.has_left_out() && !mem::replace(&mut self.part.is_noted, true);
-        let Some(used) = self.part.used.as_ref().filter(|_| has_to) else { return Ok(()) };
+        let has_to: bool = !self.has_left_out() && !mem::replace(&mut self.left_out.is_noted, true);
+        let Some(used) = self.left_out.used.as_ref().filter(|_| has_to) else { return Ok(()) };
         let needed: FxHashSet<Crate> = needed::find(&self.loaded, &used.items);
-        let all: &[CrateFacts] = &self.asked.crates.all;
+        let all: &[CrateFacts] = &self.answers.crates.all;
         // Rust-analyzer tells crates apart by the file that each begins with.
         let files: FxHashSet<&str> = all.iter().zip(&self.loaded.crates).filter(|(_, krate)| needed.contains(krate)).map(|(one, _)| one.root_file.as_str()).collect();
         let places: Vec<u32> = (0..).zip(all).filter(|(_, one)| files.contains(one.root_file.as_str())).map(|(place, _)| place).collect();
-        if self.asked.set_needed(places) { self.asked.keep(&self.metadata.rinko_folder(), &self.options) } else { Ok(()) }
+        if self.answers.set_needed(places) { self.answers.keep(&self.metadata.rinko_folder(), &self.options) } else { Ok(()) }
     }
 
     /// Those that were noted are too few: from now on none are left out.
     fn refuse_needed(&mut self) -> Result<(), String> {
-        self.asked.refuse_needed();
-        self.asked.keep(&self.metadata.rinko_folder(), &self.options)
+        self.answers.refuse_needed();
+        self.answers.keep(&self.metadata.rinko_folder(), &self.options)
     }
 
     /// Notes how the files are that `take_edits_in` has another text for.
     fn note_behind(&mut self) {
-        let Sources { loaded: Loaded { db, files, .. }, edits, part, .. } = self;
+        let Sources { loaded: Loaded { db, files, .. }, edits, left_out, .. } = self;
         for (path, _) in edits {
             let known = files.find(path);
             let path: PathBuf = known.map_or_else(|| path.clone(), |id| files.get(id).path.clone());
-            part.behind.entry(path).or_insert_with(|| known.filter(|id| !files.is_gone(*id)).map(|id| db_text(db, id).to_string()));
+            left_out.behind.entry(path).or_insert_with(|| known.filter(|id| !files.is_gone(*id)).map(|id| db_text(db, id).to_string()));
         }
     }
 
     /// Whether a file has a `use` that it did not have when the program was made,
     /// of something that is not there.
     fn has_new_import(&self) -> bool {
-        let rust = self.part.behind.iter().filter(|(path, _)| path.extension().is_some_and(|it| it == "rs"));
+        let rust = self.left_out.behind.iter().filter(|(path, _)| path.extension().is_some_and(|it| it == "rs"));
         rust.filter_map(|(path, old)| Some((self.loaded.files.find(path)?, old))).any(|(id, old)| imports::has_new_unknown(&self.loaded, id, old.as_deref().unwrap_or_default()))
     }
 }
@@ -194,7 +194,7 @@ impl Sources {
 impl Project {
     /// How many of the project's crates were left out.
     pub fn left_out_count(&self) -> usize {
-        self.sources.part.places.as_ref().map_or(0, |places| self.sources.asked.crates.all.len() - places.len())
+        self.sources.left_out.places.as_ref().map_or(0, |places| self.sources.answers.crates.all.len() - places.len())
     }
 
     /// What comes next to have the crates join that were left out. An edit stops
@@ -205,39 +205,39 @@ impl Project {
     /// the rest of the computer leaves over.
     ///
     /// An error: the project has to be opened anew.
-    pub fn rest_work(&mut self, may_join: bool) -> Result<Option<RestWork>, String> {
-        let Some(places) = self.sources.part.places() else { return Ok(None) };
+    pub fn left_out_work(&mut self, may_join: bool) -> Result<Option<LeftOutWork>, String> {
+        let Some(places) = self.sources.left_out.places() else { return Ok(None) };
         let sources: &mut Sources = &mut self.sources;
-        let next: Rest = match sources.part.rest {
-            Rest::OnDisk => {
-                sources.load_crates(&sources.crates_read(), &sources.asked.crates.apart(&places), false)?;
-                Rest::Apart
+        let next: Stage = match sources.left_out.stage {
+            Stage::OnDisk => {
+                sources.load_crates(&sources.crates_read(), &sources.answers.crates.apart(&places), false)?;
+                Stage::Apart
             }
-            Rest::Ready if !may_join => return Ok(None),
-            Rest::Ready => {
-                let all: Crates = sources.asked.crates.clone();
+            Stage::Ready if !may_join => return Ok(None),
+            Stage::Ready => {
+                let all: Crates = sources.answers.crates.clone();
                 sources.load_crates(&all, &all, false)?;
-                Rest::Joining
+                Stage::Joining
             }
             same => same,
         };
-        sources.part.rest = next;
-        Ok(Some(RestWork { db: sources.loaded.db.clone(), is_quiet: !may_join }))
+        sources.left_out.stage = next;
+        Ok(Some(LeftOutWork { db: sources.loaded.db.clone(), is_quiet: !may_join }))
     }
 
-    /// `is_done`: what the work of `rest_work` returned.
-    pub fn rest_done(&mut self, is_done: bool) {
-        match self.sources.part.rest {
-            Rest::Apart if is_done => self.sources.part.rest = Rest::Ready,
+    /// `is_done`: what the work of `left_out_work` returned.
+    pub fn left_out_done(&mut self, is_done: bool) {
+        match self.sources.left_out.stage {
+            Stage::Apart if is_done => self.sources.left_out.stage = Stage::Ready,
             // What is not found out yet, the next edit asks for.
-            Rest::Joining => self.sources.set_places(None),
+            Stage::Joining => self.sources.set_places(None),
             _ => {}
         }
     }
 
     /// Whether crates are joining, on another thread. `update` has to wait then.
     pub fn is_joining(&self) -> bool {
-        self.sources.part.rest == Rest::Joining
+        self.sources.left_out.stage == Stage::Joining
     }
 
     /// Whether crates were left out that have not joined yet.
@@ -256,7 +256,7 @@ impl Project {
     ///
     /// Needed because the program would run on with the one, and changes be made
     /// for the other.
-    pub fn check_part(&mut self, last: &Start, update: Update) -> Result<Update, String> {
+    pub fn check_left_out(&mut self, last: &Start, update: Update) -> Result<Update, String> {
         if !self.sources.has_left_out() || self.is_same_as(last)? {
             return Ok(update);
         }
@@ -279,13 +279,13 @@ impl Project {
     /// `mistakes`: what is wrong with the source that the program has now.
     pub(super) fn forget_behind(&mut self, mistakes: &[Mistake]) {
         if mistakes.iter().all(|one| self.is_known_limit(one)) {
-            self.sources.part.behind.clear();
+            self.sources.left_out.behind.clear();
         }
     }
 
     /// `mistakes`: those of the first update.
     pub(super) fn note_limits(&mut self, mistakes: &[Mistake]) {
-        self.sources.part.limits = mistakes.iter().filter(|one| one.is_limit).cloned().collect();
+        self.sources.left_out.limits = mistakes.iter().filter(|one| one.is_limit).cloned().collect();
     }
 
     /// Whether what `update` found can come from a crate that was left out.
@@ -293,15 +293,22 @@ impl Project {
         if !self.sources.has_left_out() || !self.is_started {
             return false;
         }
+        self.has_doubtful_mistake(mistakes, broken) || self.sources.may_lack(used) || self.sources.has_new_import()
+    }
+
+    /// Whether one of the mistakes may be none once all crates are there.
+    fn has_doubtful_mistake(&self, mistakes: &[Mistake], broken: &Broken) -> bool {
         let new: Vec<&Mistake> = mistakes.iter().filter(|one| !self.is_known_limit(one)).collect();
+        if new.is_empty() {
+            return false;
+        }
         // How a file is written has nothing to do with crates.
-        let real: Vec<Mistake> = if new.is_empty() { Vec::new() } else { self.sources.mistakes_before(Vec::new(), broken.clone()) };
-        let is_same = |one: &Mistake, other: &Mistake| (&one.file, one.line, one.column, &one.text) == (&other.file, other.line, other.column, &other.text);
-        !new.iter().all(|one| real.iter().any(|other| is_same(one, other))) || self.sources.may_lack(used) || self.sources.has_new_import()
+        let certain: Vec<Mistake> = self.sources.mistakes_before(Vec::new(), broken.clone());
+        new.iter().any(|one| certain.iter().all(|other| one.place() != other.place()))
     }
 
     /// Whatever line it is in now.
     fn is_known_limit(&self, mistake: &Mistake) -> bool {
-        self.sources.part.limits.iter().any(|one| mistake.is_limit && (&one.function, &one.text) == (&mistake.function, &mistake.text))
+        self.sources.left_out.limits.iter().any(|one| mistake.is_limit && (&one.function, &one.text) == (&mistake.function, &mistake.text))
     }
 }

@@ -20,7 +20,7 @@ use rinko_player::message::{Change, FromPlayer, ToPlayer, end_of_output};
 
 use super::outcome::{Ended, Outcome};
 use super::spare::Taken;
-use crate::player::{Player, Said};
+use crate::player::{Frame, Player, Said};
 use crate::project::{Test, TestCode};
 
 /// How long a new player may take to put the code in its place.
@@ -84,7 +84,7 @@ struct Program {
     spare: Option<Taken>,
     code: TestCode,
     /// The messages with all of it, written once for all of its players.
-    frames: OnceLock<Vec<Vec<u8>>>,
+    frames: OnceLock<Vec<Frame>>,
     queue: Mutex<Queue>,
 }
 
@@ -208,6 +208,8 @@ impl Program {
             return left.max(WORTH_A_START);
         }
         let start: Duration = if queue.spare_count == 0 { USUAL_START } else { Duration::ZERO };
+        // With one more, all is done after `(left + start) / (count + 1)`, in
+        // place of `left / count`.
         let gain: Duration = left.saturating_sub(start * count) / (count * (count + 1));
         if gain < WORTH_A_START { Duration::ZERO } else { gain }
     }
@@ -235,11 +237,11 @@ impl Program {
 }
 
 /// Each change as the bytes that a player reads.
-pub fn frames_of(changes: Vec<Change>) -> Vec<Vec<u8>> {
+pub fn frames_of(changes: Vec<Change>) -> Vec<Frame> {
     let frame = |change: Change| {
         let mut frame: Vec<u8> = Vec::new();
         write_frame(&mut frame, &ToPlayer::Change(change)).expect("memory takes all that is written to it");
-        frame
+        Frame::new(frame)
     };
     changes.into_iter().map(frame).collect()
 }
@@ -254,7 +256,7 @@ pub struct TestPlayer {
 
 impl TestPlayer {
     /// `is_over`: nobody needs it any more.
-    pub fn start(place: &Place, frames: &[Vec<u8>], is_over: &dyn Fn() -> bool) -> Result<TestPlayer, String> {
+    pub fn start(place: &Place, frames: &[Frame], is_over: &dyn Fn() -> bool) -> Result<TestPlayer, String> {
         let words = |why: io::Error| why.to_string();
         let Place { player, folder, env } = place;
         // One pipe for both, as a terminal has them: in the order of the
@@ -270,9 +272,9 @@ impl TestPlayer {
     }
 
     /// Puts more code in. After an error it is of no use.
-    pub fn put_in(&mut self, frames: &[Vec<u8>], is_over: &dyn Fn() -> bool) -> Result<(), String> {
+    pub fn put_in(&mut self, frames: &[Frame], is_over: &dyn Fn() -> bool) -> Result<(), String> {
         for frame in frames {
-            self.player.as_mut().ok_or("its player has ended")?.send_frame(frame).map_err(|why| why.to_string())?;
+            self.player.as_mut().ok_or("its player has ended")?.send_frame(frame.clone()).map_err(|why| why.to_string())?;
             let started: Instant = Instant::now();
             loop {
                 match self.said.recv_timeout(TIME_TO_LOOK) {
@@ -298,7 +300,7 @@ impl TestPlayer {
         loop {
             return match self.said.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(Said::Message(FromPlayer::Tested { code, panic, .. })) => Some(Ended::Returned { code, panic, printed: self.printed.until(&end_of_output(number), TIME_TO_PRINT) }),
-                Ok(Said::Message(_)) => continue,
+                Ok(Said::Message(_) | Said::Cut) => continue,
                 Ok(Said::Ended(status)) => Some(Ended::Crashed { code: status.code(), printed: self.printed.all() }),
                 Err(RecvTimeoutError::Disconnected) => Some(Ended::Crashed { code: None, printed: self.printed.all() }),
                 Err(RecvTimeoutError::Timeout) => None,

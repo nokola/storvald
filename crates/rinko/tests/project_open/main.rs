@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime};
 
-use rinko::project::{Last, Options, Project, Start};
+use rinko::project::{Last, Opening, Options, Project, Start};
 use rinko_player::message::Change;
 
 /// As in the program people run.
@@ -18,7 +18,8 @@ fn open(folder: &Path) -> (Start, Vec<(PathBuf, SystemTime)>) {
     let (started, before): (Instant, f32) = (Instant::now(), processor_seconds());
     let steps: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let on_step = |step: &str| steps.lock().unwrap().push(format!("{:6.2} s, {:6.2} s of the processors: {step}", started.elapsed().as_secs_f32(), processor_seconds() - before));
-    let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &on_step).unwrap();
+    let on_opening = |opening: Opening<'_>| if let Opening::Step(step) = opening { on_step(step) };
+    let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &on_opening).unwrap();
     on_step("makes the code");
     let made: usize = project.update().made_count;
     on_step(&format!("done, {made} functions"));

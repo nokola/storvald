@@ -120,6 +120,7 @@ fn bytes_in(folder: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::build_folder::BuildNews;
 
     const DAY: Duration = Duration::from_hours(24);
     const USED: &str = "82250adf0dbdd46f";
@@ -142,7 +143,7 @@ mod tests {
         let units = [format!("x86/debug/build/serde/{USED}/out/libserde.rlib"), format!("x86/debug/build/serde/{OLD}/out/libserde.rlib"), format!("debug/deps/liblog-{OLD}.rlib"), format!("debug/deps/liblog-{NEW}.rlib"), "debug/.cargo-lock".to_string()];
         units.iter().for_each(|unit| write(unit, "12345", unit.contains(NEW).then_some(1)));
         write("said.jsonl", &format!("{{\"filenames\":[\"D:\\\\x86\\\\debug\\\\build\\\\serde\\\\{USED}\\\\out\\\\libserde.rlib\"]}}"), None);
-        let nobody = || panic!("it does not wait");
+        let nobody = |_: BuildNews<'_>| panic!("it does not wait");
         let folder = BuildFolder::at(path.clone(), &nobody);
         folder.note_uses(Path::new("app"), &[path.join("said.jsonl")]).unwrap();
         let note: PathBuf = entries(&path.join(USES)).next().unwrap();

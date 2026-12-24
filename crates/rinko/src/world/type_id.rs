@@ -7,7 +7,7 @@
 //! hash of the same facts.
 //!
 //! WARNING: goes by rustc 1.100 and 1.101. Another version may put in other
-//! facts, and then the two sides differ again. `tests/same_as_rustc/type_ids.rs`
+//! facts, and then the two sides differ again. `tests/same_as_rustc/programs/type_ids.rs`
 //! compares them.
 //!
 //! Follows `impls_ty.rs`, `adt.rs` and `util.rs` of rustc_middle, `ty_kind.rs`

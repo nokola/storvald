@@ -53,15 +53,25 @@ const HANGS_AFTER: Duration = Duration::from_millis(500);
 #[serde(rename_all = "snake_case")]
 enum News {
     Step(String),
+    CargoSays(String),
+    Builds(Built),
     Started {},
     Changed { milliseconds: f32 },
     StartsAgain(StartedAgain),
     ChangesWait(Option<String>),
+    IsBehind(bool),
     Mistakes { all: Vec<Mistake>, is_held: bool },
     Printed { line: String },
     Panicked(Panic),
     Ended { code: Option<i32> },
     Failed(String),
+}
+
+/// How far a build is: so many of its steps are done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct Built {
+    pub done: u32,
+    pub of: u32,
 }
 
 /// A mistake in the project's Rust, or something Rinko cannot run
@@ -120,6 +130,10 @@ pub struct StartedAgain {
 #[derive(Clone, Debug)]
 pub struct Said {
     pub stage: Stage,
+    /// How far cargo is in the step the stage names. `None`: it builds nothing.
+    pub built: Option<Built>,
+    /// What cargo wrote until the program ran, the last lines.
+    pub build_log: VecDeque<String>,
     /// The program ran at least once.
     pub has_run: bool,
     /// When it began to run, with the code it has now or with older one.
@@ -131,6 +145,9 @@ pub struct Said {
     /// What Rinko is at while the program runs already, with the code it had
     /// when it ran last: a change waits until that is done. `None`: it goes in.
     pub changes_wait: Option<String>,
+    /// The program got a change a while ago, and has not put it in: it stands
+    /// still.
+    pub is_behind: bool,
     /// How long Rinko took to make the last change that is in the program.
     pub change_ms: Option<f32>,
     /// The program started again for the last change. `None`: it ran on.
@@ -151,7 +168,7 @@ pub struct Said {
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
+        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
     }
 }
 
@@ -163,7 +180,9 @@ impl Heard for Said {
     fn take(&mut self, line: &str) {
         let Ok(news) = serde_json::from_str::<News>(line) else { return };
         match news {
-            News::Step(step) => self.stage = Stage::Prepares(step),
+            News::Step(step) => (self.stage, self.built) = (Stage::Prepares(step), None),
+            News::CargoSays(line) => keep_line(&mut self.build_log, line),
+            News::Builds(built) => self.built = Some(built),
             News::Started {} => self.program_starts(),
             News::StartsAgain(started_again) => {
                 self.program_starts();
@@ -181,9 +200,10 @@ impl Heard for Said {
                 self.change_ms = Some(milliseconds);
             }
             News::ChangesWait(step) => self.changes_wait = step,
+            News::IsBehind(is_behind) => self.is_behind = is_behind,
             // What is still wrong is said again after it.
             News::Mistakes { all, is_held } => (self.mistakes, self.is_held, self.trouble) = (all, is_held, None),
-            News::Printed { line } => self.keep_line(line),
+            News::Printed { line } => keep_line(&mut self.lines, line),
             News::Panicked(panic) => self.panic = Some(panic),
             News::Ended { code } => self.stage = Stage::Ended(code),
             News::Failed(why) => self.trouble = Some(why),
@@ -191,10 +211,7 @@ impl Heard for Said {
     }
 
     fn keep_line(&mut self, line: String) {
-        if self.lines.len() == LINES_KEPT {
-            self.lines.pop_front();
-        }
-        self.lines.push_back(line);
+        keep_line(&mut self.lines, line);
     }
 
     fn end(&mut self) {
@@ -215,10 +232,20 @@ impl Said {
             self.runs_since = Some(Instant::now());
         }
         self.has_run = true;
+        self.built = None;
+        self.build_log.clear();
         self.change_ms = None;
         self.panic = None;
         self.trouble = None;
     }
+}
+
+/// Adds a line to the last `LINES_KEPT`.
+fn keep_line(lines: &mut VecDeque<String>, line: String) {
+    if lines.len() == LINES_KEPT {
+        lines.pop_front();
+    }
+    lines.push_back(line);
 }
 
 /// Whether the program answers what it is sent: a move of the mouse, a key, a
@@ -490,6 +517,7 @@ mod tests {
         assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reads the source")));
         waits.take(r#"{"changes_wait":null}"#);
         assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
+        assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);
         assert_eq!(said(&["Compiling moon", r#"{"new_news":1}"#]).stage, Stage::Prepares(String::new()), "passed over");
     }
 

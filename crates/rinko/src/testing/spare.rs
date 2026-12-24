@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::players::{Place, TestPlayer, frames_of};
+use crate::player::Frame;
 use crate::project::{HeldCode, TestCode};
 
 /// How many of them there are, for all programs. Each takes about as much
@@ -34,7 +35,7 @@ pub struct Spares {
 /// Spare players for a round, and what they lack for it.
 pub struct Taken {
     players: Mutex<Vec<Coming>>,
-    lacks: Vec<Vec<u8>>,
+    lacks: Vec<Frame>,
 }
 
 impl Spares {
@@ -43,12 +44,12 @@ impl Spares {
         let held: HeldCode = code.held();
         let (says, players): (Vec<_>, Vec<Coming>) = (0..count).map(|_| mpsc::channel()).unzip();
         let (reads, reads_code) = mpsc::channel::<()>();
-        let started_at: Place = place.clone();
+        let of_players: Place = place.clone();
         std::thread::spawn(move || {
-            let frames: Arc<Vec<Vec<u8>>> = Arc::new(frames_of(code.changes()));
+            let frames: Arc<Vec<Frame>> = Arc::new(frames_of(code.changes()));
             drop((code, reads));
             for say in says {
-                let (place, frames): (Place, Arc<Vec<Vec<u8>>>) = (started_at.clone(), frames.clone());
+                let (place, frames): (Place, Arc<Vec<Frame>>) = (of_players.clone(), frames.clone());
                 // An error: nobody waits for it any more.
                 std::thread::spawn(move || _ = say.send(TestPlayer::start(&place, &frames, &|| false)));
             }
@@ -68,7 +69,11 @@ impl Spares {
 
     /// `None`: they are of no use for it.
     pub fn take_for(self, place: &Place, code: &TestCode) -> Option<Taken> {
-        (self.place == *place && code.can_follow(&self.held)).then(|| Taken { lacks: frames_of(code.since(&self.held).into_iter().collect()), players: Mutex::new(self.players) })
+        if self.place != *place || !code.can_follow(&self.held) {
+            return None;
+        }
+        let lacks: Vec<Frame> = frames_of(code.since(&self.held).into_iter().collect());
+        Some(Taken { players: Mutex::new(self.players), lacks })
     }
 }
 

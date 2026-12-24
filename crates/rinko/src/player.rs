@@ -4,16 +4,24 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rinko_player::encode::{read_frame, write_frame};
+use rinko_player::handles::second_handle;
 use rinko_player::message::{Change, FromPlayer, ToPlayer, WHERE, greeting};
+
+/// A message as the bytes that `write_frame` made of it. Shared, because the
+/// players of a round of tests all get the same code.
+pub type Frame = Arc<Vec<u8>>;
 
 /// A player that runs.
 pub struct Player {
-    to: TcpStream,
+    /// To the thread that writes to it.
+    frames: Sender<Frame>,
+    connection: TcpStream,
     /// Shared with the thread that waits for its end.
     child: Arc<Mutex<Child>>,
 }
@@ -22,12 +30,19 @@ pub struct Player {
 #[derive(Debug)]
 pub enum Said {
     Message(FromPlayer),
+    /// The connection with it is gone, and it runs on. It is ended, and `Ended`
+    /// comes next.
+    Cut,
     /// The process ended: nothing else comes.
     Ended(ExitStatus),
 }
 
 /// A program that has not said hello by then never will.
 const TIME_TO_START: Duration = Duration::from_secs(20);
+
+/// How long a program whose connection is gone may take to end by itself: one
+/// with a window saves meanwhile what its user made.
+const TIME_TO_END: Duration = Duration::from_secs(3);
 
 impl Player {
     /// Starts the program. `command`: with the player's path, and whatever
@@ -47,22 +62,35 @@ impl Player {
                 return Err(if words.is_empty() { why } else { io::Error::other(format!("{why}\n{words}")) });
             }
         };
-        let mut from: TcpStream = stream.try_clone()?;
+        let (mut from, mut to): (TcpStream, TcpStream) = (second_handle(&stream)?, second_handle(&stream)?);
         let child: Arc<Mutex<Child>> = Arc::new(Mutex::new(child));
         let watched: Arc<Mutex<Child>> = child.clone();
         thread::Builder::new().name("player".into()).spawn(move || {
             while let Ok(Some(message)) = read_frame::<FromPlayer>(&mut from) {
                 on_said(Said::Message(message));
             }
-            // The connection ends a moment before the process does.
+            // It ends a moment before the process does.
+            let gone: Instant = Instant::now();
+            let mut is_cut: bool = false;
             loop {
-                if let Ok(Some(status)) = watched.lock().unwrap().try_wait() {
+                let mut child = watched.lock().unwrap();
+                if let Ok(Some(status)) = child.try_wait() {
                     return on_said(Said::Ended(status));
                 }
+                if !is_cut && gone.elapsed() > TIME_TO_END {
+                    is_cut = true;
+                    _ = child.kill();
+                    on_said(Said::Cut);
+                }
+                drop(child);
                 thread::sleep(Duration::from_millis(5));
             }
         })?;
-        Ok(Player { to: stream, child })
+        // On a thread, because a program that stands still reads nothing: whoever
+        // sends would stand still too.
+        let (frames, waiting) = mpsc::channel::<Frame>();
+        thread::Builder::new().name("to player".into()).spawn(move || waiting.into_iter().all(|frame| to.write_all(&frame).is_ok()))?;
+        Ok(Player { frames, connection: stream, child })
     }
 
     /// What the program prints, where `command` had it piped. The second call
@@ -72,15 +100,17 @@ impl Player {
         (child.stdout.take(), child.stderr.take())
     }
 
-    /// An error means that the player is gone: `Said::Ended` tells how.
+    /// Returns at once. An error means that the player is gone: `Said::Ended`
+    /// tells how.
     pub fn send(&mut self, message: &ToPlayer) -> io::Result<()> {
-        write_frame(&mut self.to, message)
+        let mut frame: Vec<u8> = Vec::new();
+        write_frame(&mut frame, message)?;
+        self.send_frame(Frame::new(frame))
     }
 
-    /// Sends a message that `write_frame` has written already: for several
-    /// players that get the same.
-    pub fn send_frame(&mut self, frame: &[u8]) -> io::Result<()> {
-        self.to.write_all(frame)
+    /// `send` for a message that is written already.
+    pub fn send_frame(&mut self, frame: Frame) -> io::Result<()> {
+        self.frames.send(frame).map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
     pub fn change(&mut self, change: Change) -> io::Result<()> {
@@ -115,7 +145,7 @@ impl Player {
 impl Drop for Player {
     /// A program must not stay behind when Rinko ends by a panic.
     fn drop(&mut self) {
-        let _ = self.to.shutdown(std::net::Shutdown::Both);
+        let _ = self.connection.shutdown(std::net::Shutdown::Both);
     }
 }
 

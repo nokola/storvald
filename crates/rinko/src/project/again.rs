@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use base_db::all_crates;
 use rustc_hash::FxHashSet;
 
-use super::asked::Asked;
+use super::answers::Answers;
 use super::crates::Crates;
 use super::crates_built::CratesBuilt;
 use super::files::{self, Known, LiveTexts};
@@ -86,7 +86,7 @@ impl Sources {
         if !std::mem::take(&mut self.crates.may_differ) {
             return false;
         }
-        let have_changed: bool = !self.asked.still_holds() || [Some(self.player.note.as_path()), self.prepared.note()].into_iter().flatten().any(|note| !written::files_hold(note));
+        let have_changed: bool = !self.answers.still_holds() || [Some(self.player.note.as_path()), self.prepared.note()].into_iter().flatten().any(|note| !written::files_hold(note));
         if !have_changed && self.crates.failed.take().is_some() {
             // Put back as it was.
             self.take_wrong(&self.manifest(), Vec::new());
@@ -122,7 +122,7 @@ impl Sources {
             }
         };
         self.take_wrong(&self.manifest(), Vec::new());
-        if built.asked.rust != self.asked.rust {
+        if built.answers.rust != self.answers.rust {
             return Err("it is built with another Rust now".into());
         }
         let new_player: Option<String> = compiled.map(|compiled| {
@@ -131,19 +131,19 @@ impl Sources {
         });
         self.crates = CratesState::new(&built);
         let known: Crates = self.crates_read();
-        let before: Asked = std::mem::replace(&mut self.asked, built.asked);
+        let before: Answers = std::mem::replace(&mut self.answers, built.answers);
         (self.metadata, self.player, self.prepared) = (built.metadata, built.player, built.prepared);
-        self.is_asked_anew = true;
+        self.are_answers_new = true;
         self.put_crates(&known, self.places_after(&before.crates))?;
         Ok(new_player)
     }
 
     /// Gives rust-analyzer the crates as cargo and the build scripts have them
-    /// now. `known`: those it has. `places`: which to read (`Part`).
+    /// now. `known`: those it has. `places`: which to read (`LeftOut`).
     ///
     /// An error: the project has to be opened anew.
     pub(super) fn put_crates(&mut self, known: &Crates, places: Option<Vec<u32>>) -> Result<(), String> {
-        let crates: Crates = self.asked.crates.only(places.as_deref()).into_owned();
+        let crates: Crates = self.answers.crates.only(places.as_deref()).into_owned();
         self.load_crates(known, &crates, true)?;
         prime::prime(&self.loaded.db, &all_crates(&self.loaded.db), false);
         self.set_places(places);
@@ -161,7 +161,7 @@ impl Sources {
         // editor has it.
         let is_written = |path: &Path| self.prepared.scripts.values().any(|script| files::is_in(path, &script.out_dir));
         let texts: LiveTexts = self.loaded.files.live().filter(|(_, path)| !is_written(path)).map(|(id, path)| (path.to_path_buf(), db_text(&self.loaded.db, id).to_string())).collect();
-        let known = Known { live: Some(&texts), has_new_live, library: self.asked.library_for(&self.player.program), crates: Some(known) };
+        let known = Known { live: Some(&texts), has_new_live, library: self.answers.library_for(&self.player.program), crates: Some(known) };
         let before = Before { db: std::mem::take(&mut self.loaded.db), files: std::mem::take(&mut self.loaded.files), macros: self.loaded.macros.take() };
         self.loaded = load::load(before, crates, &self.metadata, &self.prepared, None, &known)?;
         Ok(())

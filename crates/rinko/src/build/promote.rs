@@ -18,7 +18,7 @@ use rustc_type_ir::inherent::{IntoKind, Ty as _};
 use syntax::ast::{AstNode as _, HasAttrs as _};
 
 use super::names::Meaning;
-use super::places::Spot;
+use super::places::OpenPlace;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
 
@@ -33,7 +33,7 @@ enum Obstacle {
 
 impl<'db> Builder<'db> {
     /// Of a `&place`: when the value the place is in is a constant expression,
-    /// makes it apart, and `promoted_spot` knows it from then on. Gives its
+    /// makes it apart, and `promoted_place` knows it from then on. Gives its
     /// number in `Built::promoted` if the place is all of it.
     pub fn promote(&mut self, place: Adjusted, mutability: Mutability) -> Done<Option<u32>> {
         let Some(value) = self.borrowed_value(place)? else { return Ok(None) };
@@ -60,7 +60,7 @@ impl<'db> Builder<'db> {
     }
 
     /// Where the value of an expression is that `promote` made apart.
-    pub fn promoted_spot(&mut self, expr: Adjusted) -> Option<Spot<'db>> {
+    pub fn promoted_place(&mut self, expr: Adjusted) -> Option<OpenPlace<'db>> {
         let index: u32 = *self.promoted_exprs.get(&expr)?;
         Some(self.promoted_memory(index, self.type_of(expr), Mutability::Not))
     }

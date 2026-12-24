@@ -45,6 +45,7 @@ mod cleanup;
 pub mod compiled;
 mod connection;
 pub mod encode;
+pub mod handles;
 pub mod helpers;
 mod links;
 mod loader;

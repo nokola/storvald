@@ -2,11 +2,31 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 
 use serde_json::Value;
+
+/// What cargo is at, for a person who waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CargoNews<'a> {
+    /// `Compiling serde v1.0.228`, or a line of a mistake.
+    Line(&'a str),
+    /// So many of its steps are done.
+    Built { done: u32, of: u32 },
+}
+
+impl fmt::Display for CargoNews<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CargoNews::Line(line) => f.write_str(line),
+            CargoNews::Built { done, of } => write!(f, "{done} of {of}"),
+        }
+    }
+}
 
 /// What `rustc -vV` said, by the folder it was asked in.
 static KNOWN: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
@@ -50,6 +70,16 @@ pub fn cargo_program() -> OsString {
 /// What the command prints. When it fails: what it says about it.
 pub fn output_of(command: &mut Command) -> Result<String, String> {
     let output: Output = run(command)?;
+    text_of(command, output)
+}
+
+/// `output_of` a cargo that tells what it is at.
+pub fn output_telling(command: &mut Command, on_news: &dyn Fn(CargoNews<'_>)) -> Result<String, String> {
+    let output: Output = run_telling(command, on_news)?;
+    text_of(command, output)
+}
+
+fn text_of(command: &Command, output: Output) -> Result<String, String> {
     // `cargo`, wherever it lies: `mistakes::of_cargo` leaves this line out.
     let name: String = Path::new(command.get_program()).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     if !output.status.success() {
@@ -62,13 +92,100 @@ pub fn output_of(command: &mut Command) -> Result<String, String> {
 /// of its own gets a second try, with fewer things at once: what was built
 /// until then is there already.
 pub fn run(command: &mut Command) -> Result<Output, String> {
-    let output: Output = command.stdin(Stdio::null()).output().map_err(|why| not_started(command, &why))?;
+    run_with(command, &|command| command.output())
+}
+
+/// `run` for a cargo that tells what it is at.
+pub fn run_telling(command: &mut Command, on_news: &dyn Fn(CargoNews<'_>)) -> Result<Output, String> {
+    // Else it shows how far it is only in a terminal. Wide enough for any
+    // number of crates.
+    command.env("CARGO_TERM_PROGRESS_WHEN", "always").env("CARGO_TERM_PROGRESS_WIDTH", "100");
+    run_with(command, &|command| {
+        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let (mut stdout, mut stderr) = (child.stdout.take().expect("it is piped"), child.stderr.take().expect("it is piped"));
+        std::thread::scope(|scope| {
+            let printed = scope.spawn(move || {
+                let mut printed: Vec<u8> = Vec::new();
+                stdout.read_to_end(&mut printed).map(|_| printed)
+            });
+            let mut told = Told { on_news, line: Vec::new(), is_returned: false, said: Vec::new(), last: (0, 0) };
+            let mut part: [u8; 4096] = [0; 4096];
+            loop {
+                match stderr.read(&mut part)? {
+                    0 => break,
+                    count => part[..count].iter().for_each(|byte| told.take(*byte)),
+                }
+            }
+            let stdout: Vec<u8> = printed.join().expect("reading does not panic")?;
+            Ok(Output { status: child.wait()?, stdout, stderr: told.end() })
+        })
+    })
+}
+
+fn run_with(command: &mut Command, run: &dyn Fn(&mut Command) -> std::io::Result<Output>) -> Result<Output, String> {
+    let output: Output = run(command.stdin(Stdio::null())).map_err(|why| not_started(command, &why))?;
     if output.status.success() || !has_no_reason(&String::from_utf8_lossy(&output.stderr)) {
         return Ok(output);
     }
     let half: usize = std::thread::available_parallelism().map_or(1, |all| all.get() / 2).max(1);
     command.env("CARGO_BUILD_JOBS", half.to_string());
-    command.output().map_err(|why| not_started(command, &why))
+    run(command).map_err(|why| not_started(command, &why))
+}
+
+/// Tells what cargo writes on its error output as it comes, and keeps it, but
+/// for how far it is: that ends with a `\r` alone, and the next words are over
+/// it.
+struct Told<'a> {
+    on_news: &'a dyn Fn(CargoNews<'_>),
+    line: Vec<u8>,
+    /// `line` ends with a `\r`.
+    is_returned: bool,
+    said: Vec<u8>,
+    /// What `CargoNews::Built` said last: cargo writes it again at each crate.
+    last: (u32, u32),
+}
+
+impl Told<'_> {
+    fn take(&mut self, byte: u8) {
+        match byte {
+            b'\n' => {
+                self.is_returned = false;
+                let line: String = String::from_utf8_lossy(&self.line).trim().to_string();
+                if !line.is_empty() {
+                    (self.on_news)(CargoNews::Line(&line));
+                }
+                self.said.append(&mut self.line);
+                self.said.push(b'\n');
+            }
+            b'\r' => {
+                self.is_returned = true;
+                if let Some((done, of)) = built_in(&String::from_utf8_lossy(&self.line)).filter(|now| *now != self.last) {
+                    self.last = (done, of);
+                    (self.on_news)(CargoNews::Built { done, of });
+                }
+            }
+            _ => {
+                if std::mem::take(&mut self.is_returned) {
+                    self.line.clear();
+                }
+                self.line.push(byte);
+            }
+        }
+    }
+
+    fn end(mut self) -> Vec<u8> {
+        if !self.is_returned {
+            self.said.append(&mut self.line);
+        }
+        self.said
+    }
+}
+
+/// How far cargo is: `Building [=====>    ] 120/287: serde, wgpu(build)`.
+fn built_in(line: &str) -> Option<(u32, u32)> {
+    let (_, rest) = line.trim_start().strip_prefix("Building [")?.split_once("] ")?;
+    let (done, of) = rest.split([':', ' ']).next()?.split_once('/')?;
+    Some((done.parse().ok()?, of.parse().ok()?))
 }
 
 /// Why a command did not start.
@@ -118,6 +235,18 @@ mod tests {
     fn a_failure_names_cargo_and_not_its_place() {
         let said: String = output_of(Command::new(env!("CARGO")).arg("no-such-command")).unwrap_err();
         assert!(said.starts_with("`cargo` failed:\nerror: no such command"), "{said}");
+    }
+
+    /// Red when the bar that cargo draws ends up in what it says is wrong.
+    #[test]
+    fn what_cargo_writes_is_told_as_it_comes() {
+        let news = std::cell::RefCell::new(Vec::new());
+        let on_news = |of_cargo: CargoNews<'_>| news.borrow_mut().push(of_cargo.to_string());
+        let mut told = Told { on_news: &on_news, line: Vec::new(), is_returned: false, said: Vec::new(), last: (0, 0) };
+        let written = "    Fetch [=>         ] 12.4%, 1.2MiB/s   \r   Compiling log v0.4.0\n    Building [>          ] 0/3: log       \r    Building [===>       ] 1/3: log, serde   \r    Building [===>       ] 1/3: serde      \rerror: no\r\n  --> src/lib.rs:1:1\n\nlast\n    Building [==========>] 3/3: app   \r";
+        written.bytes().for_each(|byte| told.take(byte));
+        assert_eq!(String::from_utf8(told.end()).unwrap(), "   Compiling log v0.4.0\nerror: no\n  --> src/lib.rs:1:1\n\nlast\n");
+        assert_eq!(news.into_inner(), ["Compiling log v0.4.0", "0 of 3", "1 of 3", "error: no", "--> src/lib.rs:1:1", "last", "3 of 3"]);
     }
 
     #[test]

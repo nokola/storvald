@@ -30,6 +30,8 @@ $space = #05060B
 $caretLine = #FFFFFF0D
 // What is wrong: a file's mistake.
 $warn = #F2B35A
+// Why something can't be done at all.
+$wrong = #FF7B72
 
 // What a right click opens, as the boxes over a page look. The line that Enter
 // takes, which the mouse picks too, looks as a picked row does.

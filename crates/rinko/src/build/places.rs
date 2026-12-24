@@ -14,12 +14,13 @@ use super::names::Meaning;
 use super::{Adjusted, Builder, Done};
 use crate::steps::*;
 
-/// A place that may start at a variable of the function around a closure.
+/// A place that may start at a variable of the function around a closure:
+/// `settle` says where it is.
 ///
 /// Needed because a closure may hold only a part of the variable: which one is
 /// known once the whole path is.
 #[derive(Clone, Debug)]
-pub struct Spot<'db> {
+pub struct OpenPlace<'db> {
     pub base: Base,
     pub path: SmallVec<[Part<'db>; 4]>,
 }
@@ -30,12 +31,12 @@ pub enum Base {
     Captured(BindingId),
 }
 
-impl<'db> Spot<'db> {
-    pub fn of(local: LocalId) -> Spot<'db> {
-        Spot { base: Base::Local(local), path: SmallVec::new() }
+impl<'db> OpenPlace<'db> {
+    pub fn of(local: LocalId) -> OpenPlace<'db> {
+        OpenPlace { base: Base::Local(local), path: SmallVec::new() }
     }
 
-    pub fn then(mut self, part: Part<'db>) -> Spot<'db> {
+    pub fn then(mut self, part: Part<'db>) -> OpenPlace<'db> {
         self.path.push(part);
         self
     }
@@ -54,45 +55,45 @@ pub enum Use {
 impl<'db> Builder<'db> {
     /// The place of a whole expression.
     pub fn place(&mut self, expr: Adjusted, when: Use) -> Done<Place<'db>> {
-        let spot: Spot<'db> = self.spot(expr, when)?;
-        self.settle(&spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))
+        let open: OpenPlace<'db> = self.open_place(expr, when)?;
+        self.settle(&open).ok_or_else(|| self.refuse("a variable its closure does not hold"))
     }
 
     /// As `place`, and still without an answer where a closure holds none of
     /// it: `let _ = x;` in a closure uses nothing of `x`.
-    pub fn spot(&mut self, expr: Adjusted, when: Use) -> Done<Spot<'db>> {
-        self.at(expr.id, |builder| builder.find_spot(expr, when))
+    pub fn open_place(&mut self, expr: Adjusted, when: Use) -> Done<OpenPlace<'db>> {
+        self.at(expr.id, |builder| builder.find_open_place(expr, when))
     }
 
-    fn find_spot(&mut self, expr: Adjusted, when: Use) -> Done<Spot<'db>> {
+    fn find_open_place(&mut self, expr: Adjusted, when: Use) -> Done<OpenPlace<'db>> {
         if expr.count > 0 {
             return match self.adjustments(expr.id)[expr.count - 1].kind {
-                Adjust::Deref(None) => Ok(self.spot(expr.without_last(), when)?.then(Part::Deref)),
+                Adjust::Deref(None) => Ok(self.open_place(expr.without_last(), when)?.then(Part::Deref)),
                 Adjust::Deref(Some(OverloadedDeref(mutability))) => {
                     self.overloaded_deref(expr.without_last(), mutability)
                 }
-                Adjust::NeverToAny | Adjust::Borrow(_) | Adjust::Pointer(_) => self.temporary_spot(expr),
+                Adjust::NeverToAny | Adjust::Borrow(_) | Adjust::Pointer(_) => self.temporary_place(expr),
             };
         }
         match &self.store[expr.id] {
             Expr::Path(path) => match self.meaning(expr.id, path)? {
-                Meaning::Variable(id) => Ok(self.variable_spot(id)),
+                Meaning::Variable(id) => Ok(self.variable_place(id)),
                 Meaning::Static(id) => {
                     let (address, ty) = self.static_address(id, expr.id);
                     let temp: LocalId = self.set_temp(ty, Value::Use(Operand::Constant(address)));
-                    Ok(Spot::of(temp).then(Part::Deref))
+                    Ok(OpenPlace::of(temp).then(Part::Deref))
                 }
-                _ => self.temporary_spot(expr),
+                _ => self.temporary_place(expr),
             },
             &Expr::Field { expr: whole, .. } => {
                 let field: u32 = self.field_index(expr.id)?;
                 let whole = Adjusted::fully(self, whole);
-                Ok(self.spot(whole, when)?.then(Part::Field(field)))
+                Ok(self.open_place(whole, when)?.then(Part::Field(field)))
             }
             &Expr::UnaryOp { expr: pointer, op: UnaryOp::Deref } => {
                 let pointer = Adjusted::fully(self, pointer);
                 match self.infer.method_resolution(expr.id) {
-                    None => Ok(self.spot(pointer, when)?.then(Part::Deref)),
+                    None => Ok(self.open_place(pointer, when)?.then(Part::Deref)),
                     Some((id, args)) => {
                         let pointer: Operand<'db> = self.operand(pointer, Use::Now)?;
                         let span: Span = self.span();
@@ -100,34 +101,34 @@ impl<'db> Builder<'db> {
                     }
                 }
             }
-            &Expr::Index { base, index } => self.index_spot(expr, base, index, when),
-            _ => self.temporary_spot(expr),
+            &Expr::Index { base, index } => self.index_place(expr, base, index, when),
+            _ => self.temporary_place(expr),
         }
     }
 
-    pub fn variable_spot(&mut self, id: BindingId) -> Spot<'db> {
+    pub fn variable_place(&mut self, id: BindingId) -> OpenPlace<'db> {
         if let Some(&(_, reference)) = self.made.by_reference.iter().rfind(|(variable, _)| *variable == id) {
-            return Spot::of(reference).then(Part::Deref);
+            return OpenPlace::of(reference).then(Part::Deref);
         }
         match self.made.variables.get(&id) {
-            Some(&local) => Spot::of(local),
-            None => Spot { base: Base::Captured(id), path: SmallVec::new() },
+            Some(&local) => OpenPlace::of(local),
+            None => OpenPlace { base: Base::Captured(id), path: SmallVec::new() },
         }
     }
 
     /// A value that needs a place: it gets a local, dropped with the other
     /// temporaries around it.
-    fn temporary_spot(&mut self, expr: Adjusted) -> Done<Spot<'db>> {
-        if let Some(spot) = self.promoted_spot(expr) {
-            return Ok(spot);
+    fn temporary_place(&mut self, expr: Adjusted) -> Done<OpenPlace<'db>> {
+        if let Some(open) = self.promoted_place(expr) {
+            return Ok(open);
         }
         let ty: Ty<'db> = self.type_of(expr);
         match self.scope_of_temporary(expr.id) {
             Some(scope) if !self.made.is_constant || self.types.needs_drop(ty) => {
-                Ok(Spot::of(self.temporary(expr, scope)?))
+                Ok(OpenPlace::of(self.temporary(expr, scope)?))
             }
             _ => {
-                let kept: Spot<'db> = self.lasting_memory(ty);
+                let kept: OpenPlace<'db> = self.lasting_memory(ty);
                 let place: Place<'db> = self.settle(&kept).expect("starts at a local");
                 self.write(&place, expr)?;
                 Ok(kept)
@@ -143,7 +144,7 @@ impl<'db> Builder<'db> {
         }
     }
 
-    fn overloaded_deref(&mut self, whole: Adjusted, mutability: Mutability) -> Done<Spot<'db>> {
+    fn overloaded_deref(&mut self, whole: Adjusted, mutability: Mutability) -> Done<OpenPlace<'db>> {
         let held: Ty<'db> = self.type_of(whole);
         let target: Ty<'db> = self.adjustments(whole.id)[whole.count].target.as_ref();
         let place: Place<'db> = self.place(whole, Use::Now)?;
@@ -158,7 +159,7 @@ impl<'db> Builder<'db> {
         held: Ty<'db>,
         target: Ty<'db>,
         mutability: Mutability,
-    ) -> Done<Spot<'db>> {
+    ) -> Done<OpenPlace<'db>> {
         let lang_items = self.types.interner().lang_items();
         let id = match mutability {
             Mutability::Not => lang_items.Deref_deref,
@@ -179,21 +180,21 @@ impl<'db> Builder<'db> {
         args: GenericArgs<'db>,
         operands: Vec<Operand<'db>>,
         target: Ty<'db>,
-    ) -> Done<Spot<'db>> {
+    ) -> Done<OpenPlace<'db>> {
         let lang_items = self.types.interner().lang_items();
         let is_mut: bool = [lang_items.DerefMut_deref_mut, lang_items.IndexMut_index_mut].contains(&Some(id));
         let mutability: Mutability = if is_mut { Mutability::Mut } else { Mutability::Not };
         let to: LocalId = self.new_temp(self.types.reference(target, mutability));
         self.call_at(span, Callee::Function { id, args }, operands, Place::of(to));
-        Ok(Spot::of(to).then(Part::Deref))
+        Ok(OpenPlace::of(to).then(Part::Deref))
     }
 
-    fn index_spot(&mut self, expr: Adjusted, base: ExprId, index: ExprId, when: Use) -> Done<Spot<'db>> {
+    fn index_place(&mut self, expr: Adjusted, base: ExprId, index: ExprId, when: Use) -> Done<OpenPlace<'db>> {
         let index = Adjusted::fully(self, index);
         if let Some(base) = self.builtin_index(base, index) {
             // The base stays in use while the index is worked out.
             let base_use: Use = if self.is_quiet(index)? { when } else { Use::Later };
-            let base: Spot<'db> = self.spot(base, base_use)?;
+            let base: OpenPlace<'db> = self.open_place(base, base_use)?;
             let at: LocalId = match self.variable(index)? {
                 Some(id) if when == Use::Now && self.made.variables.contains_key(&id) && self.made.by_reference.is_empty() => {
                     self.made.variables[&id]

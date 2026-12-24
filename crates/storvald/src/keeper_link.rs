@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use turbodot::handles::second_handle;
 
 use crate::claude_code::{LiveSession, ProgramStart};
 use crate::keeper::{FILE_NAME, FromKeeper, KEEPER, KeeperFile, KeptRun, PROTOCOL, ToKeeper, read_frame, write_frame};
@@ -118,7 +119,7 @@ impl Link {
             (other, _) => return Err(format!("the keeper said {other:?}")),
         };
         stream.set_read_timeout(None).map_err(|e| e.to_string())?;
-        let reader: TcpStream = stream.try_clone().map_err(|e| e.to_string())?;
+        let reader: TcpStream = second_handle(&stream).map_err(|e| e.to_string())?;
         let link: Arc<Link> = Arc::new(Link { to_keeper: Mutex::new(stream), keeper_pid, consoles: Mutex::default(), piped: Mutex::default(), next_line: Mutex::default(), starts: Mutex::default(), attaches: Mutex::default(), lists: Mutex::default(), has_left: AtomicBool::new(false), is_lost: AtomicBool::new(false), handing: Mutex::new(()) });
         let hearing: Arc<Link> = link.clone();
         std::thread::Builder::new().name("storvald-keeper-link".to_string()).spawn(move || hearing.hear(reader)).map_err(|e| e.to_string())?;

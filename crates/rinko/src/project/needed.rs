@@ -22,7 +22,7 @@
 //! the code goes by the trait and by all of the types, the crate is in. The last
 //! rule is for a crate that Rust lets do more.
 //!
-//! What the code goes by after an edit is looked at again (`part`).
+//! What the code goes by after an edit is looked at again (`left_out`).
 
 use std::mem;
 use std::ops::ControlFlow;
@@ -81,7 +81,7 @@ const SMALL_PART: usize = 6;
 
 /// Adds what crates in `needed` lack, where all that one lacks is small.
 ///
-/// Needed for the moment when the others join (`part`): a crate that lacks one
+/// Needed for the moment when the others join (`left_out`): a crate that lacks one
 /// is looked at once more then, with every macro in it.
 fn add_small(loaded: &Loaded, needed: &mut FxHashSet<Crate>) {
     let bytes: FxHashMap<Crate, usize> = bytes_of_crates(loaded);
