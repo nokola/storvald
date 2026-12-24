@@ -1,16 +1,15 @@
-# `slide_frame` at commit 573a5537eccf1b9f0375c7ed4b90b0c9f83344c5: instructions by function, 2915 in all.
+# `slide_frame` at commit b801a23ce0372d4963d762a1a39de7e73e555b04: instructions by function, 2862 in all.
 # A function's own code only: what it calls is counted at the called function.
-394 <turbodot::program::Program<storvald_perf::AppState>>::frame
+394 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 380 <gogo_ui::runtime::Runtime>::tick
 211 <gogo_ui::input::Input>::tell_kept
-204 <gogo_ui::input::Input>::tick
+206 <gogo_ui::input::Input>::tick
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 164 <turbodot::pages::PageUi>::frame
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 119 <gogo_ui::anim::Player>::apply_at
 96 <gogo_ui::runtime::Runtime>::root_pose
-92 __memcmp_avx2_movbe
-84 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+85 __memcmp_avx2_movbe
 72 <gogo_ui::input::Input>::follow_runtime
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats
@@ -26,6 +25,7 @@
 41 <gogo_ui::runtime::Runtime>::is_moving
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
+36 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 34 gogo_ui::anim::ease_in
 12 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 11 <turbodot::pages::PageStack>::get

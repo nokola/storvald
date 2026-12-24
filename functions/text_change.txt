@@ -1,4 +1,4 @@
-# `text_change` at commit 573a5537eccf1b9f0375c7ed4b90b0c9f83344c5: instructions by function, 67209 in all.
+# `text_change` at commit b801a23ce0372d4963d762a1a39de7e73e555b04: instructions by function, 67161 in all.
 # A function's own code only: what it calls is counted at the called function.
 14281 gogo_ui::draw::walk'2
 8086 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -20,7 +20,7 @@
 360 _int_malloc
 345 <gogo_ui::runtime::Resolved>::kind_default_of
 312 <gogo_ui::runtime::Resolved>::follow
-307 <turbodot::program::Program<storvald_perf::AppState>>::frame
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 296 <gogo_ui::runtime::Runtime>::tick
 291 <gogo_ui::layout::Lay>::size_at_flag
 288 <gogo_ui::layout::Lay>::text_extent
@@ -28,7 +28,7 @@
 256 gogo_text::parley_parts::layout_key
 230 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tell_kept
-204 <gogo_ui::input::Input>::tick
+206 <gogo_ui::input::Input>::tick
 204 gogo_ui::draw::own_opacity
 192 <gogo_ui::layout::LookCopy>::follow
 187 <gogo_ui::draw::DrawCache>::emit
@@ -40,7 +40,7 @@
 160 <gogo_ui::runtime::Resolved>::color_by_id
 153 <gogo_ui::layout::LayoutCache>::run
 150 gogo_ui::draw::shows_a_part
-140 <gogo_ui::layout::Lay>::inner_inset
+138 <gogo_ui::layout::Lay>::inner_inset
 136 <gogo_text::TextEngine>::measured_keyed
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 126 gogo_ui::runtime::resolve_into::{closure#47}
@@ -55,7 +55,6 @@
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 93 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::layout::Memo)>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::drain::Drain<gogo_ui::layout::Memo>, <gogo_ui::layout::LayoutCache>::patch::{closure#3}>>
 93 <gogo_ui::runtime::Runtime>::root_pose
-93 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 91 <gogo_ui::runtime::Runtime>::set_text
 84 <gogo_ui::layout::Lay>::shown_text
 84 gogo_ui::draw::clips
@@ -87,6 +86,7 @@
 49 gogo_ui::draw::walk::{closure#2}
 48 <alloc::raw_vec::RawVec<char>>::grow_one
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 43 core::ptr::drop_glue::<gogo_ui::layout::Tables>

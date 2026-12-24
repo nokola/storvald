@@ -1,6 +1,6 @@
-# `mouse_move` at commit 573a5537eccf1b9f0375c7ed4b90b0c9f83344c5: instructions by function, 117548 in all.
+# `mouse_move` at commit b801a23ce0372d4963d762a1a39de7e73e555b04: instructions by function, 117444 in all.
 # A function's own code only: what it calls is counted at the called function.
-16804 gogo_ui::runtime::resolve_into
+16746 gogo_ui::runtime::resolve_into
 15923 gogo_ui::draw::walk'2
 15133 <gogo_ui::page::Page>::kind_default::{closure#0}
 11504 <gogo_ui::runtime::Resolved>::prop_as_written
@@ -32,12 +32,12 @@
 290 <gogo_ui::runtime::Resolved>::follow
 288 <gogo_ui::runtime::Resolved>::color_by_id
 277 gogo_ui::runtime::kind_visual_default
-266 <turbodot::program::Program<storvald_perf::AppState>>::frame
+266 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 230 <gogo_ui::runtime::Runtime>::frame_retained
-227 <gogo_ui::input::Input>::tick
+229 <gogo_ui::input::Input>::tick
 219 gogo_ui::scroll_bar::bars_of
 211 <gogo_ui::input::Input>::tell_kept
 210 gogo_ui::runtime::shown_for_key
@@ -67,8 +67,7 @@
 102 <gogo_ui::input::Input>::hover_sample
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 93 <gogo_ui::runtime::Runtime>::root_pose
-93 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
-83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
+83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample_body
 82 gogo_ui::runtime::compose_anim
 80 <gogo_ui::runtime::Resolved>::slider_value
 74 <gogo_ui::draw::DrawCache>::run
@@ -97,6 +96,7 @@
 49 gogo_ui::draw::walk::{closure#2}
 48 <alloc::vec::Vec<(turbodot::pages::PageId, gogo_ui::input::Event)>>::extend_desugared::<core::iter::adapters::map::Map<gogo_ui::input::EventListIntoIter, <turbodot::pages::PageStack>::hover::{closure#0}>>
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests_body
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
