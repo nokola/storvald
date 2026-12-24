@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 8629798 in all.
+# `dock_bar_step` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 8629707 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -16,7 +16,7 @@
 80080 <gogo_ui::layout::Lay>::inner_inset
 79762 <gogo_ui::layout::Lay>::stack_min'2
 74032 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
-70859 __memcpy_avx_unaligned_erms
+70783 __memcpy_avx_unaligned_erms
 70383 <gogo_ui::runtime::Resolved>::kind_default_of
 66850 <gogo_ui::layout::Lay>::content_min'2
 61615 <gogo_ui::layout::Lay>::size_at_flag
@@ -90,7 +90,7 @@
 975 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 702 gogo_ui::layout::written_rows_kind
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
-483 __memcmp_avx2_movbe
+469 __memcmp_avx2_movbe
 429 <gogo_ui::page::Placement>::write
 414 gogo_ui::layout::list_is_row
 405 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
@@ -99,8 +99,8 @@
 343 <gogo_ui::splitter::Panes>::read
 317 <gogo_ui::layout::Lay>::place_alone
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame
 302 <gogo_ui::input::Input>::drag_splitter
-302 <turbodot::program::Program<storvald_perf::AppState>>::frame
 296 <gogo_ui::runtime::Runtime>::tick
 280 parley::layout::alignment::align::<u16>
 243 <gogo_text::TextEngine>::take_long
@@ -111,7 +111,7 @@
 204 <gogo_ui::input::Input>::tick
 198 <parley::layout::line_break::SubtreeHistory>::current
 196 gogo_ui::draw::walk::{closure#2}
-192 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+186 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 178 gogo_ui::input::is_out_of_sight
 171 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 170 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop

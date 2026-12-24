@@ -1,9 +1,9 @@
-# `leave_and_come_back` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 110968 in all.
+# `leave_and_come_back` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 111001 in all.
 # A function's own code only: what it calls is counted at the called function.
 10595 _int_free_merge_chunk
 7823 free
 7001 <gogo_ui::runtime::Runtime>::tick
-5814 <turbodot::program::Program<storvald_perf::AppState>>::frame
+5793 <turbodot::program::Program<storvald_perf::AppState>>::frame
 4993 gogo_ui::runtime::resolve_into
 4909 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 3673 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
@@ -14,13 +14,13 @@
 2542 __memcpy_avx_unaligned_erms
 2296 <turbodot::pages::PageUi>::frame
 2278 _int_free_chunk
+2127 __memcmp_avx2_movbe
 2056 unlink_chunk.isra.0
-2022 __memcmp_avx2_movbe
 1968 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 1951 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 1855 <gogo_ui::runtime::Runtime>::root_pose
 1689 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
-1443 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+1394 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 1332 core::ptr::drop_glue::<gogo_ui::layout::Tables>
 1305 <turbodot::pages::PageUi>::relayout
 1199 <gogo_ui::anim::Player>::new
@@ -80,8 +80,8 @@
 148 gogo_ui::runtime::compose_anim::{closure#0}
 137 storvald_perf::counts::counted::<storvald_perf::scenarios::leave_and_come_back::{closure#0}>::{closure#0}
 129 <gogo_ui::runtime::Resolved>::override_of_by_id
-126 <turbodot::program::Program<storvald_perf::AppState>>::free
 126 gogo_ui::layout::diff_pairs::<bool>
+124 <turbodot::program::Program<storvald_perf::AppState>>::free
 120 <gogo_ui::runtime::Resolved>::prop_as_written
 120 <turbodot::pages::PageStack>::order_top
 111 core::ptr::drop_glue::<gogo_ui::draw::DrawCache>

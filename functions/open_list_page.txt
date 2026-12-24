@@ -1,7 +1,7 @@
-# `open_list_page` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 1809840 in all.
+# `open_list_page` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 1810072 in all.
 # A function's own code only: what it calls is counted at the called function.
 247715 _int_malloc
-172445 __memcpy_avx_unaligned_erms
+172517 __memcpy_avx_unaligned_erms
 159330 <gogo_ui::runtime::Watchers>::extend
 118851 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -14,7 +14,7 @@
 41300 alloc::fmt::format::format_inner
 33600 core::fmt::write
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-32636 __memcmp_avx2_movbe
+32822 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32500 gogo_ui::runtime::item_refusal
 27623 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -97,11 +97,11 @@
 442 <gogo_ui::input::Input>::tell_kept
 391 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 368 <gogo_ui::input::Input>::touch
-363 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+347 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 336 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
 327 gogo_ui::draw::hit_walk::<false, false>
 321 gogo_ui::draw::hit_under_splitters
-309 <turbodot::program::Program<storvald_perf::AppState>>::make
+299 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
 233 <turbodot::pages::PageStack>::pointer_to
 227 <turbodot::pages::PageUi>::new

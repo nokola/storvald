@@ -1,6 +1,6 @@
-# `open_controls_page` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 184397 in all.
+# `open_controls_page` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 184389 in all.
 # A function's own code only: what it calls is counted at the called function.
-68285 __memcpy_avx_unaligned_erms
+68305 __memcpy_avx_unaligned_erms
 10484 <gogo_ui::tree::PlacedTree>::build
 8701 gogo_ui::runtime::ladder_node::<false>
 7840 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<bool, <alloc::vec::Vec<bool>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>::{closure#0}>::{closure#0}>
@@ -27,7 +27,7 @@
 1286 <core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::page::NodeId>::from_index> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<gogo_ui::page::NodeId, &mut <gogo_ui::runtime::Runtime>::new::{closure#5}>::{closure#0}, core::ops::control_flow::ControlFlow<gogo_ui::page::NodeId>>
 1284 <gogo_ui::zoom::ZoomGlides>::find
 896 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-871 __memcmp_avx2_movbe
+869 __memcmp_avx2_movbe
 648 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 616 <gogo_ui::runtime::Resolved>::gone_by_id
 604 <gogo_ui::anim::Player>::new
@@ -43,11 +43,11 @@
 391 <turbodot::program::Program<storvald_perf::AppState>>::pointer
 384 gogo_ui::draw::hit_walk::<false, false>
 368 <gogo_ui::input::Input>::touch
-363 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+347 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 336 _int_realloc
 321 gogo_ui::draw::hit_under_splitters
-309 <turbodot::program::Program<storvald_perf::AppState>>::make
+299 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
 252 core::slice::memchr::memchr_aligned
 233 <turbodot::pages::PageStack>::pointer_to

@@ -1,6 +1,6 @@
-# `line_typed` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 520756 in all.
+# `line_typed` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 520717 in all.
 # A function's own code only: what it calls is counted at the called function.
-67728 __memcpy_avx_unaligned_erms
+67716 __memcpy_avx_unaligned_erms
 26820 parley::shape::shape_text::<()>
 23489 parley_engine::analysis::analyze_text
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -51,7 +51,7 @@
 2403 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2175 __memcmp_avx2_movbe
+2156 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -144,8 +144,8 @@
 276 <&[u8] as core::convert::AsRef<[u8]>>::as_ref
 270 <fontique::collection::query::QueryState>::clear
 268 <parley::context::LayoutContext<()>>::ranged_builder
-268 <turbodot::program::Program<storvald_perf::AppState>>::frame
 266 <gogo_ui::document::DocumentView>::guess_width
+266 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 261 <parley::layout::line_break::BreakLines<u16>>::reset_line
 260 <parlance::generic_family::GenericFamily>::parse
@@ -181,10 +181,10 @@
 193 <gogo_edit::edit::TextEdit>::change
 192 <gogo_ui::document::DocumentView>::lay_out::{closure#13}
 192 <parlance::script::Script as core::str::traits::FromStr>::from_str
-192 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 192 parley::layout::style_metrics::resolve_style_metrics::<u16>
 187 <gogo_ui::draw::DrawCache>::emit
 186 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
+186 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 186 <turbodot::program::Program<storvald_perf::AppState>>::key
 186 core::slice::memchr::memrchr_aligned
 177 <icu_segmenter::word::WordSegmenter>::as_borrowed

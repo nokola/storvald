@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 539916 in all.
+# `dock_drag_step` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 539915 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff
@@ -28,14 +28,14 @@
 504 <gogo_ui::dock::Dock>::landing_at
 429 <gogo_ui::page::Placement>::write
 326 <gogo_ui::input::Input>::tell_kept
-302 <turbodot::program::Program<storvald_perf::AppState>>::frame
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame
 296 <gogo_ui::runtime::Runtime>::tick
 288 gogo_ui::input::is_out_of_sight
 278 <gogo_ui::input::Input>::drag_tab
 240 <gogo_ui::runtime::Runtime>::frame_retained
 204 <gogo_ui::input::Input>::tick
 199 <gogo_ui::layout::LayoutCache>::patch
-192 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+186 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 164 <turbodot::pages::PageUi>::frame
 153 <gogo_ui::layout::LayoutCache>::run

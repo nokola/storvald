@@ -1,4 +1,4 @@
-# `first_frame_of_list_page_again` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 8344659 in all.
+# `first_frame_of_list_page_again` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 8344782 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -6,7 +6,7 @@
 894444 <gogo_ui::runtime::Resolved>::prop_as_written
 711509 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
-226380 __memcpy_avx_unaligned_erms
+226508 __memcpy_avx_unaligned_erms
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 163295 gogo_ui::runtime::resolve_into
@@ -99,7 +99,7 @@
 495 __rustc::__rust_no_alloc_shim_is_unstable_v2
 408 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
-402 <turbodot::program::Program<storvald_perf::AppState>>::frame
+400 <turbodot::program::Program<storvald_perf::AppState>>::frame
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
@@ -145,7 +145,7 @@
 102 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
 102 <gogo_ui::input::Input>::tick
 88 <turbodot::pages::PageStack>::one_and_other_slots
-87 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+84 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 84 gogo_ui::runtime::copy_repeat_rows
 82 <gogo_ui::layout::LookCopy>::take
 73 <gogo_ui::runtime::Runtime>::end_state_anims

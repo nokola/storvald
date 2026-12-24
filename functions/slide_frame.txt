@@ -1,6 +1,6 @@
-# `slide_frame` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 2913 in all.
+# `slide_frame` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 2908 in all.
 # A function's own code only: what it calls is counted at the called function.
-396 <turbodot::program::Program<storvald_perf::AppState>>::frame
+394 <turbodot::program::Program<storvald_perf::AppState>>::frame
 380 <gogo_ui::runtime::Runtime>::tick
 211 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
@@ -9,8 +9,8 @@
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 119 <gogo_ui::anim::Player>::apply_at
 96 <gogo_ui::runtime::Runtime>::root_pose
-87 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 85 __memcmp_avx2_movbe
+84 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 72 <gogo_ui::input::Input>::follow_runtime
 72 <turbodot::pages::PageUi>::relayout
 69 <turbodot::pages::PageStack>::next_autorepeats

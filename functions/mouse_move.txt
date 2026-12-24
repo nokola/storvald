@@ -1,4 +1,4 @@
-# `mouse_move` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 117499 in all.
+# `mouse_move` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 117494 in all.
 # A function's own code only: what it calls is counted at the called function.
 16746 gogo_ui::runtime::resolve_into
 15923 gogo_ui::draw::walk'2
@@ -32,7 +32,7 @@
 290 <gogo_ui::runtime::Resolved>::follow
 288 <gogo_ui::runtime::Resolved>::color_by_id
 277 gogo_ui::runtime::kind_visual_default
-268 <turbodot::program::Program<storvald_perf::AppState>>::frame
+266 <turbodot::program::Program<storvald_perf::AppState>>::frame
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 240 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
@@ -65,9 +65,9 @@
 108 <gogo_ui::layout::LookCopy>::follow
 107 <gogo_ui::input::Input>::hover_sample
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-96 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 93 <gogo_ui::runtime::Runtime>::root_pose
+93 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample
 82 gogo_ui::runtime::compose_anim
 80 <gogo_ui::runtime::Resolved>::slider_value

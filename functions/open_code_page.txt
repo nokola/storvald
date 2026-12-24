@@ -1,10 +1,10 @@
-# `open_code_page` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 128684089 in all.
+# `open_code_page` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 128771433 in all.
 # A function's own code only: what it calls is counted at the called function.
 52622630 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 23369102 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13875464 __memcmp_avx2_movbe
-5562390 __memcpy_avx_unaligned_erms
+13962888 __memcmp_avx2_movbe
+5562322 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
 3240408 core::slice::memchr::memchr_aligned
 1391079 <gogo_ui::blocks::Blocks>::push_block
@@ -263,10 +263,10 @@
 321 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
 320 <parlance::script::Script as core::str::traits::FromStr>::from_str
 310 <icu_segmenter::word::WordSegmenterBorrowed>::static_to_owned
-309 <turbodot::program::Program<storvald_perf::AppState>>::make
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame
 306 gogo_ui::runtime::declared_value
-302 <turbodot::program::Program<storvald_perf::AppState>>::frame
 300 sysmalloc_mmap
+299 <turbodot::program::Program<storvald_perf::AppState>>::make
 296 <gogo_ui::runtime::Runtime>::tick
 295 <icu_segmenter::word::WordSegmenter>::as_borrowed
 295 gogo_ui::runtime::deref
@@ -304,10 +304,10 @@
 224 <parley::layout::run::Clusters<u16>>::new
 224 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#0}>
 224 <read_fonts::tables::layout::ChainedSequenceContextFormat3>::lookahead_coverage_offsets_byte_range
-223 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 220 <read_fonts::tables::gsub::SingleSubstFormat1>::coverage
 218 gogo_ui::runtime::shown_for_key
 216 <harfrust::ot::lookup::build::Source>::finish::<harfrust::ot::lookup::gsub::LigatureSubst1>
+216 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 215 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
 210 <gogo_ui::document::DocumentView>::new
 210 <hashbrown::map::HashMap<u64, gogo_text::parley_parts::TextPlaces, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert

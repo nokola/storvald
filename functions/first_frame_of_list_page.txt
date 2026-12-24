@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 17173148 in all.
+# `first_frame_of_list_page` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 17169911 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -7,7 +7,7 @@
 711509 gogo_ui::draw::walk'2
 708880 parley::shape::shape_text::<()>
 579190 parley_engine::analysis::analyze_text
-565491 __memcpy_avx_unaligned_erms
+563083 __memcpy_avx_unaligned_erms
 366588 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 338180 harfrust::ot::layout::apply_forward
 311407 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -114,8 +114,8 @@
 20604 <str>::trim_matches::<<char>::is_whitespace>
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
 19392 <fontique::family_name::FamilyNameMap>::get
-19310 __memcmp_avx2_movbe
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+18486 __memcmp_avx2_movbe
 18180 <fontique::collection::query::QueryState>::clear
 17776 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 17650 <gogo_ui::layout::Lay>::pane_slot
@@ -290,8 +290,8 @@
 408 <gogo_ui::runtime::Resolved as core::clone::Clone>::clone_from
 404 <std::time::Instant>::now
 404 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
-402 <turbodot::program::Program<storvald_perf::AppState>>::frame
 400 <<harfrust::ot::lookup::gsub::LigatureSubst1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32)>>::call_once
+400 <turbodot::program::Program<storvald_perf::AppState>>::frame
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
@@ -338,7 +338,7 @@
 102 <gogo_ui::input::Input>::tick
 96 <gogo_ui::runtime::Runtime>::root_pose
 88 <turbodot::pages::PageStack>::one_and_other_slots
-87 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+84 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 84 gogo_ui::runtime::copy_repeat_rows
 82 <gogo_ui::layout::LookCopy>::take
 74 gogo_ui::runtime::compose_anim::{closure#0}

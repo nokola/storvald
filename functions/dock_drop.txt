@@ -1,13 +1,13 @@
-# `dock_drop` at commit a2a20403b6616737f0cc79989e4549d62132dfb8: instructions by function, 2221723 in all.
+# `dock_drop` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 2227332 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 167015 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_as_written
+121486 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
-119526 __memcpy_avx_unaligned_erms
-115844 __memcmp_avx2_movbe
+119494 __memcpy_avx_unaligned_erms
 47645 gogo_ui::draw::walk'2
 43100 <gogo_ui::tree::PlacedTree>::build
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -90,9 +90,9 @@
 324 <gogo_ui::layout::Lay>::placing_parent_kind
 323 <gogo_ui::layout::Lay>::aspect_drive
 318 <gogo_ui::layout::Lay>::place_alone'2
+307 <turbodot::program::Program<storvald_perf::AppState>>::frame
 306 gogo_ui::draw::walk::{closure#3}
 303 <gogo_ui::input::Input>::drag_tab
-302 <turbodot::program::Program<storvald_perf::AppState>>::frame
 299 <gogo_ui::runtime::Runtime>::tick
 288 gogo_ui::input::is_out_of_sight
 286 <gogo_ui::runtime::Runtime>::light_tab
@@ -117,7 +117,7 @@
 198 <gogo_ui::runtime::Resolved>::text_size
 195 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::place_of::{closure#0}>::{closure#0}
 194 <gogo_ui::layout::Lay>::list_fixed_min
-192 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
+186 <turbodot::program::Program<storvald_perf::AppState>>::carry_out_requests
 177 <alloc::vec::splice::Splice<core::iter::adapters::copied::Copied<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>> as core::ops::drop::Drop>::drop
 165 <gogo_ui::draw::DrawCache>::remember
 164 <turbodot::pages::PageUi>::frame
