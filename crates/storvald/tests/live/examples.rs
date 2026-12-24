@@ -6,11 +6,14 @@
 //! rustc makes of the same source. The two pictures that differ are in
 //! `target/pictures`: `built_<name>_<step>.png` and `live_<name>_<step>.png`.
 
+use std::cell::Cell;
+
 use super::*;
 
-/// A program that still moves by then moves without end. Two games of the game
-/// template take 6 seconds each.
-const TIME_TO_REST: Duration = Duration::from_secs(30);
+/// A program that still moves after so many moves without end. A game of the
+/// game template takes 280, and no page of the tour more than 80. Not in
+/// seconds: a busy PC draws fewer frames in each.
+const FRAMES_TO_REST: u32 = 2_000;
 
 /// What a program shows after a step. `None`: it moves without end.
 type Shown = Option<Vec<[u8; 4]>>;
@@ -34,8 +37,11 @@ impl LiveTemplate {
     }
 
     fn picture_at_rest(&mut self, step: usize) -> Shown {
-        let started: Instant = Instant::now();
-        let picture: Picture = self.wait(TIME_TO_REST * 2, |live| is_at_rest(&live.drawn.program) || started.elapsed() > TIME_TO_REST);
+        let frames: Cell<u32> = Cell::new(0);
+        let picture: Picture = self.wait(TIME_TO_START, |live| {
+            frames.update(|count| count + 1);
+            is_at_rest(&live.drawn.program) || frames.get() == FRAMES_TO_REST
+        });
         picture.save_png(&Path::new(REPOSITORY).join(format!("target/pictures/{}_{step}.png", self.name))).expect("the picture is saved");
         is_at_rest(&self.drawn.program).then(|| part_of(&picture, live_rect(&self.drawn.program, LIVE.app)))
     }
@@ -60,6 +66,33 @@ fn different(shown: &[Shown]) -> usize {
     shown.iter().flatten().collect::<std::collections::HashSet<_>>().len()
 }
 
+/// What stands in for this repository around the copies of its examples.
+const AROUND: &str = "target/live-templates/repository";
+
+/// A copy of one of this repository's examples, with what it takes from around
+/// it.
+///
+/// Needed because Storvald writes a `.gitignore` into a project it opens.
+fn example_folder(name: &str) -> PathBuf {
+    copy_of(Path::new("assets/Fonts"), "repository/assets/Fonts");
+    let folder: PathBuf = copy_of(&Path::new("examples").join(name), &format!("repository/examples/{name}"));
+    let read = |file: &str| std::fs::read_to_string(Path::new(REPOSITORY).join(file)).expect("the file is there");
+    let write = |file: &str, text: String| std::fs::write(Path::new(REPOSITORY).join(AROUND).join(file), text).expect("the file can be written");
+    let crates: String = std::path::absolute(Path::new(REPOSITORY).join("crates")).expect("it is there").display().to_string().replace('\\', "/");
+    let manifest: String = format!("examples/{name}/Cargo.toml");
+    write(&manifest, read(&manifest).replace("\"../../crates/", &format!("\"{crates}/")));
+    let of_all: String = read("Cargo.toml");
+    let members: &str = of_all.lines().find(|line| line.starts_with("members = ")).expect("the repository is a workspace");
+    write("Cargo.toml", of_all.replace(members, &format!("members = [\"examples/{name}\"]")));
+    write("Cargo.lock", read("Cargo.lock"));
+    folder
+}
+
+/// The program cargo makes of an example's copy.
+fn example_program(name: &str) -> PathBuf {
+    std::path::absolute(Path::new(REPOSITORY).join(AROUND).join("target/debug").join(name)).expect("it is a path")
+}
+
 /// Every page of the tour, opened from its list, with the first things on it
 /// used.
 #[test]
@@ -70,9 +103,8 @@ fn every_page_of_the_tour_looks_live_as_it_does_built() {
     // each page goes to its first control.
     let on_page = [vec![Key::Tab, Key::Enter], vec![Key::Tab, Key::Enter], vec![Key::Down, Key::Right, Key::Enter], vec![Key::Tab, Key::Tab, Key::Char('x'), Key::Enter], vec![Key::Escape; 4]];
     let steps: Vec<Vec<Key>> = std::iter::repeat_n(on_page, PAGES).flatten().collect();
-    let folder: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("examples/tour")).expect("it is a path");
-    let program: PathBuf = folder.with_file_name("../target/debug/turbodot-example-tour");
-    let built: Vec<Shown> = LiveTemplate::run_built_in(&folder, &program, "built_tour").play(&steps);
+    let folder: PathBuf = example_folder("tour");
+    let built: Vec<Shown> = LiveTemplate::run_built_in(&folder, &example_program("turbodot-example-tour"), "built_tour").play(&steps);
     assert!(different(&built) > PAGES, "only {} different pictures", different(&built));
     let live: Vec<Shown> = LiveTemplate::run_in(folder, "live_tour").play(&steps);
     assert_same(&built, &live, &steps);
@@ -85,9 +117,8 @@ fn the_notes_example_looks_live_as_it_does_built() {
     let typed = |words: &str| words.chars().map(Key::Char).collect::<Vec<Key>>();
     let next: Vec<Key> = vec![Key::Tab, Key::Enter];
     let steps: Vec<Vec<Key>> = (0..6).flat_map(|_| [next.clone(), vec![Key::Tab], typed("Milk, 日本 é"), next.clone(), next.clone(), vec![Key::Escape, Key::Escape]]).collect();
-    let folder: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("examples/notes")).expect("it is a path");
-    let program: PathBuf = folder.with_file_name("../target/debug/notes");
-    let built: Vec<Shown> = LiveTemplate::run_built_in(&folder, &program, "built_notes").play(&steps);
+    let folder: PathBuf = example_folder("notes");
+    let built: Vec<Shown> = LiveTemplate::run_built_in(&folder, &example_program("notes"), "built_notes").play(&steps);
     let live: Vec<Shown> = LiveTemplate::run_in(folder, "live_notes").play(&steps);
     assert_same(&built, &live, &steps);
 }
