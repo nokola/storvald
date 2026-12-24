@@ -24,9 +24,9 @@ pub(crate) enum ToGuest {
     Pictures(NewPictures),
     /// How large the guest is.
     Size(GuestSize),
-    /// The outer program reads `picture` no more once its GPU has raised its
-    /// fence to `after` (0: at once).
-    Free { picture: usize, after: u64 },
+    /// The outer program reads `picture` of the set no more once its GPU has
+    /// raised its fence to `after` (0: at once).
+    Free { set: u32, picture: PictureId, after: u64 },
     /// The outer program took the last picture to show it.
     Seen,
     Pointer(PointerAt),
@@ -35,9 +35,17 @@ pub(crate) enum ToGuest {
     MouseLeft,
     /// `notches` above 0: away from the user.
     Wheel { x_px: f32, y_px: f32, notches: f32, mods: Mods },
+    /// `notches` above 0: to what is at the left.
+    WheelSideways { x_px: f32, y_px: f32, notches: f32 },
     Key { key: Key, mods: Mods },
-    /// Text that comes with no key: from an input method.
+    /// Two fingers on a touchpad went so many times as far apart.
+    Pinch { x_px: f32, y_px: f32, factor: f32 },
+    /// Letters an input method has not decided on yet, in place of those before.
+    Composing(String),
+    /// Text that comes with no key: the letters it has decided on.
     Text(String),
+    /// Files dropped at that place, or pasted (`None`).
+    Files { files: Vec<String>, at_px: Option<(f32, f32)> },
     /// Whether the guest has the keyboard.
     Focused(bool),
     /// As the button of a window that closes it.
@@ -69,6 +77,9 @@ pub(crate) enum FromGuest {
     /// first `heard` counted messages.
     AtRest { heard: u64 },
     Cursor(MouseCursor),
+    /// Where the caret is of what is typed in, from the guest's top left corner:
+    /// its left, top, width and height in device pixels. `None`: nothing is.
+    Caret(Option<[f32; 4]>),
     /// It wants the mouse for itself, with no cursor (`capture_mouse=`).
     HoldsMouse(bool),
     /// It is in a window of its own (true) or inside again.
@@ -79,8 +90,7 @@ pub(crate) enum FromGuest {
 #[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub(crate) struct Drawn {
     pub set: u32,
-    /// Its place in the set.
-    pub picture: usize,
+    pub picture: PictureId,
     pub size: GuestSize,
     /// The guest's GPU is done with it once it has raised its fence to this.
     /// Textures alone.
@@ -90,6 +100,15 @@ pub(crate) struct Drawn {
     pub order: ByteOrder,
     /// The picture shows the first `heard` counted messages.
     pub heard: u64,
+}
+
+/// Which picture of a set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub(crate) enum PictureId {
+    /// One of the textures.
+    Texture(usize),
+    /// The one in memory.
+    Memory,
 }
 
 /// The first of some rows of a picture, and how many there are.
@@ -134,16 +153,12 @@ pub(crate) struct NewPictures {
     /// can grow a little with no new set.
     pub width_px: u32,
     pub height_px: u32,
-    pub kept_in: KeptIn,
-}
-
-/// Where the pictures of a set are, and the name both programs find them by.
-#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
-pub(crate) enum KeptIn {
-    /// Textures of the graphics card, opened through Direct3D 12.
-    TexturesD3d12 { name: String },
-    /// A file that both programs have in their memory.
-    Memory { file: std::path::PathBuf },
+    /// The name of its textures, which Direct3D 12 opens. `None`: it has none,
+    /// and every picture is in memory.
+    pub textures_d3d12: Option<String>,
+    /// The file of the picture in memory, which both programs have mapped. Beside
+    /// textures it is for what the guest's CPU draws until its GPU has started.
+    pub memory: Option<std::path::PathBuf>,
 }
 
 /// One sample of the mouse, a finger or a pen over the guest.

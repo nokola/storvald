@@ -22,9 +22,13 @@
 //! - Three textures both programs have open, on Windows with Direct3D 12
 //!   (`textures_d3d12.rs`). Everywhere else the guest reads its picture back
 //!   and hands it over in memory both programs see (`memory.rs`).
+//! - A guest's first pictures are its CPU's, through that memory: its GPU takes
+//!   half a second to start.
 //! - The guest draws when something moves in it or something was sent to it,
 //!   and not again before the outer program showed that picture: so it keeps
 //!   the outer window's pace.
+// An Android app is inside no other program.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 pub(crate) mod guest;
 pub(crate) mod guest_box;

@@ -67,6 +67,22 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         Some(picture)
     }
 
+    /// One frame drawn on the CPU into the outer program's memory, while the GPU
+    /// has drawn none (`draws_on_cpu`).
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn redraw_cpu_inside(&mut self) {
+        let Some(size) = self.outer_if_inside().and_then(|outer| outer.size_to_draw_on_cpu()) else { return };
+        let Some(picture) = self.draw_on_cpu(size) else { return };
+        if let Some(outer) = self.outer_if_inside() {
+            outer.hand_over_from_cpu(picture.bgrx());
+        }
+        self.keep_cpu_picture(picture);
+    }
+
+    /// An Android app is inside no other program.
+    #[cfg(target_os = "android")]
+    pub(super) fn redraw_cpu_inside(&mut self) {}
+
     /// Draws the frame that was asked for when its turn has come, and sets the
     /// time the loop wakes by itself. Runs when the loop has nothing else to do.
     pub(super) fn draw_inside_if_due(&mut self, event_loop: &ActiveEventLoop) {
@@ -81,12 +97,13 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.redraw();
             self.hold_or_free_the_cursor();
             self.show_the_mouse_cursor();
+            self.tell_caret_to_outer();
             if self.exit_requested {
                 event_loop.exit();
             }
         }
-        if self.idle_wait && let Some(outer) = self.outer_if_inside() {
-            outer.tell_at_rest();
+        if self.idle_wait && let Some(outer) = self.outer.as_mut().filter(|outer| outer.is_inside()) {
+            outer.tell_at_rest(self.gpu_refused);
         }
         let wake_at: Option<Instant> = due_at(self.outer_if_inside()).or_else(|| self.wake_at());
         event_loop.set_control_flow(control_flow_between_frames(cfg!(target_os = "android"), true, wake_at));
@@ -123,7 +140,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             ToGuest::CloseWindow => self.come_back_inside(),
             // The rest is for the box: with a window of its own the program
             // hears that one's mouse and keys.
-            _ if !self.is_inside() => {}
+            input if self.is_inside() => self.take_input(input),
+            _ => {}
+        }
+    }
+
+    /// What the person did over the box.
+    fn take_input(&mut self, input: ToGuest) {
+        match input {
             ToGuest::Pointer(sample) => self.pointer_from_outer(&sample),
             ToGuest::HeldMouse { dx, dy, buttons, mods } => {
                 self.set_mods(mods);
@@ -140,10 +164,33 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                 self.set_mods(mods);
                 self.key_pressed(key, mods);
             }
+            ToGuest::WheelSideways { x_px, y_px, notches } => {
+                self.cursor = PointPx::new(x_px, y_px);
+                self.wheel_turned(notches, 0.0);
+            }
+            ToGuest::Pinch { x_px, y_px, factor } => {
+                self.cursor = PointPx::new(x_px, y_px);
+                self.pinched(factor);
+            }
+            ToGuest::Composing(text) => self.input_method(winit::event::Ime::Preedit(text, None)),
             ToGuest::Text(text) => self.input_method(winit::event::Ime::Commit(text)),
+            ToGuest::Files { files, at_px } => {
+                let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+                self.give_files(&files, at_px.map(|(x_px, y_px)| PointPx::new(x_px, y_px)));
+            }
             ToGuest::Focused(is_focused) => self.set_focused(is_focused),
-            // `Outer` has done its part.
-            ToGuest::Welcome | ToGuest::NotYou | ToGuest::Pictures(_) | ToGuest::Size(_) | ToGuest::Free { .. } | ToGuest::Seen => {}
+            // `Outer` and `take_told` have done their part.
+            _ => {}
+        }
+    }
+
+    /// Tells the outer program where letters are composed: it tells the OS.
+    fn tell_caret_to_outer(&mut self) {
+        let px_per_epx: PxPerEpx = self.px_per_epx();
+        let in_px = |caret: RectEpx| [caret.x, caret.y, caret.w, caret.h].map(|side| (side * px_per_epx).0);
+        let caret: Option<[f32; 4]> = self.ui.program.caret_box().map(in_px);
+        if let Some(outer) = self.outer_if_inside() {
+            outer.tell_caret(caret);
         }
     }
 
@@ -223,5 +270,47 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.cursor_shown = gogo_ui::MouseCursor::Arrow;
         self.is_cursor_held = false;
         self.caret_told = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{NoHooks, SIZE_PX, test_program, test_screen, ui};
+    use super::*;
+    use crate::guest_input::{ForGuest, GuestInput};
+
+    /// What the outer program tells of the person reaches the page: here a page
+    /// that shows a program in its turn, which is told all of it again.
+    #[test]
+    fn what_no_event_tells_goes_from_program_to_program() {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(crate::device::DesktopDevice::new(std::env::temp_dir())), options, test_program(), NoHooks);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        let grid: gogo_ui::NodeId = gogo_ui::NodeName::node(ui::loop_test_page::NAMES.grid);
+        let inner: GuestInput = GuestInput::default();
+        app.ui.program.ui_mut().guest_inputs.set(grid, Some(inner.clone()));
+        let place: RectEpx = app.ui.program.ui().kept.rects()[grid.index()];
+        let px_per_epx: PxPerEpx = app.px_per_epx();
+        let at_px: PointPx = PointEpx { x: place.x + Epx(10.0), y: place.y + Epx(20.0) } * px_per_epx;
+        let (x_px, y_px): (f32, f32) = (at_px.x.0, at_px.y.0);
+        let at: PointEpx = PointEpx::new(10.0, 20.0);
+
+        app.take_input(ToGuest::WheelSideways { x_px, y_px, notches: 2.0 });
+        app.take_input(ToGuest::Pinch { x_px, y_px, factor: 1.5 });
+        let files: Vec<PathBuf> = vec![PathBuf::from("a.png")];
+        app.take_input(ToGuest::Files { files: vec!["a.png".to_string()], at_px: Some((x_px, y_px)) });
+        assert_eq!(inner.take(), [ForGuest::WheelSideways { at, notches: 2.0 }, ForGuest::Pinch { at, factor: 1.5 }, ForGuest::Files { files: files.clone(), at: Some(at) }]);
+        app.take_input(ToGuest::Composing("k".to_string()));
+        app.take_input(ToGuest::Files { files: vec!["a.png".to_string()], at_px: None });
+        assert_eq!((inner.take(), app.ui.program.caret_box()), (Vec::new(), None), "the box has no keyboard");
+
+        app.ui.program.pointer(Touch::mouse(Phase::Down, place.center(), 1.0, Buttons::PRIMARY));
+        app.ui.program.pointer(Touch::mouse(Phase::Up, place.center(), 1.1, Buttons::NONE));
+        app.take_input(ToGuest::Composing("k".to_string()));
+        app.take_input(ToGuest::Text("か".to_string()));
+        app.take_input(ToGuest::Files { files: vec!["a.png".to_string()], at_px: None });
+        assert_eq!(inner.take(), [ForGuest::Composing("k".to_string()), ForGuest::Composed("か".to_string()), ForGuest::Files { files, at: None }]);
+        inner.set_caret(Some(RectEpx { x: Epx(5.0), y: Epx(6.0), w: Epx(1.0), h: Epx(12.0) }));
+        assert_eq!(app.ui.program.caret_box(), Some(RectEpx { x: place.x + Epx(5.0), y: place.y + Epx(6.0), w: Epx(1.0), h: Epx(12.0) }), "where the OS shows its choices");
     }
 }

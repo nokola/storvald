@@ -40,6 +40,9 @@ gogo-text = { path = "../../crates/gogo-text" }
 gogo-wgpu = { path = "../../crates/gogo-wgpu" }
 # Waits for the graphics card the test of a program inside another one asks for.
 pollster = "1.0.1"
+# The device that draws nothing, for the test of a program inside another one
+# with no graphics card.
+wgpu = { package = "turbodot-wgpu", version = "31.0.3", features = ["noop"] }
 # Reads a saved picture back, to check the file against the pixels.
 png = "0.18.1"
 

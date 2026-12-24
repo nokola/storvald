@@ -19,6 +19,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 use crate::Waker;
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
+use crate::guest_input::ForGuest;
 use crate::language::{Language, Languages};
 use crate::load_groups::{Assets, GroupAsks, PictureLoads};
 #[cfg(feature = "gpu")]
@@ -3610,6 +3611,13 @@ impl<A: App> Program<A> {
             None => self.stack.focused(),
         };
         let Some(id) = to else { return false };
+        let is_for_guest: bool = match dropped_at {
+            Some(at) => self.stack.get(id).tell_guest_at(at, |at| ForGuest::Files { files: files.to_vec(), at: Some(at) }),
+            None => self.tell_guest_with_keyboard(ForGuest::Files { files: files.to_vec(), at: None }),
+        };
+        if is_for_guest {
+            return true;
+        }
         let is_taken: bool = self.call(id, |page, host| page.files_given(host, files));
         self.carry_out_requests();
         is_taken
@@ -3631,7 +3639,7 @@ impl<A: App> Program<A> {
     /// Returns false when none has the keyboard: the host waits for the decided
     /// letters and hands them to `key`.
     pub fn compose(&mut self, text: &str) -> bool {
-        self.change_by_input_method(text, gogo_ui::Input::compose)
+        self.tell_guest_with_keyboard(ForGuest::Composing(text.to_string())) || self.change_by_input_method(text, gogo_ui::Input::compose)
     }
 
     /// Types `text` in place of the letters `compose` showed; empty when the
@@ -3639,7 +3647,16 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when nothing that is typed in has the keyboard.
     pub fn end_compose(&mut self, text: &str) -> bool {
-        self.change_by_input_method(text, gogo_ui::Input::end_compose)
+        self.tell_guest_with_keyboard(ForGuest::Composed(text.to_string())) || self.change_by_input_method(text, gogo_ui::Input::end_compose)
+    }
+
+    /// Hands `did` to the program that shows in a box with the keyboard
+    /// (`inside::GuestBox`).
+    ///
+    /// Returns false when there is none.
+    fn tell_guest_with_keyboard(&self, did: ForGuest) -> bool {
+        let page: Option<&PageUi> = self.stack.focused().map(|id| self.stack.get(id));
+        page.and_then(|page| page.guest_with_keyboard()).map(|(guest, _)| guest.push(did)).is_some()
     }
 
     /// What `compose` and `end_compose` do.
@@ -3661,8 +3678,16 @@ impl<A: App> Program<A> {
     /// composed: it goes beside the caret.
     pub fn caret_box(&self) -> Option<RectEpx> {
         let page: &PageUi = self.stack.get(self.stack.focused()?);
-        let measure: crate::pages::PageMeasure<'_> = self.assets.page_measure(page.laid_out_px_per_epx());
-        let caret: RectEpx = page.input.caret_box(&page.page, &page.runtime, page.kept.frame(), &measure)?;
+        let caret: RectEpx = match page.guest_with_keyboard() {
+            Some((guest, node)) => {
+                let (caret, place): (RectEpx, RectEpx) = (guest.caret()?, page.kept.rects()[node.index()]);
+                RectEpx { x: place.x + caret.x, y: place.y + caret.y, ..caret }
+            }
+            None => {
+                let measure: crate::pages::PageMeasure<'_> = self.assets.page_measure(page.laid_out_px_per_epx());
+                page.input.caret_box(&page.page, &page.runtime, page.kept.frame(), &measure)?
+            }
+        };
         let (from, to): (PointEpx, PointEpx) = (page.to_window(PointEpx { x: caret.x, y: caret.y }), page.to_window(PointEpx { x: caret.right(), y: caret.bottom() }));
         Some(RectEpx { x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y })
     }

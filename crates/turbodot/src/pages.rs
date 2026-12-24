@@ -910,6 +910,8 @@ pub struct PageUi {
     /// The boxes of this page whose child page's layouts it hears of
     /// (`hear_layouts_of`).
     heard: Vec<NodeId>,
+    /// The boxes that show another program (`inside::GuestBox`).
+    pub(crate) guest_inputs: crate::guest_input::GuestInputs,
     /// The boxes a tool marked, each with how it shows (`set_marks`).
     marks: Vec<(NodeId, MarkLook)>,
     /// The box a tool asked about (`explain_size_of`): each layout tells
@@ -1047,6 +1049,7 @@ impl PageUi {
             child_classes: Vec::new(),
             first_keys: Vec::new(),
             heard: Vec::new(),
+            guest_inputs: Default::default(),
             marks: Vec::new(),
             explained: None,
             size_story: None,

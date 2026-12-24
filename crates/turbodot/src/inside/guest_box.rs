@@ -3,10 +3,11 @@
 use std::process::Command;
 
 use gogo_ui::draw::area_px_box;
-use gogo_ui::{Epx, EventKind, HoverPhase, Phase, PictureSurface, PointEpx, PointPx, PointerSample, PxPerEpx, RectEpx, SizeEpx, WholeSizePx, prop};
+use gogo_ui::{Epx, EventKind, HoverPhase, Phase, PictureSurface, PointEpx, PointPx, PointerSample, PxPerEpx, RectEpx, RectPx, SizeEpx, WholeSizePx, prop};
 use gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA;
 
 use super::guest::{Guest, GuestPicture};
+use crate::guest_input::{ForGuest, GuestInput};
 use crate::pages::PageUi;
 use crate::{Host, PageGpu, Waker};
 
@@ -37,6 +38,10 @@ use crate::{Host, PageGpu, Waker};
 /// The guest is as large as the Surface, pixel for pixel, or of a size of its
 /// own (`set_guest_size`). It has the keyboard after a press on it, and shows
 /// its own cursor. What the page draws over the Surface is over the guest.
+///
+/// It also gets, with nothing written for it, the letters an input method
+/// composes, a turn of the wheel sideways, two fingers that zoom, and files that
+/// are dropped on it.
 pub struct GuestBox {
     surface: PictureSurface,
     guest: Option<Guest>,
@@ -47,12 +52,14 @@ pub struct GuestBox {
     guest_size_px: WholeSizePx,
     has_keyboard: bool,
     holds_mouse: bool,
+    /// What the program (`Program`) has for the guest that is no event.
+    input: GuestInput,
 }
 
 impl GuestBox {
     /// A box with no program in it yet.
     pub fn new(surface: PictureSurface) -> GuestBox {
-        GuestBox { surface, guest: None, guest_size: None, box_size: SizeEpx::ZERO, guest_size_px: WholeSizePx::new(1, 1), has_keyboard: false, holds_mouse: false }
+        GuestBox { surface, guest: None, guest_size: None, box_size: SizeEpx::ZERO, guest_size_px: WholeSizePx::new(1, 1), has_keyboard: false, holds_mouse: false, input: GuestInput::default() }
     }
 
     /// Starts `command` in the box, and ends the program that was in it. That
@@ -76,6 +83,7 @@ impl GuestBox {
     pub fn stop(&mut self, ui: &mut PageUi) {
         self.guest = None;
         ui.clear_picture(self.surface);
+        ui.guest_inputs.set(self.surface.node(), None);
         ui.set_capture_mouse(self.surface, false);
         ui.input.set_surface_cursor(self.surface, gogo_ui::MouseCursor::Arrow);
     }
@@ -99,6 +107,8 @@ impl GuestBox {
     /// Hands the guest an event of the Surface. Call it from `Page::handle` for
     /// each one the page's file wires.
     pub fn handle(&mut self, kind: EventKind) {
+        // First what came before it: the letters a key ends.
+        self.hand_over_input();
         let Some(guest) = self.guest.as_mut() else { return };
         let to_guest = |at: PointEpx| place_in_guest(at, self.box_size, self.guest_size_px);
         match kind {
@@ -115,9 +125,25 @@ impl GuestBox {
         }
     }
 
+    /// Hands the guest what the person did that is no event of the page.
+    fn hand_over_input(&mut self) {
+        let Some(guest) = self.guest.as_mut() else { return };
+        let to_guest = |at: PointEpx| place_in_guest(at, self.box_size, self.guest_size_px);
+        for did in self.input.take() {
+            match did {
+                ForGuest::Composing(text) => guest.compose(&text),
+                ForGuest::Composed(text) => guest.text(&text),
+                ForGuest::WheelSideways { at, notches } => guest.wheel_sideways(to_guest(at), notches),
+                ForGuest::Pinch { at, factor } => guest.pinch(to_guest(at), factor),
+                ForGuest::Files { files, at } => guest.give_files(&files, at.map(to_guest)),
+            }
+        }
+    }
+
     /// Shows the guest's newest picture, and tells it of its size and the
     /// keyboard. Call it from `Page::before_draw`.
     pub fn before_draw<A>(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>) {
+        self.hand_over_input();
         let Some(guest) = self.guest.as_mut() else { return };
         let Some(place) = host.ui.layout().map(|layout| layout.rect(self.surface)) else { return };
         let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
@@ -137,6 +163,8 @@ impl GuestBox {
             guest.set_focused(has_keyboard);
         }
         ui.input.set_surface_cursor(self.surface, guest.cursor());
+        self.input.set_caret(guest.caret().map(|caret| place_in_box(&caret, self.box_size, self.guest_size_px)));
+        ui.guest_inputs.set(self.surface.node(), Some(self.input.clone()));
         let holds_mouse: bool = guest.wants_mouse_held() && guest.is_running();
         if std::mem::replace(&mut self.holds_mouse, holds_mouse) != holds_mouse {
             ui.set_capture_mouse(self.surface, holds_mouse);
@@ -166,20 +194,34 @@ fn size_on_screen(place: &RectEpx, px_per_epx: PxPerEpx) -> WholeSizePx {
     WholeSizePx::new(width as u32, height as u32).at_least_one()
 }
 
-/// Where `at`, a place in a box of `box_size`, is on a guest of `guest` pixels
-/// that is shown in the middle of it, as large as fits.
-fn place_in_guest(at: PointEpx, box_size: SizeEpx, guest: WholeSizePx) -> PointPx {
+/// How a guest of `guest` pixels is shown in the middle of a box of `box_size`,
+/// as large as fits: the epx one of its pixels takes, and where its top left
+/// corner is.
+fn shown_at(box_size: SizeEpx, guest: WholeSizePx) -> (f32, PointEpx) {
     let (width, height): (f32, f32) = (guest.w as f32, guest.h as f32);
     let epx_per_px: f32 = (box_size.w.0 / width).min(box_size.h.0 / height);
+    (epx_per_px, PointEpx::new((box_size.w.0 - width * epx_per_px) / 2.0, (box_size.h.0 - height * epx_per_px) / 2.0))
+}
+
+/// Where `at`, a place in the box, is on the guest (`shown_at`).
+fn place_in_guest(at: PointEpx, box_size: SizeEpx, guest: WholeSizePx) -> PointPx {
+    let (epx_per_px, corner): (f32, PointEpx) = shown_at(box_size, guest);
     if epx_per_px <= 0.0 {
         return PointPx::ZERO;
     }
-    let in_guest = |at: f32, box_side: f32, side: f32| (at - (box_side - side * epx_per_px) / 2.0) / epx_per_px;
-    PointPx::new(in_guest(at.x.0, box_size.w.0, width), in_guest(at.y.0, box_size.h.0, height))
+    PointPx::new((at.x.0 - corner.x.0) / epx_per_px, (at.y.0 - corner.y.0) / epx_per_px)
+}
+
+/// Where `part` of the guest is in the box (`shown_at`).
+fn place_in_box(part: &RectPx, box_size: SizeEpx, guest: WholeSizePx) -> RectEpx {
+    let (epx_per_px, corner): (f32, PointEpx) = shown_at(box_size, guest);
+    RectEpx { x: corner.x + Epx(part.x.0 * epx_per_px), y: corner.y + Epx(part.y.0 * epx_per_px), w: Epx(part.w.0 * epx_per_px), h: Epx(part.h.0 * epx_per_px) }
 }
 
 #[cfg(test)]
 mod tests {
+    use gogo_ui::Px;
+
     use super::*;
 
     /// A guest of the box's own size, at 1.5 pixels an epx: a place is its
@@ -192,5 +234,7 @@ mod tests {
         let phone: WholeSizePx = WholeSizePx::new(200, 400);
         assert_eq!(place_in_guest(PointEpx::new(200.0, 100.0), box_size, phone), PointPx::new(100.0, 200.0), "the middle");
         assert_eq!(place_in_guest(PointEpx::new(150.0, 0.0), box_size, phone), PointPx::new(0.0, 0.0), "its top left corner");
+        let caret: RectPx = RectPx { x: Px(100.0), y: Px(200.0), w: Px(2.0), h: Px(20.0) };
+        assert_eq!(place_in_box(&caret, box_size, phone), RectEpx { x: Epx(200.0), y: Epx(100.0), w: Epx(1.0), h: Epx(10.0) }, "the middle, and half as large");
     }
 }

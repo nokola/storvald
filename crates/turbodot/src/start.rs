@@ -392,7 +392,7 @@ const CPU_FRAME_GAP: Duration = Duration::from_millis(16);
 /// (`DrawWith::CpuThenGpuOnWindows`).
 #[derive(Default)]
 struct CpuFrames {
-    #[cfg(target_os = "windows")]
+    #[cfg(not(target_os = "android"))]
     renderer: Option<crate::cpu_frame::CpuRenderer>,
     /// When the last one was drawn.
     last_at: Option<Instant>,
@@ -2048,8 +2048,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             return;
         }
         let files: Vec<PathBuf> = std::mem::take(&mut self.dropped_files);
-        let at: Option<PointEpx> = self.window.as_ref().and_then(|window| crate::dropped::mouse_in(window)).map(|at| at / self.px_per_epx());
-        self.ui.program.give_files(&files, at);
+        let at: Option<PointPx> = self.window.as_ref().and_then(|window| crate::dropped::mouse_in(window));
+        self.give_files(&files, at);
+    }
+
+    /// Hands `files` to the page they were dropped on (`Program::give_files`).
+    fn give_files(&mut self, files: &[PathBuf], at: Option<PointPx>) {
+        let at: Option<PointEpx> = at.map(|at| at / self.px_per_epx());
+        self.ui.program.give_files(files, at);
         self.after_program_input();
     }
 
@@ -2332,6 +2338,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// Two fingers on a touchpad went `factor` times as far apart.
+    fn pinched(&mut self, factor: f32) {
+        let at: PointEpx = self.cursor / self.px_per_epx();
+        if !self.ui.program.is_mouse_captured() && self.ui.program.zoom(at, ZoomBy::Factor(factor)) {
+            self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
+            self.after_program_input();
+        }
+    }
+
     /// The keys held with a key, a click or a turn of the wheel changed.
     fn set_mods(&mut self, mods: Mods) {
         self.mods = mods;
@@ -2551,10 +2566,11 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     }
 
     /// Whether the CPU draws the frames until the GPU's first
-    /// (`DrawWith::CpuThenGpuOnWindows`): on Windows, in a window, and not in
-    /// a `--shot` run, whose picture is the GPU's.
+    /// (`DrawWith::CpuThenGpuOnWindows`): in a window on Windows, inside
+    /// another program everywhere, and not in a `--shot` run, whose picture is
+    /// the GPU's.
     fn draws_on_cpu(&self) -> bool {
-        cfg!(target_os = "windows") && !self.is_inside() && self.options.draw_with == DrawWith::CpuThenGpuOnWindows && self.options.shot.is_none()
+        (cfg!(target_os = "windows") || self.is_inside()) && self.options.draw_with == DrawWith::CpuThenGpuOnWindows && self.options.shot.is_none()
     }
 
     /// The pages' part of a frame, the same whoever draws it: the
@@ -2645,9 +2661,6 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// the window. `None`, every later frame: copied in here.
     ///
     /// At most one in `CPU_FRAME_GAP`: a call sooner draws nothing.
-    ///
-    /// WARNING: does not draw everything (`cpu_frame::NotDrawn`); the
-    /// first frame's start line names what it left out.
     #[cfg(target_os = "windows")]
     fn redraw_cpu(&mut self, size_to_show: Option<PhysicalSize<u32>>) {
         let Some(window) = self.window.clone() else { return };
@@ -2659,8 +2672,29 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         if size.width == 0 || size.height == 0 {
             return;
         }
+        let Some(picture) = self.draw_on_cpu(WholeSizePx::new(size.width, size.height)) else { return };
+        if size_to_show.is_some() {
+            // The renderer has it again once the window is shown (`resumed`).
+            window_color::show_with_picture(&window, picture);
+        } else {
+            window_color::copy_picture(&window, &picture);
+            self.keep_cpu_picture(picture);
+        }
+        self.cpu.last_at = Some(Instant::now());
+    }
+
+    /// No CPU frames in a window off Windows (`draws_on_cpu` is false there).
+    #[cfg(not(target_os = "windows"))]
+    fn redraw_cpu(&mut self, _size_to_show: Option<PhysicalSize<u32>>) {}
+
+    /// One frame of `screen` device pixels, drawn on the CPU. Give the picture
+    /// back once it is shown (`keep_cpu_picture`).
+    ///
+    /// WARNING: does not draw everything (`cpu_frame::NotDrawn`); the
+    /// first frame's start line names what it left out.
+    #[cfg(not(target_os = "android"))]
+    fn draw_on_cpu(&mut self, screen: WholeSizePx) -> Option<crate::cpu_frame::CpuPicture> {
         let start: Instant = Instant::now();
-        let screen: WholeSizePx = WholeSizePx::new(size.width, size.height);
         let ui_frame: UiFrame = self.frame_ui(screen);
         let laid_out_ms: f32 = start.elapsed().as_secs_f32() * 1000.0;
         // What the GPU's frame clears to, where no page draws.
@@ -2674,26 +2708,23 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             renderer.draw(&lists, &mut assets.text.borrow_mut(), assets.locale.as_deref(), ui_frame.px_per_epx, screen, background)
         };
         let drawn_ms: f32 = draw_start.elapsed().as_secs_f32() * 1000.0;
-        let Some(picture) = renderer.take_picture() else { return };
-        let (width, height): (i32, i32) = picture.size();
-        if size_to_show.is_some() {
-            // The renderer has it again once the window is shown (`resumed`).
-            window_color::show_with_picture(&window, picture);
-        } else {
-            window_color::copy_picture(&window, &picture);
-            renderer.keep_picture(picture);
-        }
-        self.cpu.last_at = Some(Instant::now());
+        let picture: crate::cpu_frame::CpuPicture = renderer.take_picture()?;
         if self.cpu.count == 0 {
+            let (width, height): (i32, i32) = picture.size();
             let left_out: String = facts.not_drawn.line().map_or(String::new(), |kinds| format!("; not drawn until the GPU's frame: {kinds}"));
             log::info!("TURBODOT_BOOT cpu frame at {} ms: {width}x{height}, laid out {laid_out_ms:.1} ms, drawn {drawn_ms:.1} ms, {} letters{left_out}", self.boot.elapsed().as_millis(), facts.letters);
         }
         self.cpu.count += 1;
+        Some(picture)
     }
 
-    /// No CPU frames off Windows (`draws_on_cpu` is false there).
-    #[cfg(not(target_os = "windows"))]
-    fn redraw_cpu(&mut self, _size_to_show: Option<PhysicalSize<u32>>) {}
+    /// The renderer draws the next frame into `picture`.
+    #[cfg(not(target_os = "android"))]
+    fn keep_cpu_picture(&mut self, picture: crate::cpu_frame::CpuPicture) {
+        if let Some(renderer) = self.cpu.renderer.as_mut() {
+            renderer.keep_picture(picture);
+        }
+    }
 
     /// What the next frame is drawn into: the window's next picture, or one of
     /// the program this one runs inside.
@@ -3136,6 +3167,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         if self.gfx.is_some() {
             self.redraw_gpu();
+        } else if self.draws_on_cpu() && self.is_inside() {
+            self.redraw_cpu_inside();
         } else if self.draws_on_cpu() {
             self.redraw_cpu(None);
         }
@@ -3876,14 +3909,7 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
             }
             // Two fingers on a Mac's touchpad. Windows says it as Ctrl and the
             // wheel.
-            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
-                let at: PointEpx = self.cursor / self.px_per_epx();
-                let by: ZoomBy = ZoomBy::Factor(1.0 + delta as f32);
-                if !self.ui.program.is_mouse_captured() && self.ui.program.zoom(at, by) {
-                    self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
-                    self.after_program_input();
-                }
-            }
+            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => self.pinched(1.0 + delta as f32),
             WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right | MouseButton::Middle), .. } => {
                 let button: Buttons = match button {
                     MouseButton::Right => Buttons::SECONDARY,
@@ -4017,7 +4043,7 @@ pub(crate) mod tests {
     }
 
     /// Window size of the tests that frame a program, px.
-    const SIZE_PX: WholeSizePx = WholeSizePx::new(720, 1600);
+    pub(super) const SIZE_PX: WholeSizePx = WholeSizePx::new(720, 1600);
 
     /// A program that shows the loop's test page, with no app state.
     pub(crate) fn test_program() -> Program<()> {
@@ -4025,7 +4051,7 @@ pub(crate) mod tests {
     }
 
     /// A GPU start that builds no parts of an app's own.
-    struct NoParts;
+    pub(super) struct NoParts;
 
     impl GpuStartHooks for NoParts {
         type Parts = ();
@@ -4034,7 +4060,7 @@ pub(crate) mod tests {
     }
 
     /// An app with no work beside its program.
-    struct NoHooks;
+    pub(super) struct NoHooks;
 
     impl Hooks<()> for NoHooks {
         type GpuStart = NoParts;
@@ -4102,7 +4128,7 @@ pub(crate) mod tests {
     }
 
     /// A PC window of `size_px` at 2 px per epx, as measured.
-    fn test_screen(size_px: WholeSizePx) -> Screen {
+    pub(super) fn test_screen(size_px: WholeSizePx) -> Screen {
         let mut screens: ScreenService = ScreenService::new(false, UiScale::Density);
         screens.recalculate_if_needed(&ScreenReadings { size_px, density: PxPerDp(2.0), set_orientation: SetOrientation::Sensor, insets: None });
         *screens.screen()

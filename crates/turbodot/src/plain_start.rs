@@ -85,7 +85,7 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
             println!("{}", crate::updates::starts_line(&options.title));
             return Ok(());
         }
-        let event_loop: EventLoop<()> = EventLoop::new().map_err(|e| format!("no event loop: {e}"))?;
+        let event_loop: EventLoop<()> = new_event_loop().map_err(|e| format!("no event loop: {e}"))?;
         let data_dir: PathBuf = options.data_folder.clone().unwrap_or_else(|| app_data_dir(&options.title));
         let _ = std::fs::create_dir_all(&data_dir);
         crate::panic::note_panics(data_dir.join(crate::notes_on_disk::CRASH_FILE));
@@ -100,6 +100,18 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
         }
     }
     Ok(())
+}
+
+/// The OS's events for this program. On a Mac a program inside another one has
+/// no icon in the Dock, and leaves that one in front.
+#[cfg(not(target_os = "android"))]
+fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    #[cfg(target_os = "macos")]
+    if std::env::var_os(crate::inside::VARIABLE).is_some() {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        return EventLoop::builder().with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(false).build();
+    }
+    EventLoop::new()
 }
 
 /// Runs `program` as an Android app until the app ends: the loop (`Loop`)

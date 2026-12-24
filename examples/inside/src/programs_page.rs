@@ -138,7 +138,7 @@ mod tests {
         }
     }
 
-    fn box_of(program: &Program<()>, name: &str) -> RectEpx {
+    fn box_of<A: turbodot::App>(program: &Program<A>, name: &str) -> RectEpx {
         program.ui().layout().expect("laid out").rect(program.ui().node(name))
     }
 
@@ -179,12 +179,24 @@ mod tests {
         };
         check(&mut outer, &mut notes, "at the start");
 
-        let button: PointEpx = notes.ui().layout().expect("laid out").rect(notes.ui().node("addNote")).center();
+        let button: PointEpx = box_of(&notes, "addNote").center();
         let place: RectEpx = box_of(&outer, "app");
         let on_page: PointEpx = PointEpx { x: place.x + button.x, y: place.y + button.y };
         press(&mut outer, on_page, on_page);
         press(&mut notes, button, button);
         check(&mut outer, &mut notes, "after a press on Add");
+
+        // Typed with an input method. The OS is told where the caret is.
+        let field: PointEpx = box_of(&notes, "noteText").center();
+        press(&mut outer, PointEpx { x: place.x + field.x, y: place.y + field.y }, PointEpx { x: place.x + field.x, y: place.y + field.y });
+        press(&mut notes, field, field);
+        check(&mut outer, &mut notes, "after a press on the field");
+        assert!(outer.compose("´") && notes.compose("´"));
+        check(&mut outer, &mut notes, "a letter being composed");
+        let (caret, in_notes): (RectEpx, RectEpx) = (outer.caret_box().expect("a caret"), notes.caret_box().expect("a caret"));
+        assert!((caret.x - place.x - in_notes.x).0.abs() < 0.5 && (caret.y - place.y - in_notes.y).0.abs() < 0.5, "{caret:?}, by itself {in_notes:?}");
+        assert!(outer.end_compose("é") && notes.end_compose("é"));
+        check(&mut outer, &mut notes, "the letter");
 
         let bar: PointEpx = box_of(&outer, "bar").center();
         press(&mut outer, bar, PointEpx::new(bar.x.0 + 80.0, bar.y.0));

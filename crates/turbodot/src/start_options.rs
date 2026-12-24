@@ -118,7 +118,8 @@ pub enum DrawWith {
     /// On Windows the CPU draws every frame until the GPU's first frame
     /// is ready, and the GPU every frame from then on; a PC whose GPU
     /// never starts keeps the CPU. On every other system this is `Gpu`:
-    /// the CPU's road to a window is built for Windows alone.
+    /// the CPU's road to a window is built for Windows alone. A program
+    /// inside another one (`inside`) starts on the CPU on each of them.
     ///
     /// WARNING: on Windows the pages get frames before the GPU is there
     /// (`Hooks::gpu_ready`, `App::gpu_ready`), where `Gpu` gives them

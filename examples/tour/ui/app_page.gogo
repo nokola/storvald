@@ -1,0 +1,13 @@
+// Another TurboDot program in a box of this page, running.
+uses "look.gogo"
+
+View appPage background=$back {
+    Column width=fill, height=fill {
+        Row padding=8, spacing=8 {
+            Button ownWindow .Plain text="Own window"
+            Label news text="", font_color=$ink
+        }
+        Surface app draw=picture, width=fill, height=fill, interactive=true, mouse_buttons=any,
+            on:pointer=App, on:hover=App, on:wheel=App, on:key=App
+    }
+}

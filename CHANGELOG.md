@@ -45,6 +45,9 @@ What changed in Storvald for the people who use it, newest first.
 - **gogo** has a progress bar, an On/Off switch and a find bar of its own:
   write `ProgressBar`, `OnOffSwitch` or `FindBar`, with no `uses`. A file of
   menus shows them open in its preview.
+- **TurboDot programs inside yours**: a box of a page runs any TurboDot program,
+  as a process of its own (`GuestBox`, "How do I show another program inside
+  mine?" in the docs).
 - **Zoom**: hold Ctrl and turn the wheel over text, a Markdown file, the
   project tree, tabs, a preview, a terminal or a chat, and each of its kind
   zooms. Ctrl+0 brings its size back. **Settings**, **Zoom** has a level for

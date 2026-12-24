@@ -3,7 +3,8 @@
 //! to its own GPU.
 //!
 //! Needed wherever the two programs can open no texture together: another
-//! graphics card, another graphics API than Direct3D 12, another OS.
+//! graphics card, another graphics API than Direct3D 12, another OS. And for
+//! what the guest's CPU draws until its GPU has started.
 //!
 //! The memory is a file both have mapped, so it is made and opened the same
 //! way on every OS. Only one of them uses it at a time: the guest until it says
@@ -22,7 +23,7 @@ use super::message::{ByteOrder, Drawn, GuestSize, Rows};
 const BYTES_PER_PIXEL: usize = 4;
 
 /// The picture's bytes: rows of the set's width, one after the other.
-struct SharedMemory {
+pub(crate) struct SharedMemory {
     bytes: MmapRaw,
     size: WholeSizePx,
 }
@@ -34,6 +35,25 @@ impl SharedMemory {
 
     fn of_file(file: &File, size: WholeSizePx) -> io::Result<SharedMemory> {
         Ok(SharedMemory { bytes: MmapOptions::new().len(SharedMemory::len(size)).map_raw(file)?, size })
+    }
+
+    /// The guest opens the outer program's `file`, for pictures of `size`.
+    pub(crate) fn open(file: &Path, size: WholeSizePx) -> io::Result<SharedMemory> {
+        let opened: File = File::options().read(true).write(true).open(file)?;
+        if opened.metadata()?.len() < SharedMemory::len(size) as u64 {
+            return Err(io::Error::other("the picture's file is too short"));
+        }
+        SharedMemory::of_file(&opened, size)
+    }
+
+    /// The guest writes the rows of `drawn` that changed, which are one after
+    /// the other: a picture of its CPU, of `size`.
+    ///
+    /// Returns those rows: from the first that changed to the last.
+    pub(crate) fn write_picture(&self, drawn: &[u8], size: WholeSizePx) -> Rows {
+        // SAFETY: the outer program said `Free`, or has not had it yet.
+        let shared: &mut [u8] = unsafe { self.write() };
+        write_changed_rows(drawn, size.w as usize * BYTES_PER_PIXEL, shared, self.row_bytes(), size)
     }
 
     fn row_bytes(&self) -> usize {
@@ -96,14 +116,17 @@ impl MemoryPicture {
             ByteOrder::Bgra => wgpu::TextureFormat::Bgra8Unorm,
         };
         let mut texture = self.texture.lock().unwrap();
-        if texture.as_ref().is_none_or(|texture| texture.format() != format) {
+        let is_first: bool = texture.as_ref().is_none_or(|texture| texture.format() != format);
+        if is_first {
             *texture = Some(new_texture(&self.device, "a guest's picture", self.memory.size, format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC));
         }
         let whole: WholeSizePx = self.memory.size;
+        // A new texture has nothing of the memory yet.
+        let (rows, width_px): (Rows, u32) = if is_first { (Rows { first: 0, count: whole.h }, whole.w) } else { (drawn.rows, drawn.size.width_px) };
         // Another program says these numbers.
-        let first: u32 = drawn.rows.first.min(whole.h);
-        let count: u32 = drawn.rows.count.min(whole.h - first);
-        let width: u32 = drawn.size.width_px.min(whole.w);
+        let first: u32 = rows.first.min(whole.h);
+        let count: u32 = rows.count.min(whole.h - first);
+        let width: u32 = width_px.min(whole.w);
         let Some(texture) = texture.as_ref().filter(|_| count > 0 && width > 0) else { return };
         let row_bytes: usize = self.memory.row_bytes();
         // SAFETY: the guest said `Drawn` and waits for `Free`.
@@ -117,6 +140,24 @@ impl MemoryPicture {
         // Without it the rows stay in memory until this program draws a frame,
         // picture after picture: a minimized window draws none.
         self.queue.submit([]);
+    }
+}
+
+impl MemoryPicture {
+    /// Test instrument: the pixels of `drawn`, red first. While the guest does
+    /// not draw.
+    pub(crate) fn debug_read(&self, drawn: &Drawn) -> Vec<u8> {
+        let row_bytes: usize = self.memory.row_bytes();
+        let used: usize = drawn.size.width_px as usize * BYTES_PER_PIXEL;
+        // SAFETY: the guest was asked for nothing new.
+        let bytes: &[u8] = unsafe { self.memory.read() };
+        let mut pixels: Vec<u8> = bytes.chunks_exact(row_bytes).take(drawn.size.height_px as usize).flat_map(|row| &row[..used]).copied().collect();
+        if drawn.order == ByteOrder::Bgra {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        pixels
     }
 }
 
@@ -139,11 +180,7 @@ impl MemoryDrawing {
     /// Opens the outer program's `file`, for pictures of `size` drawn in
     /// `format`.
     pub(crate) fn open(device: &wgpu::Device, file: &Path, size: WholeSizePx, format: wgpu::TextureFormat) -> io::Result<MemoryDrawing> {
-        let opened: File = File::options().read(true).write(true).open(file)?;
-        if opened.metadata()?.len() < SharedMemory::len(size) as u64 {
-            return Err(io::Error::other("the picture's file is too short"));
-        }
-        let memory: SharedMemory = SharedMemory::of_file(&opened, size)?;
+        let memory: SharedMemory = SharedMemory::open(file, size)?;
         let texture: wgpu::Texture = new_texture(device, "the picture for the outer program", size, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let buffer: wgpu::Buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("the picture for the outer program"), size: padded_row_bytes(size.w) as u64 * size.h as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
         Ok(MemoryDrawing { memory, texture, buffer })

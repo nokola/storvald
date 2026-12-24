@@ -9484,6 +9484,52 @@ impl Page for MainPage {
 Storvald's own window is made this way
 (`crates/storvald/ui/shell_page.gogo`, `src/shell_page.rs`).
 
+<!-- question How do I show another program inside mine? -->
+Any TurboDot program runs in a box of your page, with no change to its code. It
+stays a process of its own: a crash there leaves your program running.
+
+```gogo
+Surface app draw=picture, width=fill, height=fill, interactive=true, mouse_buttons=any,
+    on:pointer=App, on:hover=App, on:wheel=App, on:key=App
+```
+
+Keep a `GuestBox` in the page, `app: GuestBox::new(NAMES.app)`
+(`turbodot::inside`), and call it in three places:
+
+```rust
+        fn show(&mut self, host: &mut Host<AppState>) {
+            if let Err(why) = self.app.start(Command::new(&self.file), host.waker()) {
+                host.ui.set_text(NAMES.news, &why);
+            }
+        }
+```
+
+```rust
+                Handler::App => self.app.handle(event.kind),
+```
+
+```rust
+        fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            self.app.before_draw(host, gpu);
+        }
+```
+
+- **Where it is**: `self.app.guest()` has `place()`: `Starting`, `Inside`,
+  `InOwnWindow`, `Waiting`, `Ended`.
+- **Move it into a window of its own**: `detach()`. `attach()` brings it back. It
+  goes on as it is.
+- **It ends with your page.** It has three seconds to save. To let it ask
+  "Save?" first, call `close()` and wait for `Ended`.
+- **A tool may start it** (`cargo run`), and start it again later: the box keeps
+  the last picture meanwhile (`Waiting`). WARNING: such a tool must end when its
+  standard input does (`Stdio::piped()`), or it stays when your program crashes.
+- **Show a phone's screen**: `set_guest_size` gives it a size of its own, and the
+  box shows it as large as fits.
+- A screen reader does not read what is in the box.
+
+(`examples/inside` is a whole program: a list of two programs, and the one you
+pick runs beside it.)
+
 <!-- question How do I turn a camera with the mouse (hide the cursor, like a game)? -->
 Say `capture_mouse=true` on the `Surface` that shows the world:
 

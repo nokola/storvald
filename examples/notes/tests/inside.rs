@@ -3,7 +3,8 @@
 //! back. The same program in this process, given the same, says what the
 //! picture should be.
 //!
-//! Needs a graphics card. No window opens but in the test that says so:
+//! One test needs no graphics card, and runs with the others. The rest needs
+//! one; no window opens but in the tests that say so:
 //!
 //!     cargo test -p turbodot-example-notes --test inside -- --ignored
 #![cfg(not(target_os = "android"))]
@@ -14,7 +15,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use turbodot::gogo::{Buttons, Key, MOUSE_ID, Mods, MouseCursor, NodeId, Phase, PointEpx, PointPx, PointerSample, PxPerEpx, SizeEpx, Tool, Touch, WholeSizePx};
+use turbodot::gogo::{Buttons, Key, MOUSE_ID, Mods, MouseCursor, NodeId, Phase, PointEpx, PointPx, PointerSample, PxPerEpx, RectEpx, RectPx, SizeEpx, Tool, Touch, WholeSizePx};
 use turbodot::inside::{Guest, GuestPlace};
 use turbodot::{Gpu, Picture, Program, Waker, wgpu};
 use turbodot_example_notes::AppState;
@@ -109,12 +110,16 @@ impl Here {
         Here { program, size: size.to_size_px() / px_per_epx, px_per_epx }
     }
 
-    fn picture_at_rest(&mut self, gpu: &Gpu) -> Picture {
+    fn let_rest(&mut self) {
         for _ in 0..600 {
             if !self.program.frame(self.size, 1.0 / 60.0) {
                 break;
             }
         }
+    }
+
+    fn picture_at_rest(&mut self, gpu: &Gpu) -> Picture {
+        self.let_rest();
         gpu.draw_program(&mut self.program).expect("a picture")
     }
 
@@ -286,6 +291,8 @@ fn a_program_inside_goes_to_its_own_window_and_back() {
             here.click(at);
             inside.click(here.to_px(at));
             here.picture_at_rest(&gpu);
+            // The next press is for the page this one opens.
+            inside.picture_at_rest(&gpu);
         }
         for letter in "Milk".chars() {
             for place in [GuestPlace::InOwnWindow, GuestPlace::Inside] {
@@ -309,6 +316,92 @@ fn a_program_inside_goes_to_its_own_window_and_back() {
         inside.wait_until(&gpu, "the close", |guest| !guest.is_running());
         assert_eq!(inside.guest.place(), GuestPlace::Ended { exit_code: Some(0) });
     }
+}
+
+/// A device that draws nothing, for an outer program with no graphics card.
+fn no_gpu() -> Gpu {
+    let mut options: wgpu::InstanceDescriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    options.backends = wgpu::Backends::NOOP;
+    options.backend_options.noop.enable = true;
+    let instance: wgpu::Instance = wgpu::Instance::new(options);
+    let adapter: wgpu::Adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("it is always there");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    Gpu { instance, adapter, device, queue }
+}
+
+/// The notes program on a PC with no graphics card. `None`: there is no screen
+/// either, which Linux alone is without, nor `xvfb-run` to stand in for one.
+fn notes_with_no_gpu() -> Option<Command> {
+    let has_screen: bool = !cfg!(target_os = "linux") || ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| std::env::var_os(name).is_some());
+    let mut command: Command = notes();
+    if !has_screen {
+        Command::new("xvfb-run").arg("--help").output().ok()?;
+        let on_no_screen: Command = std::mem::replace(&mut command, Command::new("xvfb-run"));
+        command.arg("-a").arg(on_no_screen.get_program());
+        for (name, value) in on_no_screen.get_envs() {
+            command.env(name, value.expect("set above"));
+        }
+    }
+    // No PC has this one switched on.
+    command.env("WGPU_BACKEND", "noop");
+    Some(command)
+}
+
+/// With no graphics card on either side: the program inside draws on the CPU,
+/// and its pictures come through memory. A note is written with the mouse and
+/// the keys; each page looks as the CPU draws it in this process.
+#[test]
+fn a_program_inside_with_no_gpu_looks_as_the_cpu_draws_it() {
+    let Some(command) = notes_with_no_gpu() else {
+        println!("SKIPPED: no screen here, and no xvfb-run");
+        return;
+    };
+    let is_on_xvfb: bool = command.get_program() == "xvfb-run";
+    let gpu: Gpu = no_gpu();
+    let mut inside: Inside = Inside::start_command(command, Way::Memory);
+    let px_per_epx: PxPerEpx = PxPerEpx(1.25);
+    let mut here: Here = Here::new(SIZE, px_per_epx);
+    inside.guest.resize(SIZE, px_per_epx);
+    inside.wait_until(&gpu, "the first picture", |guest| guest.picture().is_some() || !guest.is_running());
+    if is_on_xvfb && inside.guest.process_id().is_none() {
+        println!("SKIPPED: the notes program does not start on xvfb-run's screen");
+        return;
+    }
+
+    let check = |inside: &mut Inside, here: &mut Here, what: &str| {
+        inside.wait_until(&gpu, what, |guest| guest.is_at_rest());
+        let shown: Picture = inside.guest.debug_read_from_memory().expect("a picture in memory");
+        here.let_rest();
+        assert_same(&shown, &turbodot::debug_cpu_picture(&mut here.program).expect("a picture"), what);
+    };
+    check(&mut inside, &mut here, "no GPU: the first page");
+    for name in ["addNote", "noteText"] {
+        let at: PointEpx = here.middle_of(name);
+        here.click(at);
+        inside.click(here.to_px(at));
+        check(&mut inside, &mut here, &format!("no GPU: after a click on {name}"));
+    }
+    for letter in "Milk".chars() {
+        here.program.key(Key::Char(letter), Mods::NONE);
+        inside.guest.key(Key::Char(letter), Mods::NONE);
+    }
+    check(&mut inside, &mut here, "no GPU: typed");
+    // An accent waits for its letter.
+    inside.guest.compose("´");
+    here.program.compose("´");
+    check(&mut inside, &mut here, "no GPU: a letter being composed");
+    let caret: RectPx = inside.guest.caret().expect("where the OS shows its choices");
+    let expected: RectEpx = here.program.caret_box().expect("a caret");
+    assert!((caret.x / px_per_epx - expected.x).0.abs() < 0.01 && (caret.y / px_per_epx - expected.y).0.abs() < 0.01, "{caret:?}, here {expected:?}");
+    inside.guest.text("é");
+    here.program.end_compose("é");
+    check(&mut inside, &mut here, "no GPU: the letter");
+    inside.guest.resize(WholeSizePx::new(1000, 700), px_per_epx);
+    here.size = WholeSizePx::new(1000, 700).to_size_px() / px_per_epx;
+    check(&mut inside, &mut here, "no GPU: larger");
+    inside.guest.close();
+    inside.wait_until(&gpu, "the close", |guest| !guest.is_running());
+    assert_eq!(inside.guest.place(), GuestPlace::Ended { exit_code: Some(0) });
 }
 
 /// This test program, started once more to run `part` alone, with the variable
@@ -497,7 +590,8 @@ fn how_long_a_program_inside_takes() {
             inside.guest.resize(WholeSizePx::new(width, height), PxPerEpx::ONE);
             inside.wait_until(&gpu, "the first picture", |guest| guest.picture().is_some());
             println!("  its first picture after its start: {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
-            inside.wait_until(&gpu, "at rest", |guest| guest.is_at_rest());
+            inside.wait_until(&gpu, "the GPU's picture", |guest| guest.is_at_rest());
+            println!("  its GPU's first: {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
 
             // Over the buttons at the bottom, so that each move changes what is
             // lit.

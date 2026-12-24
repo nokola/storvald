@@ -219,6 +219,11 @@ winit = { version = "0.30.13", optional = true }
 # The desktop clipboard (`device::DesktopDevice`); Android's goes through
 # the calls into TurboDot's Java.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+# Draws frames on the CPU until the GPU's first frame is ready
+# (`DrawWith::CpuThenGpuOnWindows`; everywhere in a program inside another
+# one): boxes only, the letters are the text
+# engine's own. No text, no PNG and no threads of its own.
+vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"], optional = true }
 arboard = { version = "3.7.0", optional = true }
 # Plays what pages ask to hear (`sound_player`).
 kira = { version = "0.12.6", default-features = false, features = ["cpal", "mp3", "ogg", "pcm", "vorbis", "wav"], optional = true }
@@ -240,10 +245,6 @@ android_logger = { version = "0.15.1", optional = true }
 winit = { version = "0.30.13", features = ["android-game-activity"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# Draws a window's frames on the CPU until the GPU's first frame is ready
-# (`DrawWith::CpuThenGpuOnWindows`): boxes only, the letters are the text
-# engine's own. No text, no PNG and no threads of its own.
-vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "u8_pipeline"], optional = true }
 # The color a Direct3D 12 swapchain shows where its last frame does not
 # cover the window (`window_color::color_behind_frames`): one call on the
 # swapchain wgpu hands out, which is this crate's type. And the textures and

@@ -11,6 +11,7 @@ use gogo_ui::rich::{LinkId, RichStr, TextFormat};
 use gogo_ui::runtime::{Item, ItemKey, Resolved};
 use gogo_ui::{RowAtTop, SavedLayout, CommandSurface, EventList, FontKey, Kind, Mods, NO_NODE, NO_STR, NodeId, NodeName, PictureSurface, RectEpx, RepeatName, TabName, TabsName, TextStyleName, ThemeName, Visibility};
 
+use crate::guest_input::{ForGuest, GuestInput};
 use crate::pages::{CodePicture, PageUi};
 use gogo_ui::{Epx, PointEpx, WholeSizePx, ZoomBy};
 
@@ -1017,6 +1018,26 @@ impl PageUi {
         self.runtime.set_scroll(node, PointEpx { x: (offset.x - by.x).clamp(Epx::ZERO, range.x), y: (offset.y - by.y).clamp(Epx::ZERO, range.y) });
     }
 
+    /// Hands the program that shows in the box at `at` what the person did there:
+    /// `did` with the place in the box.
+    ///
+    /// Returns false when no program shows there.
+    pub(crate) fn tell_guest_at(&self, at: PointEpx, did: impl FnOnce(PointEpx) -> ForGuest) -> bool {
+        if !self.kept.is_laid_out() {
+            return false;
+        }
+        let node: Option<NodeId> = self.hit_by_wheel(at);
+        let (Some(input), Some(node)) = (self.guest_inputs.of(node), node) else { return false };
+        input.push(did(self.to_page(at) - self.kept.rects()[node.index()].origin()));
+        true
+    }
+
+    /// The program in the box that has the keyboard, and the box.
+    pub(crate) fn guest_with_keyboard(&self) -> Option<(&GuestInput, NodeId)> {
+        let node: NodeId = self.input.focused()?;
+        Some((self.guest_inputs.of(Some(node))?, node))
+    }
+
     /// The person zooms with the mouse at `at`: the box there with an `on:zoom=`
     /// line hears it (`gogo_ui::Input::zoom`).
     ///
@@ -1024,6 +1045,11 @@ impl PageUi {
     pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> Option<EventList> {
         if !self.kept.is_laid_out() || self.screen.is_some_and(|screen| !screen.contains(at)) {
             return None;
+        }
+        if let ZoomBy::Factor(factor) = by
+            && self.tell_guest_at(at, |at| ForGuest::Pinch { at, factor })
+        {
+            return Some(EventList::new());
         }
         let on_page: PointEpx = self.to_page(at);
         let events: EventList = self.input.zoom(&self.page, &mut self.runtime, self.kept.frame(), on_page, by);
@@ -1073,7 +1099,7 @@ impl PageUi {
     ///
     /// Returns whether one was there to scroll.
     pub fn scroll_sideways(&mut self, at: PointEpx, notches: f32) -> bool {
-        self.scroll_under(at, notches, |pans_sideways, _| pans_sideways.then_some(true))
+        self.tell_guest_at(at, |at| ForGuest::WheelSideways { at, notches }) || self.scroll_under(at, notches, |pans_sideways, _| pans_sideways.then_some(true))
     }
 
     /// Scrolls the nearest box under `at` that has more than it shows.

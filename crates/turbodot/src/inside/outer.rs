@@ -6,10 +6,10 @@ use std::net::TcpStream;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use gogo_ui::MouseCursor;
+use gogo_ui::{MouseCursor, WholeSizePx};
 
-use super::message::{FromGuest, GuestSize, NewPictures, ToGuest, VERSION, read_message, write_message};
-use super::pictures::GuestPictures;
+use super::message::{Drawn, FromGuest, GuestSize, NewPictures, PictureId, ToGuest, VERSION, read_message, write_message};
+use super::pictures::{CpuDrawing, GuestPictures, pictures_of};
 use super::{Address, VARIABLE};
 
 /// The longest this program waits, at its start, for the outer one to be there.
@@ -40,19 +40,28 @@ pub(crate) struct Outer {
     /// its own.
     is_inside: bool,
     size: Option<GuestSize>,
-    /// Pictures the outer program made that this one has not opened: it has no
-    /// GPU yet, or draws its next frame soon.
+    /// The newest set of pictures.
+    set: Option<u32>,
+    /// Pictures the outer program made that this one's GPU has not opened: it
+    /// has not started yet, or draws its next frame soon.
     new_pictures: Option<NewPictures>,
     pictures: Option<GuestPictures>,
+    /// The one of `new_pictures` that the CPU draws, until the GPU has started.
+    on_cpu: Option<CpuDrawing>,
     /// The pictures this program may draw into, those let go first at the front.
     free: Vec<FreePicture>,
+    /// A frame found none it can draw into: none is due before one is let go.
+    is_waiting_for_picture: bool,
     frames: FrameTurn,
     /// What the outer program was told last.
     cursor_told: MouseCursor,
+    caret_told: Option<[f32; 4]>,
     holds_mouse_told: bool,
     is_at_rest_told: bool,
     /// How many counted messages the last picture shows.
     heard_in_picture: Option<u64>,
+    /// The CPU drew the last picture.
+    is_last_on_cpu: bool,
 }
 
 /// What the connection's thread hands the loop.
@@ -64,7 +73,7 @@ pub(crate) enum Told {
 
 /// A picture the outer program does not show.
 struct FreePicture {
-    picture: usize,
+    picture: PictureId,
     /// Its GPU reads it until its fence is at this.
     read_until: u64,
 }
@@ -73,7 +82,7 @@ struct FreePicture {
 pub(crate) struct PictureToDraw {
     pub(crate) texture: wgpu::Texture,
     pub(crate) size: GuestSize,
-    picture: usize,
+    picture: PictureId,
     read_until: u64,
 }
 
@@ -122,7 +131,7 @@ impl Outer {
             std::process::exit(1);
         };
         std::thread::Builder::new().name("turbodot-outer".to_string()).spawn(hear).ok()?;
-        Some(Outer { connection, told, heard: 0, is_inside: true, size: None, new_pictures: None, pictures: None, free: Vec::new(), frames: FrameTurn::default(), cursor_told: MouseCursor::Arrow, holds_mouse_told: false, is_at_rest_told: false, heard_in_picture: None })
+        Some(Outer { connection, told, heard: 0, is_inside: true, size: None, set: None, new_pictures: None, pictures: None, on_cpu: None, free: Vec::new(), is_waiting_for_picture: false, frames: FrameTurn::default(), cursor_told: MouseCursor::Arrow, caret_told: None, holds_mouse_told: false, is_at_rest_told: false, heard_in_picture: None, is_last_on_cpu: false })
     }
 
     /// Whether this program draws into the outer one's pictures, and not into a
@@ -150,12 +159,21 @@ impl Outer {
             match message {
                 ToGuest::Welcome | ToGuest::NotYou => {}
                 ToGuest::Seen => self.frames.seen(),
-                ToGuest::Free { picture, after } => self.free.push(FreePicture { picture, read_until: after }),
+                ToGuest::Free { set, picture, after } => {
+                    if self.set == Some(set) {
+                        self.is_waiting_for_picture = false;
+                        self.free.push(FreePicture { picture, read_until: after });
+                    }
+                }
                 ToGuest::Size(size) => {
                     self.size = Some(size);
                     self.draw_at_once();
                 }
                 ToGuest::Pictures(new) => {
+                    self.set = Some(new.set);
+                    self.free = pictures_of(&new).map(|picture| FreePicture { picture, read_until: 0 }).collect();
+                    self.is_waiting_for_picture = false;
+                    self.on_cpu = None;
                     self.new_pictures = Some(new);
                     self.draw_at_once();
                 }
@@ -180,8 +198,7 @@ impl Outer {
     /// outer program still has every picture. It says so when that changes, and
     /// that wakes the loop.
     pub(crate) fn frame_due_at(&self, now: Instant) -> Option<Instant> {
-        let has_picture: bool = !self.free.is_empty() || self.new_pictures.is_some() || self.pictures.is_none();
-        self.frames.due_at(now).filter(|_| has_picture)
+        self.frames.due_at(now).filter(|_| !self.is_waiting_for_picture)
     }
 
     /// The loop draws the frame that was asked for. One that draws nothing, for
@@ -198,25 +215,27 @@ impl Outer {
         if let Some(new) = self.new_pictures.take() {
             self.open_pictures(device, &new, format);
         }
-        let (Some(size), Some(pictures)) = (self.size, self.pictures.as_ref()) else { return None };
-        if self.free.is_empty() || !pictures.has_room_for(size.size_px()) {
+        let (size, pictures): (GuestSize, &GuestPictures) = (self.size?, self.pictures.as_ref()?);
+        if !pictures.has_room_for(size.size_px()) {
             return None;
         }
-        let FreePicture { picture, read_until } = self.free.remove(0);
-        Some(PictureToDraw { texture: pictures.texture(picture).clone(), size, picture, read_until })
+        let Some(place) = self.free.iter().position(|free| pictures.texture(free.picture).is_some()) else {
+            self.wait_for_picture();
+            return None;
+        };
+        let FreePicture { picture, read_until } = self.free.remove(place);
+        let texture: wgpu::Texture = self.pictures.as_ref()?.texture(picture)?.clone();
+        Some(PictureToDraw { texture, size, picture, read_until })
     }
 
     /// Opens `new` in place of the pictures before, or tells the outer program
     /// why this one cannot.
     fn open_pictures(&mut self, device: &wgpu::Device, new: &NewPictures, format: wgpu::TextureFormat) {
-        self.free.clear();
         // First: the ones before are closed before the new ones take their room.
         self.pictures = None;
+        self.on_cpu = None;
         match GuestPictures::open(device, new, format) {
-            Ok(pictures) => {
-                self.free.extend((0..pictures.count()).map(|picture| FreePicture { picture, read_until: 0 }));
-                self.pictures = Some(pictures);
-            }
+            Ok(pictures) => self.pictures = Some(pictures),
             Err(why) => self.tell(&FromGuest::CannotOpen { set: new.set, why }),
         }
     }
@@ -224,17 +243,57 @@ impl Outer {
     /// Submits `encoder`, whose pass draws `to`, and tells the outer program.
     pub(crate) fn submit(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: wgpu::CommandEncoder, to: PictureToDraw) {
         let Some(pictures) = self.pictures.as_ref() else { return };
-        let mut drawn = pictures.submit((device, queue), encoder, to.picture, to.read_until, to.size);
+        let drawn: Drawn = pictures.submit((device, queue), encoder, to.picture, to.read_until, to.size);
+        self.tell_drawn(drawn, false);
+    }
+
+    /// How large a picture the CPU draws for this frame, while this program has
+    /// no GPU. `None`: as `picture_to_draw`.
+    pub(crate) fn size_to_draw_on_cpu(&mut self) -> Option<WholeSizePx> {
+        let size: WholeSizePx = self.size?.size_px();
+        if self.on_cpu.is_none() {
+            self.on_cpu = CpuDrawing::open(self.new_pictures.as_ref()?);
+        }
+        if !self.on_cpu.as_ref()?.has_room_for(size) {
+            return None;
+        }
+        if !self.free.iter().any(|free| free.picture == PictureId::Memory) {
+            self.wait_for_picture();
+            return None;
+        }
+        Some(size)
+    }
+
+    /// Hands `bgrx`, drawn for `size_to_draw_on_cpu`, to the outer program.
+    pub(crate) fn hand_over_from_cpu(&mut self, bgrx: &[u8]) {
+        let (Some(size), Some(on_cpu)) = (self.size, self.on_cpu.as_ref()) else { return };
+        let drawn: Drawn = on_cpu.hand_over(bgrx, size);
+        self.free.retain(|free| free.picture != PictureId::Memory);
+        self.tell_drawn(drawn, true);
+    }
+
+    fn tell_drawn(&mut self, mut drawn: Drawn, is_on_cpu: bool) {
         drawn.heard = self.heard;
         self.heard_in_picture = Some(self.heard);
+        self.is_last_on_cpu = is_on_cpu;
         self.is_at_rest_told = false;
         self.frames.drawn(Instant::now());
         self.tell(&FromGuest::Drawn(drawn));
     }
 
+    /// The outer program has every picture: the frame is still to be drawn, once
+    /// one is let go.
+    fn wait_for_picture(&mut self) {
+        self.is_waiting_for_picture = true;
+        self.frames.is_unseen = false;
+        self.frames.is_asked = true;
+    }
+
     /// The loop waits for something to happen: the last picture is up to date.
-    pub(crate) fn tell_at_rest(&mut self) {
-        if !self.is_at_rest_told && !self.frames.is_asked && self.heard_in_picture == Some(self.heard) {
+    /// One the CPU drew is not while the GPU's is to come, unless
+    /// `is_gpu_refused`: this PC has none.
+    pub(crate) fn tell_at_rest(&mut self, is_gpu_refused: bool) {
+        if (!self.is_last_on_cpu || is_gpu_refused) && !self.is_at_rest_told && !self.frames.is_asked && self.heard_in_picture == Some(self.heard) {
             self.is_at_rest_told = true;
             self.tell(&FromGuest::AtRest { heard: self.heard });
         }
@@ -244,6 +303,14 @@ impl Outer {
         if self.cursor_told != cursor {
             self.cursor_told = cursor;
             self.tell(&FromGuest::Cursor(cursor));
+        }
+    }
+
+    /// `caret`: its left, top, width and height, in device pixels.
+    pub(crate) fn tell_caret(&mut self, caret: Option<[f32; 4]>) {
+        if self.caret_told != caret {
+            self.caret_told = caret;
+            self.tell(&FromGuest::Caret(caret));
         }
     }
 

@@ -2002,6 +2002,62 @@ pub mod world {
     }
 }
 
+/// Recipe "How do I show another program inside mine?" (`ui/app_page.gogo`).
+pub mod app_inside {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use turbodot::inside::{GuestBox, GuestPlace};
+    use turbodot::prelude::*;
+
+    use crate::AppState;
+    use crate::ui::app_page::{Handler, NAMES, PAGE};
+
+    pub struct AppPage {
+        /// The program's file.
+        file: PathBuf,
+        app: GuestBox,
+    }
+
+    impl AppPage {
+        pub fn new(file: PathBuf) -> AppPage {
+            AppPage { file, app: GuestBox::new(NAMES.app) }
+        }
+    }
+
+    impl Page<AppState> for AppPage {
+        const PAGE: &'static BuiltPage = &PAGE;
+        type Handler = Handler;
+
+        fn show(&mut self, host: &mut Host<AppState>) {
+            if let Err(why) = self.app.start(Command::new(&self.file), host.waker()) {
+                host.ui.set_text(NAMES.news, &why);
+            }
+        }
+
+        fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Handler>) {
+            match event.handler {
+                Handler::App => self.app.handle(event.kind),
+                Handler::OwnWindow => {
+                    if let Some(app) = self.app.guest_mut() {
+                        app.detach(); // `attach` brings it back
+                    }
+                }
+            }
+        }
+
+        fn frame(&mut self, host: &mut Host<AppState>, _dt_sec: f32) {
+            if let Some(GuestPlace::Ended { exit_code }) = self.app.guest().map(|app| app.place()) {
+                host.ui.set_text(NAMES.news, &format!("Ended: {exit_code:?}"));
+            }
+        }
+
+        fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
+            self.app.before_draw(host, gpu);
+        }
+    }
+}
+
 /// Recipe "How do I do something when a flip has landed?": the code of
 /// widget `Drawer` (`ui/drawer.gogo`), and a page that places one
 /// (`ui/drawer_page.gogo`).
@@ -2318,6 +2374,7 @@ mod tests {
     use turbodot::{FixedDeviceFacts, PlatformAsk, Program, SavedPages};
 
     use super::*;
+    use crate::app_inside::AppPage;
     use crate::built_names::{Hosted, chart_line_color, dim_hall_lamp, flip_switches, menu_presses, prompt_answers};
     use crate::card::CardPage;
     use crate::collage::CollagePage;
@@ -2399,6 +2456,22 @@ mod tests {
         program.go(TabsPage::new(&["Shopping", "Ideas", "Trip"]));
         let_the_slides_end(&mut program);
         program
+    }
+
+    /// A page with another program in it says why that one does not start, and
+    /// takes a press on its box all the same.
+    #[test]
+    fn a_page_says_why_the_program_in_it_does_not_start() {
+        const APP: ui::app_page::Names = ui::app_page::NAMES;
+        let mut program: Program<AppState> = started();
+        program.go(AppPage::new("no such program".into()));
+        let_the_slides_end(&mut program);
+        assert!(program.ui().text_of(APP.news).is_some_and(|news| news.starts_with("no such program: ")));
+        let app: PointEpx = program.ui().layout().expect("laid out").rect(APP.app).center();
+        assert!(program.mouse_button(Buttons::PRIMARY, true, app, 1.0, Mods::NONE));
+        program.tap(APP.own_window, 2.0);
+        frame(&mut program, 0.016);
+        assert!(program.page::<AppPage>().is_some());
     }
 
     /// The bar of the panes page is taken over the edge of the note beside

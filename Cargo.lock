@@ -3878,6 +3878,7 @@ dependencies = [
  "pollster",
  "serde",
  "turbodot",
+ "turbodot-wgpu",
 ]
 
 [[package]]

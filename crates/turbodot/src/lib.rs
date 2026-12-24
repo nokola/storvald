@@ -302,6 +302,8 @@ mod gpu;
 pub mod gpu_start;
 #[cfg(feature = "gpu")]
 pub mod gpu_wait;
+#[cfg(feature = "ui")]
+mod guest_input;
 #[cfg(feature = "window")]
 pub mod hooks;
 #[cfg(feature = "window")]
@@ -376,9 +378,9 @@ mod window_color;
 mod window_place;
 #[cfg(feature = "window")]
 mod dropped;
-#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[cfg(all(feature = "gpu", not(target_os = "android")))]
 mod cpu_frame;
-#[cfg(all(feature = "gpu", target_os = "windows"))]
+#[cfg(all(feature = "gpu", not(target_os = "android")))]
 #[doc(hidden)]
 pub use cpu_frame::{debug_cpu_picture, debug_cpu_picture_of_lists};
 

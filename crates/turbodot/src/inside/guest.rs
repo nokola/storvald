@@ -1,15 +1,16 @@
 //! `Guest`: a program that runs inside this one.
 
 use std::net::{Ipv4Addr, TcpListener};
+use std::path::PathBuf;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, MutexGuard, WaitTimeoutResult};
 use std::time::{Duration, Instant};
 
-use gogo_ui::{Buttons, Key, MOUSE_ID, Mods, MouseCursor, Phase, PointPx, PointerSample, PxPerEpx, WholeSizePx};
+use gogo_ui::{Buttons, Key, MOUSE_ID, Mods, MouseCursor, Phase, PointPx, PointerSample, PxPerEpx, RectPx, WholeSizePx};
 
 use super::guest_link::{Link, News, Next};
-use super::message::{Drawn, GuestSize, PointerAt, ToGuest};
+use super::message::{Drawn, GuestSize, PictureId, PointerAt, ToGuest};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
 use super::{Address, VARIABLE};
@@ -95,6 +96,9 @@ pub struct Guest {
     sent: u64,
     kept: KeptForNext,
     showing: Option<Showing>,
+    /// The program's GPU has drawn a texture. Until then its CPU draws, into
+    /// memory.
+    has_gpu_drawn: bool,
     /// Since when the guest has had all of so many counted messages, and may
     /// draw: until the picture that shows them.
     asked: Option<(Instant, u64)>,
@@ -166,7 +170,7 @@ impl Guest {
         let word: String = address.word.clone();
         let link: Arc<Link> = Link::start(process, listener, address.word, wake)?;
         let kept: KeptForNext = KeptForNext { is_focused: true, is_detached: false, mouse_at: None, is_mouse_told: false, held: Buttons::NONE, held_before: Buttons::NONE };
-        Ok(Guest { link, to_program: None, word, size: None, size_told: None, size_refused: None, set_count: 0, sent: 0, kept, showing: None, asked: None, is_quick: false })
+        Ok(Guest { link, to_program: None, word, size: None, size_told: None, size_refused: None, set_count: 0, sent: 0, kept, showing: None, has_gpu_drawn: false, asked: None, is_quick: false })
     }
 
     pub fn place(&self) -> GuestPlace {
@@ -249,10 +253,14 @@ impl Guest {
         }
         let before: Option<Showing> = self.showing.replace(Showing { pictures, texture, drawn });
         let showing: &Showing = self.showing.as_ref().expect("set in the line before");
-        // One of an older set is not drawn into any more.
-        if let Some(before) = before.filter(|before| before.pictures.set == showing.pictures.set && !before.pictures.shows_a_copy()) {
+        if showing.drawn.picture != PictureId::Memory && !std::mem::replace(&mut self.has_gpu_drawn, true) {
+            showing.pictures.let_memory_go();
+        }
+        // One of an older set is not drawn into any more, and one in memory was
+        // copied.
+        if let Some(before) = before.filter(|before| before.pictures.set == showing.pictures.set && before.drawn.picture != PictureId::Memory) {
             let after: u64 = before.pictures.let_go(queue);
-            self.send(ToGuest::Free { picture: before.drawn.picture, after });
+            self.send(ToGuest::Free { set: before.drawn.set, picture: before.drawn.picture, after });
         }
         self.send(ToGuest::Seen);
         if !std::mem::replace(&mut self.kept.is_mouse_told, true)
@@ -325,7 +333,15 @@ impl Guest {
 
     /// Test instrument: whether the pictures come with no copy.
     pub fn debug_shares_textures(&self) -> bool {
-        self.showing.as_ref().is_some_and(|showing| !showing.pictures.shows_a_copy())
+        self.showing.as_ref().is_some_and(|showing| showing.drawn.picture != PictureId::Memory)
+    }
+
+    /// Test instrument: `picture` as the guest wrote it into memory, for a test
+    /// with no GPU. Once `is_at_rest`. `None`: it is a texture.
+    pub fn debug_read_from_memory(&self) -> Option<Picture> {
+        let Showing { pictures, drawn, .. } = self.showing.as_ref().filter(|showing| showing.drawn.picture == PictureId::Memory)?;
+        let bytes: Vec<u8> = pictures.debug_read_memory(drawn)?;
+        Some(Picture { width: drawn.size.width_px, height: drawn.size.height_px, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
     }
 
     fn make_pictures_for_size(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -338,7 +354,7 @@ impl Guest {
             news.way
         };
         self.set_count += 1;
-        match OuterPictures::make((device, queue), &self.word, self.set_count, size.size_px(), way) {
+        match OuterPictures::make((device, queue), &self.word, self.set_count, size.size_px(), way, !self.has_gpu_drawn) {
             Ok((pictures, new)) => {
                 // First here, then there: a picture of the set may come at once.
                 self.link.news().pictures = Some(Arc::new(pictures));
@@ -392,6 +408,32 @@ impl Guest {
         self.send(ToGuest::Wheel { x_px: at.x.0, y_px: at.y.0, notches, mods });
     }
 
+    /// A turn of the wheel sideways, or two fingers that go left or right on a
+    /// touchpad. `notches` above 0: to what is at the left.
+    pub fn wheel_sideways(&mut self, at: PointPx, notches: f32) {
+        self.send(ToGuest::WheelSideways { x_px: at.x.0, y_px: at.y.0, notches });
+    }
+
+    /// Two fingers on a touchpad went `factor` times as far apart.
+    pub fn pinch(&mut self, at: PointPx, factor: f32) {
+        self.send(ToGuest::Pinch { x_px: at.x.0, y_px: at.y.0, factor });
+    }
+
+    /// Files were dropped on the guest at `at`, or nobody knows where.
+    ///
+    /// Gotcha: one whose path is no Unicode text is left out, with a line in the
+    /// log.
+    pub fn give_files(&mut self, files: &[PathBuf], at: Option<PointPx>) {
+        let mut paths: Vec<String> = Vec::with_capacity(files.len());
+        for file in files {
+            match file.to_str() {
+                Some(path) => paths.push(path.to_string()),
+                None => log::warn!("TURBODOT_INSIDE the program inside does not get {}: its path is no Unicode text", file.display()),
+            }
+        }
+        self.send(ToGuest::Files { files: paths, at_px: at.map(|at| (at.x.0, at.y.0)) });
+    }
+
     /// A key. The guest copies and pastes by itself, with the PC's own
     /// clipboard.
     pub fn key(&mut self, key: Key, mods: Mods) {
@@ -399,7 +441,20 @@ impl Guest {
         self.send(ToGuest::Key { key, mods });
     }
 
-    /// Text that comes with no key: from an input method.
+    /// Letters an input method has not decided on yet: they show at the guest's
+    /// caret, in place of those before. `text` ends them.
+    pub fn compose(&mut self, text: &str) {
+        self.send(ToGuest::Composing(text.to_string()));
+    }
+
+    /// Where the guest's caret is, in its own device pixels: the OS shows its
+    /// choices there while letters are composed. `None`: nothing is typed in.
+    pub fn caret(&self) -> Option<RectPx> {
+        self.link.news().caret
+    }
+
+    /// Text that comes with no key: the letters an input method has decided on.
+    /// Empty: the person gave up those of `compose`.
     pub fn text(&mut self, text: &str) {
         self.send(ToGuest::Text(text.to_string()));
     }
@@ -465,6 +520,7 @@ impl Guest {
         self.to_program = Some(to_program);
         self.sent = 0;
         self.size_told = None;
+        self.has_gpu_drawn = false;
         self.asked = None;
         self.is_quick = false;
         if let Some(showing) = &mut self.showing {

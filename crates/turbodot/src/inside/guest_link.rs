@@ -8,10 +8,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use gogo_ui::MouseCursor;
+use gogo_ui::{MouseCursor, Px, RectPx};
 
 use super::guest::GuestPlace;
-use super::message::{Drawn, FromGuest, ToGuest, VERSION, read_message, write_message};
+use super::message::{Drawn, FromGuest, PictureId, ToGuest, VERSION, read_message, write_message};
 use super::pictures::{OuterPictures, Way};
 use super::process::Process;
 use crate::Waker;
@@ -64,6 +64,7 @@ pub(super) struct News {
     /// `None`: something does.
     pub(super) at_rest_since: Option<u64>,
     pub(super) cursor: MouseCursor,
+    pub(super) caret: Option<RectPx>,
     pub(super) holds_mouse: bool,
 }
 
@@ -81,6 +82,7 @@ impl News {
         self.new_program = None;
         self.at_rest_since = None;
         self.cursor = MouseCursor::Arrow;
+        self.caret = None;
         self.holds_mouse = false;
     }
 
@@ -101,7 +103,7 @@ impl Link {
     ///
     /// Returns why there is no thread for that.
     pub(super) fn start(process: Process, listener: TcpListener, word: String, wake: Waker) -> Result<Arc<Link>, String> {
-        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, holds_mouse: false };
+        let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
         let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), wake });
         let of_thread: Arc<Link> = link.clone();
         std::thread::Builder::new().name("turbodot-guest".to_string()).spawn(move || of_thread.run(listener, &word)).map_err(|why| format!("no thread for the program: {why}"))?;
@@ -237,6 +239,7 @@ impl Link {
             }
             FromGuest::AtRest { heard } => self.news().at_rest_since = Some(heard),
             FromGuest::Cursor(cursor) => self.news().cursor = cursor,
+            FromGuest::Caret(caret) => self.news().caret = caret.map(|[left, top, width, height]| RectPx { x: Px(left), y: Px(top), w: Px(width), h: Px(height) }),
             FromGuest::HoldsMouse(holds_mouse) => self.news().holds_mouse = holds_mouse,
             FromGuest::InOwnWindow(is_in_own_window) => self.news().place = if is_in_own_window { GuestPlace::InOwnWindow } else { GuestPlace::Inside },
         }
@@ -248,9 +251,9 @@ impl Link {
         let of_set = |pictures: &Arc<OuterPictures>| pictures.set == drawn.set;
         // A picture of a set that was replaced since is not waited for.
         let Some(pictures) = self.news().pictures.clone().filter(of_set) else { return };
-        let free = |picture: usize| _ = to_program.send(ToGuest::Free { picture, after: 0 });
+        let free = |picture: PictureId| _ = to_program.send(ToGuest::Free { set: drawn.set, picture, after: 0 });
         let is_there: bool = pictures.wait_until_drawn(&drawn);
-        if !is_there || pictures.shows_a_copy() {
+        if !is_there || drawn.picture == PictureId::Memory {
             free(drawn.picture);
         }
         if !is_there {
@@ -262,9 +265,9 @@ impl Link {
         let passed_by: Option<Next> = {
             let mut news: MutexGuard<'_, News> = self.news();
             news.at_rest_since = None;
-            news.next.replace(Next { pictures: pictures.clone(), drawn, came_at: Instant::now() })
+            news.next.replace(Next { pictures: pictures.clone(), drawn: drawn.clone(), came_at: Instant::now() })
         };
-        if let Some(passed_by) = passed_by.filter(|next| next.pictures.set == pictures.set && !pictures.shows_a_copy()) {
+        if let Some(passed_by) = passed_by.filter(|next| next.pictures.set == pictures.set && next.drawn.picture != PictureId::Memory) {
             free(passed_by.drawn.picture);
         }
         self.picture_came.notify_all();
