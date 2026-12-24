@@ -14,7 +14,7 @@ use std::{env, io, mem, process, thread};
 use crate::encode::{read_frame, write_frame};
 use crate::loader::Program;
 use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
-use crate::stop::Why;
+use crate::stop::{PATIENCE, Why};
 use crate::{panics, stop};
 
 /// What rustc's own `main` ends with after a panic.
@@ -22,10 +22,6 @@ pub const PANICKED_CODE: i32 = 101;
 
 /// How long live code may take to stop when the program is asked to end.
 const TIME_TO_STOP: Duration = Duration::from_secs(1);
-
-/// A change waits this long for the place between two frames. Then live code
-/// that still runs is stopped.
-const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The thread that reads messages also works out constants, which can be
 /// large arrays on its stack. As large as a main thread's on Linux and macOS.

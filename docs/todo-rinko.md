@@ -188,6 +188,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
 | RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
 | RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
+| RK22: Easy to read for who comes new | P2 | <span style='color:red'>TODO</span> | CODE | - (each mend takes longer: the same step is written in several places) |
 
 ## P1 — the design
 
@@ -633,6 +634,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   7. A Claude session that is older than the project's first program gets the
      skill `see-live` only when it starts again.
   8. Not tried: the PC asleep and awake while a change waits.
+  9. A replaced picture stays as it was: a `folder.svg` with another color
+     in Storvald. What a build script wrote is taken in when it is text, and
+     a picture is not.
+  10. The first chat or terminal in a Storvald that runs live holds its
+      window for 5 s (on a full PC).
+  11. **Start again** of a Storvald that runs live ends the programs of its
+      chats and terminals.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.
@@ -736,6 +744,46 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     says why the app had to start again. Checks: `crates/rinko/tests/ask.rs`,
     `turbodot/src/live/tests/asks.rs`, `storvald/tests/live.rs`.
     A session has the skill only in a project with a program that can run live.
+
+- P2 · <span style='color:red'>TODO</span> · **RK22: Easy to read for who comes new.**
+  Claude read all of `crates/rinko` and `crates/rinko-player` on 2026-12-24 as
+  someone who sees them for the first time. Nearly every file says what it
+  does and why. What makes it hard: code that is there twice, and names that
+  mean two things.
+
+  | # | What | State |
+  |---|---|---|
+  | 1 | `src/lib.rs`: a map, the way of an edit from the file to the running program | <span style='color:lightgreen'>DONE</span> |
+  | 2 | One walker over steps, `steps/visit.rs`, in place of four (`build/visit.rs`, `moves.rs`, `tidy.rs`, `shorten/visit.rs`), with a form that only reads | <span style='color:red'>TODO</span> |
+  | 3 | `build/tidy.rs` and `shorten/jumps.rs`: skipping, joining and ordering blocks once | <span style='color:red'>TODO</span> |
+  | 4 | `session.rs` and `testing/mod.rs`: gathering events and `watch` once, in `watch.rs`; `session/{mod,talk,show}.rs` beside `testing/{mod,talk,show}.rs` | <span style='color:red'>TODO</span> |
+  | 5 | One `tools::cargo(folder)`. Today cargo is started in four places: three take `$CARGO`, one the cargo on the PATH, and only two try a second time | <span style='color:red'>TODO</span> |
+  | 6 | `rinko-check` uses the round of `project/made.rs` in place of its own, with its own `unsafe` | <span style='color:red'>TODO</span> |
+  | 7 | Working out a number: one `low_bytes`, `BinaryOp::is_comparison()`, no two functions `worked_out` | <span style='color:red'>TODO</span> |
+  | 8 | `build/bits.rs`: one set of bits for `moves.rs` and `uses.rs` | <span style='color:lightgreen'>DONE</span> |
+  | 9 | `written::number_of(&impl Hash)` in place of the same three lines ten times | <span style='color:red'>TODO</span> |
+  | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:red'>TODO</span> |
+  | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:red'>TODO</span> |
+  | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:red'>TODO</span> |
+  | 13 | One name for one idea: `Scope` of a copied function -> `Copied`; `plain::Local` -> `Bytes`; the second `Filler`, `Spot`, `Asked` and `Kept` get names of their own | <span style='color:red'>TODO</span> |
+  | 14 | One idea, one name: `started` (not `begun`), `why` (not `error`), `own_folder` (not `own_dir`), `build_folder` (not `cargos`), `live` for the project's own crates (not also `own`) | <span style='color:red'>TODO</span> |
+  | 15 | `is_no_mangle`, which nobody calls, is deleted | <span style='color:lightgreen'>DONE</span> |
+  | 16 | `layouts/types.rs` says why its fields are never read | <span style='color:lightgreen'>DONE</span> |
+  | 17 | `helpers::STAND_INS` -> `REPLACED`: `missing::STAND_INS` is another idea | <span style='color:lightgreen'>DONE</span> |
+  | 18 | The texts with "2 seconds" and "1 GB" are made of their constants | <span style='color:lightgreen'>DONE</span> |
+  | 19 | `calls/unix.rs`: `GO_ON` -> `TO_NEXT_FRAME`, as `unwind/unix.rs` has a `GO_ON` with another number | <span style='color:lightgreen'>DONE</span> |
+  | 20 | `tests/live/start.rs`: a comment says what the test guards, not what once happened | <span style='color:lightgreen'>DONE</span> |
+  | 21 | `tests/project/mod.rs` writes the small project that each test needs: today the lines of its `Cargo.toml` are typed 15 times | <span style='color:red'>TODO</span> |
+  | 22 | `tests/live.rs`: its eight tests move to `live/edits.rs`; each test program is `tests/<name>/main.rs` | <span style='color:red'>TODO</span> |
+  | 23 | `build/patterns.rs`: a function for each kind of pattern, in place of one with 117 lines | <span style='color:lightgreen'>DONE</span> |
+
+  - Each step first moves code word for word, and changes it after. Nothing
+    that Rinko does changes.
+  - Left as they are: `Made`, `Known`, `Names`, `State`, `Shared`, `Kind` are
+    each in several files, but private or named with their module. The two
+    longest functions after 23 are one plain `match` each.
+  - Check: all tests of `crates/rinko`, and `rinko-check` over rustc's own
+    programs: each program ends as it did before.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust

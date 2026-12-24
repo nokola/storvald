@@ -4,6 +4,8 @@
 //! memory. Rinko reads the types out of the same file and compares
 //! (`layouts.rs`): it takes them from the functions' parameters, in the order
 //! they are printed.
+
+// Only how they lie counts: most fields are never read.
 #![allow(dead_code)]
 
 use std::borrow::Cow;

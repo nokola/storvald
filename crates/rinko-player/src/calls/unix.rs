@@ -10,7 +10,7 @@ unsafe extern "C" {
 
 /// What `take_address` tells `_Unwind_Backtrace`: `_URC_NO_REASON`,
 /// `_URC_END_OF_STACK`.
-const GO_ON: c_int = 0;
+const TO_NEXT_FRAME: c_int = 0;
 const END: c_int = 5;
 
 struct Addresses {
@@ -35,5 +35,5 @@ extern "C" fn take_address(frame: *mut c_void, data: *mut c_void) -> c_int {
         return END;
     }
     addresses.all.push(address);
-    GO_ON
+    TO_NEXT_FRAME
 }

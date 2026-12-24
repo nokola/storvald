@@ -42,7 +42,7 @@ impl Memory {
         // An address inside the program. This function is as good as any.
         let program: usize = Memory::reserve as *const () as usize;
         let reserve = |start: usize| system::reserve(start, CODE_BYTES, DATA_BYTES);
-        let start: usize = starts_near(program).find_map(reserve).or_else(|| reserve(0)).ok_or("the system has no free range of 1 GB")?;
+        let start: usize = starts_near(program).find_map(reserve).or_else(|| reserve(0)).ok_or_else(|| format!("the system has no free range of {} MB", RANGE_BYTES >> 20))?;
         Ok(Memory { start, data_used: 0, data_ready: 0 })
     }
 

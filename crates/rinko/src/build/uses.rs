@@ -14,6 +14,7 @@ use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 use smallvec::SmallVec;
 
+use super::bits::Bits;
 use super::check::{is_part_of, locals_of, overlap};
 use super::drops::reachable_blocks;
 use super::moves::{for_each_operand, for_each_target};
@@ -29,7 +30,7 @@ struct Hollow<'db> {
 }
 
 /// By `Hollow`, whether it may hold nothing.
-type State = SmallVec<[u64; 2]>;
+type State = Bits;
 
 struct Finder<'a, 'db> {
     made: &'a Made<'db>,
@@ -192,9 +193,9 @@ impl<'a, 'db> Finder<'a, 'db> {
             return None;
         }
         let order: Vec<BlockId> = reachable_blocks(&self.made.blocks);
-        let mut start: State = SmallVec::from_elem(0, self.hollows.len().div_ceil(64));
+        let mut start: State = Bits::new(self.hollows.len());
         for (index, _) in self.hollows.iter().enumerate().filter(|(_, hollow)| hollow.is_set_later) {
-            set_bit(&mut start, index as u32, true);
+            start.set(index as u32, true);
         }
         let mut at_start: Vec<Option<State>> = vec![None; self.made.blocks.len()];
         at_start[START.0 as usize] = Some(start);
@@ -257,7 +258,7 @@ impl<'a, 'db> Finder<'a, 'db> {
             Operand::Move(place) => {
                 self.read(place, state, misused);
                 if let Some(index) = self.index_of(place) {
-                    set_bit(state, index, true);
+                    state.set(index, true);
                 }
             }
             Operand::Constant(_) => {}
@@ -268,7 +269,7 @@ impl<'a, 'db> Finder<'a, 'db> {
         for local in locals_of(place) {
             for &index in self.of_local(local) {
                 let is_met: bool = local != place.local || overlap(&self.hollows[index as usize].place, place);
-                if is_met && has_bit(state, index) {
+                if is_met && state.has(index) {
                     misused(place, index);
                 }
             }
@@ -280,8 +281,8 @@ impl<'a, 'db> Finder<'a, 'db> {
         for &index in self.of_local(to.local) {
             let hollow: &Place<'db> = &self.hollows[index as usize].place;
             if is_part_of(hollow, to) {
-                set_bit(state, index, false);
-            } else if is_part_of(to, hollow) && has_bit(state, index) {
+                state.set(index, false);
+            } else if is_part_of(to, hollow) && state.has(index) {
                 misused(to, index);
             }
         }
@@ -367,26 +368,13 @@ fn in_end<'db>(end: Option<&End<'db>>, each: &mut impl FnMut(&Operand<'db>)) {
     }
 }
 
-fn has_bit(state: &State, index: u32) -> bool {
-    state[index as usize / 64] >> (index % 64) & 1 == 1
-}
-
-fn set_bit(state: &mut State, index: u32, to: bool) {
-    let bit: u64 = 1 << (index % 64);
-    let word: &mut u64 = &mut state[index as usize / 64];
-    if to { *word |= bit } else { *word &= !bit }
-}
-
 /// Adds what is true on another way here. Gives whether that was news.
 fn join(known: &mut Option<State>, other: &State) -> bool {
-    let Some(known) = known else {
-        *known = Some(other.clone());
-        return true;
-    };
-    let mut is_new: bool = false;
-    for (mine, other) in known.iter_mut().zip(other) {
-        is_new |= *other & !*mine != 0;
-        *mine |= *other;
+    match known {
+        Some(known) => known.join(other),
+        None => {
+            *known = Some(other.clone());
+            true
+        }
     }
-    is_new
 }

@@ -3,7 +3,7 @@
 //! Follows `builder/matches/match_pair.rs` of rustc_mir_build (MIT or
 //! Apache-2.0).
 
-use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId, RangeOp};
+use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId, RangeOp, RecordFieldPat};
 use hir_def::resolver::ValueNs;
 use hir_def::{EnumVariantId, VariantId};
 use hir_ty::consteval::try_const_usize;
@@ -91,16 +91,15 @@ impl<'db> Builder<'db> {
             if index + 1 < adjustments.len() {
                 return Err(self.refuse("a pattern through more than one `Deref`"));
             }
-            let (test, inner) = self.deref_test(pat, &spot, held, self.infer.pat_ty(pat))?;
-            let mut then: Vec<Test<'db>> = Vec::new();
-            self.add_wanted_here(pat, inner, &mut then, variables)?;
-            let Test::Is { place, ty, is, .. } = test else { return Ok(()) };
-            tests.push(Test::Is { place, ty, is, then });
-            return Ok(());
+            let target: Ty<'db> = self.infer.pat_ty(pat);
+            return self.add_deref(pat, &spot, held, target, tests, |builder, spot, then| {
+                builder.add_wanted_here(pat, spot, then, variables)
+            });
         }
         self.add_wanted_here(pat, spot, tests, variables)
     }
 
+    /// `add_wanted` once the steps through references are done.
     fn add_wanted_here(
         &mut self,
         pat: PatId,
@@ -112,16 +111,11 @@ impl<'db> Builder<'db> {
         match &self.store[pat] {
             Pat::Wild | Pat::Rest => {}
             Pat::Missing | Pat::NotNull => return Err(self.mistake("a pattern is missing here")),
-            Pat::Bind { id, subpat } => {
-                if let &Some(inner) = subpat {
+            &Pat::Bind { id, subpat } => {
+                if let Some(inner) = subpat {
                     self.add_wanted(inner, spot.clone(), tests, variables)?;
                 }
-                // Without a place its closure holds nothing of it, and so
-                // nothing uses the variable.
-                if let Some(from) = self.settle(&spot) {
-                    let mode: ByRef = self.infer.binding_mode(pat).map_or(ByRef::No, |mode| mode.0);
-                    variables.push(Taken::One(Variable { id: *id, from, ty, mode }));
-                }
+                self.add_variable(pat, id, &spot, ty, variables);
             }
             Pat::Tuple { args, ellipsis } => {
                 let TyKind::Tuple(fields) = self.types.normalize(ty).kind() else {
@@ -140,14 +134,7 @@ impl<'db> Builder<'db> {
             Pat::Record { args, .. } => {
                 let variant: VariantId = self.pattern_variant(pat)?;
                 self.add_variant(variant, &spot, ty, tests, |builder, spot, tests| {
-                    for arg in args {
-                        let Some(field) = variant.fields(builder.db).field(&arg.name) else {
-                            return Err(builder.mistake("a field the struct does not have"));
-                        };
-                        let field = Part::Field(field.into_raw().into_u32());
-                        builder.add_wanted(arg.pat, spot.clone().then(field), tests, variables)?;
-                    }
-                    Ok(())
+                    builder.add_named_fields(args, variant, &spot, tests, variables)
                 })?;
             }
             Pat::Path(path) => match self.infer.variant_resolution_for_pat(pat) {
@@ -158,15 +145,8 @@ impl<'db> Builder<'db> {
                     }
                 }
             },
-            Pat::Lit(literal) => {
-                let Expr::Literal(literal) = &self.store[*literal] else {
-                    return Err(self.mistake("a pattern is missing here"));
-                };
-                let is: Is<'db> = match (self.literal(literal, ty, false), ty.kind()) {
-                    (Constant::Bits { bits, .. }, TyKind::Float(_)) => Is::Equal(Constant::Bits { bits, ty }),
-                    (Constant::Bits { bits, .. }, _) => Is::Bits(bits),
-                    (constant, _) => Is::Equal(constant),
-                };
+            &Pat::Lit(literal) => {
+                let is: Is<'db> = self.test_of_literal(literal, ty)?;
                 self.add_test(&spot, ty, is, tests)?;
             }
             &Pat::Range { start, end, range_type } => {
@@ -177,16 +157,7 @@ impl<'db> Builder<'db> {
                     self.add_test(&spot, ty, Is::Range { from, to, has_end }, tests)?;
                 }
             }
-            Pat::Or(alternatives) => {
-                let mut all: Vec<Wanted<'db>> = Vec::with_capacity(alternatives.len());
-                for &alternative in alternatives {
-                    all.push(self.wanted(alternative, spot.clone())?);
-                }
-                if all.iter().any(|one| !one.variables.is_empty()) {
-                    variables.push(Taken::OfAlternative);
-                }
-                tests.push(Test::Any(all));
-            }
+            Pat::Or(alternatives) => self.add_alternatives(alternatives, &spot, tests, variables)?,
             &Pat::Ref { pat: inner, .. } => {
                 // Rust's `match` took the `&` off already where this one only
                 // answers to it.
@@ -199,17 +170,15 @@ impl<'db> Builder<'db> {
                     return self.add_wanted(inner, spot.then(Part::Deref), tests, variables);
                 }
                 let target: Ty<'db> = self.infer.type_of_pat_with_adjust(inner);
-                let (test, inner_spot) = self.deref_test(inner, &spot, ty, target)?;
-                let mut then: Vec<Test<'db>> = Vec::new();
-                self.add_wanted(inner, inner_spot, &mut then, variables)?;
-                let Test::Is { place, ty, is, .. } = test else { return Ok(()) };
-                tests.push(Test::Is { place, ty, is, then });
+                self.add_deref(inner, &spot, ty, target, tests, |builder, spot, then| {
+                    builder.add_wanted(inner, spot, then, variables)
+                })?;
             }
             Pat::Slice { prefix, slice, suffix } => {
                 self.add_items(prefix, *slice, suffix, ty, &spot, tests, variables)?;
             }
             &Pat::Expr(target) => {
-                let from = self.settle(&spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+                let from: Place<'db> = self.place_at(&spot)?;
                 match &mut self.made.targets {
                     Some(targets) => targets.push((target, from)),
                     None => return Err(self.mistake("an expression where a pattern belongs")),
@@ -219,9 +188,58 @@ impl<'db> Builder<'db> {
         Ok(())
     }
 
+    fn place_at(&mut self, spot: &Spot<'db>) -> Done<Place<'db>> {
+        self.settle(spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))
+    }
+
+    fn add_variable(
+        &mut self,
+        pat: PatId,
+        id: BindingId,
+        spot: &Spot<'db>,
+        ty: Ty<'db>,
+        variables: &mut Vec<Taken<'db>>,
+    ) {
+        // Without a place its closure holds nothing of it, and so nothing uses
+        // the variable.
+        if let Some(from) = self.settle(spot) {
+            let mode: ByRef = self.infer.binding_mode(pat).map_or(ByRef::No, |mode| mode.0);
+            variables.push(Taken::One(Variable { id, from, ty, mode }));
+        }
+    }
+
+    fn test_of_literal(&mut self, literal: ExprId, ty: Ty<'db>) -> Done<Is<'db>> {
+        let Expr::Literal(literal) = &self.store[literal] else {
+            return Err(self.mistake("a pattern is missing here"));
+        };
+        Ok(match (self.literal(literal, ty, false), ty.kind()) {
+            (Constant::Bits { bits, .. }, TyKind::Float(_)) => Is::Equal(Constant::Bits { bits, ty }),
+            (Constant::Bits { bits, .. }, _) => Is::Bits(bits),
+            (constant, _) => Is::Equal(constant),
+        })
+    }
+
+    /// `a | b`.
+    fn add_alternatives(
+        &mut self,
+        alternatives: &[PatId],
+        spot: &Spot<'db>,
+        tests: &mut Vec<Test<'db>>,
+        variables: &mut Vec<Taken<'db>>,
+    ) -> Done<()> {
+        let mut all: Vec<Wanted<'db>> = Vec::with_capacity(alternatives.len());
+        for &alternative in alternatives {
+            all.push(self.wanted(alternative, spot.clone())?);
+        }
+        if all.iter().any(|one| !one.variables.is_empty()) {
+            variables.push(Taken::OfAlternative);
+        }
+        tests.push(Test::Any(all));
+        Ok(())
+    }
+
     fn add_test(&mut self, spot: &Spot<'db>, ty: Ty<'db>, is: Is<'db>, tests: &mut Vec<Test<'db>>) -> Done<()> {
-        let place: Place<'db> =
-            self.settle(spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+        let place: Place<'db> = self.place_at(spot)?;
         tests.push(Test::Is { place, ty, is, then: Vec::new() });
         Ok(())
     }
@@ -241,8 +259,7 @@ impl<'db> Builder<'db> {
         if id.loc(self.db).parent.enum_variants(self.db).variants.len() == 1 {
             return inside(self, here, tests);
         }
-        let place: Place<'db> =
-            self.settle(spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+        let place: Place<'db> = self.place_at(spot)?;
         let mut then: Vec<Test<'db>> = Vec::new();
         inside(self, here, &mut then)?;
         tests.push(Test::Is { place, ty, is: Is::Variant(id), then });
@@ -264,6 +281,25 @@ impl<'db> Builder<'db> {
         for (index, &pat) in pats.iter().enumerate() {
             let field: usize = if index < rest_at { index } else { index + skipped };
             self.add_wanted(pat, spot.clone().then(Part::Field(field as u32)), tests, variables)?;
+        }
+        Ok(())
+    }
+
+    /// `{ name, size: 1, .. }`.
+    fn add_named_fields(
+        &mut self,
+        args: &[RecordFieldPat],
+        variant: VariantId,
+        spot: &Spot<'db>,
+        tests: &mut Vec<Test<'db>>,
+        variables: &mut Vec<Taken<'db>>,
+    ) -> Done<()> {
+        for arg in args {
+            let Some(field) = variant.fields(self.db).field(&arg.name) else {
+                return Err(self.mistake("a field the struct does not have"));
+            };
+            let field = Part::Field(field.into_raw().into_u32());
+            self.add_wanted(arg.pat, spot.clone().then(field), tests, variables)?;
         }
         Ok(())
     }
@@ -316,28 +352,30 @@ impl<'db> Builder<'db> {
             tests.append(&mut then);
             return Ok(());
         }
-        let place: Place<'db> =
-            self.settle(spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+        let place: Place<'db> = self.place_at(spot)?;
         let is = Is::Length { count: least, or_more: rest.is_some() };
         tests.push(Test::Is { place, ty, is, then });
         Ok(())
     }
 
-    /// The step into a value that has its own `Deref`: a `Vec` matched with
-    /// `[a, b]`.
-    fn deref_test(
+    /// The step into a value that has its own `Deref`, a `Vec` matched with
+    /// `[a, b]`, with what `inside` wants of what it gives.
+    fn add_deref(
         &mut self,
         inner: PatId,
         spot: &Spot<'db>,
         held: Ty<'db>,
         target: Ty<'db>,
-    ) -> Done<(Test<'db>, Spot<'db>)> {
-        let place: Place<'db> =
-            self.settle(spot).ok_or_else(|| self.refuse("a variable its closure does not hold"))?;
+        tests: &mut Vec<Test<'db>>,
+        inside: impl FnOnce(&mut Self, Spot<'db>, &mut Vec<Test<'db>>) -> Done<()>,
+    ) -> Done<()> {
+        let place: Place<'db> = self.place_at(spot)?;
         let mutability: Mutability = if self.changes(inner) { Mutability::Mut } else { Mutability::Not };
         let into: LocalId = self.new_temp(self.types.reference(target, mutability));
-        let is = Is::PointsTo { into, mutability, target };
-        Ok((Test::Is { place, ty: held, is, then: Vec::new() }, Spot::of(into).then(Part::Deref)))
+        let mut then: Vec<Test<'db>> = Vec::new();
+        inside(self, Spot::of(into).then(Part::Deref), &mut then)?;
+        tests.push(Test::Is { place, ty: held, is: Is::PointsTo { into, mutability, target }, then });
+        Ok(())
     }
 
     /// Whether a pattern takes a `&mut` of anything.

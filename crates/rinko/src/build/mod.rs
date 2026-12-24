@@ -11,6 +11,7 @@
 //! place an expression names. Each calls the others for the parts.
 
 mod assign;
+mod bits;
 mod built_in;
 mod calls;
 pub mod check;

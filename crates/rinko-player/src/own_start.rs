@@ -19,7 +19,8 @@ use crate::{alone, connection};
 /// Which change the file holds. 0: this program has written none.
 static WRITTEN: Mutex<u64> = Mutex::new(0);
 
-/// Stands in for `std::env::current_exe` in live code (`helpers::STAND_INS`).
+/// Takes the place of `std::env::current_exe` in live code
+/// (`helpers::REPLACED`).
 pub fn rinko_current_exe() -> io::Result<PathBuf> {
     let program: PathBuf = env::current_exe()?;
     if let Some(player) = connection::connect()

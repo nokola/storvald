@@ -1,6 +1,5 @@
 //! Which code a call runs, once the types are known.
 
-use hir_def::attrs::AttrFlags;
 use hir_def::builtin_derive::BuiltinDeriveImplMethod;
 use hir_def::expr_store::Body;
 use hir_def::signatures::{FnFlags, FunctionSignature};
@@ -544,10 +543,6 @@ impl<'db> World<'db> {
             BodyKey::Const(ConstBody::Anon(id)) => InferBodyId::AnonConstId(id),
             BodyKey::Static(id) => InferBodyId::DefWithBodyId(DefWithBodyId::StaticId(id)),
         })
-    }
-
-    pub fn is_no_mangle(&self, id: FunctionId) -> bool {
-        AttrFlags::query(self.db, id.into()).contains(AttrFlags::NO_MANGLE)
     }
 
     /// The function's body, for its source map.

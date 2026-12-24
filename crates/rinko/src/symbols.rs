@@ -17,7 +17,7 @@ use object::write::{Object, Relocation, Symbol as ObjectSymbol, SymbolSection};
 use object::{BinaryFormat, Object as _, ObjectSection as _, ObjectSymbol as _, RelocationEncoding, RelocationFlags, RelocationKind, SectionKind, SymbolFlags, SymbolKind, SymbolScope};
 use rayon::prelude::*;
 use rinko_player::compiled::{TABLE_NAME, hash_of};
-use rinko_player::helpers::STAND_INS;
+use rinko_player::helpers::REPLACED;
 
 use crate::thread_addresses;
 use crate::world::numbered;
@@ -100,8 +100,8 @@ impl crate::world::Compiled for Compiled {
 pub fn write_names(crates: &[Rlib], path: &Path) -> io::Result<()> {
     let versions: Versions<'_> = versions_of(crates);
     let mut lines: Vec<(String, Cow<'_, str>)> = crates.par_iter().flat_map_iter(|rlib| &rlib.symbols).map(|symbol| (path_in_table(symbol, &versions), name_in_table(symbol))).collect();
-    lines.retain(|(path, _)| STAND_INS.iter().all(|(replaced, _)| replaced != path));
-    lines.extend(STAND_INS.map(|(path, helper)| (path.to_owned(), helper.into())));
+    lines.retain(|(path, _)| REPLACED.iter().all(|(replaced, _)| replaced != path));
+    lines.extend(REPLACED.map(|(path, helper)| (path.to_owned(), helper.into())));
     lines.par_sort_unstable();
     // Several crates can have made the same function. One of them is enough.
     lines.dedup_by(|(second_path, second), (first_path, first)| first_path == second_path && without_maker(first, first_path, &versions) == without_maker(second, second_path, &versions));

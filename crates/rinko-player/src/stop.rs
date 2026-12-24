@@ -22,6 +22,10 @@ pub enum Why {
     ChangeWaits = 2,
 }
 
+/// A change waits this long for the place between two frames. Then live code
+/// that still runs is stopped.
+pub const PATIENCE: Duration = Duration::from_secs(2);
+
 /// How long the main thread must be seen in loops before `Why::ChangeWaits`
 /// stops it.
 ///
@@ -70,7 +74,7 @@ pub extern "C-unwind" fn rinko_stopped() {
         LOOPS_SINCE.set(Some(since));
         if since.elapsed() >= LOOPS_FOR {
             clear();
-            panic!("stopped: this ran for more than 2 seconds and a change was waiting");
+            panic!("stopped: this ran for more than {} seconds and a change was waiting", PATIENCE.as_secs());
         }
     }
 }

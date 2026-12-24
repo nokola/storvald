@@ -88,8 +88,8 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     live.until_printed("changed = ");
 }
 
-/// Red when Rinko writes all the time that a program runs: it took what it wrote
-/// itself for an edit once, and kept the program again.
+/// Red when Rinko takes what it writes itself for an edit: it would keep the
+/// program again and again.
 #[test]
 fn a_program_nobody_edits_is_kept_once() {
     let live = Live::start("live-kept", COUNTER);

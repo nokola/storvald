@@ -9,6 +9,7 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::inherent::IntoKind;
 use smallvec::SmallVec;
 
+use super::bits::Bits;
 use super::types::Types;
 use super::{Made, OpenBlock};
 use crate::steps::*;
@@ -47,22 +48,21 @@ pub struct Change {
 /// way that was taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
-    may_hold: SmallVec<[u64; 2]>,
-    may_lack: SmallVec<[u64; 2]>,
+    may_hold: Bits,
+    may_lack: Bits,
 }
 
 impl State {
     fn new(count: usize) -> State {
-        let words: SmallVec<[u64; 2]> = SmallVec::from_elem(0, count.div_ceil(64));
-        State { may_hold: words.clone(), may_lack: words }
+        State { may_hold: Bits::new(count), may_lack: Bits::new(count) }
     }
 
     pub fn may_hold(&self, path: PathId) -> bool {
-        has_bit(&self.may_hold, path)
+        self.may_hold.has(path.0)
     }
 
     pub fn may_lack(&self, path: PathId) -> bool {
-        has_bit(&self.may_lack, path)
+        self.may_lack.has(path.0)
     }
 
     pub fn apply(&mut self, paths: &MovePaths<'_>, change: Change) {
@@ -70,27 +70,16 @@ impl State {
     }
 
     fn set(&mut self, path: PathId, holds: bool) {
-        let (word, bit) = (path.0 as usize / 64, 1u64 << (path.0 % 64));
-        let (on, off) =
-            if holds { (&mut self.may_hold, &mut self.may_lack) } else { (&mut self.may_lack, &mut self.may_hold) };
-        on[word] |= bit;
-        off[word] &= !bit;
+        self.may_hold.set(path.0, holds);
+        self.may_lack.set(path.0, !holds);
     }
 
     /// Adds what is true on another way here. Gives whether that was news.
     fn join(&mut self, other: &State) -> bool {
-        let mut is_new: bool = false;
-        let pairs = (self.may_hold.iter_mut().zip(&other.may_hold)).chain(self.may_lack.iter_mut().zip(&other.may_lack));
-        for (mine, other) in pairs {
-            is_new |= *other & !*mine != 0;
-            *mine |= *other;
-        }
-        is_new
+        let holds_more: bool = self.may_hold.join(&other.may_hold);
+        let lacks_more: bool = self.may_lack.join(&other.may_lack);
+        holds_more || lacks_more
     }
-}
-
-fn has_bit(words: &[u64], path: PathId) -> bool {
-    words[path.0 as usize / 64] >> (path.0 % 64) & 1 == 1
 }
 
 impl<'db> MovePaths<'db> {

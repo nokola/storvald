@@ -15,7 +15,7 @@ use crate::{allocator, missing, own_start, panics, stop};
 /// path, and the helper that takes its place.
 ///
 /// Rinko answers with the helper where live code asks for the function.
-pub const STAND_INS: [(&str, &str); 4] = [
+pub const REPLACED: [(&str, &str); 4] = [
     ("std::env::current_exe", "rinko_current_exe"),
     ("std::panicking::catch_unwind::cleanup", "rinko_caught"),
     ("std::panicking::set_hook", "rinko_set_hook"),
@@ -97,7 +97,7 @@ type Payload = Option<Box<dyn Any + Send>>;
 ///   panic as over.
 /// - `do_catch` hands `payload` to `std::panicking::catch_unwind::cleanup`,
 ///   which is not generic. The compiled one would take an exception and count
-///   once more. So `rinko_caught` stands in for it (`STAND_INS`).
+///   once more. So `rinko_caught` takes its place (`REPLACED`).
 #[expect(improper_ctypes_definitions, reason = "both functions are Rust's, and so is everything that calls this")]
 unsafe extern "C-unwind" fn rinko_catch(call: unsafe fn(*mut u8), data: *mut u8, caught: unsafe fn(*mut u8, *mut u8)) -> i32 {
     // SAFETY: `data` is what `call` takes.
