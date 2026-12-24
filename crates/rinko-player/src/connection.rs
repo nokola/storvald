@@ -41,6 +41,7 @@ pub struct Player {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
     /// New code is in place: what the program shows was made by the old one.
+    /// Also when it went in at once, before the program had frames.
     pub has_new_code: bool,
     /// The program is asked to end, as by its close button.
     pub shall_quit: bool,
@@ -62,6 +63,8 @@ struct State {
     changes: Vec<Change>,
     /// Since when the first of `changes` waits.
     waiting_since: Option<Instant>,
+    /// A change went in at once while what runs now had no frames.
+    has_new_code: bool,
     runs: VecDeque<String>,
     is_running: bool,
     last_code: i32,
@@ -115,15 +118,14 @@ impl Player {
     /// asked for.
     pub fn apply_waiting(&self) -> Applied {
         stop::this_is_the_main_thread();
-        let (changes, runs, shall_quit): (Vec<Change>, VecDeque<String>, bool) = {
+        let (changes, runs, shall_quit, mut has_new_code): (Vec<Change>, VecDeque<String>, bool, bool) = {
             let mut state = self.state();
             // What was to be stopped has ended: it ran on this thread. While
             // the state is ours, so that nobody asks again for this change.
             stop::clear();
             state.waiting_since = None;
-            (mem::take(&mut state.changes), mem::take(&mut state.runs), state.shall_quit)
+            (mem::take(&mut state.changes), mem::take(&mut state.runs), state.shall_quit, mem::take(&mut state.has_new_code))
         };
-        let mut has_new_code: bool = false;
         for change in changes {
             has_new_code |= self.apply(change);
         }
@@ -149,6 +151,7 @@ impl Player {
                     return state.last_code;
                 }
                 state.is_running = true;
+                state.has_new_code = false;
                 state.runs.pop_front().unwrap_or_default()
             };
             let code: i32 = self.run(&name);
@@ -185,16 +188,21 @@ impl Player {
 
     /// Waits for a message, and has an eye on a change that waits too long.
     fn next_message(&self, from_rinko: &mut TcpStream) -> Option<ToPlayer> {
-        let waiting_since: Option<Instant> = self.state().waiting_since;
-        if let Some(since) = waiting_since {
+        loop {
+            let Some(since) = self.state().waiting_since else { break };
             // The system does not take 0 for a time.
             let left: Duration = PATIENCE.saturating_sub(since.elapsed()).max(Duration::from_millis(1));
             from_rinko.set_read_timeout(Some(left)).ok()?;
-            let has_message: bool = from_rinko.peek(&mut [0]).is_ok();
+            let peeked: io::Result<usize> = from_rinko.peek(&mut [0]);
             from_rinko.set_read_timeout(None).ok()?;
+            if !peeked.is_err_and(|error| matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {
+                break;
+            }
+            // The system can end the wait a moment early: then it goes on.
             let state = self.state();
-            if !has_message && state.waiting_since.is_some_and(|since| since.elapsed() >= PATIENCE) {
+            if state.waiting_since.is_some_and(|since| since.elapsed() >= PATIENCE) {
                 stop::ask(Why::ChangeWaits);
+                break;
             }
         }
         read_frame(from_rinko).ok().flatten()
@@ -204,7 +212,8 @@ impl Player {
         let mut state = self.state();
         if state.wake.is_none() {
             drop(state);
-            self.apply(change);
+            let is_in: bool = self.apply(change);
+            self.change_state(|state| state.has_new_code |= is_in);
             return;
         }
         state.changes.push(change);

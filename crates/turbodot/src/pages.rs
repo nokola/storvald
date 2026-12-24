@@ -1100,6 +1100,26 @@ impl PageUi {
         Ok(is_in_step)
     }
 
+    /// Shows `fresh`, the page's file as the program's new code has it, when
+    /// it has the nodes of before. The page keeps its state, as with
+    /// `refresh`.
+    ///
+    /// Returns false when it has others: nothing changed.
+    #[cfg(feature = "live")]
+    pub(crate) fn take_built_page(&mut self, mut fresh: Page) -> bool {
+        if gogo_ui::reload::same_shape(&self.page, &fresh).is_err() {
+            return false;
+        }
+        let Ok(runtime) = self.runtime.carried_to(&self.page, &mut fresh) else { return false };
+        (self.page, self.runtime) = (fresh, runtime);
+        self.runtime.dirty = true;
+        #[cfg(feature = "ads")]
+        {
+            self.ad_banners = ad_banners_of(&self.page);
+        }
+        true
+    }
+
     /// Marks in `live` every picture this page can show without code
     /// writing it again (`mark_page_pictures`).
     pub fn mark_pictures(&self, live: &mut [bool]) {

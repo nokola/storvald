@@ -30,3 +30,4 @@ mod test_code;
 mod unwind;
 
 pub use connection::{Applied, Player, connect};
+pub use panics::last_panic;

@@ -19,6 +19,8 @@ thread_local! {
     /// Whether this thread is in `caught_quietly`.
     static IS_QUIET: Cell<bool> = const { Cell::new(false) };
     static CAUGHT: RefCell<Option<Panic>> = const { RefCell::new(None) };
+    /// The last panic of this thread that was reported (`last_panic`).
+    static LAST: RefCell<Option<Panic>> = const { RefCell::new(None) };
 }
 
 /// Calls `report` for every panic from now on. The program's own hook still
@@ -31,6 +33,7 @@ pub fn watch(report: impl Fn(Panic) + Sync + Send + 'static) {
             CAUGHT.set(Some(panic));
             return;
         }
+        LAST.set(Some(panic.clone()));
         report(panic);
         let hook: Option<Arc<Hook>> = programs_hook().clone();
         match hook {
@@ -38,6 +41,16 @@ pub fn watch(report: impl Fn(Panic) + Sync + Send + 'static) {
             None => call_first_hook(info),
         }
     }));
+}
+
+/// What the last panic of this thread said, once: the next call returns `None`.
+///
+/// Needed so a program with a window can show it there, after it caught it:
+/// what it threw has no place in the code and no calls.
+///
+/// `None` also when `connect` found no Rinko.
+pub fn last_panic() -> Option<Panic> {
+    LAST.take()
 }
 
 fn programs_hook() -> MutexGuard<'static, Option<Arc<Hook>>> {

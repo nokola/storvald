@@ -9,7 +9,9 @@ use std::any::TypeId;
 
 use crate::device_facts::DeviceRef;
 use crate::language::Language;
-use crate::page::{Fonts, Host, Nav, OtherLivePages, call_live_page};
+#[cfg(not(feature = "live"))]
+use crate::page::call_as;
+use crate::page::{Fonts, Host, Nav, OtherLivePages, PageObject, call_live_page};
 use crate::pages::PageId;
 use crate::platform::{PlatformAsk, PlatformAsks, SharedImage};
 use crate::files::FilesAsks;
@@ -223,6 +225,15 @@ impl<'a, A: 'static> AppHost<'a, A> {
     }
 
     fn call_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        #[cfg(feature = "live")]
+        return crate::live::call_page_from_app(self, id, call);
+        #[cfg(not(feature = "live"))]
+        self.call_object(id, call_as(call))
+    }
+
+    /// `call_page` for a page whose type `call` finds out itself. `call`
+    /// returns whether it is the one it is for.
+    pub(crate) fn call_object(&mut self, id: PageId, call: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> bool) -> bool {
         call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files, &mut *self.updates.state, &mut self.assets, self.device, &mut self.language, &mut self.others, id, None, call)
     }
 }
@@ -281,5 +292,15 @@ impl AppPlatform<'_> {
     /// As `Platform::set_rotation_crossfade`.
     pub fn set_rotation_crossfade(&mut self, is_on: bool) {
         self.asks.ask(PlatformAsk::SetRotationCrossfade { is_on });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_state_gets_is_the_same_bytes_for_each_state() {
+        crate::same_layout::assert_same_layout!(AppHost<A>, AppHost<'static, A>, { app, nav, fonts, platform, sound, files, updates, assets, device, language, others });
     }
 }

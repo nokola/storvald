@@ -3829,6 +3829,7 @@ dependencies = [
  "pollster",
  "resvg",
  "rfd",
+ "rinko-player",
  "roxmltree",
  "serde",
  "serde_json",

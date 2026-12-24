@@ -17,6 +17,8 @@ struct Rinko {
 impl Rinko {
     fn start() -> (Rinko, Player) {
         let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        // A test before can end with its last run asked to stop and never begun.
+        stop::clear();
         let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let player: Player = Player::connect_to(&format!("{}:a word", listener.local_addr().unwrap().port())).unwrap();
         let mut rinko: Rinko = Rinko { stream: listener.accept().unwrap().0, _alone: alone };
@@ -81,8 +83,11 @@ fn a_change_goes_in_while_the_program_runs() {
     assert_eq!(rinko.hears(), applied(1));
     thread::sleep(Duration::from_millis(50));
     rinko.sends(2, vec![Asm::new().number(5).end("step")]);
-    assert_eq!(rinko.hears(), applied(2));
-    assert_eq!(rinko.hears(), FromPlayer::Finished { name: "main".into(), code: 5, panicked: false });
+    // Two threads say them: the one that took the change in, and `main`'s.
+    let heard: [FromPlayer; 2] = [rinko.hears(), rinko.hears()];
+    for message in [applied(2), FromPlayer::Finished { name: "main".into(), code: 5, panicked: false }] {
+        assert!(heard.contains(&message), "{heard:?}");
+    }
     drop(rinko);
     assert_eq!(main.join().unwrap(), 5);
 }
@@ -155,6 +160,42 @@ fn a_change_waits_for_the_place_between_two_frames() {
     assert_eq!(window.frame(), (Some(1), Applied { has_new_code: false, shall_quit: true }));
 }
 
+/// `main` works before it opens its window, and a change goes in at once
+/// meanwhile: the first look between two frames says so. The change that was
+/// there before `main` ran is no news.
+#[test]
+fn a_change_from_before_the_window_is_news_to_it() {
+    let (mut rinko, player) = Rinko::start();
+    let served: Player = player.clone();
+    let main: JoinHandle<i32> = thread::spawn(move || served.serve());
+    rinko.sends(1, vec![Asm::new().loop_until_stopped().end("main"), Asm::new().number(1).end("frame")]);
+    rinko.says(run("main"));
+    assert_eq!(rinko.hears(), applied(1));
+    let begun: Instant = Instant::now();
+    while !player.state().is_running {
+        assert!(begun.elapsed() < Duration::from_secs(20), "`main` does not run");
+        thread::yield_now();
+    }
+    assert_eq!(player.apply_waiting(), Applied::default());
+
+    rinko.sends(2, vec![Asm::new().number(2).end("frame")]);
+    assert_eq!(rinko.hears(), applied(2));
+    let window: Window = Window::open(player);
+    let (_, mut first): (Option<i32>, Applied) = window.frame();
+    if !first.has_new_code {
+        window.woken.recv().unwrap();
+        first = window.frame().1;
+    }
+    assert!(first.has_new_code);
+    assert_eq!(window.frame(), (Some(2), Applied::default()));
+
+    rinko.says(ToPlayer::Stop);
+    assert!(matches!(rinko.hears(), FromPlayer::Panicked(_)));
+    assert_eq!(rinko.hears(), FromPlayer::Finished { name: "main".into(), code: 101, panicked: true });
+    rinko.says(ToPlayer::Quit);
+    assert_eq!(main.join().unwrap(), 101);
+}
+
 /// `frame` never ends. The change that mends it waits for it, so it is
 /// stopped. A loop on another thread runs on.
 #[test]
@@ -177,14 +218,18 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     let begun: Instant = Instant::now();
     assert_eq!(window.frame(), (None, Applied { has_new_code: true, shall_quit: false }));
     assert!((2.0..4.0).contains(&begun.elapsed().as_secs_f32()), "{:?}", begun.elapsed());
-    let FromPlayer::Panicked(Panic { message, file, line, .. }) = rinko.hears() else { panic!("the player tells what it stopped") };
+    let FromPlayer::Panicked(panic) = rinko.hears() else { panic!("the player tells what it stopped") };
+    assert_eq!((crate::last_panic(), crate::last_panic()), (Some(panic.clone()), None), "the program can say it too");
+    let Panic { message, file, line, .. } = panic;
     assert_eq!((message.as_str(), file.as_str(), line), ("stopped: this ran for more than 2 seconds and a change was waiting", "frame.rs", 11));
     assert_eq!(rinko.hears(), applied(2));
     assert_eq!(window.frame(), (Some(2), Applied::default()));
 
-    let turns_before: i32 = call_at(turns);
-    thread::sleep(Duration::from_millis(20));
-    assert_ne!(call_at(turns), turns_before, "the other thread was stopped too");
+    let (turns_before, begun): (i32, Instant) = (call_at(turns), Instant::now());
+    while call_at(turns) == turns_before {
+        assert!(begun.elapsed() < Duration::from_secs(20), "the other thread was stopped too");
+        thread::yield_now();
+    }
     call_at(end_other);
     other.join().unwrap();
 }

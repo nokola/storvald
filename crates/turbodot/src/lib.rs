@@ -173,6 +173,8 @@
 //! A build script takes `turbodot` with `default-features = false`, which
 //! builds gogo's language and nothing else. With `hot-reload`, the pages
 //! of a debug build follow their `.gogo` files while the program runs.
+//! `live` is for the program Rinko builds: the project's own code changes in
+//! it while it runs.
 //!
 //! # Your app's icon
 //!
@@ -284,6 +286,8 @@ pub mod build;
 pub mod import;
 #[cfg(feature = "gpu")]
 pub mod build_threads;
+#[cfg(feature = "live")]
+pub mod live;
 #[cfg(feature = "window")]
 pub mod device;
 #[cfg(feature = "window")]
@@ -345,6 +349,8 @@ mod sound_player;
 mod program;
 #[cfg(feature = "ui")]
 mod restore;
+#[cfg(all(test, feature = "ui"))]
+mod same_layout;
 pub mod screen;
 #[cfg(feature = "ui")]
 pub mod script_fonts;

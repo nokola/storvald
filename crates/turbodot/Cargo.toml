@@ -75,6 +75,11 @@ accessibility = ["window", "dep:accesskit", "dep:accesskit_winit"]
 # default: a program from a store is updated by the store. Takes `window`
 # with it.
 updates = ["window", "dep:ureq", "dep:aws-lc-rs", "dep:flate2"]
+# The project's own code is live (`turbodot::live`): Rinko makes it anew as its
+# files are saved, and puts it into the program that runs. For the program
+# Rinko builds; a program you ship leaves it off. Takes `window` with it, and
+# pages follow their files.
+live = ["window", "hot-reload", "dep:rinko-player"]
 # The import (`turbodot::import`): an SVG read at the build, or while
 # Storvald runs, into the outlines a program draws (`usvg`, and `roxmltree`
 # for the line of what it refuses), and drawn into pixels for an SVG the
@@ -148,6 +153,13 @@ path = "tests/gpu_start.rs"
 name = "gpu_wait"
 path = "tests/gpu_wait.rs"
 
+# A project's own code runs live with Rinko (`crates/rinko`): the features and
+# the functions of this crate it needs for that.
+[package.metadata.rinko]
+features = ["live"]
+run = "live::run"
+convert = "live::convert"
+
 [dependencies]
 # `updates`: checks a release's signature and the SHA-256 of its files.
 # Version and features: those `rustls` is built with, so nothing more is
@@ -176,6 +188,8 @@ memmap2 = { version = "0.9.12", optional = true }
 # Writes a page's picture as a PNG file.
 png = { version = "0.18.1", optional = true }
 pollster = { version = "1.0.1", optional = true }
+# `live`: takes the project's new code in, and tells what a panic in it said.
+rinko-player = { path = "../rinko-player", version = "0.7.0", optional = true }
 # `import`: an SVG kept as a picture, drawn at the build. No text, no
 # pictures inside the SVG, no fonts of the PC.
 resvg = { version = "0.51.0", default-features = false, optional = true }

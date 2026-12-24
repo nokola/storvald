@@ -40,8 +40,10 @@ thread_local! {
 /// is logged and returned as `Err`, never aborts. The ONLY sanctioned
 /// catch — the GPU start (wgpu-hal panics when Android refuses the
 /// window), every JNI boundary (`android::jni`, both directions: an
-/// unwind into Java would abort the process) and what a screen reader is
-/// told (`access_kit`: AccessKit panics at a wrong tree).
+/// unwind into Java would abort the process), what a screen reader is
+/// told (`access_kit`: AccessKit panics at a wrong tree) and the project's
+/// code while it is live (`live::code_state`: its fix comes with the next
+/// save).
 pub fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, Box<dyn std::any::Any + Send>> {
     CATCHING.with(|c| c.set(c.get() + 1));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));

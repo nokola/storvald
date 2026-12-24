@@ -32,12 +32,16 @@ use gogo_ui::{ItemKey, SizeEpx, WholeSizePx};
 pub type BuiltPage = StaticPage;
 
 /// Page's answer to back request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Back {
     /// Page leaves, page before it shows.
     Leave,
     /// Page stays: it used the request itself, to close a panel or to ask
     /// "keep or discard".
+    ///
+    /// The default: a page whose code can't be asked stays (the cargo feature
+    /// `live`, after a panic).
+    #[default]
     Stay,
 }
 
@@ -433,6 +437,15 @@ impl<'a, A: 'static> Host<'a, A> {
     ///
     /// Returns false when `call` did not run.
     fn call_other_page<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+        #[cfg(feature = "live")]
+        return crate::live::call_other_page(self, id, call);
+        #[cfg(not(feature = "live"))]
+        self.call_other_object(id, call_as(call))
+    }
+
+    /// `call_other_page` for a page whose type `call` finds out itself. `call`
+    /// returns whether it is the one it is for.
+    pub(crate) fn call_other_object(&mut self, id: PageId, call: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> bool) -> bool {
         let own: PageId = self.others.own;
         let was_keyboard_taken: bool = std::mem::take(&mut self.nav.is_keyboard_taken);
         let did_run: bool = call_live_page(&mut *self.app, &mut *self.nav, &mut self.fonts, &mut *self.platform.asks, &mut *self.sound.asks, &mut *self.files.asks, &mut *self.updates.state, &mut self.assets, self.device, &mut self.language, &mut self.others, id, Some(own), call);
@@ -444,19 +457,34 @@ impl<'a, A: 'static> Host<'a, A> {
     }
 }
 
-/// Calls `call` with live page `id`, whose struct is a `P`, and what
-/// that page gets with every call, built from what the running function
-/// has: a page's (`Host::with_page`), or program's state's
-/// (`AppHost::with_page`). `caller_after`: page whose function runs on
-/// after the call; `None` for program's state.
+/// `call` for a page of any type: it runs when the page's struct is a `P`.
+///
+/// Returns whether it ran.
+#[inline]
+pub(crate) fn call_as<A: 'static, P: 'static>(call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> bool {
+    move |object, host| match object.page_mut().downcast_mut::<P>() {
+        Some(page) => {
+            call(page, host);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Calls `call` with live page `id`, and what that page gets with every
+/// call, built from what the running function has: a page's
+/// (`Host::with_page`), or program's state's (`AppHost::with_page`).
+/// `caller_after`: page whose function runs on after the call; `None` for
+/// program's state.
 ///
 /// Page's `PageUi` is taken out of its slot for the call, and its
 /// struct out of `objects`: `call` reaches neither a second time.
 ///
-/// Returns false when `call` did not run.
+/// Returns what `call` did: false when the page is not of the type it is
+/// for. False too when no such page is free to call.
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub(crate) fn call_live_page<A: 'static, P: 'static>(
+pub(crate) fn call_live_page<A: 'static>(
     app: &mut A,
     nav: &mut Nav<A>,
     fonts: &mut Fonts<'_>,
@@ -470,55 +498,55 @@ pub(crate) fn call_live_page<A: 'static, P: 'static>(
     others: &mut OtherLivePages<'_, A>,
     id: PageId,
     caller_after: Option<PageId>,
-    call: impl FnOnce(&mut P, &mut Host<'_, A>),
+    call: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> bool,
 ) -> bool {
     let Some(mut object) = others.objects.get_mut(id.index()).and_then(|slot| slot.take()) else { return false };
     let Some(mut ui) = others.slot(id).and_then(|slot| slot.take()) else {
         others.objects[id.index()] = Some(object);
         return false;
     };
-    let did_run: bool = match object.page_mut().downcast_mut::<P>() {
-        Some(page) => {
-            nav.caller = Some(id);
-            let mut host: Host<'_, A> = Host {
-                app: &mut *app,
-                ui: &mut ui,
-                nav: &mut *nav,
-                fonts: Fonts { text: fonts.text, scripts: &mut *fonts.scripts },
-                platform: Platform { asks: &mut *asks, caller: id },
-                sound: Sound { asks: &mut *sound_asks },
-                files: Files { asks: &mut *files_asks, caller: id },
-                updates: Updates { state: &mut *updates },
-                assets: Assets { images: assets.images, asks: &mut *assets.asks, asker: Some(id) },
-                device,
-                language: Language { pick: &mut *language.pick },
-                others: OtherLivePages {
-                    objects: &mut *others.objects,
-                    before: &mut *others.before,
-                    after: &mut *others.after,
-                    split_at: others.split_at,
-                    own: id,
-                    parent_of: others.parent_of,
-                    is_asleep: others.is_asleep,
-                    is_passed: others.is_passed,
-                    back_stack: others.back_stack,
-                    signals_to_hear: &mut *others.signals_to_hear,
-                    backdrop: others.backdrop,
-                    backdrop_hearer: others.backdrop_hearer,
-                },
-            };
-            call(page, &mut host);
-            nav.caller = caller_after;
-            // What `call` wrote into that page is laid out in this
-            // frame, also after pages were laid out
-            // (`Program::tell_pages_laid_out`).
-            nav.did_page_call_another = true;
-            true
-        }
-        None => false,
+    nav.caller = Some(id);
+    let mut host: Host<'_, A> = Host {
+        app: &mut *app,
+        ui: &mut ui,
+        nav: &mut *nav,
+        fonts: Fonts { text: fonts.text, scripts: &mut *fonts.scripts },
+        platform: Platform { asks: &mut *asks, caller: id },
+        sound: Sound { asks: &mut *sound_asks },
+        files: Files { asks: &mut *files_asks, caller: id },
+        updates: Updates { state: &mut *updates },
+        assets: Assets { images: assets.images, asks: &mut *assets.asks, asker: Some(id) },
+        device,
+        language: Language { pick: &mut *language.pick },
+        others: OtherLivePages {
+            objects: &mut *others.objects,
+            before: &mut *others.before,
+            after: &mut *others.after,
+            split_at: others.split_at,
+            own: id,
+            parent_of: others.parent_of,
+            is_asleep: others.is_asleep,
+            is_passed: others.is_passed,
+            back_stack: others.back_stack,
+            signals_to_hear: &mut *others.signals_to_hear,
+            backdrop: others.backdrop,
+            backdrop_hearer: others.backdrop_hearer,
+        },
     };
+    // A panic in live code goes on once the page is back in its place: the
+    // program runs on.
+    #[cfg(feature = "live")]
+    let outcome: std::thread::Result<bool> = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call(object.as_mut(), &mut host)));
+    #[cfg(not(feature = "live"))]
+    let did_run: bool = call(object.as_mut(), &mut host);
+    nav.caller = caller_after;
     *others.slot(id).expect("slot the page was taken from") = Some(ui);
     others.objects[id.index()] = Some(object);
+    #[cfg(feature = "live")]
+    let did_run: bool = outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    // What `call` wrote into that page is laid out in this frame, also
+    // after pages were laid out (`Program::tell_pages_laid_out`).
+    nav.did_page_call_another |= did_run;
     did_run
 }
 
@@ -1533,6 +1561,15 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     }
 }
 
+/// Makes a page object around the client's struct in a `Box`, whose address it
+/// takes and which it frees (`PageObject::page_around`).
+///
+/// # Safety
+///
+/// The address is of a `Box` of the page's own type.
+#[cfg(feature = "live")]
+pub(crate) type PageAround<A> = unsafe fn(*mut u8) -> Box<dyn PageObject<A>>;
+
 /// Page behind one set of calls, whatever its struct.
 ///
 /// Needed because a program's pages are structs of different types, kept
@@ -1549,9 +1586,26 @@ pub(crate) trait PageObject<A> {
     /// Name of client's struct's type (`std::any::type_name`), for a
     /// message about the page.
     ///
-    /// Debug builds only: only debug checks print it.
-    #[cfg(debug_assertions)]
+    /// Debug builds, whose checks print it, and `live` ones, whose changes
+    /// name a type (`live::convert`).
+    #[cfg(any(debug_assertions, feature = "live"))]
     fn page_type_name(&self) -> &'static str;
+    /// Makes a page object of this type around another struct of the client's.
+    /// `None` for a page of TurboDot's own, whose struct never changes.
+    ///
+    /// Needed as a function's address, taken before a change: after it, no
+    /// call may go to an object whose struct has its old fields.
+    #[cfg(feature = "live")]
+    fn page_around(&self) -> Option<PageAround<A>> {
+        None
+    }
+    /// The page's compiled file, as the page's code names it now
+    /// (`Page::PAGE`). `None` for a page whose file is picked while the
+    /// program runs.
+    #[cfg(feature = "live")]
+    fn built_page(&self) -> Option<&'static BuiltPage> {
+        None
+    }
     /// True when page cached on back (`CachedPage`).
     fn is_cached_page(&self) -> bool;
     /// `CachedPage::stays_cached`. False for page that is never cached.
@@ -1595,6 +1649,12 @@ pub(crate) trait PageObject<A> {
     /// Reads page's handler names from `ui` (`HandlerTable`). Called when
     /// page is made and when a saved file replaced its strings.
     fn read_handler_names(&mut self, ui: &PageUi);
+    /// Frees the table of the page's handlers, until `read_handler_names`.
+    ///
+    /// Needed before new code goes in: the project's `Handler` may be of
+    /// another size in it, and the table's memory was measured by the old one.
+    #[cfg(feature = "live")]
+    fn forget_handler_names(&mut self) {}
     /// Hands `event` to page under handler name from page's file. Event
     /// with no handler name is not for code, and no event is while page
     /// takes no input (`Page::takes_input`).
@@ -1813,6 +1873,14 @@ fn open_run_url<A>(host: &mut Host<'_, A>, event: &Event, prevented: &Cell<bool>
 
 pub(crate) struct Plain<P, H>(pub P, pub HandlerTable<H>);
 
+/// `PageAround` of a `Plain` page.
+#[cfg(feature = "live")]
+pub(crate) unsafe fn plain_around<A: 'static, P: Page<A>>(page: *mut u8) -> Box<dyn PageObject<A>> {
+    // SAFETY: the caller's word.
+    let page: Box<P> = unsafe { Box::from_raw(page.cast()) };
+    Box::new(Plain(*page, HandlerTable::new()))
+}
+
 impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn open_page(&mut self, reload: &mut Reloader, _assets: &mut crate::pages::UiAssets) -> gogo_ui::Page {
         reload.open(P::PAGE)
@@ -1820,9 +1888,17 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "live"))]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<P>()
+    }
+    #[cfg(feature = "live")]
+    fn page_around(&self) -> Option<PageAround<A>> {
+        Some(plain_around::<A, P>)
+    }
+    #[cfg(feature = "live")]
+    fn built_page(&self) -> Option<&'static BuiltPage> {
+        Some(P::PAGE)
     }
     fn is_cached_page(&self) -> bool {
         false
@@ -1863,6 +1939,10 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
     }
     fn read_handler_names(&mut self, ui: &PageUi) {
         self.1.read(ui);
+    }
+    #[cfg(feature = "live")]
+    fn forget_handler_names(&mut self) {
+        self.1 = HandlerTable::new();
     }
     fn handle(&mut self, host: &mut Host<'_, A>, event: &Event) {
         if !self.0.takes_input() {
@@ -1985,6 +2065,14 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
 
 pub(crate) struct Cached<P, H>(pub P, pub HandlerTable<H>);
 
+/// `PageAround` of a `Cached` page.
+#[cfg(feature = "live")]
+unsafe fn cached_around<A: 'static, P: CachedPage<A>>(page: *mut u8) -> Box<dyn PageObject<A>> {
+    // SAFETY: the caller's word.
+    let page: Box<P> = unsafe { Box::from_raw(page.cast()) };
+    Box::new(Cached(*page, HandlerTable::new()))
+}
+
 impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn open_page(&mut self, reload: &mut Reloader, _assets: &mut crate::pages::UiAssets) -> gogo_ui::Page {
         reload.open(P::PAGE)
@@ -1992,9 +2080,17 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn page_type(&self) -> TypeId {
         TypeId::of::<P>()
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "live"))]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<P>()
+    }
+    #[cfg(feature = "live")]
+    fn page_around(&self) -> Option<PageAround<A>> {
+        Some(cached_around::<A, P>)
+    }
+    #[cfg(feature = "live")]
+    fn built_page(&self) -> Option<&'static BuiltPage> {
+        Some(P::PAGE)
     }
     fn is_cached_page(&self) -> bool {
         true
@@ -2035,6 +2131,10 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     }
     fn read_handler_names(&mut self, ui: &PageUi) {
         self.1.read(ui);
+    }
+    #[cfg(feature = "live")]
+    fn forget_handler_names(&mut self) {
+        self.1 = HandlerTable::new();
     }
     fn handle(&mut self, host: &mut Host<'_, A>, event: &Event) {
         if !self.0.takes_input() {
@@ -2310,6 +2410,17 @@ impl FileOnlyPage {
         FileOnlyPage { file: FileOnly::WithFiles(Some(Box::new(page))), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
     }
 
+    /// A page with no code for a picture that is open already.
+    ///
+    /// Needed by a program that lost the struct of the page that opened it
+    /// (`live::convert`).
+    ///
+    /// WARNING: put it in that page's place. A page made of it panics.
+    #[cfg(feature = "live")]
+    pub(crate) fn with_its_file_open() -> FileOnlyPage {
+        FileOnlyPage { file: FileOnly::WithFiles(None), arrangement: None, variant: None, keeps_state: false, plays_entrances: true, sample_rows: None, marks: Vec::new() }
+    }
+
     /// The page, in the arrangement `name` its file declares from its
     /// first frame on, with no motion. A name the file does not declare
     /// leaves it in its base.
@@ -2398,7 +2509,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn page_type(&self) -> TypeId {
         TypeId::of::<FileOnlyPage>()
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "live"))]
     fn page_type_name(&self) -> &'static str {
         std::any::type_name::<FileOnlyPage>()
     }
@@ -2905,6 +3016,14 @@ mod tests {
     use gogo_ui::page::Action;
 
     use super::*;
+
+    #[test]
+    fn what_a_page_gets_is_the_same_bytes_for_each_state() {
+        use crate::same_layout::assert_same_layout;
+        assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
+        assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant });
+    }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Handler {

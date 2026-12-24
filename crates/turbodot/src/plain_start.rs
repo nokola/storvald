@@ -51,6 +51,12 @@ impl StartOptions {
 /// Returns why no event loop could be had, or why the new version did not
 /// start; on Android, at once, that an app starts from `android_main` there.
 pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
+    // The project's code is live: the loop is one that was compiled before.
+    #[cfg(feature = "live")]
+    {
+        crate::live::start(options, program)
+    }
+    #[cfg(not(feature = "live"))]
     start_with_hooks(options, program, NoHooks)
 }
 

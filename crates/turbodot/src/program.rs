@@ -36,7 +36,11 @@ use crate::new_version::{NewVersion, Updates, UpdatesAsk, UpdatesState};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
 use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
 
+#[cfg(feature = "live")]
+mod live_change;
 mod open_inside;
+#[cfg(test)]
+mod same_layout_test;
 
 /// Root of a page: first node of its file.
 const ROOT: NodeId = NodeId::new(0);
@@ -165,6 +169,24 @@ fn slot_of<T: Clone + Default>(list: &mut Vec<T>, id: PageId) -> &mut T {
     &mut list[id.index()]
 }
 
+/// Calls the project's own code: `call` runs a function of a page's or of the
+/// state's, and returns what it returned.
+///
+/// Needed in a build with the cargo feature `live`, where a panic in that code
+/// must not end the program (`live::call_or`): it returns `instead` then, and
+/// calls none of that code again until the next change is in. In every other
+/// build this is the call alone, and a panic goes on its way.
+#[inline(always)]
+fn call_project<R>(instead: R, call: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "live")]
+    return crate::live::call_or(instead, call);
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = instead;
+        call()
+    }
+}
+
 /// What the program saved of a page asleep that it freed when memory
 /// was short (`Program::free_pages_asleep`).
 struct SavedAsleep {
@@ -231,7 +253,13 @@ struct CapturedBy {
 /// Holds program-wide state (`A`), back stack, cached pages, pages on
 /// their way in or out. Positions and sizes in epx.
 pub struct Program<A = ()> {
-    app: A,
+    /// Behind a pointer so a `Program` is the same bytes whatever its
+    /// state is.
+    ///
+    /// Needed by the cargo feature `live`: TurboDot, compiled before the
+    /// project's state had its fields, runs the program with a state type
+    /// of its own (`live::LiveApp`).
+    app: Box<A>,
     /// Which language pages show, app's function that gives a
     /// language's texts, and the scripts that have a font.
     languages: Languages,
@@ -482,6 +510,19 @@ impl<A: App> Program<A> {
         if built.fonts.is_empty() {
             return Err("no page names a font, so no text can be drawn: write `theme { font = \"res://assets/<file>.ttf\" }` in a page".to_string());
         }
+        let (app, first): (Box<A>, Box<dyn PageObject<A>>) = (Box::new(app), first.into_page_object().0);
+        #[cfg(feature = "live")]
+        return Ok(crate::live::program_on(built, app, first, page_folder));
+        #[cfg(not(feature = "live"))]
+        Ok(Program::on_first_page(built, app, first, page_folder))
+    }
+
+    /// Program that shows `first`. `built` names a font.
+    ///
+    /// Needed apart from `with_page_folder`, which has the page as its own
+    /// type: this is compiled once a state type, however many pages open
+    /// programs.
+    pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>) -> Program<A> {
         let mut images: crate::pages::ImageTable = crate::pictures::image_table(built.tables, built.release_unused);
         images.set_loads(&built.loads);
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
@@ -528,9 +569,9 @@ impl<A: App> Program<A> {
             is_clock_from_host: false,
             is_screen_measured: false,
         };
-        program.open(first.into_page_object().0, Arrival::Plays);
+        program.open(first, Arrival::Plays);
         program.carry_out_requests();
-        Ok(program)
+        program
     }
 
     /// Program-wide state.
@@ -658,7 +699,7 @@ impl<A: App> Program<A> {
         if self.languages.carried_out.as_ref() == Some(&tag) {
             return;
         }
-        let texts: Option<Locale> = tag.as_deref().and_then(translations);
+        let texts: Option<Locale> = tag.as_deref().and_then(|tag| call_project(None, || translations(tag)));
         match (texts, tag.as_deref()) {
             (Some(texts), Some(tag)) => {
                 #[cfg(feature = "gpu")]
@@ -731,7 +772,7 @@ impl<A: App> Program<A> {
     /// program-wide state holds: `app_mut` and `assets_mut` each borrow
     /// whole program, so one call cannot use both.
     pub fn app_and_assets_mut(&mut self) -> (&mut A, &mut UiAssets) {
-        (&mut self.app, &mut self.assets)
+        (&mut *self.app, &mut self.assets)
     }
 
     /// Format of the depth buffer every frame of program has: `Some` for
@@ -1196,13 +1237,13 @@ impl<A: App> Program<A> {
             if self.sleeper_count != 0 && self.is_in_hidden_box(id) {
                 continue;
             }
-            if self.objects[id.index()].as_mut().is_some_and(|object| object.needs_frames(&self.app)) {
+            if self.objects[id.index()].as_mut().is_some_and(|object| call_project(false, || object.needs_frames(&self.app))) {
                 return true;
             }
         }
         for i in 0..self.kept_off_screen.len() {
             let kept: KeptOffScreen = self.kept_off_screen[i];
-            if self.stack.is_ordered(kept.keeper) && self.objects[kept.page.index()].as_mut().is_some_and(|object| object.needs_frames(&self.app)) {
+            if self.stack.is_ordered(kept.keeper) && self.objects[kept.page.index()].as_mut().is_some_and(|object| call_project(false, || object.needs_frames(&self.app))) {
                 return true;
             }
         }
@@ -1848,6 +1889,12 @@ impl<A: App> Program<A> {
     /// known, and with no GPU, so a test that runs `Program` alone sees
     /// the commands.
     fn draw_surfaces(&mut self) {
+        // A page whose code can't be called would leave its Surfaces empty:
+        // they keep what they show.
+        #[cfg(feature = "live")]
+        if crate::live::is_code_stopped() {
+            return;
+        }
         for i in 0..self.stack.order.len() + self.kept_off_screen.len() {
             // Drawn pages, then pages kept off screen: theirs show in
             // the textures they are drawn into.
@@ -1856,7 +1903,7 @@ impl<A: App> Program<A> {
             while let Some(ask) = page_ui.runtime.next_surface_to_draw() {
                 let mut out: gogo_ui::SurfaceCommands<'_> = page_ui.page.write_surface(ask);
                 if let Some(object) = self.objects[id.index()].as_ref() {
-                    object.draw_surface(&self.app, ask.surface, &mut out);
+                    call_project((), || object.draw_surface(&self.app, ask.surface, &mut out));
                 }
             }
         }
@@ -2481,9 +2528,9 @@ impl<A: App> Program<A> {
         let saved: Option<SavedAsleep> = self.saved_asleep.iter().position(|saved| (saved.parent, saved.node) == (parent, node) && saved.key == key).map(|at| self.saved_asleep.swap_remove(at));
         let restored: Option<Box<dyn PageObject<A>>> = saved.and_then(|saved| {
             let restore = self.restorers.iter().find(|restorer| restorer.page_type == saved.page_type)?.restore;
-            restore(saved.saved, &mut self.app)
+            call_project(None, || restore(saved.saved, &mut self.app))
         });
-        let page: Box<dyn PageObject<A>> = restored.unwrap_or_else(make);
+        let Some(page) = restored.or_else(|| call_project(None, || Some(make()))) else { return };
         let id: PageId = self.make(page, true, Some((parent, node)), None);
         *slot_of(&mut self.kept_key, id) = Some(key);
         self.child_order.push(id);
@@ -2569,7 +2616,7 @@ impl<A: App> Program<A> {
                 let page_type: TypeId = object.page_type();
                 let restorer: &Restorer<A> = self.restorers.iter().find(|restorer| restorer.page_type == page_type)?;
                 let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
-                Some(SavedAsleep { parent, node, key: key.clone(), page_type, saved: (restorer.save)(object.page(), &host)? })
+                Some(SavedAsleep { parent, node, key: key.clone(), page_type, saved: call_project(None, || (restorer.save)(object.page(), &host))? })
             });
             self.saved_asleep.retain(|saved| !((saved.parent, saved.node) == (parent, node) && saved.key == key));
             self.saved_asleep.extend(saved);
@@ -3172,7 +3219,7 @@ impl<A: App> Program<A> {
                 break;
             };
             let host: SaveHost<'_, A> = SaveHost { app: &self.app, ui: self.stack.get(id), device: DeviceRef { facts: &self.facts } };
-            let Some(saved) = (restorer.save)(object.page(), &host) else {
+            let Some(saved) = call_project(None, || (restorer.save)(object.page(), &host)) else {
                 #[cfg(debug_assertions)]
                 eprintln!("page `{}` does not come back after the OS ends the program, nor do the pages over it: what it keeps (`Restorable::Saved`) cannot be written as JSON", object.page_type_name());
                 break;
@@ -3211,7 +3258,7 @@ impl<A: App> Program<A> {
         let mut count: usize = 0;
         for page in file.pages {
             let Some(restore) = self.restorers.iter().find(|restorer| restorer.name == page.page).map(|restorer| restorer.restore) else { break };
-            let Some(object) = restore(page.saved, &mut self.app) else { break };
+            let Some(object) = call_project(None, || restore(page.saved, &mut self.app)) else { break };
             self.open_over_top(object, Arrival::InPlace);
             // What its `loaded` and `show` asked (a child page, a
             // backdrop) is done before the next page comes over it. The
@@ -3679,7 +3726,7 @@ impl<A: App> Program<A> {
                 continue;
             }
             let (Some(object), Some(surface)) = (self.objects[id.index()].as_ref(), gogo_ui::GpuSurface::of(&page_ui.page, place.surface)) else { return false };
-            object.draw_surface_gpu(&self.app, surface, pass, place);
+            call_project((), || object.draw_surface_gpu(&self.app, surface, pass, place));
             return true;
         }
         false
@@ -3832,7 +3879,7 @@ impl<A: App> Program<A> {
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
                 let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
-                object.before_draw(&mut host, &mut page_gpu);
+                call_project((), || object.before_draw(&mut host, &mut page_gpu));
             }
             self.nav.caller = None;
             self.objects[id.index()] = Some(object);
@@ -4085,6 +4132,11 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when one said no: it shows its question now.
     pub fn may_close(&mut self) -> bool {
+        // Its pages can't be asked, and the window must close all the same.
+        #[cfg(feature = "live")]
+        if crate::live::is_code_stopped() {
+            return true;
+        }
         let pages: Vec<PageId> = (0..self.objects.len()).map(PageId::from_index).filter(|id| self.objects[id.index()].is_some() && self.stack.contains(*id)).collect();
         let may_close: bool = pages.into_iter().all(|id| self.call(id, |page, host| page.may_close(host)));
         self.carry_out_requests();
@@ -4220,14 +4272,15 @@ impl<A: App> Program<A> {
         *self.back_stack.last().expect("a program has a first page")
     }
 
-    /// Calls a function of page `id` with what a page gets.
-    fn call<R>(&mut self, id: PageId, f: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> R) -> R {
+    /// Calls a function of page `id` with what a page gets. `R`'s default is
+    /// the answer of a page whose code can't be called (`call_project`).
+    fn call<R: Default>(&mut self, id: PageId, f: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> R) -> R {
         let mut object: Box<dyn PageObject<A>> = self.objects[id.index()].take().expect("a live page has its struct");
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
         let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
-        let result: R = f(object.as_mut(), &mut host);
+        let result: R = call_project(R::default(), || f(object.as_mut(), &mut host));
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
         result
@@ -4493,6 +4546,54 @@ impl<A: App> Program<A> {
     /// page, written before `loaded` so a signal child page raises there
     /// reaches its parent page (`Host::emit`).
     fn make(&mut self, mut page: Box<dyn PageObject<A>>, is_shown_now: bool, parent: Option<(PageId, NodeId)>, state_of: Option<PageId>) -> PageId {
+        let page_ui: PageUi = self.open_page_ui(page.as_mut(), is_shown_now, state_of);
+        let id: PageId = self.stack.add(page_ui);
+        if self.objects.len() <= id.index() {
+            self.objects.resize_with(id.index() + 1, || None);
+            self.is_kind_checked.resize(id.index() + 1, false);
+            self.has_played_entrances.resize(id.index() + 1, false);
+            self.parent_of.resize(id.index() + 1, None);
+        }
+        self.parent_of[id.index()] = parent;
+        // A page before it in this slot may have been warmed.
+        #[cfg(feature = "gpu")]
+        if let Some(warming) = self.warming.get_mut(id.index()) {
+            *warming = PageWarming::default();
+        }
+        self.set_signals_to_hear(id, page.new_signals_to_hear());
+        self.objects[id.index()] = Some(page);
+        self.is_kind_checked[id.index()] = false;
+        self.has_played_entrances[id.index()] = is_shown_now;
+        self.tell_loaded(id);
+        id
+    }
+
+    /// Calls `Page::loaded` of page `id`.
+    fn tell_loaded(&mut self, id: PageId) {
+        self.call(id, |page, host| page.loaded(host));
+        // Told once its code can be called again.
+        #[cfg(feature = "live")]
+        if crate::live::is_code_stopped() {
+            crate::live::note_not_loaded(id);
+        }
+    }
+
+    /// Sets where page `id` keeps the signals of other pages until it hears
+    /// them (`Host::emit`). The list grows for the first page that hears one:
+    /// a program with none never allocates it.
+    fn set_signals_to_hear(&mut self, id: PageId, signals: Option<SignalsToHear>) {
+        if signals.is_some() && self.signals_to_hear.len() <= id.index() {
+            self.signals_to_hear.resize_with(id.index() + 1, || None);
+        }
+        if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
+            *slot = signals;
+        }
+    }
+
+    /// The nodes of `page` as its compiled file has them, with all that is
+    /// written before the page's `loaded`. `is_shown_now`, `state_of`: as
+    /// `make`.
+    fn open_page_ui(&mut self, page: &mut dyn PageObject<A>, is_shown_now: bool, state_of: Option<PageId>) -> PageUi {
         let mut page_ui: PageUi = PageUi::new(page.open_page(&mut self.reload, &mut self.assets));
         // The state of `state_of`, the page it replaces, when both have
         // the same boxes, as a hot reload carries it.
@@ -4527,33 +4628,7 @@ impl<A: App> Program<A> {
         if !self.nav.theme_variant.is_empty() {
             page_ui.runtime.set_theme_variant(&page_ui.page, &self.nav.theme_variant);
         }
-        let id: PageId = self.stack.add(page_ui);
-        if self.objects.len() <= id.index() {
-            self.objects.resize_with(id.index() + 1, || None);
-            self.is_kind_checked.resize(id.index() + 1, false);
-            self.has_played_entrances.resize(id.index() + 1, false);
-            self.parent_of.resize(id.index() + 1, None);
-        }
-        self.parent_of[id.index()] = parent;
-        // A page before it in this slot may have been warmed.
-        #[cfg(feature = "gpu")]
-        if let Some(warming) = self.warming.get_mut(id.index()) {
-            *warming = PageWarming::default();
-        }
-        // The list grows for the first page that hears another page: a
-        // program with none never allocates it.
-        let signals: Option<SignalsToHear> = page.new_signals_to_hear();
-        if signals.is_some() && self.signals_to_hear.len() <= id.index() {
-            self.signals_to_hear.resize_with(id.index() + 1, || None);
-        }
-        if let Some(slot) = self.signals_to_hear.get_mut(id.index()) {
-            *slot = signals;
-        }
-        self.objects[id.index()] = Some(page);
-        self.is_kind_checked[id.index()] = false;
-        self.has_played_entrances[id.index()] = is_shown_now;
-        self.call(id, |page, host| page.loaded(host));
-        id
+        page_ui
     }
 
     /// Frees a page for good.
@@ -4583,17 +4658,10 @@ impl<A: App> Program<A> {
         }
         self.kept_off_screen.retain(|kept| kept.page != id);
         self.on_their_way.retain(|moving| moving.page != id);
-        self.code_pictures_to_release.extend(self.stack.get(id).code_pictures.iter().filter_map(|picture| picture.key));
-        #[cfg(feature = "gpu")]
-        {
-            // With the ones page took off its Surfaces since the last
-            // GPU frame: nobody else knows their keys.
-            let page_ui: &PageUi = self.stack.get(id);
-            self.pictures_to_release.extend(page_ui.picture_textures.iter().filter_map(|picture| picture.key).chain(page_ui.cleared_pictures.1.iter().copied()));
-            self.code_pictures_to_release.extend(page_ui.cleared_pictures.0.iter().copied());
-        }
+        self.release_pictures_of(id);
         self.stack.remove(id);
-        self.objects[id.index()] = None;
+        let object: Option<Box<dyn PageObject<A>>> = self.objects[id.index()].take();
+        call_project((), || drop(object));
         // A page made later may take its id: an answer for this page
         // must not reach that one.
         self.platform_asks.forget(id);
@@ -4602,6 +4670,19 @@ impl<A: App> Program<A> {
             *slot = None;
         }
         self.has_freed_a_page = true;
+    }
+
+    /// Has the next GPU frame let go of the pictures and textures the code of
+    /// page `id` made, with the ones it took off its Surfaces since the last
+    /// GPU frame: nobody else knows their keys.
+    fn release_pictures_of(&mut self, id: PageId) {
+        let page_ui: &PageUi = self.stack.get(id);
+        self.code_pictures_to_release.extend(page_ui.code_pictures.iter().filter_map(|picture| picture.key));
+        #[cfg(feature = "gpu")]
+        {
+            self.pictures_to_release.extend(page_ui.picture_textures.iter().filter_map(|picture| picture.key).chain(page_ui.cleared_pictures.1.iter().copied()));
+            self.code_pictures_to_release.extend(page_ui.cleared_pictures.0.iter().copied());
+        }
     }
 
     /// Page on screen leaves unasked, `fresh` opens in its place.
@@ -4688,7 +4769,7 @@ impl<A: App> Program<A> {
     /// other page freed.
     fn end_leave(&mut self, id: PageId) {
         self.call_with_every_child(id, |page, host| page.left(host));
-        let stays_cached: bool = self.nav.is_page_cache_enabled && self.objects[id.index()].as_ref().is_some_and(|object| object.is_cached_page() && object.stays_cached(&self.app));
+        let stays_cached: bool = self.nav.is_page_cache_enabled && self.objects[id.index()].as_ref().is_some_and(|object| object.is_cached_page() && call_project(false, || object.stays_cached(&self.app)));
         if stays_cached {
             self.take_out_of_box(id);
             self.order_remove_with_children(id);
@@ -4745,7 +4826,8 @@ impl<A: App> Program<A> {
                 self.on_their_way.retain(|moving| moving.page != id);
                 self.take_out_of_box(id);
                 self.parent_of[id.index()] = parent;
-                self.objects[id.index()].as_mut().expect("a live page has its struct").reopened(fresh.into_page());
+                let object: &mut Box<dyn PageObject<A>> = self.objects[id.index()].as_mut().expect("a live page has its struct");
+                call_project((), || object.reopened(fresh.into_page()));
                 let has_played_entrances: bool = std::mem::replace(&mut self.has_played_entrances[id.index()], true);
                 let page_ui: &mut PageUi = self.stack.get_mut(id);
                 // Page that was on its way out stops there, and comes

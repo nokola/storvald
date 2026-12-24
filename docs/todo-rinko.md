@@ -98,7 +98,7 @@ Written side by side, each in a copy of the repository under
 | w1 | `crates/rinko/src/build`: a function's steps, `world/layout*` | joined: 49,764 of 49,816 functions of `std`, TurboDot, gogo and serde have steps; types lie in memory as rustc lays them; next: `async`, rustc's spaces in `stringify!` |
 | w2 | `crates/rinko/src/code`: machine code | joined, `tests/live.rs` passes; now rustc's own run-and-compare programs (`rinko-check`; 152 of 169 in `ui/traits` at the first try), then the best code for functions that run often |
 | w3 | the player and its build | joined; next: names several crates share, old code freed, an installed Rinko carries the player's source, `#[link]` libraries |
-| w4 | TurboDot's feature `live` | works with the app template, in its tests |
+| w4 | TurboDot's feature `live` | joined; next: a project's tests make half the functions, Storvald's own `Hooks` live |
 | w5 | `turbodot::inside`: a program's picture in another's window | joined: `examples/inside`, a mouse move shows 0.4 ms later (Windows, shared texture), 1.2 to 4.3 ms through memory; next: its first picture (450 ms), Linux and Mac |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | written, in its tests |
 | w7 | Storvald's **Run live** (RK9) | shows a running program, in its tests |
@@ -471,6 +471,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 11 | Rinko reaches other people as a part of its own in Storvald's releases, as the rules and skills do: Storvald fetches it at the first **Run live** | It is a large program that many never need, and it changes on other days than Storvald | put it into Storvald's zip |
   | 12 | The app inside Storvald is its own process that draws into textures both programs hold (Windows) or into memory both see (everywhere else); it takes mouse and keys as messages. Any TurboDot program can do this for another one: `turbodot::inside` | A crash or hang stays in the app, zoom and menus work over it | the player's window placed into Storvald's (RK9) |
   | 13 | A program inside another uses the system's clipboard itself, and draws 10 times a second when nobody looks at it | Nothing to pass on; a hidden game costs little | `inside/guest.rs` |
+  | 14 | A panic while the values of a changed struct are made anew loses what the program kept: it starts again | Half of the old value is moved out by then; going on with it would crash later | - |
+  | 15 | In a program that runs live, a panic in the project's code stops that code, not the program: the picture stays, with a box over it that says what happened. The next save goes on. A project's own tests fail as always | You see where it was, and lose nothing | `live/code_state.rs` |
+  | 16 | `turbodot` names `rinko-player` as a dependency (only its feature `live` uses it), so the next release on crates.io publishes `rinko-player` before `turbodot` | crates.io takes no crate that names one it does not have | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if

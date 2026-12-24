@@ -2970,8 +2970,20 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
     }
 
+    /// Takes in what Rinko sent since the last frame (`live::between_frames`):
+    /// new code of the project's, or the ask to end.
+    #[cfg(feature = "live")]
+    fn take_live_news(&mut self) {
+        let Some(program) = crate::live::live_of(&mut self.ui.program) else { return };
+        if crate::live::between_frames(program) {
+            self.carry_out_window_ask(WindowAsk::AskToClose);
+        }
+    }
+
     fn redraw(&mut self) {
         self.stamp_clock();
+        #[cfg(feature = "live")]
+        self.take_live_news();
         // First in the frame: every touch since the last frame, before
         // anything of this frame reads what a touch changed.
         self.hand_device_touch_samples();
@@ -3725,6 +3737,9 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
         self.hear_outer(event_loop);
         if self.is_woken.swap(false, Ordering::Relaxed) {
+            // Here too: a window that is minimized gets no frame.
+            #[cfg(feature = "live")]
+            self.take_live_news();
             self.ask_for_frame();
         }
     }
@@ -4137,6 +4152,18 @@ pub(crate) mod tests {
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 0, "made: nothing sent yet");
         app.back_key();
         assert_eq!(device.times.load(std::sync::atomic::Ordering::Relaxed), 1, "the back went to the device with no frame between");
+    }
+
+    /// The loop looks for news of the project's live code before its frame:
+    /// what a panic said shows in a box over the page.
+    #[cfg(feature = "live")]
+    #[test]
+    fn a_frame_shows_what_a_panic_in_live_code_said() {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<crate::live::LiveApp, crate::NoHooks> = Loop::new(Arc::new(CountsBackground::default()), options, crate::live::tests::program_that_panicked(), crate::NoHooks);
+        assert!(app.ui.program.panic_layer().is_none());
+        app.debug_redraw();
+        assert!(app.ui.program.panic_layer().is_some());
     }
 
     /// A device that keeps the text a field copied, as a system
