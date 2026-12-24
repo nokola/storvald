@@ -34,7 +34,9 @@ compiled = ["my-physics"]
 
 - Borrow errors: Rinko runs code that rustc refuses. `cargo check` stays the judge.
 - `async` functions and inline assembly.
-- Phones, and Macs with an Intel processor.
+- Phones.
+
+It is in development: whole projects have run live on Windows so far. On Linux and macOS only the tests of `rinko-player` run.
 
 ## For a library with a window
 
