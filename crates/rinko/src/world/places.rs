@@ -49,11 +49,16 @@ impl Places {
         self.names.get(&id).map_or("", String::as_str)
     }
 
+    /// The closures and `const`s a block is in.
+    pub fn around(&self, id: BlockIdLt<'_>) -> &str {
+        self.blocks.iter().find(|(one, _)| *one == id).map_or("", |(_, place)| place)
+    }
+
     /// Two blocks in one place may each have an item `inner`: all but the
     /// first are numbered.
     pub fn of_block(&self, id: BlockIdLt<'_>) -> String {
         let at: usize = self.blocks.iter().position(|(one, _)| *one == id).unwrap_or_default();
-        let place: &str = self.blocks.get(at).map_or("", |(_, place)| place);
+        let place: &str = self.around(id);
         let before: usize = self.blocks[..at].iter().filter(|(_, other)| other == place).count();
         match before {
             0 => place.to_string(),

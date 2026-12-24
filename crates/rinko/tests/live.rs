@@ -14,6 +14,8 @@ use rinko::session::{self, Ask, News, Settings};
 mod many;
 #[path = "live/memory.rs"]
 mod memory;
+#[path = "live/statics.rs"]
+mod statics;
 #[path = "live/values.rs"]
 mod values;
 

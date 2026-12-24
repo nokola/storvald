@@ -73,7 +73,7 @@ impl<'db> World<'db> {
         }
     }
 
-    fn spelled(&self, spelling: Spelling, write: impl Fn(&mut Speller<'_, 'db>)) -> String {
+    pub(super) fn spelled(&self, spelling: Spelling, write: impl Fn(&mut Speller<'_, 'db>)) -> String {
         let mut to: Speller<'_, 'db> = Speller::new(self, spelling);
         write(&mut to);
         to.out

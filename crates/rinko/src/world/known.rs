@@ -81,14 +81,15 @@ impl<'db> World<'db> {
         if self.is_live(id.krate(self.db)) {
             return Ok(ResolvedStatic::Made(name));
         }
+        let compiled: String = self.compiled_static_name(id);
         if self.is_thread_local(id) {
             // rustc makes it where other crates can come to the thread-local.
-            return match self.compiled.symbol(&format!("{name}::{{shim:tls#0}}")) {
+            return match self.compiled.symbol(&format!("{compiled}::{{shim:tls#0}}")) {
                 Some(symbol) => Ok(ResolvedStatic::CompiledThreadLocal(symbol.to_string())),
                 None => Err(Refusal::anywhere(format!("`{name}`, a thread-local that its crate keeps to itself"))),
             };
         }
-        if let Some(symbol) = self.compiled.symbol(&name) {
+        if let Some(symbol) = self.compiled.symbol(&compiled) {
             return Ok(ResolvedStatic::Compiled(symbol.to_string()));
         }
         let ty: Ty<'db> = self.db.type_for_static(id).instantiate_identity().skip_norm_wip();

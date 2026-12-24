@@ -52,7 +52,7 @@ It listens on this PC alone, to whoever knows the secret word in `target/rinko/s
 - Inline assembly.
 - Phones.
 
-It is in development: whole projects have run live on Windows so far. On Linux and macOS only the tests of `rinko-player` run.
+It is in development: whole projects have run live on Windows so far, on Linux small programs without a window. On macOS only the tests of `rinko-player` have run.
 
 ## For a library with a window
 

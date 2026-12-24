@@ -15,11 +15,13 @@ use super::{What, World};
 /// The spellings differ in what they leave out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Spelling {
-    /// As `rustc-demangle` writes rustc's symbols: no lifetimes, every type
-    /// argument, a number for each closure.
+    /// As `rustc-demangle` writes rustc's symbols: no lifetimes, no type
+    /// argument that is the default, a number for each closure.
     Symbol,
-    /// As `std::any::type_name` answers: arguments that are the default are
-    /// left out, and so are the numbers.
+    /// As `Symbol`, and with nothing that rustc's symbols lack: two blocks of a
+    /// function are the same (`compiled_statics` tells what is in them apart).
+    Static,
+    /// As `std::any::type_name` answers: without the numbers.
     TypeName,
     /// As `Symbol`, and with the lifetimes that make a type another one:
     /// `for<'a> fn(&'a u8)` is not `fn(&'static u8)`.
@@ -123,7 +125,7 @@ impl<'a, 'db> Speller<'a, 'db> {
                 self.ty(of);
                 _ = write!(self.out, ") is {range:?}");
             }
-            TyKind::Param(_) if self.is_type_name() => self.text("_"),
+            TyKind::Param(_) if self.spelling != Spelling::Identity => self.text("_"),
             // None of these is left once the type parameters are filled in.
             _ => _ = write!(self.out, "{ty:?}"),
         }
@@ -221,7 +223,7 @@ impl<'a, 'db> Speller<'a, 'db> {
 
     /// Whether the lifetime is one that a `for<'a>` around it names.
     fn shows_lifetime(&self, region: Region<'db>) -> bool {
-        self.spelling != Spelling::Symbol && matches!(region.kind(), RegionKind::ReBound(..))
+        !matches!(self.spelling, Spelling::Symbol | Spelling::Static) && matches!(region.kind(), RegionKind::ReBound(..))
     }
 
     fn lifetime(&mut self, region: Region<'db>) {
@@ -232,6 +234,9 @@ impl<'a, 'db> Speller<'a, 'db> {
     }
 
     pub fn constant(&mut self, value: Const<'db>) {
+        if matches!(value.kind(), ConstKind::Param(_)) && self.spelling != Spelling::Identity {
+            return self.text("_");
+        }
         let ConstKind::Value(value) = value.kind() else { return self.text(&format!("{value:?}")) };
         let ValTreeKind::Leaf(number) = value.value.inner() else { return self.text(&format!("{:?}", value.value)) };
         let bits: u128 = number.to_bits_unchecked();
@@ -248,7 +253,7 @@ impl<'a, 'db> Speller<'a, 'db> {
     /// may be the default.
     pub fn args(&mut self, args: GenericArgs<'db>, from: usize, of: Option<GenericDefId>, is_after_function: bool) {
         let all: &[GenericArg<'db>] = args.as_slice();
-        let end: usize = of.filter(|_| self.is_type_name()).map_or(all.len(), |of| self.count_without_defaults(of, args));
+        let end: usize = of.filter(|_| self.spelling != Spelling::Identity).map_or(all.len(), |of| self.count_without_defaults(of, args));
         let is_shown = |arg: &GenericArg<'db>| self.is_type_name() || arg.region().is_none_or(|region| self.shows_lifetime(region));
         let shown: Vec<GenericArg<'db>> = all.get(from..end).unwrap_or_default().iter().copied().filter(is_shown).collect();
         for (index, arg) in shown.iter().enumerate() {

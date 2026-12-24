@@ -11,7 +11,7 @@ use rustc_type_ir::ExistentialPredicate;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
 use super::{ClosureId, CoroutineId};
-use super::spell::Speller;
+use super::spell::{Speller, Spelling};
 use crate::steps::ConstBody;
 
 impl<'db> Speller<'_, 'db> {
@@ -263,7 +263,7 @@ impl<'db> Speller<'_, 'db> {
     /// The module's path from its crate on. Of a block with items of its own:
     /// the path of the function it is in.
     pub fn module(&mut self, module: ModuleIdLt<'db>) {
-        if !self.is_type_name() {
+        if matches!(self.spelling, Spelling::Symbol | Spelling::Identity) {
             return self.text(&self.world.module_name(module));
         }
         let db = self.world.db;
@@ -274,7 +274,8 @@ impl<'db> Speller<'_, 'db> {
                 self.text(name.as_str());
             }
             (_, _, Some(block)) => self.block(block),
-            _ => self.text(&self.world.short_crate_name(module.krate(db))),
+            _ if self.is_type_name() => self.text(&self.world.short_crate_name(module.krate(db))),
+            _ => self.text(&self.world.crate_name(module.krate(db))),
         }
     }
 
@@ -289,7 +290,8 @@ impl<'db> Speller<'_, 'db> {
             DefWithBodyId::FunctionId(id) => self.plain_function(id),
             other => self.body(InferBodyId::DefWithBodyId(other), GenericArgs::empty()),
         }
-        let place: String = self.world.places(owner.into()).of_block(block);
+        let places = self.world.places(owner.into());
+        let place: String = if self.spelling == Spelling::Static { places.around(block).to_string() } else { places.of_block(block) };
         self.place(&place);
     }
 
@@ -297,13 +299,18 @@ impl<'db> Speller<'_, 'db> {
     /// puts before the name of an item inside it.
     fn plain_function(&mut self, id: FunctionId) {
         let container = id.lookup(self.world.db).container;
+        let name = &FunctionSignature::of(self.world.db, id).name;
+        if let ItemContainerId::TraitId(of) = container {
+            self.trait_(of);
+            self.text("::");
+            return self.text(name.as_str());
+        }
         let args: GenericArgs<'db> = GenericArgs::identity_for_item(self.world.interner(), SolverDefId::FunctionId(id));
         let count: usize = match container {
             ItemContainerId::ImplId(id) => self.count_of(id.into()),
-            ItemContainerId::TraitId(id) => self.count_of(id.into()),
             _ => 0,
         };
-        self.item(container, FunctionSignature::of(self.world.db, id).name.as_str(), GenericArgs::new_from_slice(&args.as_slice()[..count]), None);
+        self.item(container, name.as_str(), GenericArgs::new_from_slice(&args.as_slice()[..count]), None);
     }
 }
 

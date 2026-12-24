@@ -94,7 +94,9 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
     let code: i32 = running.program.id() as i32;
     assert_eq!(running.hears(), FromPlayer::Finished { name: "main".into(), code, panicked: false });
     running.says(ToPlayer::Quit);
-    assert_eq!(running.program.wait().unwrap().code(), Some(code));
+    // Linux and macOS keep the last 8 bits of an exit code.
+    let kept: i32 = if cfg!(windows) { code } else { code & 0xff };
+    assert_eq!(running.program.wait().unwrap().code(), Some(kept));
     compiled
 }
 

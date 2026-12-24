@@ -154,7 +154,7 @@ Written side by side, each in a copy of the repository under
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
 | w3 | the player and its build | joined, with the check of memory layouts at each start; next: a start with the code of last time, one build folder for all projects, then a faster first start |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
-| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; next: what GitHub's tests say, statics inside generic functions |
+| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
 
@@ -663,7 +663,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     `cargo test`, test by test: `gogo-text` 108 of 108, `turbodot` 225 of 225
     (code 38 s, tests 15 s on a busy PC). `gogo-ui`: 7 to 9 of 2,296 take
     longer than a minute, because live code is slow (w2). Storvald's own:
-    its first run is going.
+    468 of 473 pass, none is refused; the 5 left look like the busy PC, being
+    repeated one by one.
 
 - P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press

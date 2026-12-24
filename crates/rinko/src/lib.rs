@@ -13,5 +13,6 @@ pub mod session;
 pub mod steps;
 pub mod symbols;
 pub mod talk;
+mod thread_addresses;
 pub mod world;
 mod written;

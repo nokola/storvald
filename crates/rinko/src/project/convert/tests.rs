@@ -413,7 +413,7 @@ fn a_reason_names_the_field_and_its_type() {
     for (field, says) in [
         (", at: *mut Enemy", "`at` of `game::Game`: Rinko can't make a new `*mut game::Enemy` of an old one"),
         (", at: &'static Enemy", "`at` of `game::Game`: Rinko can't make a new `&game::Enemy` of an old one"),
-        (", at: Vec<Box<dyn Shape<Enemy>>>", "`at` of `game::Game`: Rinko can't make a new `alloc::boxed::Box<dyn game::Shape<game::Enemy>, alloc::alloc::Global>` of an old one"),
+        (", at: Vec<Box<dyn Shape<Enemy>>>", "`at` of `game::Game`: Rinko can't make a new `alloc::boxed::Box<dyn game::Shape<game::Enemy>>` of an old one"),
         (", at: window::Handle<Enemy>", "`at` of `game::Game`: Rinko can't make a new `window@0.1.0::Handle<game::Enemy>` of an old one"),
         (", at: fn(&mut Enemy)", "`at` of `game::Game`: Rinko can't make a new `fn(&mut game::Enemy)` of an old one"),
     ] {

@@ -5,6 +5,7 @@
 //! `build` works with a function as it is written. Everything here is about a
 //! function as it runs: an `Instance`.
 
+mod compiled_statics;
 mod definition;
 mod effects;
 mod exported;
@@ -43,6 +44,7 @@ use rustc_type_ir::TypeFoldable;
 
 use crate::refusal::Refusal;
 
+pub use compiled_statics::numbered;
 pub use definition::{Definition, DefinitionKind, Field, Variant};
 pub use effects::has_effect_when_dropped;
 pub use futures::{CoroutineId, holds_future, kept_of};
