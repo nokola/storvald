@@ -19,6 +19,7 @@ use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Ke
 use crate::Waker;
 use crate::app::{App, AppHost, AppPlatform};
 use crate::device_facts::{DeviceFacts, DeviceRef, NO_DEVICE, ProgramFacts};
+use crate::door::{Own, door, own};
 use crate::guest_input::ForGuest;
 use crate::language::{Language, Languages};
 use crate::load_groups::{Assets, GroupAsks, PictureLoads};
@@ -39,6 +40,8 @@ use gogo_ui::{Epx, EpxPerDp, ItemKey, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
 
 #[cfg(feature = "live")]
 mod live_change;
+#[cfg(feature = "live")]
+pub(crate) use live_change::BuildMarks;
 mod open_inside;
 #[cfg(test)]
 mod same_layout_test;
@@ -48,6 +51,7 @@ const ROOT: NodeId = NodeId::new(0);
 
 /// What build wrote for a program: `ui::BUILT`, added to built pages by
 /// `turbodot::build::pages`.
+#[derive(Clone, Copy)]
 pub struct Built {
     /// (key, file bytes) of every font a page names. First one draws every
     /// text that names no font.
@@ -263,13 +267,13 @@ pub struct Program<A = ()> {
     app: Box<A>,
     /// Which language pages show, app's function that gives a
     /// language's texts, and the scripts that have a font.
-    languages: Languages,
-    pub(crate) assets: UiAssets,
-    pub(crate) platform: PagePlatform,
+    languages: Own<Languages>,
+    pub(crate) assets: Own<UiAssets>,
+    pub(crate) platform: Own<PagePlatform>,
     /// Every live page with its frame, in draw order.
-    pub(crate) stack: PageStack,
+    pub(crate) stack: Own<PageStack>,
     /// Every live page's struct, by its id in `stack`.
-    pub(crate) objects: Vec<Option<Box<dyn PageObject<A>>>>,
+    pub(crate) objects: Own<Vec<Option<Box<dyn PageObject<A>>>>>,
     /// Pages user went through, oldest first. Last one is on screen.
     back_stack: Vec<PageId>,
     /// Cached pages: alive, not drawn, waiting for next open.
@@ -284,8 +288,12 @@ pub struct Program<A = ()> {
     has_played_entrances: Vec<bool>,
     /// Pages whose root plays its way in or out.
     on_their_way: Vec<PageOnItsWay>,
-    nav: Nav<A>,
-    reload: Reloader,
+    nav: Own<Nav<A>>,
+    reload: Own<Reloader>,
+    /// What the program was started with. A change of the project's code writes
+    /// over it, in its place (`take_build`).
+    #[cfg(feature = "live")]
+    built: &'static Built,
     /// The build's tables: a reloader made later (`follow_page_files_in`)
     /// compiles pages against them.
     tables: &'static BuildTables<'static>,
@@ -392,7 +400,7 @@ pub struct Program<A = ()> {
     code_pictures_to_release: Vec<ImageKey>,
     /// Decodes and uploads pictures the drawn pages name.
     #[cfg(feature = "gpu")]
-    pictures: crate::pictures::PictureLoader,
+    pictures: Own<crate::pictures::PictureLoader>,
     /// The pictures of texts a GPU frame draws (`TextPictures::
     /// frame_gpu`), kept for its memory.
     #[cfg(feature = "gpu")]
@@ -417,7 +425,7 @@ pub struct Program<A = ()> {
     /// that moves), moved to where they are now. Filled and read within
     /// one `for_each_list` call.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
-    posed: RefCell<Vec<Draw>>,
+    posed: Own<RefCell<Vec<Draw>>>,
     /// Pages kept off screen, in the order kept (`Nav::keep_off_screen`).
     /// None of them is in draw order or on the back stack.
     kept_off_screen: Vec<KeptOffScreen>,
@@ -425,26 +433,26 @@ pub struct Program<A = ()> {
     /// hears them (`Host::emit`): its child pages', and the backdrop
     /// page's while it is on top of the backdrop. `None`, or past the
     /// end: page's file wires no signal of another page.
-    signals_to_hear: Vec<Option<SignalsToHear>>,
+    signals_to_hear: Own<Vec<Option<SignalsToHear>>>,
     /// Types of page that come back after the OS ended the program
     /// (`restorable`), in the order listed.
-    restorers: Vec<Restorer<A>>,
+    restorers: Own<Vec<Restorer<A>>>,
     /// Pages' asks of the device, and the page that waits for a photo
     /// (`Host::platform`).
-    platform_asks: PlatformAsks,
+    platform_asks: Own<PlatformAsks>,
     /// What pages asked to hear and the host has not taken yet, and the
     /// music that plays (`Host::sound`).
-    sound_asks: SoundAsks,
+    sound_asks: Own<SoundAsks>,
     /// What pages asked about the disk (`Host::files`).
-    files_asks: FilesAsks,
+    files_asks: Own<FilesAsks>,
     /// The program's versions (`Host::updates`).
-    updates: UpdatesState,
+    updates: Own<UpdatesState>,
     /// What pages asked of load groups (`Host::assets`).
-    group_asks: GroupAsks,
+    group_asks: Own<GroupAsks>,
     /// Device, screen and clock, as every call into a page and into
     /// state reads them (`host.device`: `DeviceRef::screen`,
     /// `DeviceRef::now_secs`).
-    facts: ProgramFacts,
+    facts: Own<ProgramFacts>,
     /// True once host set the clock (`set_now_secs`): `frame` then
     /// leaves it alone.
     is_clock_from_host: bool,
@@ -461,6 +469,15 @@ pub struct Program<A = ()> {
 ///
 /// Out of line: a frame in which no page took a picture off does not
 /// run it.
+/// The program's own parts (`Own`) are dropped by compiled TurboDot. What is
+/// left for the project to drop is its state, and a few lists of numbers.
+#[cfg(feature = "live")]
+impl<A> Drop for Program<A> {
+    fn drop(&mut self) {
+        crate::live::drop_own_parts(self);
+    }
+}
+
 #[cfg(feature = "gpu")]
 #[cold]
 #[inline(never)]
@@ -526,10 +543,15 @@ impl<A: App> Program<A> {
     pub(crate) fn on_first_page(built: &'static Built, app: Box<A>, first: Box<dyn PageObject<A>>, page_folder: Option<PathBuf>) -> Program<A> {
         let mut images: crate::pages::ImageTable = crate::pictures::image_table(built.tables, built.release_unused);
         images.set_loads(&built.loads);
+        #[cfg(feature = "live")]
+        images.leave_room();
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: Languages::default(), assets, platform, stack: PageStack::new(), objects: Vec::new(), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: Nav::new(), reload, tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: own(Nav::new()), reload: own(reload),
+            #[cfg(feature = "live")]
+            built,
+            tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
             pictures_to_release: Vec::new(),
             code_pictures_to_release: Vec::new(),
             arrived: None,
@@ -549,24 +571,26 @@ impl<A: App> Program<A> {
             sleeper_count: 0,
             saved_asleep: Vec::new(),
             #[cfg(feature = "gpu")]
-            pictures: crate::pictures::PictureLoader::default(),
+            pictures: own(crate::pictures::PictureLoader::default()),
             #[cfg(feature = "gpu")]
             text_pictures_drawn: Vec::new(),
             #[cfg(feature = "gpu")]
             warming: Vec::new(),
             has_freed_a_page: false,
-            has_depth_surface: built.has_depth_surface,
+            // A page of live code may get a world while the program runs, and
+            // the renderer is made once.
+            has_depth_surface: built.has_depth_surface || cfg!(feature = "live"),
             edit_bar_page: built.edit_bar,
-            posed: RefCell::new(Vec::new()),
+            posed: own(RefCell::new(Vec::new())),
             kept_off_screen: Vec::new(),
-            signals_to_hear: Vec::new(),
-            restorers: Vec::new(),
-            platform_asks: PlatformAsks::default(),
-            sound_asks: SoundAsks::default(),
-            files_asks: FilesAsks::default(),
-            updates: UpdatesState::default(),
-            group_asks: GroupAsks::default(),
-            facts: ProgramFacts::new(),
+            signals_to_hear: own(Vec::new()),
+            restorers: own(Vec::new()),
+            platform_asks: own(PlatformAsks::default()),
+            sound_asks: own(SoundAsks::default()),
+            files_asks: own(FilesAsks::default()),
+            updates: own(UpdatesState::default()),
+            group_asks: own(GroupAsks::default()),
+            facts: own(ProgramFacts::new()),
             is_clock_from_host: false,
             is_screen_measured: false,
         };
@@ -634,6 +658,10 @@ impl<A: App> Program<A> {
     /// Needed at start for a pick the app saved with its settings:
     /// engine keeps none between runs.
     pub fn set_language(&mut self, tag: Option<&str>) {
+        door!(self.set_language_body(tag: Option<&str>))
+    }
+
+    fn set_language_body(&mut self, tag: Option<&str>) {
         self.languages.pick.picked = tag.map(str::to_string);
         self.follow_language();
         self.carry_out_requests();
@@ -648,6 +676,10 @@ impl<A: App> Program<A> {
     /// settings, or follows the device's. A page that picked its own
     /// (`PageUi::set_theme_variant`) keeps it.
     pub fn set_theme_variant(&mut self, variant: &str) {
+        door!(self.set_theme_variant_body(variant: &str))
+    }
+
+    fn set_theme_variant_body(&mut self, variant: &str) {
         if self.nav.theme_variant == variant {
             return;
         }
@@ -867,13 +899,19 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when page's struct is no `P`: `call` did not run.
     fn call_page_as<P: 'static>(&mut self, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
-        let did_run: bool = self.call(id, |page, host| match page.page_mut().downcast_mut::<P>() {
-            Some(page) => {
-                call(page, host);
-                true
-            }
-            None => false,
-        });
+        // The page's type is the project's own: `door!` can't name it.
+        #[cfg(feature = "live")]
+        return crate::live::call_page_from_program(self, id, call);
+        #[cfg(not(feature = "live"))]
+        self.call_object(id, crate::page::call_as(call))
+    }
+
+    /// Calls `call` with live page `id`, then does what that page asked for.
+    ///
+    /// Returns what `call` did: false when the page is not of the type it is
+    /// for.
+    pub(crate) fn call_object(&mut self, id: PageId, call: impl FnOnce(&mut dyn PageObject<A>, &mut Host<'_, A>) -> bool) -> bool {
+        let did_run: bool = self.call(id, call);
         self.carry_out_requests();
         did_run
     }
@@ -881,8 +919,7 @@ impl<A: App> Program<A> {
     /// Adds `page` as a layer above every page, as `Nav::add_layer` from
     /// a page does.
     pub fn add_layer<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.add_layer_object(page.into_page_object().0);
-        self.carry_out_requests();
+        self.carry_out(Request::Layer(page.into_page_object().0));
     }
 
     /// Layer whose struct is a `P`: its nodes, texts, rectangles.
@@ -902,8 +939,7 @@ impl<A: App> Program<A> {
     /// Makes `page` the program's backdrop page, as `Nav::set_backdrop`
     /// from a page does.
     pub fn set_backdrop<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.set_backdrop_object(page.into_page_object().0);
-        self.carry_out_requests();
+        self.carry_out(Request::Backdrop(page.into_page_object().0));
     }
 
     /// Backdrop page when its struct is a `P`: its nodes, texts,
@@ -1008,6 +1044,10 @@ impl<A: App> Program<A> {
     /// `backdrop`) is above that fullscreen page: backdrop shows, and
     /// so does what a host draws under the program.
     pub fn covers_screen(&self) -> bool {
+        door!(&self.covers_screen_body() -> bool)
+    }
+
+    fn covers_screen_body(&self) -> bool {
         let topmost_covering: Option<usize> = self.topmost_covering();
         topmost_covering.is_some() && topmost_covering > self.topmost_on_backdrop()
     }
@@ -1058,6 +1098,10 @@ impl<A: App> Program<A> {
     /// Returns false when the PC has no such file, and on Android, whose own
     /// fonts have the signs.
     pub fn add_symbol_font(&mut self) -> bool {
+        door!(self.add_symbol_font_body() -> bool)
+    }
+
+    fn add_symbol_font_body(&mut self) -> bool {
         if self.has_symbol_font {
             return true;
         }
@@ -1134,10 +1178,15 @@ impl<A: App> Program<A> {
     ///
     /// WARNING: the next frame reads the file of each open page.
     pub fn follow_page_files_in(&mut self, folder: &Path) {
+        door!(self.follow_page_files_in_body(folder: &Path))
+    }
+
+    fn follow_page_files_in_body(&mut self, folder: &Path) {
         if self.page_folder.as_deref() == Some(folder) {
             return;
         }
-        self.reload = Reloader::new(self.tables, Sources::dir(folder));
+        let reload: &mut Reloader = &mut self.reload;
+        *reload = Reloader::new(self.tables, Sources::dir(folder));
         if let Some(wake) = &self.page_file_wake {
             let wake: Arc<dyn Fn() + Send + Sync> = wake.clone();
             self.reload.on_change(move || wake());
@@ -1168,6 +1217,10 @@ impl<A: App> Program<A> {
     /// needs more frames (`App::needs_frames`, `Page::needs_frames`).
     /// Host may stop asking for frames on false.
     pub fn frame(&mut self, view: SizeEpx, dt: f32) -> bool {
+        door!(self.frame_body(view: SizeEpx, dt: f32) -> bool)
+    }
+
+    fn frame_body(&mut self, view: SizeEpx, dt: f32) -> bool {
         // Before state's call: its `frame` reads the screen this frame
         // is laid out for (`DeviceRef::screen`).
         if view != self.size {
@@ -1284,6 +1337,9 @@ impl<A: App> Program<A> {
                     }
                 }
                 Ok(false) => {}
+                // Who types is not done, and with live code a build of the save
+                // is on its way.
+                Err(why) if why.is_typed || (cfg!(feature = "live") && why.needs_build()) => {}
                 Err(why) => {
                     eprintln!("the saved page cannot be shown, keeping the last one:\n{why}");
                     self.files_asks.set_not_shown(id, Some(why));
@@ -1379,10 +1435,13 @@ impl<A: App> Program<A> {
     #[inline(never)]
     fn take_landed_pictures(&mut self) {
         #[cfg(feature = "gpu")]
-        if self.assets.text_pictures.take_landed(&mut self.assets.images) {
-            for (_, page_ui) in self.stack.iter_mut() {
-                if page_ui.runtime.is_picture_loading(&page_ui.page) {
-                    page_ui.runtime.dirty = true;
+        {
+            let assets: &mut UiAssets = &mut self.assets;
+            if assets.text_pictures.take_landed(&mut assets.images) {
+                for (_, page_ui) in self.stack.iter_mut() {
+                    if page_ui.runtime.is_picture_loading(&page_ui.page) {
+                        page_ui.runtime.dirty = true;
+                    }
                 }
             }
         }
@@ -1730,6 +1789,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false while no Surface has the mouse.
     pub fn captured_mouse_moved(&mut self, dx: f32, dy: f32, t: f64, mods: Mods) -> bool {
+        door!(self.captured_mouse_moved_body(dx: f32, dy: f32, t: f64, mods: Mods) -> bool)
+    }
+
+    fn captured_mouse_moved_body(&mut self, dx: f32, dy: f32, t: f64, mods: Mods) -> bool {
         if self.captured.is_none() {
             return false;
         }
@@ -1764,6 +1827,10 @@ impl<A: App> Program<A> {
     /// Needed so a user who goes to another window has their cursor
     /// there. A host that never calls it is taken to have the keyboard.
     pub fn set_window_focused(&mut self, is_focused: bool) {
+        door!(self.set_window_focused_body(is_focused: bool))
+    }
+
+    fn set_window_focused_body(&mut self, is_focused: bool) {
         if self.facts.is_window_focused != is_focused {
             self.facts.is_window_focused = is_focused;
             self.assets.note_mouse_capture_news();
@@ -1784,6 +1851,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether one was open.
     pub fn close_menu(&mut self) -> bool {
+        door!(self.close_menu_body() -> bool)
+    }
+
+    fn close_menu_body(&mut self) -> bool {
         let open_on: Option<PageId> = self.page_with_menu();
         if let Some(id) = open_on {
             self.stack.get_mut(id).runtime.close_menu();
@@ -1801,6 +1872,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether a Menu took it.
     pub fn menu_key(&mut self, key: Key, mods: Mods) -> bool {
+        door!(self.menu_key_body(key: Key, mods: Mods) -> bool)
+    }
+
+    fn menu_key_body(&mut self, key: Key, mods: Mods) -> bool {
         let Some(id) = self.page_with_menu().or_else(|| self.stack.focused()) else { return false };
         let page: &mut PageUi = self.stack.get_mut(id);
         if !page.kept.is_laid_out() {
@@ -1877,6 +1952,10 @@ impl<A: App> Program<A> {
     /// (`Page::language_changed`); a page made later has it from its
     /// `loaded`.
     pub fn set_locale(&mut self, locale: Option<Arc<Locale>>, bcp47: &str) {
+        door!(self.set_locale_body(locale: Option<Arc<Locale>>, bcp47: &str))
+    }
+
+    fn set_locale_body(&mut self, locale: Option<Arc<Locale>>, bcp47: &str) {
         self.show_locale(locale, bcp47);
         self.carry_out_requests();
     }
@@ -1982,6 +2061,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took the sample.
     pub fn pointer(&mut self, touch: Touch) -> bool {
+        door!(self.pointer_body(touch: Touch) -> bool)
+    }
+
+    fn pointer_body(&mut self, touch: Touch) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         self.facts.note_finger(touch.id, touch.phase);
         // The mouse's buttons and place follow every sample of it, also
@@ -2068,6 +2151,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took it.
     pub fn mouse_moved(&mut self, at: PointEpx, t: f64, mods: Mods) -> bool {
+        door!(self.mouse_moved_body(at: PointEpx, t: f64, mods: Mods) -> bool)
+    }
+
+    fn mouse_moved_body(&mut self, at: PointEpx, t: f64, mods: Mods) -> bool {
         // A captured mouse has no place: its moves come through
         // `captured_mouse_moved`.
         if self.captured.is_some() {
@@ -2096,6 +2183,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page took it.
     pub fn mouse_button(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
+        door!(self.mouse_button_body(button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool)
+    }
+
+    fn mouse_button_body(&mut self, button: Buttons, is_down: bool, at: PointEpx, t: f64, mods: Mods) -> bool {
         let before: Buttons = self.mouse_buttons;
         self.mouse_buttons = if is_down { before.with(button) } else { before.without(button) };
         self.facts.is_mouse_held = !self.mouse_buttons.is_none();
@@ -2402,7 +2493,8 @@ impl<A: App> Program<A> {
     /// it; `at` ends one past the last of them.
     fn order_at_with_children(&mut self, id: PageId, at: &mut usize) {
         self.stack.order.retain(|other| *other != id);
-        self.stack.order.insert((*at).min(self.stack.order.len()), id);
+        let order: &mut Vec<PageId> = &mut self.stack.order;
+        order.insert((*at).min(order.len()), id);
         *at += 1;
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
@@ -2884,6 +2976,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page is under the pointer.
     pub fn hover_sample(&mut self, sample: Touch) -> bool {
+        door!(self.hover_sample_body(sample: Touch) -> bool)
+    }
+
+    fn hover_sample_body(&mut self, sample: Touch) -> bool {
         if sample.id == MOUSE_ID {
             self.note_mouse(sample.at);
         }
@@ -2918,6 +3014,10 @@ impl<A: App> Program<A> {
     /// Mouse left the window: nothing is hovered. A box with `on:hover=`
     /// it was over hears that it left.
     pub fn unhover(&mut self) {
+        door!(self.unhover_body())
+    }
+
+    fn unhover_body(&mut self) {
         self.facts.mouse_at = None;
         let mut heard: Vec<(PageId, Event)> = std::mem::take(&mut self.hover_events);
         self.stack.unhover(&mut heard);
@@ -2935,6 +3035,10 @@ impl<A: App> Program<A> {
 
     /// One key press, for control that has the keyboard.
     pub fn key(&mut self, key: Key, mods: Mods) {
+        door!(self.key_body(key: Key, mods: Mods))
+    }
+
+    fn key_body(&mut self, key: Key, mods: Mods) {
         self.facts.last_input_secs = self.facts.now_secs;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
@@ -2968,6 +3072,10 @@ impl<A: App> Program<A> {
     /// Needed by a host that has uses of its own for some keys (Escape goes
     /// back, Ctrl+V pastes into a field): it hands them to `key` instead.
     pub fn takes_every_key(&self) -> bool {
+        door!(&self.takes_every_key_body() -> bool)
+    }
+
+    fn takes_every_key_body(&self) -> bool {
         self.stack.focused().is_some_and(|id| {
             let page: &PageUi = self.stack.get(id);
             page.input.takes_every_key(&page.page)
@@ -2988,6 +3096,10 @@ impl<A: App> Program<A> {
     /// asks no page, but for one that the page with the keyboard hears first
     /// (`PageUi::hear_first`).
     pub fn shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        door!(self.shortcut_body(key: Key, mods: Mods) -> bool)
+    }
+
+    fn shortcut_body(&mut self, key: Key, mods: Mods) -> bool {
         if let Some(id) = self.stack.focused().filter(|id| mods == Mods::NONE && self.stack.get(*id).first_keys.contains(&key)) {
             let is_taken: bool = self.call(id, |page, host| page.shortcut(host, key, mods));
             self.carry_out_requests();
@@ -3080,6 +3192,10 @@ impl<A: App> Program<A> {
     ///
     /// `mods`: keys held. A box with `on:wheel=` gets them with the turn.
     pub fn wheel(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
+        door!(self.wheel_body(at: PointEpx, notches: f32, mods: Mods) -> bool)
+    }
+
+    fn wheel_body(&mut self, at: PointEpx, notches: f32, mods: Mods) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() {
             self.hand_to_captured(CapturedMouse::Wheel { notches }, 0.0, mods);
@@ -3102,6 +3218,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether a page took it, as `wheel` does.
     pub fn scroll_sideways(&mut self, at: PointEpx, notches: f32) -> bool {
+        door!(self.scroll_sideways_body(at: PointEpx, notches: f32) -> bool)
+    }
+
+    fn scroll_sideways_body(&mut self, at: PointEpx, notches: f32) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         if self.captured.is_some() || self.page_with_menu().is_some() {
             return true;
@@ -3152,6 +3272,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false where nothing zooms.
     pub fn zoom(&mut self, at: PointEpx, by: ZoomBy) -> bool {
+        door!(self.zoom_body(at: PointEpx, by: ZoomBy) -> bool)
+    }
+
+    fn zoom_body(&mut self, at: PointEpx, by: ZoomBy) -> bool {
         let mut around: Option<PageId> = None;
         for i in (0..self.stack.order.len()).rev() {
             let id: PageId = self.stack.order[i];
@@ -3177,8 +3301,7 @@ impl<A: App> Program<A> {
     /// Needed for what opens a page from outside a page: a host that got
     /// a file to show, a test.
     pub fn go<P: IntoPage<A, Kind>, Kind>(&mut self, page: P) {
-        self.open_over_top(page.into_page_object().0, Arrival::Plays);
-        self.carry_out_requests();
+        self.carry_out(Request::Go { page: page.into_page_object().0, asker: None });
     }
 
     /// Lists `P` among the pages that come back after the OS ended the
@@ -3210,6 +3333,10 @@ impl<A: App> Program<A> {
     /// WARNING: allocates the JSON: call it when the program is sent
     /// away, never each frame.
     pub fn save_pages(&self) -> SavedPages {
+        door!(&self.save_pages_body() -> SavedPages)
+    }
+
+    fn save_pages_body(&self) -> SavedPages {
         let mut pages: Vec<SavedPage> = Vec::new();
         for &id in self.back_stack.iter().skip(1) {
             let Some(object) = self.objects[id.index()].as_ref() else { break };
@@ -3254,6 +3381,10 @@ impl<A: App> Program<A> {
     /// Returns count of pages made again. 0 for a file that is no saved
     /// pages.
     pub fn restore_pages(&mut self, saved: &SavedPages) -> usize {
+        door!(self.restore_pages_body(saved: &SavedPages) -> usize)
+    }
+
+    fn restore_pages_body(&mut self, saved: &SavedPages) -> usize {
         let Ok(file) = serde_json::from_str::<SavedFile>(saved.as_json()) else { return 0 };
         let first_place: usize = self.back_stack.len() - 1;
         let mut count: usize = 0;
@@ -3327,6 +3458,10 @@ impl<A: App> Program<A> {
     /// Returns false when no page asked for a folder one of them lies
     /// in.
     pub fn files_changed(&mut self, changed: &[PathBuf]) -> bool {
+        door!(self.files_changed_body(changed: &[PathBuf]) -> bool)
+    }
+
+    fn files_changed_body(&mut self, changed: &[PathBuf]) -> bool {
         let hearers: Vec<(PageId, Vec<PathBuf>)> = self.files_asks.hearers(changed);
         for (id, of_page) in &hearers {
             // A page told before may have freed this one.
@@ -3399,6 +3534,10 @@ impl<A: App> Program<A> {
     /// Returns false when no page waits for a photo: none asked, or the
     /// page that asked is gone. The answer is then dropped.
     pub fn image_picked(&mut self, image: Option<PickedImage>) -> bool {
+        door!(self.image_picked_body(image: Option<PickedImage>) -> bool)
+    }
+
+    fn image_picked_body(&mut self, image: Option<PickedImage>) -> bool {
         let Some(id) = self.platform_asks.waiting_photo.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
@@ -3418,6 +3557,10 @@ impl<A: App> Program<A> {
     /// Returns false when no page waits for a save's answer: none asked,
     /// or the page that asked is gone. The answer is then dropped.
     pub fn image_saved(&mut self, saved: Result<SavedImage, SaveFailure>) -> bool {
+        door!(self.image_saved_body(saved: Result<SavedImage, SaveFailure>) -> bool)
+    }
+
+    fn image_saved_body(&mut self, saved: Result<SavedImage, SaveFailure>) -> bool {
         let Some(id) = self.platform_asks.waiting_save.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
@@ -3437,6 +3580,10 @@ impl<A: App> Program<A> {
     /// Returns false when no page waits for a folder: none asked, or
     /// the page that asked is gone. The answer is then dropped.
     pub fn folder_picked(&mut self, folder: Option<PathBuf>) -> bool {
+        door!(self.folder_picked_body(folder: Option<PathBuf>) -> bool)
+    }
+
+    fn folder_picked_body(&mut self, folder: Option<PathBuf>) -> bool {
         let Some(id) = self.platform_asks.waiting_folder.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
@@ -3451,6 +3598,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page waits for a file.
     pub fn file_picked(&mut self, file: Option<PathBuf>) -> bool {
+        door!(self.file_picked_body(file: Option<PathBuf>) -> bool)
+    }
+
+    fn file_picked_body(&mut self, file: Option<PathBuf>) -> bool {
         let Some(id) = self.platform_asks.waiting_file.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
@@ -3466,6 +3617,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when no page waits for it.
     pub fn text_pasted(&mut self, text: Option<String>) -> bool {
+        door!(self.text_pasted_body(text: Option<String>) -> bool)
+    }
+
+    fn text_pasted_body(&mut self, text: Option<String>) -> bool {
         let Some(id) = self.platform_asks.waiting_text.take() else { return false };
         if self.objects.get(id.index()).is_none_or(|object| object.is_none()) {
             return false;
@@ -3566,6 +3721,10 @@ impl<A: App> Program<A> {
     /// Returns the deleted text, for the clipboard. `None`: nothing was
     /// selected, nothing changed.
     pub fn cut_selected_text(&mut self) -> Option<String> {
+        door!(self.cut_selected_text_body() -> Option<String>)
+    }
+
+    fn cut_selected_text_body(&mut self) -> Option<String> {
         self.settle_presses();
         let text: String = self.stack.selected_text()?;
         let id: PageId = self.stack.focused()?;
@@ -3579,6 +3738,10 @@ impl<A: App> Program<A> {
     /// of its selection, and hands its page the change. Does nothing
     /// when no field has the keyboard.
     pub fn paste(&mut self, text: &str) {
+        door!(self.paste_body(text: &str))
+    }
+
+    fn paste_body(&mut self, text: &str) {
         self.facts.last_input_secs = self.facts.now_secs;
         self.settle_presses();
         let Some(id) = self.stack.focused() else { return };
@@ -3590,6 +3753,10 @@ impl<A: App> Program<A> {
     /// Paste of a picture: hands it to the page whose field has the keyboard
     /// (`Page::picture_pasted`). Does nothing when no field has it.
     pub fn paste_picture(&mut self, picture: Picture) {
+        door!(self.paste_picture_body(picture: Picture))
+    }
+
+    fn paste_picture_body(&mut self, picture: Picture) {
         self.facts.last_input_secs = self.facts.now_secs;
         self.settle_presses();
         let Some(id) = self.stack.focused() else { return };
@@ -3604,6 +3771,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns whether a page took them.
     pub fn give_files(&mut self, files: &[PathBuf], dropped_at: Option<PointEpx>) -> bool {
+        door!(self.give_files_body(files: &[PathBuf], dropped_at: Option<PointEpx>) -> bool)
+    }
+
+    fn give_files_body(&mut self, files: &[PathBuf], dropped_at: Option<PointEpx>) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         self.settle_presses();
         let to: Option<PageId> = match dropped_at {
@@ -3639,6 +3810,10 @@ impl<A: App> Program<A> {
     /// Returns false when none has the keyboard: the host waits for the decided
     /// letters and hands them to `key`.
     pub fn compose(&mut self, text: &str) -> bool {
+        door!(self.compose_body(text: &str) -> bool)
+    }
+
+    fn compose_body(&mut self, text: &str) -> bool {
         self.tell_guest_with_keyboard(ForGuest::Composing(text.to_string())) || self.change_by_input_method(text, gogo_ui::Input::compose)
     }
 
@@ -3647,6 +3822,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when nothing that is typed in has the keyboard.
     pub fn end_compose(&mut self, text: &str) -> bool {
+        door!(self.end_compose_body(text: &str) -> bool)
+    }
+
+    fn end_compose_body(&mut self, text: &str) -> bool {
         self.tell_guest_with_keyboard(ForGuest::Composed(text.to_string())) || self.change_by_input_method(text, gogo_ui::Input::end_compose)
     }
 
@@ -3677,6 +3856,10 @@ impl<A: App> Program<A> {
     /// Needed by a host whose OS shows a list of choices while letters are
     /// composed: it goes beside the caret.
     pub fn caret_box(&self) -> Option<RectEpx> {
+        door!(&self.caret_box_body() -> Option<RectEpx>)
+    }
+
+    fn caret_box_body(&self) -> Option<RectEpx> {
         let page: &PageUi = self.stack.get(self.stack.focused()?);
         let caret: RectEpx = match page.guest_with_keyboard() {
             Some((guest, node)) => {
@@ -3713,6 +3896,10 @@ impl<A: App> Program<A> {
     /// of its edits: written into field that holds the caret, and its
     /// page is handed the change. Does nothing when no field holds it.
     pub fn ime_replace(&mut self, text: &str, start: usize, end: usize) {
+        door!(self.ime_replace_body(text: &str, start: usize, end: usize))
+    }
+
+    fn ime_replace_body(&mut self, text: &str, start: usize, end: usize) {
         self.facts.last_input_secs = self.facts.now_secs;
         let Some((id, _)) = self.caret_holder() else { return };
         let page: &mut PageUi = self.stack.get_mut(id);
@@ -3745,6 +3932,11 @@ impl<A: App> Program<A> {
     /// host's own page): the host draws that one.
     #[cfg(feature = "gpu")]
     pub fn draw_gpu_surface(&self, place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool {
+        door!(&self.draw_gpu_surface_body(place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool)
+    }
+
+    #[cfg(feature = "gpu")]
+    fn draw_gpu_surface_body(&self, place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool {
         for id in &self.stack.order {
             let page_ui: &PageUi = self.stack.get(*id);
             if !place.is_of(&page_ui.page) {
@@ -3796,6 +3988,11 @@ impl<A: App> Program<A> {
     /// page would show an empty place where each belongs.
     #[cfg(feature = "gpu")]
     pub(crate) fn forget_uploads(&mut self) {
+        door!(self.forget_uploads_body())
+    }
+
+    #[cfg(feature = "gpu")]
+    fn forget_uploads_body(&mut self) {
         self.assets.images.forget_uploads();
         self.pictures.forget_requests();
         self.assets.text_pictures.forget_uploads();
@@ -3813,6 +4010,11 @@ impl<A: App> Program<A> {
     /// picture, and with a host's own pages when it has some.
     #[cfg(feature = "gpu")]
     pub(crate) fn gpu_draw_as(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu, lazy: crate::pictures::LazyPictures, host_pages: Option<&dyn crate::pages::HostPages>) {
+        door!(self.gpu_draw_as_body(renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu, lazy: crate::pictures::LazyPictures, host_pages: Option<&dyn crate::pages::HostPages>))
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_draw_as_body(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu, lazy: crate::pictures::LazyPictures, host_pages: Option<&dyn crate::pages::HostPages>) {
         if !self.group_asks.is_empty() {
             self.assets.images.carry_out_group_asks(&mut self.group_asks);
         }
@@ -3863,7 +4065,8 @@ impl<A: App> Program<A> {
             for kept in &self.kept_off_screen {
                 self.stack.text_pictures_of(kept.page, &mut drawn);
             }
-            self.assets.text_pictures.frame_gpu(&mut self.assets.images, renderer, &gpu.device, &gpu.queue, &drawn);
+            let assets: &mut UiAssets = &mut self.assets;
+            assets.text_pictures.frame_gpu(&mut assets.images, renderer, &gpu.device, &gpu.queue, &drawn);
             self.text_pictures_drawn = drawn;
         }
         for &key in &self.code_pictures_to_release {
@@ -3902,7 +4105,8 @@ impl<A: App> Program<A> {
                 // No other page to call into: the pages are lent to
                 // `page_gpu`, which draws them.
                 let no_others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut [], before: &mut [], after: &mut [], split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: None, backdrop_hearer: None };
-                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others: no_others };
+                let languages: &mut Languages = &mut self.languages;
+                let mut host: Host<'_, A> = Host { app: &mut self.app, ui: page_ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others: no_others };
                 let mut page_gpu: PageGpu<'_> = PageGpu { device: &gpu.device, queue: &gpu.queue, renderer: &mut *renderer, assets: &self.assets, others, kept: &self.kept_off_screen };
                 call_project((), || object.before_draw(&mut host, &mut page_gpu));
             }
@@ -3978,6 +4182,11 @@ impl<A: App> Program<A> {
     /// Returns true while more is left: call again.
     #[cfg(feature = "gpu")]
     pub fn warm_piece(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool {
+        door!(self.warm_piece_body(renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool)
+    }
+
+    #[cfg(feature = "gpu")]
+    fn warm_piece_body(&mut self, renderer: &mut gogo_wgpu::UiRenderer, gpu: &crate::gpu::Gpu) -> bool {
         let until: std::time::Instant = std::time::Instant::now() + WARM_PIECE_TIME;
         let Program { objects, stack, parent_of, kept_off_screen, warming, pictures, assets, px_per_epx, .. } = self;
         let mut is_more_left: bool = false;
@@ -4116,6 +4325,11 @@ impl<A: App> Program<A> {
     /// before `restore_pages`.
     #[cfg(feature = "gpu")]
     pub fn gpu_ready(&mut self, gpu: &crate::gpu::Gpu) {
+        door!(self.gpu_ready_body(gpu: &crate::gpu::Gpu))
+    }
+
+    #[cfg(feature = "gpu")]
+    fn gpu_ready_body(&mut self, gpu: &crate::gpu::Gpu) {
         self.call_app(|host| A::gpu_ready(host, gpu));
         self.carry_out_requests();
     }
@@ -4125,6 +4339,10 @@ impl<A: App> Program<A> {
     /// calls it once screen's new facts are set (`set_px_per_epx`,
     /// `set_screen_and_insets`), before `frame`.
     pub fn screen_changed(&mut self) {
+        door!(self.screen_changed_body())
+    }
+
+    fn screen_changed_body(&mut self) {
         self.tell_app_and_pages(A::screen_changed, |page, host| page.screen_changed(host));
     }
 
@@ -4135,12 +4353,20 @@ impl<A: App> Program<A> {
     /// page first ends what a finger is doing on it, so the save holds
     /// it.
     pub fn paused(&mut self) {
+        door!(self.paused_body())
+    }
+
+    fn paused_body(&mut self) {
         self.tell_pages_and_app(|page, host| page.paused(host), A::paused);
     }
 
     /// Tells program's state, then every live page, that program is in
     /// front again (`App::resumed`, `Page::resumed`).
     pub fn resumed(&mut self) {
+        door!(self.resumed_body())
+    }
+
+    fn resumed_body(&mut self) {
         self.tell_app_and_pages(A::resumed, |page, host| page.resumed(host));
     }
 
@@ -4148,6 +4374,10 @@ impl<A: App> Program<A> {
     /// closing (`Page::quitting`, `App::quitting`): pages first, as at
     /// `paused`, so state's last save holds what each page ended.
     pub fn quitting(&mut self) {
+        door!(self.quitting_body())
+    }
+
+    fn quitting_body(&mut self) {
         self.tell_pages_and_app(|page, host| page.quitting(host), A::quitting);
     }
 
@@ -4157,6 +4387,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns false when one said no: it shows its question now.
     pub fn may_close(&mut self) -> bool {
+        door!(self.may_close_body() -> bool)
+    }
+
+    fn may_close_body(&mut self) -> bool {
         // Its pages can't be asked, and the window must close all the same.
         #[cfg(feature = "live")]
         if crate::live::is_code_stopped() {
@@ -4174,6 +4408,10 @@ impl<A: App> Program<A> {
     /// state makes here holds what each page ended. A captured mouse
     /// is freed by `set_window_focused`.
     pub fn focus_lost(&mut self) {
+        door!(self.focus_lost_body())
+    }
+
+    fn focus_lost_body(&mut self) {
         self.tell_pages_and_app(|page, host| page.focus_lost(host), A::focus_lost);
     }
 
@@ -4182,6 +4420,10 @@ impl<A: App> Program<A> {
     /// every cached page (`free_cached_pages`) and every page a box
     /// keeps asleep (`free_pages_asleep`).
     pub fn memory_low(&mut self) {
+        door!(self.memory_low_body())
+    }
+
+    fn memory_low_body(&mut self) {
         self.tell_app_and_pages(A::memory_low, |page, host| page.memory_low(host));
         self.free_cached_pages();
         self.free_pages_asleep();
@@ -4191,6 +4433,10 @@ impl<A: App> Program<A> {
     /// Hands program's state a photo another app shared into this one
     /// (`App::image_shared_in`).
     pub fn image_shared_in(&mut self, image: SharedImage) {
+        door!(self.image_shared_in_body(image: SharedImage))
+    }
+
+    fn image_shared_in_body(&mut self, image: SharedImage) {
         self.call_app(|host| A::image_shared_in(host, image));
         self.carry_out_requests();
     }
@@ -4199,6 +4445,10 @@ impl<A: App> Program<A> {
     ///
     /// Returns true while more is left.
     pub fn idle_work(&mut self) -> bool {
+        door!(self.idle_work_body() -> bool)
+    }
+
+    fn idle_work_body(&mut self) -> bool {
         let is_more_left: bool = self.call_app(A::idle_work);
         self.carry_out_requests();
         is_more_left
@@ -4246,17 +4496,18 @@ impl<A: App> Program<A> {
         let slots: &mut [Option<PageUi>] = self.stack.slots_mut();
         let split_at: usize = slots.len();
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before: slots, after: &mut [], split_at, own: PageId::NONE, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
+        let languages: &mut Languages = &mut self.languages;
         let mut host: AppHost<'_, A> = AppHost {
             app: &mut self.app,
             nav: &mut self.nav,
-            fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts },
+            fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts },
             platform: AppPlatform { asks: &mut self.platform_asks },
             sound: Sound { asks: &mut self.sound_asks },
             files: &mut self.files_asks,
             updates: Updates { state: &mut self.updates },
             assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: None },
             device: DeviceRef { facts: &self.facts },
-            language: Language { pick: &mut self.languages.pick },
+            language: Language { pick: &mut languages.pick },
             others,
         };
         f(&mut host)
@@ -4268,6 +4519,10 @@ impl<A: App> Program<A> {
     /// Returns false when first page was asked to leave: nothing is before
     /// it. Phone then puts program in background, PC does nothing.
     pub fn back(&mut self) -> bool {
+        door!(self.back_body() -> bool)
+    }
+
+    fn back_body(&mut self) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
         // A tab or a bar the mouse drags goes back to its place, and the
         // page stays.
@@ -4304,7 +4559,8 @@ impl<A: App> Program<A> {
         self.nav.caller = Some(id);
         let (ui, before, after) = self.stack.one_and_other_slots(id);
         let others: OtherLivePages<'_, A> = OtherLivePages { objects: &mut self.objects, before, after, split_at: id.index(), own: id, parent_of: &self.parent_of, is_asleep: &self.is_asleep, is_passed: &self.is_passed, back_stack: &self.back_stack, signals_to_hear: &mut self.signals_to_hear, backdrop: self.backdrop, backdrop_hearer: self.backdrop_hearer };
-        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut self.languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut self.languages.pick }, others };
+        let languages: &mut Languages = &mut self.languages;
+        let mut host: Host<'_, A> = Host { app: &mut self.app, ui, nav: &mut self.nav, fonts: Fonts { text: &self.assets.text, scripts: &mut languages.script_fonts }, platform: Platform { asks: &mut self.platform_asks, caller: id }, sound: Sound { asks: &mut self.sound_asks }, files: Files { asks: &mut self.files_asks, caller: id }, updates: Updates { state: &mut self.updates }, assets: Assets { images: &self.assets.images, asks: &mut self.group_asks, asker: Some(id) }, device: DeviceRef { facts: &self.facts }, language: Language { pick: &mut languages.pick }, others };
         let result: R = call_project(R::default(), || f(object.as_mut(), &mut host));
         self.nav.caller = None;
         self.objects[id.index()] = Some(object);
@@ -4371,10 +4627,28 @@ impl<A: App> Program<A> {
         self.carry_out_requests();
     }
 
+    /// Does `request`, as if a page had asked for it, and all it leads to.
+    fn carry_out(&mut self, request: Request<A>) {
+        // The request's type is the project's own: `door!` can't name it.
+        #[cfg(feature = "live")]
+        crate::live::carry_out(self, request);
+        #[cfg(not(feature = "live"))]
+        self.carry_out_body(request);
+    }
+
+    pub(crate) fn carry_out_body(&mut self, request: Request<A>) {
+        self.carry_out_one(request);
+        self.carry_out_requests();
+    }
+
     /// Does what pages asked of `Nav`, in order asked. A page called on the
     /// way may ask for more. Then tells page on screen that it arrived,
     /// when it did; what that page asks in turn is carried out too.
     fn carry_out_requests(&mut self) {
+        door!(self.carry_out_requests_body())
+    }
+
+    fn carry_out_requests_body(&mut self) {
         loop {
             self.carry_out_asked();
             if !self.tell_arrival() {
@@ -4479,33 +4753,37 @@ impl<A: App> Program<A> {
                 self.hand_signals_to_hear();
             }
             for request in std::mem::take(&mut self.nav.requests) {
-                match request {
-                    Request::Go { page, asker } => match self.box_for_pages_of(asker).filter(|_| !page.is_overlay()) {
-                        Some((parent, node)) => self.open_inside(parent, node, page),
-                        None => self.open_over_top(page, Arrival::Plays),
-                    },
-                    Request::Replace { page, asker } => match self.box_for_pages_of(asker) {
-                        Some((parent, node)) => self.replace_inside(parent, node, page),
-                        None => self.replace(page),
-                    },
-                    Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
-                    Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
-                    Request::Back => {
-                        self.back_once();
-                    }
-                    Request::Preload(page) => self.preload(page),
-                    Request::Layer(page) => self.add_layer_object(page),
-                    Request::Backdrop(page) => self.set_backdrop_object(page),
-                    #[cfg(feature = "ads")]
-                    Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
-                    Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
-                    Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
-                    Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
-                    Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
-                    Request::CloseChildPage { parent, node, key } => self.close_child_page(parent, node, key),
-                    Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
-                }
+                self.carry_out_one(request);
             }
+        }
+    }
+
+    fn carry_out_one(&mut self, request: Request<A>) {
+        match request {
+            Request::Go { page, asker } => match self.box_for_pages_of(asker).filter(|_| !page.is_overlay()) {
+                Some((parent, node)) => self.open_inside(parent, node, page),
+                None => self.open_over_top(page, Arrival::Plays),
+            },
+            Request::Replace { page, asker } => match self.box_for_pages_of(asker) {
+                Some((parent, node)) => self.replace_inside(parent, node, page),
+                None => self.replace(page),
+            },
+            Request::OpenInside { parent, node, page } => self.open_inside(parent, node, page),
+            Request::BackToFirst { parent, node } => self.back_to_first(parent, node),
+            Request::Back => {
+                self.back_once();
+            }
+            Request::Preload(page) => self.preload(page),
+            Request::Layer(page) => self.add_layer_object(page),
+            Request::Backdrop(page) => self.set_backdrop_object(page),
+            #[cfg(feature = "ads")]
+            Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
+            Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
+            Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
+            Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
+            Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
+            Request::CloseChildPage { parent, node, key } => self.close_child_page(parent, node, key),
+            Request::KeepOffScreen { keeper, handle, page, size } => self.keep_off_screen(keeper, handle, page, size),
         }
     }
 
@@ -4619,7 +4897,11 @@ impl<A: App> Program<A> {
     /// written before the page's `loaded`. `is_shown_now`, `state_of`: as
     /// `make`.
     fn open_page_ui(&mut self, page: &mut dyn PageObject<A>, is_shown_now: bool, state_of: Option<PageId>) -> PageUi {
-        let mut page_ui: PageUi = PageUi::new(page.open_page(&mut self.reload, &mut self.assets));
+        #[cfg_attr(not(feature = "live"), allow(unused_mut))]
+        let mut nodes: gogo_ui::Page = page.open_page(&mut self.reload, &mut self.assets);
+        #[cfg(feature = "live")]
+        nodes.leave_room(live_change::ROOM_FOR_NEW_NODES);
+        let mut page_ui: PageUi = PageUi::new(nodes);
         // The state of `state_of`, the page it replaces, when both have
         // the same boxes, as a hot reload carries it.
         if let Some(old) = state_of.filter(|old| self.stack.contains(*old)) {
@@ -4658,6 +4940,10 @@ impl<A: App> Program<A> {
 
     /// Frees a page for good.
     fn free(&mut self, id: PageId) {
+        door!(self.free_body(id: PageId))
+    }
+
+    fn free_body(&mut self, id: PageId) {
         // Its child pages go with it.
         while let Some(child) = self.child_order.iter().copied().find(|child| self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id)) {
             self.free(child);

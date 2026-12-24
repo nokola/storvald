@@ -36,8 +36,9 @@ pub fn of_panic(panic: &Panic) -> Value {
     json!({ "message": panic.message, "file": panic.file, "line": panic.line, "calls": calls })
 }
 
-/// `{"set_text":{"file":"src/main.rs","text":"…"}}`, `"start_again"`,
-/// `"stop"` or `"quit"`. `None`: the line says nothing Rinko knows.
+/// `{"set_text":{"file":"src/main.rs","text":"…"}}`,
+/// `{"forget_text":{"file":"src/main.rs"}}`, `"start_again"`, `"stop"` or
+/// `"quit"`. `None`: the line says nothing Rinko knows.
 pub fn ask_of(line: &str) -> Option<Ask> {
     let value: Value = serde_json::from_str(line).ok()?;
     match value.as_str() {
@@ -45,6 +46,9 @@ pub fn ask_of(line: &str) -> Option<Ask> {
         Some("stop") => return Some(Ask::Stop),
         Some("quit") => return Some(Ask::Quit),
         _ => {}
+    }
+    if let Some(forget) = value.get("forget_text") {
+        return Some(Ask::ForgetText { file: forget["file"].as_str()?.into() });
     }
     let (file, text) = set_text_of(&value)?;
     Some(Ask::SetText { file, text })
@@ -63,6 +67,7 @@ mod tests {
     #[test]
     fn an_ask_comes_back_from_its_line() {
         assert_eq!(ask_of(r#"{"set_text":{"file":"src/main.rs","text":"fn main() {}\n"}}"#), Some(Ask::SetText { file: "src/main.rs".into(), text: "fn main() {}\n".into() }));
+        assert_eq!(ask_of(r#"{"forget_text":{"file":"ui/home.gogo"}}"#), Some(Ask::ForgetText { file: "ui/home.gogo".into() }));
         assert_eq!((ask_of("\"stop\""), ask_of("\"dance\""), ask_of("{")), (Some(Ask::Stop), None, None));
     }
 

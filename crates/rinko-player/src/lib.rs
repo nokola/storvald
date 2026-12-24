@@ -17,7 +17,7 @@
 //! ```
 //!
 //! What a library calls is here at the root: `connect`, `run_alone`, `Player`,
-//! `Applied`, `Asked`, `last_panic` and `Panic`. All of it stays as it is, because Rinko
+//! `Applied`, `Asked`, `FileText`, `last_panic` and `Panic`. All of it stays as it is, because Rinko
 //! puts the crate it brings along in the place of the project's: a library made
 //! years ago runs with the newest one. The modules are for Rinko, and change
 //! with it.
@@ -48,5 +48,5 @@ mod unwind;
 
 pub use alone::run_alone;
 pub use connection::{Applied, Player, connect};
-pub use message::{Asked, Panic};
+pub use message::{Asked, FileText, Panic};
 pub use panics::last_panic;

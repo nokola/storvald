@@ -5,6 +5,8 @@ use std::time::Duration;
 use gogo_wgpu::UiRenderer;
 
 use crate::app::App;
+use crate::door::door;
+use crate::pages::PageStack;
 use crate::picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 use crate::program::Program;
 use gogo_ui::{PxPerEpx, SizeEpx, WholeSizePx};
@@ -105,7 +107,7 @@ impl Gpu {
     /// Returns why the GPU did not hand the pixels back, or that
     /// `program` has had no frame yet.
     pub fn draw_program<A: App>(&self, program: &mut Program<A>) -> Result<Picture, String> {
-        self.draw_program_and(program, None)
+        program.drawn_by(self, None)
     }
 
     /// `draw_program`, with the pages of `host_pages` drawn above the
@@ -117,7 +119,7 @@ impl Gpu {
     ///
     /// Returns what `draw_program` returns.
     pub fn draw_program_with_host_pages<A: App>(&self, program: &mut Program<A>, host_pages: &crate::pages::PageStack) -> Result<Picture, String> {
-        self.draw_program_and(program, Some(host_pages))
+        program.drawn_by(self, Some(host_pages))
     }
 
     fn draw_program_and<A: App>(&self, program: &mut Program<A>, host_pages: Option<&crate::pages::PageStack>) -> Result<Picture, String> {
@@ -171,6 +173,17 @@ impl Gpu {
         let mut bytes: Vec<u8> = read_back(&self.device, &self.queue, &texture, size)?;
         straight_from_premul(&mut bytes);
         Ok(Picture { width: size.w, height: size.h, pixels: Buf_Straight_Srgb_4xU8_RGBA { Bytes: bytes.into_boxed_slice() } })
+    }
+}
+
+impl<A: App> Program<A> {
+    /// `Gpu::draw_program_and` of `gpu`.
+    fn drawn_by(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String> {
+        door!(self.drawn_by_body(gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String>)
+    }
+
+    fn drawn_by_body(&mut self, gpu: &Gpu, host_pages: Option<&PageStack>) -> Result<Picture, String> {
+        gpu.draw_program_and(self, host_pages)
     }
 }
 

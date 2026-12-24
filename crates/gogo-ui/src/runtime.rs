@@ -17,6 +17,7 @@ use crate::drop_down::PickOne;
 use crate::draw::{Draw, DrawCache, DrawStats};
 use crate::layout::{LayoutCache, LayoutStats, RectEpx, ShownRich, TextMeasure};
 use crate::locale::{KeyName, Locale};
+use crate::new_numbers::NewNumbers;
 use crate::font_style::FontKey;
 use crate::page::*;
 use crate::reload::{ShapeChange, Why, first_changed_node};
@@ -534,6 +535,18 @@ struct Pool {
     /// (`RepeatInfo::is_windowed`). `keyed` then holds what each row was
     /// last written with. `None` for any other repeat: a row an item.
     window: Option<Box<RowWindow>>,
+}
+
+/// The rows of one repeat on their way to the page that takes this one's
+/// place (`Runtime::carried_by`).
+#[derive(Clone, Copy)]
+struct CarriedPool<'a> {
+    from: &'a Pool,
+    /// The place of the same repeat's pool in the new runtime.
+    to: usize,
+    /// The repeat on the page before, and on the new one.
+    was: RepeatInfo,
+    is: RepeatInfo,
 }
 
 /// One row of a List as the keyboard walks them: a row that is made, or
@@ -1758,6 +1771,16 @@ impl Runtime {
     /// it lacks, or one of another type). `new_page` is then half made
     /// and the caller drops it; this runtime is untouched.
     pub fn carried_to(&self, old_page: &Page, new_page: &mut Page) -> Result<Runtime, Why> {
+        self.carried_by(old_page, new_page, &mut NewNumbers::same())
+    }
+
+    /// `carried_to`, onto a page whose nodes have other numbers: `numbers`
+    /// says them, and learns the rows' here.
+    ///
+    /// With other numbers nothing is refused, as the program's code is new
+    /// too: what the new page has no place for stays behind, and rows that do
+    /// not fit it are left for the code to give again.
+    pub(crate) fn carried_by(&self, old_page: &Page, new_page: &mut Page, numbers: &mut NewNumbers) -> Result<Runtime, Why> {
         let Runtime {
             // Carried: what the user and the code-behind put here.
             arrangement,
@@ -1932,24 +1955,41 @@ impl Runtime {
         let mut rt = Runtime::new(new_page);
         // The rows first: the tables below are as long as the node list,
         // rows included.
-        rt.remake_rows(old_page, new_page, pools)?;
+        let carried_pools: Vec<CarriedPool<'_>> = rt.remake_rows(old_page, new_page, pools, numbers)?;
+        let numbers: &NewNumbers = numbers;
         rt.set_locale(locale.clone());
         rt.safe = *safe;
         rt.epx_per_dp = *epx_per_dp;
         rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
-        // By number. A node past them, one the file gained, starts as the
-        // file says.
-        rt.scroll[..scroll.len()].copy_from_slice(scroll);
-        rt.states[..states.len()].copy_from_slice(states);
+        // A node the file gained starts as the file says.
+        if numbers.are_same() {
+            rt.scroll[..scroll.len()].copy_from_slice(scroll);
+            rt.states[..states.len()].copy_from_slice(states);
+        } else {
+            for (at, (scroll, states)) in scroll.iter().zip(states).enumerate() {
+                let Some(node) = numbers.of(NodeId::from_index(at)) else { continue };
+                rt.scroll[node.index()] = *scroll;
+                rt.states[node.index()] = *states;
+            }
+            rt.let_new_nodes_give_way(new_page, numbers);
+        }
         // After the states: an item may set one (`selected=$item.done`).
-        rt.refill_rows(new_page, pools)?;
+        rt.refill_rows(new_page, &carried_pools)?;
         rt.variant = reintern(old_page, new_page, *variant);
         rt.screen = screen.iter().map(|s| reintern(old_page, new_page, *s)).collect();
-        rt.customs = customs.iter().map(|(node, state)| (*node, reintern(old_page, new_page, *state))).collect();
+        rt.customs = customs.iter().filter_map(|(node, state)| Some((numbers.of(*node)?, reintern(old_page, new_page, *state)))).collect();
         rt.forced_states = forced_states.clone();
-        if arrangement.index() < new_page.arrangements.len() {
-            rt.go_instant_id(*arrangement);
+        numbers.follow_in(&mut rt.forced_states, |(node, _)| node);
+        // By its place, which the program's code knows it by; new code may have
+        // others before it.
+        let place: Option<usize> = if numbers.are_same() {
+            Some(arrangement.index()).filter(|at| *at < new_page.arrangements.len())
+        } else {
+            old_page.arrangements.get(arrangement.index()).and_then(|name| new_page.arrangements.iter().position(|new| new_page.str(*new) == old_page.str(*name)))
+        };
+        if let Some(place) = place {
+            rt.go_instant_id(ArrangementId::from_index(place));
         }
         // A control code or a tap moved keeps its arrangement, by its
         // place among the ones its widget declares; `go_in_instant_id`
@@ -1958,8 +1998,8 @@ impl Runtime {
         // it there), so an edited `arrangement=` shows at once.
         for pose in widget_poses {
             let old_start: ArrangementId = old_page.widget_arrangements_of(pose.root).map_or(BASE, |c| c.start);
-            if pose.arrangement != old_start {
-                rt.go_in_instant_id(pose.root, self.arrangement_in_id(pose.root));
+            if pose.arrangement != old_start && let Some(root) = numbers.of(pose.root) {
+                rt.go_in_instant_id(root, self.arrangement_in_id(pose.root));
             }
         }
         // What the items wrote on the old rows: `refill_rows` wrote it
@@ -1995,8 +2035,9 @@ impl Runtime {
             if from_items.contains(&(*node, prop.key)) {
                 continue;
             }
+            let Some(node) = numbers.of(*node) else { continue };
             if let Value::VRich(rich) = prop.value {
-                rt.set_rich(new_page, *node, old_page.rich(rich));
+                rt.set_rich(new_page, node, old_page.rich(rich));
                 continue;
             }
             let value = match prop.value {
@@ -2010,19 +2051,26 @@ impl Runtime {
             if let (PropKey::Font, Value::VText { text, .. } | Value::VIdent(text)) = (prop.key, value) {
                 new_page.note_font(text);
             }
-            rt.set_prop_raw_instant(*node, prop.key, value);
+            rt.set_prop_raw_instant(node, prop.key, value);
         }
         // The writes and states above hold an open Menu's: it closes.
-        rt.menu.clone_from(menu);
-        rt.close_menu();
-        rt.menu = None;
+        if let Some(opened) = menu {
+            rt.menu = opened.renumbered(numbers);
+            rt.close_menu();
+            rt.menu = None;
+            if let Some(host) = numbers.of(opened.host) {
+                rt.set_state(host, MENU_OPENED, false);
+            }
+        }
         rt.pane_sizes = pane_sizes.clone();
+        numbers.follow_in(&mut rt.pane_sizes, |(pane, _)| pane);
         // A node that is gone from the file left its number to nobody.
-        let is_there = |node: NodeId| -> bool { new_page.nodes[node].kind == old_page.nodes[node].kind };
-        rt.list_sel = list_sel.iter().filter(|(list, ..)| is_there(*list)).cloned().collect();
+        let still_there = |node: NodeId| -> Option<NodeId> { numbers.of(node).filter(|new| new_page.nodes[*new].kind == old_page.nodes[node].kind) };
+        rt.list_sel = list_sel.iter().filter_map(|(list, keys)| Some((still_there(*list)?, keys.clone()))).collect();
         // A Tree keeps its open rows; the next `tick` folds the rows by
         // them (the states above hold each row's side already).
         rt.tree_open = tree_open.clone();
+        numbers.follow_in(&mut rt.tree_open, |(tree, _)| tree);
         rt.is_tree_stale = true;
         // A List that makes rows for the items in view keeps the picked
         // side of each item beside it: read from the keys again.
@@ -2037,18 +2085,44 @@ impl Runtime {
         }
         // A Tabs keeps its pick, and the picked tab its place on top:
         // rows keep their numbers, and the states above hold the pick.
-        rt.tab_picks = tab_picks.iter().filter(|pick| is_there(pick.tabs)).cloned().collect();
+        rt.tab_picks = tab_picks.iter().filter_map(|pick| pick.renumbered(new_page, still_there(pick.tabs)?, numbers)).collect();
         rt.raised.retain(|(node, _)| new_page.nodes[*node].kind != Kind::Tab);
         for pick in &rt.tab_picks {
             if pick.row != NO_NODE && pick.row.index() < new_page.nodes.len() {
                 rt.raised.push((pick.row, 1));
             }
         }
-        if !docks.is_empty() {
+        if !numbers.are_same() {
+            rt.carry_docks_by_name(new_page, self, old_page, numbers);
+        } else if !docks.is_empty() {
             rt.carry_docks(new_page, docks);
         }
         rt.dirty = true;
         Ok(rt)
+    }
+
+    /// Turns off what the file says at first of a node `page` gained, where a
+    /// node from before (`numbers`) has it already: of the radios of a choice
+    /// and the tabs of a Tabs one is picked, and that one is the person's.
+    fn let_new_nodes_give_way(&mut self, page: &Page, numbers: &NewNumbers) {
+        let mut is_from_before: Vec<bool> = vec![false; self.states.len()];
+        for new in (0..numbers.len()).filter_map(|old| numbers.of(NodeId::from_index(old))) {
+            is_from_before[new.index()] = true;
+        }
+        let is_picked = |rt: &Runtime, node: NodeId| -> bool { rt.states[node.index()] & SELECTED != 0 };
+        let group_of = |node: NodeId| -> Option<(Kind, NodeId, u16)> {
+            match page.nodes[node].kind {
+                Kind::Radio if page.nodes[node].choice != NO_CHOICE => Some((Kind::Radio, NO_NODE, page.nodes[node].choice)),
+                Kind::Tab => Some((Kind::Tab, page.node_and_around(node).find(|at| page.nodes[*at].kind == Kind::Tabs)?, NO_CHOICE)),
+                _ => None,
+            }
+        };
+        let picked: Vec<NodeId> = (0..page.nodes.len()).map(NodeId::from_index).filter(|node| is_picked(self, *node) && group_of(*node).is_some()).collect();
+        for node in picked.iter().filter(|node| !is_from_before[node.index()]) {
+            if picked.iter().any(|other| is_from_before[other.index()] && group_of(*other) == group_of(*node)) {
+                self.states[node.index()] &= !SELECTED;
+            }
+        }
     }
 
     /// Makes the rows of `pools` (another runtime's, over `old_page`) again
@@ -2061,11 +2135,19 @@ impl Runtime {
     /// it knows.
     ///
     /// Returns `Err` when that does not hold: a repeat keys its rows
-    /// another way, or its row holds other nodes than before.
-    fn remake_rows(&mut self, old_page: &Page, new_page: &mut Page, pools: &[Pool]) -> Result<(), Why> {
+    /// another way, or its row holds other nodes than before. With other
+    /// `numbers` such a repeat has no rows, and those of the others land after
+    /// the page's nodes: `numbers` learns them.
+    fn remake_rows<'a>(&mut self, old_page: &Page, new_page: &mut Page, pools: &'a [Pool], numbers: &mut NewNumbers) -> Result<Vec<CarriedPool<'a>>, Why> {
+        if !numbers.are_same() {
+            let carried: Vec<CarriedPool<'a>> = self.remake_fitting_rows(old_page, new_page, pools, numbers);
+            self.know_rows_made_again(new_page);
+            return Ok(carried);
+        }
         let name_of = |repeat: NodeId| -> String { old_page.str(old_page.nodes[repeat].name).to_string() };
         let by = |page: &Page, info: &RepeatInfo| -> Option<String> { (info.by != NO_STR).then(|| page.str(info.by).to_string()) };
         let mut made: Vec<(NodeId, usize)> = Vec::new();
+        let mut carried: Vec<CarriedPool<'a>> = Vec::new();
         for (pi, pool) in pools.iter().enumerate() {
             let (Some(was), Some(is)) = (old_page.repeats.iter().find(|r| r.node == pool.repeat), new_page.repeats.iter().find(|r| r.node == pool.repeat)) else {
                 return Err(Why::Shape(ShapeChange::Row { repeat: name_of(pool.repeat) }));
@@ -2080,6 +2162,7 @@ impl Runtime {
             // with several repeats are listed in it (`list_rows`).
             let at: usize = self.pool_of(new_page, pool.repeat);
             debug_assert_eq!(at, pi, "a repeat's rows are kept at the place they had");
+            carried.push(CarriedPool { from: pool, to: at, was: *was, is: *is });
             made.extend(pool.slots.iter().map(|root| (*root, pi)));
         }
         made.sort_unstable();
@@ -2093,22 +2176,69 @@ impl Runtime {
             }
         }
         if new_page.is_reshaped() {
-            // The rows filled free places among the nodes this runtime was
-            // made over: made again, it knows them as it would any other. Its
-            // templates were compared before (`reshape::numbered_as`).
-            new_page.sort_instances();
-            let pools: Vec<Pool> = std::mem::take(&mut self.pools);
-            *self = Runtime::new(new_page);
-            self.pools = pools;
-            return Ok(());
+            // Its templates were compared before (`reshape::numbered_as`).
+            self.know_rows_made_again(new_page);
+            return Ok(carried);
         }
         if new_page.nodes.len() != old_page.nodes.len() {
             return Err(Why::Shape(ShapeChange::Count { old: old_page.nodes.len(), new: new_page.nodes.len() }));
         }
         match first_changed_node(old_page, new_page, new_page.file_node_count(), new_page.nodes.len()) {
             Some(change) => Err(Why::Shape(change)),
-            None => Ok(()),
+            None => Ok(carried),
         }
+    }
+
+    /// Makes this runtime anew over a page whose rows filled free places among
+    /// the nodes it was made over: it then knows them as it would any other.
+    /// Nothing on a page with the nodes it was built with.
+    fn know_rows_made_again(&mut self, page: &mut Page) {
+        if page.is_reshaped() {
+            page.sort_instances();
+            let pools: Vec<Pool> = std::mem::take(&mut self.pools);
+            *self = Runtime::new(page);
+            self.pools = pools;
+        }
+    }
+
+    /// `remake_rows` with other `numbers`: the rows of the repeats that can
+    /// show them. A row whose template is what it was keeps its place, when the
+    /// page left it free.
+    fn remake_fitting_rows<'a>(&mut self, old_page: &Page, new_page: &mut Page, pools: &'a [Pool], numbers: &mut NewNumbers) -> Vec<CarriedPool<'a>> {
+        let mut carried: Vec<CarriedPool<'a>> = Vec::new();
+        let mut made: Vec<(NodeId, usize)> = Vec::new();
+        for from in pools {
+            // A Dock makes its boxes again (`carry_docks_by_name`).
+            if old_page.docks.iter().any(|dock| [dock.groups, dock.rows, dock.columns, dock.bars].contains(&from.repeat)) {
+                continue;
+            }
+            let Some(was) = old_page.repeats.iter().find(|r| r.node == from.repeat) else { continue };
+            let Some(is) = numbers.of(from.repeat).and_then(|repeat| new_page.repeats.iter().find(|r| r.node == repeat)).copied() else { continue };
+            let is_keyed_alike: bool = was.keyed == is.keyed && was.is_windowed == is.is_windowed && old_page.str(was.by) == new_page.str(is.by);
+            let mut items = from.keyed.iter().flatten().map(|(_, item)| item).chain(from.window.iter().flat_map(|window| window.items.iter().map(|item| &item.item)));
+            if !is_keyed_alike || items.any(|item| item_refusal(new_page, &is, item).is_some()) {
+                continue;
+            }
+            let to: usize = self.pool_of(new_page, is.node);
+            made.extend(from.slots.iter().map(|root| (*root, carried.len())));
+            carried.push(CarriedPool { from, to, was: *was, is });
+        }
+        made.sort_unstable();
+        for (root, at) in made {
+            let CarriedPool { to, was, is, .. } = carried[at];
+            let is_same_row: bool = row_nodes(old_page, was.template).len() == row_nodes(new_page, is.template).len() && row_nodes(old_page, was.template).all(|node| numbers.of(NodeId::from_index(node)).is_some_and(|new| new.index() == node));
+            if is_same_row && new_page.has_place_for_row(root, row_nodes(old_page, was.template).len()) {
+                new_page.land_next_row_at(root);
+            }
+            self.grow_pool(new_page, to, &is);
+            let new_root: NodeId = *self.pools[to].slots.last().expect("a row was made");
+            for (at, node) in row_nodes(old_page, was.template).enumerate() {
+                if let Some(of_template) = numbers.of(NodeId::from_index(node)) {
+                    numbers.note(root.offset(at as u32), new_root.offset((of_template.index() - is.template.index()) as u32));
+                }
+            }
+        }
+        carried
     }
 
     /// Shows the rows `pools` showed and fills every keyed row again from
@@ -2120,16 +2250,15 @@ impl Runtime {
     ///
     /// Returns `Err` with the message `set_items` gives when an item
     /// cannot fill the new row.
-    fn refill_rows(&mut self, new_page: &mut Page, pools: &[Pool]) -> Result<(), Why> {
-        for (pi, pool) in pools.iter().enumerate() {
+    fn refill_rows(&mut self, new_page: &mut Page, pools: &[CarriedPool<'_>]) -> Result<(), Why> {
+        for &CarriedPool { from: pool, to: pi, is: info, .. } in pools {
             self.pools[pi].live.clone_from(&pool.live);
             self.pools[pi].window.clone_from(&pool.window);
-            let info: RepeatInfo = *new_page.repeats.iter().find(|r| r.node == pool.repeat).expect("found by `remake_rows`");
             for (slot, kept) in pool.keyed.iter().enumerate() {
                 let Some((_, item)) = kept else { continue };
                 if let Some(why) = item_refusal(new_page, &info, item) {
                     let shown: usize = pool.live.iter().position(|s| *s as usize == slot).unwrap_or(slot);
-                    return Err(Why::Items(format!("G9101: repeat `{}` cannot show its rows through the file's new row — the item template failed for item {shown}: {why}", new_page.str(new_page.nodes[pool.repeat].name))));
+                    return Err(Why::Items(format!("G9101: repeat `{}` cannot show its rows through the file's new row — the item template failed for item {shown}: {why}", new_page.str(new_page.nodes[info.node].name))));
                 }
                 self.bind_slot(new_page, pi, slot as u32, &info, item);
             }
@@ -9758,6 +9887,20 @@ struct TabPick {
     /// Where the picked tab lay among its Tabs' tabs, from 0: the tab
     /// before it is picked when its item goes away.
     order: usize,
+}
+
+impl TabPick {
+    /// The pick on `page`, which has other nodes: `tabs` is the Tabs there.
+    /// `None` when the picked tab is gone.
+    fn renumbered(&self, page: &Page, tabs: NodeId, numbers: &NewNumbers) -> Option<TabPick> {
+        if numbers.are_same() {
+            return Some(self.clone());
+        }
+        // A pick code made of a tab that has not come yet stays one.
+        let row: NodeId = if self.row == NO_NODE { NO_NODE } else { numbers.of(self.row)? };
+        let place: u16 = if row == NO_NODE { self.place } else { page.nodes[row].choice_place };
+        Some(TabPick { tabs, row, place, ..self.clone() })
+    }
 }
 
 /// A List that raises a state for its layout, and the states: one a

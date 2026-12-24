@@ -931,7 +931,7 @@ impl Page<AppState> for PreviewPage {
         host.ui.runtime.pick(NAMES.sample_rows, rows_of(self.sample_rows));
         host.ui.set_checked(NAMES.longer_texts, self.has_longer_texts);
         self.show_screen(host);
-        let wait: Duration = host.app.wait_for_file(WAIT_FOR_PAGE);
+        let wait: Duration = host.app.longest_wait_for(WAIT_FOR_PAGE);
         if self.is_with_others {
             self.waits_until = Some(Instant::now() + wait);
         }

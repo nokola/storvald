@@ -18,7 +18,7 @@ impl App for LargeState {}
 /// field must be listed: one that is missing does not compile.
 macro_rules! assert_same_layout {
     ($name:ident<A>, $type:ty, { $($(#[$attr:meta])* $field:ident),* $(,)? }) => {{
-        fn places<A: 'static>() -> Vec<(&'static str, usize)> {
+        fn places<A: crate::App>() -> Vec<(&'static str, usize)> {
             let _every_field_is_listed = |value: &$type| {
                 let $name { $($(#[$attr])* $field: _),* } = value;
             };

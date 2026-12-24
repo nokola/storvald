@@ -393,6 +393,18 @@ impl PageUi {
         self.runtime.set_prop_raw(node, PropKey::Window, Value::VList(first, 4));
     }
 
+    /// Writes the `window=` of each Surface shown a slice of a texture again.
+    ///
+    /// Needed once another page took this one's place, with what it kept
+    /// (`refresh`): the numbers of a window were in the value table of the page
+    /// before.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn write_windows_again(&mut self) {
+        for written in std::mem::take(&mut self.windows) {
+            self.write_window(written.node, written.window);
+        }
+    }
+
     /// Takes the picture off `surface`, a `Surface draw=picture` of
     /// page's file: pixels (`set_picture`) or a texture
     /// (`set_picture_texture`). The Surface shows nothing from the next

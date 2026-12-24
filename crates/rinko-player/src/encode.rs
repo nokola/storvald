@@ -5,7 +5,7 @@
 
 use std::io::{Error, ErrorKind, Read, Write};
 
-use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, ToPlayer, Unwind};
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -225,6 +225,7 @@ encoded_structs! {
     Asked { number, words, folder }
     Panic { message, file, line, calls }
     NamedTest { name, function, is_ignored, should_panic }
+    FileText { path, text }
 }
 
 /// An enum is the number of its variant, then the variant's fields.
@@ -255,7 +256,7 @@ macro_rules! enums {
 }
 
 enums! {
-    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test { number, name, thread }, 6 Tests(tests) }
+    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test { number, name, thread }, 6 Tests(tests), 7 FileText(text) }
     FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
@@ -292,6 +293,8 @@ mod tests {
             ToPlayer::Ask(Asked { number: 3, words: vec!["type".into(), "Milk, eggs".into()], folder: "/games".into() }),
             ToPlayer::Test { number: 3, name: "run app::adds".into(), thread: "adds".into() },
             ToPlayer::Tests(vec![NamedTest { name: "adds".into(), function: "run app::adds".into(), is_ignored: true, should_panic: Some("no".into()) }]),
+            ToPlayer::FileText(FileText { path: "ui/a.gogo".into(), text: Some("View a {}".into()) }),
+            ToPlayer::FileText(FileText { path: "b".into(), text: None }),
         ];
         let from: Vec<FromPlayer> = vec![
             FromPlayer::Applied { change: u64::MAX, why_not: Some("no `wörd`".into()) },

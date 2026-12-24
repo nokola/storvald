@@ -22,6 +22,8 @@ mod start;
 mod starts_itself;
 #[path = "live/statics.rs"]
 mod statics;
+#[path = "live/texts.rs"]
+mod texts;
 #[path = "live/values.rs"]
 mod values;
 

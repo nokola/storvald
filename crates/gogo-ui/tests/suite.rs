@@ -76,6 +76,7 @@ mod input_editing;
 mod input_multiline;
 mod input_text;
 mod isolation;
+mod kept_numbers;
 mod kind_words;
 mod layout_rules;
 mod length_values;

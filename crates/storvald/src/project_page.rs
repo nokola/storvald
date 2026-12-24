@@ -2074,7 +2074,7 @@ impl Page<AppState> for ProjectPage {
         if let Some((reading, reads_of_rows)) = self.reading.take() {
             let is_first_wait: bool = !self.has_waited;
             self.has_waited = true;
-            match reading.take(if is_first_wait { WAIT_FOR_ROWS } else { Duration::ZERO }) {
+            match reading.take(if is_first_wait { host.app.longest_wait_for(WAIT_FOR_ROWS) } else { Duration::ZERO }) {
                 Some(read) => self.take(host, read, &reading, reads_of_rows),
                 None => {
                     self.reading = Some((reading, reads_of_rows));

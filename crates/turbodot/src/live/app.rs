@@ -1,6 +1,7 @@
 //! The project's state as compiled TurboDot sees it, and its functions.
 
 use std::alloc::Layout;
+use std::any::TypeId;
 use std::cell::{Cell, UnsafeCell};
 use std::marker::{PhantomData, PhantomPinned};
 
@@ -29,9 +30,13 @@ pub struct LiveApp {
 ///
 /// Needed as plain functions: `App`'s take no `self`, so nothing else leads
 /// from the state to them. Rinko keeps a function's address when it makes the
-/// function anew, so this holds for as long as the program runs.
+/// function anew. One the project's `impl App` did not have before is another
+/// function than the empty one of the trait, so the table is made again after
+/// each change (`read_functions_again`).
 #[derive(Clone, Copy)]
 pub struct AppFunctions {
+    /// Makes this table, as the code of now has it.
+    pub(crate) of_now: fn() -> AppFunctions,
     pub(crate) gpu_ready: fn(&mut AppHost<'_, LiveApp>, &Gpu),
     pub(crate) frame: fn(&mut AppHost<'_, LiveApp>, f32),
     pub(crate) needs_frames: fn(&AppHost<'_, LiveApp>) -> bool,
@@ -58,6 +63,7 @@ impl AppFunctions {
         // and a reference to one goes to a function the same way.
         unsafe {
             AppFunctions {
+                of_now: AppFunctions::of::<A>,
                 gpu_ready: same_bytes::<fn(&mut AppHost<'_, A>, &Gpu), _>(A::gpu_ready),
                 frame: same_bytes::<fn(&mut AppHost<'_, A>, f32), _>(A::frame),
                 needs_frames: same_bytes::<fn(&AppHost<'_, A>) -> bool, _>(A::needs_frames),
@@ -86,19 +92,55 @@ fn drop_state<A>(state: *mut LiveApp) {
 
 thread_local! {
     /// The functions of the state of the program that runs on this thread.
-    static FUNCTIONS: Cell<Option<&'static AppFunctions>> = const { Cell::new(None) };
+    static FUNCTIONS: Cell<Option<AppFunctions>> = const { Cell::new(None) };
 }
 
 /// The state of the program this thread runs has these functions. `None`: no
 /// program runs.
 pub(super) fn set_functions(functions: Option<AppFunctions>) {
-    // Kept for good: a program starts once or twice in a process.
-    FUNCTIONS.set(functions.map(|functions| &*Box::leak(Box::new(functions))));
+    FUNCTIONS.set(functions);
+}
+
+/// Has the state's functions be the ones the project's code has now, after a
+/// change.
+pub(super) fn read_functions_again() {
+    set_functions(functions().map(|functions| (functions.of_now)()));
 }
 
 /// The functions of the state of the program that runs, if one does.
-pub(crate) fn functions() -> Option<&'static AppFunctions> {
+pub(crate) fn functions() -> Option<AppFunctions> {
     FUNCTIONS.get()
+}
+
+/// The project calls into compiled TurboDot (`door!`) for as long as this is
+/// there: it knows the functions of the state of the program that is called.
+///
+/// Needed for a program with no window, as a project's test has one: `start_live`
+/// tells the functions of one with a window.
+pub(crate) struct CallIn {
+    /// The functions before the call. `None`: they stayed.
+    before: Option<Option<AppFunctions>>,
+}
+
+impl CallIn {
+    /// A call into a program with the state `A`.
+    pub(crate) fn from<A: App>() -> CallIn {
+        // `LiveApp` is TurboDot itself: the project's call is on its way.
+        let is_projects: bool = TypeId::of::<A>() != TypeId::of::<LiveApp>();
+        if is_projects { CallIn::with(AppFunctions::of::<A>()) } else { CallIn { before: None } }
+    }
+
+    fn with(functions: AppFunctions) -> CallIn {
+        CallIn { before: Some(FUNCTIONS.replace(Some(functions))) }
+    }
+}
+
+impl Drop for CallIn {
+    fn drop(&mut self) {
+        if let Some(before) = self.before {
+            FUNCTIONS.set(before);
+        }
+    }
 }
 
 /// Runs `work` as on a thread that runs no program.
@@ -106,7 +148,7 @@ pub(crate) fn functions() -> Option<&'static AppFunctions> {
 /// Needed while a program is made: a panic in there drops its half-made state,
 /// which must not go to the functions of another program's.
 pub(super) fn with_no_functions<R>(work: impl FnOnce() -> R) -> R {
-    struct PutBack(Option<&'static AppFunctions>);
+    struct PutBack(Option<AppFunctions>);
     impl Drop for PutBack {
         fn drop(&mut self) {
             FUNCTIONS.set(self.0);
@@ -119,7 +161,7 @@ pub(super) fn with_no_functions<R>(work: impl FnOnce() -> R) -> R {
 /// Calls one of the state's functions, or returns `instead`.
 fn call<R>(instead: R, call: impl FnOnce(&AppFunctions) -> R) -> R {
     match functions() {
-        Some(functions) => call_or(instead, || call(functions)),
+        Some(functions) => call_or(instead, || call(&functions)),
         None => instead,
     }
 }

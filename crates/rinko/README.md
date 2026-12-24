@@ -19,6 +19,7 @@ All your projects share the crates Rinko builds, so the second one starts much s
 - **A signature, a new type, a new function**: everything it touches is made again, and goes in at once.
 - **A struct's fields**: the values in memory become the new struct. Fields of the same name are kept, new ones get `Default::default()`. Where a value can't come along, such as a new field without a `Default`, the program starts again, and Rinko says which field was the reason.
 - **A build script's output**: the script runs again when a file it watches is saved.
+- **A `.gogo` page of a TurboDot program**: boxes added, moved or deleted, and new pictures and fonts. What was typed, the scroll places and the rows stay with the boxes of the same names. In Storvald the page changes as you type, before you save.
 - **An `async` function**: one that waits goes on with the new code. When the edit changed what it keeps while it waits, it ends with its old code.
 - **A program that starts itself** (`std::env::current_exe`): what it starts runs the code as it is then, and does not change with later saves.
 - **`main` before its loop, a `static`'s first value**: only at the next start.
@@ -83,12 +84,12 @@ features = ["live"]        # on in a program that runs live
 convert = "live::convert"  # puts a changed struct's new values in place
 ```
 
-Between two frames the library calls `rinko_player::connect()` and `Player::apply_waiting`.
+Between two frames the library calls `rinko_player::connect()` and `Player::apply_waiting`. `Player::take_texts` gives it what was typed in a file that is no Rust, such as a page it reads itself.
 
 It can also answer `rinko ask`: `Player::take_asked` gives the words Rinko doesn't know itself, and `Player::answer` sends the answer, in the same frame or a later one.
 
 ## For an editor
 
-`rinko run --talk` prints one JSON line for everything that happens, and takes lines such as `{"set_text":{"file":"src/main.rs","text":"…"}}` for text nobody saved yet. `src/talk.rs` lists them.
+`rinko run --talk` prints one JSON line for everything that happens, and takes lines such as `{"set_text":{"file":"src/main.rs","text":"…"}}` for text nobody saved yet. `{"forget_text":{"file":"src/main.rs"}}` says that the disk has it, or that it was given up. `src/talk.rs` lists them all.
 
 `rinko test --talk` does the same for tests: which there are, which run, how each ended. It takes `"run_all"`, `{"run":{"tests":[4]}}` and `"stop"` too (`src/testing/talk.rs`).

@@ -223,6 +223,37 @@ fn a_saved_uses_file_reaches_the_pages_that_use_it_and_no_other() {
     assert_eq!((title_color(&page, &rt), title_color(&twin, &twin_rt)), (RED, RED));
 }
 
+/// What is typed in a file, and is not saved, reaches the pages that read it, in
+/// place of what the disk says. A mistake in it says that it is typed.
+#[test]
+fn a_typed_text_counts_before_the_saved_one() {
+    let kit = kit();
+    let mut reload = Reloader::new(kit.tables, kit.sources());
+    let mut page: Page = reload.open(kit.built("page.gogo"));
+    let mut rt = Runtime::new(&page);
+    let green: Option<String> = Some("$accent = #00FF00FF\n".to_string());
+
+    reload.set_text("theme.gogo", green.clone());
+    assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
+    assert_eq!(title_color(&page, &rt), GREEN);
+    reload.set_text("theme.gogo", green);
+    assert_eq!(reload.refresh(&mut page, &mut rt), Ok(false), "the same text is no change");
+
+    reload.set_text("page.gogo", Some(PAGE.replace("font_color=", "font_colour=")));
+    assert!(reload.refresh(&mut page, &mut rt).unwrap_err().is_typed);
+    assert_eq!(title_color(&page, &rt), GREEN, "the page on screen is the one before");
+    reload.set_text("page.gogo", None);
+    assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
+
+    // Given up: the disk's text again.
+    reload.set_text("theme.gogo", None);
+    assert_eq!(reload.refresh(&mut page, &mut rt), Ok(true));
+    assert_eq!(title_color(&page, &rt), RED);
+    kit.edit("page.gogo", "font_color=", "font_colour=");
+    reload.mark_changed();
+    assert!(!reload.refresh(&mut page, &mut rt).unwrap_err().is_typed);
+}
+
 #[test]
 fn a_reloader_that_is_off_and_a_page_with_no_file_follow_nothing() {
     let kit = kit();

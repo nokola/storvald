@@ -16,6 +16,7 @@ pub(crate) use on_windows::{frame_size, is_on, note_place, take_title_bar_off};
 
 use gogo_ui::{Epx, NodeId, PointEpx, RectEpx};
 
+use crate::door::door;
 use crate::Program;
 use crate::pages::{PageId, PageUi};
 
@@ -91,6 +92,10 @@ impl<A: crate::App> Program<A> {
     ///
     /// Allocates: a window's loop keeps the places of the last frame.
     pub fn title_bar_part_at(&self, at: PointEpx) -> Option<TitleBarPart> {
+        door!(&self.title_bar_part_at_body(at: PointEpx) -> Option<TitleBarPart>)
+    }
+
+    fn title_bar_part_at_body(&self, at: PointEpx) -> Option<TitleBarPart> {
         let mut place: TitleBarPlace = TitleBarPlace::default();
         self.read_title_bar_place(&mut place);
         place.part_at(at)

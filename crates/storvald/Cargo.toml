@@ -80,3 +80,8 @@ windows-sys = { version = "0.52.0", default-features = false, features = ["Win32
 picture = "icon/storvald.svg"
 background = "#0A0D18"
 web = "../../website"
+
+# Storvald runs live too (`crates/rinko`): its own code changes while it runs,
+# and rustc builds the crates beside it, as it does for other projects.
+[package.metadata.rinko]
+compiled = ["turbodot", "gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko-player"]

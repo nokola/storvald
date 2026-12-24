@@ -13,7 +13,7 @@ use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
 use crate::loader::Program;
-use crate::message::{Asked, Change, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
+use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
 use crate::stop::Why;
 use crate::{panics, stop};
 
@@ -79,6 +79,8 @@ struct State {
     main: Option<String>,
     runs: VecDeque<Wanted>,
     asks: VecDeque<Asked>,
+    /// For `take_texts`, oldest first.
+    texts: Vec<FileText>,
     is_running: bool,
     last_code: i32,
     shall_quit: bool,
@@ -166,6 +168,15 @@ impl Player {
         self.tell(FromPlayer::Answer { number, text, is_done });
     }
 
+    /// What was typed since the last call into files that are no Rust, and is not
+    /// saved, oldest first. `on_waiting`'s `wake` tells of these too.
+    ///
+    /// Needed by a program that reads such files itself: it can show a page as
+    /// its text is typed.
+    pub fn take_texts(&self) -> Vec<FileText> {
+        mem::take(&mut self.state().texts)
+    }
+
     // ---- a program without frames
 
     /// Runs what Rinko asks for, on this thread, until the program shall end.
@@ -234,6 +245,7 @@ impl Player {
                 ToPlayer::Test { number, name, thread } => self.change_state(|state| state.runs.push_back(Wanted::Test { number, name, thread })),
                 // It stands in a file alone.
                 ToPlayer::Tests(_) => {}
+                ToPlayer::FileText(text) => self.change_state(|state| state.texts.push(text)),
                 ToPlayer::Stop => self.stop(),
                 // One that comes before the program has frames waits for them.
                 ToPlayer::Ask(asked) => self.change_state(|state| state.asks.push_back(asked)),

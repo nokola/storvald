@@ -44,6 +44,8 @@ mod longer_texts;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 pub mod menu;
+mod kept_numbers;
+mod new_numbers;
 pub mod outlines;
 pub mod own_widgets;
 pub mod page;
@@ -53,7 +55,6 @@ pub mod prop;
 mod placement;
 pub mod reload;
 pub mod repeat;
-#[cfg(feature = "hot-reload")]
 mod reshape;
 pub mod rich;
 mod row_window;
@@ -85,6 +86,8 @@ pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, Mark, Sa
 pub use font_style::FontKey;
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch, takes_every_button};
+pub use kept_numbers::NumbersFile;
+pub use new_numbers::NewNumbers;
 pub use layout::{AxisStory, FixedAdvance, FoundPicture, LayoutBuffers, ParentRoom, SizeStory, SizeWhy, StackLine, TextMeasure, layout, layout_into, size_story};
 pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, TextStyleName, ThemeName};
@@ -110,6 +113,8 @@ pub use gogo_edit::find_any_case;
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
 use std::path::{Path, PathBuf};
+
+use kept_numbers::{Kept, KeptPage, numbers_text};
 
 /// Compiles one `.gogo` file; `uses` paths resolve relative to it.
 pub fn compile_file(path: &Path) -> Result<Compiled, String> {
@@ -220,6 +225,10 @@ pub struct BuildOptions<'a> {
     /// not an empty place on the screen. The host picks the files and
     /// their names (TurboDot: every picture and sound under `assets/`).
     pub asset_names: &'a [(String, AssetName)],
+    /// The file this build keeps the numbers of its pictures, slices and
+    /// texts in, for a build after it that a running program gets. Default:
+    /// none.
+    pub numbers: Option<NumbersFile<'a>>,
 }
 
 /// What a build calls with each picture file a page names
@@ -241,7 +250,7 @@ impl<'a> BuildOptions<'a> {
     /// The defaults with `res_root` set: `.ignore` fence, no default
     /// font, no host options, files named by their full paths.
     pub fn new(res_root: &'a Path) -> Self {
-        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute, import: None, asset_names: &[] }
+        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute, import: None, asset_names: &[], numbers: None }
     }
 }
 
@@ -360,9 +369,11 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     let res_root: &Path = options.res_root;
     // One key table for the whole build (`options.compile.keys` from the
     // host is honored; else this one).
-    let own_keys = std::cell::RefCell::new(locale::Keys::default());
+    let kept: Option<String> = options.numbers.filter(|numbers| numbers.is_program_running).and_then(|numbers| std::fs::read_to_string(numbers.path).ok());
+    let mut kept: Kept = Kept::of(&kept.unwrap_or_default());
+    let own_keys = std::cell::RefCell::new(std::mem::take(&mut kept.keys));
     // One image table too: `source=` paths are one `ImageKey` space.
-    let own_images = std::cell::RefCell::new(page::Images::default());
+    let own_images = std::cell::RefCell::new(std::mem::take(&mut kept.images));
     let mut options = options;
     if options.compile.keys.is_none() {
         options.compile.keys = Some(&own_keys);
@@ -485,12 +496,17 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // Every page's code, now that every widget's code and signals are known.
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
     let code: emit::WidgetCode<'_> = emit::WidgetCode { widgets: &widgets };
+    let mut kept_pages: Vec<(String, KeptPage)> = Vec::new();
     for (module, page) in &compiled_pages {
+        if options.numbers.is_some() {
+            kept_pages.push((module.clone(), kept.numbers_of(module, page)));
+        }
+        let numbers: Option<&KeptPage> = kept_pages.last().map(|(_, numbers)| numbers).filter(|numbers| !numbers.is_in_file_order());
         let shown: String = match to_emit.iter().find(|(m, _)| m == module) {
             Some((_, path)) => path.display().to_string(),
             None => "edit_bar.gogo (built-in)".to_string(),
         };
-        match emit::emit_rust_among(page, module, &code, &page_signals) {
+        match emit::emit_rust_numbered(page, numbers, module, &code, &page_signals) {
             Ok(text) => source.push_str(&text),
             Err(e) => errors.push_str(&format!("{shown}: {e}")),
         }
@@ -610,8 +626,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     {
         let images = options.compile.images.expect("set above").borrow();
         source.push_str("/// (path, encoded bytes) for every image a page names, by `ImageKey`; `None` = the host shows it. A `static`: the program holds each picture's bytes once, however many crates name this.\npub static IMAGES: &[(&str, Option<&[u8]>)] = &[\n");
-        for key in &images.names {
-            if !key.starts_with("res://") {
+        for (index, key) in images.names.iter().enumerate() {
+            if !key.starts_with("res://") || images.is_gone(ImageKey::from_index(index)) {
                 source.push_str(&format!("    ({key:?}, None),\n"));
                 continue;
             }
@@ -664,6 +680,10 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     }
     if !errors.is_empty() {
         return Err(errors);
+    }
+    if let Some(numbers) = options.numbers {
+        let text: String = numbers_text(&options.compile.keys.expect("set above").borrow(), &options.compile.images.expect("set above").borrow(), &kept_pages);
+        std::fs::write(numbers.path, text).map_err(|e| format!("{}: {e}", numbers.path.display()))?;
     }
     std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
 }

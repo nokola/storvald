@@ -234,8 +234,13 @@ pub(crate) fn read_kept<T: DeserializeOwned + Default>(file: &Path) -> T {
 /// The folder Storvald keeps its files in between runs: the one TurboDot
 /// keeps this program's files in (`turbodot::app_data_dir`:
 /// `%LOCALAPPDATA%\Storvald` on Windows).
+///
+/// A Storvald that runs live has a folder of its own, empty at its first start
+/// (`turbodot::live_data_dir`). Needed because it runs in a pane of the Storvald
+/// in use: with one folder both would write the open tabs and the settings, and
+/// the live one would take over the terminals and chats of the other.
 pub fn data_folder() -> PathBuf {
-    turbodot::app_data_dir(crate::TITLE)
+    turbodot::live_data_dir().unwrap_or_else(|| turbodot::app_data_dir(crate::TITLE))
 }
 
 /// The folder Claude Code keeps the person's own rules, memory and skills

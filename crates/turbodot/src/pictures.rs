@@ -112,7 +112,7 @@ fn other_format_size(_bytes: &[u8]) -> Option<WholeSizePx> {
 /// everywhere.
 ///
 /// Reads the built pages' tables in place: nothing is copied.
-fn lazy_pictures(images: &Images, pages: &[BuiltPage<'_>]) -> Vec<bool> {
+pub(crate) fn lazy_pictures(images: &Images, pages: &[BuiltPage<'_>]) -> Vec<bool> {
     let mut is_lazy: Vec<bool> = vec![false; images.len()];
     let mut is_shown_at_once: Vec<bool> = vec![false; images.len()];
     let lazy: Value = Loading::Lazy.into_value();
@@ -359,6 +359,16 @@ mod loader {
         /// so a load group that waits for it would never be loaded.
         pub fn forget_requests(&mut self) {
             self.lazy_decoder.is_requested.clear();
+        }
+
+        /// Forgets what was decoded for `keys`, whose files are other ones now
+        /// (`UiAssets::take_build`).
+        #[cfg(feature = "live")]
+        pub(crate) fn forget(&mut self, keys: &[ImageKey]) {
+            for key in keys {
+                self.lazy_decoder.forget(*key);
+            }
+            self.decoded.retain(|landed| !keys.contains(&landed.key));
         }
 
         /// True while a decoded picture waits for `upload_decoded`.

@@ -54,7 +54,11 @@ use std::cell::RefCell;
 
 use crate::compile::{BuiltNumbers, CompileOptions, Loader, compile_keeping_numbers};
 use crate::diag::{Diagnostic, Severity, has_errors};
+#[cfg(feature = "hot-reload")]
+use crate::input::Input;
 use crate::locale::Keys;
+#[cfg(feature = "hot-reload")]
+use crate::new_numbers::NewNumbers;
 use crate::page::{AtlasDecl, AtlasShape, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, NodeId, Page, StaticPage};
 use crate::runtime::Runtime;
 
@@ -505,6 +509,9 @@ pub struct Refused {
     /// The page's file, as the `ui` folder names it.
     pub file: String,
     pub why: Why,
+    /// The page's file, or one it `uses`, says something nobody saved yet
+    /// (`Reloader::set_text`): who types it is not done.
+    pub is_typed: bool,
 }
 
 /// The errors a save gets from the program that runs, not from its own text:
@@ -564,6 +571,32 @@ pub fn swap(page: &mut Page, runtime: &mut Runtime, mut fresh: Page) -> Result<(
     *runtime = carried;
     *page = fresh;
     Ok(())
+}
+
+/// Shows `fresh`, a new compile of the file `page` shows, with its own numbers
+/// for the nodes, and the runtime's and the input's state brought to them, node
+/// by node: the scroll of a list, a typed text with its caret, the rows, the
+/// tab that is picked, a text code wrote. The same node has the same name, or,
+/// with none, the same place and kind.
+///
+/// Needed when the program's code is made anew with the file while it runs: its
+/// `NAMES` are the numbers of `fresh`. Nothing is refused, as the code is new:
+/// a node of another kind than before starts as the file says, and rows that do
+/// not fit their new template are gone until the code gives them again.
+///
+/// Returns the new numbers, for what else the host keeps by node.
+///
+/// Gotcha: a press that is held ends here, and an open Menu closes.
+#[cfg(feature = "hot-reload")]
+pub fn renumber(page: &mut Page, runtime: &mut Runtime, input: &mut Input, mut fresh: Page) -> NewNumbers {
+    // Of the boxes of the page before: nothing hears of it any more.
+    let _ = (input.cancel_press(page, runtime), input.unhover(page, runtime));
+    fresh.leave_room_of(page);
+    let mut numbers: NewNumbers = crate::reshape::new_numbers(page, &fresh);
+    let mut carried: Runtime = runtime.carried_by(page, &mut fresh, &mut numbers).expect("with other numbers nothing is refused");
+    input.renumber(&numbers, &fresh, &mut carried);
+    (*page, *runtime) = (fresh, carried);
+    numbers
 }
 
 /// `page` as a new compile of its file, `fresh`, says it, and `runtime` over
@@ -647,6 +680,10 @@ impl Follows {
 pub struct Sources {
     #[cfg(feature = "hot-reload")]
     kind: live::Kind,
+    /// What a file says before anybody saved it, by its name
+    /// (`Reloader::set_text`).
+    #[cfg(feature = "hot-reload")]
+    typed: std::sync::Arc<std::collections::BTreeMap<String, String>>,
 }
 
 impl Sources {
@@ -658,7 +695,7 @@ impl Sources {
     pub fn dir(path: impl Into<std::path::PathBuf>) -> Sources {
         #[cfg(feature = "hot-reload")]
         {
-            Sources { kind: live::Kind::Dir(path.into()) }
+            Sources { kind: live::Kind::Dir(path.into()), typed: Default::default() }
         }
         #[cfg(not(feature = "hot-reload"))]
         {
@@ -676,7 +713,7 @@ impl Sources {
     pub fn read_with(read: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Sources {
         #[cfg(feature = "hot-reload")]
         {
-            Sources { kind: live::Kind::Read(std::sync::Arc::new(read)) }
+            Sources { kind: live::Kind::Read(std::sync::Arc::new(read)), typed: Default::default() }
         }
         #[cfg(not(feature = "hot-reload"))]
         {
@@ -785,6 +822,27 @@ impl Reloader {
         }
     }
 
+    /// Takes in `build`, the program's pages built again while it runs. A page
+    /// opened from here on is the new one, and an open one is compared with
+    /// what its file says once its host asks (`Follows::compare_again`).
+    ///
+    /// Needed by a tool that puts new code and new pages into a program that
+    /// runs: what a file said at the build is another text now, and a picture
+    /// or a key a save was refused for may be there.
+    #[inline(always)]
+    pub fn take_build(&mut self, build: &'static BuildTables<'static>) {
+        #[cfg(feature = "hot-reload")]
+        {
+            if let Some(live) = &mut self.live {
+                live.take_build(build);
+            }
+        }
+        #[cfg(not(feature = "hot-reload"))]
+        {
+            let _ = build;
+        }
+    }
+
     /// Whether pages follow their files: the feature is compiled in and
     /// this reloader was not made by `off`.
     #[inline(always)]
@@ -829,6 +887,28 @@ impl Reloader {
             if let Some(live) = &self.live {
                 live.mark_changed();
             }
+        }
+    }
+
+    /// From here on the file `name` (`settings.gogo`, `styles/theme.gogo`) says
+    /// `text`, whatever the sources have: an editor has it, and nobody saved it
+    /// yet. `None`: what the sources have again.
+    ///
+    /// Needed so a page changes at each letter that is typed in its file.
+    ///
+    /// Gotcha: a text that is typed is often no page for a moment. The page
+    /// stays as it was then, and `Refused::is_typed` says so.
+    #[inline(always)]
+    pub fn set_text(&mut self, name: &str, text: Option<String>) {
+        #[cfg(feature = "hot-reload")]
+        {
+            if let Some(live) = &mut self.live {
+                live.set_text(name, text);
+            }
+        }
+        #[cfg(not(feature = "hot-reload"))]
+        {
+            let _ = (name, text);
         }
     }
 
@@ -943,7 +1023,7 @@ mod live {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
-    use super::{BuildTables, Follows, Refused, Sources, TextStamp, Why, compile_against, in_step, numbered_as, same_shape};
+    use super::{BuildTables, BuiltPage, Follows, Refused, Sources, TextStamp, Why, compile_against, in_step, numbered_as, same_shape};
     use crate::compile::{CompileOptions, compile_with};
     use crate::diag::{Severity, has_errors};
     use crate::page::{BehaviorSpec, Page, StaticPage};
@@ -971,6 +1051,9 @@ mod live {
 
     impl Sources {
         fn read(&self, rel: &str) -> Option<String> {
+            if let Some(text) = self.typed.get(rel) {
+                return Some(text.clone());
+            }
             match &self.kind {
                 Kind::Dir(dir) => std::fs::read_to_string(dir.join(rel)).ok(),
                 Kind::Read(read) => read(rel),
@@ -1069,6 +1152,12 @@ mod live {
         latest: Option<(u64, Result<Page, Why>)>,
     }
 
+    impl File {
+        fn of_built(page: &BuiltPage<'static>) -> File {
+            File { name: page.file.to_string(), uses: page.uses.iter().map(|used| used.to_string()).collect(), built: Some((page.page, page.text)), latest: None }
+        }
+    }
+
     /// What an app that compiles its own pages told the compiler, in
     /// lists the reloader owns.
     ///
@@ -1126,12 +1215,43 @@ mod live {
                     }
                 });
             }
-            let files: Vec<File> = build.map_or(Vec::new(), |b| b.pages.iter().map(|p| File { name: p.file.to_string(), uses: p.uses.iter().map(|u| u.to_string()).collect(), built: Some((p.page, p.text)), latest: None }).collect());
+            let files: Vec<File> = build.map_or(Vec::new(), |b| b.pages.iter().map(File::of_built).collect());
             Live { build, host, sources, changes, taken: 1, files }
+        }
+
+        /// Each file keeps its place in the list: open pages name it
+        /// (`Follows::file`).
+        pub(super) fn take_build(&mut self, build: &'static BuildTables<'static>) {
+            self.build = Some(build);
+            for page in build.pages {
+                let file: File = File::of_built(page);
+                match self.files.iter_mut().find(|file| file.built.is_some_and(|(built, _)| std::ptr::eq(built, page.page))) {
+                    Some(had) => *had = file,
+                    None => self.files.push(file),
+                }
+            }
         }
 
         pub(super) fn set_wake(&self, wake: Box<dyn Fn() + Send>) {
             *self.changes.wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
+        }
+
+        pub(super) fn set_text(&mut self, name: &str, text: Option<String>) {
+            if self.sources.typed.get(name) == text.as_ref() {
+                return;
+            }
+            let typed: &mut BTreeMap<String, String> = Arc::make_mut(&mut self.sources.typed);
+            match text {
+                Some(text) => typed.insert(name.to_string(), text),
+                None => typed.remove(name),
+            };
+            self.mark_changed();
+        }
+
+        /// Whether nobody saved yet what file `at`, or a file it `uses`, says.
+        fn is_typed(&self, at: usize) -> bool {
+            let file: &File = &self.files[at];
+            file.uses.iter().chain([&file.name]).any(|name| self.sources.typed.contains_key(name))
         }
 
         pub(super) fn mark_changed(&self) {
@@ -1283,7 +1403,7 @@ mod live {
                 Some((_, Ok(fresh))) => fresh.clone(),
                 Some((_, Err(why))) => {
                     page.follows.is_refused = true;
-                    return Err(Refused { file: name, why: why.clone() });
+                    return Err(Refused { file: name, why: why.clone(), is_typed: self.is_typed(at) });
                 }
                 None => return Ok(false),
             };
@@ -1303,7 +1423,7 @@ mod live {
                 }
                 Err(why) => {
                     page.follows.is_refused = true;
-                    Err(Refused { file: name, why })
+                    Err(Refused { file: name, why, is_typed: self.is_typed(at) })
                 }
             }
         }

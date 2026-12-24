@@ -69,9 +69,20 @@ pub(super) fn drop_project_value(mut drop: impl FnMut()) {
 }
 
 fn stop_at_panic(call: &mut dyn FnMut()) {
-    let Err(said) = catch_panic(call) else { return };
-    STATE.set(CodeState::Stopped);
-    PANIC.set(Some(panic_of(&*said)));
+    if let Err(said) = catch_panic(call) {
+        stop_with(panic_of(&*said));
+    }
+}
+
+/// From here on the project's code is not called, until the next change is in,
+/// and `panic` is shown.
+///
+/// The first panic counts: a function that called a page through the program
+/// goes on after that page panicked, and may panic for want of it.
+pub(super) fn stop_with(panic: Panic) {
+    if STATE.replace(CodeState::Stopped) != CodeState::Stopped {
+        PANIC.set(Some(panic));
+    }
     WAKER.with_borrow(|waker| {
         if let Some(waker) = waker {
             waker.wake();
@@ -93,6 +104,11 @@ pub(super) fn panic_of(said: &(dyn Any + Send)) -> Panic {
 pub(super) fn let_code_run() {
     STATE.set(CodeState::Runs);
     PANIC.take();
+}
+
+/// Whether a panic in the project's code stops that code and not the program.
+pub(super) fn is_panic_caught() -> bool {
+    STATE.get() != CodeState::PanicsGoOn
 }
 
 /// From here on a panic goes on its way: no window is there to say it.

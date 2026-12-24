@@ -1,10 +1,12 @@
-//! The app and the game template in the pane, run by the real Rinko, and
-//! changed while they run: the whole road from a saved file to the picture.
+//! The app template, the game template and Storvald itself in the pane, run by
+//! the real Rinko, and changed while they run: the whole road from a saved file
+//! to the picture.
 //!
 //! For a person who works on Rinko: it needs a GPU and a built Rinko
 //! (`cargo build --release` in `crates/rinko`, or `STORVALD_RINKO`), and the
 //! first run builds the templates' crates, which takes minutes.
-//! `target/pictures/live_app_*.png` and `live_game_*.png` are for the eye.
+//! `live_app_*.png`, `live_game.png` and `live_storvald.png` in
+//! `target/pictures` are for the eye.
 
 #[path = "examples.rs"]
 mod examples;
@@ -19,8 +21,8 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const TIME_TO_START: Duration = Duration::from_secs(1500);
 const TIME_TO_CHANGE: Duration = Duration::from_secs(30);
 
-/// A copy of a template that uses the TurboDot of this repository, in
-/// Storvald's pane.
+/// A copy of a template, or of Storvald, that uses the TurboDot of this
+/// repository, in Storvald's pane.
 struct LiveTemplate {
     drawn: Drawn,
     folder: PathBuf,
@@ -32,8 +34,6 @@ struct LiveTemplate {
 impl LiveTemplate {
     /// Runs the template in `templates/<template>` in the pane.
     fn run(template: &str, name: &'static str) -> LiveTemplate {
-        // Not in the test's folder: what cargo builds there is for the next run
-        // too.
         LiveTemplate::run_in(template_folder(template, name), name)
     }
 
@@ -67,9 +67,15 @@ impl LiveTemplate {
         // What the program keeps between two runs is this test's.
         let kept: PathBuf = place.data.with_file_name("kept");
         std::fs::create_dir_all(&kept).expect("the folder can be made");
-        // SAFETY: nothing else in this program reads or writes it now: Storvald
+        // Rinko's build folder lies in there else, and each run of the test would
+        // build all crates anew.
+        let builds_in: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("target/rinko-build")).expect("it is a path");
+        // SAFETY: nothing else in this program reads or writes them now: Storvald
         // has not started.
-        unsafe { std::env::set_var(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_DATA_HOME" }, &kept) };
+        unsafe {
+            std::env::set_var(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_DATA_HOME" }, &kept);
+            std::env::set_var("RINKO_BUILD", builds_in);
+        }
         let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, _place: place };
         press_run_live(&mut live.drawn.program);
         live.wait(TIME_TO_START, |live| now(&live.drawn.program) == "Runs");
@@ -118,6 +124,13 @@ impl LiveTemplate {
         let text: String = std::fs::read_to_string(&path).expect("the file is there");
         assert_eq!(text.matches(old).count(), 1, "`{old}` in {file}");
         std::fs::write(path, text.replace(old, new)).expect("the file can be written");
+    }
+
+    /// What an editor does while `text` is typed in a page's file; `None`: it was
+    /// given up.
+    fn type_in(&mut self, file: &str, text: Option<&str>) {
+        let file: PathBuf = self.folder.join(file);
+        self.drawn.program.app_mut().note_typed_gogo(&file, text);
     }
 
     /// `edit`, and frames until the change is in the program. Returns how long
@@ -189,9 +202,16 @@ fn part_of(picture: &Picture, rect: RectEpx) -> Vec<[u8; 4]> {
 
 /// A copy of the template, for the TurboDot of this repository.
 fn template_folder(template: &str, name: &str) -> PathBuf {
-    let folder: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("target/live-templates").join(name)).expect("it is a path");
-    copy(&Path::new(REPOSITORY).join("templates").join(template), &folder);
+    let folder: PathBuf = copy_of(&Path::new("templates").join(template), name);
     use_this_repository(&folder.join("Cargo.toml"));
+    folder
+}
+
+/// A copy of the folder `from` of this repository. Not in the test's folder: what
+/// cargo builds there is for the next run too.
+fn copy_of(from: &Path, name: &str) -> PathBuf {
+    let folder: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("target/live-templates").join(name)).expect("it is a path");
+    copy(&Path::new(REPOSITORY).join(from), &folder);
     folder
 }
 
@@ -243,6 +263,14 @@ fn the_app_template_changes_while_it_runs() {
     let text: Vec<[u8; 4]> = app.picture("text", &pressed);
     app.change("ui/home_page.gogo", "text=\"My Project\"", "text=\"My Live Project\"");
     let title: Vec<[u8; 4]> = app.picture("title", &text);
+
+    // A page shows what is typed before anybody saves it. Half a line leaves it.
+    let page: String = std::fs::read_to_string(app.folder.join("ui/home_page.gogo")).expect("the file is there");
+    app.type_in("ui/home_page.gogo", Some(&page.replace("My Live Project", "My Typed Project")));
+    let typed: Vec<[u8; 4]> = app.picture("typed", &title);
+    app.type_in("ui/home_page.gogo", Some(&page.replace("\"My Live Project\"", "\"My")));
+    app.type_in("ui/home_page.gogo", None);
+    assert!(app.picture("typed_and_given_up", &typed) == title);
 
     // A new button in the page, then its code.
     app.change("ui/home_page.gogo", "            Button press .Main,", "            Button forget text=\"Forget\", halign=center, on:activate=Forgotten\n            Button press .Main,");
@@ -318,4 +346,43 @@ fn the_game_template_changes_while_it_runs() {
     assert!(after > before && after < before + 60, "{after} after {before}");
     let picture: Picture = game.wait(TIME_TO_CHANGE, |_| true);
     picture.save_png(&Path::new(REPOSITORY).join("target/pictures/live_game.png")).expect("the picture is saved");
+}
+
+/// A copy of Storvald's crate that is a project of its own.
+fn storvald_folder() -> PathBuf {
+    let folder: PathBuf = copy_of(Path::new("crates/storvald"), "storvald");
+    let turbodot: String = std::path::absolute(Path::new(REPOSITORY).join("crates/turbodot")).expect("it is there").display().to_string().replace('\\', "/");
+    let manifest: PathBuf = folder.join("Cargo.toml");
+    let mut text: String = std::fs::read_to_string(&manifest).expect("the file is there");
+    for (old, new) in [("version.workspace = true", "version = \"0.7.0\""), ("edition.workspace = true", "edition = \"2024\""), ("repository.workspace = true\n", ""), ("path = \"../turbodot\"", &format!("path = \"{turbodot}\"")), ("[package.metadata.rinko]", "[workspace]\n\n[package.metadata.rinko]")] {
+        assert!(text.contains(old), "`{old}` in Cargo.toml");
+        text = text.replace(old, new);
+    }
+    std::fs::write(manifest, text).expect("the file can be written");
+    folder
+}
+
+/// Storvald runs live in Storvald: a function its window's hooks did not have is
+/// called after the save, and a page changes. Its files are apart from those of
+/// the Storvald in use.
+///
+/// Red when `turbodot::start_with_hooks` does not run live, or when the live one
+/// writes over the open tabs of the person who works on it.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn storvald_itself_changes_while_it_runs() {
+    let folder: PathBuf = storvald_folder();
+    let own_data: PathBuf = folder.join("target/rinko/player/storvald/data");
+    // Of the last run of this test.
+    let _ = std::fs::remove_dir_all(&own_data);
+    let mut storvald: LiveTemplate = LiveTemplate::run_in(folder, "storvald");
+    storvald.wait(TIME_TO_CHANGE, |_| own_data.is_dir());
+    assert!(!turbodot::app_data_dir(storvald::TITLE).exists(), "not in the folder of the one in use");
+    storvald.change("src/lib.rs", "    /// Once the window shows: nothing of it slows the start down.", "    fn after_program_input(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {\n        println!(\"the hooks hear the input on {} pages\", cx.program.depth());\n    }\n\n    /// Once the window shows: nothing of it slows the start down.");
+    storvald.press_near_middle(0.0, 0.0);
+    storvald.wait(TIME_TO_CHANGE, |live| live.lines().iter().any(|line| line.starts_with("the hooks hear the input on ")));
+    storvald.change("ui/home_page.gogo", "text=\"New Game\"", "text=\"New Live Game\"");
+    // The stars of its first page never rest.
+    let picture: Picture = storvald.wait(TIME_TO_CHANGE, |_| true);
+    picture.save_png(&Path::new(REPOSITORY).join("target/pictures/live_storvald.png")).expect("the picture is saved");
 }

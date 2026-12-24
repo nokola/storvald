@@ -153,6 +153,7 @@ turbodot::built_pages!();
 
 use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
+use keeper_link::{KeeperStart, KeptPrograms};
 use kept_rinko::{Coming, ComingRinko, KeptRinko, NewerRinko, WhyNot};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
@@ -169,8 +170,8 @@ use shell_page::ShellPage;
 use system_set::{write_plugin, write_rules};
 use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::{EventKind, SizeEpx};
-use typed_gogo::TypedGogo;
-use turbodot::updates::{self, Release, ReleasePart, UpdateCheck};
+use typed_gogo::{Texts, TypedGogo};
+use turbodot::updates::{self, Release, ReleasePart, RunningProgram, UpdateCheck};
 use update::{OwnProgram, Releases, RulesAndSkills};
 
 /// The window's title, and the name of the folder TurboDot keeps this
@@ -332,9 +333,9 @@ impl turbodot::App for AppState {
 }
 
 impl AppState {
-    /// How long a page that is made waits for its file: `usual`, or what a
-    /// test asked for (`Start::longest_wait`).
-    pub(crate) fn wait_for_file(&self, usual: Duration) -> Duration {
+    /// How long a page that is made waits for what it shows: `usual`, or what
+    /// a test asked for (`Start::longest_wait`).
+    pub(crate) fn longest_wait_for(&self, usual: Duration) -> Duration {
         self.longest_wait.unwrap_or(usual)
     }
 
@@ -535,7 +536,12 @@ impl AppState {
             Coming::Downloads(bytes) => waiting.iter().for_each(|run| run.borrow().says_it_waits(&format!("{GETS_RINKO}, {} MB, once", bytes.div_ceil(1_000_000)), false)),
             Coming::Failed(why) => waiting.iter().for_each(|run| run.borrow().fail(&why.says, &why.detail)),
             Coming::Here(rinko) => {
-                waiting.iter().for_each(|run| run.borrow_mut().start_with(rinko.clone()));
+                let typed: Texts = self.typed_gogo.texts();
+                for run in &waiting {
+                    let mut run = run.borrow_mut();
+                    run.start_with(rinko.clone());
+                    typed.iter().for_each(|(file, text)| run.tell_text(file, Some(text)));
+                }
                 self.delete_old_rinkos();
             }
         }
@@ -559,6 +565,20 @@ impl AppState {
         let in_use: Vec<PathBuf> = self.live_runs.iter().map(|run| run.borrow()).filter(|run| !run.is_over()).filter_map(|run| run.rinko.clone()).collect();
         if let Some(kept) = self.kept_rinko() {
             kept.delete_old(&in_use);
+        }
+    }
+
+    /// The person typed in the `.gogo` file `file`, which says `text` now; `None`:
+    /// the disk holds what it says. The pages made from it follow, in their
+    /// previews and in the project's program that runs live.
+    pub fn note_typed_gogo(&mut self, file: &Path, text: Option<&str>) {
+        let before: u64 = self.typed_gogo.changes();
+        match text {
+            Some(text) => self.typed_gogo.put(file.to_path_buf(), text),
+            None => self.typed_gogo.saved(file),
+        }
+        if self.typed_gogo.changes() != before {
+            self.live_runs.iter().for_each(|run| run.borrow().tell_text(file, text));
         }
     }
 
@@ -1058,7 +1078,7 @@ pub struct Start {
     /// The programs beside the window (`programs::OsPrograms`). `None`:
     /// none, so a test starts no program.
     pub programs: Option<Arc<dyn Programs>>,
-    /// How long the first frame with an open file waits for what it shows.
+    /// How long the first frame of a page waits for what is read from the disk.
     /// `None`: a few milliseconds, and what takes longer shows later.
     ///
     /// Needed by a test of what is in that frame: on a machine busy with
@@ -1071,6 +1091,28 @@ pub struct Start {
     /// The releases that are new versions (`Releases::of_storvald`). `None`:
     /// updates never come from there, so a test asks nothing of GitHub.
     pub releases: Option<Releases>,
+}
+
+impl Start {
+    /// How the window starts on the person's PC, with its files in
+    /// `data_folder`.
+    ///
+    /// `runs_live`: Rinko runs it from its sources (`turbodot::live_data_dir`).
+    /// It gets no updates then and builds no Storvald: the program that runs is
+    /// Rinko's, and a new version would take that one's place.
+    pub fn on_this_pc(data_folder: PathBuf, runs_live: bool) -> Start {
+        let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
+        let own_program: Arc<dyn OwnProgram> = Arc::new(RunningProgram);
+        Start {
+            does_follow_page_files: true,
+            data_folder: Some(data_folder),
+            claude_folder: settings::claude_folder(),
+            programs: Some(programs),
+            longest_wait: None,
+            own_program: (!runs_live).then_some(own_program),
+            releases: (!runs_live).then(Releases::of_storvald),
+        }
+    }
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the

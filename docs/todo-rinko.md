@@ -149,7 +149,7 @@ Written side by side, each in a copy of the repository under
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; next: that folder is cleared by itself, a start with the old code when files changed since, and reading the source sooner (35 s of processor time for the app template) |
-| w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
+| w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); next: Storvald itself live in Storvald, with the newest Rinko |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
@@ -427,6 +427,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     page as hot reload does, in about 1 ms. No build script and no Rust. Text
     that does not compile leaves the last good page. A new handler works from
     the save on.
+  - SHIPPED (2026-12-24): as you type, and after a save the page keeps what was
+    typed in it, its scroll places, the field with the keyboard, the picked tab
+    and its rows, by the names of its nodes. New pictures and fonts come with
+    it. Checks: `turbodot/src/live/tests/`, `gogo-ui/tests/kept_numbers.rs`,
+    `rinko/tests/live/texts.rs`, `storvald/tests/live/templates.rs`.
 
 - P1 · <span style='color:red'>TODO</span> · **RK9: Inside Storvald, or in its own window.**
   Always a program of its own, the player. So a hang or crash of the app
@@ -574,6 +579,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own, `0.1`, that only ever adds functions (`tests/for_libraries.rs`). Built 2026-12-23 | Else each new TurboDot would lock older apps out of **Run live** | - |
   | 25 | `storvald live` presses and types in the window you have open, and the skill tells Claude to press nothing that deletes, buys or sends, and to type over nothing of yours | One app, one state: you see what Claude does. A second, hidden one would show Claude another state than yours | a run of its own for Claude |
   | 26 | Tab goes to the first button of a page before anything was pressed, in every TurboDot app | Without a mouse there was no way in. Found while Rinko's examples were tried by keys | `Loop::key_raw` in `turbodot/src/start.rs` |
+  | 27 | Tests that run live are a tool of the **Run live** pane, off until pressed, run by a second Rinko (RK10) | Tests are built with other crates and features than the program. The price is memory | - |
+  | 28 | A Storvald that runs live inside Storvald has a data folder of its own, `target/rinko/player/storvald/data`, empty at first, and takes no part in updates | Two Storvalds that write the same tabs, sessions and settings would lose some of them | `settings::data_folder` |
+  | 29 | Pages change in the running app as you type, Rust at the save (RK16) | As decided | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -657,11 +665,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     another player goes on. One that runs longer than a minute is stopped.
   - SHIPPED (2026-12-24): **tests**. `rinko test`, `rinko test --once`, and
     `storvald live test` for Claude. Test by test the same as `cargo test`:
-    `gogo-text` 108 of 108, `turbodot` 225 of 225, Storvald 468 of 473 (the 5
-    others fail by chance on a busy PC, with cargo too). `gogo-ui`: all but 6
-    of 2,275, which took longer than a minute before live code got faster. A
-    program that starts itself runs its live code there too. Still to do: the
-    list beside the output of **Run live**.
+    `gogo-text` 108 of 108, `turbodot` 225 of 225, `gogo-ui` 2,326 of 2,326,
+    Storvald 496 of 500 (the others fail by chance on a busy PC, most of them
+    with cargo too). In all, with a build of the player, `gogo-ui` takes 3 min
+    29 s (cargo 3 min 42 s), `turbodot` 2 min 58 s (cargo 8 min 58 s), Storvald
+    8 min 21 s (cargo 8 min 5 s), measured on a busy PC with 4 builds at once.
+    Its memory: 0.5 GB for a tiny project, 5 to 6 GB for these: too much, being
+    made smaller. A
+    program that starts itself runs its live code there too.
+  - The list in Storvald (w6's design, 2026-12-24, being built): a tool
+    **Tests** beside **Output** in the **Run live** pane, off until you press
+    it. Its first line says "Runs 3 of 225", then "225 pass" or "2 fail, 223
+    pass". Under it only what needs you: each test that fails, with a link to
+    its place and what its panic said, and the last round's others, dim. **All**
+    lists every test, **Run** runs one again. A second Rinko runs them, because
+    tests have other crates and features than the program; it costs memory, so
+    it is off at first. Its players get a lower priority than the app.
 
 - P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press

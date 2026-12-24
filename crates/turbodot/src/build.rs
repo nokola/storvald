@@ -3,11 +3,20 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use gogo_ui::{BuildOptions, EmbedPaths};
+use gogo_ui::{BuildOptions, EmbedPaths, NumbersFile};
 
 /// File `pages` writes into build's output folder. `built_pages!` includes
 /// it.
 pub const BUILT_PAGES_FILE: &str = "turbodot_pages.rs";
+
+/// File beside it, which keeps the numbers of the pages' nodes, pictures and
+/// texts for the next build.
+const NUMBERS_FILE: &str = "turbodot_pages.numbers";
+
+/// Set by Rinko where it runs a build script again and hands what the script
+/// writes to the program that runs: everything then keeps the number that
+/// program knows it by.
+const IS_PROGRAM_RUNNING: &str = "RINKO_IS_PROGRAM_RUNNING";
 
 /// Compiles every `.gogo` page in `folder` (folder of the crate being
 /// built) into that crate's `ui` module. One line in `build.rs`:
@@ -50,7 +59,14 @@ pub fn pages(folder: &str) {
 ///
 /// Returns gogo's errors, or that a file could not be read or written.
 pub fn pages_to_check_in(crate_dir: &Path, folder: &str, out: &Path) -> Result<(), String> {
-    write_built(crate_dir, folder, out, EmbedPaths::FromCrate)
+    write_built(crate_dir, folder, out, EmbedPaths::FromCrate, None)
+}
+
+/// `pages_to_check_in`, with the file its numbers are kept in: for TurboDot's
+/// own tests of a program whose pages are built again while it runs.
+#[doc(hidden)]
+pub fn numbered_pages_to_check_in(crate_dir: &Path, folder: &str, out: &Path, numbers: NumbersFile<'_>) -> Result<(), String> {
+    write_built(crate_dir, folder, out, EmbedPaths::FromCrate, Some(numbers))
 }
 
 /// Writes built pages for a build script, then `BUILT`.
@@ -59,18 +75,20 @@ pub fn pages_to_check_in(crate_dir: &Path, folder: &str, out: &Path) -> Result<(
 /// folder.
 fn write_pages(folder: &str) -> Result<(), String> {
     let crate_dir: PathBuf = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "`turbodot::build::pages` is called from a build script: cargo names no crate folder here")?);
-    let out: PathBuf = PathBuf::from(std::env::var("OUT_DIR").map_err(|_| "`turbodot::build::pages` is called from a build script: cargo names no output folder here")?).join(BUILT_PAGES_FILE);
+    let out_dir: PathBuf = PathBuf::from(std::env::var("OUT_DIR").map_err(|_| "`turbodot::build::pages` is called from a build script: cargo names no output folder here")?);
     // Page added to folder: cargo builds program again.
     println!("cargo:rerun-if-changed={}", crate_dir.join(folder).display());
-    write_built(&crate_dir, folder, &out, EmbedPaths::Absolute)
+    let numbers: PathBuf = out_dir.join(NUMBERS_FILE);
+    let numbers = NumbersFile { path: &numbers, is_program_running: std::env::var_os(IS_PROGRAM_RUNNING).is_some() };
+    write_built(&crate_dir, folder, &out_dir.join(BUILT_PAGES_FILE), EmbedPaths::Absolute, Some(numbers))
 }
 
 /// Writes built pages into `out`, then `BUILT`, which a `Program` starts
 /// from. `embed_paths` names files the same way in both: each font and
-/// picture, and `BUILT`'s page folder.
+/// picture, and `BUILT`'s page folder. `numbers`: `BuildOptions::numbers`.
 ///
 /// Returns gogo's errors, or that a file could not be read or written.
-fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPaths) -> Result<(), String> {
+fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPaths, numbers: Option<NumbersFile<'_>>) -> Result<(), String> {
     let dir: PathBuf = crate_dir.join(folder);
     #[cfg(feature = "import")]
     let assets: Option<crate::import::settings::AssetFolder> = read_assets(crate_dir)?;
@@ -90,7 +108,7 @@ fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPat
     let import: Option<&gogo_ui::PictureImport<'_>> = Some(&import_with_settings);
     #[cfg(not(feature = "import"))]
     let import: Option<&gogo_ui::PictureImport<'_>> = None;
-    gogo_ui::build_pages(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, import, asset_names: &asset_names, ..BuildOptions::new(crate_dir) })?;
+    gogo_ui::build_pages(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, import, asset_names: &asset_names, numbers, ..BuildOptions::new(crate_dir) })?;
     let mut source: String = std::fs::read_to_string(out).map_err(|e| format!("{}: {e}", out.display()))?;
     #[cfg(feature = "import")]
     let loads: Option<String> = assets.as_ref().map(crate::import::picture_loads_code);

@@ -8,15 +8,16 @@
 //! `rinko run` prints what it says for a person, or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
-use rinko_player::message::{Asked, Change, FromPlayer, Panic, ToPlayer};
+use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer};
 
 use crate::ask::Door;
 use crate::player::{self, Player, Said};
@@ -66,6 +67,9 @@ pub enum Ask {
     Echo(u32),
     /// Ends the program and the session.
     Quit,
+    /// A file says what is on the disk again: the text of `SetText` was saved, or
+    /// given up.
+    ForgetText { file: PathBuf },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -118,7 +122,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().try_for_each(|ask| events.send(Event::Ask(ask))));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic };
+    let mut session = Session { project: None, settings, events, on_news, door, begun, last: None, is_read_behind: false, texts: Vec::new(), is_kept: true, player: None, player_count: 0, has_mistakes: false, failed_files: Vec::new(), after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -183,6 +187,9 @@ struct Session<N> {
     /// told of as long as it is so.
     failed_files: Vec<PathBuf>,
     after_panic: AfterPanic,
+    /// An editor's texts of files the program reads itself, by their whole
+    /// paths. Kept for its next start.
+    program_texts: BTreeMap<PathBuf, String>,
 }
 
 struct Opened {
@@ -288,7 +295,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let (out, errors) = player.take_output();
         self.read_lines(out, false);
         self.read_lines(errors, true);
-        let sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
+        let mut sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
+        for (file, text) in &self.program_texts {
+            sent = sent.and_then(|()| player.send(&text_of(file, Some(text.clone()))));
+        }
         sent.map_err(|why| why.to_string())?;
         self.player = Some(player);
         self.door.program_changed(true);
@@ -343,12 +353,21 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                             (self.on_news)(News::ChangesWait(None));
                         }
                     }
-                    Event::Ask(Ask::SetText { file, text }) => match &mut self.project {
-                        Some(Opened { project, .. }) => {
+                    Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
+                        (false, _) => self.tell_text(&file, Some(text)),
+                        (true, Some(Opened { project, .. })) => {
                             project.set_text(&file, text);
                             has_text = true;
                         }
-                        None => self.texts.push((file, text)),
+                        (true, None) => self.texts.push((file, text)),
+                    },
+                    Event::Ask(Ask::ForgetText { file }) => match self.is_source(&file) {
+                        false => self.tell_text(&file, None),
+                        // As if it was saved: what is on the disk is read.
+                        true => {
+                            self.texts.retain(|(waits, _)| *waits != file);
+                            files.push(file);
+                        }
                     },
                     Event::Ask(ask) => {
                         // Whoever saves and then asks means the saved code.
@@ -380,7 +399,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// Returns whether everything is over.
     fn answer(&mut self, ask: Ask) -> Result<bool, String> {
         match ask {
-            Ask::SetText { .. } => {}
+            Ask::SetText { .. } | Ask::ForgetText { .. } => {}
             Ask::StartAgain => self.start()?,
             Ask::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
             Ask::ToProgram(asked) => match &mut self.player {
@@ -399,6 +418,29 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether the project's code is made of `file`. Of a project that is not
+    /// read yet, that is known of files with Rust alone.
+    fn is_source(&self, file: &Path) -> bool {
+        match &self.project {
+            Some(Opened { project, .. }) => project.is_source(file),
+            None => file.extension().is_some_and(|it| it == "rs"),
+        }
+    }
+
+    /// Hands the program what `file` says, a file it reads itself: a page changes
+    /// as it is typed. No build script runs before the save.
+    fn tell_text(&mut self, file: &Path, text: Option<String>) {
+        let file: PathBuf = self.settings.options.folder.join(file);
+        let file: PathBuf = std::path::absolute(&file).unwrap_or(file);
+        match &text {
+            Some(text) => _ = self.program_texts.insert(file.clone(), text.clone()),
+            None => _ = self.program_texts.remove(&file),
+        }
+        if let Some(player) = &mut self.player {
+            _ = player.send(&text_of(&file, text));
+        }
     }
 
     fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
@@ -500,4 +542,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         None
     }
+}
+
+fn text_of(file: &Path, text: Option<String>) -> ToPlayer {
+    ToPlayer::FileText(FileText { path: file.display().to_string(), text })
 }

@@ -18,6 +18,9 @@
 //! the GPU or draw a page to a texture need the cargo feature `gpu`.
 
 
+#[cfg(feature = "live")]
+mod live_change;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -88,6 +91,10 @@ pub struct ImageTable {
     /// Whether a page marked the picture `release=unused`. Only these may
     /// `release_unmarked` free.
     can_release: Vec<bool>,
+    /// The first key that is not for a picture of the build: a build made while
+    /// the program runs may have more of them (`leave_room`).
+    #[cfg(feature = "live")]
+    built_until: usize,
     /// The load groups `assets.toml` names, and each picture's group.
     pub(crate) groups: crate::load_groups::Groups,
 }
@@ -109,7 +116,18 @@ impl ImageTable {
         }
         let pending_count: usize = pending.iter().filter(|bytes| bytes.is_some()).count();
         let can_release: Vec<bool> = vec![false; files.len()];
-        ImageTable { keys, sizes, is_lazy, pending, pending_count, files, can_release, groups: Default::default() }
+        ImageTable {
+            #[cfg(feature = "live")]
+            built_until: keys.len(),
+            keys,
+            sizes,
+            is_lazy,
+            pending,
+            pending_count,
+            files,
+            can_release,
+            groups: Default::default(),
+        }
     }
 
     /// Takes what a build's `assets.toml` files say of when pictures load
@@ -1099,28 +1117,11 @@ impl PageUi {
             {
                 self.ad_banners = ad_banners_of(&self.page);
             }
+            #[cfg(feature = "gpu")]
+            self.write_windows_again();
+            self.input.show_caret(&self.page, &mut self.runtime);
         }
         Ok(is_in_step)
-    }
-
-    /// Shows `fresh`, the page's file as the program's new code has it, when
-    /// it has the nodes of before. The page keeps its state, as with
-    /// `refresh`.
-    ///
-    /// Returns false when it has others: nothing changed.
-    #[cfg(feature = "live")]
-    pub(crate) fn take_built_page(&mut self, mut fresh: Page) -> bool {
-        if gogo_ui::reload::same_shape(&self.page, &fresh).is_err() {
-            return false;
-        }
-        let Ok(runtime) = self.runtime.carried_to(&self.page, &mut fresh) else { return false };
-        (self.page, self.runtime) = (fresh, runtime);
-        self.runtime.dirty = true;
-        #[cfg(feature = "ads")]
-        {
-            self.ad_banners = ad_banners_of(&self.page);
-        }
-        true
     }
 
     /// Marks in `live` every picture this page can show without code

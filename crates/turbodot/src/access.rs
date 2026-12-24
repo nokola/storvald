@@ -9,6 +9,7 @@
 use gogo_ui::access::{AccessAsk, AccessNode, outline, read_page};
 use gogo_ui::{Event, EventList, NodeId};
 
+use crate::door::door;
 use crate::app::App;
 use crate::pages::{PageId, PageUi};
 use crate::program::Program;
@@ -74,6 +75,10 @@ impl<A: App> Program<A> {
     /// program.carry_out_ask(page, save.node, &AccessAsk::Press);
     /// ```
     pub fn access_nodes(&self) -> Vec<(PageId, AccessNode)> {
+        door!(&self.access_nodes_body() -> Vec<(PageId, AccessNode)>)
+    }
+
+    fn access_nodes_body(&self) -> Vec<(PageId, AccessNode)> {
         let pages: Vec<PageToRead> = self.pages_to_read();
         let mut nodes: Vec<(PageId, AccessNode)> = Vec::new();
         for page in pages.iter().filter(|page| page.parent.is_none()) {
@@ -97,6 +102,10 @@ impl<A: App> Program<A> {
     /// Needed so a test, or an AI agent, checks that a page can be used
     /// without seeing it: a button with no words shows here as `Button` alone.
     pub fn access_outline(&self) -> String {
+        door!(&self.access_outline_body() -> String)
+    }
+
+    fn access_outline_body(&self) -> String {
         let nodes: Vec<AccessNode> = self.access_nodes().into_iter().map(|(_, node)| node).collect();
         outline(&nodes)
     }
@@ -127,6 +136,10 @@ impl<A: App> Program<A> {
     ///
     /// Does nothing for a node that is disabled or does not show.
     pub fn carry_out_ask(&mut self, id: PageId, node: NodeId, ask: &AccessAsk) {
+        door!(self.carry_out_ask_body(id: PageId, node: NodeId, ask: &AccessAsk))
+    }
+
+    fn carry_out_ask_body(&mut self, id: PageId, node: NodeId, ask: &AccessAsk) {
         if !self.stack.contains(id) || !self.stack.get(id).kept.is_laid_out() {
             return;
         }

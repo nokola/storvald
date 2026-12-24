@@ -226,6 +226,15 @@ pub trait WidgetSet<H> {
     /// `Widget::load_all` of every instance, in the file's order.
     fn load(&mut self, page: &mut Page, rt: &mut Runtime);
 
+    /// `Widget::load_all` of the instances whose outermost node `is_new` says
+    /// yes to: those the page's file gained while the program runs. One that
+    /// was there keeps what its code holds.
+    ///
+    /// Gotcha: an instance inside another one is loaded with that one alone.
+    fn load_new(&mut self, page: &mut Page, rt: &mut Runtime, is_new: &dyn Fn(NodeId) -> bool) {
+        let _ = (page, rt, is_new);
+    }
+
     /// `Widget::frame_all` of every instance.
     fn frame(&mut self, page: &mut Page, rt: &mut Runtime, dt_sec: f32);
 
@@ -245,12 +254,19 @@ pub trait WidgetSet<H> {
 /// the row (a row is never taken away, only hidden).
 pub struct Rows<T> {
     rows: Vec<T>,
+    /// The outermost node of each row.
+    #[cfg(feature = "hot-reload")]
+    roots: Vec<NodeId>,
 }
 
 impl<T> Rows<T> {
     /// No rows yet, nothing allocated.
     pub fn new() -> Rows<T> {
-        Rows { rows: Vec::new() }
+        Rows {
+            rows: Vec::new(),
+            #[cfg(feature = "hot-reload")]
+            roots: Vec::new(),
+        }
     }
 
     /// Makes the struct of every row `repeat` made since the last call,
@@ -264,13 +280,30 @@ impl<T> Rows<T> {
     /// Allocates only when a row was made.
     pub fn sync(&mut self, page: &mut Page, rt: &mut Runtime, repeat: impl RepeatName, make: impl Fn(usize, NodeId) -> T, load: impl Fn(&mut T, &mut Page, &mut Runtime)) {
         let repeat: NodeId = repeat.repeat_node();
+        #[cfg(feature = "hot-reload")]
+        self.forget_rows_made_again(rt.row_slots(repeat));
         while self.rows.len() < rt.row_slots(repeat).len() {
             let place: usize = self.rows.len();
             let root: NodeId = rt.row_slots(repeat)[place];
             let mut row: T = make(place, root);
             load(&mut row, page, rt);
             self.rows.push(row);
+            #[cfg(feature = "hot-reload")]
+            self.roots.push(root);
         }
+    }
+
+    /// Drops the structs from the first row on that is another node than it
+    /// was: `sync` makes them again.
+    ///
+    /// Needed when a row's part was added or taken out while the program runs:
+    /// every row is made again at other numbers, and its struct holds the old
+    /// ones.
+    #[cfg(feature = "hot-reload")]
+    fn forget_rows_made_again(&mut self, roots: &[NodeId]) {
+        let same: usize = self.roots.iter().zip(roots).take_while(|(was, is)| was == is).count();
+        self.roots.truncate(same);
+        self.rows.truncate(same);
     }
 }
 

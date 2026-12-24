@@ -72,6 +72,17 @@ pub enum ToPlayer {
     /// Ends the program, as its close button does, with no question to who uses
     /// it: nobody waits for the answer.
     Quit,
+    /// What a file says that is no source of Rinko's, and that nobody saved yet.
+    FileText(FileText),
+}
+
+/// The text an editor has for a file the program may read itself: a page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileText {
+    /// The whole path, as the disk has it.
+    pub path: String,
+    /// `None`: what is on the disk counts again.
+    pub text: Option<String>,
 }
 
 /// A `#[test]`, for a program that chooses its tests by its arguments.

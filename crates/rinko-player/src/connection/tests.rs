@@ -311,3 +311,21 @@ fn an_ask_waits_for_the_window_and_for_its_answer() {
     assert_eq!(rinko.hears(), FromPlayer::Answer { number: 2, text: "it can't".into(), is_done: false });
     assert_eq!(rinko.hears(), FromPlayer::Answer { number: 1, text: "a page".into(), is_done: true });
 }
+
+/// What is typed in a page's file waits for the program, whether it has frames
+/// already or not, and is told once.
+#[test]
+fn texts_wait_until_they_are_taken() {
+    let (mut rinko, player) = Rinko::start();
+    let typed = |text: Option<&str>| FileText { path: "ui/a.gogo".into(), text: text.map(str::to_owned) };
+    let (wake, wakes) = channel();
+    rinko.says(ToPlayer::FileText(typed(Some("one"))));
+    while player.state().texts.is_empty() {
+        thread::sleep(Duration::from_millis(1));
+    }
+    player.on_waiting(move || _ = wake.send(()));
+    rinko.says(ToPlayer::FileText(typed(None)));
+    wakes.recv_timeout(Duration::from_secs(20)).expect("a text wakes the program");
+    assert_eq!(player.take_texts(), [typed(Some("one")), typed(None)]);
+    assert_eq!(player.take_texts(), []);
+}

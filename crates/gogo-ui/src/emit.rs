@@ -11,8 +11,10 @@
 //! `enum <Widget>Arrangement` per widget that declares arrangements).
 
 use crate::compile::{SignalDecl, WidgetInfo};
+use crate::kept_numbers::KeptPage;
 use crate::locale::Keys;
 use crate::page::*;
+use crate::reshape::Reshaped;
 use crate::surface::SurfaceDraw;
 
 /// Rust's keywords: a node named `box` or `type` becomes the field
@@ -1888,6 +1890,12 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
 /// variant per signal a `ChildPage` line wires, with the value's type
 /// the child page's file gives it.
 pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<String, String> {
+    emit_rust_numbered(page, None, module, code, pages)
+}
+
+/// `emit_rust_among`, with `numbers` for the page's nodes. `None`: those of the
+/// file's order.
+pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<String, String> {
     // A row's box is made when the row is: the build has no one node to
     // type, and no one node a signal could come from.
     for index in 0..page.nodes.len() {
@@ -1903,65 +1911,15 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     emit_theme(page, &mut out);
     emit_text_styles(page, &mut out);
     emit_anims(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
-    // The page's data in a module of its own, with the words its
-    // literal writes bare (`Radio`, `Size`, `VNum`, `Epx`): a type of the
-    // page's module (a choice's enum `Size`) never stands in for one.
-    out.push_str("    mod built {\n        use super::gogo_ui;\n        use gogo_ui::page::*;\n        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};\n        use gogo_ui::Epx;\n\n");
-    out.push_str("        pub static PAGE: StaticPage = StaticPage {\n");
-    out.push_str(&format!("            nodes: {},\n", slice(&page.nodes)));
-    out.push_str(&format!("            strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
-    out.push_str(&format!("            props: {},\n", slice(&page.props)));
-    out.push_str(&format!("            values: {},\n", slice(&page.values)));
-    out.push_str(&format!("            whens: {},\n", slice_with_states(&page.whens)));
-    out.push_str(&format!("            handlers: {},\n", slice(&page.handlers)));
-    out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
-    out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
-    out.push_str(&format!("            arrangements: {},\n", slice(&page.arrangements)));
-    out.push_str(&format!("            widget_arrangement_names: {},\n", slice(&page.widget_arrangement_names)));
-    out.push_str(&format!("            widget_arrangements: {},\n", slice(&page.widget_arrangements)));
-    out.push_str(&format!("            widget_anim_names: {},\n", slice(&page.widget_anim_names)));
-    out.push_str(&format!("            widget_anims: {},\n", slice(&page.widget_anims)));
-    out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
-    out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
-    out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
-    out.push_str(&format!("            menus: {},\n", slice(&page.menus)));
-    out.push_str(&format!("            toolbar_mores: {},\n", slice(&page.toolbar_mores)));
-    out.push_str(&format!("            drop_downs: {},\n", slice(&page.drop_downs)));
-    out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
-    out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
-    out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
-    out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
-    out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));
-    out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
-    out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
-    out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));
-    out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
-    out.push_str(&format!("            transitions: {},\n", slice_with_states(&page.transitions)));
-    out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
-    out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
-    out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
-    out.push_str(&format!("            choices: {},\n", slice(&page.choices)));
-    out.push_str(&format!("            repeats: {},\n", slice(&page.repeats)));
-    out.push_str(&format!("            row_types: {},\n", slice(&page.row_types)));
-    out.push_str(&format!("            bind_sites: {},\n", slice(&page.bind_sites)));
-    out.push_str(&format!("            drivers: {},\n", slice(&page.drivers)));
-    out.push_str(&format!("            value_follows: {},\n", slice(&page.value_follows)));
-    out.push_str(&format!("            sentences: {},\n", slice(&page.sentences)));
-    out.push_str(&format!("            sentence_runs: {},\n", slice(&page.sentence_runs)));
-    out.push_str(&format!("            sentence_values: {},\n", slice(&page.sentence_values)));
-    out.push_str(&format!("            style_formats: {},\n", slice(&page.style_formats)));
-    out.push_str(&format!("            style_format_words: {},\n", slice(&page.style_format_words)));
-    out.push_str(&format!("            text_themes: {},\n", slice(&page.text_themes)));
-    out.push_str(&format!("            task_templates: {},\n", slice(&page.task_templates)));
-    let tail: &crate::page::TaskTail = &page.task_tail;
-    out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
-    out.push_str(&format!("            font_styles: {},\n", slice(&page.font_styles)));
-    out.push_str(&format!("            has_touch_margin: {},\n", page.has_touch_margin));
-    // The build's one slice table (`build_pages` emits it beside
-    // `IMAGES`): every page points at it, so a slice id code sets draws
-    // on any page and no page copies it.
-    out.push_str("            slices: &super::super::SLICES,\n");
-    out.push_str("        };\n    }\n\n    pub use built::PAGE;\n\n");
+    let first_part: String = std::mem::take(&mut out);
+    let data: String = match numbers {
+        Some(numbers) => {
+            let (page, reshaped): (Page, Reshaped) = numbers.numbered(page.clone());
+            page_data(&page, Some(&reshaped))
+        }
+        None => page_data(page, None),
+    };
+    out.push_str("    pub use built::PAGE;\n\n");
 
     // Names struct entries, read first: the instances with code among
     // them give the Handler enum the variants their signals are wired to.
@@ -2095,7 +2053,84 @@ pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: 
     }
     emit_slots(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
     out.push_str("}\n");
-    Ok(out)
+    Ok(match numbers {
+        Some(numbers) => numbers.in_code(&first_part) + &data + &numbers.in_code(&out),
+        None => first_part + &data + &out,
+    })
+}
+
+/// The page's data in a module of its own (`built`): `PAGE`. `reshaped`: what the
+/// page keeps beside it when its nodes are not numbered in the file's order.
+fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
+    let mut out = String::new();
+    // The page's data in a module of its own, with the words its
+    // literal writes bare (`Radio`, `Size`, `VNum`, `Epx`): a type of the
+    // page's module (a choice's enum `Size`) never stands in for one.
+    out.push_str("    mod built {\n        use super::gogo_ui;\n        use gogo_ui::page::*;\n        use gogo_ui::page::{Kind::*, Len::*, Align::*, PropKey::*, Value::*, State::*, Action::*, Auto::*, Payload::*, HandlerValue::*};\n        use gogo_ui::Epx;\n\n");
+    out.push_str("        pub static PAGE: StaticPage = StaticPage {\n");
+    out.push_str(&format!("            nodes: {},\n", slice(&page.nodes)));
+    out.push_str(&format!("            strings: {},\n", slice(&page.strings.iter().map(|s| &**s).collect::<Vec<_>>())));
+    out.push_str(&format!("            props: {},\n", slice(&page.props)));
+    out.push_str(&format!("            values: {},\n", slice(&page.values)));
+    out.push_str(&format!("            whens: {},\n", slice_with_states(&page.whens)));
+    out.push_str(&format!("            handlers: {},\n", slice(&page.handlers)));
+    out.push_str(&format!("            theme: {},\n", slice(&page.theme)));
+    out.push_str(&format!("            kind_defaults: {},\n", slice(&page.kind_defaults)));
+    out.push_str(&format!("            arrangements: {},\n", slice(&page.arrangements)));
+    out.push_str(&format!("            widget_arrangement_names: {},\n", slice(&page.widget_arrangement_names)));
+    out.push_str(&format!("            widget_arrangements: {},\n", slice(&page.widget_arrangements)));
+    out.push_str(&format!("            widget_anim_names: {},\n", slice(&page.widget_anim_names)));
+    out.push_str(&format!("            widget_anims: {},\n", slice(&page.widget_anims)));
+    out.push_str(&format!("            custom_states: {},\n", slice(&page.custom_states)));
+    out.push_str(&format!("            key_claims: {},\n", slice(&page.key_claims)));
+    out.push_str(&format!("            popups: {},\n", slice(&page.popups)));
+    out.push_str(&format!("            menus: {},\n", slice(&page.menus)));
+    out.push_str(&format!("            toolbar_mores: {},\n", slice(&page.toolbar_mores)));
+    out.push_str(&format!("            drop_downs: {},\n", slice(&page.drop_downs)));
+    out.push_str(&format!("            box_labels: {},\n", slice(&page.box_labels)));
+    out.push_str(&format!("            splitters: {},\n", slice(&page.splitters)));
+    out.push_str(&format!("            docks: {},\n", slice(&page.docks)));
+    out.push_str(&format!("            dock_parts: {},\n", slice(&page.dock_parts)));
+    out.push_str(&format!("            dock_panes: {},\n", slice(&page.dock_panes)));
+    out.push_str(&format!("            has_backdrop: {},\n", page.has_backdrop));
+    out.push_str(&format!("            backdrop_in: {:?},\n", page.backdrop_in));
+    out.push_str(&format!("            backdrop_page: {:?},\n", page.backdrop_page));
+    out.push_str(&format!("            behaviors: {},\n", slice(&page.behaviors)));
+    out.push_str(&format!("            transitions: {},\n", slice_with_states(&page.transitions)));
+    out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
+    out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
+    out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
+    out.push_str(&format!("            choices: {},\n", slice(&page.choices)));
+    out.push_str(&format!("            repeats: {},\n", slice(&page.repeats)));
+    out.push_str(&format!("            row_types: {},\n", slice(&page.row_types)));
+    out.push_str(&format!("            bind_sites: {},\n", slice(&page.bind_sites)));
+    out.push_str(&format!("            drivers: {},\n", slice(&page.drivers)));
+    out.push_str(&format!("            value_follows: {},\n", slice(&page.value_follows)));
+    out.push_str(&format!("            sentences: {},\n", slice(&page.sentences)));
+    out.push_str(&format!("            sentence_runs: {},\n", slice(&page.sentence_runs)));
+    out.push_str(&format!("            sentence_values: {},\n", slice(&page.sentence_values)));
+    out.push_str(&format!("            style_formats: {},\n", slice(&page.style_formats)));
+    out.push_str(&format!("            style_format_words: {},\n", slice(&page.style_format_words)));
+    out.push_str(&format!("            text_themes: {},\n", slice(&page.text_themes)));
+    out.push_str(&format!("            task_templates: {},\n", slice(&page.task_templates)));
+    let tail: &crate::page::TaskTail = &page.task_tail;
+    out.push_str(&format!("            task_tail: StaticTaskTail {{ first: {}, nodes: {}, templates: {}, transitions: {}, prop_transitions: {} }},\n", tail.first, slice(&tail.nodes), slice(&tail.templates), slice_with_states(&tail.transitions), slice_with_states(&tail.prop_transitions)));
+    out.push_str(&format!("            font_styles: {},\n", slice(&page.font_styles)));
+    out.push_str(&format!("            has_touch_margin: {},\n", page.has_touch_margin));
+    // The build's one slice table (`build_pages` emits it beside
+    // `IMAGES`): every page points at it, so a slice id code sets draws
+    // on any page and no page copies it.
+    out.push_str("            slices: &super::super::SLICES,\n");
+    let reshaped: String = match reshaped {
+        Some(reshaped) => {
+            let gone: Vec<(NodeId, Kind, &str)> = reshaped.gone.iter().map(|gone| (gone.node, gone.kind, gone.name.as_str())).collect();
+            format!("Some(&StaticReshaped {{ children: {}, order: {}, gone: {} }})", slice(&reshaped.children), slice(&reshaped.order), slice(&gone))
+        }
+        None => "None".to_string(),
+    };
+    out.push_str(&format!("            reshaped: {reshaped},\n"));
+    out.push_str("        };\n    }\n\n");
+    out
 }
 
 /// One `<Repeat>Slot` struct per repeat of the page's own level (in no
@@ -2143,6 +2178,12 @@ pub fn emit_keys(keys: &Keys) -> Result<String, String> {
     let mut out = String::new();
     let mut variants: Vec<String> = Vec::with_capacity(keys.names.len());
     for (i, name) in keys.names.iter().enumerate() {
+        // No page names it any more, so code can't, and a new key may be
+        // spelled as it was.
+        if keys.is_gone(KeyId::from_index(i)) {
+            variants.push(format!("Gone{i}"));
+            continue;
+        }
         let mut v = key_variant(name);
         if let Some(j) = variants.iter().position(|x| *x == v) {
             // A runtime key (`BuildOptions::runtime_keys`) is looked up by
@@ -2175,8 +2216,10 @@ pub fn emit_keys(keys: &Keys) -> Result<String, String> {
     }
     out.push_str("}\n\n");
     out.push_str("impl Key {\n    /// The key spelled as the `.gogo` files (and translation files) write it.\n    pub fn from_name(name: &str) -> Option<Key> {\n        match name {\n");
-    for (name, v) in keys.names.iter().zip(&variants) {
-        out.push_str(&format!("            {name:?} => Some(Key::{v}),\n"));
+    for (i, (name, v)) in keys.names.iter().zip(&variants).enumerate() {
+        if !keys.is_gone(KeyId::from_index(i)) {
+            out.push_str(&format!("            {name:?} => Some(Key::{v}),\n"));
+        }
     }
     out.push_str("            _ => None,\n        }\n    }\n\n    pub const fn id(self) -> gogo_ui::KeyId {\n        gogo_ui::KeyId::new(self as u32)\n    }\n}\n\n");
     out.push_str("impl gogo_ui::KeyName for Key {\n    fn id(self) -> gogo_ui::KeyId {\n        gogo_ui::KeyId::new(self as u32)\n    }\n}\n\n");
@@ -2772,6 +2815,13 @@ fn set_forwards_with_rows(slots: &[CodeSlot], rows: &[CodeRows], indent: &str) -
         s.push_str(&format!("{indent}    gogo_ui::Widget::load_all(&mut self.{}, page, rt);\n", slot.field));
     }
     s.push_str(&format!("{indent}    self.sync_rows(page, rt);\n{indent}}}\n\n"));
+    if !slots.is_empty() {
+        s.push_str(&format!("{indent}fn load_new(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, is_new: &dyn Fn(gogo_ui::NodeId) -> bool) {{\n"));
+        for slot in slots {
+            s.push_str(&format!("{indent}    if is_new(NAMES.{}.root) {{\n{indent}        gogo_ui::Widget::load_all(&mut self.{}, page, rt);\n{indent}    }}\n", slot.names, slot.field));
+        }
+        s.push_str(&format!("{indent}}}\n\n"));
+    }
     s.push_str(&format!("{indent}fn frame(&mut self, page: &mut gogo_ui::Page, rt: &mut gogo_ui::Runtime, dt_sec: f32) {{\n"));
     for slot in slots {
         s.push_str(&format!("{indent}    gogo_ui::Widget::frame_all(&mut self.{}, page, rt, dt_sec);\n", slot.field));

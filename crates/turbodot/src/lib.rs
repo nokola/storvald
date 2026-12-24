@@ -376,6 +376,8 @@ mod zoom_levels;
 mod window_color;
 #[cfg(all(feature = "window", not(target_os = "android")))]
 mod window_place;
+#[cfg(feature = "ui")]
+mod door;
 #[cfg(feature = "window")]
 mod dropped;
 #[cfg(all(feature = "gpu", not(target_os = "android")))]
@@ -467,7 +469,7 @@ pub use restore::{Restorable, SaveHost, SavedPages};
 #[cfg(feature = "window")]
 pub use plain_start::{start, start_with_hooks, NoHooks};
 #[cfg(all(feature = "window", not(target_os = "android")))]
-pub use plain_start::app_data_dir;
+pub use plain_start::{app_data_dir, live_data_dir};
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use plain_start::start_on_android;
 #[cfg(feature = "window")]

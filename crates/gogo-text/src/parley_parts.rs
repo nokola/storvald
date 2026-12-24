@@ -2469,6 +2469,22 @@ impl TextEngine {
         Some(FontKey::of_face_in_engine(key))
     }
 
+    /// The face under `key` draws every text that names none from here on.
+    /// Nothing happens for a key no face is under.
+    ///
+    /// Needed by a program whose pages are built again while it runs, and name
+    /// another font first (`new`).
+    pub fn set_default_face(&mut self, key: &str) {
+        let Some(face) = self.faces.get(key) else { return };
+        if self.parley.default_family.as_ref() == Some(&face.family) {
+            return;
+        }
+        self.parley.default_family = Some(face.family.clone());
+        self.default_face = Some(face.clone());
+        self.fixed_pitches = crate::fixed_pitch::FixedPitches::default();
+        self.forget_all_texts();
+    }
+
     /// The one OS font scan: the OS's fonts join the engine's, and their
     /// family names become `system_families`. A second call does
     /// nothing.
@@ -2551,6 +2567,12 @@ impl TextEngine {
         }
         self.parley.locale = bcp47.to_string();
         self.parley.language = Language::parse(bcp47).ok();
+        self.forget_all_texts();
+    }
+
+    /// Drops the kept measures, shapes and lay-outs; the atlas and its glyphs
+    /// stay.
+    fn forget_all_texts(&mut self) {
         self.parley.asked = None;
         self.measure_cache.clear();
         self.shape_cache.clear();

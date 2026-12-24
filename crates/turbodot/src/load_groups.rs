@@ -224,6 +224,25 @@ impl Groups {
         std::mem::take(&mut self.to_tell)
     }
 
+    /// Takes `fresh`, the groups of a new build of the program that runs. A
+    /// group that was asked for still is, by its name, and loads what it has
+    /// more of now. The pages that wait for it still hear it.
+    #[cfg(feature = "live")]
+    pub(crate) fn take_build(&mut self, fresh: Groups) {
+        let before: Groups = std::mem::replace(self, fresh);
+        let place_of = |group: &Group| -> Option<usize> { self.groups.iter().position(|is| is.name == group.name) };
+        let places: Vec<Option<usize>> = before.groups.iter().map(place_of).collect();
+        self.is_release_due = before.is_release_due;
+        self.to_tell = before.to_tell.into_iter().filter_map(|(page, group)| Some((page, LoadGroup(places[group.index()]? as u16)))).collect();
+        for (had, place) in before.groups.into_iter().zip(places) {
+            if let Some(place) = place && had.state != GroupState::NotAsked {
+                self.groups[place].state = GroupState::Loading;
+                self.groups[place].waiting = had.waiting;
+                self.is_request_due = true;
+            }
+        }
+    }
+
     /// A renderer was made new: a loaded group loads again, its pictures
     /// being off the GPU. No page hears it.
     pub(crate) fn forget_uploads(&mut self) {

@@ -388,6 +388,14 @@ struct GpuBeforeWindow {
 /// a CPU frame is done when it is copied into the window.
 const CPU_FRAME_GAP: Duration = Duration::from_millis(16);
 
+/// So long from its start a program lets a change of its live code wait for the
+/// GPU (`Loop::take_live_news`).
+///
+/// Less than the 2 seconds after which Rinko's player takes the project's code
+/// for one that hangs, and stops it.
+#[cfg(feature = "live")]
+const LONGEST_WAIT_FOR_GPU: Duration = Duration::from_millis(1500);
+
 /// The loop's frames drawn on the CPU, until the GPU's first frame
 /// (`DrawWith::CpuThenGpuOnWindows`).
 #[derive(Default)]
@@ -3014,10 +3022,17 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
 
     /// Takes in what Rinko sent since the last frame (`live::between_frames`):
     /// new code of the project's, or the ask to end.
+    ///
+    /// Gotcha: it waits while the GPU starts (`LONGEST_WAIT_FOR_GPU`). The
+    /// project's parts are made on the GPU's thread meanwhile, by the code of
+    /// now, and go to that code.
     #[cfg(feature = "live")]
     fn take_live_news(&mut self) {
-        let Some(program) = crate::live::live_of(&mut self.ui.program) else { return };
-        if crate::live::between_frames(program) {
+        if self.gfx_rx.is_some() && self.boot.elapsed() < LONGEST_WAIT_FOR_GPU {
+            return;
+        }
+        let (Some(program), Some(hooks)) = (crate::live::live_part(&mut self.ui.program), crate::live::live_part(&mut self.hooks)) else { return };
+        if crate::live::between_frames(program, hooks) {
             // With no question of a page's (`Page::may_close`): Rinko ends the
             // program after a while, answered or not, and what was not saved by
             // then is lost.
@@ -3035,7 +3050,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         self.keep_frames_for(FRAMES_AFTER_INPUT_SECS);
         let is_moving: bool = self.ui.is_program_busy() || self.hooks.needs_frames(&self.ui.program) || self.ui.program.needs_frames();
         let can_draw: bool = self.gfx.is_some() || self.gpu_refused;
-        let Some(program) = crate::live::live_of(&mut self.ui.program) else { return };
+        let Some(program) = crate::live::live_part(&mut self.ui.program) else { return };
         match self.asks.go_on(program, is_moving, can_draw) {
             Some(ForLoop::Pressed) => self.after_program_input(),
             Some(ForLoop::Key(key, mods)) => self.key_pressed(key, mods),
@@ -3213,6 +3228,9 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         }
         if self.gfx.is_none() && !self.gpu_refused {
             self.adopt_gpu_if_ready();
+            // What waited for it.
+            #[cfg(feature = "live")]
+            self.take_live_news();
         }
         if self.gfx.is_none() {
             self.cpu.turns += 1;
@@ -4106,6 +4124,44 @@ pub(crate) mod tests {
         Program::new(&ui::BUILT, (), crate::FileOnlyPage::new(&ui::loop_test_page::PAGE)).expect("the test page can be shown")
     }
 
+    /// The loop of a live program, for the tests of `crate::live`. The ones
+    /// below reach into it for them.
+    #[cfg(feature = "live")]
+    pub(crate) fn live_loop(program: Program<crate::live::LiveApp>, hooks: crate::live::LiveHooks) -> Loop<crate::live::LiveApp, crate::live::LiveHooks> {
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        Loop::new(Arc::new(CountsBackground::default()), options, program, hooks)
+    }
+
+    #[cfg(feature = "live")]
+    pub(crate) fn parts_of<A: App, H: Hooks<A>>(app: &mut Loop<A, H>) -> (&mut Program<A>, &mut H) {
+        (&mut app.ui.program, &mut app.hooks)
+    }
+
+    #[cfg(feature = "live")]
+    pub(crate) fn press_key<A: App, H: Hooks<A>>(app: &mut Loop<A, H>, key: gogo_ui::Key) {
+        app.key(key, Mods::NONE);
+    }
+
+    /// What `hooks` build at a GPU's start, on this thread. `None`, and a line
+    /// that says so: there is no GPU here.
+    #[cfg(feature = "live")]
+    pub(crate) fn gpu_parts<G: GpuStartHooks>(hooks: &mut G) -> Option<G::Parts> {
+        let opts = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
+        let surface = StartSurface::Made(None, PhysicalSize::new(64, 64));
+        match Loop::<(), NoHooks>::create_gfx_core(gpu_start::instance(None, gpu_start::GlDebugCalls::On), surface, &opts, Instant::now(), hooks) {
+            GpuStart::Ready(_, parts) => Some(parts),
+            _ => {
+                eprintln!("SKIP: no GPU: what a project's hooks build with it was not tried");
+                None
+            }
+        }
+    }
+
+    #[cfg(feature = "live")]
+    pub(crate) fn hand_gpu_parts<A: App, H: Hooks<A>>(app: &mut Loop<A, H>, parts: PartsOf<A, H>) {
+        app.with_hooks(|hooks, cx| hooks.gpu_ready(cx, parts));
+    }
+
     /// A GPU start that builds no parts of an app's own.
     pub(super) struct NoParts;
 
@@ -4254,9 +4310,14 @@ pub(crate) mod tests {
     #[cfg(feature = "live")]
     #[test]
     fn a_frame_shows_what_a_panic_in_live_code_said() {
-        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
-        let mut app: Loop<crate::live::LiveApp, crate::NoHooks> = Loop::new(Arc::new(CountsBackground::default()), options, crate::live::tests::program_that_panicked(), crate::NoHooks);
+        let mut app = live_loop(crate::live::tests::program_that_panicked(), crate::live::LiveHooks::none());
+        // Nothing goes in while the GPU starts.
+        let (_gpu_thread, gfx_rx) = mpsc::channel();
+        app.gfx_rx = Some(gfx_rx);
+        app.debug_redraw();
         assert!(app.ui.program.panic_layer().is_none());
+
+        app.gfx_rx = None;
         app.debug_redraw();
         assert!(app.ui.program.panic_layer().is_some());
     }

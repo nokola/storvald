@@ -9,7 +9,7 @@
 //! that id: one `Vec` index and one branch per read, no hashing, no
 //! allocation — loads allocate, reads never.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::page::{KeyId, NO_KEY, NO_STR, Page, StrId, Value};
 
@@ -28,14 +28,37 @@ pub struct Keys {
     /// which of two files to fix.
     pub origins: Vec<String>,
     index: HashMap<String, KeyId>,
+    /// The keys of the build before this one that none of this build's pages
+    /// named so far (`crate::kept_numbers`).
+    gone: HashSet<KeyId>,
 }
 
 impl Keys {
+    /// The texts of the build before, (name, English) by id: a name keeps its
+    /// id, and its English is what this build's first page says.
+    pub(crate) fn keeping(texts: Vec<(String, String)>) -> Keys {
+        let mut keys = Keys::default();
+        for (name, english) in texts {
+            let _ = keys.intern(&name, &english, "");
+        }
+        keys.gone = (0..keys.names.len()).map(KeyId::from_index).collect();
+        keys
+    }
+
+    /// Whether `id` is of the build before, and no page of this one names it.
+    pub(crate) fn is_gone(&self, id: KeyId) -> bool {
+        self.gone.contains(&id)
+    }
+
     /// The id for `name`, new or existing. `Err((previous English, its
     /// origin))` when the name already carries a different English string
     /// (G8001) — the id is still assigned, the caller reports.
     pub fn intern(&mut self, name: &str, english: &str, origin: &str) -> Result<KeyId, (String, String)> {
         if let Some(&id) = self.index.get(name) {
+            if !self.gone.is_empty() && self.gone.remove(&id) {
+                self.english[id] = english.to_string();
+                self.origins[id] = origin.to_string();
+            }
             let prev = &self.english[id];
             return if prev == english { Ok(id) } else { Err((prev.clone(), self.origins[id].clone())) };
         }

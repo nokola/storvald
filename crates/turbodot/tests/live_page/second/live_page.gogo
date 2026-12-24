@@ -1,0 +1,34 @@
+// `first/live_page.gogo` after an edit: a picture, a widget and a text above
+// all others, and no `below` any more.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+// Steps a number; its code keeps it.
+widget Stepper {
+    code crate::live::tests::new_nodes::second::Stepper
+    signal changed(i32)
+    Row spacing=8 {
+        Button plus text="+"/_, width=40, height=30, on:activate=StepUp
+        Label count text="", width=40, height=30
+    }
+}
+
+View live_page {
+    Column spacing=4, padding=8 {
+        Image night source="res://tests/live_page/moon.png", size=hug
+        Label title text="Title"/title
+        Stepper bonus on:changed=Stepped
+        Input name_field width=200, height=30
+        Stepper steps on:changed=Stepped
+        List cards width=200, height=60 {
+            empty { }
+            repeat card by $item.key { ListItem { Row height=30 { Stepper lives on:changed=LivesChanged; Label words text=$item.key, height=30 } } }
+        }
+        ChildPage side width=200, height=60
+        Surface drawn draw=picture, width=40, height=40
+        Image sky source="res://tests/live_page/star.png", size=hug
+        Label words text="Words"/words
+    }
+}

@@ -4,6 +4,7 @@
 //! ```text
 //!   Storvald                                rinko run --talk <folder>
 //!   LiveRun  -- "start_again", "stop" -->   starts the program, changes it,
+//!            -- {"set_text":{…}} ------->   shows a page as it is typed,
 //!     Said  <-- {"changed":{…}} ---------   says what happens, a line each
 //!     GuestBox <---- its pictures ------    the program
 //! ```
@@ -20,6 +21,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::{Value, json};
 use turbodot::inside::{Guest, GuestBox, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
@@ -437,10 +439,29 @@ impl LiveRun {
         self.app = GuestBox::new(NAMES.app);
     }
 
-    fn ask(&self, words: &str) {
+    /// The file `file` of the project says `text`, which nobody saved yet, and
+    /// the running program shows it. `None`: it says what is on the disk again.
+    /// Rinko keeps it for a program that starts again.
+    ///
+    /// Does nothing for a file of another project.
+    pub fn tell_text(&self, file: &Path, text: Option<&str>) {
+        let Ok(place) = file.strip_prefix(&self.project) else { return };
+        let file: String = self.on_disk.join(place).display().to_string();
+        self.send(&match text {
+            Some(text) => json!({ "set_text": { "file": file, "text": text } }),
+            None => json!({ "forget_text": { "file": file } }),
+        });
+    }
+
+    fn ask(&self, word: &str) {
+        self.send(&json!(word));
+    }
+
+    /// Tells Rinko one line.
+    fn send(&self, ask: &Value) {
         if let Some(to_rinko) = &mut *self.talk.to_rinko() {
             // An error: Rinko has ended, and the run says so.
-            let _ = writeln!(to_rinko, "{words:?}").and_then(|()| to_rinko.flush());
+            let _ = writeln!(to_rinko, "{ask}").and_then(|()| to_rinko.flush());
         }
     }
 }

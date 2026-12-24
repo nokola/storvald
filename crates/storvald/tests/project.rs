@@ -658,7 +658,7 @@ fn a_list_left_open_is_there_in_the_first_frame() {
     write(&folder, "docs/todo-menu.md", "- DONE a\n");
     write(&folder, ".claude/rules/ai/levels.md", "# Levels");
     write(&home, "rules/human/words.md", "# Words");
-    let start = || Start { data_folder: Some(data.clone()), claude_folder: Some(home.clone()), ..Start::default() };
+    let start = || Start { data_folder: Some(data.clone()), claude_folder: Some(home.clone()), longest_wait: LONG_WAIT, ..Start::default() };
     let mut program: Program<AppState> = opened_with(&folder, start());
     let group = |name: &str| RowKey::Group(name.to_string());
     // The project has rules alone, and Claude's alone: they open with it.

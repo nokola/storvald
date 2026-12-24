@@ -13,9 +13,9 @@ use gogo_ui::input::{Buttons, EventKind, Input, Key, Mods, Phase, Touch};
 use gogo_ui::layout::{FixedAdvance, RectEpx};
 use gogo_ui::page::{Action, ArrangementId, Kind, NodeId};
 use gogo_ui::prop;
-use gogo_ui::reload::{Reloader, ShapeChange, Why};
+use gogo_ui::reload::{self, Reloader, ShapeChange, Why};
 use gogo_ui::runtime::{Item, ItemValue, Runtime, SELECTED};
-use gogo_ui::{Epx, ItemKey, KeptFrame, Page, PointEpx, StaticPage};
+use gogo_ui::{Epx, ItemKey, KeptFrame, NewNumbers, Page, PointEpx, Rows, StaticPage};
 use reload_kit::{Kit, build};
 
 const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 600.0);
@@ -547,3 +547,185 @@ fn the_reasons_name_the_box() {
     assert!(widget.to_string().contains("`size` is another widget now (SliderPhone -> SliderBig)"), "{widget}");
 }
 
+
+impl Shown {
+    /// Saves `text`, and the program's code comes anew with it: the page has
+    /// the numbers of the new compile, as the code's new `NAMES` do. Before
+    /// the next frame, as the code then writes what it shows.
+    fn save_with_code(&mut self, text: &str) -> NewNumbers {
+        self.kit.save("page.gogo", text);
+        let fresh: Page = self.kit.recompile("page.gogo").expect("the file compiles");
+        reload::renumber(&mut self.page, &mut self.rt, &mut self.input, fresh)
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        self.page.find(name).unwrap_or_else(|| panic!("no `{name}` on the page"))
+    }
+
+    fn key(&mut self, key: Key) {
+        self.input.key(&mut self.page, &mut self.rt, self.kept.frame(), &FixedAdvance, key, Mods::NONE);
+        self.frame();
+    }
+
+    /// The titles of the rows of `tasks`, as they show.
+    fn titles(&self) -> Vec<String> {
+        self.rt.items(&self.page, self.node("tasks")).iter().map(|row| self.page.descendants(*row).map(|node| self.text(node)).find(|text| !text.is_empty()).unwrap_or_default().to_string()).collect()
+    }
+}
+
+/// One of each control that holds something of the person's or of the code's.
+const EVERYTHING: &str = r#"View root {
+    Column col {
+        Label title text="Title"/_
+        Input field width=200, height=24
+        Slider size width=100, height=20, value=1
+        choice mode value=one, on:change=ModeChanged { Row { Radio one text="One"/_; Radio two text="Two"/_ } }
+        Tabs views on:change=ViewPicked { layout Row { Tab code { Label text="Code"/_ }; Tab picture { Label text="Picture"/_ } } }
+        Tree files width=200, height=60 {
+            TreeItem src level=0 { Label text="src"/_, height=20 }
+            TreeItem main level=1, leaf=true { Label text="main"/_, height=20 }
+        }
+        List picker width=200, height=60, select=one {
+            empty { }
+            repeat tasks by $item.id { ListItem { Label title text=$item.title, height=20 } }
+        }
+        repeat meters capacity=2 { Row meter height=5 { Label cap text="x"/_ } }
+        Dock work width=300, height=100 {
+            template Tab $title="" { Label text=$title }
+            layout Row { Pane left title="Left"/_ { Label l text="l"/_ }; Pane right title="Right"/_ { Label r text="r"/_ } }
+        }
+    }
+}
+"#;
+
+/// Boxes come before, between and inside the controls, one moves into another
+/// box, and the program's code comes anew with the file: what the person typed,
+/// picked, opened and scrolled is where it was, and so is what code wrote.
+#[test]
+fn new_code_finds_the_page_as_the_person_left_it() {
+    let mut shown = Shown::new(EVERYTHING);
+    shown.rt.set_items(&mut shown.page, shown.kit.page("page.gogo").find("tasks").unwrap(), &(1..=6).map(|id| task(id, &format!("task {id}"))).collect::<Vec<Item>>()).unwrap();
+    let meters: NodeId = shown.node("meters");
+    shown.rt.set_count(&mut shown.page, meters, 2);
+    let title: NodeId = shown.node("title");
+    shown.rt.set_text(&mut shown.page, title, "From code");
+    shown.frame();
+    let cap: NodeId = shown.page.children(shown.rt.items(&shown.page, meters)[1]).next().unwrap();
+    shown.rt.set_text(&mut shown.page, cap, "second");
+    shown.rt.set_prop(shown.node("size"), prop::VALUE, 0.25);
+    for name in ["two", "picture"] {
+        shown.click(shown.node(name));
+    }
+    let (files, picker, left): (NodeId, NodeId, NodeId) = (shown.node("files"), shown.node("picker"), shown.node("left"));
+    shown.rt.set_opened_keys(&shown.page, files, &[ItemKey::Str("src".to_string())]);
+    shown.rt.set_selected(&shown.page, picker, &[ItemKey::Int(4)]).unwrap();
+    shown.rt.scroll[picker] = PointEpx::new(0.0, 45.0);
+    shown.rt.set_visible(&mut shown.page, left, false);
+    shown.click(shown.node("field"));
+    for key in [Key::Char('a'), Key::Char('b'), Key::Left] {
+        shown.key(key);
+    }
+    let field: NodeId = shown.node("field");
+    assert_eq!((shown.text(field), shown.rt.caret), ("ab", Some((field, 1))));
+
+    let edited: String = EVERYTHING
+        .replace("        Label title", "        Button new text=\"New\"/_, on:activate=New\n        Label title")
+        .replace("        Input field width=200, height=24\n", "        Panel plate { Row { Label hint text=\"Name\"/_; Input field width=200, height=24 } }\n")
+        .replace("Radio one", "Radio zero text=\"Zero\"/_; Radio one")
+        .replace("Tab code", "Tab start { Label text=\"Start\"/_ }; Tab code")
+        .replace("            TreeItem main", "            TreeItem lib level=1, leaf=true { Label text=\"lib\"/_, height=20 }\n            TreeItem main")
+        .replace("ListItem { Label title", "ListItem { Rectangle dot width=4, height=4; Label title")
+        .replace("Row meter height=5 { ", "Row meter height=5 { Rectangle width=2, height=2; ")
+        .replace("Pane left", "Pane top title=\"Top\"/_ { Label t text=\"t\"/_ }; Pane left");
+    let numbers: NewNumbers = shown.save_with_code(&edited);
+    shown.frame();
+
+    let field_now: NodeId = shown.node("field");
+    assert_ne!(field, field_now, "the test moves numbers");
+    assert_eq!(numbers.of(field), Some(field_now));
+    assert_eq!((shown.text(field_now), shown.rt.caret, shown.input.focused()), ("ab", Some((field_now, 1)), Some(field_now)));
+    assert_eq!(shown.text(shown.node("title")), "From code");
+    assert_eq!(shown.kept.look().get(&shown.page, shown.node("size"), prop::VALUE), Some(0.25));
+    let has = |name: &str| -> bool { shown.rt.has(shown.node(name), SELECTED) };
+    assert_eq!(["zero", "one", "two", "start", "code", "picture"].map(has), [false, false, true, false, false, true]);
+    let shows = |name: &str| -> bool { shown.rect(shown.node(name)).h > Epx::ZERO && !shown.kept.look().gone(&shown.page, shown.node(name)) };
+    assert_eq!(["lib", "main", "left", "top"].map(shows), [true, true, false, true]);
+    let picker: NodeId = shown.node("picker");
+    assert_eq!(shown.titles(), (1..=6).map(|id| format!("task {id}")).collect::<Vec<String>>());
+    assert_eq!((shown.rt.scroll[picker].y, shown.rt.selected_keys(&shown.page, picker)), (Epx(45.0), vec![ItemKey::Int(4)]));
+    let meters: Vec<NodeId> = shown.rt.items(&shown.page, shown.node("meters"));
+    assert_eq!(numbers.of(cap), shown.page.children(meters[1]).nth(1), "a row's node is found by its name in the row");
+    assert_eq!(shown.text(shown.page.children(meters[1]).nth(1).unwrap()), "second");
+
+    // The keyboard and the pointer go on with what is there now.
+    shown.key(Key::Char('c'));
+    assert_eq!(shown.text(shown.node("field")), "acb");
+    assert_eq!(shown.click(shown.node("new")).as_deref(), Some("New"));
+}
+
+/// The file watch is quicker than the compiler of the code: the page shows the
+/// save already, with the old code's numbers, when the new code comes.
+#[test]
+fn new_code_takes_over_a_page_that_shows_the_save_already() {
+    let mut shown = Shown::new(LIST);
+    let (tasks, sliders): (NodeId, NodeId) = (shown.code("tasks"), shown.code("sliders"));
+    shown.rt.set_items(&mut shown.page, tasks, &[task(1, "one"), task(2, "two")]).unwrap();
+    shown.rt.set_count(&mut shown.page, sliders, 2);
+    let caption: NodeId = shown.page.children(shown.rt.items(&shown.page, sliders)[1]).next().unwrap();
+    shown.rt.set_text(&mut shown.page, caption, "from code");
+    let edited: String = LIST.replace("        List picker", "        Button add text=\"Add\"/_, on:activate=Add\n        List picker");
+    assert_eq!(shown.save(&edited), Ok(true));
+    let add: NodeId = shown.node("add");
+    let before: Vec<Draw> = shown.draws.clone();
+
+    let numbers: NewNumbers = shown.save_with_code(&edited);
+    shown.frame();
+    assert_eq!(shown.draws, before, "the same picture");
+    let built_anew: Page = shown.kit.recompile("page.gogo").unwrap();
+    assert_eq!((numbers.of(add), shown.page.find("add")), (built_anew.find("add"), built_anew.find("add")), "the numbers of the new code");
+    assert_eq!(shown.titles(), ["one", "two"]);
+    assert_eq!(numbers.of(caption).map(|caption| shown.text(caption).to_string()).as_deref(), Some("from code"));
+}
+
+/// The struct of a row's widgets holds the numbers of that row. With another
+/// part in the row each row is made again elsewhere, and so is its struct.
+#[test]
+fn a_rows_struct_is_made_again_with_its_row() {
+    let mut shown = Shown::new(LIST);
+    let tasks: NodeId = shown.code("tasks");
+    shown.rt.set_items(&mut shown.page, tasks, &[task(1, "one"), task(2, "two")]).unwrap();
+    let mut rows: Rows<NodeId> = Rows::new();
+    rows.sync(&mut shown.page, &mut shown.rt, tasks, |_, root| root, |_, _, _| {});
+    let before: Vec<NodeId> = rows.to_vec();
+    shown.save_with_code(&LIST.replace("Label title text=$item.title, height=20", "Label title text=$item.title, height=20; Label more text=\"more\"/_, height=20"));
+    let tasks: NodeId = shown.node("tasks");
+    rows.sync(&mut shown.page, &mut shown.rt, tasks, |_, root| root, |_, _, _| {});
+    assert_eq!(rows.to_vec(), shown.rt.items(&shown.page, tasks));
+    assert_ne!(rows.to_vec(), before);
+}
+
+/// A row that shows a field its items do not have is left for the code to fill.
+/// The List stays at its scroll place, with its picked row.
+#[test]
+fn rows_that_do_not_fit_wait_for_the_new_code() {
+    let mut shown = Shown::new(LIST);
+    let (tasks, picker): (NodeId, NodeId) = (shown.code("tasks"), shown.code("picker"));
+    let items: Vec<Item> = (1..=20).map(|id| task(id, &format!("task {id}"))).collect();
+    shown.rt.set_items(&mut shown.page, tasks, &items).unwrap();
+    shown.rt.set_selected(&shown.page, picker, &[ItemKey::Int(9)]).unwrap();
+    shown.rt.scroll[picker] = PointEpx::new(0.0, 100.0);
+    shown.frame();
+    shown.save_with_code(&LIST.replace("Label head", "Label sub text=\"All\"/_\n        Label head").replace("Label title text=$item.title, height=20", "Label title text=$item.title, height=20; Label note text=$item.note, height=20"));
+    assert!(shown.titles().is_empty());
+    let with_notes: Vec<Item> = items.iter().cloned().map(|item| match item {
+        Item::Record(mut fields) => {
+            fields.push(("note".to_string(), ItemValue::Str("noted".to_string())));
+            Item::Record(fields)
+        }
+        other => other,
+    }).collect();
+    let (tasks, picker): (NodeId, NodeId) = (shown.node("tasks"), shown.node("picker"));
+    shown.rt.set_items(&mut shown.page, tasks, &with_notes).unwrap();
+    shown.frame();
+    assert_eq!((shown.titles().len(), shown.rt.scroll[picker].y, shown.rt.selected_keys(&shown.page, picker)), (20, Epx(100.0), vec![ItemKey::Int(9)]));
+}

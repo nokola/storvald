@@ -21,6 +21,11 @@ use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
 use crate::{tools, written};
 
+/// Set for a build script whose files go into a program that runs. A script
+/// that numbers things for its program keeps the numbers of its last run then:
+/// the program holds some of them in its values (`turbodot::build::pages`).
+const IS_PROGRAM_RUNNING: &str = "RINKO_IS_PROGRAM_RUNNING";
+
 /// Set for rustc's stand-in (`skip_checks`).
 const SKIPS_CHECKS: &str = "RINKO_SKIPS_CHECKS";
 
@@ -297,7 +302,7 @@ impl Script {
         let program: &PathBuf = self.program.as_ref().ok_or("cargo did not say where the build script is")?;
         let ran_for: Option<SystemTime> = self.watched_time();
         let mut command = Command::new(program);
-        command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder)?);
+        command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder)?).env(IS_PROGRAM_RUNNING, "1");
         let output = command.output().map_err(|why| format!("the build script did not start: {why}"))?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());

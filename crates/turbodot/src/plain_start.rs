@@ -69,6 +69,19 @@ pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), S
 ///
 /// Returns as `start` does.
 pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hooks: impl Hooks<A>) -> Result<(), String> {
+    // As in `start`.
+    #[cfg(feature = "live")]
+    {
+        crate::live::start_with_hooks(options, program, hooks)
+    }
+    #[cfg(not(feature = "live"))]
+    run_in_window(options, program, hooks)
+}
+
+/// Makes the window and its loop, and runs `program` in it until it closes.
+///
+/// Returns as `start` does.
+pub(crate) fn run_in_window<A: App>(options: StartOptions, program: Program<A>, hooks: impl Hooks<A>) -> Result<(), String> {
     if cfg!(target_os = "android") {
         let _ = (options, program, hooks);
         return Err("on Android an app starts from its `android_main`, with `turbodot::start_on_android`".to_string());
@@ -196,4 +209,21 @@ pub fn app_data_dir(title: &str) -> PathBuf {
         var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local").join("share")))
     };
     base.unwrap_or_else(std::env::temp_dir).join(name)
+}
+
+/// The folder a program that runs live (`rinko run`) may keep its files in, in
+/// the project's `target`: `target/rinko/player/<package>/data`. Every live run
+/// has the same one. `None`: the program does not run live.
+///
+/// Needed by a program that is in use while its code is worked on: in
+/// `app_data_dir` the two would write over each other's files.
+///
+/// Returns the folder; the caller makes it.
+#[cfg(not(target_os = "android"))]
+pub fn live_data_dir() -> Option<PathBuf> {
+    if !cfg!(feature = "live") {
+        return None;
+    }
+    // Rinko's folder for this package's program, which it never empties.
+    Some(std::env::current_exe().ok()?.parent()?.join("data"))
 }

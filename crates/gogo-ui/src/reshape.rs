@@ -21,10 +21,15 @@
 
 use std::collections::HashMap;
 
-use crate::page::{AnimTrack, AutoDriver, Behavior, Kind, NO_CHOICE, NO_NODE, Node, NodeId, Page, SubtreeEnd, Transition, ValueFollow, When};
+#[cfg(feature = "hot-reload")]
+use crate::new_numbers::NewNumbers;
+#[cfg(feature = "hot-reload")]
+use crate::page::{NO_CHOICE, StaticReshaped};
+use crate::page::{AnimTrack, AutoDriver, Behavior, Kind, NO_NODE, Node, NodeId, Page, SubtreeEnd, Transition, ValueFollow, When};
 use crate::reload::ShapeChange;
 
 /// What a page keeps when its nodes are not numbered in the file's order.
+#[cfg_attr(not(feature = "hot-reload"), allow(dead_code))]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Reshaped {
     /// The children of every node, one run a node: `Node::children` is a
@@ -41,20 +46,31 @@ pub(crate) struct Reshaped {
     ///
     /// Needed so a node that comes back, when the person undoes an edit,
     /// takes the number the program's code knows it by.
-    gone: Vec<Gone>,
+    pub(crate) gone: Vec<Gone>,
     /// Where the next copy of a template lands; `None` = after the last node
     /// (`Page::land_next_row_at`).
     pub(crate) next_row: Option<NodeId>,
+    /// The free numbers for nodes the file gains: the first, and one past the
+    /// last (`Page::leave_room`). Rows come after them.
+    pub(crate) room: (u32, u32),
 }
 
-#[derive(Clone, Debug)]
-struct Gone {
-    node: NodeId,
-    kind: Kind,
-    name: String,
+/// A node with a name that the file had once.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Gone {
+    pub(crate) node: NodeId,
+    pub(crate) kind: Kind,
+    pub(crate) name: String,
 }
 
+#[cfg(feature = "hot-reload")]
 impl Reshaped {
+    /// As a build wrote it, for its page.
+    pub(crate) fn from_static(built: &StaticReshaped) -> Reshaped {
+        let gone: Vec<Gone> = built.gone.iter().map(|(node, kind, name)| Gone { node: *node, kind: *kind, name: name.to_string() }).collect();
+        Reshaped { children: built.children.to_vec(), order: built.order.to_vec(), places: places_of(built.order), gone, next_row: None, room: (0, 0) }
+    }
+
     /// Lists the children of a copy that lies `delta` ids after its
     /// template. Returns the copy's `Node::children`.
     pub(crate) fn copy_children(&mut self, (first, count): (u32, u32), delta: u32) -> (u32, u32) {
@@ -66,6 +82,54 @@ impl Reshaped {
         (at, count)
     }
 }
+
+#[cfg(feature = "hot-reload")]
+impl Page {
+    /// Leaves `count` numbers free for nodes the page's file gains while the
+    /// page runs. The rows made from here on come after them.
+    ///
+    /// Needed by a host whose code is made anew with the file: that code names
+    /// a new node by the number after all of the file's, and with a row there,
+    /// all rows would get other numbers.
+    ///
+    /// Gotcha: a runtime made before this does not know the new places.
+    pub fn leave_room(&mut self, count: usize) {
+        let first: usize = self.nodes.len();
+        let all: usize = first + count;
+        if let Some(reshaped) = &mut self.reshaped {
+            self.nodes.resize(all, FREE_PLACE);
+            reshaped.order.extend((first..all).map(NodeId::from_index));
+            reshaped.places.extend(first as u32..all as u32);
+        } else {
+            let numbers: Vec<NodeId> = self.node_ids().collect();
+            let (page, reshaped): (Page, Reshaped) = renumbered(std::mem::take(self), &numbers, all, Vec::new());
+            *self = Page { reshaped: Some(Box::new(reshaped)), ..page };
+        }
+        if let Some(reshaped) = &mut self.reshaped {
+            reshaped.room = (first as u32, all as u32);
+        }
+    }
+
+    /// Leaves the places free that `old`, the page this one takes the place of,
+    /// has for its rows, and what is left of its room.
+    pub(crate) fn leave_room_of(&mut self, old: &Page) {
+        let Some((from, until)) = old.reshaped.as_ref().map(|reshaped| reshaped.room).filter(|(_, until)| *until != 0) else { return };
+        let first: usize = self.nodes.len();
+        if first > until as usize {
+            // The rows get other numbers, with as much room before them.
+            return self.leave_room((until - from) as usize);
+        }
+        self.leave_room(old.nodes.len() - first);
+        if let Some(reshaped) = &mut self.reshaped {
+            reshaped.room = (first as u32, until);
+        }
+    }
+}
+
+/// A place no node of the file has. It is like a hidden Check
+/// (`Page::task_templates`): the page's, and in no node's children, so it never
+/// shows.
+const FREE_PLACE: Node = Node { parent: ROOT, ..Node::EMPTY };
 
 impl Page {
     /// The nodes the file declares, the root first, a parent before what it
@@ -95,6 +159,15 @@ impl Page {
 
 const ROOT: NodeId = NodeId::new(0);
 
+/// The place of each number in `order`, which has them all.
+fn places_of(order: &[NodeId]) -> Vec<u32> {
+    let mut places: Vec<u32> = vec![0; order.len()];
+    for (at, node) in order.iter().enumerate() {
+        places[node.index()] = at as u32;
+    }
+    places
+}
+
 /// Whether the file gave the node this name, so it names the same node after
 /// any edit. A name with a `#` counts instances with no name, from the top of
 /// the file: another one takes it when a line is added above.
@@ -120,6 +193,7 @@ fn is_held_by_code(kind: Kind) -> bool {
     }
 }
 
+#[cfg(feature = "hot-reload")]
 /// Whether the program finds nodes of this kind by looking for them, named or
 /// not: it draws in them, sets a page into them, or makes their rows.
 fn is_held_with_no_name(kind: Kind) -> bool {
@@ -132,6 +206,7 @@ fn is_held_with_no_name(kind: Kind) -> bool {
 ///
 /// Returns `Err` naming the first change the program's code would not hold
 /// for.
+#[cfg(feature = "hot-reload")]
 pub(crate) fn numbered_as(old: &Page, mut fresh: Page) -> Result<Page, ShapeChange> {
     // A file of styles and widgets compiles, and shows nothing.
     if old.nodes.is_empty() || fresh.nodes.is_empty() {
@@ -142,23 +217,84 @@ pub(crate) fn numbered_as(old: &Page, mut fresh: Page) -> Result<Page, ShapeChan
     fresh.attach_task_tail();
     let mut same: SameNodes<'_> = SameNodes::new(old, &fresh);
     same.match_names()?;
-    same.match_places();
+    same.match_places(false);
     same.match_templates()?;
     same.check()?;
     let numbers: Vec<NodeId> = same.numbers();
     same.check_menus(&numbers)?;
     let gone: Vec<Gone> = same.gone(&numbers);
-    let count: usize = numbers.iter().map(|node| node.index() + 1).max().unwrap_or(0).max(old.nodes.len());
-    let shown: Page = renumbered(fresh, &numbers, count, gone);
+    let count: usize = count_of(&numbers).max(old.nodes.len());
+    let room: (u32, u32) = same.room_left(&numbers);
+    let (mut shown, mut reshaped): (Page, Reshaped) = renumbered(fresh, &numbers, count, gone);
+    reshaped.room = room;
+    shown.reshaped = Some(Box::new(reshaped));
     same_docks(old, &shown)?;
     crate::reload::same_backdrop(old, &shown)?;
     Ok(shown)
+}
+
+/// The number each node of `old` has on `fresh`, a new compile of its file that
+/// the program's new code was made with: that code knows those, so `fresh`
+/// keeps them, and what `old` shows is brought to them.
+///
+/// Nothing is refused: a node of another kind than before is a new one.
+#[cfg(feature = "hot-reload")]
+pub(crate) fn new_numbers(old: &Page, fresh: &Page) -> NewNumbers {
+    let mut same: SameNodes<'_> = SameNodes::new(old, fresh);
+    if !old.nodes.is_empty() && !fresh.nodes.is_empty() {
+        same.is_code_new = true;
+        // Code that is new refuses nothing.
+        let _ = same.match_names();
+        same.match_places(false);
+        same.match_rows();
+    }
+    NewNumbers::new(same.fresh_of)
+}
+
+/// The numbers a build gives the nodes of `fresh`, a new compile of the file
+/// that `old` is of, for a program that runs: a node of before keeps the number
+/// it has in `numbers` (by place in `old`), and one that is new gets the next
+/// after the `count` there were. The program's code is made with the build, so
+/// nothing is refused. `gone`: the nodes with a name that were gone before.
+///
+/// Returns them by place in `fresh`, and the nodes with a name that are gone
+/// now.
+pub(crate) fn numbers_after(old: &Page, numbers: &[NodeId], count: usize, gone: &[Gone], fresh: &Page) -> (Vec<NodeId>, Vec<Gone>) {
+    let mut same: SameNodes<'_> = SameNodes::new(old, fresh);
+    if !old.nodes.is_empty() && !fresh.nodes.is_empty() {
+        same.is_code_new = true;
+        // Code that is new refuses nothing.
+        let _ = same.match_names();
+        same.match_places(false);
+        same.match_equal_templates();
+    }
+    let mut next: usize = count;
+    let given: Vec<NodeId> = (0..fresh.nodes.len()).map(NodeId::from_index).map(|node| {
+        if same.old_of[node] != NO_NODE {
+            return numbers[same.old_of[node].index()];
+        }
+        let name: &str = fresh.str(fresh.nodes[node].name);
+        // A template is one run of numbers, so none of it comes back alone.
+        let back: Option<&Gone> = gone.iter().find(|gone| gone.name == name && !same.is_in_fresh_template[node.index()]);
+        back.map_or_else(|| { next += 1; NodeId::from_index(next - 1) }, |back| back.node)
+    }).collect();
+    let mut gone_now: Vec<Gone> = gone.iter().filter(|gone| !given.contains(&gone.node)).cloned().collect();
+    gone_now.extend(same.gone_since().map(|gone| Gone { node: numbers[gone.node.index()], ..gone }));
+    (given, gone_now)
+}
+
+/// How many numbers there are when the nodes have `numbers`.
+pub(crate) fn count_of(numbers: &[NodeId]) -> usize {
+    numbers.iter().map(|node| node.index() + 1).max().unwrap_or(0)
 }
 
 /// Which node of the page is which node of the saved file.
 struct SameNodes<'a> {
     old: &'a Page,
     fresh: &'a Page,
+    /// The program's code was made with `fresh`: whatever it holds of a node,
+    /// it is right.
+    is_code_new: bool,
     /// For each node of the file, the node of the page; `NO_NODE` for one it
     /// does not have.
     old_of: Vec<NodeId>,
@@ -170,7 +306,7 @@ struct SameNodes<'a> {
 
 impl<'a> SameNodes<'a> {
     fn new(old: &'a Page, fresh: &'a Page) -> SameNodes<'a> {
-        SameNodes { old, fresh, old_of: vec![NO_NODE; fresh.nodes.len()], fresh_of: vec![NO_NODE; old.nodes.len()], is_in_old_template: old.nodes_in_templates(), is_in_fresh_template: fresh.nodes_in_templates() }
+        SameNodes { old, fresh, is_code_new: false, old_of: vec![NO_NODE; fresh.nodes.len()], fresh_of: vec![NO_NODE; old.nodes.len()], is_in_old_template: old.nodes_in_templates(), is_in_fresh_template: fresh.nodes_in_templates() }
     }
 
     fn pair(&mut self, old: NodeId, fresh: NodeId) {
@@ -197,6 +333,9 @@ impl<'a> SameNodes<'a> {
             }
             // Taken out of the table: a second node by the name is another.
             if let Some(was) = by_name.remove(fresh.str(fresh.nodes[node].name)) {
+                if self.is_code_new && !is_of_one_control(old, was, fresh, node) {
+                    continue;
+                }
                 self.compare_pair(was, node)?;
                 self.pair(was, node);
             }
@@ -206,19 +345,20 @@ impl<'a> SameNodes<'a> {
 
     /// The nodes with no name of their own: the first one left of the same
     /// kind, among the children of the same parent. In the file's order, a
-    /// parent before what it holds.
-    fn match_places(&mut self) {
+    /// parent before what it holds. `is_in_rows`: those in the template of a
+    /// repeat, instead of all others.
+    fn match_places(&mut self, is_in_rows: bool) {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         for parent in fresh.declared_nodes() {
             let was: NodeId = self.old_of[parent];
-            if was == NO_NODE || self.is_in_fresh_template[parent.index()] {
+            if was == NO_NODE || self.is_in_fresh_template[parent.index()] != is_in_rows {
                 continue;
             }
             for child in fresh.children(parent) {
-                if self.old_of[child] != NO_NODE || self.is_in_fresh_template[child.index()] || is_own_name(fresh.str(fresh.nodes[child].name)) {
+                if self.old_of[child] != NO_NODE || self.is_in_fresh_template[child.index()] != is_in_rows || is_own_name(fresh.str(fresh.nodes[child].name)) {
                     continue;
                 }
-                let found: Option<NodeId> = old.children(was).find(|had| self.fresh_of[*had] == NO_NODE && !self.is_in_old_template[had.index()] && !is_own_name(old.str(old.nodes[*had].name)) && is_alike(old, *had, fresh, child));
+                let found: Option<NodeId> = old.children(was).find(|had| self.fresh_of[*had] == NO_NODE && self.is_in_old_template[had.index()] == is_in_rows && !is_own_name(old.str(old.nodes[*had].name)) && is_alike(old, *had, fresh, child));
                 if let Some(had) = found {
                     self.pair(had, child);
                 }
@@ -229,21 +369,75 @@ impl<'a> SameNodes<'a> {
     /// The template of a repeat is the same as a whole, or refused: each row
     /// is a copy of it, and the program's code finds a row's parts by their
     /// place in it (`RepeatNames::at`).
+    #[cfg(feature = "hot-reload")]
     fn match_templates(&mut self) -> Result<(), ShapeChange> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         for repeat in &fresh.repeats {
             let was: NodeId = self.old_of[repeat.node];
             let Some(had) = old.repeats.iter().find(|had| had.node == was) else { continue };
-            let (from, to) = (old.template_nodes(had.template), fresh.template_nodes(repeat.template));
-            if from.len() != to.len() || from.clone().zip(to.clone()).any(|(a, b)| !is_alike(old, a, fresh, b)) {
+            if !self.match_template(had.template, repeat.template)? {
                 return Err(ShapeChange::Row { repeat: fresh.str(fresh.nodes[repeat.node].name).to_string() });
             }
-            for (a, b) in from.zip(to) {
-                self.compare_pair(a, b)?;
-                self.pair(a, b);
+        }
+        self.match_checks();
+        Ok(())
+    }
+
+    /// Pairs the nodes of the hidden Checks a text's tasks are copied from.
+    fn match_checks(&mut self) {
+        let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
+        for (had, is) in old.task_templates.iter().zip(&fresh.task_templates) {
+            let _ = self.match_template(*had, *is);
+        }
+    }
+
+    /// Pairs the nodes of the templates that are the same as a whole. One that
+    /// holds other nodes than before is new as a whole: its nodes must have one
+    /// run of numbers.
+    fn match_equal_templates(&mut self) {
+        let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
+        for repeat in &fresh.repeats {
+            let was: NodeId = self.old_of[repeat.node];
+            if let Some(had) = old.repeats.iter().find(|had| had.node == was) {
+                let _ = self.match_template(had.template, repeat.template);
             }
         }
-        Ok(())
+        self.match_checks();
+    }
+
+    /// Pairs the nodes of `had`, a template of the page, with those of `is`,
+    /// one of the file. Returns whether they are alike: none is paired
+    /// otherwise.
+    fn match_template(&mut self, had: NodeId, is: NodeId) -> Result<bool, ShapeChange> {
+        let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
+        let (from, to) = (old.template_nodes(had), fresh.template_nodes(is));
+        if from.len() != to.len() || from.clone().zip(to.clone()).any(|(a, b)| !is_alike(old, a, fresh, b)) {
+            return Ok(false);
+        }
+        for (a, b) in from.zip(to) {
+            self.compare_pair(a, b)?;
+            self.pair(a, b);
+        }
+        Ok(true)
+    }
+
+    /// The nodes of each repeat's template, whatever it holds now: the
+    /// template itself, then what is in it by name and by place.
+    #[cfg(feature = "hot-reload")]
+    fn match_rows(&mut self) {
+        let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
+        for repeat in &fresh.repeats {
+            let was: NodeId = self.old_of[repeat.node];
+            let Some(had) = old.repeats.iter().find(|had| had.node == was) else { continue };
+            self.pair(had.template, repeat.template);
+            let by_name: HashMap<&str, NodeId> = old.template_nodes(had.template).skip(1).map(|node| (old.str(old.nodes[node].name), node)).filter(|(name, _)| is_own_name(name)).collect();
+            for node in fresh.template_nodes(repeat.template).skip(1) {
+                if let Some(was) = by_name.get(fresh.str(fresh.nodes[node].name)).copied().filter(|was| is_of_one_control(old, *was, fresh, node)) {
+                    self.pair(was, node);
+                }
+            }
+        }
+        self.match_places(true);
     }
 
     /// Whether `fresh`'s node may take the place of `old`'s in the program's
@@ -251,11 +445,11 @@ impl<'a> SameNodes<'a> {
     fn compare_pair(&self, old_node: NodeId, node: NodeId) -> Result<(), ShapeChange> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         let (was, is): (&Node, &Node) = (&old.nodes[old_node], &fresh.nodes[node]);
+        if self.is_code_new {
+            return Ok(());
+        }
         let (old_name, name): (&str, &str) = (old.str(was.name), fresh.str(is.name));
-        // A Column that turns into a Row is the same node: code knows it by
-        // its number alone.
-        let is_kind_kept: bool = was.kind == is.kind || !(is_held_by_code(was.kind) || is_held_by_code(is.kind));
-        if !is_kind_kept || without_counts(old_name) != without_counts(name) {
+        if !is_kind_kept(was.kind, is.kind) || without_counts(old_name) != without_counts(name) {
             return Err(ShapeChange::Node { index: old_node.index(), old_kind: was.kind, old_name: old_name.to_string(), new_kind: is.kind, new_name: name.to_string() });
         }
         if old.str(was.widget) != fresh.str(is.widget) {
@@ -277,6 +471,7 @@ impl<'a> SameNodes<'a> {
 
     /// Whether the program's code still holds for the nodes that are gone and
     /// for the new ones.
+    #[cfg(feature = "hot-reload")]
     fn check(&self) -> Result<(), ShapeChange> {
         let (old, fresh): (&Page, &Page) = (self.old, self.fresh);
         for node in old.declared_nodes().filter(|node| self.fresh_of[*node] == NO_NODE) {
@@ -316,9 +511,26 @@ impl<'a> SameNodes<'a> {
         if fresh.nodes[tabs].kind == Kind::Dock { ShapeChange::Dock { name: name_of(tabs) } } else { ShapeChange::Tab { tab: name_of(tab) } }
     }
 
+    /// The free numbers of the page (`Reshaped::room`), when they are enough for
+    /// the nodes the file gained.
+    #[cfg(feature = "hot-reload")]
+    fn room(&self) -> Option<(u32, u32)> {
+        let new_count: usize = self.old_of.iter().filter(|old| **old == NO_NODE).count();
+        self.old.reshaped.as_ref().map(|reshaped| reshaped.room).filter(|(first, end)| (end - first) as usize >= new_count)
+    }
+
+    /// The free numbers there are once the file's nodes have `numbers`.
+    #[cfg(feature = "hot-reload")]
+    fn room_left(&self, numbers: &[NodeId]) -> (u32, u32) {
+        let Some((first, end)) = self.room() else { return self.old.reshaped.as_ref().map_or((0, 0), |reshaped| reshaped.room) };
+        let taken: u32 = numbers.iter().map(|node| node.index() as u32 + 1).filter(|after| (first..=end).contains(after)).max().unwrap_or(first);
+        (taken, end)
+    }
+
     /// The number each node of the file gets on the page.
+    #[cfg(feature = "hot-reload")]
     fn numbers(&self) -> Vec<NodeId> {
-        let mut next: u32 = self.old.nodes.len() as u32;
+        let mut next: u32 = self.room().map_or(self.old.nodes.len() as u32, |(first, _)| first);
         let gone: &[Gone] = self.old.reshaped.as_ref().map_or(&[], |reshaped| &reshaped.gone);
         self.old_of
             .iter()
@@ -342,6 +554,7 @@ impl<'a> SameNodes<'a> {
     /// the file: a place its items read the row's item at counts from the
     /// Menu (`MenuInfo::sites`). An item moved in from a later Menu of the
     /// same row does not.
+    #[cfg(feature = "hot-reload")]
     fn check_menus(&self, numbers: &[NodeId]) -> Result<(), ShapeChange> {
         let fresh: &Page = self.fresh;
         for menu in &fresh.menus {
@@ -355,16 +568,33 @@ impl<'a> SameNodes<'a> {
 
     /// The nodes with a name the page had once and has no more, when its
     /// nodes have `numbers`.
+    #[cfg(feature = "hot-reload")]
     fn gone(&self, numbers: &[NodeId]) -> Vec<Gone> {
         let before: &[Gone] = self.old.reshaped.as_ref().map_or(&[], |reshaped| &reshaped.gone);
-        let mut gone: Vec<Gone> = before.iter().filter(|gone| !numbers.contains(&gone.node)).cloned().collect();
-        gone.extend(self.old.declared_nodes().filter(|node| self.fresh_of[*node] == NO_NODE).filter_map(|node| {
+        before.iter().filter(|gone| !numbers.contains(&gone.node)).cloned().chain(self.gone_since()).collect()
+    }
+
+    /// The nodes with a name that the page has and the file has not.
+    fn gone_since(&self) -> impl Iterator<Item = Gone> + '_ {
+        self.old.declared_nodes().filter(|node| self.fresh_of[*node] == NO_NODE).filter_map(|node| {
             let was: &Node = &self.old.nodes[node];
             let name: &str = self.old.str(was.name);
             is_own_name(name).then(|| Gone { node, kind: was.kind, name: name.to_string() })
-        }));
-        gone
+        })
     }
+}
+
+/// Whether a node keeps its kind enough to stay the same node: a Column that
+/// turns into a Row does, as code knows it by its number alone.
+fn is_kind_kept(was: Kind, is: Kind) -> bool {
+    was == is || !(is_held_by_code(was) || is_held_by_code(is))
+}
+
+/// Whether two nodes by one name are the same control: a widget is by its own
+/// file, and any other by its kind.
+fn is_of_one_control(old: &Page, had: NodeId, fresh: &Page, node: NodeId) -> bool {
+    let (was, is): (&Node, &Node) = (&old.nodes[had], &fresh.nodes[node]);
+    is_kind_kept(was.kind, is.kind) && old.str(was.widget) == fresh.str(is.widget)
 }
 
 /// Whether a node of the page and one of the file may be one node by where
@@ -377,6 +607,7 @@ fn is_alike(old: &Page, had: NodeId, fresh: &Page, node: NodeId) -> bool {
 
 /// Whether each Dock of the page has the panes and the groups it had: the
 /// person's layout is kept by them.
+#[cfg(feature = "hot-reload")]
 fn same_docks(old: &Page, shown: &Page) -> Result<(), ShapeChange> {
     let nodes_of = |page: &Page| -> Vec<Vec<NodeId>> {
         page.docks
@@ -395,18 +626,19 @@ fn same_docks(old: &Page, shown: &Page) -> Result<(), ShapeChange> {
     Err(ShapeChange::Dock { name })
 }
 
-/// `page` with node `n` numbered `numbers[n]`, in an arena of `count` nodes.
-/// The places no node of the file has are free: a row's, one that is `gone`.
+/// `page` with node `n` numbered `numbers[n]`, in an arena of `count` nodes,
+/// and what a page keeps beside it with such numbers. The places no node of the
+/// file has are free: a row's, one that is `gone`.
 ///
 /// Every field of `Page` is named below on purpose: one added to it does not
 /// compile until it is listed as holding numbers of nodes or none.
-fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone: Vec<Gone>) -> Page {
-    let to = |node: NodeId| -> NodeId { if node == NO_NODE { NO_NODE } else { numbers[node.index()] } };
+pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone: Vec<Gone>) -> (Page, Reshaped) {
+    // A `when` of a hidden Check that is no node yet names one past the page's
+    // (`Page::attach_task_tail`).
+    let to = |node: NodeId| -> NodeId { numbers.get(node.index()).copied().unwrap_or(node) };
     let is_in_template: Vec<bool> = page.nodes_in_templates();
     let mut children: Vec<NodeId> = Vec::new();
-    // A free place is like a hidden Check (`Page::task_templates`): the
-    // page's, and in no node's children, so it never shows.
-    let mut nodes: Vec<Node> = vec![Node { parent: ROOT, ..Node::EMPTY }; count];
+    let mut nodes: Vec<Node> = vec![FREE_PLACE; count];
     for was in &gone {
         // Its kind stays: code that writes to it still writes to a Label.
         nodes[was.node].kind = was.kind;
@@ -420,19 +652,18 @@ fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone: Vec<Gone>)
         let end: u32 = if is_in_template[at] { numbers[at].index() as u32 + (node.subtree_end.index() - at) as u32 } else { numbers[at].index() as u32 + 1 };
         nodes[numbers[at]] = Node { parent: to(node.parent), children: (first, node.children.1), subtree_end: SubtreeEnd::new(end), ..*node };
     }
-    let mut places: Vec<u32> = vec![u32::MAX; count];
+    let mut is_free: Vec<bool> = vec![true; count];
+    for node in numbers {
+        is_free[node.index()] = false;
+    }
     let mut order: Vec<NodeId> = numbers.to_vec();
-    for (at, node) in numbers.iter().enumerate() {
-        places[node.index()] = at as u32;
-    }
-    for (number, place) in places.iter_mut().enumerate().filter(|(_, place)| **place == u32::MAX) {
-        *place = order.len() as u32;
-        order.push(NodeId::from_index(number));
-    }
+    order.extend((0..count).map(NodeId::from_index).filter(|node| is_free[node.index()]));
     page.nodes = nodes;
-    page.reshaped = Some(Box::new(Reshaped { children, order, places, gone, next_row: None }));
+    let reshaped = Reshaped { children, places: places_of(&order), order, gone, next_row: None, room: (0, 0) };
     let Page {
         nodes: _,
+        // The caller puts what is returned here.
+        #[cfg(feature = "hot-reload")]
         reshaped: _,
         // Hold numbers of nodes.
         whens,
@@ -463,7 +694,7 @@ fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone: Vec<Gone>)
         // `BindSite::node_off` counts from a template's root, and a template
         // is one run still. A Menu's are counted again below.
         bind_sites,
-        // Empty: its nodes are among the page's (`attach_task_tail`).
+        // Its nodes are counted from the first of them.
         task_tail: _,
         // The caller compares by `is_reshaped`.
         file_nodes: _,
@@ -530,5 +761,5 @@ fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone: Vec<Gone>)
     sentence_runs.iter_mut().for_each(|(_, node)| put(node));
     task_templates.iter_mut().for_each(put);
     page.sort_instances();
-    page
+    (page, reshaped)
 }

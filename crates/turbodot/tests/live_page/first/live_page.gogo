@@ -1,0 +1,32 @@
+// A page whose code is live, as the person saved it first: `src/live/tests/new_nodes.rs`
+// shows it, and puts `second/live_page.gogo` in its place while it runs.
+
+theme {
+    font = "res://tests/loop_page/Roboto Regular.ttf"
+}
+
+// Steps a number; its code keeps it.
+widget Stepper {
+    code crate::live::tests::new_nodes::first::Stepper
+    signal changed(i32)
+    Row spacing=8 {
+        Button plus text="+"/_, width=40, height=30, on:activate=StepUp
+        Label count text="", width=40, height=30
+    }
+}
+
+View live_page {
+    Column spacing=4, padding=8 {
+        Input name_field width=200, height=30
+        Stepper steps on:changed=Stepped
+        List cards width=200, height=60 {
+            empty { }
+            repeat card by $item.key { ListItem { Row height=30 { Stepper lives on:changed=LivesChanged; Label words text=$item.key, height=30 } } }
+        }
+        ChildPage side width=200, height=60
+        ChildPage below width=200, height=60
+        Surface drawn draw=picture, width=40, height=40
+        Image sky source="res://tests/live_page/star.png", size=hug
+        Label words text="Words"/words
+    }
+}

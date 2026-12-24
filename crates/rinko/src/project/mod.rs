@@ -114,6 +114,11 @@ impl Project {
         self.sources.watched()
     }
 
+    /// See `Sources::is_source`.
+    pub fn is_source(&self, file: &Path) -> bool {
+        self.sources.is_source(file)
+    }
+
     /// See `Sources::set_text`.
     pub fn set_text(&mut self, file: &Path, text: String) {
         self.sources.set_text(file, text);

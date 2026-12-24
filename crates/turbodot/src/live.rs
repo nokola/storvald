@@ -11,9 +11,16 @@
 //!   same bytes as a `Program<LiveApp>`, and so are the page objects and what a
 //!   page gets with every call. Needed so the loop, and all it does in a frame,
 //!   is code that rustc made and optimized before the project was there.
+//! - The hooks of `turbodot::start_with_hooks` are held the same way
+//!   (`LiveHooks`), and a function of `Program<AppState>` that the project calls
+//!   itself does its work in the compiled one (`door!`).
 //! - Between two frames the loop takes a waiting change in (`between_frames`):
 //!   open pages find their handlers anew, are filled again (`Page::show`), and
-//!   the program goes on as it was, with its state and its pages.
+//!   the program goes on as it was, with its state and its pages. A page whose
+//!   file changed is the new build's, with what was typed, scrolled and picked
+//!   in it (`Program::show_built_page`).
+//! - A page also shows what is typed in its file before anybody saves it: Rinko
+//!   hands the text on, and no build runs for it (`Program::take_texts`).
 //! - A panic in the project's code, with the window there, stops that code and
 //!   not the program (`code_state`): the picture stays, a box over it says what
 //!   happened, and the next change goes on.
@@ -26,6 +33,7 @@
 mod app;
 pub(crate) mod ask;
 mod code_state;
+mod hooks;
 mod page_calls;
 pub(crate) mod panic_box;
 mod values;
@@ -33,22 +41,47 @@ mod values;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::any::Any;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app::App;
+use crate::hooks::Hooks;
 use crate::start_options::StartOptions;
-use crate::{NoHooks, Program, Waker};
+use crate::{Program, Waker};
 
-pub(crate) use app::functions;
+pub(crate) use app::{CallIn, functions};
 pub use app::{AppFunctions, LiveApp};
 pub(crate) use code_state::{call_or, is_code_lost, is_code_stopped, note_not_loaded, take_not_loaded};
-pub(crate) use page_calls::{call_other_page, call_page_from_app, program_on};
+pub use hooks::LiveHooks;
+pub(crate) use page_calls::{call_other_page, call_page_from_app, call_page_from_program, carry_out, drop_own_parts, live_program_mut, live_program_ref, program_on};
 pub use values::convert;
 pub(crate) use values::{HeldValue, Place};
 
 /// Rinko sent something since the last look: a change, a test to run, or the
 /// ask to end.
 static HAS_NEWS: AtomicBool = AtomicBool::new(false);
+
+/// The project's folder, in which Rinko starts the program. Empty when Rinko did
+/// not start it.
+static PROJECT_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn project_folder() -> &'static Path {
+    PROJECT_FOLDER.get().map_or(Path::new(""), PathBuf::as_path)
+}
+
+/// The place of `file` in `folder`, as the project writes it: `src/home_page.rs`.
+/// `None` for a file that is not in there.
+pub(crate) fn place_in(folder: &Path, file: &str) -> Option<String> {
+    let with_slashes = |path: &str| path.replace('\\', "/");
+    let (file, folder): (String, String) = (with_slashes(file), with_slashes(&folder.to_string_lossy()));
+    let folder: &str = folder.trim_end_matches('/');
+    let (start, rest): (&str, &str) = file.split_at_checked(folder.len())?;
+    // Windows writes one path with letters of another case.
+    let is_in_it: bool = !folder.is_empty() && start.eq_ignore_ascii_case(folder);
+    rest.strip_prefix('/').filter(|_| is_in_it).map(str::to_string)
+}
 
 /// The `main` of the program Rinko builds: runs the functions of the project
 /// Rinko asks for, its `main` first of all, and ends the process when Rinko
@@ -59,6 +92,8 @@ static HAS_NEWS: AtomicBool = AtomicBool::new(false);
 /// returns an error the next time: to show it again Rinko starts the program
 /// again.
 pub fn run() -> ! {
+    // Now: the project's code may go to work in another one.
+    let _ = PROJECT_FOLDER.set(std::env::current_dir().unwrap_or_default());
     let code: i32 = match rinko_player::connect() {
         Some(player) => player.serve(),
         // A live program that starts itself again starts this one.
@@ -75,18 +110,25 @@ pub fn run() -> ! {
 ///
 /// Returns as `turbodot::start` does.
 pub fn start<A: App>(options: StartOptions, program: Program<A>) -> Result<(), String> {
-    start_live(options, page_calls::live_program(program), AppFunctions::of::<A>)
+    start_live(options, page_calls::live_program(program), AppFunctions::of::<A>, None)
+}
+
+/// `start`, for `turbodot::start_with_hooks`.
+pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hooks: impl Hooks<A>) -> Result<(), String> {
+    let hooks: LiveHooks = LiveHooks::of(hooks);
+    start_live(options, page_calls::live_program(program), AppFunctions::of::<A>, Some(hooks))
 }
 
 /// Runs `program` in a window until the window closes. `functions`: makes those
-/// of the state it really has.
+/// of the state it really has. `hooks`: `None` for a program that is its pages
+/// alone.
 ///
 /// WARNING: it takes a function, and not what that one returns. The project's
 /// code would then call it while it holds the `Program<LiveApp>`, and Rinko
 /// would make all that drops one, for a panic in that call: 11,000 functions.
 ///
 /// Returns as `turbodot::start` does.
-pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: fn() -> AppFunctions) -> Result<(), String> {
+pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: fn() -> AppFunctions, hooks: Option<LiveHooks>) -> Result<(), String> {
     app::set_functions(Some(functions()));
     let _until_it_closes: InWindow = InWindow;
     if let Some(player) = rinko_player::connect() {
@@ -100,7 +142,7 @@ pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: f
             waker.wake();
         });
     }
-    crate::start_with_hooks(options, program, NoHooks)
+    crate::plain_start::run_in_window(options, program, hooks.unwrap_or_else(LiveHooks::none))
 }
 
 /// A program is in its window for as long as this is there.
@@ -125,10 +167,11 @@ fn outside_the_window<R>(work: impl FnOnce() -> R) -> R {
     app::with_no_functions(|| code_state::with_panics_going_on(work))
 }
 
-/// `program` when its code is live. `None` for one with a state of its own: a
-/// loop somebody started with hooks (`start_with_hooks`).
-pub(crate) fn live_of<A: App>(program: &mut Program<A>) -> Option<&mut Program<LiveApp>> {
-    (program as &mut dyn std::any::Any).downcast_mut()
+/// `part` of the loop as what a live program has there, a `Program<LiveApp>` or
+/// its `LiveHooks`. `None` in the loop of another program, as TurboDot's own
+/// tests make one.
+pub(crate) fn live_part<Live: 'static>(part: &mut dyn Any) -> Option<&mut Live> {
+    part.downcast_mut()
 }
 
 /// What the loop does between two frames, when no function of the project
@@ -137,11 +180,12 @@ pub(crate) fn live_of<A: App>(program: &mut Program<A>) -> Option<&mut Program<L
 /// With nothing new it is two looks at a flag.
 ///
 /// Returns true when Rinko asks the program to end.
-pub(crate) fn between_frames(program: &mut Program<LiveApp>) -> bool {
+pub(crate) fn between_frames(program: &mut Program<LiveApp>, hooks: &mut LiveHooks) -> bool {
     let has_news: bool = HAS_NEWS.load(Ordering::Relaxed) && HAS_NEWS.swap(false, Ordering::AcqRel);
     let mut shall_quit: bool = false;
     if has_news && let Some(player) = rinko_player::connect() {
-        shall_quit = values::take_change(program, || player.apply_waiting());
+        program.take_texts(player.take_texts());
+        shall_quit = values::take_change(program, hooks, || player.apply_waiting());
     }
     if let Some(panic) = code_state::take_panic() {
         program.show_panic(&panic);

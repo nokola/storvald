@@ -10,9 +10,9 @@ use std::mem::ManuallyDrop;
 use std::path::PathBuf;
 
 use super::LiveApp;
-use super::app::with_no_functions;
+use super::app::{CallIn, with_no_functions};
 use crate::app::{App, AppHost};
-use crate::page::{Host, PageObject, call_as};
+use crate::page::{Host, PageObject, Request, call_as};
 use crate::pages::PageId;
 use crate::{Built, Program};
 
@@ -34,6 +34,18 @@ pub(super) unsafe fn same_bytes<From, To>(from: From) -> To {
 /// `program`, with its state's type forgotten.
 pub(super) fn live_program<A: App>(program: Program<A>) -> Program<LiveApp> {
     // SAFETY: `Program` holds its state in a `Box`.
+    unsafe { same_bytes(program) }
+}
+
+/// `live_program`, for a program that is used and not taken.
+pub(crate) fn live_program_mut<A: App>(program: &mut Program<A>) -> &mut Program<LiveApp> {
+    // SAFETY: a reference to a `Program`.
+    unsafe { same_bytes(program) }
+}
+
+/// `live_program_mut`, for a program that is only read.
+pub(crate) fn live_program_ref<A: App>(program: &Program<A>) -> &Program<LiveApp> {
+    // SAFETY: a reference to a `Program`.
     unsafe { same_bytes(program) }
 }
 
@@ -79,4 +91,39 @@ pub(crate) fn call_page_from_app<A: 'static, P: 'static>(host: &mut AppHost<'_, 
 
 fn call_live_page_from_app(host: &mut AppHost<'_, LiveApp>, id: PageId, call: &mut LiveCall<'_>) -> bool {
     host.call_object(id, call)
+}
+
+/// `Program::call_page_as` for the project's state, in compiled code.
+pub(crate) fn call_page_from_program<A: App, P: 'static>(program: &mut Program<A>, id: PageId, call: impl FnOnce(&mut P, &mut Host<'_, A>)) -> bool {
+    let _call: CallIn = CallIn::from::<A>();
+    call_live_page_from_program(live_program_mut(program), id, &mut live_call(call))
+}
+
+fn call_live_page_from_program(program: &mut Program<LiveApp>, id: PageId, call: &mut LiveCall<'_>) -> bool {
+    program.call_object(id, call)
+}
+
+/// `Program::carry_out` for the project's state, in compiled code.
+pub(crate) fn carry_out<A: App>(program: &mut Program<A>, request: Request<A>) {
+    let _call: CallIn = CallIn::from::<A>();
+    // SAFETY: a `Request`, which holds pages in boxes.
+    carry_out_live(live_program_mut(program), unsafe { same_bytes(request) });
+}
+
+fn carry_out_live(program: &mut Program<LiveApp>, request: Request<LiveApp>) {
+    program.carry_out_body(request);
+}
+
+/// Drops all of `program` but its state, in compiled code.
+///
+/// WARNING: for `Program`'s own `drop` alone: nothing may use the program
+/// afterwards.
+pub(crate) fn drop_own_parts<A>(program: &mut Program<A>) {
+    // SAFETY: a reference to a `Program`.
+    drop_own_parts_of_live(unsafe { same_bytes(program) });
+}
+
+fn drop_own_parts_of_live(program: &mut Program<LiveApp>) {
+    // SAFETY: the program is being dropped, once.
+    unsafe { program.drop_own_parts() };
 }

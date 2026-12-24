@@ -195,12 +195,8 @@ impl FilePage {
     fn tell_unsaved(&mut self, host: &mut Host<AppState>) {
         let is_unsaved: bool = self.is_unsaved(host);
         if is_gogo(&self.path) {
-            let file: PathBuf = self.file();
-            if is_unsaved {
-                host.app.typed_gogo.put(file, host.ui.source_of(NAMES.code).unwrap_or_default());
-            } else {
-                host.app.typed_gogo.saved(&file);
-            }
+            let text: Option<&str> = is_unsaved.then(|| host.ui.source_of(NAMES.code).unwrap_or_default());
+            host.app.note_typed_gogo(&self.file(), text);
         }
         if std::mem::replace(&mut self.is_listed_unsaved, is_unsaved) == is_unsaved {
             return;

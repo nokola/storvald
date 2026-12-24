@@ -24,6 +24,7 @@
 //! text.
 
 use crate::page::{Kind, Len, NO_NODE, NO_STR, NodeId, NodeName, Page, PropKey, StrId, Value, Visibility};
+use crate::new_numbers::NewNumbers;
 use crate::prop::{PropValue, Sizing};
 use crate::runtime::{ItemKey, Runtime, SELECTED};
 use crate::saved_layout::{SavedBox, SavedPart};
@@ -972,6 +973,25 @@ impl Runtime {
                 self.take_rows_of_dock(page, at, false);
             }
         }
+    }
+
+    /// `carry_docks` onto a page whose nodes have other numbers: the person's
+    /// layout by the names of its panes, as one that was saved.
+    pub(crate) fn carry_docks_by_name(&mut self, page: &Page, from: &Runtime, old_page: &Page, numbers: &NewNumbers) {
+        for was in &from.docks {
+            let new: Option<NodeId> = numbers.of(old_page.docks[was.plan].dock);
+            if let Some(at) = new.and_then(|dock| self.dock_at(page, dock)) {
+                self.docks[at].on_strips = was.on_strips.clone();
+            }
+        }
+        for at in 0..self.docks.len() {
+            self.take_rows_of_dock(page, at, false);
+        }
+        from.save_docks(old_page, &mut |name, part| match part {
+            SavedPart::Row(boxes) => self.restore_dock(page, name, true, &boxes),
+            SavedPart::Column(boxes) => self.restore_dock(page, name, false, &boxes),
+            SavedPart::Width(_) | SavedPart::Height(_) | SavedPart::Fill(_) => {}
+        });
     }
 
     /// Writes `key` on the strip of tabs of every group of the Dock `dock`, the

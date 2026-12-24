@@ -1082,7 +1082,7 @@ impl Page<AppState> for FilePage {
         if self.own.is_some() || is_carried(&self.path) {
             self.show_offer_bar(host);
         }
-        let wait: Duration = host.app.wait_for_file(WAIT_FOR_FILE);
+        let wait: Duration = host.app.longest_wait_for(WAIT_FOR_FILE);
         if self.is_with_others {
             self.waits_until = Some(Instant::now() + wait);
         }
@@ -1137,7 +1137,7 @@ impl Page<AppState> for FilePage {
             let file: UnsavedFile = self.unsaved_file();
             host.app.kept_typing.forget(&file);
             host.app.unsaved_files.retain(|unsaved| *unsaved != file);
-            host.app.typed_gogo.saved(&self.file());
+            host.app.note_typed_gogo(&self.file(), None);
         }
     }
 

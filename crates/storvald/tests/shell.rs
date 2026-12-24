@@ -612,7 +612,7 @@ fn the_window_opens_as_it_was_left() {
         }
     }
     let start = || -> Program<AppState> {
-        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), ..Start::default() }).expect("the pages can be shown");
+        let mut program: Program<AppState> = storvald::program(Start { data_folder: Some(folder.join("data")), longest_wait: Some(std::time::Duration::from_secs(60)), ..Start::default() }).expect("the pages can be shown");
         frame(&mut program, 0.0);
         program
     };

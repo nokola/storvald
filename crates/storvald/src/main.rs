@@ -15,13 +15,10 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use storvald::call::Call;
-use storvald::keeper_link::{KeeperStart, KeptPrograms};
 use storvald::{Start, WindowHooks};
 use turbodot::StartOptions;
-use turbodot::updates::RunningProgram;
 
 /// What the command says when asked for help or for its version.
 const NOTE: &str = concat!("storvald ", env!("CARGO_PKG_VERSION"), ": in development. A bare `storvald` opens its window: a Home menu, and a tab for each open project.\nstorvald check-pages [<file or folder>…] lists the mistakes of .gogo pages\nstorvald draw-page <file.gogo> draws one into a picture\nstorvald live \"<words>\" asks the program that runs live in this folder: status, page, press <name>, …\nstorvald live test [<part of a name>] runs its tests\nstorvald key-folder [<folder>] says where your signing keys are kept, or keeps another\nhttps://github.com/nokola/storvald");
@@ -41,8 +38,7 @@ fn window() -> Result<(), String> {
     // An error: the folder cannot be made or used, which its first write
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
-    let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update::Releases::of_storvald()) };
+    let start: Start = Start::on_this_pc(data_folder.clone(), turbodot::live_data_dir().is_some());
     let options: StartOptions = StartOptions { remembers_window: true, data_folder: Some(data_folder), ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, WindowHooks)
 }

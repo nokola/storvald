@@ -1660,6 +1660,10 @@ pub(crate) trait PageObject<A> {
     /// takes no input (`Page::takes_input`).
     fn handle(&mut self, host: &mut Host<'_, A>, event: &Event);
     fn loaded(&mut self, host: &mut Host<'_, A>);
+    /// `Widget::loaded` of the page's widgets with code whose outermost node
+    /// `is_new` says yes to (`WidgetSet::load_new`).
+    #[cfg(feature = "live")]
+    fn load_new_widgets(&mut self, _host: &mut Host<'_, A>, _is_new: &dyn Fn(NodeId) -> bool) {}
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32);
     /// `Page::needs_frames` of page, or `WidgetSet::needs_frames` of its
     /// widgets. `&mut self`: page hands its widgets out that way
@@ -1964,6 +1968,13 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
         self.0.loaded(host);
     }
+    #[cfg(feature = "live")]
+    fn load_new_widgets(&mut self, host: &mut Host<'_, A>, is_new: &dyn Fn(NodeId) -> bool) {
+        if let Some(widgets) = self.0.widgets() {
+            let ui: &mut PageUi = &mut *host.ui;
+            widgets.load_new(&mut ui.page, &mut ui.runtime, is_new);
+        }
+    }
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
         frame_widgets(self.0.widgets(), host, dt_sec);
         self.0.frame(host, dt_sec);
@@ -2155,6 +2166,13 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
     fn loaded(&mut self, host: &mut Host<'_, A>) {
         load_widgets::<P::Handler>(self.0.widgets(), host, std::any::type_name::<P>());
         self.0.loaded(host);
+    }
+    #[cfg(feature = "live")]
+    fn load_new_widgets(&mut self, host: &mut Host<'_, A>, is_new: &dyn Fn(NodeId) -> bool) {
+        if let Some(widgets) = self.0.widgets() {
+            let ui: &mut PageUi = &mut *host.ui;
+            widgets.load_new(&mut ui.page, &mut ui.runtime, is_new);
+        }
     }
     fn frame(&mut self, host: &mut Host<'_, A>, dt_sec: f32) {
         frame_widgets(self.0.widgets(), host, dt_sec);

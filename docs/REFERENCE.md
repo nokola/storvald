@@ -6506,6 +6506,11 @@ generates.)
   nothing moves. **`Sources::read_with(f)`** reads through a function
   (a socket, an editor); the host calls `reload.mark_changed()` when
   text arrived.
+- **`reload.set_text("menu.gogo", Some(text))`** shows what is typed in
+  a file before anybody saves it, whatever the sources say; `None` takes
+  it back. A half-typed line is no page: the page stays, and
+  `Refused::is_typed` says that the text is not saved yet, so a host need
+  not report it.
 - **Nodes added, removed and moved show.** Each node keeps the number
   your code knows it by: a node with a name by its name, one with none
   by its place among the children of its parent. A node the build never
@@ -6519,7 +6524,8 @@ generates.)
   node your code remembered is still that row. A keyed row is filled
   again from the item it held, through the file's new row, so an edit
   of a row's bindings shows on the rows already on screen. Motion in
-  flight ends, and a focused Input loses its caret.
+  flight ends. A focused Input shows its caret again once the host calls
+  `input.show_caret(&page, &mut rt)` after an `Ok(true)`; TurboDot does.
 - **What a reload refuses** (nothing changes, and `refresh` says why):
   a file that does not compile; a node gone that your code holds more of
   than its number (a List, a `repeat`, a Slider, an Input, a Surface, a
@@ -6535,6 +6541,14 @@ generates.)
   signal wired another way than the build's, and a `code` line that is
   not the build's (G5011), since the routing to a widget's code is
   written at build. Rebuild once and the page reloads again.
+- **A TurboDot program that runs live** (`rinko run`, or **Run live** in
+  Storvald) shows those too: its code is made again with the page, and
+  the two come in together. What was typed, the scroll places, the
+  keyboard's field, a picked tab and the rows follow the nodes by their
+  names; a node with none, by its place. In Storvald the page also
+  changes as you type, before the save. New pictures, fonts and `atlas`
+  lines come with the page. A font file that was replaced under its old
+  name shows at the next start.
 
 A program with no build step, which compiles its page when it starts and
 finds its nodes by name (`page.find`), has no numbers fixed in its code.

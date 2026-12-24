@@ -511,3 +511,13 @@ impl<A: App> Cx<'_, A> {
         self.screen.set_desktop_density_override(None);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_hook_gets_is_the_same_bytes_for_each_state() {
+        crate::same_layout::assert_same_layout!(Cx<A>, Cx<'static, A>, { program, gpu, own_pages, screen, readings, insets, window, wake, started, exit_requested });
+    }
+}

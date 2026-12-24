@@ -3,6 +3,9 @@
 //! frames, as Rinko does.
 
 mod asks;
+mod hooks;
+mod new_nodes;
+mod projects_program;
 
 use std::any::type_name;
 use std::cell::Cell;
@@ -16,7 +19,7 @@ use rinko_player::Applied;
 use super::app::set_functions;
 use super::code_state::{let_code_run, let_panics_go_on, take_panic};
 use super::page_calls::{live_program, same_bytes};
-use super::values::{take_change, with_held_values};
+use super::values::with_held_values;
 use super::*;
 use crate::page::{PageAround, plain_around};
 use crate::pages::{PageId, PageUi};
@@ -165,6 +168,11 @@ fn panic_words(program: &Program<LiveApp>) -> Option<Vec<String>> {
 }
 
 const NEW_CODE: Applied = Applied { has_new_code: true, shall_quit: false };
+
+/// `values::take_change`, for a program without hooks.
+fn take_change(program: &mut Program<LiveApp>, apply: impl FnOnce() -> Applied) -> bool {
+    super::values::take_change(program, &mut LiveHooks::none(), apply)
+}
 
 /// While a change goes in: the pages of type `Old` have the code of `New` from
 /// here on.
@@ -687,8 +695,12 @@ fn every_function_of_the_state_goes_through_the_table() {
 #[test]
 fn start_hands_the_program_on_at_once() {
     let live: &str = include_str!("../live.rs");
-    let start: &str = live.split("pub fn start<A: App>(").nth(1).and_then(|rest| rest.split("{\n").nth(1)?.split("\n}\n").next()).expect("`start` is there");
-    assert_eq!(start.trim(), "start_live(options, page_calls::live_program(program), AppFunctions::of::<A>)");
+    for (name, hooks) in [("start", "None"), ("start_with_hooks", "Some(hooks)")] {
+        let start: &str = live.split(&format!("pub fn {name}<A: App>(")).nth(1).and_then(|rest| rest.split("{\n").nth(1)?.split("\n}\n").next()).expect("it is there");
+        let last: &str = start.lines().last().unwrap_or_default().trim();
+        assert_eq!(last, format!("start_live(options, page_calls::live_program(program), AppFunctions::of::<A>, {hooks})"));
+        assert_eq!(start.matches("live_program(").count(), 1, "`{name}`");
+    }
 }
 
 thread_local! {
@@ -722,17 +734,40 @@ fn a_table_written_by_hand_hears_the_program() {
     assert_eq!(HEARD.take(), ["frame", "needs_frames", "paused"], "nothing is called after the panic");
 }
 
-/// The box says where, what and how it came there, and a long message leaves
-/// room for the page.
+/// A function the state's `impl App` got in a change is called after it. It is
+/// another function than the empty one of the trait, which the table had.
+#[test]
+fn a_function_the_state_did_not_have_is_called_after_the_change() {
+    let (mut program, _) = started::<Dialog>();
+    // The table after the change, as Rinko's new `AppFunctions::of` makes it.
+    let of_now = || AppFunctions { focus_lost: |_host| hear("focus_lost"), ..AppFunctions::of::<AppState>() };
+    set_functions(Some(AppFunctions { of_now, ..AppFunctions::of::<AppState>() }));
+    program.focus_lost();
+    assert_eq!(HEARD.take(), Vec::<&str>::new());
+    take_change(&mut program, || NEW_CODE);
+    program.focus_lost();
+    assert_eq!(HEARD.take(), ["focus_lost"]);
+}
+
+/// The box says where, what and how it came there, in the project's own words: its
+/// files from its folder on, its functions as its code writes them, and no other
+/// ones. A long message leaves room for the page.
 #[test]
 fn the_box_says_where_and_what_and_is_never_long() {
-    let call = |at: u32| (format!("step_{at}"), "src/game.rs".to_string(), at);
-    let panic = |message: String| rinko_player::Panic { message, file: "src/game.rs".to_string(), line: 0, calls: (0..9).map(call).collect() };
-    let [where_, says, calls, _] = panic_box::words(&panic("no star".to_string()), false).map(|(_, words)| words);
-    assert_eq!((where_.as_str(), says.as_str()), ("Your code panicked at src/game.rs:0", "no star"));
-    assert_eq!(calls.lines().collect::<Vec<&str>>(), ["in step_0, src/game.rs:0", "called from step_1, src/game.rs:1", "called from step_2, src/game.rs:2", "called from step_3, src/game.rs:3", "called from step_4, src/game.rs:4", "called from step_5, src/game.rs:5", "…"]);
-    let [_, says, ..] = panic_box::words(&panic(format!("{}\n", "é".repeat(400)).repeat(40)), false).map(|(_, words)| words);
+    let folder: &Path = Path::new("D:\\Games\\stars");
+    let call = |name: &str, line: u32| (name.to_string(), "d:\\games\\stars\\src\\game.rs".to_string(), line);
+    let words = |message: &str, calls: Vec<(String, String, u32)>| {
+        let panic = rinko_player::Panic { message: message.to_string(), file: "D:\\Games\\stars\\src\\game.rs".to_string(), line: 36, calls };
+        panic_box::words(&panic, folder, false).map(|(_, words)| words)
+    };
+    let of_library = ("<turbodot@0.7.0::page::Plain<stars::GamePage, stars::Handler> as turbodot@0.7.0::page::PageObject<stars::AppState>>::handle".to_string(), String::new(), 0);
+    let [where_, says, calls, _] = words("no star", vec![call("<stars::game_page::GamePage as turbodot@0.7.0::page::Page<stars::AppState>>::handle", 36), of_library.clone(), call("<stars::Sky<f32>>::fall::{closure#0}", 8), of_library, call("stars::Sky::<f32>::new", 7), ("stars program::main".to_string(), "D:\\Games\\starsky\\main.rs".to_string(), 12)]);
+    assert_eq!((where_.as_str(), says.as_str()), ("Your code panicked at src/game.rs:36", "no star"));
+    assert_eq!(calls.lines().collect::<Vec<&str>>(), ["in GamePage::handle, src/game.rs:36", "called from Sky::fall, src/game.rs:8", "called from Sky::new, src/game.rs:7", "called from main, D:\\Games\\starsky\\main.rs:12"]);
+
+    let [_, says, calls, _] = words(&format!("{}\n", "é".repeat(400)).repeat(40), (0..9).map(|line| call("stars::step", line)).collect());
     assert_eq!((says.lines().count(), says.lines().next().map(|line| line.chars().count())), (13, Some(301)));
+    assert_eq!((calls.lines().count(), calls.lines().next()), (6, Some("in step, src/game.rs:1")));
 }
 
 /// A program whose code panicked at a press.

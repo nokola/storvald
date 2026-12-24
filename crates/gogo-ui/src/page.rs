@@ -450,9 +450,28 @@ pub struct Images {
     /// that line says `release=unused`. A picture may be freed only when
     /// every row says so (`release_unused`).
     pub release_lines: Vec<(ImageKey, bool)>,
+    /// The pictures and slices of the build before this one that none of this
+    /// build's pages named so far (`crate::kept_numbers`).
+    gone: std::collections::HashSet<ImageKey>,
 }
 
 impl Images {
+    /// The pictures and slices of the build before, in the order of their ids:
+    /// what this build names again keeps its id.
+    pub(crate) fn keeping(names: Vec<String>, slices: Vec<ImageSlice>) -> Images {
+        let mut images = Images { slices, ..Images::default() };
+        for name in names {
+            images.intern(&name);
+        }
+        images.gone = (0..images.names.len()).map(ImageKey::from_index).chain((0..images.slices.len()).map(ImageKey::from_slice_index)).collect();
+        images
+    }
+
+    /// Whether `key` is of the build before, and no page of this one names it.
+    pub(crate) fn is_gone(&self, key: ImageKey) -> bool {
+        self.gone.contains(&key)
+    }
+
     /// The pictures every declaring line marks `release=unused`, by key
     /// order — one line without it keeps the picture for the session, the
     /// way one eager line makes a picture eager everywhere.
@@ -484,6 +503,9 @@ impl Images {
     /// wrap the path in `gogo_image!()` so the build embeds it.
     pub fn intern(&mut self, name: &str) -> ImageKey {
         if let Some(&key) = self.index.get(name) {
+            if !self.gone.is_empty() {
+                self.gone.remove(&key);
+            }
             return key;
         }
         debug_assert!(!(self.sealed && name.starts_with("res://")), "unembedded_image: `{name}` is not in the build's image table — name it in a .gogo `source=` or wrap it in gogo_image!() so the build embeds it (a runtime res:// string shows nothing on the phone)");
@@ -498,8 +520,34 @@ impl Images {
         self.index.get(name).copied()
     }
 
+    /// Leaves the next `count` ids without a name: the next `intern` gets the
+    /// one after them.
+    ///
+    /// Needed by a host whose build may name more pictures while the program
+    /// runs: they get these (`rename`), and those the host interned keep theirs.
+    pub fn leave_room(&mut self, count: usize) {
+        self.names.resize(self.names.len() + count, String::new());
+    }
+
+    /// Gives `key`, an id of this table, the name `name`.
+    pub fn rename(&mut self, key: ImageKey, name: &str) {
+        let before: String = std::mem::replace(&mut self.names[key], name.to_string());
+        if self.index.get(&before) == Some(&key) {
+            self.index.remove(&before);
+        }
+        self.index.insert(name.to_string(), key);
+    }
+
     /// A new slice's id.
     pub fn push_slice(&mut self, slice: ImageSlice) -> ImageKey {
+        if !self.gone.is_empty() {
+            let ids = (0..self.slices.len()).map(ImageKey::from_slice_index);
+            let same: Option<ImageKey> = ids.zip(&self.slices).find(|(key, before)| **before == slice && self.gone.contains(key)).map(|(key, _)| key);
+            if let Some(key) = same {
+                self.gone.remove(&key);
+                return key;
+            }
+        }
         let key = ImageKey::from_slice_index(self.slices.len());
         self.slices.push(slice);
         key
@@ -3204,6 +3252,8 @@ pub struct StaticPage {
     pub font_styles: &'static [FontStyles],
     /// See `Page::has_touch_margin`.
     pub has_touch_margin: bool,
+    /// `None`: the nodes are numbered in the file's order.
+    pub reshaped: Option<&'static StaticReshaped>,
     /// The build's atlas slices (`SLICES`, one table every page points
     /// at), so a slice id set by code draws on any page.
     pub slices: &'static [ImageSlice],
@@ -3447,6 +3497,20 @@ pub struct StaticTaskTail {
 impl StaticTaskTail {
     /// No hidden Check: a build with no Markdown.
     pub const NONE: StaticTaskTail = StaticTaskTail { first: 0, nodes: &[], templates: &[], transitions: &[], prop_transitions: &[] };
+}
+
+/// What a built page keeps whose nodes are not numbered in the file's order
+/// (`crate::kept_numbers`): a build for a program that runs gives each node the
+/// number it had.
+#[derive(Clone, Copy, Debug)]
+pub struct StaticReshaped {
+    /// The children of every node, one run a node: `Node::children` is a place
+    /// in here.
+    pub children: &'static [NodeId],
+    /// Every number in the file's order, then the free ones.
+    pub order: &'static [NodeId],
+    /// The nodes with a name that the file had once: number, kind and name.
+    pub gone: &'static [(NodeId, Kind, &'static str)],
 }
 
 /// A part of a rich text that a text theme gives a look: the words of a
@@ -3723,7 +3787,7 @@ impl Page {
             file_nodes: s.nodes.len() as u32,
             follows: crate::reload::Follows::of_built(s),
             #[cfg(feature = "hot-reload")]
-            reshaped: None,
+            reshaped: s.reshaped.map(|built| Box::new(crate::reshape::Reshaped::from_static(built))),
             surface_lists: Vec::new(),
             documents: Vec::new(),
             fields: Vec::new(),
@@ -4036,7 +4100,7 @@ impl Page {
         for built in tail.nodes.iter() {
             let mut node: Node = *built;
             node.parent = shift(node.parent);
-            node.children.0 += delta;
+            node.children = self.children_of_tail(node.children, delta);
             node.subtree_end = SubtreeEnd(node.subtree_end.0 + delta);
             // A `when` that names a node of the tail names it where it is
             // now.
@@ -4344,6 +4408,19 @@ impl Page {
         }
     }
 
+    /// Whether a row of `count` nodes can be made at `root`, a place its page
+    /// had it at before a hot reload (`leave_room_of`). Never on a page with
+    /// the nodes it was built with.
+    pub(crate) fn has_place_for_row(&self, root: NodeId, count: usize) -> bool {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &self.reshaped {
+            let (_, rows_from): (u32, u32) = reshaped.room;
+            return rows_from != 0 && root.0 >= rows_from && root.index() + count <= self.nodes.len();
+        }
+        let _ = (root, count);
+        false
+    }
+
     /// Puts the tables that are searched by an instance's root in the order
     /// of the roots.
     ///
@@ -4480,6 +4557,19 @@ impl Page {
         #[cfg(feature = "hot-reload")]
         if let Some(reshaped) = &mut self.reshaped {
             return reshaped.copy_children((first, count), delta);
+        }
+        (first + delta, count)
+    }
+
+    /// The `Node::children` of a hidden Check that lies `delta` ids after its
+    /// place in the file (`attach_task_tail`).
+    #[inline]
+    fn children_of_tail(&mut self, (first, count): (u32, u32), delta: u32) -> (u32, u32) {
+        #[cfg(feature = "hot-reload")]
+        if let Some(reshaped) = &mut self.reshaped {
+            let at: u32 = reshaped.children.len() as u32;
+            reshaped.children.extend((first..first + count).map(|child| NodeId(child + delta)));
+            return (at, count);
         }
         (first + delta, count)
     }

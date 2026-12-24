@@ -32,6 +32,8 @@ use crate::prop;
 use crate::draw::{DrawnShift, hit};
 use crate::frame::Frame;
 use crate::layout::{RectEpx, SLIDER_KNOB_EPX, TOGGLE_PILL, TextMeasure};
+#[cfg(feature = "hot-reload")]
+use crate::new_numbers::NewNumbers;
 use crate::draw::TOGGLE_KNOB_EPX;
 use crate::document::edit::{EditKey, caret_of, edit_key};
 use gogo_edit::{Caret, EditCommand, Indent, MonospaceRows, Move, SourceByte, TextEdit, letter_start, word_around};
@@ -2897,6 +2899,47 @@ impl Input {
         self.caret = 0;
         self.field = None;
         self.committed.clear();
+    }
+
+    /// Goes on over `page`, which took this one's place with other numbers for
+    /// its nodes (`numbers`), and over its runtime `rt`: the keyboard stays on
+    /// the control it was on, with its caret, its selection and its undo, and a
+    /// list that glides goes on.
+    ///
+    /// WARNING: end the presses first (`cancel_press`, `unhover`), over the
+    /// page before: they are of its boxes.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) fn renumber(&mut self, numbers: &NewNumbers, page: &Page, rt: &mut Runtime) {
+        self.toolbar_tools.retain_mut(|(toolbar, tool)| {
+            let new: Option<(NodeId, NodeId)> = numbers.of(*toolbar).zip(numbers.of(*tool));
+            (*toolbar, *tool) = new.unwrap_or((*toolbar, *tool));
+            new.is_some()
+        });
+        let mut flings: Held<Fling> = Held::default();
+        while let Some(fling) = self.flings.take_any() {
+            if let Some(scroll) = numbers.of(fling.scroll) {
+                flings.put(Fling { scroll, ..fling });
+            }
+        }
+        self.flings = flings;
+        numbers.follow_in(&mut self.surface_cursors, |(surface, _)| surface);
+        self.field = self.field.take().and_then(|(node, edit)| Some((numbers.of(node)?, edit)));
+        self.range_anchor = self.range_anchor.take().and_then(|(list, key)| Some((numbers.of(list)?, key)));
+        (self.last_text_press, self.last_tap, self.tab_pick, self.menu_hold, self.selecting) = (None, None, None, None, None);
+        self.autorepeats.clear();
+        numbers.follow(&mut self.focus);
+        self.show_caret(page, rt);
+    }
+
+    /// Shows the caret and the selection of the field the keyboard is on in
+    /// `rt`, a runtime that took another one's place.
+    ///
+    /// Needed after a saved file is shown: a caret is no state of the page, and
+    /// it would be gone until the next key.
+    pub fn show_caret(&self, page: &Page, rt: &mut Runtime) {
+        if let Some(field) = self.focus.filter(|field| page.nodes[*field].kind == Kind::Input) {
+            self.publish(rt, field);
+        }
     }
 
     /// One keyboard event (GPAR112 + GP26). Tab/Shift-Tab walk the

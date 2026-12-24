@@ -84,6 +84,7 @@ pub mod loop_test_page {
             font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(28), StrId::new(29), StrId::new(30)], lines: [StrId::new(0), StrId::new(29), StrId::new(29), StrId::new(30), StrId::new(29)] }, FontStyles { font: StrId::new(3), styled: [StrId::new(31), StrId::new(32), StrId::new(33)], lines: [StrId::new(3), StrId::new(32), StrId::new(32), StrId::new(33), StrId::new(32)] }],
             has_touch_margin: false,
             slices: &super::super::SLICES,
+            reshaped: None,
         };
     }
 
@@ -225,6 +226,7 @@ pub mod gogo_edit_bar {
             font_styles: &[FontStyles { font: StrId::new(0), styled: [StrId::new(20), StrId::new(21), StrId::new(22)], lines: [StrId::new(0), StrId::new(21), StrId::new(21), StrId::new(22), StrId::new(21)] }],
             has_touch_margin: false,
             slices: &super::super::SLICES,
+            reshaped: None,
         };
     }
 

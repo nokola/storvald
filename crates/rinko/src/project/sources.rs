@@ -159,6 +159,12 @@ impl Sources {
         self.metadata.live_folders.iter().cloned().chain(scripts).collect()
     }
 
+    /// Whether the project's code is made of this file. A page is no such file: a
+    /// build script reads it, or the program itself.
+    pub fn is_source(&self, file: &Path) -> bool {
+        file.extension().is_some_and(|it| it == "rs") || self.loaded.files.find(&self.known_as(file)).is_some()
+    }
+
     /// A file's text, whatever is on disk: an editor has it, or a program
     /// that writes source. A relative path starts at the project's folder.
     pub fn set_text(&mut self, file: &Path, text: String) {
@@ -202,7 +208,7 @@ impl Sources {
         if matches!(name, "Cargo.toml" | "Cargo.lock") {
             return Err(format!("{name} changed"));
         }
-        if self.loaded.files.find(path).is_some() || path.extension().is_some_and(|it| it == "rs") {
+        if self.is_source(path) {
             self.edits.push((path.to_path_buf(), files::read_text(path)));
         } else if self.loaded.files.takes_in(path) {
             self.has_new_bytes = true;

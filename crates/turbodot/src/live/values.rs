@@ -6,15 +6,18 @@ use std::cell::RefCell;
 
 use rinko_player::{Applied, Panic};
 
+use super::app::read_functions_again;
 use super::code_state::{is_code_lost, let_code_run, panic_of, stop_for_good};
+use super::hooks::{HooksAround, LiveHooks};
 use super::{LiveApp, outside_the_window};
 use crate::Program;
-use crate::page::PageAround;
+use crate::page::{PageAround, PageObject};
 use crate::pages::PageId;
 use crate::panic::catch_panic;
+use crate::program::BuildMarks;
 
-/// A value of the project's that the program holds itself: its state, or a
-/// page's struct. All of it is from before the change, or from the last
+/// A value of the project's that the program holds itself: its state, a page's
+/// struct, or the loop's hooks. All of it is from before the change, or from the last
 /// `convert`: with new code in place, the tables say the new sizes, and the
 /// values still have the old ones.
 pub(crate) struct HeldValue {
@@ -33,11 +36,56 @@ pub(crate) enum Place {
     State,
     /// In the box of a page object, beside the page's table of handlers.
     Page { id: PageId, object_layout: Layout, around: PageAround<LiveApp> },
+    /// The loop's hooks, in a box of their own.
+    Hooks(HooksAround),
+}
+
+/// What holds the project's values.
+///
+/// Needed as addresses because Rinko's own part of a change comes back to them
+/// in a function that takes neither (`convert`).
+#[derive(Clone, Copy)]
+struct Holders {
+    program: *mut Program<LiveApp>,
+    hooks: *mut LiveHooks,
+}
+
+impl Holders {
+    /// Puts the value in the box `new` in the place of `value`, and frees the
+    /// memory of `value`, which was taken out of it. `value` is the new one from
+    /// then on, of `new_layout`.
+    ///
+    /// # Safety
+    ///
+    /// The program and the hooks are there, and nobody else uses them. `value`
+    /// is one of theirs, still in its place. `new` comes from a `Box` of the
+    /// type `value` has now.
+    unsafe fn put(self, value: &mut HeldValue, new: *mut u8, new_layout: Layout) {
+        // SAFETY: the caller's word. What is returned is the address of the old
+        // box, which nothing drops.
+        unsafe {
+            value.address = new;
+            let mut old_layout: Layout = std::mem::replace(&mut value.layout, new_layout);
+            let old: *mut u8 = match &mut value.place {
+                Place::State => (*self.program).put_state(new),
+                Place::Hooks(around) => (*self.hooks).put(*around, new),
+                Place::Page { id, object_layout, around } => {
+                    let mut object: Box<dyn PageObject<LiveApp>> = around(new);
+                    value.address = std::ptr::from_mut(object.page_mut()).cast();
+                    old_layout = std::mem::replace(object_layout, Layout::for_value(&*object));
+                    (*self.program).put_page(*id, object)
+                }
+            };
+            if old_layout.size() != 0 {
+                std::alloc::dealloc(old, old_layout);
+            }
+        }
+    }
 }
 
 /// What `convert` works on.
 struct Change {
-    program: *mut Program<LiveApp>,
+    holders: Holders,
     values: Vec<HeldValue>,
     /// Why a value could not be converted, which is gone now.
     lost: Option<Panic>,
@@ -49,8 +97,8 @@ thread_local! {
 }
 
 /// Makes a `New` of each value of the type `name` that the program holds
-/// itself, its state or the struct of a page, and puts it in the old one's
-/// place. A page goes on as it was, with its texts, its scroll and its place
+/// itself, its state, its hooks or the struct of a page, and puts it in the old
+/// one's place. A page goes on as it was, with its texts, its scroll and its place
 /// among the pages.
 ///
 /// Needed for a struct whose fields changed: with its new code in place, that
@@ -98,17 +146,17 @@ pub unsafe fn convert<Old: 'static, New: 'static>(name: &str, convert: fn(Old) -
 /// The new values are in the list again: two saves can go in at once, and the
 /// second one converts what the first one made.
 fn convert_held(name: &str, [old_layout, new_layout]: [Layout; 2], convert: &mut dyn FnMut(*mut u8) -> *mut u8) -> bool {
-    let Some((program, values)) = take_values(name) else { return !is_a_value_lost() };
+    let Some((holders, values)) = take_values(name) else { return !is_a_value_lost() };
     for mut value in values {
         if value.layout != old_layout {
             lose(Panic { message: format!("What a `{name}` held could not be kept: it is {:?} in memory, and its old fields make {old_layout:?}", value.layout), ..Panic::default() });
             return false;
         }
         match catch_panic(|| convert(value.address)) {
-            // SAFETY: `take_change` has the program to itself, and does not
-            // touch it while the change goes in. The new value is in a box of
-            // its own, and the old one was taken out.
-            Ok(new) => unsafe { (*program).put_value(&mut value, new, new_layout) },
+            // SAFETY: `take_change` has the program and the hooks to itself, and
+            // does not touch them while the change goes in. The new value is in
+            // a box of its own, and the old one was taken out.
+            Ok(new) => unsafe { holders.put(&mut value, new, new_layout) },
             Err(said) => {
                 lose(panic_of(&*said));
                 return false;
@@ -125,10 +173,10 @@ fn convert_held(name: &str, [old_layout, new_layout]: [Layout; 2], convert: &mut
 
 /// Takes the values of the type `name` out of the change's list. `None`: no
 /// change goes in, or it lost a value.
-fn take_values(name: &str) -> Option<(*mut Program<LiveApp>, Vec<HeldValue>)> {
+fn take_values(name: &str) -> Option<(Holders, Vec<HeldValue>)> {
     CHANGE.with_borrow_mut(|change| {
         let change: &mut Change = change.as_mut().filter(|change| change.lost.is_none())?;
-        Some((change.program, change.values.extract_if(.., |value| value.type_name == name).collect()))
+        Some((change.holders, change.values.extract_if(.., |value| value.type_name == name).collect()))
     })
 }
 
@@ -149,14 +197,15 @@ fn lose(why: Panic) {
 /// WARNING: between two frames only, when no function of the project runs.
 ///
 /// Returns true when Rinko asks the program to end.
-pub(super) fn take_change(program: &mut Program<LiveApp>, apply: impl FnOnce() -> Applied) -> bool {
+pub(super) fn take_change(program: &mut Program<LiveApp>, hooks: &mut LiveHooks, apply: impl FnOnce() -> Applied) -> bool {
     if is_code_lost() {
         return outside_the_window(apply).shall_quit;
     }
     program.before_change();
-    let built_before = program.built_pages();
-    let values: Vec<HeldValue> = program.held_values();
-    CHANGE.set(Some(Change { program: &raw mut *program, values, lost: None }));
+    let before: BuildMarks = program.build_marks();
+    let mut values: Vec<HeldValue> = program.held_values();
+    values.push(hooks.held_value());
+    CHANGE.set(Some(Change { holders: Holders { program: &raw mut *program, hooks: &raw mut *hooks }, values, lost: None }));
     let applied: Applied = outside_the_window(apply);
     if let Some(why) = CHANGE.take().and_then(|change| change.lost) {
         log::warn!("TURBODOT_LIVE a value is lost: {}", why.message);
@@ -165,10 +214,11 @@ pub(super) fn take_change(program: &mut Program<LiveApp>, apply: impl FnOnce() -
         return applied.shall_quit;
     }
     if applied.has_new_code {
+        read_functions_again();
         let_code_run();
         log::info!("TURBODOT_LIVE new code is in place");
     }
-    program.after_change(applied.has_new_code, &built_before);
+    program.after_change(applied.has_new_code, &before);
     applied.shall_quit
 }
 

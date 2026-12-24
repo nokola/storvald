@@ -27,6 +27,7 @@
 use crate::drop_down::DropDownInfo;
 use crate::input::{Key, Mods};
 use crate::layout::RectEpx;
+use crate::new_numbers::NewNumbers;
 use crate::page::{BindSite, Kind, NO_NODE, NodeId, NodeName, Page, PropKey, RepeatInfo, Value, Visibility};
 use crate::runtime::{FOCUSED, Item, ItemKey, MENU_OPENED, Resolved, Runtime};
 use crate::units::{Epx, PointEpx, SizeEpx};
@@ -206,6 +207,13 @@ pub(crate) enum MenuPlace {
 }
 
 impl OpenedMenu {
+    /// It on a page whose nodes have other numbers. `None` when its nodes are
+    /// gone.
+    pub(crate) fn renumbered(&self, numbers: &NewNumbers) -> Option<OpenedMenu> {
+        let current: NodeId = numbers.of(self.current).unwrap_or(NO_NODE);
+        Some(OpenedMenu { menu: numbers.of(self.menu)?, host: numbers.of(self.host)?, current, ..self.clone() })
+    }
+
     /// The list of the DropDown `info`: it reads no row's item.
     pub(crate) fn of_drop_down(info: DropDownInfo) -> OpenedMenu {
         OpenedMenu { menu: info.list, host: info.node, key: None, row: None, item: None, is_filled: true, is_item_owed: false, place: MenuPlace::Beside(info.node), is_shown: true, current: NO_NODE }
