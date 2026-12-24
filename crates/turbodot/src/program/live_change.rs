@@ -4,7 +4,7 @@
 use std::alloc::Layout;
 
 use gogo_ui::CommandSurface;
-use rinko_player::message::Panic;
+use rinko_player::Panic;
 
 use super::*;
 use crate::live::{HeldValue, LiveApp, Place, is_code_lost, panic_box, take_not_loaded};

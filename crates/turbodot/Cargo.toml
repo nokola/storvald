@@ -189,7 +189,7 @@ memmap2 = { version = "0.9.12", optional = true }
 png = { version = "0.18.1", optional = true }
 pollster = { version = "1.0.1", optional = true }
 # `live`: takes the project's new code in, and tells what a panic in it said.
-rinko-player = { path = "../rinko-player", version = "0.7.0", optional = true }
+rinko-player = { path = "../rinko-player", version = "0.1.0", optional = true }
 # `import`: an SVG kept as a picture, drawn at the build. No text, no
 # pictures inside the SVG, no fonts of the PC.
 resvg = { version = "0.51.0", default-features = false, optional = true }

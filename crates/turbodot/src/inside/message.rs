@@ -7,7 +7,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// Raised when a program built with an older TurboDot would understand a
-/// message wrongly. A message it does not know at all it passes by.
+/// message wrongly, and never for a new one: a message it does not know it
+/// passes by. `version_1.jsonl` has the messages as those programs write and
+/// read them, and its test fails when one no longer means the same.
 pub(crate) const VERSION: u32 = 1;
 
 /// The longest line read, in bytes: a paste is the longest message.
@@ -227,6 +229,71 @@ mod tests {
         assert_eq!(read_message(&mut from, &mut line), Some(press));
         assert_eq!(read_message(&mut from, &mut line), Some(key));
         assert_eq!(read_message::<ToGuest>(&mut from, &mut line), None);
+    }
+
+    /// A line for each message of version 1. The outer program and its guest are
+    /// made years apart: each has to read what the other writes.
+    ///
+    /// WARNING: only add lines. For another meaning raise `VERSION`, and start
+    /// a new file.
+    const VERSION_1: &str = include_str!("version_1.jsonl");
+
+    /// Every line is read, and written with all it had.
+    #[test]
+    fn messages_of_this_version_stay_as_they_are() {
+        let to_guest: Vec<String> = names_of::<ToGuest>();
+        for line in VERSION_1.lines() {
+            let is_to_guest: bool = names_in(&json(line)).first().is_some_and(|name| to_guest.contains(name));
+            let written: Vec<u8> = if is_to_guest { written_again::<ToGuest>(line) } else { written_again::<FromGuest>(line) };
+            let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+            assert!(has_all_of(&written, &json(line)), "an older program reads this wrongly: {written}\nit knows: {line}");
+        }
+    }
+
+    /// A new message or key is guarded from the day it is there.
+    #[test]
+    fn every_message_and_all_it_can_hold_has_a_line() {
+        let lines: Vec<String> = VERSION_1.lines().flat_map(|line| names_in(&json(line))).collect();
+        let all = [names_of::<ToGuest>(), names_of::<FromGuest>(), names_of::<PictureId>(), names_of::<ByteOrder>(), names_of::<Phase>(), names_of::<Tool>(), names_of::<Key>(), names_of::<MouseCursor>()];
+        for name in all.concat() {
+            assert!(lines.contains(&name), "add a line with `{name}` to version_1.jsonl");
+        }
+    }
+
+    fn json(line: &str) -> serde_json::Value {
+        serde_json::from_str(line).unwrap()
+    }
+
+    fn written_again<M: Serialize + DeserializeOwned>(line: &str) -> Vec<u8> {
+        let message: M = serde_json::from_str(line).unwrap_or_else(|why| panic!("no longer read: {line}\n{why}"));
+        serde_json::to_vec(&message).unwrap()
+    }
+
+    /// Whether `new` says all that `old` does. More is no harm: an older
+    /// program passes by what it does not know.
+    fn has_all_of(new: &serde_json::Value, old: &serde_json::Value) -> bool {
+        match (new.as_object(), old.as_object()) {
+            (Some(new), Some(old)) => old.iter().all(|(name, value)| new.get(name).is_some_and(|new| has_all_of(new, value))),
+            _ => new == old,
+        }
+    }
+
+    /// The names an enum can have, as its reader lists them.
+    fn names_of<E: DeserializeOwned>() -> Vec<String> {
+        let Err(why) = serde_json::from_str::<E>("\"no such name\"") else { panic!("it has any name") };
+        let names: Vec<String> = why.to_string().split('`').skip(3).step_by(2).map(str::to_string).collect();
+        assert!(names.len() > 1, "{why}");
+        names
+    }
+
+    /// Every word and every field's name in `value`, the outermost first.
+    fn names_in(value: &serde_json::Value) -> Vec<String> {
+        match value {
+            serde_json::Value::String(word) => vec![word.clone()],
+            serde_json::Value::Array(all) => all.iter().flat_map(names_in).collect(),
+            serde_json::Value::Object(all) => all.iter().flat_map(|(name, value)| [vec![name.clone()], names_in(value)].concat()).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// A line cut off by a program that ended is no message.

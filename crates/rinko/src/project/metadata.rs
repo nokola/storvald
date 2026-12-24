@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use semver::{Version, VersionReq};
 use serde_json::Value;
 
-use crate::player_build::PlayerCrate;
+use crate::player_source;
 
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
@@ -86,6 +86,7 @@ impl Metadata {
     /// round.
     pub fn read(options: &Options) -> Result<Metadata, String> {
         let first: Value = ask_cargo(options, &[])?;
+        check_turbodot(&first)?;
         let mut wanted: Vec<String> = live_features(&first, options)?;
         wanted.extend(options.features.iter().cloned());
         match wanted.is_empty() {
@@ -148,10 +149,10 @@ impl Metadata {
         short_folder(self.own_dir().join("build"))
     }
 
-    /// Where the project's packages have the crate `rinko-player` from. An
-    /// error: one needs another version than Rinko brings.
-    pub fn player_crate(&self) -> Result<PlayerCrate, String> {
-        player_crate_of(&self.described)
+    /// Where the project's packages have the crate `rinko-player` from
+    /// (`patch_name`). An error: one needs a newer one than Rinko brings.
+    pub fn player_crate_places(&self) -> Result<Vec<String>, String> {
+        player_crate_places_of(&self.described)
     }
 
     /// Folders of the packages on this computer that Rinko does not make code
@@ -426,40 +427,62 @@ fn live_features(json: &Value, options: &Options) -> Result<Vec<String>, String>
     Ok(found)
 }
 
+/// An error for a TurboDot from before a program could run live: with it the
+/// program would open a window of its own, and never take a change.
+fn check_turbodot(json: &Value) -> Result<(), String> {
+    let mut packages = json["packages"].as_array().into_iter().flatten();
+    match packages.find(|one| one["name"] == "turbodot" && one["metadata"]["rinko"]["run"].is_null()) {
+        None => Ok(()),
+        Some(old) => Err(format!("Run live needs a newer TurboDot: this project has {}", text(&old["version"]))),
+    }
+}
+
 /// `packages`: as cargo described them, by folder. One that uses the crate
 /// only with a feature that is off counts too.
-fn player_crate_of(packages: &FxHashMap<PathBuf, Value>) -> Result<PlayerCrate, String> {
+fn player_crate_places_of(packages: &FxHashMap<PathBuf, Value>) -> Result<Vec<String>, String> {
     let named: Vec<&Value> = packages.values().flat_map(|about| about["dependencies"].as_array().into_iter().flatten()).filter(|one| one["name"] == "rinko-player").collect();
-    // `[patch]` of the workspace can have put a folder in its place.
-    let patched = packages.iter().find(|(_, about)| about["name"] == "rinko-player" && about["source"].is_null());
-    let folder: Option<PathBuf> = named.iter().find_map(|one| one["path"].as_str().map(PathBuf::from)).or(patched.map(|(folder, _)| folder.clone()));
-    let mut elsewhere: Vec<String> = named.iter().filter_map(|one| patch_name(one["source"].as_str()?)).collect();
-    elsewhere.sort();
-    elsewhere.dedup();
-    if folder.is_none() {
-        named.iter().try_for_each(|one| check_version(&text(&one["req"])))?;
-    }
-    Ok(PlayerCrate { folder, elsewhere })
+    named.iter().try_for_each(|one| check_version(&text(&one["req"])))?;
+    let mut places: Vec<String> = named.iter().filter_map(|one| patch_name(one)).collect();
+    places.sort();
+    places.dedup();
+    Ok(places)
 }
 
 /// Whether the `rinko-player` that Rinko brings will do where a package wants
-/// it like this: `^0.7.0`. Cargo would add a second one where it doesn't.
+/// it like this: `^0.1.0`. Cargo would add a second one where it doesn't.
 fn check_version(wanted: &str) -> Result<(), String> {
-    let own: &str = env!("CARGO_PKG_VERSION");
+    let own: &str = player_source::version();
     let will_do: bool = VersionReq::parse(wanted).is_ok_and(|wanted| Version::parse(own).is_ok_and(|own| wanted.matches(&own)));
     match will_do {
         true => Ok(()),
-        false => Err(format!("the project's crates work with Rinko {}, and this is Rinko {own}: install that one, or update them", wanted.trim_start_matches('^'))),
+        false => Err(format!("this project needs a newer Rinko: one with `rinko-player` {}, and this one has {own}", wanted.trim_start_matches('^'))),
     }
 }
 
-/// What `[patch.…]` calls the place a package comes from. `None`: it can't
-/// be patched, such as a folder.
-fn patch_name(source: &str) -> Option<String> {
-    match source.strip_prefix("git+") {
-        Some(git) => git.split(['?', '#']).next().map(|address| format!("{address:?}")),
-        None => source.ends_with("github.com/rust-lang/crates.io-index").then(|| "crates-io".to_string()),
+/// What `[patch.…]` calls the place a dependency comes from: `crates-io`, or
+/// the address of a git repository or a folder. `None`: another registry.
+fn patch_name(dependency: &Value) -> Option<String> {
+    match (dependency["source"].as_str(), dependency["path"].as_str()) {
+        (Some(source), _) => match source.strip_prefix("git+") {
+            Some(git) => git.split(['?', '#']).next().map(str::to_string),
+            None => source.ends_with("github.com/rust-lang/crates.io-index").then(|| "crates-io".to_string()),
+        },
+        (None, folder) => folder.map(folder_address),
     }
+}
+
+/// `file:///D:/engine/rinko-player` for `D:\engine\rinko-player`, cargo's name
+/// for it. Cargo writes a space and the like as an address has them itself.
+fn folder_address(folder: &str) -> String {
+    let folder: String = folder.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
+    let folder: String = if cfg!(windows) { folder.replace('\\', "/") } else { folder };
+    // `//server/share` has the server where an address has it.
+    let start: &str = match &folder {
+        folder if folder.starts_with("//") => "file:",
+        folder if folder.starts_with('/') => "file://",
+        _ => "file:///",
+    };
+    format!("{start}{folder}")
 }
 
 /// The `[patch]` tables of the workspace's `Cargo.toml`, with paths that still
@@ -528,9 +551,9 @@ mod tests {
     const GIT: &str = "git+https://example.com/engine?rev=5b4d556";
 
     /// Of packages that name `rinko-player` like this.
-    fn player_crate(dependencies: &[Value]) -> Result<PlayerCrate, String> {
+    fn places(dependencies: &[Value]) -> Result<Vec<String>, String> {
         let packages = dependencies.iter().enumerate().map(|(at, one)| (PathBuf::from(at.to_string()), json!({ "name": "engine", "dependencies": [one] })));
-        player_crate_of(&packages.collect())
+        player_crate_places_of(&packages.collect())
     }
 
     fn named(source: &str, wanted: &str) -> Value {
@@ -539,17 +562,30 @@ mod tests {
 
     #[test]
     fn there_is_one_rinko_player_wherever_packages_have_it_from() {
-        assert_eq!(player_crate(&[json!({ "name": "log", "source": CRATES_IO, "req": "^0.4" })]), Ok(PlayerCrate::default()));
+        assert_eq!(places(&[json!({ "name": "log", "source": CRATES_IO, "req": "^0.4" })]), Ok(Vec::new()));
 
-        let own: &str = env!("CARGO_PKG_VERSION");
-        let elsewhere: Vec<String> = vec!["\"https://example.com/engine\"".into(), "crates-io".into()];
-        let from_two = [named(CRATES_IO, own), named(GIT, "*"), named(CRATES_IO, own)];
-        assert_eq!(player_crate(&from_two), Ok(PlayerCrate { folder: None, elsewhere: elsewhere.clone() }));
+        let folder: Value = json!({ "name": "rinko-player", "source": null, "path": "/engine/rinko-player", "req": "*" });
+        let everywhere = [named(CRATES_IO, "^0.1.0"), named(GIT, "*"), named(CRATES_IO, "^0.1.0"), folder];
+        assert_eq!(places(&everywhere).unwrap(), ["crates-io", "file:///engine/rinko-player", "https://example.com/engine"]);
 
-        let with_folder = [&from_two[..], &[json!({ "name": "rinko-player", "source": null, "path": "/engine/rinko-player", "req": "*" })]].concat();
-        assert_eq!(player_crate(&with_folder), Ok(PlayerCrate { folder: Some("/engine/rinko-player".into()), elsewhere }));
+        assert!(places(&[named(CRATES_IO, "^99.1.0")]).unwrap_err().contains("newer Rinko"));
+    }
 
-        assert!(player_crate(&[named(CRATES_IO, "^99.1.0")]).unwrap_err().contains("Rinko 99.1.0"));
+    #[test]
+    fn a_turbodot_that_cannot_run_live_is_named() {
+        let with = |about: Value| check_turbodot(&json!({ "packages": [{ "name": "log", "version": "0.4.1" }, about] }));
+        assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": null })).unwrap_err(), "Run live needs a newer TurboDot: this project has 0.7.0");
+        assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": { "rinko": { "run": "live::run" } } })), Ok(()));
+        assert_eq!(with(json!({ "name": "serde", "version": "1.0.0", "metadata": null })), Ok(()));
+    }
+
+    #[test]
+    fn a_folder_has_the_address_cargo_gives_it() {
+        assert_eq!(folder_address("/home/me/100% #1"), "file:///home/me/100%25 %231");
+        if cfg!(windows) {
+            assert_eq!(folder_address(r"D:\my code\engine"), "file:///D:/my code/engine");
+            assert_eq!(folder_address(r"\\server\code\engine"), "file://server/code/engine");
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The project's source files, and the numbers rust-analyzer knows them by.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use base_db::{Env, SourceRoot};
@@ -76,6 +77,12 @@ impl Files {
         };
         vec![SourceRoot::new_local(set(true)), SourceRoot::new_library(set(false))]
     }
+}
+
+/// A folder as cargo names it when it is started there: on Linux and macOS
+/// each link in the path is followed. `/tmp/app` is `/private/tmp/app` on a Mac.
+pub fn followed(folder: &Path) -> io::Result<PathBuf> {
+    if cfg!(windows) { std::path::absolute(folder) } else { folder.canonicalize() }
 }
 
 pub fn absolute(path: &Path) -> AbsPathBuf {

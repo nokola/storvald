@@ -51,11 +51,14 @@ RUST
 # Rinko ends when nobody talks to it any more.
 while [ ! -e "$place/done" ]; do sleep 0.2; done \
     | "$place/rinko.exe" run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
+rinko=$!
 
-# Waits up to `$1` seconds until Rinko has said the words `$2`.
+# Waits up to `$1` seconds, and no longer than Rinko runs, until it has said the
+# words `$2`.
 wait_for() {
     for _ in $(seq "$1"); do
         if grep -q "$2" "$place/said.txt"; then return; fi
+        kill -0 "$rinko" 2> /dev/null || break
         sleep 1
     done
     echo "never came: $2"

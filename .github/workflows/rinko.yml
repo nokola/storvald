@@ -86,6 +86,60 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps: *rinko-steps
 
+  # Rinko's own tests: small programs run live, changed while they run, and
+  # held against what rustc makes of them. Takes far longer than the build, so
+  # nothing waits for it: what is wrong here is for the next push.
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/rinko
+    env:
+      CARGO_INCREMENTAL: 0
+      # Random edits in a row (tests/live/many.rs).
+      RINKO_EDITS: 200
+    steps:
+      - uses: actions/checkout@v7
+      - id: rust
+        run: |
+          rustup update stable --no-self-update
+          echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      # The crates Rinko is made of: they change with Cargo.lock alone.
+      - id: crates
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            crates/rinko/target
+          key: rinko-tests-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('crates/rinko/Cargo.lock') }}
+      - run: cargo test --locked --no-run
+      # Before the tests, so that failed ones cost no second build, and without
+      # what they build.
+      - if: steps.crates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            crates/rinko/target
+          key: ${{ steps.crates.outputs.cache-primary-key }}
+      - id: tests
+        run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast 2>&1 | tee target/tests.txt
+      # Which tests failed, and the first lines of what each of them said.
+      - if: failure() && steps.tests.outcome == 'failure'
+        run: |
+          awk '/^---- .* stdout ----$/ { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' target/tests.txt | split -l 45 - target/failed-
+          sh ../../scripts/note-end-of.sh target/failed-*
+
   publish:
     needs: rinko
     if: always() && github.ref == 'refs/heads/main'

@@ -1,9 +1,9 @@
 //! The source of the crate `rinko-player`, which Rinko carries along: an
 //! installed Rinko has no repository beside it to build the player from.
 
-use std::fs;
-use std::io;
-use std::path::Path;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 macro_rules! files {
     ($($path:literal)*) => { [$(($path, include_str!(concat!("../../rinko-player/", $path)))),*] };
@@ -43,16 +43,38 @@ const FILES: [(&str, &str); 30] = files! {
     "src/unwind/windows.rs"
 };
 
-/// Writes the crate into this folder. A file that is the same already stays,
-/// so that cargo has nothing to build again.
+/// The crate's folder where cargo works for players: another one for each
+/// source.
+///
+/// Needed as one for all players that share cargo's folder. Cargo takes a crate
+/// inside of each player's own folder for the same crate, and builds it anew for
+/// each: while one player's build reads it, the next one's writes over it.
+pub fn folder_in(target_dir: &Path) -> PathBuf {
+    let mut number: DefaultHasher = DefaultHasher::new();
+    files_of_crate().for_each(|file| file.hash(&mut number));
+    target_dir.join("rinko-player").join(format!("{:016x}", number.finish()))
+}
+
+/// Writes the crate into this folder. A file that is there stays, so that cargo
+/// has nothing to build again. Two Rinkos may write at once.
 pub fn write(folder: &Path) -> io::Result<()> {
     for (path, text) in files_of_crate() {
-        let path = folder.join(path);
-        if fs::read_to_string(&path).is_ok_and(|old| old == text) {
+        let path: PathBuf = folder.join(path);
+        let is_there = || fs::read_to_string(&path).is_ok_and(|old| old == text);
+        if is_there() {
             continue;
         }
         fs::create_dir_all(path.parent().unwrap_or(folder))?;
-        fs::write(path, text)?;
+        // In one step, so that nobody reads half a file.
+        let coming: PathBuf = path.with_extension(format!("{}-{:?}", std::process::id(), std::thread::current().id()));
+        fs::write(&coming, &text)?;
+        if let Err(why) = fs::rename(&coming, &path) {
+            _ = fs::remove_file(&coming);
+            // Windows does not let one take the place of a file another reads.
+            if !is_there() {
+                return Err(why);
+            }
+        }
     }
     Ok(())
 }
@@ -62,11 +84,16 @@ pub fn files_of_crate() -> impl Iterator<Item = (&'static str, String)> {
     FILES.into_iter().map(|(path, text)| (path, if path == "Cargo.toml" { manifest_alone(text) } else { text.to_owned() }))
 }
 
+/// The crate's own version.
+pub fn version() -> &'static str {
+    let manifest: &str = FILES[0].1;
+    manifest.lines().find_map(|line| line.strip_prefix("version = ")).unwrap_or_default().trim_matches('"')
+}
+
 /// The crate's `Cargo.toml` without what it takes from the repository's.
 fn manifest_alone(text: &str) -> String {
     let lines = text.lines().filter_map(|line| match line.split_once(".workspace") {
         None => Some(line.to_owned()),
-        Some(("version", _)) => Some(format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))),
         Some(("edition", _)) => Some("edition = \"2024\"".to_owned()),
         Some(_) => None,
     });
@@ -88,24 +115,28 @@ mod tests {
     fn no_file_of_the_crate_is_missing() {
         let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rinko-player");
         let mut on_disk: Vec<String> = files_in(&folder, &folder);
-        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs" && !path.starts_with("LICENSE"));
+        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs" && !path.starts_with("tests/") && !path.starts_with("LICENSE"));
         on_disk.sort();
         let carried: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
         assert_eq!(on_disk, carried);
     }
 
-    /// The crate says it has this Rinko's version (`manifest_alone`), and takes
-    /// its own from the repository.
     #[test]
-    fn both_halves_have_one_version() {
-        let repository: String = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml")).unwrap();
-        assert!(repository.lines().any(|line| line == format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))), "`version` in `crates/rinko/Cargo.toml` is not the repository's");
+    fn many_write_the_crate_at_once() {
+        let target_dir: PathBuf = std::env::temp_dir().join(format!("rinko-source-{}", std::process::id()));
+        let folder: PathBuf = folder_in(&target_dir);
+        let written: Vec<io::Result<()>> = std::thread::scope(|scope| (0..8).map(|_| scope.spawn(|| write(&folder))).collect::<Vec<_>>().into_iter().map(|one| one.join().unwrap()).collect());
+        assert!(written.iter().all(Result::is_ok), "{written:?}");
+        let mut on_disk: Vec<String> = files_in(&folder, &folder);
+        on_disk.sort();
+        assert_eq!(on_disk, FILES.map(|(path, _)| path));
+        fs::remove_dir_all(&target_dir).unwrap();
     }
 
     #[test]
     fn the_crate_needs_no_repository_around_it() {
         let (_, manifest) = files_of_crate().next().unwrap();
-        assert!(!manifest.contains("workspace"), "{manifest}");
-        assert!(manifest.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))), "{manifest}");
+        assert!(!manifest.contains(".workspace"), "{manifest}");
+        assert!(semver::Version::parse(version()).is_ok(), "{manifest}");
     }
 }

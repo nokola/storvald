@@ -26,8 +26,8 @@ struct Live {
     session: Cell<Option<JoinHandle<Result<i32, String>>>>,
 }
 
-/// The first start of all builds the player.
-const TIME_TO_START: Duration = Duration::from_secs(100);
+/// The first starts build players, several at once.
+const TIME_TO_START: Duration = Duration::from_secs(400);
 const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
 
 impl Live {
@@ -325,4 +325,22 @@ fn every_function_knows_of_another_associated_type() {
     live.until_printed("sizes = 4 4 4 4 9");
     live.edit("type Out = u32;", "type Out = u64;");
     live.until_printed("sizes = 8 8 8 8 17");
+}
+
+/// An editor may name the project's folder by a link to it, as `/tmp` is one on
+/// a Mac, and a file from that folder on.
+#[test]
+fn a_file_is_known_by_each_of_its_names() {
+    #[cfg(unix)]
+    {
+        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-names-folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        _ = std::os::unix::fs::symlink(&folder, folder.with_file_name("live-names"));
+    }
+    let mut live = Live::start("live-names", "fn word() -> &'static str {\n    \"one\"\n}\n\nfn main() {\n    loop {\n        println!(\"{}\", word());\n        std::thread::sleep(std::time::Duration::from_millis(5));\n    }\n}\n");
+    live.until_printed("one");
+    live.edit("\"one\"", "\"two\"");
+    live.until_printed("two");
+    live.asks.send(Ask::SetText { file: "src/main.rs".into(), text: live.source.replace("\"two\"", "\"three\"") }).unwrap();
+    live.until_printed("three");
 }

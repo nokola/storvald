@@ -159,9 +159,20 @@ impl Project {
     }
 
     /// A file's text, whatever is on disk: an editor has it, or a program
-    /// that writes source.
+    /// that writes source. A relative path starts at the project's folder.
     pub fn set_text(&mut self, file: &Path, text: String) {
-        self.edits.push((file.to_path_buf(), Some(text)));
+        self.edits.push((self.known_as(file), Some(text)));
+    }
+
+    /// The path cargo has for a file. An editor may name a folder by a link to
+    /// it.
+    fn known_as(&self, file: &Path) -> PathBuf {
+        let file: PathBuf = self.metadata.root.join(file);
+        if self.loaded.files.find(&file).is_some() {
+            return file;
+        }
+        let folder: Option<PathBuf> = file.parent().and_then(|folder| files::followed(folder).ok());
+        folder.zip(file.file_name()).map_or_else(|| file.clone(), |(folder, name)| folder.join(name))
     }
 
     /// A file on disk was written, made or deleted.
@@ -376,7 +387,7 @@ fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         extra_tables: format!("{}\n{}", metadata.extra_tables, player_build::quick_settings(&metadata.quick.for_player)),
         lock: Some(metadata.workspace_root.join("Cargo.lock")).filter(|lock| lock.exists()),
         run: metadata.compiled.iter().enumerate().find_map(|(at, package)| Some(format!("d{at}::{}", package.run.as_ref()?))),
-        player_crate: metadata.player_crate()?,
+        player_crate_places: metadata.player_crate_places()?,
         folder: own.join("player").join(&metadata.package),
         target_dir: metadata.build_dir(),
     })

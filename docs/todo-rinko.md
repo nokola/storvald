@@ -135,8 +135,9 @@ evening). 29 are refused (most need `asm!`), 11 print something else, 2 crash
 `tests/same_as_rustc/everyday.rs`, 100 lines of the `std` that apps use:
 all as with rustc.
 
-The app template looks the same live as built, pixel by pixel
-(`the_app_template_looks_live_as_it_does_built`).
+Live looks the same as built, pixel by pixel: the app template, the game
+template (two whole games), each page of the tour (116 pictures) and the
+notes (37).
 
 Written side by side, each in a copy of the repository under
 `target/w<n>/repo`, and joined here by hand when its checks pass:
@@ -147,7 +148,7 @@ Written side by side, each in a copy of the repository under
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined; next: speed (`src/shorten`: small functions copied into their callers, fields in registers) |
 | w3 | the player and its build | joined, with the check of memory layouts at each start; next: a start with the code of last time, one build folder for all projects, then a faster first start |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
-| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; next: macOS, Rinko's own tests on GitHub, `rinko-player` ready for crates.io |
+| w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; next: what GitHub's tests say, statics inside generic functions |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
 
@@ -559,8 +560,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two mends of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |
   | 22 | Each push that changes Rinko publishes it into the pre-release, for each system where it passed its trial (`rinko.yml`) | As Storvald itself; people with **Pre-release** picked try it first | the job `publish` in `rinko.yml` |
   | 23 | One way to make machine code, the best one, in place of a quick first one and a better one behind it | A round takes 0.1 ms a function longer, which nobody feels, and there is one thing to maintain | - |
-  | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own that only ever adds functions (being built) | Else each new TurboDot would lock older apps out of **Run live** | - |
+  | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own, `0.1`, that only ever adds functions (`tests/for_libraries.rs`). Built 2026-12-23 | Else each new TurboDot would lock older apps out of **Run live** | - |
   | 25 | `storvald live` presses and types in the window you have open, and the skill tells Claude to press nothing that deletes, buys or sends, and to type over nothing of yours | One app, one state: you see what Claude does. A second, hidden one would show Claude another state than yours | a run of its own for Claude |
+  | 26 | Tab goes to the first button of a page before anything was pressed, in every TurboDot app | Without a mouse there was no way in. Found while Rinko's examples were tried by keys | `Loop::key_raw` in `turbodot/src/start.rs` |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -610,6 +612,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     beside `storvald.exe`, then this one (`find_rinko`).
   - Rinko carries the source of `rinko-player`, and needs nothing of this
     repository on the PC.
+  - SHIPPED (2026-12-23) for Windows and Linux. Rinko's own tests run on
+    GitHub on all three systems (job `tests` of `rinko.yml`); macOS had one
+    fault, a project reached through a link, mended the same day and not run
+    there since.
   - Checks: the list with the part, signed with another key, with a changed
     byte; the first press with a web server of the test's own; `rinko run` on
     the app template from an empty folder with no repository beside it.

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rinko_player::message::Panic;
+use rinko_player::Panic;
 
 use crate::{FileOnlyPage, PageWithFiles};
 

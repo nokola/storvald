@@ -6,7 +6,7 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 
-use rinko_player::message::Panic;
+use rinko_player::Panic;
 
 use crate::Waker;
 use crate::pages::PageId;

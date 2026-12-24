@@ -45,7 +45,7 @@ pub fn workspace(options: &Options, features: &[String]) -> Result<ProjectWorksp
         metadata_extra_args: options.cargo_args.clone(),
         ..CargoConfig::default()
     };
-    let folder: PathBuf = std::path::absolute(&options.folder).map_err(|why| why.to_string())?;
+    let folder: PathBuf = files::followed(&options.folder).map_err(|why| format!("{}: {why}", options.folder.display()))?;
     let manifest: ProjectManifest = ProjectManifest::from_manifest_file(files::absolute(&folder.join("Cargo.toml"))).map_err(|why| why.to_string())?;
     ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))
 }

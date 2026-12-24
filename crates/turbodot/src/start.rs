@@ -1875,7 +1875,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// One keyboard event: the stack holding focus takes it (the loop's
     /// own first; typing streams `edit`, Enter or blur commit `change`);
     /// with focus nowhere the hooks get it (`Hooks::key`), and a Tab
-    /// nobody took enters the topmost reachable box of the loop's own.
+    /// nobody took enters the topmost reachable box, of the loop's own
+    /// pages first and then of the program's.
     fn key(&mut self, k: gogo_ui::Key, mods: Mods) {
         if self.menu_key(k, mods) {
             return;
@@ -1902,8 +1903,14 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     return;
                 }
                 let taken: bool = self.with_hooks(|h, cx| h.key(cx, k, mods));
-                if !taken && matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) && let Some((_, events)) = self.ui.key(k, mods) {
+                if taken || !matches!(k, gogo_ui::Key::Tab | gogo_ui::Key::TabBack) {
+                    return;
+                }
+                if let Some((_, events)) = self.ui.key(k, mods) {
                     self.dispatch(&events);
+                } else {
+                    self.ui.program.key(k, mods);
+                    self.after_program_input();
                 }
             }
         }
@@ -4590,6 +4597,21 @@ pub(crate) mod tests {
         assert_eq!(device.clipboard_get().as_deref(), Some("a text"));
         app.key_raw(WinitKey::Character("v".into()));
         assert_eq!(take(), ["Ctrl+Char('v')", "pasted Some(\"a text\")"]);
+    }
+
+    /// Red when a person without a mouse can't get into a page before something
+    /// on it was pressed.
+    #[test]
+    fn tab_enters_a_page_of_the_program_when_nothing_has_the_keyboard() {
+        use winit::keyboard::{Key as WinitKey, NamedKey};
+        let program: Program<()> = Program::new(&ui::BUILT, (), HearsKeys::default()).expect("the test page can be shown");
+        let options: StartOptions = StartOptions { hears_earlier_runs: false, ..StartOptions::default() };
+        let mut app: Loop<(), NoHooks> = Loop::new(Arc::new(KeepsClipboard::default()), options, program, NoHooks);
+        app.ui.frame(0.016, SIZE_PX, &test_screen(SIZE_PX), EdgesEpx::default());
+        app.key_raw(WinitKey::Named(NamedKey::Enter));
+        assert!(!app.ui.program.has_focus(), "another key goes nowhere");
+        app.key_raw(WinitKey::Named(NamedKey::Tab));
+        assert!(app.ui.program.has_focus());
     }
 
     /// Counts the turns of the developer's switch.

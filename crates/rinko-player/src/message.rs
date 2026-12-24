@@ -80,7 +80,7 @@ pub enum FromPlayer {
 
 /// What somebody asks of the program: `press playAgain`. Rinko does not know
 /// the words, the library that runs the program does.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asked {
     pub number: u32,
     pub words: Vec<String>,

@@ -717,7 +717,7 @@ fn a_table_written_by_hand_hears_the_program() {
 #[test]
 fn the_box_says_where_and_what_and_is_never_long() {
     let call = |at: u32| (format!("step_{at}"), "src/game.rs".to_string(), at);
-    let panic = |message: String| rinko_player::message::Panic { message, file: "src/game.rs".to_string(), line: 0, calls: (0..9).map(call).collect() };
+    let panic = |message: String| rinko_player::Panic { message, file: "src/game.rs".to_string(), line: 0, calls: (0..9).map(call).collect() };
     let [where_, says, calls, _] = panic_box::words(&panic("no star".to_string()), false).map(|(_, words)| words);
     assert_eq!((where_.as_str(), says.as_str()), ("Your code panicked at src/game.rs:0", "no star"));
     assert_eq!(calls.lines().collect::<Vec<&str>>(), ["in step_0, src/game.rs:0", "called from step_1, src/game.rs:1", "called from step_2, src/game.rs:2", "called from step_3, src/game.rs:3", "called from step_4, src/game.rs:4", "called from step_5, src/game.rs:5", "…"]);

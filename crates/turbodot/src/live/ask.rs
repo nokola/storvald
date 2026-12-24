@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use gogo_ui::access::{AccessAsk, AccessNode, AccessRole, AccessValue, outline};
 use gogo_ui::{Epx, Key, Kind, Mods, NO_NODE, NO_STR, NodeId, Phase, PointEpx, RectEpx, drawn_box};
-use rinko_player::message::Asked;
+use rinko_player::Asked;
 
 use super::{LiveApp, is_code_stopped};
 use crate::Program;

@@ -35,24 +35,17 @@ pub struct PlayerPlan {
     /// The path of a function that takes nothing and runs the program, such as
     /// `d3::live::run`. `None`: `Player::serve` runs it.
     pub run: Option<String>,
-    pub player_crate: PlayerCrate,
+    /// Where the project's crates have `rinko-player` from, as `[patch.…]` calls
+    /// it: `crates-io`, or the address of a git repository or a folder. They get
+    /// the one Rinko brings.
+    ///
+    /// Needed because a program can hold only one: with two, the code that asks
+    /// for Rinko finds another connection than the player's own.
+    pub player_crate_places: Vec<String>,
     /// Where the player's source goes, and the finished program.
     pub folder: PathBuf,
     /// Where cargo works. Several players may share it.
     pub target_dir: PathBuf,
-}
-
-/// Where the crate `rinko-player` comes from. A program can hold only one:
-/// with two, the code that asks for Rinko finds another connection than the
-/// player's own.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlayerCrate {
-    /// The folder a dependency has it from. `None`: Rinko brings it.
-    pub folder: Option<PathBuf>,
-    /// Where other dependencies have it from, as `[patch.…]` calls it:
-    /// `crates-io`, or the address of a git repository. They get the same one,
-    /// so that it is always of this Rinko's version.
-    pub elsewhere: Vec<String>,
 }
 
 /// The finished player.
@@ -70,11 +63,13 @@ pub struct PlayerBuilt {
     pub steps: Vec<(&'static str, Duration)>,
 }
 
-/// The player's name in cargo.
-const PROGRAM: &str = "rinko-program";
-
-/// Where the crate `rinko-player` goes when Rinko brings it.
-const PLAYER_FOLDER: &str = "rinko-player";
+/// The player's name in cargo. Another one for each player: cargo puts the
+/// finished programs of all of them into one folder, by their names.
+fn name_of(plan: &PlayerPlan) -> String {
+    let mut number: DefaultHasher = DefaultHasher::new();
+    plan.folder.hash(&mut number);
+    format!("rinko-program-{:016x}", number.finish())
+}
 
 /// What Rinko has cargo build, whatever the project says for its own crates.
 /// Nobody steps through it. Its checks (`debug_assert!`, overflow) stay as the
@@ -104,7 +99,8 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     fs::create_dir_all(&plan.folder).map_err(|error| format!("can't make `{}`: {error}", plan.folder.display()))?;
     let rustc: String = output_of(command("rustc", plan).arg("-vV"))?;
     let host: &str = rustc.lines().find_map(|line| line.strip_prefix("host: ")).ok_or("rustc does not say what it builds for")?;
-    let (manifest, source): (String, String) = (manifest(plan), source(plan));
+    let player_crate: PathBuf = player_source::folder_in(&plan.target_dir);
+    let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
     let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), rustc: rustc.clone(), steps: Vec::new() };
 
@@ -118,11 +114,9 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
     _ = fs::remove_file(&note);
     write(&file("Cargo.toml"), manifest.as_bytes())?;
     write(&file("src/main.rs"), source.as_bytes())?;
-    if plan.player_crate.folder.is_none() {
-        player_source::write(&file(PLAYER_FOLDER)).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
-    }
+    player_source::write(&player_crate).map_err(|error| format!("can't write `rinko-player`: {error}"))?;
     if let Some(lock) = &plan.lock {
-        fs::copy(lock, file("Cargo.lock")).map_err(|error| format!("can't copy `{}`: {error}", lock.display()))?;
+        write(&file("Cargo.lock"), lock_for_player(lock)?.as_bytes())?;
     }
 
     let started: SystemTime = SystemTime::now();
@@ -153,15 +147,24 @@ pub fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
 
 // ---- the player's source
 
-fn manifest(plan: &PlayerPlan) -> String {
-    let PlayerPlan { dependencies, extra_tables, player_crate, .. } = plan;
+/// `player_crate`: the folder of the `rinko-player` that Rinko brings.
+fn manifest(plan: &PlayerPlan, player_crate: &Path) -> String {
+    let PlayerPlan { dependencies, extra_tables, player_crate_places, .. } = plan;
+    let name: String = name_of(plan);
+    let player_crate: String = format!("path = {:?}", player_crate.display().to_string().replace('\\', "/"));
     let dependencies: String = dependencies.iter().map(|line| format!("{line}\n")).collect();
-    let folder: String = player_crate.folder.as_ref().map_or_else(|| PLAYER_FOLDER.into(), |folder| folder.display().to_string());
-    // In `'`, where a `\` of Windows is only itself.
-    let patches: String = player_crate.elsewhere.iter().map(|place| format!("\n[patch.{place}.rinko-player]\npath = '{folder}'\n")).collect();
+    let patches: String = player_crate_places.iter().map(|place| format!("\n[patch.{place:?}.rinko-player]\n{player_crate}\n")).collect();
     format!(
-        "[workspace]\n\n[package]\nname = \"{PROGRAM}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = '{folder}' }}\n{dependencies}\n{extra_tables}\n{patches}"
+        "[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ {player_crate} }}\n{dependencies}\n{extra_tables}\n{patches}"
     )
+}
+
+/// The project's `Cargo.lock`, without the version of `rinko-player` it names:
+/// cargo would keep to that one, and pass over the one Rinko brings.
+fn lock_for_player(lock: &Path) -> Result<String, String> {
+    let text: String = fs::read_to_string(lock).map_err(|error| format!("can't read `{}`: {error}", lock.display()))?.replace("\r\n", "\n");
+    let packages = text.split("\n\n").filter(|package| !package.contains("\nname = \"rinko-player\"\n"));
+    Ok(packages.collect::<Vec<&str>>().join("\n\n"))
 }
 
 fn source(plan: &PlayerPlan) -> String {
@@ -212,7 +215,7 @@ fn command(program: &str, plan: &PlayerPlan) -> Command {
 /// Builds the program with this table of symbols.
 fn cargo(plan: &PlayerPlan, host: &str, table: &Path) -> Command {
     let mut command: Command = command("cargo", plan);
-    command.args(["rustc", "--bin", PROGRAM, "--message-format=json-render-diagnostics", "--target-dir"]).arg(&plan.target_dir).args(cargo_arguments(host));
+    command.args(["rustc", "--bin", &name_of(plan), "--message-format=json-render-diagnostics", "--target-dir"]).arg(&plan.target_dir).args(cargo_arguments(host));
     for setting in OWN_PROFILE {
         command.args(["--config", &format!("profile.dev.{setting}")]);
     }

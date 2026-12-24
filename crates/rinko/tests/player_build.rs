@@ -123,21 +123,30 @@ fn live_code_reaches_a_crate_the_player_has() {
 
 /// A crate that runs the program itself, from a folder of this computer, and a
 /// `Cargo.lock` that lists far more than the player needs. An edit in the
-/// crate makes the player anew. It has `rinko-player` from a folder too: the
-/// player holds that one, and no second.
+/// crate makes the player anew. It has a `rinko-player` of its own from a
+/// folder, which `Cargo.lock` names: the player holds the one Rinko brings, and
+/// no second.
 #[test]
 fn a_crate_can_run_the_program() {
     let mut plan: PlayerPlan = plan("own_run", &[]);
-    let runner: PathBuf = plan.folder.join("runner");
-    let player_crate: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("rinko-player");
-    std::fs::create_dir_all(runner.join("src")).unwrap();
-    std::fs::write(runner.join("Cargo.toml"), format!("[package]\nname = \"runner\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ path = '{}' }}\n", player_crate.display())).unwrap();
+    // Beside the player, as a project's crates are.
+    let crates: PathBuf = plan.folder.with_file_name("own run crates");
+    let (runner, old_player): (PathBuf, PathBuf) = (crates.join("runner"), crates.join("old player"));
+    for (folder, manifest) in [(&runner, "name = \"runner\"\n\n[dependencies]\nrinko-player = { path = \"../old player\" }"), (&old_player, "name = \"rinko-player\"\nversion = \"0.0.9\"")] {
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("Cargo.toml"), format!("[package]\nedition = \"2024\"\n{manifest}\n")).unwrap();
+    }
+    std::fs::write(old_player.join("src/lib.rs"), "pub fn connect() -> Option<()> {\n    std::process::exit(9)\n}\n").unwrap();
     let write_source = |code: i32| std::fs::write(runner.join("src/lib.rs"), format!("pub mod live {{\n    pub fn run() {{\n        assert!(rinko_player::connect().is_none());\n        std::process::exit({code})\n    }}\n}}\n")).unwrap();
     write_source(42);
     plan.dependencies = vec![format!("d1 = {{ package = \"runner\", path = '{}' }}", runner.display())];
     plan.run = Some("d1::live::run".into());
-    plan.player_crate.folder = Some(player_crate);
-    plan.lock = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock"));
+    plan.player_crate_places = vec![format!("file:///{}", old_player.display().to_string().trim_start_matches('/').replace('\\', "/"))];
+    let lock: String = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
+    let own_line: String = lock[lock.find("name = \"rinko-player\"\n").unwrap()..].lines().take(2).collect::<Vec<&str>>().join("\n");
+    let old_lock: PathBuf = crates.join("Cargo.lock");
+    std::fs::write(&old_lock, lock.replace(&own_line, "name = \"rinko-player\"\nversion = \"0.0.9\"")).unwrap();
+    plan.lock = Some(old_lock);
     let code_of = |built: &PlayerBuilt| Command::new(&built.program).status().unwrap().code();
     assert_eq!(code_of(&build(&plan).unwrap()), Some(42));
     assert!(build(&plan).unwrap().steps.is_empty(), "nothing changed");

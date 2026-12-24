@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 use gogo_ui::Mods;
-use rinko_player::message::Asked;
+use rinko_player::Asked;
 
 use super::*;
 use crate::live::ask::{Asks, ForLoop};

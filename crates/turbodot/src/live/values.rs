@@ -4,8 +4,7 @@
 use std::alloc::Layout;
 use std::cell::RefCell;
 
-use rinko_player::Applied;
-use rinko_player::message::Panic;
+use rinko_player::{Applied, Panic};
 
 use super::code_state::{is_code_lost, let_code_run, panic_of, stop_for_good};
 use super::{LiveApp, outside_the_window};

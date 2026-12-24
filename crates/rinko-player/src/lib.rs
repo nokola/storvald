@@ -12,6 +12,12 @@
 //! let player = rinko_player::connect().expect("Rinko starts this program");
 //! std::process::exit(player.serve());
 //! ```
+//!
+//! What a library calls is here at the root: `connect`, `Player`, `Applied`,
+//! `Asked`, `last_panic` and `Panic`. All of it stays as it is, because Rinko
+//! puts the crate it brings along in the place of the project's: a library made
+//! years ago runs with the newest one. The modules are for Rinko, and change
+//! with it.
 
 mod calls;
 mod cleanup;
@@ -33,4 +39,5 @@ mod threads;
 mod unwind;
 
 pub use connection::{Applied, Player, connect};
+pub use message::{Asked, Panic};
 pub use panics::last_panic;
