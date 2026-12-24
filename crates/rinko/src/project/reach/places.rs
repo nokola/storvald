@@ -40,6 +40,10 @@ impl<'db> Places<'db> {
         Places { tree: semantics.parse_guess_edition(id), ids: own.ast_id_map(db), semantics, files }
     }
 
+    pub fn is_code(&self) -> bool {
+        !self.files.is_empty()
+    }
+
     pub fn all<'a>(&'a self, item: &impl AstIdNode) -> impl Iterator<Item = ErasedAstId> + 'a {
         let id: ErasedFileAstId = self.ids.ast_id(item).erase();
         self.files.iter().map(move |file| InFile::new(*file, id))

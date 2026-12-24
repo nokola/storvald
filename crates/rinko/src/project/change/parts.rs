@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashSet;
 use syntax::ast::{self, AstNode, HasAttrs, HasName, HasVisibility};
-use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
+use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, WalkEvent};
 
 use super::hashes::{Declared, declared_in, tokens_of};
 
@@ -17,6 +17,8 @@ pub(super) enum Part {
     /// One that no other module sees.
     Use(ast::Use),
     Block(Block),
+    /// Here or in a file of its own.
+    Module(ast::Module),
 }
 
 /// What functions are in.
@@ -32,8 +34,9 @@ impl Part {
             ast::Item::Const(constant) => is_plain_constant(&constant).then_some(Part::Constant(constant)),
             ast::Item::Static(of) => is_plain_static(&of).then_some(Part::Static(of)),
             ast::Item::Use(of) => is_plain_use(&of).then_some(Part::Use(of)),
-            ast::Item::Impl(of) => has_plain_attributes(&of).then_some(Part::Block(Block::Impl(of))),
-            ast::Item::Trait(of) => has_plain_attributes(&of).then_some(Part::Block(Block::Trait(of))),
+            ast::Item::Impl(of) => has_told_attributes(&of).then_some(Part::Block(Block::Impl(of))),
+            ast::Item::Trait(of) => has_told_attributes(&of).then_some(Part::Block(Block::Trait(of))),
+            ast::Item::Module(of) => (of.name().is_some() && has_told_attributes(&of)).then_some(Part::Module(of)),
             item => ast::Adt::cast(item.syntax().clone()).map(Part::Type),
         }
     }
@@ -44,6 +47,7 @@ impl Part {
             Part::Constant(one) => one.name(),
             Part::Static(one) => one.name(),
             Part::Type(one) => one.name(),
+            Part::Module(one) => one.name(),
             Part::Block(Block::Trait(one)) => one.name(),
             Part::Block(Block::Impl(one)) => {
                 let list: Option<SyntaxNode> = one.assoc_item_list().map(|list| list.syntax().clone());
@@ -95,7 +99,7 @@ impl Parts {
         while let Some(event) = walk.next() {
             let WalkEvent::Enter(node) = event else { continue };
             let Some(part) = Part::of(&node) else { continue };
-            if !matches!(part, Part::Block(_)) {
+            if !matches!(part, Part::Block(_) | Part::Module(_)) {
                 walk.skip_subtree();
             }
             match part {
@@ -104,22 +108,23 @@ impl Parts {
                 Part::Constant(one) => found.constants.push(one),
                 Part::Static(one) => found.statics.push(one),
                 Part::Type(one) => found.types.push(one),
-                Part::Use(_) => {}
+                Part::Use(_) | Part::Module(_) => {}
             }
         }
         found
     }
 }
 
-/// Every name in a file outside of the bodies of functions, of what gives
-/// constants and statics their value, and of plain `use`s.
+/// Every name that stands for something in a file, outside of the bodies of
+/// functions, of what gives constants and statics their value, and of plain
+/// `use`s.
 pub fn names_outside(file: &SourceFile) -> FxHashSet<String> {
     let mut found: FxHashSet<String> = FxHashSet::default();
     let mut inside: Option<SyntaxNode> = None;
     let mut walk = file.syntax().preorder_with_tokens();
     while let Some(event) = walk.next() {
         match event {
-            WalkEvent::Enter(NodeOrToken::Token(token)) if token.kind() == SyntaxKind::IDENT => _ = found.insert(plain(token.text()).to_string()),
+            WalkEvent::Enter(NodeOrToken::Token(token)) if token.kind() == SyntaxKind::IDENT && !gives_name(&token) => _ = found.insert(plain(token.text()).to_string()),
             WalkEvent::Enter(NodeOrToken::Node(node)) if inside.as_ref() == Some(&node) => walk.skip_subtree(),
             WalkEvent::Enter(NodeOrToken::Node(node)) => {
                 // Nothing is inside of a part but its own body.
@@ -128,13 +133,48 @@ pub fn names_outside(file: &SourceFile) -> FxHashSet<String> {
                     Some(Part::Constant(constant)) => inside = constant.body().map(|value| value.syntax().clone()),
                     Some(Part::Static(of)) => inside = of.body().map(|value| value.syntax().clone()),
                     Some(Part::Use(_)) => walk.skip_subtree(),
-                    Some(Part::Type(_) | Part::Block(_)) | None => {}
+                    Some(Part::Type(_) | Part::Block(_) | Part::Module(_)) | None => {}
                 }
             }
             _ => {}
         }
     }
     found
+}
+
+/// Whether something gets its name here: an item, a field or a parameter. It
+/// stays what it is, whatever else has that name.
+fn gives_name(token: &SyntaxToken) -> bool {
+    token.parent().is_some_and(|node| node.kind() == SyntaxKind::NAME)
+}
+
+/// Whether an item that is no `Part` has something that code outside of its
+/// module can use.
+pub(super) fn gives_more(node: &SyntaxNode) -> bool {
+    ast::Item::cast(node.clone()).is_some_and(|item| if let ast::Item::Use(of) = item { of.visibility().is_some() } else { true })
+}
+
+/// Whether an item that is no `Part` can change code that names neither the item
+/// nor the module it is in.
+pub(super) fn reaches_out(node: &SyntaxNode) -> bool {
+    let has_attribute = |name: &str| node.children().filter_map(ast::Attr::cast).any(|attr| attr.simple_name().is_some_and(|one| one == name));
+    let Some(item) = ast::Item::cast(node.clone()) else { return false };
+    if !has_known_attributes(node) {
+        return true;
+    }
+    match item {
+        ast::Item::Use(_) | ast::Item::TypeAlias(_) | ast::Item::Fn(_) | ast::Item::ExternBlock(_) => false,
+        ast::Item::Module(_) | ast::Item::ExternCrate(_) => has_attribute("macro_use"),
+        ast::Item::MacroRules(_) => has_attribute("macro_export"),
+        ast::Item::Const(constant) => has_global_items(constant.body().as_ref().map(AstNode::syntax)),
+        ast::Item::Static(of) => has_global_items(of.body().as_ref().map(AstNode::syntax)),
+        // What `include!` takes in is another file.
+        ast::Item::MacroCall(call) => {
+            let name: Option<String> = call.path().and_then(|path| Some(path.segment()?.name_ref()?.text().to_string()));
+            !name.is_some_and(|name| matches!(name.as_str(), "include" | "thread_local"))
+        }
+        _ => true,
+    }
 }
 
 /// Whether an `impl`, a type or the like is declared inside: it is the whole
@@ -161,22 +201,26 @@ pub(super) fn has_global_items(body: Option<&SyntaxNode>) -> bool {
 /// trait's function depends on it.
 pub(super) fn is_only_named(function: &ast::Fn) -> bool {
     let is_told: bool = !is_of_trait(function.syntax()) || is_in_impl_of_trait(function.syntax());
-    is_told && has_plain_attributes(function) && !has_global_items(function.body().as_ref().map(AstNode::syntax))
+    is_told && has_told_attributes(function) && !has_global_items(function.body().as_ref().map(AstNode::syntax))
+}
+
+pub(super) fn is_test(function: &ast::Fn) -> bool {
+    function.attrs().any(|attr| attr.simple_name().is_some_and(|name| name == "test"))
 }
 
 /// Also one of a trait, or of an `impl` for one: whatever uses it names it.
 pub(super) fn is_plain_constant(constant: &ast::Const) -> bool {
-    constant.name().is_some() && has_plain_attributes(constant) && !has_global_items(constant.body().as_ref().map(AstNode::syntax))
+    constant.name().is_some() && has_told_attributes(constant) && !has_global_items(constant.body().as_ref().map(AstNode::syntax))
 }
 
 /// Whether it brings names into this module alone, and says which.
 fn is_plain_use(of: &ast::Use) -> bool {
     let has_star = || of.syntax().descendants().filter_map(ast::UseTree::cast).any(|tree| tree.star_token().is_some());
-    of.visibility().is_none() && has_plain_attributes(of) && !has_star()
+    of.visibility().is_none() && has_told_attributes(of) && !has_star()
 }
 
 pub(super) fn is_plain_static(of: &ast::Static) -> bool {
-    of.name().is_some() && has_plain_attributes(of) && !has_global_items(of.body().as_ref().map(AstNode::syntax))
+    of.name().is_some() && has_told_attributes(of) && !has_global_items(of.body().as_ref().map(AstNode::syntax))
 }
 
 pub(super) fn is_of_trait(item: &SyntaxNode) -> bool {
@@ -192,6 +236,18 @@ fn has_plain_attributes(item: &impl HasAttrs) -> bool {
     has_known_attributes(item.syntax()) && item.attrs().all(|attr| attr.simple_name().is_some_and(|name| PLAIN_ATTRIBUTES.contains(&name.as_str())))
 }
 
+/// Whether those that decide what the item is do so for it alone.
+fn has_told_attributes(item: &impl HasAttrs) -> bool {
+    let is_told = |name: &str| PLAIN_ATTRIBUTES.contains(&name) || DECIDING_ATTRIBUTES.contains(&name);
+    has_known_attributes(item.syntax()) && item.attrs().all(|attr| attr.simple_name().is_some_and(|name| is_told(&name)))
+}
+
+/// Of the attributes that decide whether there is an item, and what it is.
+pub(super) fn tokens_that_decide(item: &impl HasAttrs) -> impl Iterator<Item = SyntaxToken> {
+    let deciding = item.attrs().filter(|attr| attr.simple_name().is_some_and(|name| DECIDING_ATTRIBUTES.contains(&name.as_str())));
+    deciding.flat_map(|attr| tokens_of(attr.syntax(), None).collect::<Vec<SyntaxToken>>())
+}
+
 /// Whether an item is in the program whatever that is made for.
 pub(super) fn is_always_there(item: &SyntaxNode) -> bool {
     has_known_attributes(item) && !item.children().filter_map(ast::Attr::cast).any(|attr| attr.simple_name().is_some_and(|name| name == "cfg"))
@@ -199,6 +255,8 @@ pub(super) fn is_always_there(item: &SyntaxNode) -> bool {
 
 /// Attributes that change nothing but the machine code of their function.
 const PLAIN_ATTRIBUTES: [&str; 9] = ["allow", "cold", "deny", "doc", "expect", "inline", "must_use", "track_caller", "warn"];
+
+const DECIDING_ATTRIBUTES: [&str; 6] = ["cfg", "deprecated", "ignore", "path", "should_panic", "test"];
 
 /// Whether the item, and all it is in, have no attribute that may be a macro:
 /// that one can make anything of the text.

@@ -344,12 +344,15 @@ impl Making<'_> {
     /// `failed`: why this code only says that there is none.
     fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
         let data: Box<[Name]> = made.data.iter().map(|data| data.name).collect();
+        let origin: Origin = origin_of(bodies, &made);
+        let function: Arc<Function> = Arc::new(made.function);
         let mut piece = Piece {
-            digest: made::digest_of_named(&made.function),
-            meaning: made::digest_of_function(&made.function, &made::hash_without_line),
-            origin: origin_of(bodies, &made),
+            digest: made::digest_of_named(&function),
+            meaning: made::digest_of_function(&function, &made::hash_without_line),
+            origin,
             needs: self.ids(made.needs.iter().map(|Need::Code(instance)| kept(*instance))).into_boxed_slice(),
-            function: Arc::new(made.function),
+            newest: function.clone(),
+            function,
             starts: made.starts.into_boxed_slice(),
             boxed: made.boxed.into_iter().map(made::kept_boxed).collect(),
             data,
@@ -360,7 +363,7 @@ impl Making<'_> {
         let same: Option<&Piece> = self.made.piece(id).filter(|old| old.digest == piece.digest);
         if let Some(old) = same {
             // The player keeps what it has, with the lines from then.
-            (piece.function, piece.starts) = (old.function.clone(), old.starts.clone());
+            piece.function = old.function.clone();
         }
         let is_new: bool = same.is_none();
         let data = made.data.into_iter().map(|data| (made::digest_of_data(&data), data)).filter(|(digest, data)| !self.made.has_data(data.name, *digest));

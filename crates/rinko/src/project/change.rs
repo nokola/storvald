@@ -5,8 +5,9 @@
 //! that is new, gone, or called in another way, and a constant with another
 //! value, reach the code that names them; another field reaches the code that
 //! has to do with its type; a static that starts with another value reaches
-//! what gets its own value from it (`reach`). Any other edit (a new `mod`, a
-//! macro, another function of a trait) can reach anything.
+//! what gets its own value from it; a new module reaches the code that names it
+//! (`reach`). Any other edit (a macro, another function of a trait) can reach
+//! anything.
 
 mod differences;
 mod hashes;
@@ -27,7 +28,7 @@ use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
 
 use hashes::{Declared, declared_in, hash_around, hash_of, hash_text, hash_token, hash_tokens};
 use imports::imported;
-use parts::{Part, has_global_items, has_known_attributes, is_in_impl_of_trait, is_only_named};
+use parts::{Part, has_global_items, has_known_attributes, gives_more, is_in_impl_of_trait, is_only_named, is_test, reaches_out, tokens_that_decide};
 
 pub use imports::{Taken, has_star, taken};
 pub use outside::{NamesFromOutside, SearchFor};
@@ -38,8 +39,8 @@ pub use users::{User, aliases_of, users_of, users_of_static, users_of_type};
 /// comments count only inside of functions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Digest {
-    /// Of all that is in neither of the others.
-    outside: u64,
+    /// With the file itself, which is one or a part of one.
+    modules: Vec<ModuleDigest>,
     /// By place in `Parts::functions`.
     functions: Vec<FunctionDigest>,
     /// By place in `Parts::constants`.
@@ -56,6 +57,7 @@ pub struct Digest {
     names_outside: FxHashSet<String>,
     /// By place in `Parts::types`.
     types: Vec<TypeDigest>,
+    pub has_tests: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +67,25 @@ struct Import {
     path: String,
     /// Of the `mod` around it.
     around: u64,
+    /// Of a `#[cfg]`.
+    attributes: u64,
+}
+
+/// A module, without what of it is told apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ModuleDigest {
+    /// Of the file: with no name.
+    key: Key,
+    /// `Key::around` of what is in it. Another one: it has other attributes, or
+    /// others see it.
+    inside: u64,
+    rest: u64,
+    /// Whether code can have to do with something in `rest` and not name the
+    /// module.
+    reaches_out: bool,
+    /// Whether code that names the module can have to do with something in `rest`:
+    /// `type Row = Vec<u8>;`
+    gives_more: bool,
 }
 
 /// Which one of the file something is, whatever comes and goes before it.
@@ -73,7 +94,7 @@ struct Key {
     kind: SyntaxKind,
     /// Of an `impl`: all before its `{`.
     name: String,
-    /// Of the `impl`, `trait` or `mod` around it, or the function.
+    /// Of the `impl`, `trait` and `mod`s around it, or the function.
     around: u64,
     /// How many of the same name are before it, for those with a `#[cfg]`.
     nth: usize,
@@ -135,6 +156,9 @@ struct BlockDigest {
     of: String,
     /// The trait that the type gets. `None`: a `trait`, or an `impl` without.
     given: Option<String>,
+    /// Of an `impl`: whether a macro can make functions in it that have no name
+    /// here.
+    reaches_out: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,8 +198,8 @@ pub struct These {
     /// round: they stand for something else in this module alone. With the path
     /// of each: `std::fmt::Write`.
     pub imports: BTreeSet<(String, String)>,
-    /// Types, traits and statics that are new or gone. Nothing outside of a body
-    /// has the name of one in this file, but what came or went with it.
+    /// Modules, types, traits and statics that are new or gone. Nothing outside of
+    /// a body has the name of one in this file, but what came or went with it.
     pub new_names: BTreeSet<String>,
     /// Functions that a type has for a trait now and did not before, or the other
     /// way round.
@@ -193,45 +217,48 @@ impl Digest {
     /// `ids`: what rust-analyzer calls each item of the file.
     pub fn of(file: &SourceFile, ids: &AstIdMap) -> Digest {
         let mut digest = Digest::default();
-        let mut outside = FxHasher::default();
-        // The `impl` or `trait` that this is in, with what of it is in no digest
-        // of its own.
-        let mut block: Option<(SyntaxNode, BlockDigest, FxHasher)> = None;
+        // What the walk is in, the innermost last.
+        let mut around: Vec<Around> = vec![Around::file(file)];
         let mut counts: FxHashMap<(SyntaxKind, String, u64), usize> = FxHashMap::default();
         let mut walk = file.syntax().preorder_with_tokens();
         while let Some(event) = walk.next() {
             let node: SyntaxNode = match event {
                 WalkEvent::Enter(NodeOrToken::Node(node)) => node,
                 WalkEvent::Enter(NodeOrToken::Token(token)) => {
-                    hash_token(&token, block.as_mut().map_or(&mut outside, |(.., rest)| rest));
+                    if let Some(within) = around.last_mut() {
+                        hash_token(&token, &mut within.rest);
+                    }
                     continue;
                 }
-                WalkEvent::Leave(NodeOrToken::Node(node)) if block.as_ref().is_some_and(|(of, ..)| *of == node) => {
-                    digest.blocks.extend(block.take().map(|(_, one, rest)| BlockDigest { rest: rest.finish(), ..one }));
+                WalkEvent::Leave(NodeOrToken::Node(node)) => {
+                    around.pop_if(|within| within.node == node).into_iter().for_each(|within| within.end(&mut digest));
                     continue;
                 }
                 WalkEvent::Leave(_) => continue,
             };
-            let to: &mut FxHasher = block.as_mut().map_or(&mut outside, |(.., rest)| rest);
+            let Some(within) = around.last_mut() else { break };
             // That of a `use` is counted, and stands for nothing that code has.
             let id: Option<ErasedFileAstId> = ast::Item::cast(node.clone()).filter(|item| !matches!(item, ast::Item::Use(_))).map(|item| ids.ast_id(&item).erase());
             let Some(part) = Part::of(&node) else {
-                (node.kind(), id).hash(to);
+                (node.kind(), id).hash(&mut within.rest);
+                within.reaches_out |= reaches_out(&node);
+                within.gives_more |= gives_more(&node);
                 continue;
             };
             if let Part::Use(of) = &part {
                 let around: u64 = hash_around(node.ancestors().skip(1));
-                let of_tree = |(name, path): (String, String)| Import { name, path, around };
+                let attributes: u64 = hash_of(|to| tokens_that_decide(of).for_each(|token| hash_token(&token, to)));
+                let of_tree = |(name, path): (String, String)| Import { name, path, around, attributes };
                 digest.imports.extend(of.use_tree().into_iter().flat_map(|tree| imported(&tree, "")).map(of_tree));
                 walk.skip_subtree();
                 continue;
             }
-            let (name, around): (String, u64) = (part.name(), hash_around(node.ancestors().skip(1)));
-            let count: &mut usize = counts.entry((node.kind(), name.clone(), around)).or_default();
+            let (name, around_it): (String, u64) = (part.name(), hash_around(node.ancestors().skip(1)));
+            let count: &mut usize = counts.entry((node.kind(), name.clone(), around_it)).or_default();
             *count += 1;
-            let key = Key { kind: node.kind(), name, around, nth: *count - 1 };
+            let key = Key { kind: node.kind(), name, around: around_it, nth: *count - 1 };
             digest.named.extend(id.map(|id| Named { key: key.clone(), id }));
-            if !matches!(part, Part::Block(_)) && declared_in(&node) != Declared::Nothing {
+            if !matches!(part, Part::Block(_) | Part::Module(_)) && declared_in(&node) != Declared::Nothing {
                 // All in one function are made again together: which is which
                 // does not count.
                 let inside = Key { kind: node.kind(), name: String::new(), around: hash_of(|to| key.hash(to)), nth: 0 };
@@ -241,18 +268,52 @@ impl Digest {
             match part {
                 Part::Constant(constant) => digest.constants.push(ConstantDigest::of(&node, constant.body(), key)),
                 Part::Static(of) => digest.statics.push(ConstantDigest::of(&node, of.body(), key)),
-                Part::Function(function) => digest.functions.push(FunctionDigest::of(&function, key, to)),
+                Part::Function(function) => {
+                    digest.has_tests |= is_test(&function);
+                    let one = FunctionDigest::of(&function, key, &mut within.rest);
+                    within.reaches_out |= one.head.is_none();
+                    digest.functions.push(one);
+                }
                 Part::Type(ty) => digest.types.push(TypeDigest::of(&ty, key)),
-                Part::Block(one) => {
-                    let inside: u64 = hash_around(node.ancestors());
-                    block = Some((node, BlockDigest { key, rest: 0, inside, of: one.of(), given: one.given() }, FxHasher::default()));
+                Part::Block(_) | Part::Module(_) => {
+                    let block: Option<Block> = if let Part::Block(block) = part { Some(block) } else { None };
+                    around.push(Around { inside: hash_around(node.ancestors()), node, key, block, rest: FxHasher::default(), reaches_out: false, gives_more: false });
                     continue;
                 }
                 Part::Use(_) => {}
             }
             walk.skip_subtree();
         }
-        Digest { outside: outside.finish(), names_outside: names_outside(file), ..digest }
+        digest.names_outside = names_outside(file);
+        digest
+    }
+}
+
+/// An `impl`, a `trait` or a module that `Digest::of` is in.
+struct Around {
+    node: SyntaxNode,
+    key: Key,
+    /// `None`: a module.
+    block: Option<Block>,
+    /// See `ModuleDigest`.
+    inside: u64,
+    rest: FxHasher,
+    reaches_out: bool,
+    gives_more: bool,
+}
+
+impl Around {
+    fn file(file: &SourceFile) -> Around {
+        let key = Key { kind: SyntaxKind::SOURCE_FILE, name: String::new(), around: 0, nth: 0 };
+        Around { node: file.syntax().clone(), key, block: None, inside: hash_around(std::iter::empty()), rest: FxHasher::default(), reaches_out: false, gives_more: false }
+    }
+
+    fn end(self, digest: &mut Digest) {
+        let Around { key, block, inside, rest, reaches_out, gives_more, .. } = self;
+        match block {
+            Some(block) => digest.blocks.push(BlockDigest { key, rest: rest.finish(), inside, of: block.of(), given: block.given(), reaches_out }),
+            None => digest.modules.push(ModuleDigest { key, inside, rest: rest.finish(), reaches_out, gives_more }),
+        }
     }
 }
 
@@ -293,6 +354,7 @@ impl FunctionDigest {
                 let parts = function.syntax().children().filter(|part| matches!(part.kind(), SyntaxKind::VISIBILITY | SyntaxKind::GENERIC_PARAM_LIST | SyntaxKind::WHERE_CLAUSE));
                 let itself: Option<SyntaxNode> = function.param_list().and_then(|list| list.self_param()).map(|one| one.syntax().clone());
                 parts.chain(itself).for_each(|part| hash_tokens(&part, None, to));
+                tokens_that_decide(function).for_each(|token| hash_token(&token, to));
             });
             return digest;
         }

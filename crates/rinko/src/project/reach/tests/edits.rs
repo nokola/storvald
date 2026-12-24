@@ -49,7 +49,7 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("a module with another name", Work::another_name_of_a_module),
         ("no module", Work::no_module),
     ];
-    let kinds: [(&'static str, Kind<'_>); 16] = [
+    let kinds: [(&'static str, Kind<'_>); 19] = [
         ("a number", Work::another_number),
         ("a number", Work::another_number),
         ("a constant", Work::another_constant),
@@ -66,6 +66,9 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("no method of a trait", Work::no_method_of_a_trait),
         ("a parameter", Work::another_parameter),
         ("a variant", Work::another_variant),
+        ("a module in a file", Work::another_module_in_a_file),
+        ("no module in a file", Work::no_module_in_a_file),
+        ("an attribute", Work::another_attribute),
     ];
     let chosen: usize = dice.below(kinds.len() + of_files.len());
     let (kind, (mut changes, files)): (&'static str, WithFiles) = match kinds.get(chosen) {
@@ -195,9 +198,50 @@ impl<'a> Work<'a> {
         let (file, body) = self.plain_body(dice)?;
         let name: String = self.new_name_of_module();
         let start = TextRange::empty(self.files[root].items().next()?.syntax().text_range().start());
+        let changes: Vec<Change> = vec![(root, start, format!("mod {name}; ")), (file, after_brace(&body), self.use_of_module(&name))];
+        Some((changes, vec![(self.path_of_module(root, &name), Some(self.text_of_module(root, dice)))]))
+    }
+
+    fn another_module_in_a_file(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let root: usize = self.root()?;
+        let (file, body) = self.plain_body(dice)?;
+        let name: String = format!("inner_{}", self.number);
+        let end = TextRange::empty(self.files[root].syntax().text_range().end());
+        let attribute: &str = dice.pick(&["", "#[cfg(not(miri))] ", "pub "])?;
+        Some(vec![(file, after_brace(&body), self.use_of_module(&name)), (root, end, format!("\n{attribute}mod {name} {{\n{}}}\n", self.text_of_module(root, dice)))])
+    }
+
+    fn no_module_in_a_file(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let added: Vec<Of<ast::Module>> = self.all::<ast::Module>().into_iter().filter(|(_, module)| module.name().is_some_and(|name| name.text().starts_with("inner_"))).collect();
+        let name: String = dice.pick(&added)?.1.name()?.text().to_string();
+        self.without(&name)
+    }
+
+    fn use_of_module(&self, name: &str) -> String {
+        format!(" _ = std::hint::black_box(crate::{name}::hit({}));", self.number)
+    }
+
+    /// `root`: the file that it is a module of.
+    fn text_of_module(&self, root: usize, dice: &mut Dice) -> String {
         let by: usize = dice.below(100);
-        let changes: Vec<Change> = vec![(root, start, format!("mod {name}; ")), (file, after_brace(&body), format!(" _ = std::hint::black_box(crate::{name}::hit({by}));"))];
-        Some((changes, vec![(self.path_of_module(root, &name), Some(format!("pub fn hit(x: u32) -> u32 {{\n    x + {by}\n}}\n")))]))
+        let hit: String = format!("pub fn hit(x: u32) -> u32 {{\n    x + {by}\n}}\n");
+        let types: Vec<String> = self.files[root].items().filter_map(|item| if let ast::Item::Struct(one) = item { Some(one) } else { None }).filter(|one| one.generic_param_list().is_none()).filter_map(|one| Some(one.name()?.text().to_string())).collect();
+        let Some(ty) = dice.pick(&types).filter(|_| dice.below(3) > 0) else { return hit };
+        let number: u32 = self.number;
+        format!("use super::*;\n\n{hit}\npub trait Told{number} {{\n    fn told(&self) -> u32 {{\n        {by}\n    }}\n}}\n\nimpl Told{number} for {ty} {{}}\n\nimpl {ty} {{\n    pub fn hit_{number}(&self) -> u32 {{\n        self.told() + hit(1)\n    }}\n}}\n")
+    }
+
+    /// One more or one less on a function.
+    fn another_attribute(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        const ATTRIBUTE: &str = "#[cfg(not(miri))] ";
+        let functions: Vec<Of<ast::Fn>> = self.all::<ast::Fn>().into_iter().filter(|(_, function)| function.body().is_some()).collect();
+        let (file, function) = dice.pick(&functions)?;
+        let had = function.attrs().find(|attr| attr.syntax().text() == ATTRIBUTE.trim());
+        let start = function.syntax().children_with_tokens().find(|part| !matches!(part.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT | SyntaxKind::COMMENT | SyntaxKind::WHITESPACE))?.text_range().start();
+        Some(vec![match had {
+            Some(attr) => (*file, attr.syntax().text_range(), String::new()),
+            None => (*file, TextRange::empty(start), ATTRIBUTE.to_string()),
+        }])
     }
 
     fn another_name_of_a_module(&self, dice: &mut Dice) -> Option<WithFiles> {
@@ -210,9 +254,13 @@ impl<'a> Work<'a> {
     /// Without the statements that call something in it.
     fn no_module(&self, dice: &mut Dice) -> Option<WithFiles> {
         let (name, path, _) = self.module(dice)?;
+        Some((self.without(&name)?, vec![(path, None)]))
+    }
+
+    /// Takes away a module and all that calls something in it.
+    fn without(&self, name: &str) -> Option<Vec<Change>> {
         let whole = |token: &SyntaxToken| token.parent_ancestors().find(|node| matches!(node.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::MODULE)).map(|node| node.text_range());
-        let changes = self.places_of(&name).into_iter().map(|(file, token)| Some((file, whole(&token)?, String::new())));
-        Some((changes.collect::<Option<Vec<Change>>>()?, vec![(path, None)]))
+        self.places_of(name).into_iter().map(|(file, token)| Some((file, whole(&token)?, String::new()))).collect()
     }
 
     /// One that another edit added: its name, its file and what is in it.

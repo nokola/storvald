@@ -1,11 +1,12 @@
 //! Puts the lines of a panic where they are in the source now.
 //!
-//! Needed because an edit makes only those functions again that it changes. One
-//! below a new line goes on with the lines it had, and a person opens the file at
-//! the line that a panic names.
+//! Needed because an edit makes only those functions again that it changes, and
+//! gives the players only those with other code. One below a new line goes on
+//! with the lines it had, and a person opens the file at the line that a panic
+//! names.
 
 use hir_ty::db::HirDatabase;
-use rinko_player::message::{Copied, Panic, Within};
+use rinko_player::message::{Copied, LineAt, Panic, Within};
 use rustc_hash::FxHashMap;
 
 use super::made::{Made, Piece};
@@ -14,38 +15,40 @@ use crate::world::StartLine;
 
 type Call = (String, String, u32);
 
-/// How far a function is from where it was.
+/// Where a call of a trace is in the source.
 #[derive(Clone, Copy)]
-struct Moved {
-    /// The line on which it started.
+struct Place {
+    /// When the function was last made.
+    line: u32,
+    /// The line on which the function started then.
     from: u32,
+    /// The line on which it starts now.
     to: u32,
 }
 
-impl Moved {
-    fn line(self, line: u32) -> u32 {
+impl Place {
+    /// Of another line of the same function, too.
+    fn now(self, line: u32) -> u32 {
         (line + self.to).saturating_sub(self.from)
     }
 }
 
 impl Made {
     pub fn move_to_lines_now(&self, db: &dyn HirDatabase, panic: &mut Panic) {
-        let moved: Vec<Option<Moved>> = self.starts_of(&panic.calls).into_iter().map(|start| moved(db, start?)).collect();
-        let in_file = || panic.calls.iter().zip(&moved).filter(|((_, file, _), _)| *file == panic.file).filter_map(|((.., line), moved)| Some((*line, (*moved)?)));
+        let places: Vec<Option<Place>> = self.places_of(db, &panic.calls);
+        let in_file = || panic.calls.iter().zip(&places).filter(|((_, file, _), _)| *file == panic.file).filter_map(|((.., line), place)| Some((*line, (*place)?)));
+        let of_call: Option<u32> = in_file().find(|(line, _)| *line == panic.line).map(|(_, place)| place.now(place.line));
         // The place of a panic can be in another line of the function than the
         // call that leads there.
-        let same_line: Option<Moved> = in_file().find(|(line, _)| *line == panic.line).map(|(_, moved)| moved);
-        let around: Option<Moved> = same_line.or_else(|| in_file().map(|(_, moved)| moved).filter(|moved| moved.from <= panic.line).max_by_key(|moved| moved.from));
-        if let Some(moved) = around {
-            panic.line = moved.line(panic.line);
-        }
-        for ((.., line), moved) in panic.calls.iter_mut().zip(moved) {
-            *line = moved.map_or(*line, |moved| moved.line(*line));
+        let around = || in_file().map(|(_, place)| place).filter(|place| place.from <= panic.line).max_by_key(|place| place.from).map(|place| place.now(panic.line));
+        panic.line = of_call.or_else(around).unwrap_or(panic.line);
+        for ((.., line), place) in panic.calls.iter_mut().zip(places) {
+            *line = place.map_or(*line, |place| place.now(place.line));
         }
     }
 
-    /// Beside `calls`: where the source of each started.
-    fn starts_of(&self, calls: &[Call]) -> Vec<Option<StartLine>> {
+    /// Beside `calls`. `None`: the source does not have the function.
+    fn places_of(&self, db: &dyn HirDatabase, calls: &[Call]) -> Vec<Option<Place>> {
         let mut by_name: FxHashMap<&str, Option<&Piece>> = calls.iter().map(|(name, ..)| (name.as_str(), None)).collect();
         // The source has another version of an old one.
         for (_, piece) in self.all().filter(|(_, piece)| !piece.is_old) {
@@ -53,9 +56,9 @@ impl Made {
                 *found = Some(piece);
             }
         }
-        let mut starts: Vec<Option<StartLine>> = Vec::with_capacity(calls.len());
-        while starts.len() < calls.len() {
-            let left: &[Call] = &calls[starts.len()..];
+        let mut places: Vec<Option<Place>> = Vec::with_capacity(calls.len());
+        while places.len() < calls.len() {
+            let left: &[Call] = &calls[places.len()..];
             // Those of one function come together: it is the last of them, after
             // those that were copied into it.
             let together = (1..=left.len()).rev().find_map(|count| {
@@ -63,17 +66,35 @@ impl Made {
                 Some((piece, way_out(&piece.function.name, &piece.function.copied, &left[..count])?))
             });
             match together {
-                Some((piece, way)) => starts.extend(way.into_iter().map(|within| piece.starts.get(within as usize).copied().flatten())),
-                None => starts.push(None),
+                Some((piece, way)) => places.extend(lines_on_way(piece, &way, left[0].2).into_iter().zip(way).map(|(line, within)| place(db, line, piece.starts.get(within as usize).copied()??))),
+                None => places.push(None),
             }
         }
-        starts
+        places
     }
 }
 
-/// `None`: the source has it no more.
-fn moved(db: &dyn HirDatabase, start: StartLine) -> Option<Moved> {
-    Some(Moved { from: start.line, to: caught(|| Ok(start.now(db))).ok()? })
+/// `None`: the source has the function no more.
+fn place(db: &dyn HirDatabase, line: u32, start: StartLine) -> Option<Place> {
+    Some(Place { line, from: start.line, to: caught(|| Ok(start.now(db))).ok()? })
+}
+
+/// Of each call on a way out of `piece`, the line when it was last made. In
+/// what the players run, the first call is at `line`.
+///
+/// Needed because the players keep the code that they have when a comment comes
+/// into a function: only its lines are others.
+fn lines_on_way(piece: &Piece, way: &[Within], line: u32) -> Vec<u32> {
+    let first: u32 = same_place(&piece.function.lines, &piece.newest.lines, way[0], line).unwrap_or(line);
+    let outer = way.iter().filter_map(|within| Some(piece.newest.copied.get(within.checked_sub(1)? as usize)?.called_at.0));
+    std::iter::once(first).chain(outer).collect()
+}
+
+/// The line that `newer` has for the code that has this one in `older`.
+fn same_place(older: &[LineAt], newer: &[LineAt], within: Within, line: u32) -> Option<u32> {
+    let from: u32 = older.iter().find(|part| (part.within, part.line) == (within, line))?.from;
+    let count: usize = newer.partition_point(|part| part.from <= from);
+    newer[..count].last().filter(|part| part.within == within).map(|part| part.line)
 }
 
 /// Which parts of a function `calls` are, from one that was copied into it out
@@ -112,7 +133,19 @@ mod tests {
 
     #[test]
     fn a_line_moves_with_its_function() {
-        assert_eq!(Moved { from: 10, to: 13 }.line(12), 15);
-        assert_eq!(Moved { from: 10, to: 1 }.line(12), 3);
+        assert_eq!(Place { line: 12, from: 10, to: 13 }.now(12), 15);
+        assert_eq!(Place { line: 12, from: 10, to: 1 }.now(12), 3);
+    }
+
+    #[test]
+    fn the_same_code_has_another_line_after_a_comment() {
+        let of = |parts: &[(u32, Within, u32)]| -> Vec<LineAt> { parts.iter().map(|&(from, within, line)| LineAt { from, within, line }).collect() };
+        let older: Vec<LineAt> = of(&[(0, 0, 5), (8, 1, 20), (16, 0, 6)]);
+        // What was on one line is on two.
+        let newer: Vec<LineAt> = of(&[(0, 0, 7), (4, 0, 8), (8, 1, 20), (16, 0, 9)]);
+        assert_eq!(same_place(&older, &newer, 0, 6), Some(9));
+        assert_eq!(same_place(&older, &newer, 0, 5), Some(7));
+        assert_eq!(same_place(&older, &newer, 1, 20), Some(20));
+        assert_eq!(same_place(&older, &newer, 1, 6), None);
     }
 }

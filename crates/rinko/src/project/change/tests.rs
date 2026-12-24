@@ -113,9 +113,11 @@ fn a_use_changes_what_its_names_stand_for_in_its_module() {
     assert_eq!(names(&format!("use std::fmt::{{self, Write as _, Debug as Shown}};\n{GAME}")), ["Shown", "_", "fmt"]);
     assert_eq!(changed("use a::*;\nfn one() {}", "use b::Two;\nuse a::*;\nfn one() {}").unwrap().imports, BTreeSet::from([("Two".to_string(), "::b::Two".to_string())]));
     // It stands for something else in the type of `best` too.
-    for anything in ["use sizes::u32;\n", "use sizes::*;\n", "pub use sizes::Wide;\n", "#[cfg(windows)]\nuse sizes::Wide;\n"] {
+    for anything in ["use sizes::u32;\n", "use sizes::*;\n", "pub use sizes::Wide;\n"] {
         assert_eq!(names(&format!("{anything}{GAME}")), ["anything"], "{anything}");
     }
+    assert_eq!(names(&format!("#[cfg(windows)]\nuse sizes::Wide;\n{GAME}")), ["Wide"]);
+    assert_eq!(changed("#[cfg(windows)] use a::One;", "#[cfg(unix)] use a::One;").unwrap().imports.len(), 1);
     assert_eq!(changed("use a::One;\nuse b::Two;", "use b::Two;\nuse a::{One};"), these(&[], &[]));
 }
 
@@ -232,7 +234,7 @@ fn a_function_for_a_trait_changes_its_name_there() {
 #[test]
 fn an_attribute_or_something_inside_of_a_body_can_change_anything() {
     assert_eq!(changed(GAME, &GAME.replace("struct Game", "#[derive(Clone)]\nstruct Game")), None);
-    assert_eq!(changed(GAME, &GAME.replace("fn all", "#[test]\nfn one() {}\nfn all")), None);
+    assert_eq!(changed(GAME, &GAME.replace("fn all", "#[tokio::test]\nfn one() {}\nfn all")), None);
     for inside in ["impl Copy for Game {}", "struct Row;", "#[component] fn one() {}", "macro_rules! one { () => {} }"] {
         assert_eq!(changed(GAME, &GAME.replace("+= STEP", &format!("+= {{ {inside} 1 }}"))), None, "{inside}");
     }
@@ -245,6 +247,52 @@ fn a_macro_can_make_anything_of_what_it_is_an_attribute_of() {
     }
     let test: &str = "#[cfg(windows)]\nmod game { #[test] fn one() { 1 } }";
     assert_eq!(changed(test, &test.replace("1", "2")), these(&[0], &[]));
+}
+
+/// Red when a new module, or another test in one, has all made again.
+#[test]
+fn a_module_comes_and_goes_with_what_is_in_it() {
+    let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<BTreeSet<String>>();
+    let with: String = GAME.to_string() + "#[cfg(test)]\nmod tests {\n    use super::*;\n    use std::fmt::Write;\n    const TEN: u32 = 10;\n    struct Row;\n    impl Row { fn new() -> Row { Row } }\n    #[test]\n    fn adds() {}\n}\n";
+    let new = These { functions: vec![3, 4], constants: vec![1], new_names: names(&["tests"]), ..These::default() };
+    assert_eq!(changed(GAME, &with), Some(new));
+    // A `use` of another file may have given it any of these.
+    let gone = These { names: names(&["TEN"]), function_names: names(&["adds"]), new_names: names(&["Row", "tests"]), ..These::default() };
+    assert_eq!(changed(&with, GAME), Some(gone));
+    assert_eq!(changed(&with, &with.replace("#[test]", "#[test]\n    fn more() {}\n    #[test]")), in_another_way(&[4], &["more"], &[]));
+    let small: String = GAME.to_string() + "mod more { fn adds() {} }";
+    for other in ["pub mod more", "#[cfg(windows)] mod more"] {
+        let these: These = changed(&small, &small.replace("mod more", other)).unwrap();
+        assert_eq!((these.functions, these.new_names, these.function_names), (vec![3], names(&["more"]), names(&["adds"])), "{other}");
+    }
+    assert_eq!(changed(GAME, &format!("mod score;\n{GAME}")), Some(These { new_names: names(&["score"]), ..These::default() }));
+    assert_eq!(changed(&with, &with.replace("super::*", "crate::*")), None);
+}
+
+#[test]
+fn a_module_can_reach_who_does_not_name_it() {
+    let around = |inside: &str| format!("{GAME}mod more {{ {inside} }}");
+    let these: These = changed(GAME, &around("impl Shape for crate::Game { fn area(&self) -> u32 { 1 } } impl crate::Game { fn best_two(&self) {} }")).unwrap();
+    assert_eq!((these.impls.len(), these.function_names), (1, BTreeSet::from(["best_two".to_string()])));
+    for anything in ["impl Drop for crate::Game { fn drop(&mut self) {} }", "#[macro_export] macro_rules! one { () => {} }", "make_impls!();", "#[component] fn one() {}", "fn one() { impl crate::Game {} }"] {
+        assert_eq!(changed(GAME, &around(anything)), None, "{anything}");
+    }
+    assert_eq!(changed(GAME, &format!("#[macro_use] mod more;\n{GAME}")), None);
+    // Once it is gone, others may have what it gave on.
+    for more in ["pub use crate::sizes::Wide;", "pub type Wide = u32;"] {
+        assert!(changed(GAME, &around(more)).is_some(), "{more}");
+        assert_eq!(changed(&around(more), GAME), None, "{more}");
+    }
+}
+
+/// `Digest::default()`: there is no such file.
+#[test]
+fn a_file_comes_and_goes_as_a_module_does() {
+    let file: &str = "use super::*;\npub struct Row;\nimpl Row { pub fn new() -> Row { Row } }\npub fn all() -> u32 { 1 }\nmod deeper;\n";
+    assert_eq!(Digest::default().changed(&digest_of(file)), these(&[0, 1], &[]));
+    let gone: These = digest_of(file).changed(&Digest::default()).unwrap();
+    assert_eq!(gone.new_names, BTreeSet::from(["Row", "deeper"].map(str::to_string)));
+    assert_eq!(gone.function_names, BTreeSet::from(["all".to_string()]));
 }
 
 #[test]

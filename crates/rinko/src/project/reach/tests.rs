@@ -279,6 +279,33 @@ fn a_function_that_no_longer_fits_its_use_is_a_mistake() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when code for a type stays that went and came back as another one, while a
+/// mistake kept the program as it was.
+#[test]
+fn what_came_back_as_something_else_is_made_again() {
+    let program: &str = "mod rows;\n\nstatic START: u32 = 3;\n\nfn all() -> usize {\n    let mut rows = Vec::new();\n    rows.push(rows::first());\n    rows.extend(rows::first().next());\n    std::hint::black_box(&rows).len() + std::mem::size_of_val(&rows[0]) + START as usize\n}\n\nfn main() {\n    println!(\"{}\", all());\n}\n";
+    let rows = |fields: &str, values: &str| format!("#[derive(Clone)]\npub struct Row {{ {fields} }}\nimpl Row {{\n    pub fn next(&self) -> Option<Row> {{\n        Some(self.clone())\n    }}\n}}\npub fn first() -> Row {{\n    Row {{ {values} }}\n}}\n");
+    let folder: PathBuf = folder_with("reach-back", program);
+    std::fs::write(folder.join("src/rows.rs"), rows("a: u8", "a: 1")).unwrap();
+    let mut edited = Edited::open(&folder);
+    let file = |name: &str, text: Option<String>| (folder.join("src").join(name), text);
+    let other: String = rows("a: u8, b: String", "a: 1, b: String::new()");
+    let held: [(PathBuf, Option<String>); 3] = [
+        file("rows.rs", None),
+        file("rows.rs", Some("pub fn first() -> u32 {\n    Row\n}\n".to_string())),
+        file("main.rs", Some(program.replace("static START: u32 = 3;", ""))),
+    ];
+    for (number, mistake) in held.into_iter().enumerate() {
+        let update: Update = edited.set_files(&[mistake]);
+        assert!(update.is_held, "{number}: {:#?}", update.mistakes);
+        let text: String = if number % 2 == 0 { other.clone() } else { rows("a: u8", "a: 1") };
+        let mended: Update = edited.set_files(&[file("rows.rs", Some(text)), file("main.rs", Some(program.replace("= 3", &format!("= {}", number + 4))))]);
+        assert!(mended.mistakes.is_empty(), "{number}: {:#?}", mended.mistakes);
+        edited.compare(&format!("mistake {number} is mended"));
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Red when Rinko asks for the text of a file that has none yet.
 #[test]
 fn a_new_file_comes_with_the_source_that_names_it() {
@@ -290,9 +317,20 @@ fn a_new_file_comes_with_the_source_that_names_it() {
     let (path, text): (PathBuf, String) = edited.texts[0].clone();
     let uses: String = text.replace("fn main() {\n", "mod words;\n\nfn main() {\n    println!(\"{}\", words::FIRST);\n");
     assert_ne!(uses, text);
-    let update: Update = edited.set(&[(path, uses)]);
-    assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
+    let update: Update = edited.set(&[(path.clone(), uses)]);
+    assert!(update.mistakes.is_empty() && update.made_count < 10, "{} made, {:#?}", update.made_count, update.mistakes);
     edited.compare("the files came");
+
+    // Whoever writes a module saves its file first.
+    let new: (PathBuf, String) = (folder.join("src/score.rs"), "pub fn best() -> u32 { 7 }\n".to_string());
+    let update: Update = edited.set(&[new]);
+    assert!(update.mistakes.is_empty() && update.made_count == 0, "{} made, {:#?}", update.made_count, update.mistakes);
+    let update: Update = edited.set(&[(path.clone(), text.replace("fn main() {\n", "mod score;\n\nfn main() {\n    println!(\"{}\", score::best());\n"))]);
+    assert!(update.mistakes.is_empty() && update.made_count < 10, "{} made, {:#?}", update.made_count, update.mistakes);
+    edited.compare("another module came, and the first one went");
+    let update: Update = edited.set_files(&[(path, Some(text)), (folder.join("src/score.rs"), None)]);
+    assert!(update.mistakes.is_empty() && update.made_count < 10, "{} made, {:#?}", update.made_count, update.mistakes);
+    edited.compare("no module is left");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

@@ -6,46 +6,80 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use span::ErasedFileAstId;
 use syntax::SyntaxKind;
 
-use super::{BlockDigest, Digest, Key, Seen, These};
+use super::{BlockDigest, Digest, Key, ModuleDigest, Seen, These};
 
 /// Traits that change what code does which has no name of theirs in it.
 const TRAITS_WITHOUT_A_NAME: [&str; 7] = ["Drop", "Copy", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"];
 
 impl Digest {
     /// What is different in `new`. `None`: that can be anything.
+    ///
+    /// The default one stands for no file: what changes when this one comes or
+    /// goes, beside what names its module.
     pub fn changed(&self, new: &Digest) -> Option<These> {
-        if self.outside != new.outside || !self.has_ids_of(new) {
+        if !self.keeps_ids_in(new) {
             return None;
         }
         let mut these = These::default();
-        let together: FxHashSet<u64> = these.add_items(self, new)?;
-        these.add_imports(self, new)?;
-        these.add_functions(self, new, &together)?;
-        these.add_constants(self, new, &together);
+        let modules: OtherModules = these.add_modules(self, new)?;
+        let without_users: FxHashSet<u64> = these.add_items(self, new, &modules)?;
+        these.add_imports(self, new, &modules)?;
+        these.add_functions(self, new, &without_users)?;
+        these.add_constants(self, new, &without_users);
         these.add_types(self, new);
         Some(these)
     }
 
-    /// Whether rust-analyzer calls all that is in both what it called it before,
-    /// and nothing what it called something else.
+    /// Whether rust-analyzer calls all that is in both what it called it before.
     ///
     /// Needed because the id has 16 bits for the name and the place: with 100
     /// functions in a file, one file in thirteen has two with the same ones. They
     /// are then told apart by their order, which a new function can change. So are
     /// two `impl Game`, and all that is in them has another id with them.
-    fn has_ids_of(&self, new: &Digest) -> bool {
-        let keys: FxHashMap<ErasedFileAstId, &Key> = self.named.iter().map(|one| (one.id, &one.key)).collect();
+    fn keeps_ids_in(&self, new: &Digest) -> bool {
         // What is inside of functions has no name here.
         let ids: FxHashMap<&Key, ErasedFileAstId> = self.named.iter().filter(|one| !one.key.name.is_empty()).map(|one| (&one.key, one.id)).collect();
-        new.named.iter().all(|one| keys.get(&one.id).is_none_or(|key| **key == one.key) && ids.get(&one.key).is_none_or(|id| *id == one.id))
+        new.named.iter().all(|one| ids.get(&one.key).is_none_or(|id| *id == one.id))
+    }
+
+    /// What rust-analyzer called all that `new` does not have. Something else can
+    /// have the same id there.
+    pub fn gone_in(&self, new: &Digest) -> Vec<ErasedFileAstId> {
+        let there: FxHashSet<(ErasedFileAstId, &Key)> = new.named.iter().map(|one| (one.id, &one.key)).collect();
+        self.named.iter().filter(|one| !there.contains(&(one.id, &one.key))).map(|one| one.id).collect()
     }
 }
 
+/// `ModuleDigest::inside` of those that are new or gone, or have become others.
+struct OtherModules {
+    all: FxHashSet<u64>,
+    new: FxHashSet<u64>,
+}
+
 impl These {
+    fn add_modules(&mut self, old: &Digest, new: &Digest) -> Option<OtherModules> {
+        let modules = Difference::of(&old.modules, &new.modules, |one| &one.key);
+        // One with other attributes, or that others see, is another one.
+        let (same, others): (Vec<_>, Vec<_>) = modules.same.into_iter().partition(|(_, old, new)| old.inside == new.inside);
+        if same.iter().any(|(_, old, new)| old.rest != new.rest) {
+            return None;
+        }
+        let gone: Vec<&ModuleDigest> = others.iter().map(|(_, old, _)| *old).chain(modules.gone).collect();
+        let all: Vec<&ModuleDigest> = others.iter().map(|(.., new)| *new).chain(modules.new.iter().map(|(_, one)| *one)).chain(gone.iter().copied()).collect();
+        if gone.iter().any(|one| one.gives_more) || all.iter().any(|one| one.reaches_out) {
+            return None;
+        }
+        let new: FxHashSet<u64> = modules.new.iter().map(|(_, one)| one.inside).collect();
+        // The file itself has no name.
+        let named = all.iter().map(|one| &one.key).filter(|key| !key.name.is_empty() && !new.contains(&key.around));
+        self.new_names.extend(named.map(|key| key.name.clone()));
+        Some(OtherModules { all: all.iter().map(|one| one.inside).collect(), new })
+    }
+
     /// Types, statics, traits and `impl`s that are new or gone. Returns
-    /// `Key::around` of what is in the `impl`s that came or went with their type:
-    /// all of that is new or gone too.
-    fn add_items(&mut self, old: &Digest, new: &Digest) -> Option<FxHashSet<u64>> {
+    /// `Key::around` of what nobody can have used by its own name: all in a new
+    /// module, and in an `impl` that came or went with its type.
+    fn add_items(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) -> Option<FxHashSet<u64>> {
         let types = Difference::of(&old.types, &new.types, |one| &one.key);
         let statics = Difference::of(&old.statics, &new.statics, |one| &one.key);
         let blocks = Difference::of(&old.blocks, &new.blocks, |one| &one.key);
@@ -53,11 +87,15 @@ impl These {
         if has_other_head || blocks.same.iter().any(|(_, old, new)| old.rest != new.rest) || types.other().any(|one| one.has_macro) {
             return None;
         }
-        self.new_names = types.other().map(|one| &one.key).chain(statics.other().map(|one| &one.key)).map(|key| key.name.clone()).collect();
-        self.new_names.extend(blocks.other().filter(|one| one.key.kind == SyntaxKind::TRAIT).map(|one| one.of.clone()));
-        let (together, others): (Vec<&BlockDigest>, Vec<&BlockDigest>) = blocks.other().partition(|one| self.new_names.contains(&one.of));
-        let together: FxHashSet<u64> = together.into_iter().map(|one| one.inside).collect();
-        for one in others.into_iter().filter(|one| !together.contains(&one.inside)) {
+        let traits = blocks.other().filter(|one| one.key.kind == SyntaxKind::TRAIT).map(|one| &one.key);
+        let new_types: Vec<&Key> = types.other().map(|one| &one.key).chain(statics.other().map(|one| &one.key)).chain(traits).collect();
+        self.new_names.extend(new_types.iter().filter(|key| !modules.new.contains(&key.around)).map(|key| key.name.clone()));
+        let (together, others): (Vec<&BlockDigest>, Vec<&BlockDigest>) = blocks.other().partition(|one| new_types.iter().any(|key| key.name == one.of));
+        let without_users: FxHashSet<u64> = modules.new.iter().copied().chain(together.into_iter().map(|one| one.inside)).collect();
+        for one in others.into_iter().filter(|one| !without_users.contains(&one.inside)) {
+            if one.reaches_out {
+                return None;
+            }
             let Some(given) = &one.given else { continue };
             // One that is gone has no place in the new source.
             let at: usize = blocks.new.iter().find(|(_, new)| new.key == one.key)?.0;
@@ -66,19 +104,20 @@ impl These {
             }
             self.impls.push(at);
         }
-        Some(together)
+        Some(without_users)
     }
 
-    fn add_imports(&mut self, old: &Digest, new: &Digest) -> Option<()> {
-        self.imports = old.imports.symmetric_difference(&new.imports).map(|import| (import.name.clone(), import.path.clone())).collect();
+    fn add_imports(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) -> Option<()> {
+        let imports = old.imports.symmetric_difference(&new.imports).filter(|import| !modules.all.contains(&import.around));
+        self.imports = imports.map(|import| (import.name.clone(), import.path.clone())).collect();
         // Something else has the name that did not change with it.
         let is_named = |name: &String| old.names_outside.contains(name) && new.names_outside.contains(name);
         (!self.imports.iter().map(|(name, _)| name).chain(&self.new_names).any(is_named)).then_some(())
     }
 
-    fn add_functions(&mut self, old: &Digest, new: &Digest, together: &FxHashSet<u64>) -> Option<()> {
+    fn add_functions(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) -> Option<()> {
         let functions = Difference::of(&old.functions, &new.functions, |one| &one.key);
-        for one in functions.other().filter(|one| !together.contains(&one.key.around)) {
+        for one in functions.other().filter(|one| !without_users.contains(&one.key.around)) {
             let names: &mut BTreeSet<String> = match one.seen {
                 _ if one.is_for_trait => &mut self.trait_names,
                 Seen::Value => &mut self.names,
@@ -108,9 +147,9 @@ impl These {
         Some(())
     }
 
-    fn add_constants(&mut self, old: &Digest, new: &Digest, together: &FxHashSet<u64>) {
+    fn add_constants(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) {
         let constants = Difference::of(&old.constants, &new.constants, |one| &one.key);
-        self.names.extend(constants.other().filter(|one| !together.contains(&one.key.around)).map(|one| one.key.name.clone()));
+        self.names.extend(constants.other().filter(|one| !without_users.contains(&one.key.around)).map(|one| one.key.name.clone()));
         self.constants = constants.new.iter().map(|(at, _)| *at).collect();
         for (at, old, new) in constants.same.into_iter().filter(|(_, old, new)| old != new) {
             let names: &mut BTreeSet<String> = if old.head != new.head { &mut self.names } else { &mut self.value_names };

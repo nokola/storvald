@@ -357,7 +357,7 @@ fn a_match_that_leaves_a_case_out_runs_and_is_told() {
 
     live.edit("vec![Handler::Opened]", "vec![Handler::Opened, Handler::Saved]");
     let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
-    assert_eq!(panic.message, "no code for `Handler::Saved` yet");
+    assert_eq!((panic.message.as_str(), panic.line), ("no code for `Handler::Saved` yet", 10));
 
     live.edit("        Handler::Opened => 1,", "        Handler::Opened => 1,\n        Handler::Saved => 2,");
     live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));

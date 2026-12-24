@@ -58,6 +58,9 @@ pub struct Sources {
     pub(super) digests: FxHashMap<FileId, Digest>,
     /// What of the others a search has to read.
     pub(super) searched: Searched,
+    /// Whether there can be other tests since `find_tests`, or the same in other
+    /// lines.
+    pub(super) has_other_tests: bool,
     /// What is wrong with the way a file is written, by place.
     pub(super) syntax: FxHashMap<FileId, Vec<(TextRange, Mistake)>>,
     /// What is wrong beside the code: with the crates, a build script, a file
@@ -130,6 +133,7 @@ impl Sources {
             target: Target::host(code::Options { is_checked: false, has_stop_checks })?,
             digests: FxHashMap::default(),
             searched: Searched::default(),
+            has_other_tests: false,
             syntax: FxHashMap::default(),
             wrong: FxHashMap::default(),
             has_other_wrong: false,

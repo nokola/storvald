@@ -14,16 +14,17 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use base_db::Crate;
-use hir_expand::ErasedAstId;
+use hir_expand::{ErasedAstId, HirFileId, InFile};
 use ide_db::RootDatabase;
 use intern::Symbol;
 use rustc_hash::{FxHashMap, FxHashSet};
+use span::ErasedFileAstId;
 use syntax::ast::{self, AstNode, HasName};
 use syntax::{SourceFile, TextSize};
 use vfs::FileId;
 
 use super::bodies::{BodyNames, Cause};
-use super::change::{self, NamesFromOutside, Parts, SearchFor, These, User, users_of, users_of_static, users_of_type};
+use super::change::{self, Digest, NamesFromOutside, Parts, SearchFor, These, User, users_of, users_of_static, users_of_type};
 use super::files::{self, Files};
 use super::made::Made;
 use super::redo::Redo;
@@ -55,7 +56,7 @@ pub struct Edited {
     pub variants: Vec<(String, String)>,
     /// Of what a file takes from elsewhere for itself, each with its path.
     pub imports: Vec<(FileId, (String, String))>,
-    /// Of types, traits and statics that are new or gone in a file.
+    /// Of modules, types, traits and statics that are new or gone in a file.
     pub new_names: Vec<(FileId, String)>,
     /// Functions that a type has for a trait now and did not before, or the
     /// other way round.
@@ -73,7 +74,7 @@ impl Edited {
     pub fn add(&mut self, db: &RootDatabase, live: &[Crate], id: FileId, these: These) -> bool {
         let places = Places::of(db, live, id);
         let parts = Parts::of(&places.tree);
-        if places.files.is_empty() {
+        if !places.is_code() {
             return false;
         }
         for function in these.functions.iter().map(|at| &parts.functions[*at]) {
@@ -106,6 +107,36 @@ impl Edited {
             self.trait_names.extend(names.iter().cloned());
             self.method_names.extend(names);
         }
+        self.add_names(id, these);
+        true
+    }
+
+    /// The same for a file that is another one now. With the default digest as
+    /// `old`, its code is new in the program: what names its module is not among
+    /// this.
+    pub fn add_changed(&mut self, db: &RootDatabase, live: &[Crate], id: FileId, old: &Digest, new: &Digest) -> bool {
+        let gone: Vec<ErasedFileAstId> = old.gone_in(new);
+        if !gone.is_empty() {
+            Places::of(db, live, id).files.iter().for_each(|file| self.add_out_of_date(*file, &gone));
+        }
+        old.changed(new).is_some_and(|these| self.add(db, live, id, these))
+    }
+
+    /// The same for one whose code is gone from the program.
+    pub fn add_gone(&mut self, id: FileId, file: HirFileId, old: &Digest) -> bool {
+        self.add_out_of_date(file, &old.gone_in(&Digest::default()));
+        old.changed(&Digest::default()).map(|these| self.add_names(id, these)).is_some()
+    }
+
+    /// Needed because the program takes in nothing while there are mistakes. By
+    /// the time it does, something else can have the place of what is gone.
+    fn add_out_of_date(&mut self, file: HirFileId, gone: &[ErasedFileAstId]) {
+        for place in gone.iter().map(|id| InFile::new(file, *id)) {
+            self.reads.extend([Read::Body(place), Read::Head(place), Read::Value(place), Read::Type(place)]);
+        }
+    }
+
+    fn add_names(&mut self, id: FileId, these: These) {
         self.trait_names.extend(these.trait_names);
         self.new_names.extend(these.new_names.into_iter().map(|name| (id, name)));
         self.names.extend(these.names);
@@ -114,7 +145,6 @@ impl Edited {
         self.type_names.extend(these.type_names);
         self.variants.extend(these.variants);
         self.imports.extend(these.imports.into_iter().map(|one| (id, one)));
-        true
     }
 }
 

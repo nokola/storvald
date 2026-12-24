@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use base_db::{Crate, Env};
+use hir_def::nameres::crate_def_map;
 use hir_expand::HirFileId;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vfs::FileId;
 
 use super::change::{self, Digest};
@@ -13,7 +14,7 @@ use super::files::{self, Files, TakenIn};
 use super::load::Loaded;
 use super::made::Made;
 use super::mistakes::{self, Mistake};
-use super::reach::{Edited, Reach};
+use super::reach::{Edited, Places, Reach};
 use super::redo::Redo;
 use super::scripts::{Prepared, Script};
 use super::sources::{Sources, db_text, parsed};
@@ -107,8 +108,10 @@ impl Sources {
         let env_of = |path: &Path| env_at(db, live, path);
         let mut change = ChangeWithProcMacros::default();
         let mut redo: Redo = if std::mem::take(&mut self.reaches_all) { Redo::everything() } else { Redo::default() };
+        let modules_before: FxHashMap<FileId, HirFileId> = modules_of(db, live);
         // With how each was. `None`: rust-analyzer did not have it.
         let mut edited: Vec<(FileId, Option<Digest>)> = Vec::new();
+        let mut deleted: Vec<(FileId, Digest)> = Vec::new();
         // Those that are no source of their own.
         let mut others: Vec<PathBuf> = Vec::new();
         let mut has_other_files: bool = false;
@@ -124,12 +127,12 @@ impl Sources {
                 if let Some(id) = known.filter(|id| files.set_gone(*id)) {
                     has_other_files = true;
                     change.change_file(id, None);
-                    self.digests.remove(&id);
+                    let digest: Option<Digest> = self.digests.remove(&id);
                     self.searched.forget(id);
                     self.syntax.remove(&id);
                     absent.remove(&id);
                     match files::is_rust(&path) {
-                        true => redo = Redo::everything(),
+                        true => deleted.push((id, digest.unwrap_or_else(|| digest_of(db, id)))),
                         false => others.push(path),
                     }
                 }
@@ -162,25 +165,53 @@ impl Sources {
         db.apply_change(change);
 
         // Only now: source that came with them can be what names them.
-        if others.iter().any(|path| can_take_in(db, files, &self.prepared, path)) {
+        let new: Vec<FileId> = edited.iter().filter(|(_, old)| old.is_none()).map(|(id, _)| *id).collect();
+        if others.iter().any(|path| can_take_in(db, files, &self.prepared, path, &new)) {
             redo = Redo::everything();
         }
+        redo.add(self.reach_of(edited, deleted, &modules_before, made));
+        redo
+    }
+
+    /// `edited`: with how each was. `None`: rust-analyzer did not have it.
+    fn reach_of(&mut self, edited: Vec<(FileId, Option<Digest>)>, deleted: Vec<(FileId, Digest)>, modules_before: &FxHashMap<FileId, HirFileId>, made: &Made) -> Redo {
+        let Loaded { db, files, live, .. } = &self.loaded;
+        let mut found = Edited::default();
+        let mut is_known: bool = true;
+
         let new_bytes: Vec<String> = std::mem::take(&mut self.new_bytes);
         let places: Vec<(FileId, Vec<u32>)> = if new_bytes.is_empty() { Vec::new() } else { places_of_bytes(db, files, live, &new_bytes) };
-        let mut found = Edited::default();
         for (id, at) in places {
-            let is_known: bool = change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));
-            if !is_known {
-                redo = Redo::everything();
-            }
+            is_known &= change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));
+        }
+
+        // Those that another file has a `mod` for now, or has none for any more.
+        let modules: FxHashMap<FileId, HirFileId> = modules_of(db, live);
+        let is_same = |id: &FileId| !files.is_gone(*id) && edited.iter().all(|(edited, _)| edited != id);
+        let came = modules.keys().filter(|id| !modules_before.contains_key(id)).map(|id| (*id, None));
+        let went = modules_before.iter().filter(|(id, _)| !modules.contains_key(id)).map(|(id, file)| (*id, Some(*file)));
+        for (id, gone) in came.chain(went).filter(|(id, _)| is_same(id)) {
+            let digest: &Digest = self.digests.entry(id).or_insert_with(|| digest_of(db, id));
+            self.has_other_tests |= digest.has_tests;
+            is_known &= match gone {
+                Some(file) => found.add_gone(id, file, digest),
+                None => found.add_changed(db, live, id, &Digest::default(), digest),
+            };
+        }
+        for (id, old) in deleted {
+            self.has_other_tests |= old.has_tests;
+            is_known &= modules_before.get(&id).map_or_else(|| !is_named(db, files, id), |file| found.add_gone(id, *file, &old));
         }
         let edited_files: Vec<FileId> = edited.iter().map(|(id, _)| *id).collect();
         for (id, old) in edited {
             let new: Digest = digest_of(db, id);
-            let is_known: bool = old.and_then(|old| old.changed(&new)).is_some_and(|these| found.add(db, live, id, these));
-            if !is_known {
-                redo = Redo::everything();
-            }
+            self.has_other_tests |= new.has_tests || old.as_ref().is_some_and(|old| old.has_tests);
+            is_known &= match (old, modules_before.get(&id), modules.contains_key(&id)) {
+                (Some(old), Some(file), false) => found.add_gone(id, *file, &old),
+                (Some(old), Some(_), true) | (Some(old), None, false) => found.add_changed(db, live, id, &old, &new),
+                (None, _, false) if !Places::of(db, live, id).is_code() => !is_named(db, files, id),
+                _ => found.add_changed(db, live, id, &Digest::default(), &new),
+            };
             self.digests.insert(id, new);
             let wrong = mistakes::in_syntax(db, files, id);
             match wrong.is_empty() {
@@ -188,11 +219,24 @@ impl Sources {
                 false => _ = self.syntax.insert(id, wrong),
             }
         }
-        if !redo.is_everything {
-            redo.add(Reach { db: &self.loaded.db, live: &self.loaded.live, files: &self.loaded.files, made, edited: edited_files, searched: &self.searched }.of(found));
+        if !is_known {
+            return Redo::everything();
         }
-        redo
+        Reach { db, live, files, made, edited: edited_files, searched: &self.searched }.of(found)
     }
+}
+
+/// The files that are modules of the project's crates.
+fn modules_of(db: &RootDatabase, live: &[Crate]) -> FxHashMap<FileId, HirFileId> {
+    let modules = live.iter().flat_map(|krate| crate_def_map(db, *krate).modules());
+    modules.filter_map(|(_, module)| module.origin.file_id()).map(|file| (file.file_id(db), file.into())).collect()
+}
+
+/// Whether other source has the name of this file in it, as `include_str!` has.
+fn is_named(db: &RootDatabase, files: &Files, id: FileId) -> bool {
+    let name = files.get(id).path.file_name().and_then(|name| name.to_str());
+    let mut others = files.live().filter(|(other, path)| *other != id && files::is_rust(path)).map(|(other, _)| db_text(db, other));
+    name.is_none_or(|name| others.any(|text| text.contains(name)))
 }
 
 fn digest_of(db: &RootDatabase, id: FileId) -> Digest {
@@ -214,12 +258,14 @@ fn places_of_bytes(db: &RootDatabase, files: &Files, live: &[Crate], bytes: &[St
 /// Whether some source can have the text of this file in it, by
 /// `include_str!` or a macro of its own. A build script also writes files for
 /// itself.
-fn can_take_in(db: &RootDatabase, files: &Files, prepared: &Prepared, path: &Path) -> bool {
+///
+/// `new`: files whose code is new too.
+fn can_take_in(db: &RootDatabase, files: &Files, prepared: &Prepared, path: &Path, new: &[FileId]) -> bool {
     let Some((name, end)) = path.file_name().and_then(|name| name.to_str()).zip(path.extension().and_then(|end| end.to_str())) else { return true };
     // Source that puts the name together has the end of it as a whole.
     let end: String = format!(".{end}\"");
     let is_in = |text: &str| text.contains(name) || text.contains(&end);
-    let mut texts = files.live().filter(|(_, path)| files::is_rust(path)).map(|(id, _)| db_text(db, id));
+    let mut texts = files.live().filter(|(id, path)| files::is_rust(path) && !new.contains(id)).map(|(id, _)| db_text(db, id));
     let mut env = prepared.scripts.values().flat_map(|script| &script.env);
     texts.any(is_in) || env.any(|(_, value)| is_in(value))
 }

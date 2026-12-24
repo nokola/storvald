@@ -244,14 +244,17 @@ impl TestedProject {
             self.owed = redo;
             return TestUpdate { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
-        if redo.is_everything {
+        if mem::take(&mut self.sources.has_other_tests) || redo.is_everything {
             let (tests, roots) = self.sources.find_tests();
             update.has_new_tests = tests != self.tests;
-            if update.has_new_tests {
+            let is_another_list: bool = !tests.iter().map(|test| (test.program, &test.name)).eq(self.tests.iter().map(|test| (test.program, &test.name)));
+            if is_another_list {
                 self.asked.clear();
             }
             (self.tests, self.roots) = (tests, roots);
             self.keeper = self.sources.find_keeper().map(|keeper| (keeper, self.sources.in_world(|world| world.name(&in_round(keeper))).to_string()));
+        }
+        if redo.is_everything {
             self.allocators = self.find_allocators();
         }
         let mut failed: Vec<Failed> = Vec::new();

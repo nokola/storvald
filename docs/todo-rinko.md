@@ -793,8 +793,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       with 15 at once: something looks at new threads, Defender by guess. It
       slows every test run. The user can see it in Defender's recording.
   22. A new `mod`, a new file, a new `#[test]` or `#[cfg]` item makes all code
-      again: 26 s in Storvald. In work (w1): 0.2 to 0.8 s. Then the same for
-      another `#[derive]`, `//!` line, `pub use` and `type`.
+      again: 26 s in Storvald. SHIPPED (2026-12-24): 0.2 to 0.8 s. Checks:
+      `project/reach/tests/edits.rs`, and random edits against a fresh start.
+      Still all again: another `#[derive]` or visibility of a type, one more
+      `//!` line, `pub use a::B`, a new `type A = B` (in work, w1), an edit in
+      `macro_rules!`, another parameter in a trait's function, a file that is
+      gone and had a `pub use`, `static A: u8` to `u16`.
   23. A file named by `include_bytes!` is deleted, and the code changed to match,
       while Rinko does not run: at the next start the program of last time
       panics with "there is no file …" before the new code comes. In work (w7).
@@ -803,6 +807,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   25. Code that names a system library the program had not loaded
       (`#[link(name = "user32")]`) ends with "there is no function in the
       system's libraries". In work (w4).
+  26. `main` changed while no Rinko ran: the next start shows the program of last
+      time, and the new `main` never comes in. In work (w4), first.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really

@@ -83,9 +83,11 @@ pub struct Instances {
 pub struct PieceId(u32);
 
 pub struct Piece {
+    /// What the players run.
     pub function: Arc<Function>,
-    /// By `Within`, where the source of `function` started when its lines were
-    /// worked out (`Lines::starts`).
+    /// The same code, with the lines that the source had when it was last made.
+    pub newest: Arc<Function>,
+    /// By `Within`, where the source of `newest` started then (`Lines::starts`).
     pub starts: Box<[Option<StartLine>]>,
     /// Of `function`, but for its lines.
     pub digest: u64,
