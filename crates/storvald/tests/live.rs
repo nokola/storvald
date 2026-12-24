@@ -4,6 +4,8 @@
 mod place;
 #[path = "live/templates.rs"]
 mod templates;
+#[path = "live/tests_list.rs"]
+mod tests_list;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -51,14 +53,29 @@ impl FakeRinko {
         FakeRinko { says: place.folder.with_file_name("rinko-says.txt"), hears: place.folder.with_file_name("rinko-hears.txt") }
     }
 
-    /// Its file.
+    /// The one that runs the project's tests.
+    fn of_tests(place: &Place) -> FakeRinko {
+        FakeRinko { says: place.folder.with_file_name("tests-says.txt"), hears: place.folder.with_file_name("tests-hears.txt") }
+    }
+
+    /// Its file, built when it is older than its source.
     fn program() -> &'static Path {
         static BUILT: OnceLock<PathBuf> = OnceLock::new();
         BUILT.get_or_init(|| {
-            let source: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/place/fake_rinko.rs");
-            let file: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fake_rinko{}", std::env::consts::EXE_SUFFIX));
-            let built = Command::new("rustc").args(["--edition", "2024", "-o"]).arg(&file).arg(source).status().expect("rustc starts");
-            assert!(built.success(), "the stand-in builds");
+            let source: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/place/fake_rinko.rs"));
+            let folder: &Path = Path::new(env!("CARGO_TARGET_TMPDIR"));
+            let file: PathBuf = folder.join(format!("fake_rinko{}", std::env::consts::EXE_SUFFIX));
+            let written = |file: &Path| std::fs::metadata(file).and_then(|about| about.modified()).ok();
+            if written(&file) < written(source) {
+                // `rinko test` runs these tests in several programs at once:
+                // each builds its own, and the first one's stays.
+                let own: PathBuf = folder.join(format!("fake_rinko_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
+                let built = Command::new("rustc").args(["--edition", "2024", "-C", "strip=symbols", "-o"]).arg(&own).arg(source).status().expect("rustc starts");
+                assert!(built.success(), "the stand-in builds");
+                if std::fs::rename(&own, &file).is_err() {
+                    std::fs::remove_file(&own).expect("nobody runs it");
+                }
+            }
             file
         })
     }
@@ -122,9 +139,14 @@ fn press_run_live(program: &mut Program<AppState>) {
 /// Frames until `is_it`.
 #[track_caller]
 fn wait(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
+    wait_within(Duration::from_secs(20), program, is_it);
+}
+
+#[track_caller]
+fn wait_within(limit: Duration, program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
     let started: Instant = Instant::now();
     while !is_it(program) {
-        assert!(started.elapsed() < Duration::from_secs(20), "it never came: {:?}", live_ui(program).map(|ui| (now(program), ui.source_of(LIVE.mistakes), live_rect(program, LIVE.mistakes))));
+        assert!(started.elapsed() < limit, "it never came: {:?}", live_ui(program).map(|ui| (now(program), ui.source_of(LIVE.mistakes), live_rect(program, LIVE.mistakes))));
         std::thread::sleep(Duration::from_millis(2));
         frame(program);
     }
@@ -531,7 +553,7 @@ fn a_screen_picked_is_kept_and_the_pane_is_not() {
     assert!(on_its_side.w > on_its_side.h, "{on_its_side:?}");
     press(&mut program, LIVE.output);
     assert!(shows(&program, LIVE.printed) && shows(&program, LIVE.room));
-    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None });
+    assert_eq!(program.app().settings.live, LiveLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: None, shows_tests: false });
 
     program.focus_lost();
     drop(program);

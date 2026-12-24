@@ -439,3 +439,26 @@ fn a_programs_own_allocator_is_used() {
     let (ran, _) = project.edit("src/lib.rs", &COUNTED.replace("count.get() + 1", "count.get() + 2"));
     assert_eq!(ran, ["tests::a_box_is_counted", "tests::a_folder_is_counted", "tests::a_sum_allocates_nothing", "the_program_counts_too"]);
 }
+
+/// A file lies where the folder of its programs belongs.
+#[test]
+fn tests_that_cannot_start_have_not_passed() {
+    let name: &str = "no_place_for_programs";
+    let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from);
+    let programs: PathBuf = target.join("rinko/programs");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::create_dir_all(&programs).unwrap();
+    std::fs::write(folder.join("Cargo.toml"), manifest(name)).unwrap();
+    std::fs::write(folder.join("src/lib.rs"), "#[test]\nfn is_fine() {}\n").unwrap();
+    std::fs::write(programs.join(name), "").unwrap();
+    let failed = std::sync::Mutex::new(Vec::new());
+    let settings = Settings { options: Options { folder, ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), runs_once: true, ..Settings::default() };
+    let has_passed: Result<bool, String> = testing::run(settings, None, |one| {
+        if let News::Failed(why) = one {
+            failed.lock().unwrap().push(why);
+        }
+    });
+    let failed: Vec<String> = failed.into_inner().unwrap();
+    assert!(has_passed == Ok(false) && failed.iter().any(|why| why.contains("the program for the tests")), "{has_passed:?} {failed:?}");
+}

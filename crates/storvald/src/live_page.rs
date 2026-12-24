@@ -19,7 +19,8 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_run::{GETS_RINKO, LiveRun, Said, Stage, StartedAgain};
+use crate::live_run::{BUILDS_THE_CRATES, GETS_RINKO, LiveRun, Said, Stage, StartedAgain, capitalized};
+use crate::live_tests_page::LiveTestsPage;
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::project_files::key_of;
@@ -34,9 +35,6 @@ const OUTPUT_HEIGHT_EPX: u32 = 160;
 /// How thick the line around a screen picked is.
 const EDGE: Epx = Epx(1.0);
 
-/// The step of Rinko that takes long, in its own words.
-const BUILDS_THE_CRATES: &str = "builds the crates the project uses";
-
 /// What to do about a program Storvald can't show. Storvald and TurboDot come
 /// out together, with one number.
 const OF_ANOTHER_VERSION: &str = concat!("The app opened a window of its own: it was built with another version of TurboDot than Storvald. To see it here, use turbodot ", env!("CARGO_PKG_VERSION"), " in its Cargo.toml.");
@@ -46,7 +44,7 @@ const HARD_BREAK: &str = "  \n";
 
 /// What the address of a link of the mistakes begins with, before its place in
 /// `LivePage::places`.
-const PLACE: &str = "place:";
+pub const PLACE: &str = "place:";
 
 picks_are_settings!(Size, Orientation);
 
@@ -92,6 +90,22 @@ impl LivePage {
     /// Gives the program the keyboard: its pane was picked.
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
         host.focus(NAMES.app);
+    }
+
+    /// Opens a file of the project beside the program. `path`: as the project's
+    /// page names it; `line`: 0 for the file alone.
+    pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
+        host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside(host, LIVE_PATH, path, (line > 0).then(|| line.into())));
+    }
+
+    /// Has the project's tests run and show, or no more.
+    fn show_tests(&self, host: &mut Host<AppState>, is_on: bool) {
+        self.run.borrow_mut().run_tests(is_on);
+        if is_on {
+            host.nav.set_child_page(NAMES.tests_page, LiveTestsPage::new(self.run.clone()));
+        } else {
+            host.nav.remove_child_page(NAMES.tests_page);
+        }
     }
 
     /// Shows what is new in the run.
@@ -218,9 +232,13 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     if host.ui.source_of(NAMES.printed) != Some(&printed) {
         host.ui.set_text(NAMES.printed, &printed);
     }
-    host.ui.set_visible(NAMES.printed, is_console || picks.shows_output);
+    let shows_printed: bool = is_console || picks.shows_output;
+    host.ui.set_checked(NAMES.tests, picks.shows_tests);
+    for (node, shows) in [(NAMES.printed, shows_printed), (NAMES.tests_edge, shows_printed && picks.shows_tests), (NAMES.tests_page.node(), picks.shows_tests), (NAMES.under, shows_printed || picks.shows_tests)] {
+        host.ui.set_visible(node, shows);
+    }
     let height: Sizing = if is_console { Sizing::Fill(1.0) } else { Sizing::Exact(Epx(picks.output_height.unwrap_or(OUTPUT_HEIGHT_EPX) as f32)) };
-    host.ui.runtime.set_prop(NAMES.printed, prop::HEIGHT, height);
+    host.ui.runtime.set_prop(NAMES.under, prop::HEIGHT, height);
 }
 
 /// What happens in the run now, in a few words.
@@ -233,10 +251,8 @@ fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
     }
     match (&said.stage, said.change_ms) {
         (Stage::Prepares(step), _) if step == BUILDS_THE_CRATES => "Builds the crates it uses, once".to_string(),
-        (Stage::Prepares(step), _) => {
-            let mut letters = step.chars();
-            letters.next().map_or_else(|| "Starts".to_string(), |first| format!("{}{}", first.to_uppercase(), letters.as_str()))
-        }
+        (Stage::Prepares(step), _) if step.is_empty() => "Starts".to_string(),
+        (Stage::Prepares(step), _) => capitalized(step),
         (Stage::Runs, _) if place == Some(GuestPlace::Waiting) => "Starts again".to_string(),
         (Stage::Runs, _) if said.changes_wait.is_some() => "Runs. Changes show in a moment".to_string(),
         (Stage::Runs, None) => if said.started_again.is_some() { "Started again" } else { "Runs" }.to_string(),
@@ -269,23 +285,29 @@ fn start_in_markdown(started_again: &StartedAgain) -> String {
     format!("The app started again, because {types}it couldn't keep its values: {}.", escaped(why.trim_end_matches('.')))
 }
 
+/// A file Rinko names, as the page of the project in the folder `project` names
+/// it, and as a line shows it.
+pub fn place_in_project(project: &Path, file: &Path) -> (String, String) {
+    // One the compiler names from the project's folder.
+    let file: &Path = &project.join(file);
+    match key_of(project, file) {
+        Some(path) => (path.clone(), path),
+        // One beside the project is named by its file alone.
+        None => (path_text(file), file.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+    }
+}
+
 /// Where the program panicked, its mistakes and what else went wrong, a line
 /// each: its place, then what it is. The place is a link when the file
 /// `is_there`; a panic may be in a file of Rust's own that is not. `project`:
 /// the project's folder, as Rinko names files in it. `places` gets where each
 /// link leads.
-fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path) -> bool, places: &mut Vec<(String, u32)>) -> String {
+pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path) -> bool, places: &mut Vec<(String, u32)>) -> String {
     let mut place_of = |file: &Path, line: u32| {
-        // One the compiler names from the project's folder.
-        let file: &Path = &project.join(file);
-        // One beside the project is named by its file alone.
-        let (path, shown): (String, String) = match key_of(project, file) {
-            Some(path) => (path.clone(), path),
-            None => (path_text(file), file.file_name().unwrap_or_default().to_string_lossy().into_owned()),
-        };
+        let (path, shown): (String, String) = place_in_project(project, file);
         let line_shown: String = if line == 0 { String::new() } else { format!(":{line}") };
         let shown: String = escaped(&shown) + &line_shown;
-        if !is_there(file) {
+        if !is_there(&project.join(file)) {
             return shown;
         }
         places.push((path, line));
@@ -331,6 +353,9 @@ impl Page<AppState> for LivePage {
             host.ui.runtime.set_prop(node, prop::HALIGN, Halign::Center);
             host.ui.runtime.set_prop(node, prop::VALIGN, Valign::Center);
         }
+        if host.app.settings.live.shows_tests {
+            self.show_tests(host, true);
+        }
         self.follow(host);
     }
 
@@ -371,11 +396,15 @@ impl Page<AppState> for LivePage {
             Handler::NeededGot => needed::get(host, &[Needed::Rust]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::OutputToggled(is_on) => LivePage::keep_pick(host, |picks| picks.shows_output = is_on),
+            Handler::TestsToggled(is_on) => {
+                LivePage::keep_pick(host, |picks| picks.shows_tests = is_on);
+                self.show_tests(host, is_on);
+            }
             Handler::OutputSized(height) => LivePage::keep_pick(host, |picks| picks.output_height = Some(height.round().max(0.0) as u32)),
             Handler::MistakePressed(link) => {
                 let place: Option<usize> = host.ui.link_url(NAMES.mistakes, link).and_then(|address| address.strip_prefix(PLACE)?.parse().ok());
                 let Some((path, line)) = place.and_then(|place| self.places.get(place)).cloned() else { return };
-                host.with_parent_page(|project: &mut ProjectPage, host| project.go_beside(host, LIVE_PATH, path, (line > 0).then(|| line.into())));
+                self.go_to(host, path, line);
             }
         }
         // What the press did shows in this frame.

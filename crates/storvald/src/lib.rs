@@ -17,7 +17,9 @@
 //! - [`live_run`]: a project's program that changes while it runs, for its
 //!   button "Run live"; [`live_page`]: its pane (`ui/live_page.gogo`);
 //!   [`live_program`]: which program that is, and what runs it; [`kept_rinko`]:
-//!   what runs it, from GitHub.
+//!   what runs it, from GitHub; [`rinko_talk`]: what that says.
+//! - [`live_tests`]: the project's tests beside it, and [`live_tests_page`]:
+//!   their list under it (`ui/live_tests_page.gogo`).
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills Storvald carries, read from the `SKILL.md`
 //!   files under `system/skills/` when the program is built.
@@ -109,6 +111,8 @@ pub mod known_models;
 pub mod live_page;
 pub mod live_program;
 pub mod live_run;
+pub mod live_tests;
+pub mod live_tests_page;
 pub mod merge;
 pub mod needed;
 pub mod new_project;
@@ -121,6 +125,7 @@ pub mod page_commands;
 pub mod pane_kind;
 pub mod preview_page;
 pub mod programs;
+pub mod rinko_talk;
 pub mod run_command;
 pub mod rust_handlers;
 pub mod project_files;
@@ -562,7 +567,7 @@ impl AppState {
     }
 
     fn delete_old_rinkos(&self) {
-        let in_use: Vec<PathBuf> = self.live_runs.iter().map(|run| run.borrow()).filter(|run| !run.is_over()).filter_map(|run| run.rinko.clone()).collect();
+        let in_use: Vec<PathBuf> = self.live_runs.iter().map(|run| run.borrow()).filter(|run| !run.is_over() || run.tests.is_some()).filter_map(|run| run.rinko.clone()).collect();
         if let Some(kept) = self.kept_rinko() {
             kept.delete_old(&in_use);
         }

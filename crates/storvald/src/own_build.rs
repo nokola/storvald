@@ -179,10 +179,10 @@ pub fn path_with_rust() -> Option<std::ffi::OsString> {
     with_new_folders(&std::env::var_os("PATH").unwrap_or_default(), &[folder.into_os_string()])
 }
 
-/// Has the build run below the PC's usual priority: the window and the
-/// person's own builds come first. On a Mac and on Linux the programs it
-/// starts get the same, as they do on Windows.
-fn at_low_priority(command: &mut std::process::Command) {
+/// Has a program run below the PC's usual priority, one that builds or tests:
+/// the window and the person's own builds come first. On a Mac and on Linux the
+/// programs it starts get the same, as they do on Windows.
+pub(crate) fn at_low_priority(command: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -208,19 +208,20 @@ fn at_low_priority(command: &mut std::process::Command) {
     }
 }
 
-/// Ends a build and the compilers it runs, and waits until cargo is gone.
+/// Ends a program started `at_low_priority` and those it runs, such as cargo
+/// and its compilers, and waits until it is gone itself.
 ///
-/// Needed as more than an end of cargo: on a Mac and on Linux its compilers
+/// Needed as more than an end of that one: on a Mac and on Linux its compilers
 /// would go on without it, at the work this is to stop. On Windows cargo
 /// itself has them end with it.
-fn end(cargo: &mut Child) {
+pub(crate) fn end(program: &mut Child) {
     #[cfg(unix)]
     {
         const SIGTERM: i32 = 15;
-        libc_kill(-(cargo.id() as i32), SIGTERM);
+        libc_kill(-(program.id() as i32), SIGTERM);
     }
-    let _ = cargo.kill();
-    let _ = cargo.wait();
+    let _ = program.kill();
+    let _ = program.wait();
 }
 
 #[cfg(unix)]

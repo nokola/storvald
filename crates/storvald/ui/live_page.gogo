@@ -37,6 +37,9 @@ View livePage background=$back {
                 // On: what the program prints shows under it. Kept between
                 // runs.
                 Button output .ToolPick, text="Output", font_size=12, font_color=$ink, toggle=true, on:change=OutputToggled
+                // On: the project's tests run too, at each save, and show under
+                // the program. Kept between runs.
+                Button tests .ToolPick, text="Tests", font_size=12, font_color=$ink, toggle=true, on:change=TestsToggled
             }
             // What happens now.
             Label now text="", padding_left=8, padding_right=16, font_size=12, font_color=$dim, valign=center
@@ -68,9 +71,13 @@ View livePage background=$back {
                 font_size=13, font_color=$dim, visibility=gone
         }
         Splitter outputSplit color=$rule, on:change=OutputSized
-        // The last lines printed. For a program with no window it has all the
-        // room.
-        Document printed width=fill, height=160, min_height=48, padding=8, padding_left=16, padding_right=16, wrap=true,
-            font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$ink, background=$side, visibility=gone
+        // For a program with no window it has all the room.
+        Row under width=fill, height=160, min_height=48, background=$side, visibility=gone {
+            // The last lines printed.
+            Document printed width=fill, height=fill, padding=8, padding_left=16, padding_right=16, wrap=true,
+                font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$ink, visibility=gone
+            Rectangle testsEdge width=1, height=fill, color=$rule, visibility=gone
+            ChildPage testsPage page="live_tests_page.gogo", width=fill, height=fill, visibility=gone
+        }
     }
 }

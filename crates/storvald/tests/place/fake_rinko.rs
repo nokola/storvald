@@ -2,7 +2,8 @@
 //! it wants (`FakeRinko`).
 //!
 //! It is called as Rinko is: `run --talk <folder> --bin <name>`. Beside the
-//! project's folder lie the files it talks with the test through:
+//! project's folder lie the files it talks with the test through, for
+//! `test --talk <folder>` with `tests` in place of `rinko` in their names:
 //!
 //! - `rinko-says.txt`: a line there is one it says, as soon as the test has
 //!   written it. `!fails <words>` has it end with these last words, and
@@ -21,7 +22,8 @@ use std::time::Duration;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let folder: PathBuf = PathBuf::from(&args[2]);
-    let (says, hears): (PathBuf, PathBuf) = (folder.with_file_name("rinko-says.txt"), folder.with_file_name("rinko-hears.txt"));
+    let name: &str = if args[0] == "test" { "tests" } else { "rinko" };
+    let [says, hears]: [PathBuf; 2] = ["says", "hears"].map(|what| folder.with_file_name(format!("{name}-{what}.txt")));
     let hear = move |line: &str| {
         let mut file = std::fs::File::options().create(true).append(true).open(&hears).expect("the test's folder is there");
         writeln!(file, "{line}").expect("the disk has room");

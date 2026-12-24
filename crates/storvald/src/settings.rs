@@ -154,6 +154,9 @@ pub struct LiveLook {
     /// How high that is, in epx, as the person dragged it last. `None`: as
     /// designed.
     pub output_height: Option<u32>,
+    /// Side of the "Tests" button: whether the project's tests run too, and
+    /// show.
+    pub shows_tests: bool,
 }
 
 /// The screen a preview lays a page out on: the pane's own size, or a
@@ -269,7 +272,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240) }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

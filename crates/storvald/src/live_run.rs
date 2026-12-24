@@ -13,15 +13,13 @@
 //! (`live_page`). Its own `talk.rs` says which lines there are.
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use turbodot::inside::{Guest, GuestBox, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
@@ -29,7 +27,9 @@ use turbodot::{PageGpu, Waker};
 use crate::AppState;
 use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
 use crate::live_program::LiveProgram;
+use crate::live_tests::LiveTests;
 use crate::own_build::path_with_rust;
+use crate::rinko_talk::{Heard, Pipes, Talk};
 use crate::ui::live_page::NAMES;
 
 /// How many lines of what is printed are kept, the last ones.
@@ -37,6 +37,9 @@ const LINES_KEPT: usize = 1000;
 
 /// The step before Rinko's own: it comes from GitHub (`kept_rinko`).
 pub const GETS_RINKO: &str = "gets Rinko";
+
+/// The step of Rinko that takes long, in its own words.
+pub const BUILDS_THE_CRATES: &str = "builds the crates the project uses";
 
 /// How long a program that runs may take to show itself. One that has not by
 /// then has no window.
@@ -80,6 +83,12 @@ pub struct Panic {
     pub message: String,
     pub file: PathBuf,
     pub line: u32,
+}
+
+/// A step of Rinko's as a line of its own.
+pub fn capitalized(step: &str) -> String {
+    let mut letters = step.chars();
+    letters.next().map_or_else(String::new, |first| format!("{}{}", first.to_uppercase(), letters.as_str()))
 }
 
 /// How far a live run is.
@@ -146,9 +155,11 @@ impl Default for Said {
     }
 }
 
-impl Said {
-    /// Takes in a line of Rinko's. A line that is none of those it knows
-    /// changes nothing.
+impl Heard for Said {
+    fn version_mut(&mut self) -> &mut u64 {
+        &mut self.version
+    }
+
     fn take(&mut self, line: &str) {
         let Ok(news) = serde_json::from_str::<News>(line) else { return };
         match news {
@@ -179,6 +190,24 @@ impl Said {
         }
     }
 
+    fn keep_line(&mut self, line: String) {
+        if self.lines.len() == LINES_KEPT {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    fn end(&mut self) {
+        self.stage = Stage::Over;
+    }
+
+    /// The program had its time to save. Nothing starts it again.
+    fn is_finished(&self) -> bool {
+        self.is_stopped && matches!(self.stage, Stage::Ended(_))
+    }
+}
+
+impl Said {
     /// The program runs with new code, or from its start: what went wrong in
     /// the one before is over.
     fn program_starts(&mut self) {
@@ -189,82 +218,6 @@ impl Said {
         self.change_ms = None;
         self.panic = None;
         self.trouble = None;
-    }
-
-    fn keep_line(&mut self, line: String) {
-        if self.lines.len() == LINES_KEPT {
-            self.lines.pop_front();
-        }
-        self.lines.push_back(line);
-    }
-}
-
-/// What the threads that hear Rinko share with `LiveRun`.
-struct Talk {
-    said: Mutex<Said>,
-    /// Rinko's standard input. Closed, Rinko ends itself and the program.
-    to_rinko: Mutex<Option<ChildStdin>>,
-    waker: Waker,
-}
-
-impl Talk {
-    fn said(&self) -> MutexGuard<'_, Said> {
-        self.said.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn to_rinko(&self) -> MutexGuard<'_, Option<ChildStdin>> {
-        self.to_rinko.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Changes what was said with `change`, and wakes the window to show it.
-    fn tell(&self, change: impl FnOnce(&mut Said)) {
-        let mut said: MutexGuard<'_, Said> = self.said();
-        change(&mut said);
-        said.version += 1;
-        // The program had its time to save. Nothing starts it again.
-        if said.is_stopped && matches!(said.stage, Stage::Ended(_)) {
-            *self.to_rinko() = None;
-        }
-        drop(said);
-        self.waker.wake();
-    }
-
-    /// Hands `take` each line of `from`, on a thread, until its end.
-    fn hear(self: &Arc<Talk>, from: impl Read + Send + 'static, take: fn(&mut Said, String)) -> std::io::Result<JoinHandle<()>> {
-        let talk: Arc<Talk> = self.clone();
-        let read = move || {
-            let mut from = BufReader::new(from);
-            let mut line: Vec<u8> = Vec::new();
-            while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) {
-                let text: String = String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string();
-                talk.tell(|said| take(said, text));
-                line.clear();
-            }
-        };
-        std::thread::Builder::new().name("storvald-live-run".to_string()).spawn(read)
-    }
-
-    /// With nobody there to say anything yet. `version`: of what was said
-    /// before, which this follows.
-    fn waiting(version: u64, waker: Waker) -> Arc<Talk> {
-        Arc::new(Talk { said: Mutex::new(Said { version: version + 1, ..Said::default() }), to_rinko: Mutex::default(), waker })
-    }
-
-    /// Hears `rinko`, a command that has just started, until its end.
-    fn start(rinko: &mut Guest, version: u64, waker: Waker) -> std::io::Result<Arc<Talk>> {
-        let talk: Arc<Talk> = Talk::waiting(version, waker);
-        *talk.to_rinko() = rinko.take_stdin();
-        let last_words = rinko.take_stderr().map(|errors| talk.hear(errors, Said::keep_line)).transpose()?;
-        let news = rinko.take_stdout().map(|news| talk.hear(news, |said, line| said.take(&line))).transpose()?;
-        let of_thread: Arc<Talk> = talk.clone();
-        // Once both are read to their ends: why Rinko failed is there when the
-        // pane says that it did.
-        let end = move || {
-            [last_words, news].into_iter().flatten().for_each(|thread| _ = thread.join());
-            of_thread.tell(|said| said.stage = Stage::Over);
-        };
-        std::thread::Builder::new().name("storvald-live-end".to_string()).spawn(end)?;
-        Ok(talk)
     }
 }
 
@@ -314,15 +267,17 @@ pub struct LiveRun {
     waker: Waker,
     /// The program's box in the pane.
     pub app: GuestBox,
-    talk: Arc<Talk>,
+    talk: Arc<Talk<Said>>,
     answers: Answers,
+    /// `None`: the person has not asked for them.
+    pub tests: Option<LiveTests>,
 }
 
 impl LiveRun {
     /// A run of `program` of the project in `project`, which waits for its Rinko.
     /// `waker` wakes the window when there is something new to show.
     pub fn new(program: LiveProgram, project: &Path, waker: Waker) -> LiveRun {
-        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default() }
+        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default(), tests: None }
     }
 
     /// Whether it starts once it is given a Rinko (`start_with`).
@@ -342,6 +297,9 @@ impl LiveRun {
     /// Runs the program with the Rinko in the file `rinko`. One that does not
     /// start says why.
     pub fn start_with(&mut self, rinko: PathBuf) {
+        if let Some(tests) = &mut self.tests {
+            tests.start_with(&rinko, &self.program);
+        }
         let version: u64 = self.said().version;
         match start_rinko(&mut self.app, &rinko, &self.program, version, &self.waker) {
             Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
@@ -405,7 +363,7 @@ impl LiveRun {
             said.started_again = None;
             said.lines.clear();
         });
-        self.ask("start_again");
+        self.talk.ask(&json!("start_again"));
     }
 
     /// Ends the function the program hangs in, and the program goes on. When
@@ -413,7 +371,7 @@ impl LiveRun {
     /// that of the run's pane.
     pub fn stop(&mut self, ui: &mut PageUi) {
         if self.answers.takes_stop(Instant::now()) {
-            self.ask("stop");
+            self.talk.ask(&json!("stop"));
             return;
         }
         self.talk.tell(|said| said.is_stopped = true);
@@ -437,6 +395,20 @@ impl LiveRun {
     pub fn end(&mut self) {
         self.talk.tell(|said| said.is_stopped = true);
         self.app = GuestBox::new(NAMES.app);
+        self.tests = None;
+    }
+
+    /// Has the project's tests run beside the program from now on, or no more.
+    /// They wait where the program does (`start_with`).
+    pub fn run_tests(&mut self, is_on: bool) {
+        if !is_on {
+            self.tests = None;
+            return;
+        }
+        let tests: &mut LiveTests = self.tests.get_or_insert_with(|| LiveTests::new(self.waker.clone()));
+        if let Some(rinko) = &self.rinko {
+            tests.start_with(rinko, &self.program);
+        }
     }
 
     /// The file `file` of the project says `text`, which nobody saved yet, and
@@ -447,28 +419,16 @@ impl LiveRun {
     pub fn tell_text(&self, file: &Path, text: Option<&str>) {
         let Ok(place) = file.strip_prefix(&self.project) else { return };
         let file: String = self.on_disk.join(place).display().to_string();
-        self.send(&match text {
+        self.talk.ask(&match text {
             Some(text) => json!({ "set_text": { "file": file, "text": text } }),
             None => json!({ "forget_text": { "file": file } }),
         });
-    }
-
-    fn ask(&self, word: &str) {
-        self.send(&json!(word));
-    }
-
-    /// Tells Rinko one line.
-    fn send(&self, ask: &Value) {
-        if let Some(to_rinko) = &mut *self.talk.to_rinko() {
-            // An error: Rinko has ended, and the run says so.
-            let _ = writeln!(to_rinko, "{ask}").and_then(|()| to_rinko.flush());
-        }
     }
 }
 
 /// Starts Rinko on `program`, in the box `app`. `version`: of what the run said
 /// before.
-fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version: u64, waker: &Waker) -> Result<Arc<Talk>, String> {
+fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version: u64, waker: &Waker) -> Result<Arc<Talk<Said>>, String> {
     let folder: PathBuf = as_on_disk(&program.folder);
     let args: Vec<String> = ["run", "--talk", &folder.display().to_string(), "--bin", &program.name].map(str::to_string).to_vec();
     let mut command: Command = ProgramStart { program: rinko.to_path_buf(), args, folder, left_out: left_out_of(own_variables()) }.command();
@@ -478,7 +438,8 @@ fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version:
     }
     app.start(command, waker.clone())?;
     let guest: &mut Guest = app.guest_mut().ok_or("the program was not started")?;
-    Talk::start(guest, version, waker.clone()).map_err(|why| why.to_string())
+    let pipes = Pipes { stdin: guest.take_stdin(), stdout: guest.take_stdout(), stderr: guest.take_stderr() };
+    Talk::start(pipes, version, waker.clone()).map_err(|why| why.to_string())
 }
 
 #[cfg(test)]

@@ -674,7 +674,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Its memory: 0.5 GB for a tiny project, 5 to 6 GB for these: too much, being
     made smaller. A
     program that starts itself runs its live code there too.
-  - The list in Storvald (w6's design, 2026-12-24, being built): a tool
+  - Other than with cargo: the tests of one program run in several processes at
+    once, so two that share a file by a fixed name, or take turns by a `Mutex`,
+    can clash.
+  - SHIPPED (2026-12-24): the list in Storvald (`live_tests_page.gogo`): a tool
     **Tests** beside **Output** in the **Run live** pane, off until you press
     it. Its first line says "Runs 3 of 225", then "225 pass" or "2 fail, 223
     pass". Under it only what needs you: each test that fails, with a link to

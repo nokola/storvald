@@ -640,7 +640,9 @@ fn terminals_come_back_at_the_next_start() {
     }
     assert_eq!(second.take_heard(), "hi");
     let sizes: Vec<(u16, u16)> = second.sizes.lock().unwrap().clone();
-    assert!(sizes.len() == 2 && sizes[1].0 < sizes[0].0, "{sizes:?}");
+    let (wide, narrow): (u16, u16) = (shell.sizes.lock().unwrap()[0].0, sizes.last().expect("a size").0);
+    // One size alone where the program's thread began only after the frame.
+    assert!(sizes.len() <= 2 && narrow < wide, "{sizes:?}, {wide} wide before");
     frame(&mut again);
     tap(&mut again, &RowKey::NewTerminal);
     assert_eq!(shown_terminal(&again), Some(2), "the next number");

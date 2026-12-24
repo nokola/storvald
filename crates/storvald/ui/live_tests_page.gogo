@@ -1,0 +1,61 @@
+// The project's tests, under its program that runs live: how they stand, and
+// those that need the person (`src/live_tests_page.rs`).
+uses "look.gogo"
+
+// The mistakes, a line each with its place as a link.
+text_theme TestMistakeText spacing=4 {
+    code font="res://assets/Roboto Mono Regular.ttf"
+    link font_color=$accent
+}
+
+View liveTestsPage background=$side {
+    Column width=fill, height=fill {
+        Row width=fill, padding=4, padding_left=16, padding_right=8, spacing=4 {
+            Label now text="", width=fill, clip_text=end, font_size=12, font_color=$dim, valign=center
+            // One of them fails, or can't run.
+            Label nowWrong text="", width=fill, clip_text=end, font_size=12, font_color=$warn, valign=center, visibility=gone
+            // On: every test there is, not only those that need the person.
+            Button all .ToolPick, text="All", font_size=12, font_color=$ink, toggle=true, visibility=gone, on:change=AllToggled
+            Button runAll .ToolPick, text="Run all", font_size=12, font_color=$ink, visibility=gone, on:activate=RunAllPressed
+        }
+        Document mistakes width=fill, height=hug, max_height=120, padding=4, padding_left=16, padding_right=16,
+            font_size=12, font_color=$warn, text_theme=TestMistakeText, visibility=gone, on:run_activate=MistakePressed
+        // A press on a row opens the test.
+        List tests width=fill, height=fill, select=off, on:activate=RowPressed {
+            // The program its tests are in.
+            template ListItem for_type=program, $title="", $about="", $run_shows=gone, $run_name="" {
+                Label title text=$title, padding=4, padding_left=16, padding_top=8, font_size=11, font_color=$dim
+            }
+            template ListItem for_type=failed, $title="", $about="", $run_shows=gone, $run_name="" {
+                Row plate width=fill, padding=3, padding_left=16, padding_right=8, spacing=8 {
+                    Label title text=$title, font_size=13, font_color=$warn, valign=center
+                    Label about text=$about, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=center
+                    Button run .ToolPick, text="Run", font_size=11, font_color=$ink, padding=2, padding_left=8, padding_right=8, valign=center, visibility=$run_shows, accessibility_name=$run_name, on:activate=RunPressed
+                }
+                when hovered plate.background=$hover
+                when held plate.background=$pick
+            }
+            // What a failed one printed. A press opens the place of its panic.
+            template ListItem for_type=words, $title="", $about="", $run_shows=gone, $run_name="" {
+                Panel plate width=fill, padding_left=28, padding_right=16, padding_bottom=6 {
+                    Label words text=$title, width=fill, wrap=true, font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$ink
+                }
+                when hovered plate.background=$hover
+                when held plate.background=$pick
+            }
+            template ListItem for_type=test, $title="", $about="", $run_shows=gone, $run_name="" {
+                Row plate width=fill, padding=3, padding_left=16, padding_right=8, spacing=8 {
+                    Label title text=$title, font_size=13, font_color=$ink, valign=center
+                    Label about text=$about, width=fill, clip_text=path, font_size=11, font_color=$dim, valign=center
+                    Button run .ToolPick, text="Run", font_size=11, font_color=$ink, padding=2, padding_left=8, padding_right=8, valign=center, visibility=$run_shows, accessibility_name=$run_name, on:activate=RunPressed
+                }
+                when hovered plate.background=$hover
+                when held plate.background=$pick
+            }
+            empty { }
+            repeat rows by $item.key {
+                ListItem type=$item.type, title=$item.title, about=$item.about, run_shows=$item.run_shows, run_name=$item.run_name
+            }
+        }
+    }
+}

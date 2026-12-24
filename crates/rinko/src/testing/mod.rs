@@ -180,7 +180,8 @@ struct Session<'a> {
     now: Summary,
     last: Summary,
     has_mistakes: bool,
-    /// Whether some of the source does not compile: then cargo runs no test.
+    /// Whether some of the source does not compile, for which cargo runs no
+    /// test, or the tests could not start.
     is_wrong: bool,
     /// Whether this session has looked after the build folder.
     is_tidied: bool,
@@ -247,7 +248,7 @@ impl<'a> Session<'a> {
             self.has_mistakes = !update.mistakes.is_empty();
             (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });
         }
-        self.is_wrong = update.mistakes.iter().any(|mistake| !mistake.is_limit);
+        self.is_wrong = update.is_held || update.mistakes.iter().any(|mistake| !mistake.is_limit);
         if update.is_held {
             return;
         }
@@ -294,7 +295,10 @@ impl<'a> Session<'a> {
                 let (round, events): (u32, Sender<Event>) = (self.round, self.events.clone());
                 self.running = Some(Running::start(programs, self.settings.time_limit, move |test, outcome, took| _ = events.send(Event::Tested { round, test, outcome, took })));
             }
-            Err(why) => (self.on_news)(News::Failed(why)),
+            Err(why) => {
+                self.is_wrong = true;
+                (self.on_news)(News::Failed(why));
+            }
         }
     }
 
