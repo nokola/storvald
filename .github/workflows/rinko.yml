@@ -31,9 +31,10 @@ jobs:
       - if: failure()
         shell: bash
         run: |
+          set +e +o pipefail
           if [ "$RUNNER_OS" = Linux ]; then
               sudo apt-get update -qq && sudo apt-get install -y -qq gdb > /dev/null
-              program=$(ls -t target/debug/deps/rinko_player-* target/debug/build/rinko-player/*/out/rinko_player-* 2>/dev/null | grep -v '\.d$' | head -n 1)
+              program=$(ls -t target/debug/deps/rinko_player-* target/debug/build/rinko-player/*/out/rinko_player-* 2>/dev/null | grep -v '\.d$' | head -n 1 || true)
               gdb -batch -ex "handle SIGUSR1 nostop" -ex run -ex bt --args "$program" --test-threads=1 2>&1 | tail -n 45 > target/where.txt || true
           fi
           for file in target/player.txt target/where.txt; do
