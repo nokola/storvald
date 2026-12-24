@@ -10,7 +10,7 @@ act, and what happens when they do.
 
 - "Press Enter to start", not "Enter starts it"
 - "Delete 3 files?", not "3 files will be deleted"
-- "Cannot save file `C:\path\to\file.txt`. Disk is full", not "An error
+- "Cannot save file `path\to\file.txt`. Disk is full", not "An error
   occurred while saving"
 
 Passive is fine where nobody needs to know who did it: "Saved".
