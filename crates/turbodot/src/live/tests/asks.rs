@@ -8,7 +8,12 @@ use gogo_ui::Mods;
 use rinko_player::Asked;
 
 use super::*;
+use crate::NoHooks;
+use crate::android::PlatformEvent;
+use crate::hooks::Cx;
 use crate::live::ask::{Asks, ForLoop};
+use crate::live::hooks::LiveHooks;
+use crate::start::tests::{hand_asks, live_loop};
 use crate::{FileOnlyPage, PageWithFiles};
 
 const FORM: &str = r#"
@@ -213,6 +218,42 @@ fn a_program_that_always_moves_answers() {
     let begun = std::time::Instant::now();
     asker.told(&["page"]);
     assert!(begun.elapsed().as_millis() < 300, "{:?}", begun.elapsed());
+}
+
+/// Hooks that make each frame longer than frames keep coming after an input.
+struct TakesLong;
+
+impl Hooks<AppState> for TakesLong {
+    type GpuStart = NoHooks;
+
+    fn gpu_start(&mut self) -> NoHooks {
+        NoHooks
+    }
+
+    fn platform_events(&mut self, _cx: &mut Cx<'_, AppState>, _events: &[PlatformEvent]) {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+}
+
+/// The loop draws on until it has answered, however long a frame takes.
+///
+/// Red when it draws on for a while only: on a busy PC the letters were typed,
+/// then the program slept, and who asked heard that it does not answer.
+#[test]
+fn the_loop_sleeps_once_it_has_answered() {
+    let Asker { program, asks, asked, answers, .. } = Asker::of(started::<Opens>().0);
+    let mut app = live_loop(program, LiveHooks::of::<AppState, TakesLong>(TakesLong));
+    hand_asks(&mut app, asks);
+    while !app.debug_is_waiting() {
+        app.debug_redraw();
+    }
+    asked.borrow_mut().push(Asked { number: 7, words: ["key", "F5"].map(str::to_string).to_vec(), folder: "/games".to_string() });
+    app.debug_redraw();
+    while answers.borrow().is_empty() {
+        assert!(!app.debug_is_waiting(), "nothing would wake it");
+        app.debug_redraw();
+    }
+    assert_eq!(answers.take(), [(7, Ok("Pressed F5.".to_string()))]);
 }
 
 /// While the project's code is stopped by a panic, the page can be read, with

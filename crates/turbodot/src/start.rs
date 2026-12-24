@@ -3280,6 +3280,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         // A dialog's answer wakes the loop itself (`DialogHost::wake`),
         // where the loop has a waker.
         let is_answer_due: bool = !cfg!(target_os = "android") && (self.ui.program.is_waiting_for_answer() || (!self.wake.has_a_loop() && self.ui.program.is_waiting_for_path()));
+        // `rinko ask` waits for this program's answer, which comes a few frames
+        // after what it asked for.
+        #[cfg(feature = "live")]
+        let is_answer_due: bool = is_answer_due || self.asks.is_answer_due();
         // A GPU that is still starting keeps the loop awake where
         // nothing wakes a waiting loop when its thread is done: a
         // scripted run, a loop with no waker (`gpu_thread_wakes_loop`).
@@ -4135,6 +4139,13 @@ pub(crate) mod tests {
     #[cfg(feature = "live")]
     pub(crate) fn parts_of<A: App, H: Hooks<A>>(app: &mut Loop<A, H>) -> (&mut Program<A>, &mut H) {
         (&mut app.ui.program, &mut app.hooks)
+    }
+
+    /// The loop hears what `asks` hands it, in place of Rinko. It waits for no
+    /// GPU: until one is there it looks at the asks twice a frame.
+    #[cfg(feature = "live")]
+    pub(crate) fn hand_asks<A: App, H: Hooks<A>>(app: &mut Loop<A, H>, asks: crate::live::ask::Asks) {
+        (app.asks, app.gpu_refused) = (asks, true);
     }
 
     #[cfg(feature = "live")]

@@ -63,23 +63,7 @@ impl FakeRinko {
     /// Its file, built when it is older than its source.
     fn program() -> &'static Path {
         static BUILT: OnceLock<PathBuf> = OnceLock::new();
-        BUILT.get_or_init(|| {
-            let source: &Path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/place/fake_rinko.rs"));
-            let folder: &Path = Path::new(env!("CARGO_TARGET_TMPDIR"));
-            let file: PathBuf = folder.join(format!("fake_rinko{}", std::env::consts::EXE_SUFFIX));
-            let written = |file: &Path| std::fs::metadata(file).and_then(|about| about.modified()).ok();
-            if written(&file) < written(source) {
-                // `rinko test` runs these tests in several programs at once:
-                // each builds its own, and the first one's stays.
-                let own: PathBuf = folder.join(format!("fake_rinko_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
-                let built = Command::new("rustc").args(["--edition", "2024", "-C", "strip=symbols", "-o"]).arg(&own).arg(source).status().expect("rustc starts");
-                assert!(built.success(), "the stand-in builds");
-                if std::fs::rename(&own, &file).is_err() {
-                    std::fs::remove_file(&own).expect("nobody runs it");
-                }
-            }
-            file
-        })
+        BUILT.get_or_init(|| built("fake_rinko"))
     }
 
     fn say(&self, line: &str) {
@@ -91,6 +75,26 @@ impl FakeRinko {
     fn heard(&self) -> Vec<String> {
         std::fs::read_to_string(&self.hears).unwrap_or_default().lines().map(str::to_string).collect()
     }
+}
+
+/// The stand-in `<name>.rs` of `tests/place` as a program, built when its source
+/// is newer.
+fn built(name: &str) -> PathBuf {
+    let source: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/place").join(name).with_extension("rs");
+    let folder: &Path = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let file: PathBuf = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let written = |file: &Path| std::fs::metadata(file).and_then(|about| about.modified()).ok();
+    if written(&file) < written(&source) {
+        // `rinko test` runs these tests in several programs at once: each builds
+        // its own, and the first one's stays.
+        let own: PathBuf = folder.join(format!("{name}_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
+        let ended = Command::new("rustc").args(["--edition", "2024", "-C", "strip=symbols", "-o"]).arg(&own).arg(source).status().expect("rustc starts");
+        assert!(ended.success(), "the stand-in builds");
+        if std::fs::rename(&own, &file).is_err() {
+            std::fs::remove_file(&own).expect("nobody runs it");
+        }
+    }
+    file
 }
 
 fn make_rust_program(folder: &Path) {

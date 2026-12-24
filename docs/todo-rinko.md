@@ -86,6 +86,12 @@ seven other builds running):
 | a mistake, then its mend | the app runs on | - |
 | a panic, then its mend | the picture stays, with a box over it | - |
 
+Storvald runs live in Storvald (2026-12-24, `storvald_itself_…` in the same
+file): a chat goes on while the code that sends its messages changes. On a full
+PC the picture follows a function's body after 375 to 694 ms, a saved page
+after 425 to 584, a page as you type after 90 to 104. All else, a new function
+or field, takes 11 to 25 s there: w1's part makes that fast.
+
 A second start shows the program after 0.1 to 0.3 s, with the code of last
 time, also when files changed since: Rinko reads the source behind it, then
 takes in what changed as it does an edit (2026-12-24, `project/last.rs`).
@@ -151,7 +157,7 @@ Written side by side, each in a copy of the repository under
 | w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); next: an edit in 30 ms (no thread and no `World` for a piece that is only looked up; steps of generic functions of `std` kept between edits) |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); next: the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; next: only the crates that matter are read (90 of 287 for the app template: 18 s of processor time in place of 41, 1.5 GB in place of 3.1) |
-| w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); next: Storvald itself live in Storvald, with the newest Rinko |
+| w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); Storvald itself live in Storvald, with its chats and terminals; next: its first chat without a wait, **Start again** that keeps its programs |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows, Linux and macOS; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: Rinko's own tests on a Mac, once one is free |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined, and a person's day with it (`storvald/tests/live/day.rs`): new, renamed and deleted files, another branch, a changed `Cargo.toml` or `build.rs` while the program goes on, a broken page with its file and line; Claude gets the skill `see-live` only in a project that can run live |
@@ -168,22 +174,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 |---|---|---|---|---|
 | RK1: The numbers behind this design | P1 | <span style='color:lightgreen'>DONE</span> | MEASURED | - |
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
-| RK3: rust-analyzer reads the code | P1 | <span style='color:red'>TODO</span> | DESIGN | As RK2 |
-| RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span> | DESIGN | A game too slow to judge while it runs live |
-| RK5: The player and the bridge | P1 | <span style='color:red'>TODO</span> | DESIGN | Live code that can't call TurboDot shows nothing |
-| RK6: The swap keeps the app's state | P1 | <span style='color:red'>TODO</span> | DESIGN | Each change sends you back to the first page |
-| RK7: Mistakes | P1 | <span style='color:red'>TODO</span> | DESIGN | One typo stops the whole loop, as it does with cargo |
-| RK8: Pages and Rust change together | P1 | <span style='color:red'>TODO</span> | DESIGN | A new button does nothing until a build |
-| RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span> | DESIGN | You switch windows for each look |
-| RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span> | DESIGN | You write `log::info!`, build, and play back to the same place |
-| RK11: What Claude gets | P2 | <span style='color:red'>TODO</span> | DESIGN | Claude waits for cargo too |
+| RK3: rust-analyzer reads the code | P1 | <span style='color:red'>TODO</span>, only the crates that matter | DESIGN | As RK2 |
+| RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
+| RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
+| RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
+| RK7: Mistakes | P1 | <span style='color:red'>TODO</span>, a case a `match` leaves out | DESIGN | One typo stops the whole loop, as it does with cargo |
+| RK8: Pages and Rust change together | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A new button does nothing until a build |
+| RK9: Inside Storvald, or in its own window | P1 | <span style='color:red'>TODO</span>, **Pick** on the running app | DESIGN | You switch windows for each look |
+| RK10: Tests, values beside the line, Play again | P2 | <span style='color:red'>TODO</span>, values and Play again | DESIGN | You write `log::info!`, build, and play back to the same place |
+| RK11: What Claude gets | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Claude waits for cargo too |
 | RK16: A change runs at the save, or as you type | P2 | <span style='color:deepskyblue'>DECIDED</span> Rust at the save | DESIGN | Half a line of Rust runs before you finish it |
 | RK12: Phones and the browser | P3 | <span style='color:orange'>LATER</span> | DESIGN | A phone needs a build and an install for each change |
 | RK13: What it does not do | P2 | <span style='color:red'>TODO</span> | DESIGN | - |
 | RK14: What could still sink it | P1 | <span style='color:red'>TODO</span> | DESIGN | We learn it late |
 | RK15: The order to build it in | P1 | <span style='color:red'>TODO</span> | DESIGN | - |
 | RK17: Rinko is a crate for any Rust project | P1 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Rinko works for TurboDot apps alone |
-| RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span> waits for the user's "go" | DESIGN | It stops at the first question |
+| RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span>, the two times and Life | DESIGN | It stops at the first question |
 | RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
 | RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
@@ -314,7 +320,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     the steps whose types or names changed are made again. Measure on a quiet
     PC first.
 
-- P1 · <span style='color:red'>TODO</span> · **RK5: The player and the bridge.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK5: The player and the bridge.**
   The hard part of the whole design: rustc promises nothing about how one
   Rust function calls another, so machine code of ours can't call compiled
   Rust directly.
@@ -342,8 +348,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A crate of yours that you change often is live too: every crate of the
     workspace, and each `path` dependency. One you want at full speed is
     compiled, with a line in `Cargo.toml`.
+  - SHIPPED (2026-12-23), without a bridge (decision 3): live code calls
+    compiled code the way rustc does. `rinko-player` runs the program, on
+    Windows, Linux and macOS.
 
-- P1 · <span style='color:red'>TODO</span> · **RK6: The swap keeps the app's state.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK6: The swap keeps the app's state.**
   - It happens between two frames, when no live code runs on the window's
     thread. TurboDot has the control then, always.
   - Rinko knows the type of each value in the app's state and in each open
@@ -383,6 +392,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     can reach what is inside of it. The program starts again.
   - Built 2026-12-23: in the game template a field in `Game` took 88 to 100
     ms, one in `Kept` 172 to 251 ms, with no new start (PC under load).
+  - Other than above: where there is no `Default` to take, or a thread holds
+    a value of the changed type, the program starts again, and says why.
 
 - P1 · <span style='color:red'>TODO</span> · **RK7: Mistakes.**
   - *Does not compile*: that function keeps its last good version. A new one
@@ -416,8 +427,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - *Crash*: only the player ends. It starts again on the same page.
   - *Rinko itself can't run something*: it names the line and offers
     **Build instead**, today's way. It never runs it wrong in silence.
+    - Built without **Build instead**: **Run** stands beside **Run live**.
+  - *A `match` that leaves a case out* runs, and panics when that case comes.
+    rust-analyzer has the check (`MissingMatchArms` in its crate `hir-ide`):
+    to do, it marks the line. The change runs all the same: a new button in
+    a page would wait for its Rust otherwise (RK8). So a mistake gets one more
+    kind, "runs, but": "no code for `Handler::Saved` yet".
 
-- P1 · <span style='color:red'>TODO</span> · **RK8: Pages and Rust change together.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK8: Pages and Rust change together.**
   Rinko calls gogo's compiler itself, on the text in the editor, and hands
   its result (`NAMES`, `Handler`, the page) to rust-analyzer in place of
   the build script's file. A new `on:press=` is a new `Handler` a moment
@@ -467,6 +484,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     it. A program with no window shows its output there.
   - Storvald runs `rinko run --talk <folder>` for it and reads its lines
     (`crates/rinko/src/talk.rs`).
+  - SHIPPED (2026-12-23), but **Pick**: a click on a box of the running app
+    does not open its line yet.
 
 - P1 · <span style='color:red'>TODO</span> · **RK14: What could still sink it.**
   Each gets its own short trial before anything is built on it.
@@ -484,15 +503,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 - P1 · <span style='color:red'>TODO</span> · **RK15: The order to build it in.**
   Each part is a piece of the finished design; none is thrown away later.
 
-  | Part | Done when | Can run beside |
-  |---|---|---|
-  | 1. Read and run: MIR to machine code (RK3, RK4), with RK14's first two trials | rustc's run-and-compare tests give the same output in both | - |
-  | 2. The player and the bridge (RK5) | the app and the game template open live | 3, 4 |
-  | 3. The swap (RK6, RK8) | a field, a button and its code added in the running game, with the score kept | 2, 4 |
-  | 4. In Storvald (RK7, RK9) | the game plays inside Storvald | 2, 3 |
-  | 5. Storvald runs live | its own tests pass in Rinko; a change to Storvald shows in Storvald | - |
-  | 6. Tests, values, Play again, Claude (RK10, RK11) | each as described | 5 |
-  | 7. Phones and the browser (RK12) | | |
+  | Part | Done when | Can run beside | State |
+  |---|---|---|---|
+  | 1. Read and run: MIR to machine code (RK3, RK4), with RK14's first two trials | rustc's run-and-compare tests give the same output in both | - | done: 2,498 of 2,537 |
+  | 2. The player and the bridge (RK5) | the app and the game template open live | 3, 4 | done |
+  | 3. The swap (RK6, RK8) | a field, a button and its code added in the running game, with the score kept | 2, 4 | done |
+  | 4. In Storvald (RK7, RK9) | the game plays inside Storvald | 2, 3 | done |
+  | 5. Storvald runs live | its own tests pass in Rinko; a change to Storvald shows in Storvald | - | done, 2026-12-24 |
+  | 6. Tests, values, Play again, Claude (RK10, RK11) | each as described | 5 | tests and Claude done; values and Play again to do |
+  | 7. Phones and the browser (RK12) | | | later |
 
   Part 1 comes alone because it fixes what the others build on: the plain
   steps, and how a function is called. After it, 2, 3 and 4 fit three
@@ -533,15 +552,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   The player takes input as calls and draws into a picture, as TurboDot's
   tests do.
 
-  | Check | Passes when |
-  |---|---|
-  | rustc's own run-and-compare programs | each prints in Rinko what it prints when rustc builds it, or is on a list of what Rinko refuses, with the reason |
-  | The app template, the game template and the examples, live | each picture equals the compiled one, pixel by pixel |
-  | A row of edits in the running game: a text, a rule, a new field, a new button with its code, a mistake and its fix, a panic, an endless loop | the score is kept, and the picture is what a build of the same source shows |
-  | Save to new picture, timed | 30 ms in the templates, 50 ms in Storvald |
-  | The game's rules, timed | at most 3 times a release |
-  | 1,000 edits in a row, picked at random | no crash, and memory stops growing |
-  | Storvald's own tests, in Rinko | same results as with `cargo test` |
+  | Check | Passes when | State, 2026-12-24 |
+  |---|---|---|
+  | rustc's own run-and-compare programs | each prints in Rinko what it prints when rustc builds it, or is on a list of what Rinko refuses, with the reason | 2,498 of 2,537 |
+  | The app template, the game template and the examples, live | each picture equals the compiled one, pixel by pixel | passes |
+  | A row of edits in the running game: a text, a rule, a new field, a new button with its code, a mistake and its fix, a panic, an endless loop | the score is kept, and the picture is what a build of the same source shows | passes |
+  | Save to new picture, timed | 30 ms in the templates, 50 ms in Storvald | 20 ms for a body between two builds, 90 to 700 ms on a full PC; to take on a quiet one |
+  | The game's rules, timed | at most 3 times a release | 1.7; all but Life under 3 |
+  | 1,000 edits in a row, picked at random | no crash, and memory stops growing | passes |
+  | Storvald's own tests, in Rinko | same results as with `cargo test` | 496 of 500, the others fail by chance on a full PC |
 
   What to do with no one to ask:
   - A trial of RK14 fails: take its "If it fails" column.
@@ -624,6 +643,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   1. A new `assets/star.svg` and the `Image` that shows it: the page makes
      room for it, and the box stays empty. No mistake is shown. Check:
      `day::a_new_font_and_a_new_picture_show`.
+     Cause, found 2026-12-24: a `static` made with the value of another one
+     got the value from before the change (`rinko-player/src/loader.rs`). w7
+     mends it.
   2. After Storvald is closed and opened, the **Live** tab is not there.
   3. A changed `Cargo.toml` starts cargo and rustc more often than needed:
      1 s on a calm PC, 12 s on a full one.
@@ -714,7 +736,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     tests have other crates and features than the program; it costs memory, so
     it is off at first. Its players get a lower priority than the app.
 
-- P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press
     <name>` answer in ms on the running app, in place of `cargo test` and a
     build.

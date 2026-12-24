@@ -124,6 +124,11 @@ impl Asks {
         self.is_busy
     }
 
+    /// Whether somebody waits for an answer: the loop may not sleep.
+    pub(crate) fn is_answer_due(&self) -> bool {
+        self.now.is_some()
+    }
+
     /// Goes on with what is asked, between two frames, when no function of the
     /// project runs. `is_moving`: something on the pages moves, or has work.
     /// `can_draw`: the window's GPU is there.

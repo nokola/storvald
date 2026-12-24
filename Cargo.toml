@@ -8,6 +8,11 @@ members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui", "crate
 # Rinko is one too (`crates/rinko/Cargo.toml` says why).
 exclude = ["target", "templates", "crates/rinko"]
 
+# Of the programs here, the one Storvald runs live when this repository is
+# open in it as a project (`crates/storvald/src/live_program.rs`).
+[workspace.metadata.rinko]
+program = "storvald"
+
 [workspace.package]
 version = "0.7.0"
 edition = "2024"

@@ -25,10 +25,17 @@ pub struct LiveProgram {
 
 impl LiveProgram {
     /// The program of the project in `folder`: of the package there, else of
-    /// the only package of its workspace that has one.
+    /// the only package of its workspace that has one, else the one the
+    /// workspace's `Cargo.toml` names:
+    ///
+    /// ```toml
+    /// [workspace.metadata.rinko]
+    /// program = "storvald"
+    /// ```
     ///
     /// `None` for a project with no program, and for one with several of which
-    /// none is the package's `default-run`: `cargo run` refuses that one too.
+    /// it names none, not as the package's `default-run` either: `cargo run`
+    /// refuses that one too.
     pub fn of(folder: &Path) -> Option<LiveProgram> {
         let manifest: Table = manifest_in(folder)?;
         let own: Vec<Built> = programs_of(folder, &manifest);
@@ -40,6 +47,10 @@ impl LiveProgram {
             let programs: Vec<Built> = programs_of(&member, &manifest);
             (!programs.is_empty()).then_some((member, manifest, programs))
         });
+        if let Some(name) = program_named_in(&manifest) {
+            let (member, ..) = members.find(|(_, _, programs)| programs.iter().any(|program| program.name == name))?;
+            return Some(LiveProgram { folder: member, name: name.to_string() });
+        }
         let (member, manifest, programs) = members.next()?;
         if members.next().is_some() { None } else { the_one_to_run(&member, &manifest, programs) }
     }
@@ -102,6 +113,11 @@ fn the_one_to_run(folder: &Path, manifest: &Table, programs: Vec<Built>) -> Opti
         (None, _) => return None,
     };
     Some(LiveProgram { folder: folder.to_path_buf(), name })
+}
+
+/// The program a workspace's `Cargo.toml` says is run live.
+fn program_named_in(manifest: &Table) -> Option<&str> {
+    manifest.get("workspace")?.get("metadata")?.get("rinko")?.get("program")?.as_str()
 }
 
 /// The folders of the workspace's packages: `crates/game`, and for `crates/*`
@@ -224,6 +240,12 @@ mod tests {
         assert_eq!(program_in("workspace", &app), found("app", "game"));
         let two: Vec<(&str, &str)> = app.into_iter().chain([("crates/tool/Cargo.toml", "[package]\nname = \"tool\"\n"), ("crates/tool/src/main.rs", "")]).collect();
         assert_eq!(program_in("two_members", &two), None);
+        let named = |program: &str| {
+            let workspace: String = format!("{}\n[workspace.metadata.rinko]\nprogram = \"{program}\"\n", WORKSPACE.1);
+            let files: Vec<(&str, &str)> = [(WORKSPACE.0, workspace.as_str())].into_iter().chain(two[1..].iter().copied()).collect();
+            program_in(&format!("named_{program}"), &files)
+        };
+        assert_eq!((named("tool"), named("gone")), (found("crates/tool", "tool"), None));
     }
 
     #[test]

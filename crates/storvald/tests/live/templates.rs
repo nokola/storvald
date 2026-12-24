@@ -5,7 +5,7 @@
 //! For a person who works on Rinko: it needs a GPU and a built Rinko
 //! (`cargo build --release` in `crates/rinko`, or `STORVALD_RINKO`), and the
 //! first run builds the templates' crates, which takes minutes.
-//! `live_app_*.png`, `live_game.png` and `live_storvald.png` in
+//! `live_app_*.png`, `live_game.png` and `live_storvald*.png` in
 //! `target/pictures` are for the eye.
 
 #[path = "examples.rs"]
@@ -27,8 +27,8 @@ pub struct LiveTemplate {
     pub drawn: Drawn,
     pub folder: PathBuf,
     name: &'static str,
-    /// Keeps the test's own folder.
-    _place: Place,
+    /// The test's own folder, and its Rinko.
+    place: Place,
 }
 
 impl LiveTemplate {
@@ -43,7 +43,15 @@ impl LiveTemplate {
         place.folder = folder;
         let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY)), None).expect("build it first: cargo build --release in crates/rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);
-        LiveTemplate::start(place, name)
+        let pressed: Instant = Instant::now();
+        let mut live: LiveTemplate = LiveTemplate::start(place, name);
+        // "Runs" shows for a moment before Rinko says that it has not read the
+        // source yet.
+        while !live.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
+            assert!(pressed.elapsed() < TIME_TO_START, "{}", live.said());
+        }
+        println!("{name}: takes changes after {:.1} s", pressed.elapsed().as_secs_f32());
+        live
     }
 
     /// The same, built by cargo: how it has to look when it runs live.
@@ -76,7 +84,7 @@ impl LiveTemplate {
             std::env::set_var(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_DATA_HOME" }, &kept);
             std::env::set_var("RINKO_BUILD", builds_in);
         }
-        let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, _place: place };
+        let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place };
         press_run_live(&mut live.drawn.program);
         live.wait(TIME_TO_START, LiveTemplate::is_up_to_date);
         live
@@ -155,6 +163,78 @@ impl LiveTemplate {
         assert_eq!(self.started_again(), None, "the program goes on after a change of {file}");
         println!("{}: {file} in {milliseconds:.1} ms", self.name);
         milliseconds
+    }
+
+    /// Runs `rinko ask` with these words on the program in the pane. Returns its
+    /// answer, as an error when not all of it was done.
+    fn ask(&mut self, words: &str) -> Result<String, String> {
+        let rinko: PathBuf = self.place.programs.rinko.lock().unwrap().clone().expect("the pane runs it");
+        let mut asks = Command::new(rinko).args(["ask", words]).current_dir(&self.folder).stdout(std::process::Stdio::piped()).spawn().expect("Rinko starts");
+        // The program answers in its frames, and Storvald draws them.
+        while asks.try_wait().expect("it can be asked").is_none() {
+            self.wait(TIME_TO_CHANGE, |_| true);
+        }
+        let output = asks.wait_with_output().expect("it said something");
+        let answer: String = String::from_utf8(output.stdout).expect("letters");
+        if output.status.success() { Ok(answer) } else { Err(answer) }
+    }
+
+    #[track_caller]
+    fn tell(&mut self, words: &str) {
+        self.ask(words).unwrap_or_else(|answer| panic!("`{words}`: {answer}"));
+    }
+
+    /// `ask`, again and again until the answer has `part` in it.
+    #[track_caller]
+    fn ask_until(&mut self, words: &str, part: &str) {
+        let started: Instant = Instant::now();
+        loop {
+            let answer: String = self.ask(words).unwrap_or_else(|answer| answer);
+            if answer.contains(part) {
+                return;
+            }
+            assert!(started.elapsed() < TIME_TO_CHANGE, "no `{part}` in the answer to `{words}`:\n{answer}");
+        }
+    }
+
+    /// Where the box `name` of the program's page is in Storvald's window.
+    #[track_caller]
+    fn rect_of(&mut self, name: &str) -> RectEpx {
+        let answer: String = self.ask(&format!("page {name}")).expect("the box is there");
+        let number = |text: &str| Epx(text.parse::<f32>().expect("a number"));
+        // `newApp Button "New App" 48,253 264x52`
+        let (place, size) = answer.lines().next().and_then(|line| line.split(' ').rev().find_map(|word| word.split_once('x')).zip(line.split(' ').rev().find_map(|word| word.split_once(',')))).map(|(size, place)| (place, size)).unwrap_or_else(|| panic!("no place in: {answer}"));
+        let page: RectEpx = live_rect(&self.drawn.program, LIVE.app);
+        RectEpx { x: page.x + number(place.0), y: page.y + number(place.1), w: number(size.0), h: number(size.1) }
+    }
+
+    /// Does `edit`, and frames until `part` of Storvald's window looks different.
+    /// Returns how long that took.
+    ///
+    /// A star that flies over `part` is no change: it has few pixels.
+    #[track_caller]
+    fn time_to_picture(&mut self, part: RectEpx, edit: impl FnOnce(&mut LiveTemplate)) -> Duration {
+        const FEWEST_PIXELS: usize = 100;
+        let before: Vec<[u8; 4]> = part_of(&self.wait(TIME_TO_CHANGE, |_| true), part);
+        let begun: Instant = Instant::now();
+        edit(self);
+        loop {
+            let now: Vec<[u8; 4]> = part_of(&self.wait(TIME_TO_CHANGE, |_| true), part);
+            if before.iter().zip(&now).filter(|(before, now)| before != now).count() > FEWEST_PIXELS {
+                return begun.elapsed();
+            }
+            assert!(begun.elapsed() < TIME_TO_CHANGE, "the picture stays as it was: {}", self.said());
+        }
+    }
+
+    /// `change`, and says how long the picture took: `part` of Storvald's window.
+    #[track_caller]
+    fn change_and_look(&mut self, part: RectEpx, file: &str, old: &str, new: &str) {
+        let before: Option<f32> = self.last_change();
+        let to_picture: Duration = self.time_to_picture(part, |live| live.edit(file, old, new));
+        self.wait(TIME_TO_CHANGE, |live| live.last_change() != before);
+        assert_eq!(self.started_again(), None, "the program goes on after a change of {file}");
+        println!("{}: {file} shows after {:.0} ms, Rinko took {:.0} ms", self.name, to_picture.as_secs_f64() * 1000.0, self.last_change().expect("waited for"));
     }
 
     /// The program's own picture, once it is another than `before` and nothing
@@ -267,9 +347,10 @@ fn the_app_template_changes_while_it_runs() {
     let pressed: Vec<[u8; 4]> = app.picture("pressed", &start);
 
     // A text in Rust, then one in a page.
-    app.change("src/home_page.rs", "format!(\"Pressed {presses} times\")", "format!(\"You pressed {presses} times\")");
+    let page: RectEpx = live_rect(&app.drawn.program, LIVE.app);
+    app.change_and_look(page, "src/home_page.rs", "format!(\"Pressed {presses} times\")", "format!(\"You pressed {presses} times\")");
     let text: Vec<[u8; 4]> = app.picture("text", &pressed);
-    app.change("ui/home_page.gogo", "text=\"My Project\"", "text=\"My Live Project\"");
+    app.change_and_look(page, "ui/home_page.gogo", "text=\"My Project\"", "text=\"My Live Project\"");
     let title: Vec<[u8; 4]> = app.picture("title", &text);
 
     // A page shows what is typed before anybody saves it. Half a line leaves it.
@@ -370,27 +451,107 @@ fn storvald_folder() -> PathBuf {
     folder
 }
 
-/// Storvald runs live in Storvald: a function its window's hooks did not have is
-/// called after the save, and a page changes. Its files are apart from those of
-/// the Storvald in use.
+/// Storvald live in Storvald, with a project open in it. The folders of all it
+/// works with are the test's.
+struct OwnStorvald {
+    live: LiveTemplate,
+    /// Its data folder.
+    data: PathBuf,
+    /// The project that is open in it.
+    project: PathBuf,
+    /// Where its stand-in for `claude` is, and writes what it heard.
+    programs: PathBuf,
+}
+
+impl OwnStorvald {
+    fn run() -> OwnStorvald {
+        let folder: PathBuf = storvald_folder();
+        let place: PathBuf = std::path::absolute(Path::new(env!("CARGO_TARGET_TMPDIR")).join("live_storvald")).expect("it is a path");
+        let (data, project, claude, programs): (PathBuf, PathBuf, PathBuf, PathBuf) = (folder.join("target/rinko/player/storvald/data"), place.join("Moon"), place.join("claude"), place.join("programs"));
+        // Of the last run of this test.
+        for old in [&data, &place] {
+            let _ = std::fs::remove_dir_all(old);
+        }
+        for new in [&data, &project.join(".git"), &claude, &programs] {
+            std::fs::create_dir_all(new).expect("the folder can be made");
+        }
+        let project_as_json: String = format!("{:?}", project.display().to_string());
+        std::fs::write(data.join("tabs.json"), format!(r#"{{"picked":null,"projects":[{{"folder":{project_as_json}}}]}}"#)).expect("the file can be written");
+        std::fs::copy(built("fake_claude"), programs.join(format!("claude{}", std::env::consts::EXE_SUFFIX))).expect("the file can be copied");
+        let path = std::env::join_paths([programs.clone()].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).expect("folders of a path");
+        // SAFETY: as in `LiveTemplate::start`.
+        unsafe {
+            std::env::set_var("PATH", path);
+            std::env::set_var("CLAUDE_CONFIG_DIR", claude);
+        }
+        OwnStorvald { live: LiveTemplate::run_in(folder, "storvald"), data, project, programs }
+    }
+
+    /// Red when the live one writes over the open tabs, the settings or the keeper
+    /// of the Storvald that is in use, or of the one whose pane it is in.
+    #[track_caller]
+    fn check_folders(&self) {
+        assert!(self.data.join("tabs.json").is_file(), "its own folder");
+        assert!(!turbodot::app_data_dir(storvald::TITLE).exists(), "the folder of the one in use");
+        let words: String = self.project.file_name().expect("it has a name").to_string_lossy().into_owned();
+        for file in std::fs::read_dir(&self.live.place.data).expect("the folder is there").flatten() {
+            let text: String = std::fs::read_to_string(file.path()).unwrap_or_default();
+            assert!(file.file_name() != storvald::keeper::FILE_NAME && !text.contains(&words), "{}: {text}", file.path().display());
+        }
+    }
+}
+
+/// A function its window's hooks did not have is called after the save, a text
+/// of its Rust changes, and one of a page.
 ///
 /// Red when `turbodot::start_with_hooks` does not run live, or when the live one
-/// writes over the open tabs of the person who works on it.
+/// has the data folder of the Storvald in use.
 #[test]
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
 fn storvald_itself_changes_while_it_runs() {
-    let folder: PathBuf = storvald_folder();
-    let own_data: PathBuf = folder.join("target/rinko/player/storvald/data");
-    // Of the last run of this test.
-    let _ = std::fs::remove_dir_all(&own_data);
-    let mut storvald: LiveTemplate = LiveTemplate::run_in(folder, "storvald");
-    storvald.wait(TIME_TO_CHANGE, |_| own_data.is_dir());
-    assert!(!turbodot::app_data_dir(storvald::TITLE).exists(), "not in the folder of the one in use");
-    storvald.change("src/lib.rs", "    /// Once the window shows: nothing of it slows the start down.", "    fn after_program_input(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {\n        println!(\"the hooks hear the input on {} pages\", cx.program.depth());\n    }\n\n    /// Once the window shows: nothing of it slows the start down.");
-    storvald.press_near_middle(0.0, 0.0);
-    storvald.wait(TIME_TO_CHANGE, |live| live.lines().iter().any(|line| line.starts_with("the hooks hear the input on ")));
-    storvald.change("ui/home_page.gogo", "text=\"New Game\"", "text=\"New Live Game\"");
-    // The stars of its first page never rest.
-    let picture: Picture = storvald.wait(TIME_TO_CHANGE, |_| true);
+    let mut own: OwnStorvald = OwnStorvald::run();
+    let live: &mut LiveTemplate = &mut own.live;
+    let (game, app): (RectEpx, RectEpx) = (live.rect_of("newGame"), live.rect_of("newApp"));
+    live.change_and_look(game, "src/home_page.rs", "        HomePage::show_needed(host);\n    }\n\n    fn handle", "        HomePage::show_needed(host);\n        host.ui.set_text(NAMES.new_game, \"New Live Game\");\n    }\n\n    fn handle");
+    live.change_and_look(game, "src/home_page.rs", "\"New Live Game\"", "\"A Live Game\"");
+    live.change_and_look(app, "ui/home_page.gogo", "text=\"New App\"", "text=\"New Live App\"");
+    let page: String = std::fs::read_to_string(live.folder.join("ui/home_page.gogo")).expect("the file is there");
+    let typed: Duration = live.time_to_picture(app, |live| live.type_in("ui/home_page.gogo", Some(&page.replace("New Live App", "Typed App"))));
+    println!("storvald: a typed page shows after {} ms", typed.as_millis());
+    live.time_to_picture(app, |live| live.type_in("ui/home_page.gogo", None));
+    live.change("src/lib.rs", "    /// Once the window shows: nothing of it slows the start down.", "    fn after_program_input(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {\n        println!(\"the hooks hear the input on {} pages\", cx.program.depth());\n    }\n\n    /// Once the window shows: nothing of it slows the start down.");
+    live.press_near_middle(0.0, 0.0);
+    live.wait(TIME_TO_CHANGE, |live| live.lines().iter().any(|line| line.starts_with("the hooks hear the input on ")));
+    let picture: Picture = live.wait(TIME_TO_CHANGE, |_| true);
     picture.save_png(&Path::new(REPOSITORY).join("target/pictures/live_storvald.png")).expect("the picture is saved");
+    own.check_folders();
+}
+
+/// The live one has a keeper of its own, which runs a chat and a terminal in it,
+/// and both go on while its code changes.
+///
+/// Red when a live program cannot start itself again: its file alone has none of
+/// the project's code.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn storvald_itself_runs_a_chat_and_a_terminal() {
+    let mut own: OwnStorvald = OwnStorvald::run();
+    let live: &mut LiveTemplate = &mut own.live;
+    live.tell("press Moon");
+    live.tell("press + New session in a terminal");
+    live.ask_until("page grid", "has the keyboard");
+    let heard: PathBuf = own.programs.join("heard.txt");
+    let has_heard = |words: &str| std::fs::read_to_string(&heard).is_ok_and(|line| line == words);
+    live.tell("type Go on, key Enter");
+    live.wait(TIME_TO_CHANGE, |_| has_heard("Go on"));
+
+    live.tell("press + New session");
+    live.ask_until("page prompt", "Message Claude");
+    live.tell("type Hello, press send");
+    live.ask_until("page talk", "1: I heard Hello.");
+    live.change("src/chat_page.rs", "Message { words, pictures", "Message { words: format!(\"{words} live\"), pictures");
+    live.tell("press prompt, type Again, press send");
+    live.ask_until("page talk", "2: I heard Again live.");
+    live.wait(TIME_TO_CHANGE, |_| true).save_png(&Path::new(REPOSITORY).join("target/pictures/live_storvald_chat.png")).expect("the picture is saved");
+    own.check_folders();
 }
