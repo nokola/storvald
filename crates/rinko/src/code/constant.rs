@@ -208,7 +208,7 @@ impl<'db> Maker<'_, 'db> {
         let name: String = match self.world.resolve_static(id).map_err(|why| self.at_span(why))? {
             ResolvedStatic::CompiledThreadLocal(symbol) => return Ok(self.call_for_address(symbol)),
             ResolvedStatic::Compiled(symbol) => return Ok(self.address_of_name(message::Target::Compiled(symbol))),
-            ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::Foreign(name))),
+            ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::ForeignStatic(name))),
             ResolvedStatic::Made(name) => name,
         };
         let is_thread_local: bool = self.world.is_thread_local(id);

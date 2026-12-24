@@ -11,11 +11,13 @@ use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::Scope;
 
-use hir_def::{FunctionId, StaticId};
+use hir_def::{FunctionId, Lookup, StaticId};
+use hir_expand::AstId;
 use ide_db::RootDatabase;
-use rinko_player::message::{AtPanic, Data, DropAtPanic, Function, Link};
+use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use smallvec::SmallVec;
+use syntax::ast;
 
 use crate::build;
 use crate::code::{self, Bodies, Boxed, Made as MadeCode, Need, Target};
@@ -24,14 +26,22 @@ use crate::shorten::Short;
 use crate::steps::Built;
 use crate::world::{BodyKey, Compiled, Instance, Mentions, OwnType, What, World};
 
+/// Where a function is written. The same for all crates that a file is in: a
+/// library, and the program with its tests.
+pub type FnPlace = AstId<ast::Fn>;
+
 /// The project's source as one round sees it.
 pub struct Source<'a> {
-    pub program: base_db::Crate,
+    /// The crate everything is seen from.
+    pub root: base_db::Crate,
     pub live: &'a [base_db::Crate],
     pub compiled: &'a (dyn Compiled + Sync),
     pub target: &'a Target,
     /// Functions whose body can't be read as Rust.
-    pub broken: FxHashMap<FunctionId, Refusal>,
+    pub broken: FxHashMap<FnPlace, Refusal>,
+    /// Whether a function goes on with its last version that compiled, where
+    /// the newest does not. Else a call of it panics and says why.
+    pub keeps_old: bool,
 }
 
 /// Which pieces an edit can have changed.
@@ -40,7 +50,7 @@ pub enum Redo {
     #[default]
     Nothing,
     /// Those made of these functions' bodies.
-    Bodies(FxHashSet<FunctionId>),
+    Bodies(FxHashSet<FnPlace>),
     /// All that has to do with live code.
     Live,
 }
@@ -74,7 +84,7 @@ struct KnownData {
 /// An instance that outlives a round. Rust-analyzer gives each type and each
 /// closure one number or address for as long as it runs, so the same instance
 /// is the same value in every round.
-type KeptInstance = Instance<'static>;
+pub type KeptInstance = Instance<'static>;
 
 struct KeptShort {
     short: Arc<Short<'static>>,
@@ -85,6 +95,9 @@ struct Piece {
     function: Arc<Function>,
     /// Of `function`, but for its lines.
     digest: u64,
+    /// The same, without the lines that its panics name: a line more above it
+    /// changes nothing that it does.
+    meaning: u64,
     needs: Vec<KeptInstance>,
     boxed: Vec<Boxed<'static>>,
     /// The names of the data it reads.
@@ -95,13 +108,15 @@ struct Piece {
     is_old: bool,
     /// It only says why there is no code: Rinko can't make any.
     is_refused: bool,
+    /// The source of it does not compile.
+    has_mistake: bool,
 }
 
 /// What of the source something is made of.
 struct Sources {
     /// The functions: its own, those that were copied into it, and those of
     /// the closures its types name.
-    bodies: SmallVec<[FunctionId; 1]>,
+    bodies: SmallVec<[FnPlace; 1]>,
     /// Nothing of the project is in it, so no edit changes it.
     is_settled: bool,
 }
@@ -159,14 +174,11 @@ impl Made {
         found
     }
 
-    /// The player gets what the round made: the next one starts from here.
-    /// Returns what is new for it.
-    pub fn keep(&mut self, round: Round) -> (Vec<Function>, Vec<Data>) {
-        let functions: Vec<Function> = round.functions.iter().map(|one| Function::clone(one)).collect();
-        let data: Vec<Data> = round.data.iter().map(|one| Data::clone(one)).collect();
+    /// What the round made is what there is: the next one starts from here.
+    pub fn keep(&mut self, round: Round) {
         for failed in &round.failed {
             if let Some(old) = self.pieces.get_mut(&failed.instance) {
-                old.is_old = !old.is_refused;
+                (old.is_old, old.has_mistake) = (!old.is_refused, failed.why.is_mistake);
             }
         }
         self.pieces.extend(round.pieces);
@@ -185,7 +197,6 @@ impl Made {
         }
         self.types_in_source.extend(round.types.keys().cloned());
         self.types.extend(round.types);
-        (functions, data)
     }
 
     /// The project's types as the player's values have them.
@@ -212,18 +223,96 @@ impl Made {
     /// Forgets what only an older source had: for a program that starts anew,
     /// from `roots`.
     pub fn forget_old(&mut self, roots: &[Instance<'_>]) {
-        let mut waiting: Vec<KeptInstance> = roots.iter().map(|root| kept(*root)).collect();
-        let mut used: FxHashSet<KeptInstance> = waiting.iter().copied().collect();
-        while let Some(next) = waiting.pop() {
-            let needs = self.pieces.get(&next).into_iter().flat_map(|piece| &piece.needs);
-            waiting.extend(needs.copied().filter(|need| used.insert(*need)));
-        }
+        let used: FxHashSet<KeptInstance> = self.reach(roots.iter().map(|root| kept(*root)));
         self.pieces.retain(|instance, _| used.contains(instance));
         // What older versions of the source read. It can name functions that
         // are gone.
-        let read: FxHashSet<&str> = self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
-        self.data.retain(|name, _| read.contains(name.as_str()));
+        self.forget_unread_data();
         self.types.retain(|name, _| self.types_in_source.contains(name));
+    }
+
+    /// Everything these need, and they themselves.
+    fn reach(&self, from: impl Iterator<Item = KeptInstance>) -> FxHashSet<KeptInstance> {
+        let mut waiting: Vec<KeptInstance> = from.collect();
+        let mut found: FxHashSet<KeptInstance> = waiting.iter().copied().collect();
+        while let Some(next) = waiting.pop() {
+            let needs = self.pieces.get(&next).into_iter().flat_map(|piece| &piece.needs);
+            waiting.extend(needs.copied().filter(|need| found.insert(*need)));
+        }
+        found
+    }
+
+    /// Everything that needs one of these, however far away, and they
+    /// themselves.
+    pub fn users(&self, of: FxHashSet<KeptInstance>) -> FxHashSet<KeptInstance> {
+        if of.is_empty() {
+            return of;
+        }
+        let mut users: FxHashMap<KeptInstance, Vec<KeptInstance>> = FxHashMap::default();
+        for (user, piece) in &self.pieces {
+            piece.needs.iter().for_each(|need| users.entry(*need).or_default().push(*user));
+        }
+        let mut waiting: Vec<KeptInstance> = of.iter().copied().collect();
+        let mut found: FxHashSet<KeptInstance> = of;
+        while let Some(next) = waiting.pop() {
+            waiting.extend(users.get(&next).into_iter().flatten().copied().filter(|user| found.insert(*user)));
+        }
+        found
+    }
+
+    /// The pieces that do something else with this round's code than before.
+    /// Ask before `keep`.
+    pub fn changed(&self, round: &Round) -> FxHashSet<KeptInstance> {
+        let is_other = |(instance, piece): &(&KeptInstance, &Piece)| self.pieces.get(*instance).is_none_or(|old| (old.meaning, old.is_refused) != (piece.meaning, piece.is_refused));
+        let mut found: FxHashSet<KeptInstance> = round.pieces.iter().filter(is_other).map(|(instance, _)| *instance).collect();
+        let data: FxHashSet<&str> = round.data.iter().map(|data| data.name.as_str()).filter(|name| self.data.contains_key(*name)).collect();
+        if !data.is_empty() {
+            let reads = self.pieces.iter().chain(&round.pieces).filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name.as_str())));
+            found.extend(reads.map(|(instance, _)| *instance));
+        }
+        found
+    }
+
+    /// The pieces that read a text with one of these words in it. A text of
+    /// more than 4 KB is taken for something else.
+    pub fn that_name(&self, words: &[&str]) -> FxHashSet<KeptInstance> {
+        let has = |data: &Data, word: &str| data.bytes.windows(word.len()).any(|part| part == word.as_bytes());
+        let has_them = |data: &Data| data.bytes.len() <= 4096 && words.iter().any(|word| has(data, word));
+        let data: FxHashSet<&str> = self.data.iter().filter(|(_, known)| has_them(&known.data)).map(|(name, _)| name.as_str()).collect();
+        let reads = self.pieces.iter().filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name.as_str())));
+        reads.map(|(instance, _)| *instance).collect()
+    }
+
+    /// The pieces that call this function of a compiled crate, or are it.
+    pub fn that_call(&self, name: &str, symbol: Option<&str>) -> FxHashSet<KeptInstance> {
+        let is_it = |link: &Link| matches!(&link.to, message::Target::Compiled(to) if Some(to.as_str()) == symbol);
+        self.pieces.iter().filter(|(_, piece)| piece.function.name == name || piece.function.links.iter().any(is_it)).map(|(instance, _)| *instance).collect()
+    }
+
+    /// The pieces whose source does not compile.
+    pub fn with_mistakes(&self) -> FxHashSet<KeptInstance> {
+        self.pieces.iter().filter(|(_, piece)| piece.has_mistake).map(|(instance, _)| *instance).collect()
+    }
+
+    /// All that `roots` need, for a new player that runs only those.
+    pub fn code_of(&self, roots: impl Iterator<Item = KeptInstance>) -> (Vec<Function>, Vec<Data>) {
+        let needed: FxHashSet<KeptInstance> = self.reach(roots);
+        let pieces: Vec<&Piece> = needed.iter().filter_map(|one| self.pieces.get(one)).collect();
+        let read: FxHashSet<&str> = pieces.iter().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
+        let mut data: Vec<&KnownData> = read.iter().filter_map(|name| self.data.get(*name)).collect();
+        data.sort_unstable_by_key(|one| one.order);
+        (pieces.into_iter().map(|piece| Function::clone(&piece.function)).collect(), data.into_iter().map(|one| Data::clone(&one.data)).collect())
+    }
+
+    /// Drops the data that no piece reads any more.
+    pub fn forget_unread_data(&mut self) {
+        let read: FxHashSet<String> = self.read_data().into_iter().map(str::to_string).collect();
+        self.data.retain(|name, _| read.contains(name));
+    }
+
+    /// The names of the data that some piece reads.
+    fn read_data(&self) -> FxHashSet<&str> {
+        self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect()
     }
 
     /// Whether the player runs something that the source has a newer version
@@ -234,7 +323,7 @@ impl Made {
 
     /// Everything the program needs, for a new player.
     pub fn everything(&self) -> (Vec<Function>, Vec<Data>) {
-        let read: FxHashSet<&str> = self.pieces.values().flat_map(|piece| piece.data.iter().map(String::as_str)).collect();
+        let read: FxHashSet<&str> = self.read_data();
         let mut data: Vec<&KnownData> = self.data.values().filter(|one| read.contains(one.data.name.as_str())).collect();
         data.sort_unstable_by_key(|one| one.order);
         (self.pieces.values().map(|piece| Function::clone(&piece.function)).collect(), data.into_iter().map(|one| Data::clone(&one.data)).collect())
@@ -253,6 +342,11 @@ impl Round {
     pub fn types<'db>(&self) -> &Types<'db> {
         // SAFETY: as `in_round`.
         unsafe { mem::transmute::<&Types<'static>, &Types<'db>>(&self.types) }
+    }
+
+    /// What it made that is new for a player with all that was before.
+    pub fn news(&self) -> (Vec<Function>, Vec<Data>) {
+        (self.functions.iter().map(|one| Function::clone(one)).collect(), self.data.iter().map(|one| Data::clone(one)).collect())
     }
 
     /// The code it made, of a round that nobody keeps.
@@ -357,7 +451,7 @@ impl Making<'_> {
     /// Makes one piece after the other. `on_more`: how many wait.
     fn work_until_done(&self, db: RootDatabase, mut on_more: impl FnMut(usize)) {
         hir::attach_db(&db, || {
-            let world: World<'_> = World::new(&db, self.source.program, self.source.live.iter().copied(), self.source.compiled);
+            let world: World<'_> = World::new(&db, self.source.root, self.source.live.iter().copied(), self.source.compiled);
             while let Some(instance) = self.next() {
                 // A panic past here would leave the other threads waiting for
                 // this piece.
@@ -395,7 +489,7 @@ impl Making<'_> {
     /// the source has the function or a type of it no more: then only old code
     /// calls it, and it stays as it is.
     fn kept_old(&self, instance: KeptInstance, why: Refusal) -> Outcome {
-        match self.made.pieces.get(&instance) {
+        match self.made.pieces.get(&instance).filter(|_| self.source.keeps_old) {
             Some(old) => Outcome { piece: None, failed: None, old_needs: old.needs.clone() },
             None => Outcome { piece: None, failed: Some(Failed { name: "a function".to_string(), why, function: None, is_live: true, has_old: false, instance }), old_needs: Vec::new() },
         }
@@ -404,17 +498,18 @@ impl Making<'_> {
     fn make<'db>(&self, world: &World<'db>, instance: Instance<'db>) -> Outcome {
         let about = About::of(world, &instance);
         let old: Option<&Piece> = self.made.pieces.get(&kept(instance));
+        let goes_on: Option<&Piece> = old.filter(|_| self.source.keeps_old);
         let bodies = RoundBodies { world, making: self };
-        let broken: Option<Refusal> = about.own.and_then(|own| self.source.broken.get(&own).cloned());
+        let broken: Option<Refusal> = about.own.and_then(|own| self.source.broken.get(&own.lookup(world.db).id).cloned());
         let made = broken.map_or(Ok(()), Err).and_then(|()| bodies.of(&instance)).and_then(|body| caught(|| code::make(world, self.source.target, &bodies, instance, body.as_deref())));
         let (made, failed) = match made {
-            Ok(made) => match old.and_then(|old| bodies.lost_copy(old, &made, &about)) {
+            Ok(made) => match goes_on.and_then(|old| bodies.lost_copy(old, &made, &about)) {
                 Some((name, function, why)) => (Err(()), Some(Failed { name, why, function: Some(function), is_live: true, has_old: true, instance: kept(instance) })),
                 None => (Ok(made), None),
             },
             Err(why) => {
-                let failed = Failed { name: world.name(&instance), why, function: about.own, is_live: about.is_live, has_old: old.is_some(), instance: kept(instance) };
-                let stand_in = match old {
+                let failed = Failed { name: world.name(&instance), why, function: about.own, is_live: about.is_live, has_old: goes_on.is_some(), instance: kept(instance) };
+                let stand_in = match goes_on {
                     Some(_) => Err(()),
                     None => caught(|| code::make_refused(world, self.source.target, instance, &failed.why)).map_err(|_| ()),
                 };
@@ -424,13 +519,23 @@ impl Making<'_> {
         let piece = made.ok().map(|made| {
             let needs: Vec<KeptInstance> = made.needs.iter().map(|Need::Code(instance)| kept(*instance)).collect();
             let boxed: Vec<Boxed<'static>> = made.boxed.into_iter().map(kept_boxed).collect();
-            let source: Sources = about.source.with_copied(world, &made.copied);
-            let piece = Piece { digest: digest_of_function(&made.function), function: Arc::new(made.function), needs, boxed, data: made.data.iter().map(|data| data.name.clone()).collect(), source, is_old: false, is_refused: failed.is_some() };
+            let piece = Piece {
+                digest: digest_of_function(&made.function, &message::Target::hash),
+                meaning: digest_of_function(&made.function, &hash_without_line),
+                function: Arc::new(made.function),
+                needs,
+                boxed,
+                data: made.data.iter().map(|data| data.name.clone()).collect(),
+                source: about.source.with_copied(world, &made.copied),
+                is_old: false,
+                is_refused: failed.is_some(),
+                has_mistake: failed.as_ref().is_some_and(|failed| failed.why.is_mistake),
+            };
             let is_new: bool = old.is_none_or(|old| old.digest != piece.digest || old.function.name != piece.function.name);
             let data: Vec<(Data, u64)> = made.data.into_iter().map(|data| (digest_of_data(&data), data)).map(|(digest, data)| (data, digest)).filter(|(data, digest)| self.made.data.get(&data.name).is_none_or(|old| old.digest != *digest)).collect();
-            (piece, is_new, data)
+            MadePiece { piece, is_new, data }
         });
-        Outcome { piece, failed, old_needs: old.map(|old| old.needs.clone()).unwrap_or_default() }
+        Outcome { piece, failed, old_needs: goes_on.map(|old| old.needs.clone()).unwrap_or_default() }
     }
 
     /// Returns how many pieces wait now.
@@ -440,7 +545,7 @@ impl Making<'_> {
         work.round.made_count += 1;
         work.round.failed.extend(outcome.failed);
         match outcome.piece {
-            Some((piece, is_new, data)) => {
+            Some(MadePiece { piece, is_new, data }) => {
                 work.add(piece.needs.iter().copied());
                 if is_new {
                     work.round.functions.push(piece.function.clone());
@@ -460,13 +565,17 @@ impl Making<'_> {
     }
 }
 
-/// Whether the player lacks it, and the data that the player lacks, each with
-/// its digest.
-type NewPiece = (Piece, bool, Vec<(Data, u64)>);
+struct MadePiece {
+    piece: Piece,
+    /// Whether the player has other code for it, or none.
+    is_new: bool,
+    /// What the player does not have yet, each with its number.
+    data: Vec<(Data, u64)>,
+}
 
 struct Outcome {
     /// `None`: the player keeps what it has.
-    piece: Option<NewPiece>,
+    piece: Option<MadePiece>,
     failed: Option<Failed>,
     old_needs: Vec<KeptInstance>,
 }
@@ -485,6 +594,7 @@ impl About {
         let mentions: Mentions = world.mentions(instance);
         let mut bodies: SmallVec<[FunctionId; 1]> = mentions.closures_of;
         bodies.extend(own.filter(|own| !bodies.contains(own)));
+        let bodies = bodies.iter().map(|body| body.lookup(world.db).id).collect();
         About { own, is_live, source: Sources { bodies, is_settled: !is_live && !mentions.has_live } }
     }
 }
@@ -533,7 +643,7 @@ impl<'db> RoundBodies<'_, 'db> {
     /// version of its own to call. The old version still has it as it was.
     fn lost_copy(&self, old: &Piece, made: &MadeCode<'db>, about: &About) -> Option<(String, FunctionId, Refusal)> {
         made.needs.iter().find_map(|Need::Code(need)| {
-            let own: FunctionId = About::of(self.world, need).own.filter(|own| Some(*own) != about.own && old.source.bodies.contains(own))?;
+            let own: FunctionId = About::of(self.world, need).own.filter(|own| Some(*own) != about.own && old.source.bodies.contains(&own.lookup(self.world.db).id))?;
             let why: Refusal = self.of(need).err()?;
             Some((self.world.name(need), own, why))
         })
@@ -541,7 +651,7 @@ impl<'db> RoundBodies<'_, 'db> {
 
     fn find(&self, key: BodyKey<'db>) -> Result<Arc<Built<'db>>, Refusal> {
         let own: Option<FunctionId> = self.world.body_id(key.into()).and_then(|body| self.world.function_of(body));
-        if let Some(why) = own.and_then(|own| self.making.source.broken.get(&own)) {
+        if let Some(why) = own.and_then(|own| self.making.source.broken.get(&own.lookup(self.world.db).id)) {
             return Err(why.clone());
         }
         // SAFETY: as `kept`.
@@ -585,17 +695,27 @@ impl<'db> Bodies<'db> for RoundBodies<'_, 'db> {
     }
 }
 
-fn digest_of_links(links: &[Link], to: &mut FxHasher) {
-    for link in links {
-        (link.at, link.kind as u8, link.add).hash(to);
-        link.to.hash(to);
+type HashTarget = dyn Fn(&message::Target, &mut FxHasher);
+
+/// Of the place in the source that a panic names, only the file.
+fn hash_without_line(target: &message::Target, to: &mut FxHasher) {
+    match target {
+        message::Target::Data(name) if code::is_location(name) => name.rsplitn(3, ':').last().hash(to),
+        other => other.hash(to),
     }
 }
 
-fn digest_of_function(function: &Function) -> u64 {
+fn digest_of_links(links: &[Link], hash_target: &HashTarget, to: &mut FxHasher) {
+    for link in links {
+        (link.at, link.kind as u8, link.add).hash(to);
+        hash_target(&link.to, to);
+    }
+}
+
+fn digest_of_function(function: &Function, hash_target: &HashTarget) -> u64 {
     let mut digest = FxHasher::default();
     function.code.hash(&mut digest);
-    digest_of_links(&function.links, &mut digest);
+    digest_of_links(&function.links, hash_target, &mut digest);
     let AtPanic { calls, drops } = &function.at_panic;
     calls.hash(&mut digest);
     for DropAtPanic { at, behind, extra_at, flag_at, function, then } in drops {
@@ -607,11 +727,11 @@ fn digest_of_function(function: &Function) -> u64 {
 fn digest_of_data(data: &Data) -> u64 {
     let mut digest = FxHasher::default();
     (data.kind as u8, data.align, &data.bytes, &data.init).hash(&mut digest);
-    digest_of_links(&data.links, &mut digest);
+    digest_of_links(&data.links, &message::Target::hash, &mut digest);
     digest.finish()
 }
 
-fn kept(instance: Instance<'_>) -> KeptInstance {
+pub fn kept(instance: Instance<'_>) -> KeptInstance {
     // SAFETY: the types in it are pointers to values rust-analyzer frees only
     // in `collect_ty_garbage`, which Rinko never calls, and numbers it never
     // gives to another item (`revisions = usize::MAX`).
@@ -628,7 +748,7 @@ fn kept_boxed(of: Boxed<'_>) -> Boxed<'static> {
     unsafe { mem::transmute(of) }
 }
 
-fn in_round<'db>(instance: KeptInstance) -> Instance<'db> {
+pub fn in_round<'db>(instance: KeptInstance) -> Instance<'db> {
     // SAFETY: as `kept`.
     unsafe { mem::transmute(instance) }
 }

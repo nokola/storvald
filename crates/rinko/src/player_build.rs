@@ -16,6 +16,8 @@ use std::time::{Duration, Instant, SystemTime};
 use std::{fs, io};
 
 use rayon::prelude::*;
+use rinko_player::alone;
+use rinko_player::message::{Change, NamedTest, ToPlayer};
 use serde_json::Value;
 
 use crate::build_folder::BuildFolder;
@@ -45,6 +47,12 @@ pub struct PlayerPlan {
     /// Needed because a program can hold only one: with two, the code that asks
     /// for Rinko finds another connection than the player's own.
     pub player_crate_places: Vec<String>,
+    /// Whether the program takes its memory from the project's own
+    /// `#[global_allocator]`, when it has one.
+    pub has_allocator: bool,
+    /// What the finished program is called: a person sees it among the programs
+    /// that run on the computer.
+    pub name: String,
     /// Where the player's source goes, and the finished program.
     pub folder: PathBuf,
 }
@@ -106,7 +114,7 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     let player_crate: PathBuf = player_source::folder_in(cargos.path());
     let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file("player").with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
     let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&built.note, made_of);
@@ -145,12 +153,39 @@ pub fn build(plan: &PlayerPlan, cargos: &BuildFolder<'_>) -> Result<PlayerBuilt,
     let begun: Instant = Instant::now();
     let output: String = output_of(&mut cargo(plan, cargos, host, &table))?;
     let program: PathBuf = messages(&output).filter_map(|message| message["executable"].as_str().map(PathBuf::from)).next_back().ok_or("cargo built no program")?;
-    put(&program, &built.program).map_err(|error| format!("can't write `{}`: {error}", built.program.display()))?;
+    put(&program, &built.program, |from, to| fs::copy(from, to).map(|_| ())).map_err(|error| format!("can't write `{}`: {error}", built.program.display()))?;
+    // Code for the program that was there.
+    _ = fs::remove_file(alone::code_file(&built.program));
     write(&built.messages, output.as_bytes())?;
     time("link the program", begun);
 
     written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|error| format!("can't write `{}`: {error}", built.note.display()))?;
     Ok(built)
+}
+
+/// Has the player at a second place, under another name.
+pub fn put_player(player: &Path, place: &Path) -> io::Result<()> {
+    if Stamp::of(place) == Stamp::of(player) {
+        return Ok(());
+    }
+    fs::create_dir_all(place.parent().unwrap_or(place))?;
+    // One file for both, where the disk can do that: nobody writes the
+    // player's, a new one takes its name.
+    put(player, place, |from, to| fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ())))
+}
+
+/// Puts a program at `place` that runs without Rinko: the player, with this
+/// code beside it. `main`: the live function to run.
+pub fn write_alone(player: &Path, place: &Path, changes: Vec<Change>, main: String) -> io::Result<()> {
+    put_player(player, place)?;
+    alone::write_code(place, changes, main)
+}
+
+/// Writes the file from which the player runs these tests when one of them
+/// starts it again (`message::TESTS`).
+pub fn write_tests(file: &Path, changes: Vec<Change>, tests: Vec<NamedTest>) -> io::Result<()> {
+    fs::create_dir_all(file.parent().unwrap_or(file))?;
+    alone::write_file(file, changes, ToPlayer::Tests(tests))
 }
 
 // ---- the player's source
@@ -181,10 +216,11 @@ fn source(plan: &PlayerPlan) -> String {
     let uses: String = names.map(|name| format!("use {name} as _;\n")).collect();
     let run: String = match &plan.run {
         Some(path) => format!("    {path}();\n"),
-        None => "    let Some(player) = rinko_player::connect() else {\n        eprintln!(\"Rinko starts this program\");\n        std::process::exit(1);\n    };\n    std::process::exit(player.serve());\n".into(),
+        None => "    std::process::exit(rinko_player::alone::run_program());\n".into(),
     };
+    let allocator: &str = if plan.has_allocator { "#[global_allocator]\nstatic ALLOCATOR: rinko_player::allocator::Allocator = rinko_player::allocator::Allocator;\n\n" } else { "" };
     format!(
-        "{uses}\nunsafe extern \"C\" {{\n    static {table}: rinko_player::compiled::TableStart;\n}}\n\nfn main() {{\n    // SAFETY: Rinko linked the table into this program.\n    unsafe {{ rinko_player::compiled::use_table(&raw const {table}) }};\n{run}}}\n",
+        "{uses}\n{allocator}unsafe extern \"C\" {{\n    static {table}: rinko_player::compiled::TableStart;\n}}\n\nfn main() {{\n    // SAFETY: Rinko linked the table into this program.\n    unsafe {{ rinko_player::compiled::use_table(&raw const {table}) }};\n{run}}}\n",
         table = rinko_player::compiled::TABLE_NAME
     )
 }
@@ -289,14 +325,16 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::create_dir_all(folder).and_then(|()| fs::write(path, bytes)).map_err(|error| format!("can't write `{}`: {error}", path.display()))
 }
 
-/// Copies a program into the place of another, which may be running: that one
-/// gets another name.
+/// Has a program take the place of another, which may be running: that one
+/// gets another name. `make`: writes the first file to the second place.
 ///
-/// WARNING: no hard link. While a program runs, Windows lets nobody write its
-/// file, under whatever name, and cargo has to write `from` again.
-fn put(from: &Path, to: &Path) -> io::Result<()> {
+/// WARNING: cargo's own file is to be copied, not linked. While a program runs,
+/// Windows lets nobody write its file, under whatever name, and cargo has to
+/// write its own again.
+fn put(from: &Path, to: &Path, make: impl Fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
     let new: PathBuf = to.with_extension("new");
-    fs::copy(from, &new)?;
+    _ = fs::remove_file(&new);
+    make(from, &new)?;
     remove_old(to);
     if to.exists() {
         let written: u64 = Stamp::of(to).map_or(0, |stamp| stamp.nanoseconds);

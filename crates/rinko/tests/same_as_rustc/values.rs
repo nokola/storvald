@@ -109,6 +109,7 @@ fn main() {
     println!("{:?}", numbers(17, 5));
     println!("{:?}", casts(-1, 300.7, 'x'));
     println!("{:?}", shifts());
+    println!("{:?}", system_math(3.0, 3.0));
     println!("{:?}", comparisons());
     overloaded();
     indexes();
@@ -177,6 +178,12 @@ fn casts(number: i32, float: f64, letter: char) -> (u8, u64, i64, u8, i32, f32, 
 fn shifts() -> (u32, i32, u8, i64, u128, i8) {
     let by = 3u8;
     (1 << by, -64 >> 2, 0b1010_0000 >> by, 1 << 40i32, u128::MAX >> 100, (-128i8) >> 7)
+}
+
+/// What the system's own library works out. Some of it has another name there on
+/// Windows.
+fn system_math(x: f64, y: f32) -> [f64; 6] {
+    [x.hypot(4.0), y.hypot(4.0).into(), x.atan2(1.0), y.tan().into(), x.sinh(), y.ln_1p().into()]
 }
 
 fn comparisons() -> [bool; 9] {

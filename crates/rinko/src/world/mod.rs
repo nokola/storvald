@@ -5,12 +5,14 @@
 //! `build` works with a function as it is written. Everything here is about a
 //! function as it runs: an `Instance`.
 
+mod allocator;
 mod compiled_statics;
 mod definition;
 mod effects;
 mod exported;
 mod fill;
 mod futures;
+mod impls;
 mod instance;
 mod known;
 mod layout;
@@ -20,6 +22,7 @@ mod marks;
 mod mentions;
 mod names;
 mod only_impl;
+mod own_crates;
 mod places;
 mod shapes;
 mod source;
@@ -44,6 +47,7 @@ use rustc_type_ir::TypeFoldable;
 
 use crate::refusal::Refusal;
 
+pub use allocator::allocator_in;
 pub use compiled_statics::numbered;
 pub use definition::{Definition, DefinitionKind, Field, Variant};
 pub use effects::has_effect_when_dropped;
@@ -53,6 +57,7 @@ pub use known::ResolvedStatic;
 pub use layout::TypeLayout;
 pub use layout_query::{FieldIndex, Layout, VariantIndex};
 pub use mentions::Mentions;
+pub use own_crates::is_tested;
 pub use shapes::{FieldShape, OwnType, Shape, VariantShape};
 pub use source::{Inlining, LineTable, Location, location_in};
 pub use tables::TableEntry;
@@ -84,8 +89,8 @@ pub struct World<'db> {
     files: source::Files,
     known: known::Known,
     exported: OnceCell<exported::Exported>,
-    /// Names that two crates have.
-    twice_named: FxHashSet<String>,
+    /// What the live crates are called.
+    own_names: FxHashMap<Crate, String>,
 }
 
 /// What rustc compiled into the player (`symbols`).
@@ -102,6 +107,7 @@ pub trait Compiled {
 impl<'db> World<'db> {
     pub fn new(db: &'db dyn HirDatabase, krate: Crate, live: impl IntoIterator<Item = Crate>, compiled: &'db dyn Compiled) -> World<'db> {
         let interner: DbInterner<'db> = DbInterner::new_with(db, krate);
+        let live: FxHashSet<Crate> = live.into_iter().collect();
         World {
             db,
             krate,
@@ -109,7 +115,8 @@ impl<'db> World<'db> {
             infcx: interner.infer_ctxt().build(TypingMode::PostAnalysis),
             data_layout: layout_query::data_layout_of(db, krate),
             compiled,
-            live: live.into_iter().collect(),
+            own_names: own_crates::names_of(db, &live),
+            live,
             layouts: RefCell::default(),
             effects: RefCell::default(),
             names: names::Names::default(),
@@ -120,7 +127,6 @@ impl<'db> World<'db> {
             files: source::Files::default(),
             known: known::Known::default(),
             exported: OnceCell::new(),
-            twice_named: twice_named(db),
         }
     }
 
@@ -171,19 +177,4 @@ impl<'db> World<'db> {
             .try_to_target_usize(self.db.target_data_layout_or_default(self.krate))
             .ok_or_else(|| Refusal::anywhere(format!("a constant it can't work out: {value:?}")))
     }
-}
-
-fn twice_named(db: &dyn HirDatabase) -> FxHashSet<String> {
-    let mut seen: FxHashSet<String> = FxHashSet::default();
-    let mut twice: FxHashSet<String> = FxHashSet::default();
-    for krate in base_db::all_crates(db).iter() {
-        // A build script's crates are built for another program.
-        if let Some(name) = &krate.extra_data(db).display_name {
-            let name: String = name.crate_name().to_string().replace('-', "_");
-            if !seen.insert(name.clone()) {
-                twice.insert(name);
-            }
-        }
-    }
-    twice
 }

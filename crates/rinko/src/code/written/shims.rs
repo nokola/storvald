@@ -1,7 +1,7 @@
 //! Small functions between two ways to call: a closure as a function pointer,
 //! `Some` as a function, `main` as the player calls it.
 
-use hir_def::{CallableDefId, FunctionId, VariantId};
+use hir_def::{CallableDefId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::ClosureKind;
@@ -81,6 +81,14 @@ impl<'db> Writer<'_, 'db> {
         let others = (1..self.param_count()).map(|index| Operand::Move(self.param(index)));
         let args: Vec<Operand<'db>> = std::iter::once(this).chain(others).collect();
         self.call(Callee::Function { id, args: types }, args, Place::of(RETURNED));
+    }
+
+    /// Writes a reference to the static, with the table of its type.
+    pub fn allocator(&mut self, id: StaticId) -> Result<(), Refusal> {
+        let own: Ty<'db> = self.world.db.type_for_static(id).instantiate_identity().skip_norm_wip();
+        let from = Operand::Constant(Constant::Static { id, ty: self.reference(own, Mutability::Not) });
+        self.set(self.param(0).then(Part::Deref), Value::Cast { how: Cast::Unsize, from, to: self.world.allocator_type()? });
+        Ok(())
     }
 
     /// Calls `main` or a test, and makes an exit code of what it returns.

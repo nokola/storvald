@@ -10,8 +10,8 @@ pub fn find_compiled(symbol: &str) -> Option<Found> {
     compiled::find(symbol).or_else(|| helpers::find(symbol))
 }
 
-/// A function with a C name: the player's own first, then what was compiled
-/// into the program, then the system's.
+/// A function or a static with a C name: the player's own first, then what was
+/// compiled into the program, then the system's.
 pub fn find_foreign(name: &str) -> Option<Found> {
     helpers::find(name).or_else(|| compiled::find(name)).or_else(|| Some(Found { address: address_in_libraries(name)?, is_function: true }))
 }

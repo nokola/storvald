@@ -148,7 +148,7 @@ fn a_refused_change_changes_nothing() {
     assert_eq!(refused(&mut program, calls(function("nowhere")), vec![]), "there is no live function `nowhere`");
     assert_eq!(refused(&mut program, calls(data("NOTHING")), vec![]), "there is no live data `NOTHING`");
     assert_eq!(refused(&mut program, calls(Target::Compiled("_RNvC1a1b".into())), vec![]), "there is no compiled function or static `_RNvC1a1b`");
-    assert_eq!(refused(&mut program, calls(foreign("no_such_call")), vec![]), "there is no function in the system's libraries `no_such_call`");
+    assert_eq!(refused(&mut program, calls(Target::ForeignStatic("no_such_static".into())), vec![]), "there is no static in the system's libraries `no_such_static`");
 
     static REPORTED: Mutex<Vec<Panic>> = Mutex::new(Vec::new());
     crate::panics::watch(|panic| REPORTED.lock().unwrap().push(panic));
@@ -338,13 +338,46 @@ fn a_thousand_changes_take_no_more_memory_than_a_few() {
     assert_eq!(names, ["inner", "outer"]);
 }
 
+/// Its statics begin with their first values again.
+#[test]
+fn another_program_can_have_all_code_there_is() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let mut first: Program = Program::new().unwrap();
+    let main: Function = Asm::new().call(function("seven")).end("main");
+    first.apply(change(vec![main, writes("init", 7), Asm::new().load(data("SEVEN")).end("seven")], vec![made_by("SEVEN", DataKind::Static, "init"), table("table", &[function("seven")])])).unwrap();
+    first.apply(change(vec![writes("init", 8)], vec![])).unwrap();
+    first.apply(change(vec![Asm::new().number(9).end("nine")], vec![])).unwrap();
+    assert_eq!((call(&first, "main"), first.change_count()), (8, 3));
+
+    let mut second: Program = Program::new().unwrap();
+    second.apply(first.whole()).unwrap();
+    assert_eq!((call(&second, "main"), call(&second, "nine"), second.change_count()), (8, 9, 1));
+}
+
+/// Two that call the same one have the same stand-in.
+#[test]
+fn a_c_function_that_is_nowhere_stops_only_who_calls_it() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    static REPORTED: Mutex<Vec<Panic>> = Mutex::new(Vec::new());
+    crate::panics::watch(|panic| REPORTED.lock().unwrap().push(panic));
+    let mut program: Program = Program::new().unwrap();
+    let calls = |c_function: &str, name: &str| Asm::new().call(foreign(c_function)).end(name);
+    program.apply(change(vec![Asm::new().number(7).end("seven"), calls("no_such_call", "one"), calls("no_such_call", "two"), calls("nor_this", "three")], vec![])).unwrap();
+    assert_eq!(call(&program, "seven"), 7);
+
+    for (name, c_function) in [("one", "no_such_call"), ("two", "no_such_call"), ("three", "nor_this")] {
+        catch_unwind(AssertUnwindSafe(|| call(&program, name))).unwrap_err();
+        let panic: Panic = REPORTED.lock().unwrap().pop().unwrap();
+        assert_eq!((panic.message, panic.file, panic.line), (crate::missing::text(c_function), format!("{name}.rs"), 11));
+    }
+}
+
 #[test]
 #[cfg(windows)]
 fn a_library_is_loaded_for_live_code_that_links_to_it() {
     let mut program: Program = Program::new().unwrap();
     let check = || vec![Asm::new().call(foreign("WinHttpCheckPlatform")).end("check")];
-    let why_not: String = program.apply(change(check(), vec![])).unwrap_err();
-    assert_eq!(why_not, "there is no function in the system's libraries `WinHttpCheckPlatform`");
+    assert_eq!(crate::links::find_foreign("WinHttpCheckPlatform"), None);
     let libraries: Vec<String> = vec!["winhttp".into(), "no_such_library".into()];
     program.apply(Change { libraries, ..change(check(), vec![]) }).unwrap();
     assert_eq!(call(&program, "check"), 1);

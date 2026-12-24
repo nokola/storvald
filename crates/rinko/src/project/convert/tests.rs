@@ -85,7 +85,7 @@ impl Project {
 
     fn in_world<T>(&self, work: impl FnOnce(&World<'_>) -> T) -> T {
         let db = &self.loaded.db;
-        hir::attach_db(db, || work(&World::new(db, self.loaded.program, self.loaded.live.iter().copied(), &NoSymbols)))
+        hir::attach_db(db, || work(&World::new(db, self.loaded.root, self.loaded.live.iter().copied(), &NoSymbols)))
     }
 
     /// Every type the project declares, as if the program had values of all.
@@ -451,7 +451,7 @@ fn a_value_behind_a_dyn_is_a_reason_but_for_what_the_taker_holds() {
             Plan::make(&edit).err().map(|why| why.to_string())
         })
     };
-    let game: Crate = project.loaded.program;
+    let game: Crate = project.loaded.root;
     assert_eq!(says(Some((game, "game::Shape".into())), game, "game::Enemy").as_deref(), Some("a `game::Enemy` behind a `dyn game::Shape` holds a value that changed"));
     assert_eq!(says(Some((window, "window::App".into())), game, "game::Game"), None);
     assert_eq!(says(Some((game, "core::any::Any".into())), window, "game::Game"), None);

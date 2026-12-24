@@ -4126,12 +4126,23 @@ pub(crate) mod tests {
         }
     }
 
+    /// Held by a test while it starts the GPU.
+    ///
+    /// Needed because a graphics driver can lock up when one program starts it
+    /// on several threads at once: the test program then never ends.
+    static GPU_STARTS_ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn gpu_start_turn() -> std::sync::MutexGuard<'static, ()> {
+        GPU_STARTS_ONE_AT_A_TIME.lock().unwrap_or_else(|left| left.into_inner())
+    }
+
     /// `--known-bad-driver-test` sends a good Vulkan GPU to GL before its
     /// device exists, as a driver on the known-bad list is, and the start
     /// on GL that follows keeps GL; without the switch that GPU starts on
     /// Vulkan.
     #[test]
     fn the_known_bad_driver_test_sends_a_good_vulkan_gpu_to_gl() {
+        let _turn = gpu_start_turn();
         let opts = |known_bad_driver_test: bool| GpuBoot { shot: false, known_bad_driver_test, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
         let on_vulkan = |opts: &GpuBoot| Loop::<(), NoHooks>::create_gfx_core(gpu_start::instance(Some(wgpu::Backends::VULKAN), gpu_start::GlDebugCalls::On), StartSurface::Made(None, PhysicalSize::new(64, 64)), opts, Instant::now(), &mut NoParts);
         if !matches!(on_vulkan(&opts(false)), GpuStart::Ready(..)) {
@@ -4153,6 +4164,7 @@ pub(crate) mod tests {
     /// pipelines get theirs.
     #[test]
     fn the_gpu_start_asks_for_the_adapter_s_limits_and_the_app_s_features() {
+        let _turn = gpu_start_turn();
         let features: wgpu::Features = wgpu::Features::IMMEDIATES;
         let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: features, is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
         let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
@@ -4172,6 +4184,7 @@ pub(crate) mod tests {
     /// does not wait for one for good.
     #[test]
     fn a_gpu_start_before_the_window_is_refused_when_no_surface_comes() {
+        let _turn = gpu_start_turn();
         let opts: GpuBoot = GpuBoot { shot: false, known_bad_driver_test: false, gl_debug_calls: gpu_start::GlDebugCalls::On, gpu_features: wgpu::Features::empty(), is_dx12_alone: false, dx12_refuse_test: false, depth_format: None };
         let instance: wgpu::Instance = gpu_start::instance(None, gpu_start::GlDebugCalls::On);
         if !matches!(Loop::<(), NoHooks>::create_gfx_core(instance.clone(), StartSurface::Made(None, PhysicalSize::new(64, 64)), &opts, Instant::now(), &mut NoParts), GpuStart::Ready(..)) {

@@ -37,6 +37,7 @@ impl<'db> World<'db> {
             What::Constructor(id) => walk.of_crate(id.module(self.db).krate(self.db)),
             What::Derived { id, .. } => walk.of_crate(id.loc(self.db).adt.module(self.db).krate(self.db)),
             What::Main(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => walk.of_crate(id.krate(self.db)),
+            What::Allocator(id) => walk.of_crate(id.krate(self.db)),
             _ => {}
         }
         walk.found

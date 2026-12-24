@@ -115,6 +115,12 @@ impl<'db> Maker<'_, 'db> {
     }
 }
 
+/// Whether the data with this name is a place in the source:
+/// `location src/sky.rs:7:13`.
+pub fn is_location(name: &str) -> bool {
+    name.starts_with("location ")
+}
+
 /// What Rust says when `op` gives a number that is too large.
 pub(crate) fn overflow_text(op: BinaryOp) -> &'static str {
     match op {

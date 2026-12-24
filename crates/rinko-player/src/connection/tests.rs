@@ -61,8 +61,8 @@ fn a_program_without_frames_runs_what_it_is_asked_to() {
     assert_eq!(rinko.hears(), applied(1));
     assert_eq!(rinko.hears(), FromPlayer::Finished { name: "main".into(), code: 7, panicked: false });
 
-    rinko.sends(2, vec![Asm::new().call(foreign("no_such_call")).end("seven")]);
-    assert_eq!(rinko.hears(), FromPlayer::Applied { change: 2, why_not: Some("there is no function in the system's libraries `no_such_call`".into()) });
+    rinko.sends(2, vec![Asm::new().call(function("not_sent")).end("seven")]);
+    assert_eq!(rinko.hears(), FromPlayer::Applied { change: 2, why_not: Some("there is no live function `not_sent`".into()) });
     rinko.says(run("nowhere"));
     assert_eq!(rinko.hears(), FromPlayer::Panicked(Panic { message: "there is no live function `nowhere`".into(), ..Panic::default() }));
     assert_eq!(rinko.hears(), FromPlayer::Finished { name: "nowhere".into(), code: 101, panicked: true });
@@ -262,6 +262,31 @@ fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {
     }
     call_at(end_other);
     other.join().unwrap();
+}
+
+#[test]
+fn a_test_says_how_it_ended() {
+    let (mut rinko, player) = Rinko::start();
+    let main: JoinHandle<i32> = thread::spawn(move || player.serve());
+    let test = |number: u32, name: &str| ToPlayer::Test { number, name: name.into(), thread: format!("tests::{name}") };
+    rinko.sends(1, vec![Asm::new().number(0).end("passes"), Asm::new().loop_until_stopped().end("panics"), Asm::new().number(1).end("fails")]);
+    assert_eq!(rinko.hears(), applied(1));
+    rinko.says(test(1, "passes"));
+    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 1, code: 0, panic: None });
+    rinko.says(test(2, "fails"));
+    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 2, code: 1, panic: None });
+
+    rinko.says(test(3, "panics"));
+    thread::sleep(Duration::from_millis(50));
+    rinko.says(ToPlayer::Stop);
+    let FromPlayer::Panicked(panic) = rinko.hears() else { panic!("the panic is news too") };
+    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 3, code: 101, panic: Some(panic) });
+
+    rinko.says(test(4, "nowhere"));
+    let panic = Panic { message: "there is no live function `nowhere`".into(), ..Panic::default() };
+    assert_eq!(rinko.hears(), FromPlayer::Tested { number: 4, code: 101, panic: Some(panic) });
+    rinko.says(ToPlayer::Quit);
+    main.join().unwrap();
 }
 
 /// What somebody asks wakes a program with frames, also when it came before the

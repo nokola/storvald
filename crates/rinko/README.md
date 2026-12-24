@@ -20,9 +20,25 @@ All your projects share the crates Rinko builds, so the second one starts much s
 - **A struct's fields**: the values in memory become the new struct. Fields of the same name are kept, new ones get `Default::default()`. Where a value can't come along, such as a new field without a `Default`, the program starts again, and Rinko says which field was the reason.
 - **A build script's output**: the script runs again when a file it watches is saved.
 - **An `async` function**: one that waits goes on with the new code. When the edit changed what it keeps while it waits, it ends with its old code.
+- **A program that starts itself** (`std::env::current_exe`): what it starts runs the code as it is then, and does not change with later saves.
 - **`main` before its loop, a `static`'s first value**: only at the next start.
 
 A change with a mistake in it waits. The program runs on as it was, and Rinko names the file and line. A panic or an endless loop in your code doesn't end a TurboDot program: fix it, save, and it goes on.
+
+## Tests
+
+```
+rinko test path/to/your/project
+```
+
+runs the tests, then after each save those that reach what changed. Move a line, or write a comment, and none runs.
+
+- `rinko test . parse` runs the tests with `parse` in their name, `-p my-crate` those of one package. `--once` ends after the first round, with the exit code of `cargo test`.
+- Tests of the library, of each program and in `tests/` run, with your dev-dependencies. A test that starts your program (`env!("CARGO_BIN_EXE_my-app")`) starts it with the code as it is now.
+- A test that starts its own program again (`current_exe`) runs again after every edit that reaches a test of that program.
+- Each test has a thread of its own, and several programs run side by side. A test that crashes, or runs longer than a minute, takes no other with it.
+- It runs no doc tests and no benchmarks: `cargo test --doc` does.
+- A test that reads a file does not run again when the file changes, unless the source takes it in (`include_str!`).
 
 ## Your code and other people's
 
@@ -74,3 +90,5 @@ It can also answer `rinko ask`: `Player::take_asked` gives the words Rinko doesn
 ## For an editor
 
 `rinko run --talk` prints one JSON line for everything that happens, and takes lines such as `{"set_text":{"file":"src/main.rs","text":"…"}}` for text nobody saved yet. `src/talk.rs` lists them.
+
+`rinko test --talk` does the same for tests: which there are, which run, how each ended. It takes `"run_all"`, `{"run":{"tests":[4]}}` and `"stop"` too (`src/testing/talk.rs`).

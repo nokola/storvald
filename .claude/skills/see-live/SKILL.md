@@ -46,3 +46,14 @@ Commands in one pair of quotes, with commas between:
 
 It is the window the person has open. Press nothing that deletes, buys or sends,
 and type over nothing of theirs, unless they asked for it.
+
+## Run its tests
+
+```sh
+"$STORVALD" live test
+```
+
+`live test parse` runs those with `parse` in their name. The app need not run for
+it. The first call builds what the project uses, the next ones build nothing. A
+test with much to work out is slower than with `cargo test`; one that runs longer
+than a minute counts as failed.

@@ -155,6 +155,13 @@ impl Known {
         uses
     }
 
+    /// The newest version of everything as one change, for a program that has
+    /// nothing yet.
+    pub fn whole(&self) -> Change {
+        let functions = self.functions.values().map(|known| (*known.function).clone()).collect();
+        Change { number: 1, functions, data: self.data.values().map(|placed| placed.message.clone()).collect(), ..Change::default() }
+    }
+
     /// Takes the functions whose code lies in one of `ranges` into the change:
     /// they get a new place.
     pub fn add_those_in(&self, choice: &mut Choice, ranges: &[Range<usize>]) {

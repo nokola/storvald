@@ -151,7 +151,7 @@ Written side by side, each in a copy of the repository under
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; next: that folder is cleared by itself, a start with the old code when files changed since, and reading the source sooner (35 s of processor time for the app template) |
 | w4 | TurboDot's feature `live` | joined; next: an edited page keeps its texts and scroll place, new pictures and fonts show, Storvald's own `Hooks` live, pages as you type |
 | w5 | `turbodot::inside`: a program's picture in another's window; RK21 | joined, Rinko is in the releases for Windows and Linux; `rinko-player` has its own version, 0.1; statics inside generic functions (`tracing`) run; next: a Mac, where the program ended before it started |
-| w6 | `project/convert`: values stay when a struct changes (RK6) | joined; next: `rinko test` (RK10) |
+| w6 | `project/convert`: values stay when a struct changes (RK6) | joined, and `rinko test` (RK10): Storvald's own tests run in it; next: all of them once more with the optimizer, and the time from a save to a test's answer |
 | w7 | Storvald's **Run live** (RK9), Claude's commands (RK11) | joined; next: a person's day with it: new, renamed and deleted files, a changed `Cargo.toml`, `build.rs` |
 
 After them: the templates live end to end (RK18), a program's pages as you
@@ -655,12 +655,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The players run one test after the other each, as many players as there
     are cores to spare. A test that crashes its player counts as failed, and
     another player goes on. One that runs longer than a minute is stopped.
-  - Built in w6's copy, not joined yet (2026-12-23, night). The same as
-    `cargo test`, test by test: `gogo-text` 108 of 108, `turbodot` 225 of 225
-    (code 38 s, tests 15 s on a busy PC). `gogo-ui`: 7 to 9 of 2,296 take
-    longer than a minute, because live code is slow (w2). Storvald's own:
-    468 of 473 pass, none is refused; the 5 left look like the busy PC, being
-    repeated one by one.
+  - SHIPPED (2026-12-24): **tests**. `rinko test`, `rinko test --once`, and
+    `storvald live test` for Claude. Test by test the same as `cargo test`:
+    `gogo-text` 108 of 108, `turbodot` 225 of 225, Storvald 468 of 473 (the 5
+    others fail by chance on a busy PC, with cargo too). `gogo-ui`: all but 6
+    of 2,275, which took longer than a minute before live code got faster. A
+    program that starts itself runs its live code there too. Still to do: the
+    list beside the output of **Run live**.
 
 - P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press
@@ -691,8 +692,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Storvald a mistake's file opens beside the app, not over it, and the pane
     says why the app had to start again. Checks: `crates/rinko/tests/ask.rs`,
     `turbodot/src/live/tests/asks.rs`, `storvald/tests/live.rs`.
-    Still to do: `storvald live test` (with `rinko test`), and the skill only
-    where something runs live.
+    Still to do: the skill only where something runs live.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust

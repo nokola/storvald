@@ -59,11 +59,15 @@ static HAS_NEWS: AtomicBool = AtomicBool::new(false);
 /// returns an error the next time: to show it again Rinko starts the program
 /// again.
 pub fn run() -> ! {
-    let Some(player) = rinko_player::connect() else {
-        eprintln!("This program has no code of its own. Start it with `rinko run`, in the project's folder.");
-        std::process::exit(1);
+    let code: i32 = match rinko_player::connect() {
+        Some(player) => player.serve(),
+        // A live program that starts itself again starts this one.
+        None => rinko_player::run_alone().unwrap_or_else(|| {
+            eprintln!("This program has no code of its own. Start it with `rinko run`, in the project's folder.");
+            1
+        }),
     };
-    std::process::exit(player.serve())
+    std::process::exit(code)
 }
 
 /// `turbodot::start` for a project whose code is live: hands the program to

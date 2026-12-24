@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
-use super::metadata::{Metadata, Options};
+use super::metadata::{Metadata, Options, Purpose};
 use crate::build_folder::BuildFolder;
 use crate::player_build::{self, PlayerBuilt};
 use crate::{tools, written};
@@ -67,7 +67,7 @@ impl Prepared {
         if own.is_empty() {
             return Ok(prepared);
         }
-        let folder: &Path = player.messages.parent().unwrap_or(&metadata.root);
+        let folder: &Path = player.messages.parent().unwrap_or(&metadata.workspace_root);
         prepared.kept = Kept { folders: own, file: folder.join("scripts.json"), note: folder.join("scripts-made-of.txt"), ..Kept::default() };
         prepared.kept.made_of = made_of(metadata, options, cargos);
         if written::still_holds(&prepared.kept.note, prepared.kept.made_of) && prepared.read_kept().is_some() {
@@ -194,8 +194,8 @@ struct Kept {
 /// What cargo's answer depends on, but for the files in `sources`.
 fn made_of(metadata: &Metadata, options: &Options, cargos: &BuildFolder<'_>) -> u64 {
     let mut made_of: DefaultHasher = DefaultHasher::new();
-    let Options { folder, program: _, features, cargo_args } = options;
-    (folder, features, cargo_args, &metadata.wanted_features, cargos.path(), &metadata.host, include_str!("scripts.rs")).hash(&mut made_of);
+    let Options { purpose, folder, program: _, packages: _, features, cargo_args } = options;
+    (purpose, folder, features, cargo_args, &metadata.packages, &metadata.wanted_features, cargos.path(), &metadata.host, include_str!("scripts.rs")).hash(&mut made_of);
     made_of.finish()
 }
 
@@ -239,7 +239,14 @@ fn is_built(path: &Path) -> bool {
 fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, cargos: &BuildFolder<'_>, settings: &Path) -> Result<(String, String), String> {
     fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.args(["check", "--quiet", "--message-format=json-render-diagnostics", "--package", &metadata.package, "--target-dir"]).arg(cargos.path());
+    command.args(["check", "--quiet", "--message-format=json-render-diagnostics", "--target-dir"]).arg(cargos.path());
+    for package in &metadata.packages {
+        command.args(["--package", package]);
+    }
+    if metadata.purpose == Purpose::Test {
+        // With what only tests use.
+        command.args(["--lib", "--bins", "--tests"]);
+    }
     command.args(player_build::cargo_arguments(&metadata.host)).arg("--config").arg(settings).args(&options.cargo_args).current_dir(&options.folder);
     for feature in &metadata.wanted_features {
         command.args(["--features", feature]);
@@ -428,7 +435,7 @@ mod tests {
             let options = Options { folder: self.folder.join("app"), ..Options::default() };
             let metadata: Metadata = Metadata::read(&options).unwrap();
             let cargos = BuildFolder::of_user(&|| {}).unwrap();
-            let player: PlayerBuilt = player_build::build(&super::super::plan_of(&metadata).unwrap(), &cargos).unwrap();
+            let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &cargos).unwrap();
             Prepared::make(&metadata, &options, None, &player, &cargos)
         }
     }

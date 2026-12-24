@@ -1,11 +1,15 @@
 //! Says what live code panicked about, and where.
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::message::Panic;
 use crate::{calls, helpers};
+
+/// What stands for a panic that says nothing.
+pub const NO_TEXT: &str = "a panic without a text";
 
 type Hook = Box<dyn Fn(&PanicHookInfo<'_>) + Sync + Send + 'static>;
 
@@ -54,6 +58,17 @@ pub fn last_panic() -> Option<Panic> {
     LAST.take()
 }
 
+/// The panic that threw this on this thread.
+pub fn of_payload(payload: Box<dyn Any + Send>) -> Panic {
+    let text: Option<&str> = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied());
+    let message: String = text.unwrap_or(NO_TEXT).to_owned();
+    // Another one, where the thread went on with what it had caught.
+    let last: Option<Panic> = LAST.take().filter(|last| last.message == message);
+    // Dropping it could panic again.
+    std::mem::forget(payload);
+    last.unwrap_or_else(|| Panic { message, ..Panic::default() })
+}
+
 fn programs_hook() -> MutexGuard<'static, Option<Arc<Hook>>> {
     PROGRAMS_HOOK.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -87,7 +102,7 @@ pub fn caught_quietly(what: impl FnOnce()) -> Result<(), Panic> {
 }
 
 fn described(info: &PanicHookInfo<'_>) -> Panic {
-    let message: String = info.payload_as_str().unwrap_or("a panic without a text").to_owned();
+    let message: String = info.payload_as_str().unwrap_or(NO_TEXT).to_owned();
     let calls: Vec<(String, String, u32)> = calls::live_calls();
     let place: Option<(String, u32)> = info.location().map(|location| (location.file().to_owned(), location.line()));
     let (file, line) = match (place, calls.first()) {

@@ -39,6 +39,14 @@ const fn number_of(source: &[u8], mut number: u32) -> u32 {
 /// to say first: `<port>:<word>`, on this computer.
 pub const WHERE: &str = "RINKO_LISTENS";
 
+/// The environment variable that names the file with the code of all the
+/// program's tests.
+///
+/// Needed for a test that starts its own program again, to have one test run
+/// apart from the others: `current_exe()` with `--exact` and a test's name. Its
+/// child has this variable, and not `WHERE`.
+pub const TESTS: &str = "RINKO_TESTS";
+
 /// From Rinko to the player.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToPlayer {
@@ -49,6 +57,14 @@ pub enum ToPlayer {
     /// `main` or a test. The number is the program's exit code. `Finished`
     /// answers.
     Run { name: String },
+    /// Calls such a function on a thread of its own, which is called `thread`.
+    /// `Tested` answers, with the same number.
+    ///
+    /// Needed because each test begins with thread-locals that nobody has
+    /// touched.
+    Test { number: u32, name: String, thread: String },
+    /// The tests of this program. Only in a file (`TESTS`), behind their code.
+    Tests(Vec<NamedTest>),
     /// Ends the page or the test that runs now, wherever it is.
     Stop,
     /// Something somebody asks of the program (`rinko ask`). `Answer` answers.
@@ -56,6 +72,18 @@ pub enum ToPlayer {
     /// Ends the program, as its close button does, with no question to who uses
     /// it: nobody waits for the answer.
     Quit,
+}
+
+/// A `#[test]`, for a program that chooses its tests by its arguments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamedTest {
+    /// As cargo writes it: `parse::tests::a_number`.
+    pub name: String,
+    /// The live function (`ToPlayer::Test`).
+    pub function: String,
+    pub is_ignored: bool,
+    /// Words that its panic has to say. `None`: it has to end without one.
+    pub should_panic: Option<String>,
 }
 
 /// From the player to Rinko.
@@ -76,6 +104,18 @@ pub enum FromPlayer {
     /// Answers `Ask`, maybe some frames later. `is_done`: what was asked for is
     /// done. Else `text` says why not.
     Answer { number: u32, text: String, is_done: bool },
+    /// Answers `Test`. `panic`: what ended it, where one did.
+    ///
+    /// All it printed is out by then, with `end_of_output` behind it.
+    Tested { number: u32, code: i32, panic: Option<Panic> },
+}
+
+/// What the player prints when the test with this number is over.
+///
+/// Needed because what a test prints takes another way than `Tested`: without
+/// it nobody knows which test the last lines are of.
+pub fn end_of_output(number: u32) -> String {
+    format!("\u{1}the end of {number}\u{1}")
 }
 
 /// What somebody asks of the program: `press playAgain`. Rinko does not know
@@ -102,6 +142,10 @@ pub struct Change {
     /// when all of it is in place and before the program goes on. They make
     /// new values of the old ones where an edit changed a type.
     pub convert: Vec<String>,
+    /// A live function `extern "C" fn(*mut &'static dyn GlobalAlloc)`, which
+    /// writes what the program takes its memory from after this change. Has to
+    /// come in the first change, and that one has to be small (`Allocator`).
+    pub allocator: Option<String>,
 }
 
 /// One function's machine code.
@@ -253,8 +297,12 @@ pub enum Target {
     /// A function or a static rustc compiled into the player, by its symbol.
     Compiled(String),
     /// A function of the operating system or C's library, or one of the
-    /// player's own (`helpers`).
+    /// player's own (`helpers`). One that is not there panics when it is
+    /// called (`missing`).
     Foreign(String),
+    /// A static of theirs. One that is not there refuses the change: nobody
+    /// would notice that its value is wrong.
+    ForeignStatic(String),
 }
 
 /// What a panic in live code said.

@@ -5,7 +5,7 @@
 
 use std::io::{Error, ErrorKind, Read, Write};
 
-use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FromPlayer, Function, LineAt, Link, LinkKind, Panic, Target, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, ToPlayer, Unwind};
 
 /// A longer frame is a broken one.
 const MAX_FRAME_BYTES: u32 = 1 << 30;
@@ -214,7 +214,7 @@ macro_rules! encoded_structs {
 }
 
 encoded_structs! {
-    Change { number, libraries, functions, data, convert }
+    Change { number, libraries, functions, data, convert, allocator }
     Function { name, code, links, unwind, at_panic, file, lines, copied }
     LineAt { from, within, line }
     Copied { name, file, called_at }
@@ -224,6 +224,7 @@ encoded_structs! {
     Link { at, kind, to, add }
     Asked { number, words, folder }
     Panic { message, file, line, calls }
+    NamedTest { name, function, is_ignored, should_panic }
 }
 
 /// An enum is the number of its variant, then the variant's fields.
@@ -254,12 +255,12 @@ macro_rules! enums {
 }
 
 enums! {
-    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked) }
-    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done } }
+    ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test { number, name, thread }, 6 Tests(tests) }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic } }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
-    Target { 0 Function(name), 1 Data(name), 2 Compiled(name), 3 Foreign(name) }
+    Target { 0 Function(name), 1 Data(name), 2 Compiled(name), 3 Foreign(name), 4 ForeignStatic(name) }
 }
 
 #[cfg(test)]
@@ -278,17 +279,28 @@ mod tests {
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16], align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],
+            allocator: Some("allocator COUNTING".into()),
         })
     }
 
     fn every_message() -> (Vec<ToPlayer>, Vec<FromPlayer>) {
-        let to: Vec<ToPlayer> = vec![change(), ToPlayer::Run { name: "app::main".into() }, ToPlayer::Stop, ToPlayer::Quit, ToPlayer::Ask(Asked { number: 3, words: vec!["type".into(), "Milk, eggs".into()], folder: "/games".into() })];
+        let to: Vec<ToPlayer> = vec![
+            change(),
+            ToPlayer::Run { name: "app::main".into() },
+            ToPlayer::Stop,
+            ToPlayer::Quit,
+            ToPlayer::Ask(Asked { number: 3, words: vec!["type".into(), "Milk, eggs".into()], folder: "/games".into() }),
+            ToPlayer::Test { number: 3, name: "run app::adds".into(), thread: "adds".into() },
+            ToPlayer::Tests(vec![NamedTest { name: "adds".into(), function: "run app::adds".into(), is_ignored: true, should_panic: Some("no".into()) }]),
+        ];
         let from: Vec<FromPlayer> = vec![
             FromPlayer::Applied { change: u64::MAX, why_not: Some("no `wörd`".into()) },
             FromPlayer::Applied { change: 0, why_not: None },
             FromPlayer::ValuesLost { change: 3, why: "no".into() },
             FromPlayer::Panicked(Panic { message: "no".into(), file: "a.rs".into(), line: 5, calls: vec![("f".into(), "a.rs".into(), 5), ("main".into(), "a.rs".into(), 1)] }),
             FromPlayer::Finished { name: "app::main".into(), code: -1, panicked: true },
+            FromPlayer::Tested { number: 3, code: 0, panic: None },
+            FromPlayer::Tested { number: 4, code: 101, panic: Some(Panic::default()) },
             FromPlayer::Answer { number: 3, text: "typed".into(), is_done: true },
         ];
         (to, from)

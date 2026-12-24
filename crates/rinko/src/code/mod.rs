@@ -51,6 +51,7 @@ use pass::Passing;
 use shape::Shape;
 
 pub(crate) use fold::{calculated, cast_number};
+pub use panic::is_location;
 pub use target::{Options, Speed, Target};
 
 /// Finds the steps of another function.

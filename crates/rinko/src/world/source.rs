@@ -2,6 +2,7 @@
 //! panic's message, and for what rust-analyzer does not keep.
 
 use std::cell::RefCell;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use base_db::{Crate, FileId};
@@ -9,12 +10,13 @@ use cfg::CfgAtom;
 use hir_def::expr_store::ExpressionStore;
 use hir_def::src::HasSource;
 use hir_def::{AdtId, DefWithBodyId, EnumId, EnumVariantId, ExpressionStoreOwnerId, FunctionId, GenericDefId, ItemContainerId, Lookup, StaticId, VariantId};
+use hir_expand::attrs::{AstKeyValueMetaExt, AstPathExt, expand_cfg_attr};
 use hir_expand::{HirFileId, InFile};
 use hir_ty::InferBodyId;
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
 use syntax::ast::{self, AstNode, HasAttrs, HasName};
-use syntax::{SyntaxKind, TextRange, TextSize};
+use syntax::{SmolStr, SyntaxKind, TextRange, TextSize};
 
 use super::{ClosureId, Instance, What, World};
 use crate::steps::Span;
@@ -256,14 +258,17 @@ impl<'db> World<'db> {
             source.value.attrs().any(|attr| attr.meta().is_some_and(|meta| meta.to_string() == "default"))
         })
     }
-}
 
-/// What the linker calls a function or a static of an `extern` block.
-pub(super) fn link_name(item: &(impl HasAttrs + HasName)) -> String {
-    let given: Option<String> = item.attrs().filter_map(|attr| attr.meta()).find_map(|meta| {
-        let text: String = meta.to_string();
-        let value: &str = text.strip_prefix("link_name")?.trim_start().strip_prefix('=')?.trim();
-        Some(value.trim_matches('"').to_string())
-    });
-    given.or_else(|| item.name().map(|name| name.text().to_string())).unwrap_or_default()
+    /// What the linker calls `item`, a function or a static of an `extern` block
+    /// in `krate`.
+    ///
+    /// Gotcha: a name may be for some systems alone (`cfg_attr`). Without that,
+    /// `f32::hypot` asks Windows for `hypotf`, which is `_hypotf` there.
+    pub(super) fn link_name(&self, krate: Crate, item: &(impl HasAttrs + HasName)) -> String {
+        let given: Option<Option<SmolStr>> = expand_cfg_attr(item.attrs(), || krate.cfg_options(self.db), |meta, _| match meta {
+            ast::Meta::KeyValueMeta(meta) if meta.path().is1("link_name") => ControlFlow::Break(meta.value_string()),
+            _ => ControlFlow::Continue(()),
+        });
+        given.flatten().or_else(|| item.name().map(|name| name.text().into())).unwrap_or_default().to_string()
+    }
 }

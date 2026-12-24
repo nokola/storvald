@@ -2,40 +2,59 @@
 //! dependencies the player has to hold.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use semver::{Version, VersionReq};
 use serde_json::Value;
 
+use super::features;
+use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id, text};
+use super::quick::Quick;
+use super::targets::{self, RootCrate};
 use crate::{player_source, tools};
 
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+    pub purpose: Purpose,
     /// The folder with the project's `Cargo.toml`.
     pub folder: PathBuf,
     /// Which program of the package runs. `None`: its only one.
     pub program: Option<String>,
+    /// Which packages of the workspace are tested. Empty: the one in `folder`,
+    /// or where there is none, those the workspace has cargo take.
+    pub packages: Vec<String>,
     /// Features to turn on, as with `cargo run --features`.
     pub features: Vec<String>,
     /// More arguments for cargo, such as `--config`.
     pub cargo_args: Vec<String>,
 }
 
+/// What Rinko opens a project for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Purpose {
+    /// To run one program of it, live.
+    #[default]
+    Run,
+    /// To run its tests: in all programs that have any.
+    Test,
+}
+
 /// The project as cargo resolved it.
 #[derive(Clone, Debug)]
 pub struct Metadata {
-    pub root: PathBuf,
+    pub purpose: Purpose,
     /// What `rustc -vV` says in the project's folder.
     pub rust: String,
     /// The computer's own target, such as `x86_64-pc-windows-msvc`.
     pub host: String,
-    /// The package whose program runs.
-    pub package: String,
-    /// The program's name and the file with its `main`.
-    pub program: (String, PathBuf),
+    /// The packages whose programs run.
+    pub packages: Vec<String>,
+    /// One to run, or all with tests and those that a test can start.
+    pub programs: Vec<RootCrate>,
     pub target_dir: PathBuf,
     pub workspace_root: PathBuf,
     /// Folders of the packages Rinko makes everything of.
@@ -52,12 +71,12 @@ pub struct Metadata {
     /// Every package's folder, by cargo's id for it.
     pub folders: FxHashMap<String, PathBuf>,
     /// What each live package's code may name, by its folder: not what only
-    /// its tests or its build script use.
-    pub names: FxHashMap<PathBuf, FxHashSet<String>>,
+    /// its build script uses.
+    pub uses: FxHashMap<PathBuf, Vec<Use>>,
     /// The packages as cargo described them, by folder.
     described: FxHashMap<PathBuf, Value>,
     /// Which features cargo turned on, by folder.
-    features: FxHashMap<PathBuf, Vec<String>>,
+    pub features: FxHashMap<PathBuf, Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +95,16 @@ pub struct CompiledPackage {
     pub run: Option<String>,
 }
 
+/// A crate a package names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Use {
+    /// The name code uses it by.
+    pub name: String,
+    pub folder: PathBuf,
+    /// Only the package's tests name it (`[dev-dependencies]`).
+    pub is_for_tests: bool,
+}
+
 /// The answer of `cargo metadata`.
 #[derive(Clone, Debug, Default)]
 pub struct CargoSaid {
@@ -90,24 +119,22 @@ rinko_player::encoded_structs! {
 
 impl CargoSaid {
     /// Asks cargo. `[package.metadata.rinko]` of a dependency may name
-    /// `features` it wants in a live program: those are asked for in a second
-    /// round.
+    /// `features` it wants in a program that runs live: those are asked for in
+    /// a second round. Tests get what cargo gives them.
     pub fn ask(options: &Options) -> Result<CargoSaid, String> {
-        let first: String = ask_cargo(options, &[])?;
-        let read: Value = serde_json::from_str(&first).map_err(|why| format!("cargo's answer: {why}"))?;
-        check_turbodot(&read)?;
-        check_root_has_turbodot(&read, options)?;
-        let mut wanted_features: Vec<String> = live_features(&read, options)?;
+        let first: Value = ask_cargo(options, &[])?;
+        let mut wanted_features: Vec<String> = Vec::new();
+        if options.purpose == Purpose::Run {
+            check_turbodot(&first)?;
+            check_root_has_turbodot(&first, options)?;
+            wanted_features = live_features(&first, options)?;
+        }
         wanted_features.extend(options.features.iter().cloned());
-        let json: String = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features)? };
-        Ok(CargoSaid { json, wanted_features })
+        let mut json: Value = if wanted_features.is_empty() { first } else { ask_cargo(options, &wanted_features)? };
+        let roots: Vec<String> = root_packages(&json, &packages_by_id(&json), options)?.into_iter().map(str::to_string).collect();
+        features::narrow(&mut json, &roots, options, &wanted_features)?;
+        Ok(CargoSaid { json: json.to_string(), wanted_features })
     }
-}
-
-/// One package of `cargo metadata`.
-struct Package<'a> {
-    value: &'a Value,
-    folder: PathBuf,
 }
 
 impl Metadata {
@@ -122,13 +149,18 @@ impl Metadata {
     }
 
     fn from_json(json: &Value, options: &Options, wanted_features: Vec<String>) -> Result<Metadata, String> {
+        let purpose: Purpose = options.purpose;
         let packages: FxHashMap<&str, Package<'_>> = packages_by_id(json);
-        let root: &str = root_package(json, &packages, options)?;
-        let live: Vec<&str> = live_packages(json, &packages, root);
-        let program: (String, PathBuf) = program_of(packages[root].value, options)?;
+        let roots: Vec<&str> = root_packages(json, &packages, options)?;
+        let graph = Graph { json, packages: &packages, roots: &roots, purpose };
+        let live: Vec<&str> = graph.live_packages();
+        let programs: Vec<RootCrate> = match purpose {
+            Purpose::Run => vec![targets::program_to_run(packages[roots[0]].value, &features_of(json, roots[0]), options)?],
+            Purpose::Test => roots.iter().flat_map(|id| targets::programs_with_tests(packages[id].value, &features_of(json, id))).collect(),
+        };
         let mut compiled: Vec<CompiledPackage> = Vec::new();
         for id in &live {
-            for (name, dependency) in dependencies(json, id) {
+            for Dependency { name, id: dependency, .. } in graph.dependencies(id) {
                 let found: CompiledPackage = compiled_package(json, &packages, name, dependency);
                 if !live.contains(&dependency) && !compiled.contains(&found) {
                     compiled.push(found);
@@ -138,16 +170,17 @@ impl Metadata {
         let workspace_root: PathBuf = PathBuf::from(text(&json["workspace_root"]));
         let rust: String = tools::rustc_version(&options.folder)?;
         let folder_of = |id: &str| packages[id].folder.clone();
+        let uses_of = |id: &str| graph.dependencies(id).into_iter().map(|one| Use { name: one.name, folder: folder_of(one.id), is_for_tests: one.is_for_tests }).collect();
         Ok(Metadata {
-            root: folder_of(root),
+            purpose,
             host: tools::host_of(&rust)?.to_string(),
             rust,
-            package: text(&packages[root].value["name"]),
-            program,
+            packages: roots.iter().map(|root| text(&packages[root].value["name"])).collect(),
+            programs,
             wanted_features,
-            quick: Quick::of(json, &packages, &live),
+            quick: Quick::of(&graph, &live),
             folders: packages.iter().map(|(id, package)| (id.to_string(), package.folder.clone())).collect(),
-            names: live.iter().map(|id| (folder_of(id), dependencies(json, id).into_iter().map(|(name, _)| name).collect())).collect(),
+            uses: live.iter().map(|id| (folder_of(id), uses_of(id))).collect(),
             described: packages.values().map(|package| (package.folder.clone(), package.value.clone())).collect(),
             features: packages.iter().map(|(id, package)| (package.folder.clone(), features_of(json, id))).collect(),
             target_dir: PathBuf::from(text(&json["target_directory"])),
@@ -167,9 +200,57 @@ impl Metadata {
         self.described.get(folder)?["metadata"]["rinko"]["convert"].as_str()
     }
 
+    /// Where a relative path starts: the folder of the only package, or of the
+    /// workspace.
+    pub fn folder(&self) -> &Path {
+        match (self.packages.as_slice(), self.programs.first()) {
+            ([_], Some(program)) => &program.folder,
+            _ => &self.workspace_root,
+        }
+    }
+
     /// Where Rinko keeps what it builds.
     pub fn own_dir(&self) -> PathBuf {
         self.target_dir.join("rinko")
+    }
+
+    /// Where a program lies that a test can start: `env!("CARGO_BIN_EXE_…")`.
+    pub fn program_to_start(&self, program: &RootCrate) -> PathBuf {
+        self.folder_of_programs(program).join(&program.name).with_extension(std::env::consts::EXE_EXTENSION)
+    }
+
+    /// Where the player lies that runs this program's tests:
+    /// `deps/my_app-9c1f2e7a03b64d58.exe`, with a name and a place as cargo's
+    /// have. Some tests look for themselves by it, or for other programs from
+    /// there.
+    pub fn program_of_tests(&self, program: &RootCrate) -> PathBuf {
+        let mut number: DefaultHasher = DefaultHasher::new();
+        (&program.source, program.is_test).hash(&mut number);
+        let name: String = format!("{}-{:016x}", program.name.replace('-', "_"), number.finish());
+        self.folder_of_programs(program).join("deps").join(name).with_extension(std::env::consts::EXE_EXTENSION)
+    }
+
+    /// Where the code of the program's tests lies for one that starts its own
+    /// program again (`rinko_player::message::TESTS`).
+    pub fn file_of_tests(&self, program: &RootCrate) -> PathBuf {
+        self.program_of_tests(program).with_extension("tests")
+    }
+
+    fn folder_of_programs(&self, program: &RootCrate) -> PathBuf {
+        self.own_dir().join("programs").join(&program.package)
+    }
+
+    /// What cargo tells the files in `tests/` of the package in this folder,
+    /// more than it tells every crate.
+    pub fn env_of_tests(&self, folder: &Path) -> Vec<(String, String)> {
+        let programs = self.programs.iter().filter(|one| !one.is_test && one.folder == folder);
+        let places = programs.map(|one| (format!("CARGO_BIN_EXE_{}", one.name), self.program_to_start(one).display().to_string()));
+        places.chain([("CARGO_TARGET_TMPDIR".to_string(), self.test_folder().display().to_string())]).collect()
+    }
+
+    /// A folder tests may write to: cargo's own.
+    pub fn test_folder(&self) -> PathBuf {
+        self.target_dir.join("tmp")
     }
 
     /// Where the project's packages have the crate `rinko-player` from
@@ -213,15 +294,11 @@ impl Metadata {
     /// The environment cargo gives a package's build script, but for
     /// `OUT_DIR`.
     pub fn script_env(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
-        let package: &Value = self.described.get(folder).ok_or("no such package")?;
         let host: String = self.host.clone();
         let name_of = |words: &str| words.to_uppercase().replace(['-', '.'], "_");
-        let mut env: Vec<(String, String)> = Vec::new();
+        let mut env: Vec<(String, String)> = self.package_env(folder)?;
         let mut set = |name: &str, value: String| env.push((name.to_string(), value));
-        set("CARGO", std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
         set("RUSTC", "rustc".into());
-        set("CARGO_MANIFEST_DIR", folder.display().to_string());
-        set("CARGO_MANIFEST_PATH", text(&package["manifest_path"]));
         set("TARGET", host.clone());
         set("HOST", host);
         set("PROFILE", "debug".into());
@@ -229,6 +306,24 @@ impl Metadata {
         set("OPT_LEVEL", "0".into());
         set("NUM_JOBS", std::thread::available_parallelism().map_or(1, |it| it.get()).to_string());
         set("CARGO_ENCODED_RUSTFLAGS", String::new());
+        for feature in self.features.get(folder).into_iter().flatten() {
+            set(&format!("CARGO_FEATURE_{}", name_of(feature)), "1".into());
+        }
+        for (name, values) in cfg_values()? {
+            set(&format!("CARGO_CFG_{}", name_of(&name)), values.join(","));
+        }
+        Ok(env)
+    }
+
+    /// What cargo tells everything it runs about the package: a build script,
+    /// a program, a test.
+    pub fn package_env(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
+        let package: &Value = self.described.get(folder).ok_or("no such package")?;
+        let mut env: Vec<(String, String)> = Vec::new();
+        let mut set = |name: &str, value: String| env.push((name.to_string(), value));
+        set("CARGO", std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        set("CARGO_MANIFEST_DIR", folder.display().to_string());
+        set("CARGO_MANIFEST_PATH", text(&package["manifest_path"]));
         let version: String = text(&package["version"]);
         let mut numbers = version.split(['.', '-', '+']);
         set("CARGO_PKG_NAME", text(&package["name"]));
@@ -241,12 +336,6 @@ impl Metadata {
             set(&format!("CARGO_PKG_{}", name.to_uppercase()), text(&package[name]));
         }
         set("CARGO_PKG_AUTHORS", package["authors"].as_array().into_iter().flatten().map(text).collect::<Vec<_>>().join(":"));
-        for feature in self.features.get(folder).into_iter().flatten() {
-            set(&format!("CARGO_FEATURE_{}", name_of(feature)), "1".into());
-        }
-        for (name, values) in cfg_values()? {
-            set(&format!("CARGO_CFG_{}", name_of(&name)), values.join(","));
-        }
         Ok(env)
     }
 }
@@ -263,36 +352,38 @@ fn cfg_values() -> Result<BTreeMap<String, Vec<String>>, String> {
     Ok(all)
 }
 
-fn ask_cargo(options: &Options, features: &[String]) -> Result<String, String> {
+fn ask_cargo(options: &Options, features: &[String]) -> Result<Value, String> {
     let rust: String = tools::rustc_version(&options.folder)?;
-    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.args(["metadata", "--format-version", "1", "--filter-platform", tools::host_of(&rust)?]).args(&options.cargo_args).current_dir(&options.folder);
+    let mut command: Command = cargo("metadata", options);
+    command.args(["--format-version", "1", "--filter-platform", tools::host_of(&rust)?]);
     for feature in features {
         command.args(["--features", feature]);
     }
+    serde_json::from_slice(&output_of(&mut command)?).map_err(|why| format!("cargo's answer: {why}"))
+}
+
+/// Cargo with this command, in the project's folder.
+pub fn cargo(name: &str, options: &Options) -> Command {
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command.arg(name).args(&options.cargo_args).current_dir(&options.folder);
+    command
+}
+
+/// What cargo prints. An error: what it says about it.
+pub fn output_of(command: &mut Command) -> Result<Vec<u8>, String> {
     let output = command.output().map_err(|why| format!("cargo did not start: {why}"))?;
     match output.status.success() {
-        true => String::from_utf8(output.stdout).map_err(|why| format!("cargo's answer: {why}")),
+        true => Ok(output.stdout),
         false => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
     }
 }
 
-/// As cargo's settings name a package: `serde_derive@1.0.228`.
-fn name_and_version(package: &Value) -> String {
-    format!("{}@{}", text(&package["name"]), text(&package["version"]))
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_string()
-}
-
-fn packages_by_id(json: &Value) -> FxHashMap<&str, Package<'_>> {
-    let all = json["packages"].as_array().into_iter().flatten();
-    all.filter_map(|value| {
-        let folder: PathBuf = Path::new(value["manifest_path"].as_str()?).parent()?.to_path_buf();
-        Some((value["id"].as_str()?, Package { value, folder }))
-    })
-    .collect()
+/// The packages whose programs run.
+fn root_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>, options: &Options) -> Result<Vec<&'a str>, String> {
+    match options.purpose {
+        Purpose::Run => Ok(vec![root_package(json, packages, options)?]),
+        Purpose::Test => tested_packages(json, packages, options),
+    }
 }
 
 /// The package in the project's folder.
@@ -305,105 +396,18 @@ fn root_package<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>,
     found.map(|(id, _)| *id).ok_or_else(|| format!("{} holds a workspace and no program: open the folder of one of its packages", options.folder.display()))
 }
 
-/// Each dependency a program has when it runs: the name its code uses, and
-/// the package.
-fn dependencies<'a>(json: &'a Value, id: &str) -> Vec<(String, &'a str)> {
-    dependencies_of_kind(json, id, "null")
-}
-
-/// `kind`: `build`, or `null` for those the package's own code uses, as cargo
-/// has it.
-fn dependencies_of_kind<'a>(json: &'a Value, id: &str, kind: &str) -> Vec<(String, &'a str)> {
-    let nodes = json["resolve"]["nodes"].as_array().into_iter().flatten();
-    let Some(node) = nodes.into_iter().find(|node| node["id"].as_str() == Some(id)) else { return Vec::new() };
-    let all = node["deps"].as_array().into_iter().flatten();
-    all.filter(|one| one["dep_kinds"].as_array().into_iter().flatten().any(|one| one["kind"].as_str().unwrap_or("null") == kind))
-        .filter_map(|one| Some((text(&one["name"]), one["pkg"].as_str()?)))
-        .collect()
-}
-
-/// The root package, and what it uses from a folder of this computer, but for
-/// what a `Cargo.toml` asks to have compiled.
-fn live_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>, root: &'a str) -> Vec<&'a str> {
-    let asked: FxHashSet<String> = [&json["metadata"]["rinko"]["compiled"], &packages[root].value["metadata"]["rinko"]["compiled"]].into_iter().flat_map(|list| list.as_array().into_iter().flatten()).map(text).collect();
-    let mut live: Vec<&str> = vec![root];
-    let mut next: usize = 0;
-    while next < live.len() {
-        for (_, id) in dependencies(json, live[next]) {
-            let Some(package) = packages.get(id) else { continue };
-            let is_from_here: bool = package.value["source"].is_null();
-            let runs_live_code: bool = package.value["metadata"]["rinko"]["run"].is_string();
-            if is_from_here && !runs_live_code && !asked.contains(&text(&package.value["name"])) && !live.contains(&id) {
-                live.push(id);
-            }
-        }
-        next += 1;
+/// The packages whose tests run: those `options` names, the one in its folder,
+/// or those the workspace has cargo take when nobody names any.
+fn tested_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>, options: &Options) -> Result<Vec<&'a str>, String> {
+    let ids = |list: &'a Value| -> Vec<&'a str> { list.as_array().into_iter().flatten().filter_map(Value::as_str).collect() };
+    let members: Vec<&str> = ids(&json["workspace_members"]);
+    if !options.packages.is_empty() {
+        let find = |name: &String| members.iter().copied().find(|id| packages[id].value["name"] == name.as_str()).ok_or_else(|| format!("the workspace has no package `{name}`"));
+        return options.packages.iter().map(find).collect();
     }
-    live
-}
-
-/// Packages whose build needs no `opt-level`, as `serde_derive@1.0.228`: they
-/// are done sooner without, and are not in the program.
-///
-/// cargo builds a package's crate and its build script with one level, and
-/// tells the script which. So what both builds have must have the same level
-/// in both, or cargo builds it, or runs the script, again.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Quick {
-    /// In the player's build.
-    pub for_player: Vec<String>,
-    /// In the build of the project's own scripts and macros.
-    pub for_scripts: Vec<String>,
-}
-
-impl Quick {
-    fn of(json: &Value, packages: &FxHashMap<&str, Package<'_>>, live: &[&str]) -> Quick {
-        let has = |id: &str, kind: &str| packages.get(id).is_some_and(|package| package.value["targets"].as_array().into_iter().flatten().any(|target| target["kind"][0] == kind));
-        // All that `from` uses, with itself.
-        let closure = |from: Vec<String>, uses: &dyn Fn(&str) -> Vec<String>| {
-            let mut seen: FxHashSet<String> = from.iter().cloned().collect();
-            let mut left: Vec<String> = from;
-            while let Some(id) = left.pop() {
-                left.extend(uses(&id).into_iter().filter(|id| seen.insert(id.clone())));
-            }
-            seen
-        };
-        let runs_with = |id: &str| dependencies(json, id).into_iter().map(|(_, id)| id.to_string()).collect::<Vec<_>>();
-        let is_built_with = |id: &str| dependencies_of_kind(json, id, "build").into_iter().map(|(_, id)| id.to_string()).collect::<Vec<_>>();
-        let live: Vec<String> = live.iter().map(|id| id.to_string()).collect();
-        // What macros are made of runs in rustc.
-        let program: FxHashSet<String> = closure(live.clone(), &|id| runs_with(id).into_iter().filter(|id| !has(id, "proc-macro")).collect());
-        let players: Vec<String> = program.iter().filter(|id| !live.contains(id)).cloned().collect();
-        let builds_player: FxHashSet<String> = closure(
-            players.iter().flat_map(|id| is_built_with(id).into_iter().chain(runs_with(id).into_iter().filter(|id| has(id, "proc-macro")))).collect(),
-            &|id| [runs_with(id), is_built_with(id)].concat(),
-        );
-        let named = |is_quick: &dyn Fn(&str) -> bool| {
-            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| name_and_version(package.value)).collect();
-            names.sort();
-            names
-        };
-        Quick {
-            for_player: named(&|id| builds_player.contains(id) && !program.contains(id)),
-            for_scripts: named(&|id| !program.contains(id) || !(builds_player.contains(id) || has(id, "custom-build"))),
-        }
-    }
-}
-
-fn program_of(package: &Value, options: &Options) -> Result<(String, PathBuf), String> {
-    let programs: Vec<(String, PathBuf)> = package["targets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|target| target["kind"].as_array().into_iter().flatten().any(|kind| kind == "bin" || kind == "example"))
-        .map(|target| (text(&target["name"]), PathBuf::from(text(&target["src_path"]))))
-        .collect();
-    let wanted: Option<&str> = options.program.as_deref().or(package["default_run"].as_str());
-    match (wanted, programs.as_slice()) {
-        (Some(name), all) => all.iter().find(|(one, _)| one == name).cloned().ok_or_else(|| format!("no program is called `{name}`")),
-        (None, [one]) => Ok(one.clone()),
-        (None, []) => Err(format!("`{}` is a library: it has no program to run", text(&package["name"]))),
-        (None, all) => Err(format!("which program? {}", all.iter().map(|(name, _)| format!("`{name}`")).collect::<Vec<_>>().join(", "))),
+    match root_package(json, packages, options) {
+        Ok(root) => Ok(vec![root]),
+        Err(_) => Some(ids(&json["workspace_default_members"])).filter(|all| !all.is_empty()).ok_or_else(|| format!("{} has no package", options.folder.display())),
     }
 }
 
@@ -433,7 +437,7 @@ fn live_features(json: &Value, options: &Options) -> Result<Vec<String>, String>
     let root: &str = root_package(json, &packages, options)?;
     let declared: Vec<&Value> = packages[root].value["dependencies"].as_array().into_iter().flatten().collect();
     let mut found: Vec<String> = Vec::new();
-    for (_, id) in dependencies(json, root) {
+    for Dependency { id, .. } in (Graph { json, packages: &packages, roots: &[root], purpose: Purpose::Run }).dependencies(root) {
         let package: &Value = packages[id].value;
         let wanted: Vec<String> = package["metadata"]["rinko"]["features"].as_array().into_iter().flatten().map(text).collect();
         let Some(line) = declared.iter().find(|line| line["name"] == package["name"]) else { continue };
@@ -459,11 +463,12 @@ fn check_turbodot(json: &Value) -> Result<(), String> {
 fn check_root_has_turbodot(json: &Value, options: &Options) -> Result<(), String> {
     let packages: FxHashMap<&str, Package<'_>> = packages_by_id(json);
     let root: &str = root_package(json, &packages, options)?;
-    let used_by = |id: &str| dependencies(json, id).into_iter().map(|(_, used)| packages[used].value).find(|used| used["metadata"]["rinko"]["run"].is_string());
+    let graph = Graph { json, packages: &packages, roots: &[root], purpose: Purpose::Run };
+    let used_by = |id: &str| graph.dependencies(id).into_iter().map(|used| packages[used.id].value).find(|used| used["metadata"]["rinko"]["run"].is_string());
     if used_by(root).is_some() {
         return Ok(());
     }
-    match live_packages(json, &packages, root).into_iter().find_map(|id| Some((id, used_by(id)?))) {
+    match graph.live_packages().into_iter().find_map(|id| Some((id, used_by(id)?))) {
         None => Ok(()),
         Some((user, used)) => {
             let [root, user, used] = [packages[root].value, packages[user].value, used].map(|package| text(&package["name"]));
@@ -635,28 +640,6 @@ mod tests {
             assert_eq!(folder_address(r"D:\my code\engine"), "file:///D:/my code/engine");
             assert_eq!(folder_address(r"\\server\code\engine"), "file://server/code/engine");
         }
-    }
-
-    /// The program is `app` and `engine`. `engine` has a build script, made
-    /// with `cc`, and a derive, made with `syn`. `bits` is in the program and
-    /// in `cc`; `plain` is in the program and in the script of `app`, which
-    /// uses `painter` too.
-    #[test]
-    fn what_is_not_in_the_program_is_built_quickly_in_both_builds() {
-        let package = |name: &str, kinds: &[&str]| json!({ "id": name, "name": name, "version": "1.0.0", "manifest_path": format!("/{name}/Cargo.toml"), "targets": kinds.iter().map(|kind| json!({ "kind": [kind] })).collect::<Vec<_>>() });
-        let uses = |id: &str, runs_with: &[&str], is_built_with: &[&str]| {
-            let named = |names: &[&str], kind: Value| names.iter().map(|name| json!({ "name": name, "pkg": name, "dep_kinds": [{ "kind": kind }] })).collect::<Vec<_>>();
-            let all: Vec<Value> = [named(runs_with, Value::Null), named(is_built_with, json!("build"))].concat();
-            json!({ "id": id, "deps": all })
-        };
-        let json: Value = json!({
-            "packages": [package("app", &["bin", "custom-build"]), package("engine", &["lib", "custom-build"]), package("derive", &["proc-macro"]), package("syn", &["lib"]), package("cc", &["lib"]), package("bits", &["lib"]), package("plain", &["lib"]), package("painter", &["lib"])],
-            "resolve": { "nodes": [uses("app", &["engine", "plain"], &["plain", "painter"]), uses("engine", &["bits", "derive"], &["cc"]), uses("derive", &["syn"], &[]), uses("cc", &["bits"], &[])] },
-        });
-        let versions = |names: &[&str]| names.iter().map(|name| format!("{name}@1.0.0")).collect::<Vec<_>>();
-        let quick: Quick = Quick::of(&json, &packages_by_id(&json), &["app"]);
-        assert_eq!(quick.for_player, versions(&["cc", "derive", "syn"]));
-        assert_eq!(quick.for_scripts, versions(&["cc", "derive", "painter", "plain", "syn"]));
     }
 
     #[test]

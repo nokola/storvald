@@ -18,6 +18,8 @@ mod many;
 mod memory;
 #[path = "live/start.rs"]
 mod start;
+#[path = "live/starts_itself.rs"]
+mod starts_itself;
 #[path = "live/statics.rs"]
 mod statics;
 #[path = "live/values.rs"]

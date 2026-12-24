@@ -11,6 +11,7 @@ use rinko_player::{Applied, Asked, Panic, Player};
 fn a_library_of_any_age_calls_the_same_functions() {
     let _: fn() -> Option<Player> = rinko_player::connect;
     let _: fn() -> Option<Panic> = rinko_player::last_panic;
+    let _: fn() -> Option<i32> = rinko_player::run_alone;
     let _: fn(&Player) -> i32 = Player::serve;
     let _: fn(&Player) -> Applied = Player::apply_waiting;
     let _: fn(&Player, Box<dyn Fn() + Send + Sync>) = |player, wake| player.on_waiting(wake);

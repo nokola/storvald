@@ -103,7 +103,7 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
 
 fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
     let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    PlayerPlan { dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
+    PlayerPlan { name: name.to_owned(), dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
 }
 
 /// In the folder that all projects share.

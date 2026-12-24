@@ -14,8 +14,8 @@ use rustc_ast_ir::Mutability;
 use rustc_type_ir::{ClosureKind, TypeVisitableExt as _};
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind, Ty as _};
 
-use super::specialized::find_item;
-use super::{ClosureId, CoroutineId, World, source};
+use super::impls::{FunctionOfImpl, Impls};
+use super::{ClosureId, CoroutineId, World};
 use crate::refusal::Refusal;
 use crate::steps::{ConstBody, NamedConst};
 
@@ -58,6 +58,9 @@ pub enum What<'db> {
     /// `extern "C" fn() -> i32`: calls a function without parameters, `main` or
     /// a test, and makes an exit code of what it returns.
     Main(FunctionId),
+    /// `extern "C" fn(*mut &'static dyn GlobalAlloc)`: writes a reference to
+    /// this static, the program's `#[global_allocator]`.
+    Allocator(StaticId),
     /// `Some` or `Point` as a function.
     Constructor(VariantId),
     /// Drops the value behind a `*mut` to this type. Of an `async` block's
@@ -238,31 +241,30 @@ impl<'db> World<'db> {
             });
         }
         let (found, found_args) = self.db.lookup_impl_method(self.env, id, args);
-        let found_args: GenericArgs<'db> = self.fill(found_args, GenericArgs::empty())?;
-        match found {
-            Either::Right((derive, method)) => Ok(Resolved::Made(Instance::new(What::Derived { id: derive, method }, found_args))),
-            Either::Left(found) if found != id => Ok(self.resolve_plain(found, found_args)),
-            Either::Left(_) => match self.resolve_builtin(of, id, this, args)? {
-                Some(found) => Ok(found),
-                None => match self.in_general_impl(of, id, args)? {
-                    Some((found, found_args)) => Ok(self.resolve_plain(found, found_args)),
-                    None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
-                    None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
-                    None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
-                },
-            },
+        if found != Either::Left(id) {
+            return self.resolve_in_impl(found, found_args);
+        }
+        if let Some(found) = self.resolve_builtin(of, id, this, args)? {
+            return Ok(found);
+        }
+        match self.impls(of).function(id, args) {
+            Some((found, found_args)) => self.resolve_in_impl(found, found_args),
+            None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
+            None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
+            None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
         }
     }
 
-    /// A trait's function that the `impl` that fits best leaves out, from a
-    /// more general one.
-    fn in_general_impl(&self, of: TraitId, id: FunctionId, args: GenericArgs<'db>) -> Result<Option<(FunctionId, GenericArgs<'db>)>, Refusal> {
-        let name: &str = FunctionSignature::of(self.db, id).name.as_str();
-        let is_it = |other: &str, item: AssocItemId| other == name && matches!(item, AssocItemId::FunctionId(_));
-        match find_item(&self.infcx, self.env.param_env, of, args, is_it) {
-            Some((AssocItemId::FunctionId(found), args)) => Ok(Some((found, self.fill(args, GenericArgs::empty())?))),
-            _ => Ok(None),
-        }
+    fn resolve_in_impl(&self, found: FunctionOfImpl, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
+        let args: GenericArgs<'db> = self.fill(args, GenericArgs::empty())?;
+        Ok(match found {
+            Either::Left(id) => self.resolve_plain(id, args),
+            Either::Right((id, method)) => Resolved::Made(Instance::new(What::Derived { id, method }, args)),
+        })
+    }
+
+    fn impls(&self, of: TraitId) -> Impls<'_, 'db> {
+        Impls { infcx: self.infcx(), env: self.env.param_env, of }
     }
 
     /// A function that is not looked up in an `impl` any more.
@@ -274,7 +276,7 @@ impl<'db> World<'db> {
         }
         if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
             let source = id.lookup(self.db).source(self.db);
-            let name: String = source::link_name(&source.value);
+            let name: String = self.link_name(id.krate(self.db), &source.value);
             if self.is_live(id.krate(self.db))
                 && let Some(live) = self.exported_function(&name)
             {
@@ -383,8 +385,11 @@ impl<'db> World<'db> {
     /// The `impl`'s constant for a trait's, and any other as it is.
     pub fn resolve_const(&self, value: NamedConst<'db>) -> Result<NamedConst<'db>, Refusal> {
         let ConstBody::Const(id) = value.id else { return Ok(value) };
-        let ItemContainerId::TraitId(_) = id.lookup(self.db).container else { return Ok(value) };
-        let (found, args) = hir_ty::method_resolution::lookup_impl_const(self.infcx(), self.env.param_env, id, value.args);
+        let ItemContainerId::TraitId(of) = id.lookup(self.db).container else { return Ok(value) };
+        let (mut found, mut args) = hir_ty::method_resolution::lookup_impl_const(self.infcx(), self.env.param_env, id, value.args);
+        if found == id && let Some(written) = self.impls(of).constant(id, value.args) {
+            (found, args) = written;
+        }
         Ok(NamedConst { id: ConstBody::Const(found), args: self.fill(args, GenericArgs::empty())?, ty: value.ty })
     }
 
@@ -399,13 +404,12 @@ impl<'db> World<'db> {
     /// The type's own `Drop::drop`, when it has one.
     pub fn drop_impl(&self, ty: Ty<'db>) -> Result<Option<Resolved<'db>>, Refusal> {
         let TyKind::Adt(..) = ty.kind() else { return Ok(None) };
-        let Some(id) = self.lang_items().Drop_drop else { return Ok(None) };
+        let lang = self.lang_items();
+        let (Some(of), Some(id)) = (lang.Drop, lang.Drop_drop) else { return Ok(None) };
         let args: GenericArgs<'db> = GenericArgs::new_from_slice(&[ty.into()]);
         let (found, found_args) = self.db.lookup_impl_method(self.env, id, args);
-        match found {
-            Either::Left(found) if found != id => Ok(Some(self.resolve_plain(found, self.fill(found_args, GenericArgs::empty())?))),
-            _ => Ok(None),
-        }
+        let found = if found == Either::Left(id) { self.impls(of).function(id, args) } else { Some((found, found_args)) };
+        found.map(|(found, args)| self.resolve_in_impl(found, args)).transpose()
     }
 
     pub fn signature(&self, instance: &Instance<'db>) -> Result<Signature<'db>, Refusal> {
@@ -459,6 +463,7 @@ impl<'db> World<'db> {
                 };
                 rust((0..count as u32).map(|field| self.field_type(ty, of, field)).collect::<Result<_, _>>()?, ty)
             }
+            What::Allocator(_) => Signature { convention: Convention::C, ..rust(vec![Ty::new_ptr(interner, self.allocator_type()?, Mutability::Mut)], types.unit) },
             What::Main(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.i32) },
             What::Drop(ty) | What::DropParts(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
             What::Clone(ty) => rust(vec![reference(ty, Mutability::Not)], ty),

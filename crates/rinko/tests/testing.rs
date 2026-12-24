@@ -1,0 +1,423 @@
+//! `rinko test` on a small project: what each test comes to, and which of them
+//! run again after an edit.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use rinko::project::Options;
+use rinko::testing::{self, Ask, News, Outcome, Settings, ShownTest, Summary};
+
+/// The first start of all builds the player, and waits for those that build
+/// theirs: one after the other.
+const TIME_TO_START: Duration = Duration::from_secs(900);
+const TIME_TO_RUN: Duration = Duration::from_secs(60);
+
+/// A project in a folder of its own whose tests run.
+struct Tested {
+    folder: PathBuf,
+    asks: Sender<Ask>,
+    news: Receiver<News>,
+    session: Option<JoinHandle<Result<bool, String>>>,
+    tests: Vec<ShownTest>,
+}
+
+/// What a round came to: how each test ended that ran, by its name.
+type Round = (BTreeMap<String, Outcome>, Summary);
+
+impl Tested {
+    /// `files`: each with its text. The first is its `Cargo.toml`.
+    fn start(name: &str, files: &[(&str, &str)], time_limit: Duration) -> Tested {
+        Tested::start_with(name, files, Options::default(), time_limit)
+    }
+
+    fn start_with(name: &str, files: &[(&str, &str)], options: Options, time_limit: Duration) -> Tested {
+        let folder: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        _ = std::fs::remove_dir_all(folder.join("tests"));
+        for (path, text) in files {
+            let path: PathBuf = folder.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let (asks, waiting) = mpsc::channel();
+        let (to, news) = mpsc::channel();
+        let settings = Settings { options: Options { folder: folder.clone(), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, ..Settings::default() };
+        let session = std::thread::spawn(move || {
+            let to = std::sync::Mutex::new(to);
+            testing::run(settings, Some(waiting), move |one| _ = to.lock().unwrap().send(one))
+        });
+        Tested { folder, asks, news, session: Some(session), tests: Vec::new() }
+    }
+
+    /// Waits for the end of the round that runs or is about to.
+    fn round(&mut self, limit: Duration) -> Round {
+        let started: Instant = Instant::now();
+        let mut ended: BTreeMap<String, Outcome> = BTreeMap::new();
+        let mut seen: Vec<News> = Vec::new();
+        while let Some(left) = limit.checked_sub(started.elapsed()) {
+            match self.news.recv_timeout(left) {
+                Ok(News::Tests(tests)) => self.tests = tests,
+                Ok(News::Tested { test, outcome, .. }) => _ = ended.insert(self.tests[test].name.clone(), outcome),
+                Ok(News::Ran(summary)) => return (ended, summary),
+                Ok(one) => seen.push(one),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => panic!("the session is over: {:?}", self.session.take().map(|session| session.join())),
+            }
+        }
+        panic!("the round never ended. Before that: {seen:#?}");
+    }
+
+    /// Writes the file as an editor that has not saved, and waits for the
+    /// round. Returns the names of the tests that ran.
+    fn edit(&mut self, file: &str, text: &str) -> (Vec<String>, Summary) {
+        self.asks.send(Ask::SetText { file: self.folder.join(file), text: text.to_string() }).unwrap();
+        let (ended, summary) = self.round(TIME_TO_RUN);
+        (ended.into_keys().collect(), summary)
+    }
+}
+
+impl Drop for Tested {
+    fn drop(&mut self) {
+        _ = self.asks.send(Ask::Quit);
+        if let Some(session) = self.session.take() {
+            _ = session.join();
+        }
+    }
+}
+
+fn manifest(name: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n")
+}
+
+/// What a test that failed says: why, the panic's words, and all it printed.
+fn words_of(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Passed => "passed".to_string(),
+        Outcome::Failed(failure) => format!("{}|{}|{}", failure.why.as_deref().unwrap_or_default(), failure.panic.as_ref().map_or("", |panic| &panic.message), failure.printed),
+    }
+}
+
+const SHAPES: &str = r#"
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+pub const SIDES: u32 = 4;
+
+/// Nobody can work out ahead that it stays 0.
+pub static NOTHING: AtomicU32 = AtomicU32::new(0);
+
+pub fn area(width: u32, height: u32) -> u32 {
+    width * height
+}
+
+pub fn half(number: u32) -> u32 {
+    number / 2
+}
+
+pub fn around(length: u32) -> u32 {
+    length * SIDES
+}
+
+thread_local! {
+    static SEEN: Cell<u32> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_area() {
+        println!("not shown for a test that passes");
+        assert_eq!(area(2, 3), 6);
+    }
+
+    #[test]
+    fn a_half() {
+        assert_eq!(half(8), 4);
+    }
+
+    #[test]
+    fn a_length_around() -> Result<(), String> {
+        if around(2) == 8 { Ok(()) } else { Err("not around".into()) }
+    }
+
+    #[test]
+    fn fails_with_words() {
+        println!("printed before");
+        assert_eq!(area(1, 1), 2, "one by one");
+    }
+
+    #[test]
+    fn returns_an_error() -> Result<(), String> {
+        Err(format!("no {}", 5))
+    }
+
+    #[test]
+    #[should_panic(expected = "divide by zero")]
+    fn panics_as_it_should() {
+        let zero = half(1);
+        println!("{}", 3 / zero);
+    }
+
+    #[test]
+    #[should_panic]
+    fn does_not_panic() {}
+
+    #[test]
+    #[ignore = "slow"]
+    fn is_slow() {
+        panic!("never runs");
+    }
+
+    #[test]
+    fn a_thread_local_is_new() {
+        SEEN.with(|seen| seen.set(seen.get() + 1));
+        assert_eq!(SEEN.with(Cell::get), 1);
+        assert_eq!(std::thread::current().name(), Some("tests::a_thread_local_is_new"));
+    }
+
+    #[test]
+    fn a_thread_local_is_new_again() {
+        SEEN.with(|seen| seen.set(seen.get() + 1));
+        assert_eq!(SEEN.with(Cell::get), 1);
+    }
+}
+"#;
+
+const MAIN: &str = "fn main() {\n    println!(\"area {}\", shapes::area(4, 5));\n    std::process::exit(3);\n}\n";
+
+const OUTSIDE: &str = r#"
+use std::process::Command;
+
+#[test]
+fn starts_the_program() {
+    let ended = Command::new(env!("CARGO_BIN_EXE_shapes")).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ended.stdout), "area 20\n");
+    assert_eq!(ended.status.code(), Some(3));
+}
+
+#[test]
+fn knows_its_folders() {
+    let here = std::env::current_dir().unwrap();
+    assert_eq!(here, std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    assert!(here.join("src/lib.rs").exists());
+    assert!(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).is_dir());
+}
+
+#[test]
+fn uses_the_library() {
+    assert_eq!(shapes::half(9), 4);
+}
+
+/// As a test does that has to be alone in its program.
+#[test]
+fn starts_its_own_program() {
+    let program = std::env::current_exe().unwrap();
+    // Cargo calls it so: `target/debug/deps/outside-9c1f2e7a03b64d58.exe`.
+    assert!(program.file_name().unwrap().to_str().unwrap().starts_with("outside-") && program.parent().unwrap().ends_with("deps"), "{program:?}");
+    let ended = Command::new(program).args(["--exact", "is_alone", "--ignored"]).output().unwrap();
+    let printed = String::from_utf8_lossy(&ended.stdout);
+    assert!(ended.status.success() && printed.contains("test is_alone ... ok"), "{printed}");
+}
+
+#[test]
+#[ignore = "the test above starts it"]
+fn is_alone() {
+    assert_eq!(shapes::around(1), 4);
+}
+"#;
+
+#[test]
+fn tests_end_as_with_cargo_and_run_again_when_something_they_reach_changes() {
+    let mut project = Tested::start("shapes", &[("Cargo.toml", &manifest("shapes")), ("src/lib.rs", SHAPES), ("src/main.rs", MAIN), ("tests/outside.rs", OUTSIDE)], TIME_TO_RUN);
+    let (ended, summary) = project.round(TIME_TO_START);
+
+    let failed: Vec<&str> = ended.iter().filter(|(_, outcome)| **outcome != Outcome::Passed).map(|(name, _)| name.as_str()).collect();
+    assert_eq!(failed, ["tests::does_not_panic", "tests::fails_with_words", "tests::returns_an_error"], "{ended:#?}");
+    assert_eq!((summary.passed, summary.failed, summary.ignored), (10, 3, 2));
+    assert_eq!(words_of(&ended["tests::does_not_panic"]), "test did not panic as expected||");
+    let words: String = words_of(&ended["tests::fails_with_words"]);
+    let line: usize = SHAPES.lines().position(|line| line.contains("one by one")).unwrap() + 1;
+    for part in ["|assertion `left == right` failed: one by one\n  left: 1\n right: 2|", "printed before", &format!("lib.rs:{line}:9")] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    assert!(words_of(&ended["tests::returns_an_error"]).contains("Error: \"no 5\""), "{ended:#?}");
+
+    // One function: the tests that call it, and those that start a program
+    // with it. A test that starts its own program may start any test of it.
+    // Not `+ 0`: that comes to the same machine code, and so runs none.
+    let halved: String = SHAPES.replace("number / 2", "(number + NOTHING.load(Ordering::Relaxed)) / 2");
+    let (ran, summary) = project.edit("src/lib.rs", &halved);
+    assert_eq!(ran, ["starts_its_own_program", "tests::a_half", "tests::panics_as_it_should", "uses_the_library"]);
+    assert_eq!((summary.passed, summary.still_failing), (4, 3));
+    let (ran, _) = project.edit("src/lib.rs", &halved.replace("width * height", "width * height + NOTHING.load(Ordering::Relaxed)"));
+    assert_eq!(ran, ["starts_its_own_program", "starts_the_program", "tests::an_area", "tests::fails_with_words"]);
+
+    // Lines that only moved, and a comment.
+    let moved: String = halved.replace("width * height", "width * height + NOTHING.load(Ordering::Relaxed)").replace("pub const SIDES", "// Of a square.\n\npub const SIDES");
+    assert_eq!(project.edit("src/lib.rs", &moved).0, [""; 0]);
+
+    // A constant, a mistake, and its mend.
+    let six_sides: String = moved.replace("SIDES: u32 = 4", "SIDES: u32 = 6");
+    let (ran, summary) = project.edit("src/lib.rs", &six_sides);
+    assert_eq!((ran.join(" "), summary.failed), ("starts_its_own_program tests::a_length_around".to_string(), 2));
+    let (ran, summary) = project.edit("src/lib.rs", &six_sides.replace("length * SIDES", "length * sides"));
+    assert_eq!((ran.as_slice(), summary.broken), (&[][..], 2));
+    let (ran, summary) = project.edit("src/lib.rs", &moved);
+    assert_eq!((ran.join(" "), summary.passed, summary.broken), ("starts_its_own_program tests::a_length_around".to_string(), 2, 0));
+
+    // A new test, and a new program.
+    let (ran, _) = project.edit("src/lib.rs", &moved.replace("    #[test]\n    fn a_half()", "    #[test]\n    fn is_new() {}\n\n    #[test]\n    fn a_half()"));
+    assert_eq!(ran, ["tests::is_new"]);
+    let more: PathBuf = project.folder.join("tests/more.rs");
+    std::fs::write(&more, "#[test]\nfn is_more() {\n    assert_eq!(shapes::area(1, 7), 7);\n}\n").unwrap();
+    let (ended, _) = project.round(TIME_TO_START);
+    assert_eq!(ended["is_more"], Outcome::Passed);
+
+    // One that is ignored runs when it is asked for, and not again.
+    let slow: usize = project.tests.iter().position(|test| test.name == "tests::is_slow").unwrap();
+    project.asks.send(Ask::Run { tests: vec![slow] }).unwrap();
+    let (ended, summary) = project.round(TIME_TO_RUN);
+    assert!(words_of(&ended["tests::is_slow"]).contains("|never runs|"), "{ended:#?}");
+    assert_eq!((ended.len(), summary.failed, summary.ignored), (1, 1, 1));
+    let (ran, summary) = project.edit("src/lib.rs", &SHAPES.replace("never runs", "never ever runs"));
+    assert_eq!((ran.contains(&"tests::is_slow".to_string()), summary.ignored), (false, 2));
+}
+
+const ROUGH: &str = r#"
+#[test]
+fn crashes() {
+    println!("about to crash");
+    unsafe { std::ptr::null_mut::<u32>().write_volatile(1) };
+}
+
+#[test]
+fn ends_the_program() {
+    std::process::exit(4);
+}
+
+#[test]
+fn never_ends() {
+    println!("runs");
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn uses_all_of_the_stack() {
+    fn deeper(from: u64) -> u64 {
+        let here = [from; 64];
+        std::hint::black_box(&here);
+        deeper(from + 1) + here[3]
+    }
+    println!("{}", deeper(0));
+}
+
+#[test]
+fn passes_after_them() {}
+
+#[test]
+fn passes_too() {}
+"#;
+
+#[test]
+fn a_test_that_ends_its_player_takes_no_other_with_it() {
+    let mut project = Tested::start("rough", &[("Cargo.toml", &manifest("rough")), ("src/lib.rs", ROUGH)], Duration::from_secs(5));
+    let (ended, summary) = project.round(TIME_TO_START);
+    assert_eq!((summary.passed, summary.failed), (2, 4), "{ended:#?}");
+    assert!(words_of(&ended["crashes"]).starts_with("it crashed (0x"), "{ended:#?}");
+    assert!(words_of(&ended["crashes"]).contains("about to crash"), "{ended:#?}");
+    assert_eq!(words_of(&ended["ends_the_program"]), "it ended its program (exit code 4)||");
+    assert_eq!(words_of(&ended["never_ends"]), "it ran longer than 5 s||runs\n");
+    assert!(words_of(&ended["uses_all_of_the_stack"]).contains("it crashed"), "{ended:#?}");
+}
+
+/// Cargo turns on for `part` alone what `part` asks for, not what the rest of
+/// the workspace wants of it.
+#[test]
+fn one_package_of_a_workspace_has_its_own_features() {
+    let part: &str = "[package]\nname = \"part\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nloud = []\n";
+    let app: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npart = { path = \"../part\", features = [\"loud\"] }\n";
+    let library: &str = "pub fn is_loud() -> bool {\n    cfg!(feature = \"loud\")\n}\n\n#[test]\nfn is_quiet() {\n    assert!(!is_loud());\n}\n";
+    let user: &str = "#[test]\nfn has_a_loud_part() {\n    assert!(part::is_loud());\n}\n";
+    let files = [("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"part\", \"app\"]\n"), ("part/Cargo.toml", part), ("part/src/lib.rs", library), ("app/Cargo.toml", app), ("app/src/lib.rs", user)];
+    for (package, name) in [("part", "is_quiet"), ("app", "has_a_loud_part")] {
+        let mut project = Tested::start_with("two_packages", &files, Options { packages: vec![package.to_string()], ..Options::default() }, TIME_TO_RUN);
+        let (ended, _) = project.round(TIME_TO_START);
+        assert_eq!(ended, BTreeMap::from([(name.to_string(), Outcome::Passed)]));
+    }
+}
+
+const COUNTED: &str = r#"
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Counting;
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+thread_local! {
+    static COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        _ = COUNT.try_with(|count| count.set(count.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, place: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(place, layout) }
+    }
+}
+
+pub fn allocations_of(work: impl FnOnce()) -> usize {
+    let before: usize = COUNT.get();
+    work();
+    COUNT.get() - before
+}
+
+pub fn sum(numbers: &[u32]) -> u32 {
+    numbers.iter().sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sum_allocates_nothing() {
+        assert_eq!(allocations_of(|| assert_eq!(sum(&[1, 2, 3]), 6)), 0);
+    }
+
+    #[test]
+    fn a_box_is_counted() {
+        assert_eq!(allocations_of(|| drop(std::hint::black_box(Box::new(5)))), 1);
+    }
+
+    // std's own code, compiled long ago.
+    #[test]
+    fn a_folder_is_counted() {
+        assert!(allocations_of(|| assert!(std::env::current_dir().is_ok())) > 0);
+    }
+}
+"#;
+
+/// Needed because a test that counts allocations and sees none would pass.
+#[test]
+fn a_programs_own_allocator_is_used() {
+    let main: &str = "fn main() {\n    println!(\"{}\", counted::allocations_of(|| drop(std::hint::black_box(vec![1, 2]))));\n}\n";
+    let outside: &str = "#[test]\nfn the_program_counts_too() {\n    let ended = std::process::Command::new(env!(\"CARGO_BIN_EXE_counted\")).output().unwrap();\n    assert_eq!(String::from_utf8_lossy(&ended.stdout), \"1\\n\");\n}\n";
+    let mut project = Tested::start("counted", &[("Cargo.toml", &manifest("counted")), ("src/lib.rs", COUNTED), ("src/main.rs", main), ("tests/outside.rs", outside)], TIME_TO_RUN);
+    let (ended, summary) = project.round(TIME_TO_START);
+    assert_eq!((summary.passed, summary.failed), (4, 0), "{ended:#?}");
+
+    // All tests of the program reach what it takes its memory from.
+    let (ran, _) = project.edit("src/lib.rs", &COUNTED.replace("count.get() + 1", "count.get() + 2"));
+    assert_eq!(ran, ["tests::a_box_is_counted", "tests::a_folder_is_counted", "tests::a_sum_allocates_nothing", "the_program_counts_too"]);
+}

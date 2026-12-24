@@ -1,4 +1,4 @@
-//! The crates the program is made of, as cargo and rustc describe them.
+//! The crates the programs are made of, as cargo and rustc describe them.
 //!
 //! rust-analyzer starts cargo and rustc eleven times to find out: a second on
 //! a computer that has nothing else to do, and ten on one that is busy. So
@@ -12,15 +12,18 @@ use cfg::{CfgAtom, CfgOptions};
 use intern::Symbol;
 use project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspace, RustLibSource};
 use rinko_player::encoded_structs;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use super::files;
 use super::metadata::{Metadata, Options};
+use super::targets::{Kind, RootCrate};
 
-/// What the program is made of, the program itself first.
+/// What the programs are made of, the programs themselves first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Crates {
     pub all: Vec<CrateFacts>,
+    /// Which of them are the programs (`Metadata::programs`), in that order.
+    pub programs: Vec<u32>,
     /// Where the source of the standard library is.
     pub library_source: Option<String>,
     /// The program that comes with Rust and runs procedural macros.
@@ -32,6 +35,8 @@ pub struct Crates {
     pub rust: String,
 }
 
+/// A library with tests is there twice: built with `cfg(test)` it is the
+/// program with those tests, and without it is what others use.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CrateFacts {
     pub root_file: String,
@@ -45,8 +50,10 @@ pub struct CrateFacts {
     pub env: Vec<(String, String)>,
     /// What it is to rust-analyzer: `lang core`, `local app`.
     origin: String,
-    /// `bin`, `example`, `lib` or `proc-macro`.
+    /// `bin`, `example`, `test`, `lib` or `proc-macro`.
     kind: String,
+    /// Whether it is built with `cfg(test)`.
+    pub is_test: bool,
     /// The folder its macros run in.
     pub folder_of_macros: String,
     pub uses: Vec<Use>,
@@ -66,8 +73,8 @@ pub struct Use {
 }
 
 encoded_structs! {
-    Crates { all, library_source, macro_server, data_layout, rust }
-    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, folder_of_macros, uses }
+    Crates { all, programs, library_source, macro_server, data_layout, rust }
+    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses }
     Use { name, which, is_prelude, is_from_rust }
 }
 
@@ -84,8 +91,10 @@ impl Crates {
             &FxHashMap::default(),
         );
         let server = workspace.find_sysroot_proc_macro_srv().and_then(Result::ok);
+        let (all, programs) = Choice { graph: &graph, roots: &roots, metadata }.crates()?;
         Ok(Crates {
-            all: chosen(&graph, &roots, metadata)?,
+            all,
+            programs,
             library_source: workspace.sysroot.rust_lib_src_root().map(|path| path.to_string()),
             macro_server: server.map(|path| path.to_string()),
             data_layout: workspace.target.as_ref().map(|target| target.data_layout.to_string()).unwrap_or_default(),
@@ -107,32 +116,6 @@ impl Crates {
 }
 
 impl CrateFacts {
-    fn of(graph: &CrateGraphBuilder, id: CrateBuilderId, roots: &[PathBuf], uses: Vec<Use>) -> CrateFacts {
-        let about = &graph[id];
-        CrateFacts {
-            root_file: roots[about.basic.root_file_id.index() as usize].display().to_string(),
-            edition: about.basic.edition.to_string(),
-            name: about.extra.display_name.as_ref().map(|name| name.canonical_name().to_string()),
-            version: about.extra.version.clone(),
-            cfg: sorted(about.cfg_options.clone().into_iter().map(|atom| atom.to_string())),
-            env: sorted(Vec::from(about.env.clone())),
-            origin: match &about.basic.origin {
-                CrateOrigin::Lang(which) => format!("lang {which}"),
-                CrateOrigin::Local { name, .. } => format!("local {}", name.as_ref().map(ToString::to_string).unwrap_or_default()),
-                CrateOrigin::Library { name, .. } | CrateOrigin::Rustc { name } => format!("library {name}"),
-            },
-            kind: match about.basic.target_kind {
-                TargetKind::Bin => "bin",
-                TargetKind::Lib { is_proc_macro: false } => "lib",
-                TargetKind::Lib { is_proc_macro: true } => "proc-macro",
-                _ => "example",
-            }
-            .into(),
-            folder_of_macros: about.basic.proc_macro_cwd.to_string(),
-            uses,
-        }
-    }
-
     /// The package's folder, as cargo tells it to every crate.
     pub fn folder(&self) -> PathBuf {
         self.env.iter().find(|(name, _)| name == "CARGO_MANIFEST_DIR").map(|(_, folder)| folder.into()).unwrap_or_default()
@@ -160,6 +143,7 @@ impl CrateFacts {
         match self.kind.as_str() {
             "bin" => TargetKind::Bin,
             "example" => TargetKind::Example,
+            "test" => TargetKind::Test,
             _ => TargetKind::Lib { is_proc_macro: self.is_macros() },
         }
     }
@@ -199,37 +183,126 @@ fn workspace(options: &Options, features: &[String]) -> Result<ProjectWorkspace,
     ProjectWorkspace::load(manifest, &config, &|_| {}).map_err(|why| format!("{why:#}"))
 }
 
-/// The crates that end up in the program, out of all that cargo names: no
-/// tests, no build scripts, nothing that only a procedural macro uses.
-fn chosen(graph: &CrateGraphBuilder, roots: &[PathBuf], metadata: &Metadata) -> Result<Vec<CrateFacts>, String> {
-    let (name, source) = &metadata.program;
-    let root_of = |id: CrateBuilderId| files::key(&roots[graph[id].basic.root_file_id.index() as usize]);
-    let is_program = |id: &CrateBuilderId| root_of(*id) == files::key(source) && !matches!(graph[*id].basic.target_kind, TargetKind::Lib { .. });
-    let program: CrateBuilderId = graph.iter().find(is_program).ok_or_else(|| format!("`{name}` was not found: is {} missing?", source.display()))?;
+/// A crate of rust-analyzer's, built with `cfg(test)` or without.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Node {
+    id: CrateBuilderId,
+    is_test: bool,
+}
 
-    let mut ids: Vec<CrateBuilderId> = vec![program];
-    let mut places: FxHashMap<CrateBuilderId, u32> = FxHashMap::from_iter([(program, 0)]);
-    let mut facts: Vec<CrateFacts> = Vec::new();
-    while let Some(&id) = ids.get(facts.len()) {
-        let folder: PathBuf = folder_of(graph, id);
-        let names: Option<&FxHashSet<String>> = metadata.names.get(&folder);
-        let is_macro: bool = matches!(graph[id].basic.target_kind, TargetKind::Lib { is_proc_macro: true });
-        let mut uses: Vec<Use> = Vec::new();
-        for edge in &graph[id].basic.dependencies {
-            let name: String = edge.name.symbol().as_str().to_string();
-            let is_own_library: bool = folder_of(graph, edge.crate_id) == folder;
+/// Chooses the crates that end up in the programs, out of all that cargo names:
+/// no build scripts, nothing that only a procedural macro uses.
+struct Choice<'a> {
+    graph: &'a CrateGraphBuilder,
+    /// The file each crate begins with, by `root_file_id`.
+    roots: &'a [PathBuf],
+    metadata: &'a Metadata,
+}
+
+impl Choice<'_> {
+    /// `Crates::all` and `Crates::programs`.
+    fn crates(&self) -> Result<(Vec<CrateFacts>, Vec<u32>), String> {
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut places: FxHashMap<Node, u32> = FxHashMap::default();
+        let mut place_of = |node: Node, nodes: &mut Vec<Node>| {
+            *places.entry(node).or_insert_with(|| {
+                nodes.push(node);
+                nodes.len() as u32 - 1
+            })
+        };
+        let mut programs: Vec<u32> = Vec::new();
+        for program in &self.metadata.programs {
+            programs.push(place_of(self.node_of(program)?, &mut nodes));
+        }
+        let libraries: FxHashMap<PathBuf, CrateBuilderId> = self.graph.iter().filter(|id| self.is_library(*id)).map(|id| (folder_of(self.graph, id), id)).collect();
+        let mut facts: Vec<CrateFacts> = Vec::new();
+        while let Some(&node) = nodes.get(facts.len()) {
+            let uses = self.uses_of(node, &libraries).into_iter().map(|(name, id, is_prelude, is_from_rust)| Use { name, which: place_of(Node { id, is_test: false }, &mut nodes), is_prelude, is_from_rust });
+            facts.push(self.facts_of(node, uses.collect()));
+        }
+        Ok((facts, programs))
+    }
+
+    fn is_library(&self, id: CrateBuilderId) -> bool {
+        matches!(self.graph[id].basic.target_kind, TargetKind::Lib { .. })
+    }
+
+    fn root_of(&self, id: CrateBuilderId) -> &Path {
+        &self.roots[self.graph[id].basic.root_file_id.index() as usize]
+    }
+
+    fn node_of(&self, program: &RootCrate) -> Result<Node, String> {
+        let source: String = files::key(&program.source);
+        let is_it = |id: &CrateBuilderId| files::key(self.root_of(*id)) == source && self.is_library(*id) == (program.kind == Kind::Library);
+        let id: CrateBuilderId = self.graph.iter().find(is_it).ok_or_else(|| format!("`{}` was not found: is {} missing?", program.name, program.source.display()))?;
+        Ok(Node { id, is_test: program.is_test })
+    }
+
+    /// The crates that this one uses: by which name, and `Use::is_prelude` and
+    /// `Use::is_from_rust`.
+    fn uses_of(&self, node: Node, libraries: &FxHashMap<PathBuf, CrateBuilderId>) -> Vec<(String, CrateBuilderId, bool, bool)> {
+        let about = &self.graph[node.id].basic;
+        let is_macro: bool = about.target_kind.is_proc_macro();
+        let all = about.dependencies.iter().map(|edge| {
             let (is_prelude, is_from_rust) = flags_of(edge);
-            if is_from_rust || (!is_macro && names.is_none_or(|names| is_own_library || names.contains(&name))) {
-                let which: u32 = *places.entry(edge.crate_id).or_insert_with(|| {
-                    ids.push(edge.crate_id);
-                    ids.len() as u32 - 1
-                });
-                uses.push(Use { name, which, is_prelude, is_from_rust });
+            (edge.name.symbol().as_str().to_string(), edge.crate_id, is_prelude, is_from_rust)
+        });
+        let folder: PathBuf = folder_of(self.graph, node.id);
+        match self.metadata.uses.get(&folder).filter(|_| !is_macro) {
+            None => all.filter(|(.., is_from_rust)| *is_from_rust || !is_macro).collect(),
+            // rust-analyzer has what cargo names for the whole workspace.
+            Some(uses) => {
+                let is_own_library = |id: CrateBuilderId| !self.is_library(node.id) && folder_of(self.graph, id) == folder;
+                let used = uses.iter().filter(|one| node.is_test || !one.is_for_tests).filter_map(|one| Some((one.name.clone(), *libraries.get(&one.folder)?, true, false)));
+                all.filter(|(_, id, _, is_from_rust)| *is_from_rust || is_own_library(*id)).chain(used).collect()
             }
         }
-        facts.push(CrateFacts::of(graph, id, roots, uses));
     }
-    Ok(facts)
+
+    fn facts_of(&self, Node { id, is_test }: Node, uses: Vec<Use>) -> CrateFacts {
+        let about = &self.graph[id];
+        let folder: PathBuf = folder_of(self.graph, id);
+        let mut env: Vec<(String, String)> = Vec::from(about.env.clone());
+        if about.basic.target_kind == TargetKind::Test {
+            env.extend(self.metadata.env_of_tests(&folder));
+        }
+        CrateFacts {
+            root_file: self.root_of(id).display().to_string(),
+            edition: about.basic.edition.to_string(),
+            name: about.extra.display_name.as_ref().map(|name| name.canonical_name().to_string()),
+            version: about.extra.version.clone(),
+            cfg: self.cfg_of(id, &folder, is_test),
+            env: sorted(env),
+            origin: match &about.basic.origin {
+                CrateOrigin::Lang(which) => format!("lang {which}"),
+                CrateOrigin::Local { name, .. } => format!("local {}", name.as_ref().map(ToString::to_string).unwrap_or_default()),
+                CrateOrigin::Library { name, .. } | CrateOrigin::Rustc { name } => format!("library {name}"),
+            },
+            kind: match about.basic.target_kind {
+                TargetKind::Bin => "bin",
+                TargetKind::Test => "test",
+                TargetKind::Lib { is_proc_macro: false } => "lib",
+                TargetKind::Lib { is_proc_macro: true } => "proc-macro",
+                _ => "example",
+            }
+            .into(),
+            is_test,
+            folder_of_macros: about.basic.proc_macro_cwd.to_string(),
+            uses,
+        }
+    }
+
+    /// With the features cargo builds the package with. rust-analyzer turns on
+    /// those of the whole workspace.
+    fn cfg_of(&self, id: CrateBuilderId, folder: &Path, is_test: bool) -> Vec<String> {
+        let mut atoms: Vec<CfgAtom> = self.graph[id].cfg_options.clone().into_iter().collect();
+        if let Some(features) = self.metadata.features.get(folder) {
+            atoms.retain(|atom| !matches!(atom, CfgAtom::KeyValue { key, .. } if key.as_str() == "feature"));
+            atoms.extend(features.iter().map(|name| CfgAtom::KeyValue { key: Symbol::intern("feature"), value: Symbol::intern(name) }));
+        }
+        atoms.extend(is_test.then(|| CfgAtom::Flag(Symbol::intern("test"))));
+        sorted(atoms.into_iter().map(|atom| atom.to_string()))
+    }
 }
 
 fn folder_of(graph: &CrateGraphBuilder, id: CrateBuilderId) -> PathBuf {

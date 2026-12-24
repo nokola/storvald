@@ -124,11 +124,11 @@ fn member_folders(folder: &Path, manifest: &Table) -> Vec<PathBuf> {
 }
 
 /// The command that asks the program that runs live in the folder it is called
-/// in.
+/// in, or runs that project's tests.
 pub const LIVE: &str = "live";
 
 /// How `live` is written, for a call that is not.
-pub const LIVE_USAGE: &str = "storvald live \"<words>\", such as \"status\" or \"press save, wait 0.5, page\"";
+pub const LIVE_USAGE: &str = "storvald live \"<words>\", such as \"status\", \"press save, wait 0.5, page\" or \"test\"";
 
 /// What Rinko answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,17 +140,27 @@ pub struct Answered {
     pub is_done: bool,
 }
 
-/// Hands `words` to `rinko ask`, in the folder this command works in.
+/// Hands `words` to `rinko ask`, in the folder this command works in, or runs
+/// the tests there: `test`, or `test <part of a name>`.
 ///
 /// Returns why Rinko could not be asked.
 pub fn ask_live(words: &[String]) -> Result<Answered, String> {
     let rinko: PathBuf = find_rinko(None, Some(&data_folder())).ok_or("Rinko, which runs a program live, is not on this PC.")?;
     let mut command: Command = Command::new(&rinko);
-    command.arg("ask").args(words).stdin(Stdio::null());
+    command.args(rinko_arguments(words)).stdin(Stdio::null());
     without_window(&mut command);
     let output = command.output().map_err(|why| format!("{}: {why}", rinko.display()))?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     Ok(Answered { said: text(&output.stdout), trouble: text(&output.stderr), is_done: output.status.success() })
+}
+
+fn rinko_arguments(words: &[String]) -> Vec<String> {
+    let each_word: Vec<&str> = words.iter().flat_map(|part| part.split_whitespace()).collect();
+    let (first, rest): (&[&str], &[&str]) = match each_word.split_first() {
+        Some((&"test", part_of_name)) => (&["test", "--once"], part_of_name),
+        _ => return ["ask".to_string()].into_iter().chain(words.iter().cloned()).collect(),
+    };
+    first.iter().chain(rest).map(|word| word.to_string()).collect()
 }
 
 /// The file of Rinko on this PC: the one `RINKO_VARIABLE` names, the one built in
@@ -214,6 +224,15 @@ mod tests {
         assert_eq!(program_in("workspace", &app), found("app", "game"));
         let two: Vec<(&str, &str)> = app.into_iter().chain([("crates/tool/Cargo.toml", "[package]\nname = \"tool\"\n"), ("crates/tool/src/main.rs", "")]).collect();
         assert_eq!(program_in("two_members", &two), None);
+    }
+
+    #[test]
+    fn tests_run_without_a_program_to_ask() {
+        let arguments = |words: &[&str]| rinko_arguments(&words.iter().map(|word| word.to_string()).collect::<Vec<String>>());
+        assert_eq!(arguments(&["test"]), ["test", "--once"]);
+        assert_eq!(arguments(&["test save"]), ["test", "--once", "save"]);
+        assert_eq!(arguments(&["test", "save"]), ["test", "--once", "save"]);
+        assert_eq!(arguments(&["press test, page"]), ["ask", "press test, page"]);
     }
 
     #[test]

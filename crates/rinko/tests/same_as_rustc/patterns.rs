@@ -27,6 +27,7 @@ struct Deep {
 }
 
 fn main() {
+    set_as_parts();
     for number in [-5, 0, 1, 2, 3, 7, 9, 10, 11, 100, i32::MAX] {
         println!("{number}: {} {}", numbers(number), overlapping(number));
     }
@@ -281,4 +282,20 @@ fn moved_by_guard(value: Option<String>, least: usize) -> String {
         Some(text) => text,
         None => String::new(),
     }
+}
+
+/// `(a, b) = …` for a reference too, not only for numbers.
+fn set_as_parts() {
+    let (mut above, mut above_len) = ("", 0);
+    for line in ["fn", "let a", "if"] {
+        println!("{above:?} {above_len} {}", &above[..above_len]);
+        (above, above_len) = (line, line.len());
+    }
+    let mut numbers = [1, 2, 3];
+    let (mut first, mut rest): (&mut i32, &mut [i32]) = numbers.split_first_mut().unwrap();
+    *first += 10;
+    (first, rest) = rest.split_first_mut().unwrap();
+    *first += 20;
+    rest[0] += 30;
+    println!("{numbers:?}");
 }

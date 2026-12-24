@@ -13,12 +13,12 @@ use std::{env, io, mem, process, thread};
 
 use crate::encode::{read_frame, write_frame};
 use crate::loader::Program;
-use crate::message::{Asked, Change, FromPlayer, Panic, ToPlayer, WHERE, greeting};
+use crate::message::{Asked, Change, FromPlayer, Panic, ToPlayer, WHERE, end_of_output, greeting};
 use crate::stop::Why;
 use crate::{panics, stop};
 
 /// What rustc's own `main` ends with after a panic.
-const PANICKED_CODE: i32 = 101;
+pub const PANICKED_CODE: i32 = 101;
 
 /// How long live code may take to stop when the program is asked to end.
 const TIME_TO_STOP: Duration = Duration::from_secs(1);
@@ -30,6 +30,10 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// The thread that reads messages also works out constants, which can be
 /// large arrays on its stack. As large as a main thread's on Linux and macOS.
 const READER_STACK_BYTES: usize = 8 << 20;
+
+/// How much stack a test gets. Live code takes more of it than rustc's, and
+/// std gives a thread 2 MB.
+const TEST_STACK_BYTES: usize = 8 << 20;
 
 /// This program's tie to Rinko. A copy is the same tie.
 #[derive(Clone)]
@@ -55,6 +59,12 @@ struct Shared {
     news: Condvar,
 }
 
+/// What the main thread is asked to run.
+enum Wanted {
+    Run(String),
+    Test { number: u32, name: String, thread: String },
+}
+
 #[derive(Default)]
 struct State {
     /// Set by a program with frames: a change waits until it calls
@@ -65,7 +75,9 @@ struct State {
     waiting_since: Option<Instant>,
     /// A change went in at once while what runs now had no frames.
     has_new_code: bool,
-    runs: VecDeque<String>,
+    /// The function that ran last, or runs: the program's `main`.
+    main: Option<String>,
+    runs: VecDeque<Wanted>,
     asks: VecDeque<Asked>,
     is_running: bool,
     last_code: i32,
@@ -75,12 +87,15 @@ struct State {
 /// Ties this program to the Rinko that started it. `None`: Rinko did not
 /// start it, or no longer listens.
 ///
-/// The first call does it. Every later one, from anywhere, gives the same
-/// player.
+/// The first call does it, and is to be made before the program has a second
+/// thread. Every later one, from anywhere, gives the same player.
 pub fn connect() -> Option<Player> {
     static PLAYER: OnceLock<Option<Player>> = OnceLock::new();
     PLAYER.get_or_init(|| {
         let address: String = env::var(WHERE).ok()?;
+        // Programs that this one starts are not Rinko's.
+        // SAFETY: no other thread is there to look at the environment.
+        unsafe { env::remove_var(WHERE) };
         Player::connect_to(&address).inspect_err(|error| eprintln!("This program can't reach Rinko: {error}")).ok()
     }).clone()
 }
@@ -119,7 +134,7 @@ impl Player {
     /// asked for.
     pub fn apply_waiting(&self) -> Applied {
         stop::this_is_the_main_thread();
-        let (changes, runs, shall_quit, mut has_new_code): (Vec<Change>, VecDeque<String>, bool, bool) = {
+        let (changes, runs, shall_quit, mut has_new_code): (Vec<Change>, VecDeque<Wanted>, bool, bool) = {
             let mut state = self.state();
             // What was to be stopped has ended: it ran on this thread. While
             // the state is ours, so that nobody asks again for this change.
@@ -130,8 +145,8 @@ impl Player {
         for change in changes {
             has_new_code |= self.apply(change);
         }
-        for name in &runs {
-            self.run(name);
+        for wanted in runs {
+            self.run_wanted(wanted);
         }
         Applied { has_new_code, shall_quit }
     }
@@ -161,16 +176,16 @@ impl Player {
     pub fn serve(&self) -> i32 {
         stop::this_is_the_main_thread();
         loop {
-            let name: String = {
+            let wanted: Option<Wanted> = {
                 let mut state = self.news_while(|state| state.runs.is_empty() && !state.shall_quit);
                 if state.shall_quit {
                     return state.last_code;
                 }
                 state.is_running = true;
                 state.has_new_code = false;
-                state.runs.pop_front().unwrap_or_default()
+                state.runs.pop_front()
             };
-            let code: i32 = self.run(&name);
+            let code: i32 = wanted.map_or(0, |wanted| self.run_wanted(wanted));
             let changes: Vec<Change> = {
                 let mut state = self.state();
                 (state.is_running, state.last_code) = (false, code);
@@ -194,6 +209,20 @@ impl Player {
         }
     }
 
+    // ---- a program that starts itself
+
+    /// The live function that ran last, or runs. `None`: only tests did.
+    pub(crate) fn main(&self) -> Option<String> {
+        self.state().main.clone()
+    }
+
+    /// All code that is in, when more than `count` changes went in: how many,
+    /// and the code as one change.
+    pub(crate) fn code_after(&self, count: u64) -> Option<(u64, Change)> {
+        let program = self.program();
+        (program.change_count() > count).then(|| (program.change_count(), program.whole()))
+    }
+
     // ---- both
 
     fn read_messages(&self, mut from_rinko: TcpStream) {
@@ -201,7 +230,10 @@ impl Player {
         while let Some(message) = self.next_message(&mut from_rinko) {
             match message {
                 ToPlayer::Change(change) => self.take_change(change),
-                ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(name)),
+                ToPlayer::Run { name } => self.change_state(|state| state.runs.push_back(Wanted::Run(name))),
+                ToPlayer::Test { number, name, thread } => self.change_state(|state| state.runs.push_back(Wanted::Test { number, name, thread })),
+                // It stands in a file alone.
+                ToPlayer::Tests(_) => {}
                 ToPlayer::Stop => self.stop(),
                 // One that comes before the program has frames waits for them.
                 ToPlayer::Ask(asked) => self.change_state(|state| state.asks.push_back(asked)),
@@ -301,30 +333,42 @@ impl Player {
         Ok(())
     }
 
+    fn run_wanted(&self, wanted: Wanted) -> i32 {
+        match wanted {
+            Wanted::Run(name) => self.run(&name),
+            Wanted::Test { number, name, thread } => self.test(number, &name, thread),
+        }
+    }
+
     /// Runs a live function to its end and answers. Returns the exit code.
     fn run(&self, name: &str) -> i32 {
+        self.state().main = Some(name.to_owned());
         let address: Option<usize> = self.program().function(name);
-        let ended = address.map(|address| {
-            // SAFETY: Rinko asks only for functions of this shape.
-            let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
-            panic::catch_unwind(AssertUnwindSafe(|| function()))
-        });
+        let ended = address.map(call);
         stop::clear();
         // What it printed is there before the answer is.
         _ = io::stdout().flush();
         let (code, panicked) = match ended {
             Some(Ok(code)) => (code, false),
-            Some(Err(payload)) => {
-                // Dropping it could panic again.
-                mem::forget(payload);
-                (PANICKED_CODE, true)
-            }
+            Some(Err(_)) => (PANICKED_CODE, true),
             None => {
-                self.tell(FromPlayer::Panicked(Panic { message: format!("there is no live function `{name}`"), ..Panic::default() }));
+                self.tell(FromPlayer::Panicked(no_function(name)));
                 (PANICKED_CODE, true)
             }
         };
         self.tell(FromPlayer::Finished { name: name.to_owned(), code, panicked });
+        code
+    }
+
+    /// The same on a new thread, for a test.
+    fn test(&self, number: u32, name: &str, thread: String) -> i32 {
+        let address: Option<usize> = self.program().function(name);
+        let ended: Result<i32, Panic> = address.map_or_else(|| Err(no_function(name)), |address| call_on_thread(address, thread));
+        let mut out = io::stdout().lock();
+        _ = out.write_all(end_of_output(number).as_bytes()).and_then(|()| out.flush());
+        drop(out);
+        let (code, panic) = ended.map_or_else(|panic| (PANICKED_CODE, Some(panic)), |code| (code, None));
+        self.tell(FromPlayer::Tested { number, code, panic });
         code
     }
 
@@ -357,4 +401,24 @@ impl Player {
             wake();
         }
     }
+}
+
+/// Calls a live function `extern "C" fn() -> i32`. An error: what ended it.
+fn call(address: usize) -> Result<i32, Panic> {
+    // SAFETY: Rinko asks only for functions of this shape.
+    let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
+    panic::catch_unwind(AssertUnwindSafe(|| function())).map_err(panics::of_payload)
+}
+
+/// `call` on a new thread with this name, for a test.
+pub fn call_on_thread(address: usize, name: String) -> Result<i32, Panic> {
+    match thread::Builder::new().name(name).stack_size(TEST_STACK_BYTES).spawn(move || call(address)) {
+        // An error: a thread-local panicked as it was dropped.
+        Ok(running) => running.join().unwrap_or_else(|_| Err(Panic::default())),
+        Err(why) => Err(Panic { message: format!("the test got no thread: {why}"), ..Panic::default() }),
+    }
+}
+
+pub fn no_function(name: &str) -> Panic {
+    Panic { message: format!("there is no live function `{name}`"), ..Panic::default() }
 }

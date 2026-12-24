@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 use rustc_type_ir::fast_reject::{TreatParams, simplify_type};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
-use super::{World, source};
+use super::World;
 use crate::refusal::Refusal;
 
 #[derive(Default)]
@@ -69,7 +69,7 @@ impl<'db> World<'db> {
 
     pub fn resolve_static(&self, id: StaticId) -> Result<ResolvedStatic, Refusal> {
         if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
-            let name: String = source::link_name(&id.lookup(self.db).source(self.db).value);
+            let name: String = self.link_name(id.krate(self.db), &id.lookup(self.db).source(self.db).value);
             if self.is_live(id.krate(self.db))
                 && let Some(live) = self.exported_static(&name)
             {

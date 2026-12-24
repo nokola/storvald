@@ -9,17 +9,23 @@
 //! changes in the middle of a frame. Any other lets it run everything:
 //!
 //! ```no_run
-//! let player = rinko_player::connect().expect("Rinko starts this program");
-//! std::process::exit(player.serve());
+//! let code = match rinko_player::connect() {
+//!     Some(player) => player.serve(),
+//!     None => rinko_player::run_alone().expect("Rinko starts this program"),
+//! };
+//! std::process::exit(code);
 //! ```
 //!
-//! What a library calls is here at the root: `connect`, `Player`, `Applied`,
-//! `Asked`, `last_panic` and `Panic`. All of it stays as it is, because Rinko
+//! What a library calls is here at the root: `connect`, `run_alone`, `Player`,
+//! `Applied`, `Asked`, `last_panic` and `Panic`. All of it stays as it is, because Rinko
 //! puts the crate it brings along in the place of the project's: a library made
 //! years ago runs with the newest one. The modules are for Rinko, and change
 //! with it.
 
+pub mod allocator;
+pub mod alone;
 mod calls;
+mod chosen;
 mod cleanup;
 pub mod compiled;
 mod connection;
@@ -29,6 +35,8 @@ mod links;
 mod loader;
 mod memory;
 pub mod message;
+mod missing;
+mod own_start;
 mod panics;
 mod regions;
 mod slots;
@@ -38,6 +46,7 @@ mod test_code;
 mod threads;
 mod unwind;
 
+pub use alone::run_alone;
 pub use connection::{Applied, Player, connect};
 pub use message::{Asked, Panic};
 pub use panics::last_panic;

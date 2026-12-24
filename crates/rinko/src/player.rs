@@ -1,6 +1,6 @@
 //! The program live code runs in, seen from Rinko: starts it, and talks to it.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus};
@@ -77,6 +77,12 @@ impl Player {
         write_frame(&mut self.to, message)
     }
 
+    /// Sends a message that `write_frame` has written already: for several
+    /// players that get the same.
+    pub fn send_frame(&mut self, frame: &[u8]) -> io::Result<()> {
+        self.to.write_all(frame)
+    }
+
     pub fn change(&mut self, change: Change) -> io::Result<()> {
         self.send(&ToPlayer::Change(change))
     }
@@ -97,6 +103,11 @@ impl Player {
             }
             thread::sleep(Duration::from_millis(5));
         }
+        self.kill();
+    }
+
+    /// Ends the program at once.
+    pub fn kill(self) {
         let _ = self.child.lock().unwrap().kill();
     }
 }

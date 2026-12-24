@@ -1,6 +1,8 @@
 //! A session's news and asks as JSON, one a line: for a program that runs
 //! Rinko, in whatever language.
 
+use std::path::PathBuf;
+
 use rinko_player::message::Panic;
 use serde_json::{Value, json};
 
@@ -24,12 +26,12 @@ pub fn line_of(news: &News) -> String {
     value.to_string()
 }
 
-fn of_mistake(mistake: &Mistake) -> Value {
+pub fn of_mistake(mistake: &Mistake) -> Value {
     let Mistake { file, line, column, text, function, is_limit } = mistake;
     json!({ "file": file.display().to_string(), "line": line, "column": column, "text": text, "function": function, "is_limit": is_limit })
 }
 
-fn of_panic(panic: &Panic) -> Value {
+pub fn of_panic(panic: &Panic) -> Value {
     let calls: Vec<Value> = panic.calls.iter().map(|(name, file, line)| json!({ "name": name, "file": file, "line": line })).collect();
     json!({ "message": panic.message, "file": panic.file, "line": panic.line, "calls": calls })
 }
@@ -44,8 +46,14 @@ pub fn ask_of(line: &str) -> Option<Ask> {
         Some("quit") => return Some(Ask::Quit),
         _ => {}
     }
+    let (file, text) = set_text_of(&value)?;
+    Some(Ask::SetText { file, text })
+}
+
+/// The file and the text of `{"set_text":{"file":"src/main.rs","text":"…"}}`.
+pub fn set_text_of(value: &Value) -> Option<(PathBuf, String)> {
     let set: &Value = value.get("set_text")?;
-    Some(Ask::SetText { file: set["file"].as_str()?.into(), text: set["text"].as_str()?.to_string() })
+    Some((set["file"].as_str()?.into(), set["text"].as_str()?.to_string()))
 }
 
 #[cfg(test)]

@@ -33,6 +33,7 @@ pub(crate) fn steps<'db>(world: &World<'db>, instance: &Instance<'db>) -> Result
         What::CallThroughTable { id, .. } | What::WithoutLocation(id) => write.call_as_is(id, instance.args),
         What::SelfByAddress(id) => write.self_by_address(id, instance.args),
         What::Main(id) => write.main(id, instance.args)?,
+        What::Allocator(id) => write.allocator(id)?,
         What::Function(_) | What::Closure(_) | What::Poll(_) | What::Const(_) | What::Static(_) | What::Promoted { .. } => {
             return Err(Refusal::anywhere(format!("`{}`: a function without its steps", world.name(instance))));
         }

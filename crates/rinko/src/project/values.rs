@@ -10,7 +10,8 @@ use vfs::FileId;
 
 use super::convert::{self, Edit, GiveUp, OLD_MODULE, Plan};
 use super::made::{Redo, Round};
-use super::{Project, db_text};
+use super::Project;
+use super::sources::db_text;
 use crate::refusal::caught;
 use crate::world::{Instance, What};
 
@@ -41,9 +42,9 @@ impl Project {
         if changed.is_empty() {
             return None;
         }
-        let plan = self.in_world(|world| {
+        let plan = self.sources.in_world(|world| {
             let boxed: Vec<_> = self.made.boxed().collect();
-            let edit = Edit { world, before: self.made.types(), now: round.types(), live: &self.loaded.live, takers: &self.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, paths: &self.paths };
+            let edit = Edit { world, before: self.made.types(), now: round.types(), live: &self.sources.loaded.live, takers: &self.sources.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, paths: &self.paths };
             or_give_up(|| Plan::make(&edit))
         });
         Some(Planned { changed, plan })
@@ -65,12 +66,12 @@ impl Project {
 
     /// Makes the code of the added source, and takes the source away again.
     fn carry_out(&mut self, plan: &Plan, change: &mut Change) -> Result<(), GiveUp> {
-        let texts: FxHashMap<FileId, String> = plan.added.iter().map(|one| (one.file, db_text(&self.loaded.db, one.file).to_string())).collect();
+        let texts: FxHashMap<FileId, String> = plan.added.iter().map(|one| (one.file, db_text(&self.sources.loaded.db, one.file).to_string())).collect();
         let mut with_added: FxHashMap<FileId, String> = texts.clone();
         plan.write_into(&mut with_added);
-        set_texts(&mut self.loaded.db, with_added);
+        set_texts(&mut self.sources.loaded.db, with_added);
         let made = or_give_up(|| self.make_converters(plan));
-        set_texts(&mut self.loaded.db, texts);
+        set_texts(&mut self.sources.loaded.db, texts);
 
         let (round, names) = made?;
         // Not kept: no later code has to do with it.
@@ -83,7 +84,7 @@ impl Project {
 
     /// The code of the plan's functions, and the names to call them by.
     fn make_converters(&self, plan: &Plan) -> Result<(Round, Vec<String>), GiveUp> {
-        let db = &self.loaded.db;
+        let db = &self.sources.loaded.db;
         let find = |(krate, name): &(base_db::Crate, &str)| {
             let root = hir::Crate::from(*krate).root_module(db);
             let within = root.children(db).find(|module| module.name(db).is_some_and(|name| name.as_str() == OLD_MODULE))?;
@@ -94,18 +95,18 @@ impl Project {
         };
         let found: Option<Vec<FunctionId>> = plan.calls.iter().map(find).collect();
         let roots: Vec<Instance<'_>> = found.ok_or_else(|| GiveUp::new("the source Rinko added is not there"))?.into_iter().map(|id| Instance { what: What::Main(id), args: GenericArgs::empty() }).collect();
-        let round: Round = self.round(&roots, &Redo::Nothing, &FxHashMap::default());
+        let round: Round = self.sources.round(&self.made, &roots, &Redo::Nothing, &FxHashMap::default(), true);
         if let Some(failed) = round.failed.iter().find(|failed| failed.is_live) {
             return Err(GiveUp::new(format!("`{}`: {}", failed.name, failed.why)));
         }
         plan.check(round.types())?;
-        let names: Vec<String> = self.in_world(|world| roots.iter().map(|root| world.name(root)).collect());
+        let names: Vec<String> = self.sources.in_world(|world| roots.iter().map(|root| world.name(root)).collect());
         Ok((round, names))
     }
 
     /// Learns which types the crate that runs the program may hold.
     pub(super) fn note_held(&mut self) {
-        self.held = self.in_world(|world| convert::held_by(world, &self.loaded.live, &self.loaded.takers));
+        self.held = self.sources.in_world(|world| convert::held_by(world, &self.sources.loaded.live, &self.sources.loaded.takers));
     }
 }
 

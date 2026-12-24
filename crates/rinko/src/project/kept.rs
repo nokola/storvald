@@ -88,9 +88,9 @@ pub fn maker_of(options: &Options) -> u64 {
 }
 
 fn asked(options: &Options) -> u64 {
-    let Options { folder, program, features, cargo_args } = options;
+    let Options { purpose, folder, program, packages, features, cargo_args } = options;
     let mut number: DefaultHasher = DefaultHasher::new();
-    (std::path::absolute(folder).ok(), program, features, cargo_args).hash(&mut number);
+    (purpose, std::path::absolute(folder).ok(), program, packages, features, cargo_args).hash(&mut number);
     number.finish()
 }
 

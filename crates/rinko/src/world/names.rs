@@ -19,7 +19,7 @@ use rustc_type_ir::inherent::GenericArgs as _;
 
 use super::places::Places;
 use super::spell::{Speller, Spelling};
-use super::{Instance, What, World};
+use super::{Instance, What, World, own_crates};
 
 #[derive(Default)]
 pub(super) struct Names<'db> {
@@ -56,6 +56,7 @@ impl<'db> World<'db> {
             What::WithoutLocation(id) => spelled(&|to| to.function(id, args)) + " without location",
             What::SelfByAddress(id) => spelled(&|to| to.function(id, args)) + " of `self` by address",
             What::Main(id) => format!("run {}", spelled(&|to| to.function(id, args))),
+            What::Allocator(id) => format!("allocator {}", self.static_name(id)),
             What::Constructor(variant) => format!("make {}", spelled(&|to| to.variant(variant, args))),
             What::Drop(ty) => format!("drop `{}`", self.type_name(ty)),
             What::DropParts(ty) => format!("drop the parts of `{}`", self.type_name(ty)),
@@ -139,21 +140,18 @@ impl<'db> World<'db> {
     /// program can have two versions of one crate. `symbols::write_names`
     /// names compiled functions the same way.
     pub fn crate_name(&self, krate: Crate) -> String {
-        let (about, extra) = (krate.data(self.db), krate.extra_data(self.db));
+        if let Some(own) = self.own_names.get(&krate) {
+            return own.clone();
+        }
         let name: String = self.short_crate_name(krate);
-        if about.origin.is_lang() {
-            return name;
+        match krate.data(self.db).origin.is_lang() {
+            true => name,
+            false => format!("{name}@{}", krate.extra_data(self.db).version.as_deref().unwrap_or("?")),
         }
-        if !self.is_live(krate) {
-            return format!("{name}@{}", extra.version.as_deref().unwrap_or("?"));
-        }
-        // A package's program and its library may have one name.
-        let is_library: bool = matches!(about.target_kind, base_db::TargetKind::Lib { .. });
-        if !is_library && self.twice_named.contains(&name) { format!("{name} program") } else { name }
     }
 
     pub(super) fn short_crate_name(&self, krate: Crate) -> String {
-        krate.extra_data(self.db).display_name.as_ref().map_or_else(|| "unnamed".to_string(), |it| it.crate_name().to_string().replace('-', "_"))
+        own_crates::short_name(self.db, krate)
     }
 
     /// How many type arguments an item takes, with the ones of what it is in.

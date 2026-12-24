@@ -10,8 +10,8 @@ mod code;
 #[cfg(all(test, target_arch = "x86_64"))]
 pub mod tests;
 
-use std::alloc::{self, Layout};
-use std::collections::{HashMap, HashSet};
+use std::alloc::{self, GlobalAlloc, Layout};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,7 +22,7 @@ use crate::memory::Memory;
 use crate::message::{Change, Data, Function, Panic, Target};
 use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
-use crate::{calls, links, panics};
+use crate::{allocator, calls, links, missing, panics};
 
 use choice::{Choice, ChosenData, Known, room_bytes};
 use code::{Code, PlacedFunction};
@@ -32,6 +32,9 @@ pub struct Program {
     regions: Regions,
     slots: Slots,
     known: Known,
+    /// Of all changes so far.
+    libraries: BTreeSet<String>,
+    change_count: u64,
 }
 
 /// Where everything of a change goes, before it is in use.
@@ -55,7 +58,7 @@ struct Places {
 impl Program {
     pub fn new() -> Result<Program, String> {
         let memory: Memory = Memory::reserve()?;
-        Ok(Program { regions: Regions::new(&memory), memory, slots: Slots::default(), known: Known::default() })
+        Ok(Program { regions: Regions::new(&memory), memory, slots: Slots::default(), known: Known::default(), libraries: BTreeSet::new(), change_count: 0 })
     }
 
     /// The fixed address of a live function.
@@ -63,10 +66,45 @@ impl Program {
         self.slots.address_of(name)
     }
 
+    /// How many changes went in.
+    pub fn change_count(&self) -> u64 {
+        self.change_count
+    }
+
+    /// All that is in, as one change for another program.
+    pub fn whole(&self) -> Change {
+        Change { libraries: self.libraries.iter().cloned().collect(), ..self.known.whole() }
+    }
+
     /// On an error nothing has changed: the text says why.
-    pub fn apply(&mut self, change: Change) -> Result<(), String> {
+    pub fn apply(&mut self, mut change: Change) -> Result<(), String> {
+        let allocator: Option<String> = change.allocator.take();
+        self.put_in(change)?;
+        match allocator {
+            Some(name) => self.use_allocator(&name),
+            None => {
+                allocator::stay_with_system();
+                Ok(())
+            }
+        }
+    }
+
+    fn use_allocator(&self, name: &str) -> Result<(), String> {
+        let write: usize = self.function(name).ok_or_else(|| format!("there is no live function `{name}`"))?;
+        let mut own: Option<&'static dyn GlobalAlloc> = None;
+        // SAFETY: Rinko names only a function of this shape here. A reference
+        // looks the same with and without the `Option`.
+        unsafe { mem::transmute::<usize, extern "C-unwind" fn(*mut Option<&'static dyn GlobalAlloc>)>(write)(&raw mut own) };
+        allocator::use_live(own.ok_or_else(|| format!("`{name}` gives no allocator"))?)
+    }
+
+    fn put_in(&mut self, change: Change) -> Result<(), String> {
         // A library that is not there is missed when a function of it is.
-        change.libraries.iter().for_each(|name| _ = links::load_library(name));
+        for name in &change.libraries {
+            if self.libraries.insert(name.clone()) {
+                links::load_library(name);
+            }
+        }
         let mut choice: Choice = self.known.choose(change)?;
         self.free_old_code(&mut choice);
         let early: HashSet<String> = self.early_functions(&choice);
@@ -86,6 +124,7 @@ impl Program {
         let ended: Result<(), String> = self.place_code(&choice, &places).and_then(|functions| {
             let values: Vec<Vec<u8>> = self.make_values(&choice.data, &places)?;
             self.put_in_use(choice, &places, functions, values);
+            self.change_count += 1;
             Ok(())
         });
         // On an error too: they lead to code that is not in use now.
@@ -108,7 +147,7 @@ impl Program {
 
     /// Finds everything outside of live code that the change names, or an
     /// `early` function that gets a copy. A name that is nowhere refuses the
-    /// change before it has taken any memory.
+    /// change before it has taken any memory, but for a C function's.
     fn outside_of(&self, choice: &Choice, early: &HashSet<String>) -> Result<HashMap<Target, Found>, String> {
         let data: HashSet<&str> = choice.data.iter().map(|data| data.message.name.as_str()).collect();
         let mut outside: HashMap<Target, Found> = HashMap::new();
@@ -126,7 +165,8 @@ impl Program {
                 Target::Function(name) => (None, "live function", name),
                 Target::Data(name) => (None, "live data", name),
                 Target::Compiled(name) => (links::find_compiled(name), "compiled function or static", name),
-                Target::Foreign(name) => (links::find_foreign(name), "function in the system's libraries", name),
+                Target::Foreign(name) => (links::find_foreign(name).or_else(|| Some(Found { address: missing::stand_in_for(name)?, is_function: true })), "function in the system's libraries", name),
+                Target::ForeignStatic(name) => (links::find_foreign(name), "static in the system's libraries", name),
             };
             outside.insert(link.to.clone(), found.ok_or_else(|| format!("there is no {what} `{name}`"))?);
         }
@@ -180,7 +220,7 @@ impl Program {
         let address: Option<usize> = match target {
             Target::Function(name) => places.early.get(name).filter(|_| is_early).or_else(|| places.slots.get(name)).map(|slot| slot.address).or_else(|| self.slots.address_of(name)),
             Target::Data(name) => places.data.get(name).copied().or_else(|| self.known.data.get(name).map(|placed| placed.address)),
-            Target::Compiled(_) | Target::Foreign(_) => return places.outside.get(target).copied().ok_or_else(|| format!("{target:?} was not looked for")),
+            Target::Compiled(_) | Target::Foreign(_) | Target::ForeignStatic(_) => return places.outside.get(target).copied().ok_or_else(|| format!("{target:?} was not looked for")),
         };
         Ok(Found { address: address.ok_or_else(|| format!("there is no live {target:?}"))?, is_function: matches!(target, Target::Function(_)) })
     }

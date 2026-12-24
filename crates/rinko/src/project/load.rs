@@ -1,17 +1,17 @@
 //! Reads a project into rust-analyzer's database.
 //!
 //! Follows `load-cargo` of rust-analyzer (MIT or Apache-2.0), but takes only
-//! the crates the program is made of (`crates`).
+//! the crates the programs are made of (`crates`).
 
 use std::path::{Path, PathBuf};
 
-use base_db::{Crate, CrateBuilderId, CrateGraphBuilder, CrateOrigin, CrateWorkspaceData, DependencyBuilder, EditionedFileId, Env, ProcMacroLoadingError, SourceDatabase, TargetKind};
+use base_db::{Crate, CrateBuilderId, CrateDisplayName, CrateGraphBuilder, CrateName, CrateOrigin, CrateWorkspaceData, DependencyBuilder, EditionedFileId, Env, ProcMacroLoadingError, SourceDatabase, TargetKind};
 use cfg::{CfgAtom, CfgDiff, CfgOptions};
 use hir_expand::proc_macro::ProcMacrosBuilder;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use intern::Symbol;
 use proc_macro_api::client::ProcMacroClient;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::plumbing::ZalsaDatabase as _;
 use semver::Version;
 use span::Edition;
@@ -21,9 +21,10 @@ use vfs::FileId;
 use super::convert::Taker;
 use super::crates::{CrateFacts, Crates, atom_of};
 use super::files::{self, Files, Folder, Known, Texts};
-use super::metadata::Metadata;
+use super::metadata::{Metadata, Purpose};
 use super::scripts::Prepared;
 use crate::layouts;
+use crate::world::is_tested;
 
 pub struct Loaded {
     pub db: RootDatabase,
@@ -32,9 +33,12 @@ pub struct Loaded {
     pub files: Files,
     /// Where the live crates have their source.
     pub live_folders: Vec<Folder>,
-    /// The crate with `main`.
-    pub program: Crate,
-    /// The crates Rinko makes everything of, by their folder and kind.
+    /// The crate that everything is seen from: the program, or an empty crate
+    /// that uses all programs.
+    pub root: Crate,
+    /// Those of `Metadata::programs`, in its order.
+    pub programs: Vec<Crate>,
+    /// The crates Rinko makes everything of.
     pub live: Vec<Crate>,
     pub takers: Vec<Taker>,
     /// Runs procedural macros as long as it is held.
@@ -49,7 +53,8 @@ pub struct Loaded {
 /// beside the project's.
 pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
     let roots: Vec<FileId> = crates.all.iter().map(|one| files.add(Path::new(&one.root_file), false)).collect();
-    let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.names.contains_key(&one.folder())).collect(), metadata, prepared };
+    let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.own_dir().join("all_tests.rs"), true));
+    let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, empty };
     let folders: Vec<Folder> = source.folders();
     let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().map(|one| (one.folder(), source.env_of(one))).collect();
     let Texts { texts, no_texts } = files::read(&folders, known, |path| {
@@ -73,6 +78,7 @@ pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &
     }
     let layout_types: Option<FileId> = layout_types.map(|path| files.add(path, false));
     found.extend(layout_types.map(|id| (id, layouts::TYPES.to_string())));
+    found.extend(empty.map(|id| (id, String::new())));
     change.set_roots(files.source_roots());
     for (id, text) in found {
         // To rust-analyzer the same text is a new one too.
@@ -88,10 +94,12 @@ pub fn load(mut db: RootDatabase, mut files: Files, crates: &Crates, metadata: &
     db.enable_proc_attr_macros();
     db.apply_change(change);
 
-    let (program, live, takers) = source.find_in(&db);
-    let layout_types: Option<Crate> = layout_types.and_then(|file| base_db::all_crates(&db).iter().copied().find(|krate| krate.data(&db).root_file_id == file));
+    let Found { programs, live, takers } = source.find_in(&db);
+    let of_file = |file: FileId| base_db::all_crates(&db).iter().copied().find(|krate| krate.data(&db).root_file_id == file);
+    let root: Crate = empty.map_or(programs.first().copied(), of_file).ok_or("the project has no program")?;
+    let layout_types: Option<Crate> = layout_types.and_then(of_file);
     let live_folders: Vec<Folder> = folders.into_iter().filter(|folder| folder.is_live).collect();
-    Ok(Loaded { db, layout_types, files, live_folders, program, live, takers, _macros: macros })
+    Ok(Loaded { db, layout_types, files, live_folders, root, programs, live, takers, _macros: macros })
 }
 
 impl Loaded {
@@ -126,6 +134,15 @@ struct Source<'a> {
     is_live: Vec<bool>,
     metadata: &'a Metadata,
     prepared: &'a Prepared,
+    /// The file of the crate that uses all programs, where there is one.
+    empty: Option<FileId>,
+}
+
+/// The project's crates in the database.
+struct Found {
+    programs: Vec<Crate>,
+    live: Vec<Crate>,
+    takers: Vec<Taker>,
 }
 
 impl Source<'_> {
@@ -150,11 +167,14 @@ impl Source<'_> {
             }
             folders.push(Folder { path: if is_live || !source.starts_with(&folder) { source } else { folder.clone() }, is_live, has_any_text: false, is_fixed: !self.metadata.is_own(&folder) });
         }
+        // Every file in `tests/` is a crate of its own.
+        let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
+        folders.retain(|folder| seen.insert(folder.path.clone()));
         folders
     }
 
-    /// The crates as rust-analyzer takes them, and one of the file
-    /// `layout_types`, which uses the standard library alone.
+    /// The crates as rust-analyzer takes them, and those of Rinko's own: one of
+    /// the file `layout_types`, and the one that uses all programs.
     fn graph(&self, server: Option<&ProcMacroClient>, layout_types: Option<FileId>) -> (CrateGraphBuilder, ProcMacrosBuilder) {
         let about = Arc::new(CrateWorkspaceData { target: self.crates.layout(), toolchain: Version::parse(&self.crates.rust).ok() });
         let mut graph = CrateGraphBuilder::default();
@@ -172,36 +192,62 @@ impl Source<'_> {
         }
         for (one, &from) in self.crates.all.iter().zip(&ids) {
             for used in &one.uses {
-                let name = base_db::CrateName::normalize_dashes(&used.name);
                 // Cargo has refused a circle already.
-                let _ = graph.add_dep(from, DependencyBuilder::with_prelude(name, ids[used.which as usize], used.is_prelude, used.is_from_rust));
+                let _ = graph.add_dep(from, DependencyBuilder::with_prelude(CrateName::normalize_dashes(&used.name), ids[used.which as usize], used.is_prelude, used.is_from_rust));
             }
         }
-        if let (Some(file), Some(program)) = (layout_types, self.crates.all.first()) {
-            let origin = CrateOrigin::Local { repo: None, name: None };
-            let types: CrateBuilderId = graph.add_crate_root(file, Edition::Edition2024, None, None, cfg_of(program, false, &[]), None, Env::default(), origin, Vec::new(), TargetKind::Lib { is_proc_macro: false }, macro_folder(program), about);
-            for used in program.uses.iter().filter(|used| used.is_from_rust) {
-                let _ = graph.add_dep(types, DependencyBuilder::with_prelude(base_db::CrateName::normalize_dashes(&used.name), ids[used.which as usize], used.is_prelude, true));
-            }
+        if let Some(file) = layout_types {
+            self.add_own(file, None, &mut graph, &ids, &about);
+        }
+        if let Some(empty) = self.empty.and_then(|file| self.add_own(file, Some("all_tests"), &mut graph, &ids, &about)) {
+            self.use_programs(empty, &mut graph, &ids);
         }
         (graph, macros.into_iter().collect())
     }
 
-    fn find_in(&self, db: &RootDatabase) -> (Crate, Vec<Crate>, Vec<Taker>) {
+    /// Adds a crate of Rinko's own, which uses the standard library alone.
+    /// `None`: there is no program to see which one that is.
+    fn add_own(&self, file: FileId, name: Option<&str>, graph: &mut CrateGraphBuilder, ids: &[CrateBuilderId], about: &Arc<CrateWorkspaceData>) -> Option<CrateBuilderId> {
+        let program: &CrateFacts = self.crates.all.first()?;
+        let mut cfg: CfgOptions = cfg_of(program, false, &[]);
+        cfg.apply_diff(CfgDiff::new(Vec::new(), vec![CfgAtom::Flag(Symbol::intern("test"))]));
+        let origin = CrateOrigin::Local { repo: None, name: None };
+        let name = name.map(|name| CrateDisplayName::from(CrateName::normalize_dashes(name)));
+        let own: CrateBuilderId = graph.add_crate_root(file, Edition::Edition2024, name, None, cfg, None, Env::default(), origin, Vec::new(), TargetKind::Lib { is_proc_macro: false }, macro_folder(program), about.clone());
+        for used in program.uses.iter().filter(|used| used.is_from_rust) {
+            let _ = graph.add_dep(own, DependencyBuilder::with_prelude(CrateName::normalize_dashes(&used.name), ids[used.which as usize], used.is_prelude, true));
+        }
+        Some(own)
+    }
+
+    /// Has the crate `empty` use every program.
+    ///
+    /// Needed because a trait's implementations are looked up as one crate
+    /// sees them, and no program sees those of another.
+    fn use_programs(&self, empty: CrateBuilderId, graph: &mut CrateGraphBuilder, ids: &[CrateBuilderId]) {
+        // Several can start in one file.
+        let mut seen: FxHashSet<u32> = FxHashSet::default();
+        for &at in self.crates.programs.iter().filter(|at| seen.insert(**at)) {
+            let _ = graph.add_dep(empty, DependencyBuilder::with_prelude(CrateName::normalize_dashes(&format!("p{at}")), ids[at as usize], false, false));
+        }
+    }
+
+    fn find_in(&self, db: &RootDatabase) -> Found {
         let all = base_db::all_crates(db);
         let find = |at: usize| {
-            let kind: TargetKind = self.crates.all[at].target_kind();
-            all.iter().copied().find(|krate| krate.data(db).root_file_id == self.roots[at] && krate.data(db).target_kind == kind).expect("each crate given to the database is in it")
+            let one: &CrateFacts = &self.crates.all[at];
+            let is_it = |krate: Crate| krate.data(db).root_file_id == self.roots[at] && krate.data(db).target_kind == one.target_kind() && is_tested(db, krate) == one.is_test;
+            all.iter().copied().find(|krate| is_it(*krate)).expect("each crate given to the database is in it")
         };
-        let (mut live, mut takers): (Vec<Crate>, Vec<Taker>) = Default::default();
+        let mut found = Found { programs: self.crates.programs.iter().map(|at| find(*at as usize)).collect(), live: Vec::new(), takers: Vec::new() };
         for (at, one) in self.crates.all.iter().enumerate() {
             match self.metadata.convert_of(&one.folder()) {
-                _ if self.is_live[at] => live.push(find(at)),
-                Some(convert) => takers.push(Taker { krate: find(at), convert: convert.to_string() }),
+                _ if self.is_live[at] => found.live.push(find(at)),
+                Some(convert) => found.takers.push(Taker { krate: find(at), convert: convert.to_string() }),
                 None => {}
             }
         }
-        (find(0), live, takers)
+        found
     }
 }
 

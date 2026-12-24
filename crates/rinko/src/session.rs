@@ -74,6 +74,10 @@ pub struct Settings {
     pub program_args: Vec<String>,
     /// A program that starts with `project::skip_checks`: `rinko` itself.
     pub skipper: Option<PathBuf>,
+    /// The process ends with the session: what Rinko knows about the project,
+    /// a few GB, is left to the system. To free it piece by piece takes many
+    /// seconds.
+    pub ends_process: bool,
     /// Whether what the program prints comes as `News::Printed`. Otherwise it
     /// goes where Rinko's own output goes.
     pub reads_output: bool,
@@ -119,21 +123,24 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
     session.keep();
+    if session.settings.ends_process {
+        mem::forget(session.project);
+    }
     code
 }
 
-/// Tells of every file of the project that changes, as long as the result is
-/// held.
-fn watch(project: &Project, events: Sender<Event>) -> Result<notify::RecommendedWatcher, String> {
+/// Calls `on_file` for each file in these folders that is written, made or
+/// deleted, on another thread, for as long as the result is held.
+pub fn watch(folders: Vec<PathBuf>, on_file: impl Fn(PathBuf) + Send + 'static) -> Result<notify::RecommendedWatcher, String> {
     let on_event = move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event
             && !event.kind.is_access()
         {
-            event.paths.into_iter().for_each(|path| _ = events.send(Event::File(path)));
+            event.paths.into_iter().for_each(&on_file);
         }
     };
     let mut watcher = notify::recommended_watcher(on_event).map_err(|why| why.to_string())?;
-    for path in project.watched() {
+    for path in folders {
         watcher.watch(&path, RecursiveMode::Recursive).map_err(|why| format!("{}: {why}", path.display()))?;
     }
     Ok(watcher)
@@ -223,7 +230,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// The project is read: from now on changes show.
     fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
         self.tell_mistakes(&update);
-        let watcher = watch(&project, self.events.clone())?;
+        let events: Sender<Event> = self.events.clone();
+        let watcher = watch(project.watched(), move |path| _ = events.send(Event::File(path)))?;
         let last: Option<Start> = self.last.take();
         // `Some(None)`: the program that runs is of another player.
         let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;

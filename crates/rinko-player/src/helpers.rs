@@ -1,7 +1,7 @@
 //! Functions live code calls by name, because Rust source can't say what they
 //! do or because the program must have one copy of them.
 
-use std::alloc::{self, Layout};
+use std::alloc::{self, GlobalAlloc, Layout, System};
 use std::any::Any;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -9,13 +9,14 @@ use std::ffi::{c_int, c_void};
 use std::panic::{self, AssertUnwindSafe};
 
 use crate::compiled::Found;
-use crate::{panics, stop};
+use crate::{allocator, missing, own_start, panics, stop};
 
 /// Functions of std that live code must not call as they were compiled: its
 /// path, and the helper that takes its place.
 ///
 /// Rinko answers with the helper where live code asks for the function.
-pub const STAND_INS: [(&str, &str); 3] = [
+pub const STAND_INS: [(&str, &str); 4] = [
+    ("std::env::current_exe", "rinko_current_exe"),
     ("std::panicking::catch_unwind::cleanup", "rinko_caught"),
     ("std::panicking::set_hook", "rinko_set_hook"),
     ("std::panicking::take_hook", "rinko_take_hook"),
@@ -30,6 +31,7 @@ pub fn find(name: &str) -> Option<Found> {
         "rinko_realloc" => rinko_realloc as *const (),
         "rinko_catch" => rinko_catch as *const (),
         "rinko_caught" => rinko_caught as *const (),
+        "rinko_current_exe" => own_start::rinko_current_exe as *const (),
         "rinko_set_hook" => panics::rinko_set_hook as *const (),
         "rinko_take_hook" => panics::rinko_take_hook as *const (),
         "rinko_thread_local" => rinko_thread_local as *const (),
@@ -127,7 +129,7 @@ unsafe extern "C-unwind" fn rinko_refused(text: *const u8, length: usize) -> ! {
 /// Whether a panic at this place in the source is a helper's, which speaks for
 /// the live function that called it.
 pub fn is_helper(file: &str) -> bool {
-    file == file!() || stop::is_own_file(file)
+    file == file!() || stop::is_own_file(file) || missing::is_own_file(file)
 }
 
 // ---- thread-locals
@@ -147,7 +149,7 @@ thread_local! {
 /// Never freed: a destructor std runs as the thread ends may still read it.
 unsafe extern "C-unwind" fn rinko_thread_local(about: *const [usize; 3]) -> *mut u8 {
     if COPIES.get().is_null() {
-        COPIES.set(Box::into_raw(Box::default()));
+        COPIES.set(allocator::with_system(|| Box::into_raw(Box::default())));
     }
     // SAFETY: only this thread has the map, and no borrow of it lasts while
     // `fill` runs, which may come back here.
@@ -158,10 +160,12 @@ unsafe extern "C-unwind" fn rinko_thread_local(about: *const [usize; 3]) -> *mut
     unsafe {
         let [size, align, fill] = *about;
         let fill: extern "C-unwind" fn(*mut u8) = std::mem::transmute(fill);
-        let copy: *mut u8 = alloc::alloc_zeroed(Layout::from_size_align_unchecked(size.max(1), align));
+        let copy: *mut u8 = System.alloc_zeroed(Layout::from_size_align_unchecked(size.max(1), align));
         assert!(!copy.is_null(), "no memory for a thread-local");
         fill(copy);
-        (*COPIES.get()).insert(about.addr(), copy);
+        // A live allocator that asks for a thread-local is not asked for the
+        // memory of it.
+        allocator::with_system(|| (*COPIES.get()).insert(about.addr(), copy));
         copy
     }
 }

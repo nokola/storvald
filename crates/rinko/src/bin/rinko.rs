@@ -1,26 +1,30 @@
-//! `rinko run`: runs a Rust project, and has it change as its files are saved.
-//! `rinko ask`: asks the program that runs there.
+//! `rinko run` runs a Rust project, and has it change as its files are saved.
+//! `rinko test` runs its tests. `rinko ask` asks the program that runs there.
 
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 
 use rinko::ask::{self, Answer};
-use rinko::project::{Mistake, skip_checks};
+use rinko::project::skip_checks;
 use rinko::session::{self, Ask, News, Settings};
-use rinko::talk;
+use rinko::{shown, talk, testing};
 
 /// Reading a project takes a fifth less time than with the system's own.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const HELP: &str = "Runs a Rust project and changes it while it runs.
+const HELP: &str = "Runs a Rust project, or its tests, and takes in what you save.
 
     rinko run [folder] [--bin name] [--features a,b] [--talk] [-- arguments for the program]
+    rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--talk]
 
-Save a file of the project: the running program goes on with the new code.
+run     The running program goes on with the new code.
+test    After each save, the tests run that reach what changed.
 
+--once  runs the tests once, and ends as `cargo test` does
 --talk  for a program that runs Rinko: says everything as JSON, one line each,
         and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}
 
@@ -45,24 +49,51 @@ fn main() -> ExitCode {
         return code;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some((_, words)) = args.split_first().filter(|(first, words)| *first == "ask" && !words.is_empty()) {
-        return tell_answer(ask::ask(Path::new("."), words));
-    }
-    let Some(settings) = settings_of(args) else {
-        eprintln!("{HELP}");
-        return ExitCode::from(2);
+    let ended: Option<ExitCode> = match args.split_first().map(|(command, args)| (command.as_str(), args)) {
+        Some(("run", args)) => settings_of(args).map(run),
+        Some(("test", args)) => test_settings_of(args).map(|(settings, talks)| test(settings, talks)),
+        Some(("ask", words)) if !words.is_empty() => Some(tell_answer(ask::ask(Path::new("."), words))),
+        _ => None,
     };
+    ended.unwrap_or_else(|| {
+        eprintln!("{HELP}");
+        ExitCode::from(2)
+    })
+}
+
+fn run(settings: Settings) -> ExitCode {
     let ended: Result<i32, String> = match settings.reads_output {
-        true => session::run(settings, Some(asks()), say),
+        true => session::run(settings, Some(asks(talk::ask_of, Ask::Quit)), |news| say(talk::line_of(&news))),
         false => session::run(settings, None, show),
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
-        Err(why) => {
-            eprintln!("{why}");
-            ExitCode::FAILURE
-        }
+        Err(why) => failed(&why),
     }
+}
+
+/// `talks`: for a program that runs Rinko.
+fn test(settings: testing::Settings, talks: bool) -> ExitCode {
+    let tests: Mutex<Vec<testing::ShownTest>> = Mutex::default();
+    let ended: Result<bool, String> = match talks {
+        true => {
+            // One round needs no asks, and does not end with who sends them.
+            let asks = (!settings.runs_once).then(|| asks(testing::ask_of, testing::Ask::Quit));
+            testing::run(settings, asks, |news| say(testing::line_of(&news)))
+        }
+        false => testing::run(settings, None, |news| testing::show(news, &tests)),
+    };
+    match ended {
+        Ok(true) => ExitCode::SUCCESS,
+        // As `cargo test` ends.
+        Ok(false) => ExitCode::from(101),
+        Err(why) => failed(&why),
+    }
+}
+
+fn failed(why: &str) -> ExitCode {
+    eprintln!("{why}");
+    ExitCode::FAILURE
 }
 
 /// Prints the answer. It ends well when what was asked for is done.
@@ -80,12 +111,12 @@ fn tell_answer(answer: Result<Answer, String>) -> ExitCode {
 }
 
 /// `None`: the arguments are not understood.
-fn settings_of(args: Vec<String>) -> Option<Settings> {
+fn settings_of(args: &[String]) -> Option<Settings> {
     let mut parts = args.splitn(2, |arg| arg == "--");
     let own: &[String] = parts.next()?;
-    let mut settings = Settings { program_args: parts.next().unwrap_or_default().to_vec(), skipper: std::env::current_exe().ok(), ..Settings::default() };
+    let mut settings = Settings { program_args: parts.next().unwrap_or_default().to_vec(), skipper: std::env::current_exe().ok(), ends_process: true, ..Settings::default() };
     settings.options.folder = ".".into();
-    let mut rest = own.strip_prefix(&["run".to_string()])?.iter();
+    let mut rest = own.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--bin" => settings.options.program = Some(rest.next()?.clone()),
@@ -98,23 +129,43 @@ fn settings_of(args: Vec<String>) -> Option<Settings> {
     Some(settings)
 }
 
+/// Whether it talks, too. `None`: the arguments are not understood.
+fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
+    let mut settings = testing::Settings { skipper: std::env::current_exe().ok(), ends_process: true, ..testing::Settings::default() };
+    settings.options.folder = ".".into();
+    let (mut talks, mut has_folder): (bool, bool) = (false, false);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-p" => settings.options.packages.push(rest.next()?.clone()),
+            "--features" => settings.options.features.extend(rest.next()?.split(',').map(str::to_string)),
+            "--once" => settings.runs_once = true,
+            "--talk" => talks = true,
+            folder if !has_folder && Path::new(folder).join("Cargo.toml").exists() => (settings.options.folder, has_folder) = (folder.into(), true),
+            part if !part.starts_with('-') && settings.part_of_name.is_none() => settings.part_of_name = Some(part.to_string()),
+            _ => return None,
+        }
+    }
+    Some((settings, talks))
+}
+
 /// What comes in on standard input. Its end is the end of who runs Rinko.
-fn asks() -> Receiver<Ask> {
+fn asks<T: Send + 'static>(ask_of: fn(&str) -> Option<T>, quit: T) -> Receiver<T> {
     let (to, from) = mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if let Some(ask) = talk::ask_of(&line) {
+            if let Some(ask) = ask_of(&line) {
                 _ = to.send(ask);
             }
         }
-        _ = to.send(Ask::Quit);
+        _ = to.send(quit);
     });
     from
 }
 
-fn say(news: News) {
+fn say(line: String) {
     let mut out = std::io::stdout().lock();
-    _ = writeln!(out, "{}", talk::line_of(&news)).and_then(|()| out.flush());
+    _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
 fn show(news: News) {
@@ -129,7 +180,7 @@ fn show(news: News) {
             eprintln!("rinko starts the program again: {changed}{why}");
         }
         News::Mistakes { mistakes, is_held } => {
-            mistakes.iter().for_each(show_mistake);
+            mistakes.iter().for_each(shown::mistake);
             match (mistakes.is_empty(), is_held) {
                 (true, _) => eprintln!("rinko: no mistakes any more"),
                 (false, true) => eprintln!("rinko keeps the program as it is until this is fixed"),
@@ -139,27 +190,11 @@ fn show(news: News) {
         News::Printed { line, .. } => println!("{line}"),
         News::Panicked(panic) => {
             for (name, file, line) in &panic.calls {
-                eprintln!("    {name} ({}:{line})", shown(Path::new(file)));
+                eprintln!("    {name} ({}:{line})", shown::path(Path::new(file)));
             }
         }
         News::Ended { code: Some(0) } => {}
         News::Ended { code } => eprintln!("rinko: the program ended{}. Save a change to start it again.", code.map(|code| format!(" with {code}")).unwrap_or_default()),
         News::Failed(why) => eprintln!("rinko: {why}"),
     }
-}
-
-fn show_mistake(mistake: &Mistake) {
-    let Mistake { file, line, column, text, function, is_limit } = mistake;
-    let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", shown(file)) };
-    let of: String = function.as_deref().map(|name| format!(" (in `{name}`)")).unwrap_or_default();
-    match is_limit {
-        true => eprintln!("{place}Rinko can't run {text}{of}"),
-        false => eprintln!("{place}{text}{of}"),
-    }
-}
-
-/// From the folder the person is in.
-fn shown(file: &Path) -> String {
-    let here: Option<PathBuf> = std::env::current_dir().ok();
-    here.and_then(|here| file.strip_prefix(here).ok()).unwrap_or(file).display().to_string()
 }

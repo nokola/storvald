@@ -17,7 +17,7 @@ impl<'db> Builder<'db> {
         let Pat::Expr(target) = self.store[target] else {
             return self.assign_parts(target, value);
         };
-        let target = Adjusted::fully(self, target);
+        let target = Adjusted::plain(target);
         let ty: Ty<'db> = self.type_of(target);
         self.in_scope(|builder| {
             let is_later: bool = builder.types.needs_drop(ty) || !builder.is_quiet(target)?;
@@ -65,7 +65,9 @@ impl<'db> Builder<'db> {
                 wanted?;
                 let mut parts: Vec<(Adjusted, LocalId)> = Vec::with_capacity(targets.len());
                 for (target, from) in targets {
-                    let target = Adjusted::fully(builder, target);
+                    // rust-analyzer borrows a target that is a reference anew,
+                    // as if it read it.
+                    let target = Adjusted::plain(target);
                     let ty: Ty<'db> = builder.type_of(target);
                     let part: Operand<'db> = builder.consume(from, ty);
                     let temp: LocalId = builder.set_temp(ty, Value::Use(part));
