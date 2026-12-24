@@ -98,6 +98,13 @@ impl Fx {
         self.kept.frame_retained(&mut self.rt, &mut self.page, VIEW, &self.text, &mut self.draws, None);
     }
 
+    /// The page's file is saved as `src`, and the page shows it.
+    fn save(&mut self, src: &str) {
+        let c = compile(src, &|_| None);
+        assert!(!has_errors(&c.diags), "{:#?}", c.diags);
+        gogo_ui::reload::swap(&mut self.page, &mut self.rt, c.page).expect("the same nodes");
+    }
+
     fn id(&self, name: &str) -> NodeId {
         self.page.find(name).unwrap_or_else(|| panic!("no node `{name}`"))
     }
@@ -111,6 +118,13 @@ impl Fx {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The format of the first words of the drawn text `words`.
+    fn first_format(&self, words: &str) -> gogo_ui::rich::TextFormat {
+        let texts = self.draws.iter().filter_map(|draw| if let Draw::RichText { rich, .. } = draw { Some(self.page.rich(*rich)) } else { None });
+        let rich = texts.filter(|rich| rich.text() == words).last().unwrap_or_else(|| panic!("`{words}` shows"));
+        rich.format(rich.runs()[0].format).clone()
     }
 
     /// Where the drawn block whose words start with `start` sits.
@@ -1258,4 +1272,62 @@ fn a_text_changed_above_the_view_keeps_the_view_still() {
             assert!((fx.rect_of("Read me").expect("in view").y - was.y).abs() < Epx(0.1), "and it stays");
         }
     }
+}
+
+/// A save of the page's file leaves a long text where it was, with what is
+/// selected and highlighted in it, and lays none of it out again; one that
+/// gives the text another look lays out what it changed.
+///
+/// Red when a saved `.gogo` file empties the files that are open.
+#[test]
+fn a_saved_page_file_leaves_a_text_as_it_was() {
+    let mut fx = Fx::new(PAGE);
+    let doc: NodeId = fx.id("doc");
+    let text: String = format!("# Head\n\n{}", paragraphs(60));
+    fx.rt.set_markdown(&mut fx.page, doc, &text);
+    fx.frame();
+    fx.scroll_to(1500.0);
+    fx.frame();
+    let at: usize = text.find("Paragraph 25").unwrap();
+    fx.rt.select_places(doc, SourceByte(at)..SourceByte(at + 12));
+    fx.rt.highlight_places(doc, &[SourceByte(at + 16)..SourceByte(at + 20)]);
+    fx.frame();
+    let shows = |fx: &Fx| (fx.texts(), fx.highlights(), fx.selected(), fx.rt.scroll_of(doc), fx.rt.place_at_top(&fx.page, doc));
+    let before = shows(&fx);
+    assert_eq!((before.0.is_empty(), before.2.as_deref()), (false, Some("Paragraph 25")));
+
+    fx.save(&PAGE.replace("text=\"Title\"", "text=\"Other title\""));
+    assert_eq!(fx.rt.source_of(doc), Some(text.as_str()));
+    assert_eq!(fx.measured(1), 0, "no block is laid out again");
+    assert_eq!(shows(&fx), before);
+
+    // A heading of another size, above what shows: that stays where it is.
+    let top = |fx: &Fx| fx.texts().into_iter().find(|(text, _)| text.starts_with("Paragraph")).expect("a paragraph shows").0;
+    let first: String = top(&fx);
+    fx.save(&PAGE.replace("h1 font_size=40", "h1 font_size=80"));
+    fx.frame();
+    assert_eq!(top(&fx), first);
+    fx.scroll_to(0.0);
+    fx.frame();
+    assert_eq!(fx.first_format("Head").font_size, Some(Epx(80.0)));
+
+    // A new text goes in as ever, over the moved one.
+    fx.rt.set_text(&mut fx.page, doc, "new");
+    fx.frame();
+    assert_eq!(fx.texts().into_iter().map(|(text, _)| text).filter(|text| text != "Title").collect::<Vec<String>>(), ["new"]);
+}
+
+/// Markdown code wrote on a Label reads in the look of a saved file, and
+/// can be read back.
+#[test]
+fn a_saved_page_file_reads_a_labels_markdown_in_its_new_look() {
+    let src: &str = "text_theme Big {\n    h1 font_size=40\n}\nView v {\n    Label note text_theme=Big\n}\n";
+    let mut fx = Fx::new(src);
+    let note: NodeId = fx.id("note");
+    fx.rt.set_markdown(&mut fx.page, note, "# Head");
+    fx.frame();
+    fx.save(&src.replace("40", "80"));
+    fx.frame();
+    assert_eq!(fx.rt.source_of(note), Some("# Head"));
+    assert_eq!(fx.first_format("Head").font_size, Some(Epx(80.0)));
 }

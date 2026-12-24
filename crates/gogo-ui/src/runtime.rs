@@ -1765,6 +1765,10 @@ impl Runtime {
     /// does not compile until it is listed as carried or as reset, so a
     /// reload never silently forgets a new piece of state.
     ///
+    /// Gotcha: the texts code wrote on Documents and Markdown on Labels stay
+    /// in this runtime, as a long one is moved and not copied: `reload::swap`
+    /// brings them too.
+    ///
     /// Returns `Err` when the rows cannot be carried: the file's row
     /// holds other nodes than the rows on screen, its repeat keys rows
     /// another way, or an item on screen cannot fill the new row (a field
@@ -1845,6 +1849,7 @@ impl Runtime {
             tap_key: _,
             link_labels: _,
             rich_writes: _,
+            // Moved with the Documents' texts (`take_texts`).
             markdown_sources: _,
             // The new page holds none of the old one's Checks: a text
             // code writes again makes its own.
@@ -1860,6 +1865,8 @@ impl Runtime {
             markdown_blocks: _,
             #[cfg(feature = "markdown")]
             markdown_rich: _,
+            // Moved after the new page is known to take this one's place
+            // (`take_texts`).
             document_sources: _,
             document_scratch: _,
             pictures_serial: _,
@@ -2099,6 +2106,59 @@ impl Runtime {
         }
         rt.dirty = true;
         Ok(rt)
+    }
+
+    /// Moves the texts code wrote on the Documents of `old_page` and as
+    /// Markdown on its Labels, with what the person typed in them, to `page`,
+    /// which takes its place, from `old`, its runtime.
+    ///
+    /// Needed because code writes such a text once, when it has it: a file that
+    /// was open showed nothing after a save of any `.gogo` file its page uses.
+    ///
+    /// A Document's laid-out blocks move along: its text is neither read nor
+    /// laid out again, but where the file gave it another look, and what is at
+    /// the top of its view stays there.
+    ///
+    /// A row whose item has another text now keeps the item's.
+    pub(crate) fn take_texts(&mut self, page: &mut Page, old: &mut Runtime, old_page: &mut Page, numbers: &NewNumbers) {
+        let place_of = |page: &Page, node: NodeId, kind: Kind| -> Option<NodeId> { numbers.of(node).filter(|new| page.nodes.get(new.index()).is_some_and(|node| node.kind == kind)) };
+        let mut views: Vec<crate::document::DocumentView> = std::mem::take(&mut old_page.documents);
+        for mut kept in std::mem::take(&mut old.document_sources) {
+            let view: Option<crate::document::DocumentView> = views.iter().position(|view| view.node == kept.node).map(|at| views.swap_remove(at));
+            let Some(node) = place_of(page, kept.node, Kind::Document) else { continue };
+            if let Some(at) = self.document_sources.iter().position(|of_item| of_item.node == node) {
+                let of_item: &DocumentSource = &self.document_sources[at];
+                if !kept.is_same(of_item.text(), of_item.is_markdown, of_item.syntax, of_item.folder.as_deref()) {
+                    continue;
+                }
+                self.document_sources.swap_remove(at);
+            }
+            kept.node = node;
+            match view {
+                Some(view) => {
+                    let font: StrId = reintern(old_page, page, view.rows_look().0);
+                    page.documents.push(view.moved_to(node, font));
+                }
+                // Not shown yet.
+                None => kept.is_owed = true,
+            }
+            #[cfg(feature = "markdown")]
+            if kept.is_markdown {
+                self.owe_tasks(node);
+            }
+            self.document_sources.push(kept);
+        }
+        #[cfg(feature = "markdown")]
+        for mut kept in std::mem::take(&mut old.markdown_sources) {
+            let Some(label) = place_of(page, kept.label, Kind::Label) else { continue };
+            if self.markdown_sources.iter().any(|of_item| of_item.label == label) {
+                continue;
+            }
+            (kept.label, kept.is_owed) = (label, true);
+            self.owe_tasks(label);
+            self.markdown_sources.push(kept);
+        }
+        self.dirty = true;
     }
 
     /// Turns off what the file says at first of a node `page` gained, where a

@@ -150,6 +150,13 @@ fn caret_line_in(program: &Program<AppState>, path: &str) -> Option<String> {
     Some(format!("{}{}", before.rsplit('\n').next()?, after.lines().next()?))
 }
 
+/// The text of the open file at `path`. `None`: it has no page yet.
+fn text_in(program: &Program<AppState>, path: &str) -> Option<String> {
+    let pane: NodeId = content(program).row_for_key(PROJECT.panes, &ItemKey::from(path))?;
+    let file: &PageUi = program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?;
+    Some(file.source_of(FILE.code)?.to_string())
+}
+
 fn press(program: &mut Program<AppState>, node: impl NodeName) {
     let at: PointEpx = program.ui().layout().expect("laid out").rect(node).center();
     tap_at(program, at);
@@ -445,6 +452,40 @@ fn storvalds_page_files_show_as_saved_once_its_sources_are_open() {
     until(&mut program, |_| built() == 2);
     std::fs::write(&shell, &as_built).expect("a save");
     until(&mut program, |program| program.ui().page.find("added").is_none());
+}
+
+/// What an open file shows and where it is scrolled to stay when a page file is
+/// saved: in the file that shows, and in one behind another tab.
+///
+/// Red when a look in `look.gogo`, which every page uses, empties the files.
+#[test]
+fn open_files_keep_their_text_as_a_page_file_is_saved() {
+    let (mut place, pages): (Place, PathBuf) = with_page_files("own_texts");
+    place.own_program = Some(Arc::new(StandInBuild::default()));
+    std::fs::create_dir_all(&place.data).expect("the folder can be made");
+    let files: [(&str, &str); 3] = [("first.txt", "one"), ("second.rs", "fn two() {}"), ("third.toml", "[three]")];
+    for (file, line) in files {
+        std::fs::write(place.folder.join(file), format!("{line}\n").repeat(200)).expect("the file can be written");
+    }
+    let tabs: String = format!(r#"{{"picked":{0:?},"projects":[{{"folder":{0:?},"open_files":["first.txt","second.rs","third.toml"]}}]}}"#, place.folder.display().to_string());
+    std::fs::write(place.data.join("tabs.json"), tabs).expect("the file can be written");
+    let mut program: Program<AppState> = place.start();
+    find_sources(&mut program);
+    for (file, line) in files {
+        assert!(program.with_child_page(SHELL.content, |page: &mut storvald::project_page::ProjectPage, host| page.go_to(host, file.to_string(), None)));
+        until(&mut program, |program| text_in(program, file).is_some_and(|text| text.starts_with(line)));
+    }
+    let look: PathBuf = pages.join("look.gogo");
+    let as_built: String = std::fs::read_to_string(&look).expect("the look");
+    std::fs::write(&look, format!("{as_built}\n$added = #FF7B72\n")).expect("a save");
+    let shell: PathBuf = pages.join("shell_page.gogo");
+    let as_built: String = std::fs::read_to_string(&shell).expect("the window's page");
+    std::fs::write(&shell, as_built.replace("text=\"Keep open\"", "text=\"Saved now\"")).expect("a save");
+    until(&mut program, |program| text(program, SHELL.keep_open) == "Saved now");
+    frame(&mut program);
+    for (file, line) in files {
+        assert_eq!(text_in(&program, file), Some(format!("{line}\n").repeat(200)), "{file}");
+    }
 }
 
 /// Storvald's sources, open while updates come from another place, are not

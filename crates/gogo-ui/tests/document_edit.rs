@@ -1453,3 +1453,26 @@ fn the_line_at_the_top_stays_there_in_another_width() {
         assert!(top > text.find("190 ").expect("there"), "{width} wide: still at its end");
     }
 }
+
+/// A save of the page's file leaves a text being typed in as it was: what was
+/// typed, the carets and the undo.
+///
+/// Red when a saved `.gogo` file loses what was not on the disk yet.
+#[test]
+fn a_saved_page_file_leaves_what_was_typed() {
+    let mut fx: Fx = Fx::at("one\ntwo\nthree", 3);
+    fx.type_text("!?");
+    let carets: Vec<RectEpx> = fx.carets();
+    let saved = compile(&PAGE.replace("Input field width=100", "Input field width=120"), &|_| None);
+    assert!(!has_errors(&saved.diags), "{:#?}", saved.diags);
+    gogo_ui::reload::swap(&mut fx.page, &mut fx.rt, saved.page).expect("the same nodes");
+    fx.frame();
+    assert_eq!((fx.source(), fx.carets()), ("one!?\ntwo\nthree", carets));
+    assert!(fx.rt.is_changed(fx.doc()), "typed since the last save");
+    fx.type_text("+");
+    assert_eq!(fx.source(), "one!?+\ntwo\nthree");
+    for _ in 0..3 {
+        fx.key(Key::Char('z'), Mods { ctrl: true, ..Mods::NONE });
+    }
+    assert_eq!(fx.source(), "one\ntwo\nthree");
+}

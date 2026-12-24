@@ -433,11 +433,11 @@ fn a_page_that_shows_tasks_takes_a_save() {
     for (old, new) in [("height=200", "height=210"), ("        Document", "        Label head text=\"Notes\"/_\n        Document"), ("height=210", "height=220")] {
         assert_eq!(shown.edit(old, new), Ok(true));
         assert_eq!(shown.rt.items(&shown.page, sliders), rows);
-        // The page's code writes its text again, as after any save.
-        shown.rt.set_markdown(&mut shown.page, notes, "- [ ] one\n- [x] two\n- [x] three\n");
-        shown.frame();
-        assert_eq!(checks(&shown), 2, "{new}");
+        assert_eq!(checks(&shown), 1, "the text code wrote stays: {new}");
     }
+    shown.rt.set_markdown(&mut shown.page, notes, "- [ ] one\n- [x] two\n- [x] three\n");
+    shown.frame();
+    assert_eq!(checks(&shown), 2);
 }
 
 #[test]

@@ -57,7 +57,6 @@ use crate::diag::{Diagnostic, Severity, has_errors};
 #[cfg(feature = "hot-reload")]
 use crate::input::Input;
 use crate::locale::Keys;
-#[cfg(feature = "hot-reload")]
 use crate::new_numbers::NewNumbers;
 use crate::page::{AtlasDecl, AtlasShape, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, NodeId, Page, StaticPage};
 use crate::runtime::Runtime;
@@ -568,9 +567,15 @@ pub fn swap(page: &mut Page, runtime: &mut Runtime, mut fresh: Page) -> Result<(
     same_shape(page, &fresh).map_err(Why::Shape)?;
     same_handlers(page, &fresh).map_err(Why::Shape)?;
     let carried: Runtime = runtime.carried_to(page, &mut fresh)?;
-    *runtime = carried;
-    *page = fresh;
+    put_in_place(page, runtime, fresh, carried, &NewNumbers::same());
     Ok(())
+}
+
+/// Puts `fresh` and its runtime `carried` in the place of `page` and `runtime`,
+/// with the long texts code wrote (`Runtime::take_texts`).
+fn put_in_place(page: &mut Page, runtime: &mut Runtime, mut fresh: Page, mut carried: Runtime, numbers: &NewNumbers) {
+    carried.take_texts(&mut fresh, runtime, page, numbers);
+    (*page, *runtime) = (fresh, carried);
 }
 
 /// Shows `fresh`, a new compile of the file `page` shows, with its own numbers
@@ -595,29 +600,30 @@ pub fn renumber(page: &mut Page, runtime: &mut Runtime, input: &mut Input, mut f
     let mut numbers: NewNumbers = crate::reshape::new_numbers(page, &fresh);
     let mut carried: Runtime = runtime.carried_by(page, &mut fresh, &mut numbers).expect("with other numbers nothing is refused");
     input.renumber(&numbers, &fresh, &mut carried);
-    (*page, *runtime) = (fresh, carried);
+    put_in_place(page, runtime, fresh, carried, &numbers);
     numbers
 }
 
-/// `page` as a new compile of its file, `fresh`, says it, and `runtime` over
-/// it: what [`Reloader::refresh`] puts on screen for a page the app was built
-/// with. A node the file gained shows, one it lost is gone, and every other
+/// Shows `fresh`, a new compile of the file `page` shows, in its place: what
+/// [`Reloader::refresh`] does for a page the app was built with. A node the file gained shows, one it lost is gone, and every other
 /// keeps its number, for the program's code.
 ///
 /// A handler name the program has no code for is let through: the node that
 /// names it shows, and its press does nothing until the program is built
 /// again.
 ///
-/// Returns `Err` when the program's code would not hold for the new page.
+/// Returns `Err` when the program's code would not hold for the new page:
+/// nothing changed then.
 #[cfg(feature = "hot-reload")]
-fn in_step(page: &Page, runtime: &Runtime, fresh: Page) -> Result<(Page, Runtime), Why> {
+fn bring_in_step(page: &mut Page, runtime: &mut Runtime, fresh: Page) -> Result<(), Why> {
     let mut shown: Page = numbered_as(page, fresh).map_err(Why::Shape)?;
-    let runtime: Runtime = runtime.carried_to(page, &mut shown)?;
-    Ok((shown, runtime))
+    let carried: Runtime = runtime.carried_to(page, &mut shown)?;
+    put_in_place(page, runtime, shown, carried, &NewNumbers::same());
+    Ok(())
 }
 
 /// `fresh`, a new compile of the file `page` shows, with the numbers of
-/// `page`'s nodes (`in_step`), its rows not made yet.
+/// `page`'s nodes (`bring_in_step`), its rows not made yet.
 #[cfg(feature = "hot-reload")]
 fn numbered_as(page: &Page, fresh: Page) -> Result<Page, ShapeChange> {
     // A page that shows a text's tasks has nodes among its rows that no file
@@ -1023,7 +1029,7 @@ mod live {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
-    use super::{BuildTables, BuiltPage, Follows, Refused, Sources, TextStamp, Why, compile_against, in_step, numbered_as, same_shape};
+    use super::{BuildTables, BuiltPage, Follows, Refused, Sources, TextStamp, Why, bring_in_step, compile_against, numbered_as, same_shape};
     use crate::compile::{CompileOptions, compile_with};
     use crate::diag::{Severity, has_errors};
     use crate::page::{BehaviorSpec, Page, StaticPage};
@@ -1407,17 +1413,17 @@ mod live {
                 }
                 None => return Ok(false),
             };
-            let shown: Result<(Page, Runtime), Why> = if is_built || same_shape(page, &fresh).is_ok() {
-                in_step(page, runtime, fresh)
+            let shown: Result<(), Why> = if is_built || same_shape(page, &fresh).is_ok() {
+                bring_in_step(page, runtime, fresh)
             } else {
                 // A page the host compiled itself, with another node
                 // list: no number is fixed, so it starts fresh.
-                let started: Runtime = Runtime::new(&fresh);
-                Ok((fresh, started))
+                *runtime = Runtime::new(&fresh);
+                *page = fresh;
+                Ok(())
             };
             match shown {
-                Ok(shown) => {
-                    (*page, *runtime) = shown;
+                Ok(()) => {
                     page.follows = Follows { file: follows.file, text: stamp, seen: count, is_refused: false, built_at: follows.built_at };
                     Ok(true)
                 }

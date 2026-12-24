@@ -763,6 +763,25 @@ impl DocumentView {
         }
     }
 
+    /// The view on another page that took this one's place, where the Document
+    /// is `node` and `font` the font it was laid out in.
+    ///
+    /// Needed so a saved `.gogo` file lays out no text again: the blocks, their
+    /// heights and where the view is stay. What is of the page before goes: its
+    /// rich texts, and the Checks of its tasks. The next lay-out writes the
+    /// shown blocks again.
+    pub(crate) fn moved_to(mut self, node: NodeId, font: StrId) -> DocumentView {
+        self.node = node;
+        self.measure.font = font;
+        self.shown.clear();
+        self.shown_before.clear();
+        self.free.clear();
+        self.task_places.clear();
+        self.task_blocks.clear();
+        self.task_checks_key = (crate::page::NO_NODE, 0);
+        self
+    }
+
     /// The blocks to read a new text into, emptied, and the map of where
     /// their words come from: the old blocks are kept for `end_read` to
     /// compare.
@@ -787,9 +806,10 @@ impl DocumentView {
     /// others.
     ///
     /// The block at the top of the view is noted when it is one of those at
-    /// the end (`moved`): the next lay-out scrolls by as much as it moved.
-    /// Needed for a file that another program saves while someone reads it:
-    /// a line that came above the view moves nothing they look at.
+    /// the end (`moved`), or no block came and none went: the next lay-out
+    /// scrolls by as much as it moved. Needed for a file that another program
+    /// saves while someone reads it, and for a heading that a theme makes
+    /// larger: what is above the view moves nothing they look at.
     pub(crate) fn end_read(&mut self) {
         let (n, was): (usize, usize) = (self.blocks.len(), self.before.len());
         let least: usize = n.min(was);
@@ -803,9 +823,9 @@ impl DocumentView {
         }
         self.moved = None;
         // `tops` are of the blocks before when those were laid out.
-        if same_end > 0 && !self.is_read {
+        if n > 0 && was > 0 && !self.is_read {
             let top: usize = self.tops.block_at(self.top_of_view());
-            if top >= was - same_end {
+            if n == was || top >= was - same_end {
                 self.moved = Some((top + n - was, self.tops.top(top)));
             }
         }
