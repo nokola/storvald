@@ -86,6 +86,26 @@ seven other builds running):
 | a mistake, then its mend | the app runs on | - |
 | a panic, then its mend | the picture stays, with a box over it | - |
 
+**Live code is far too slow (found 2026-12-23, the first time it was
+measured, `crates/rinko/tests/speed.rs`).** RK18 wants at most 3 times a
+release:
+
+| Work | release | live | debug | live to release |
+|---|---|---|---|---|
+| the game's rules, 1,000 stars | 79 µs | 3,897 µs | 502 µs | 50 |
+| 200 bodies that pull each other, by index | 130 µs | 31,660 µs | 4,946 µs | 243 |
+| one step of Life, 128 by 128 | 26 µs | 25,412 µs | 3,930 µs | 977 |
+| a chain of iterators | 79 µs | 2,970 µs | 837 µs | 38 |
+| words into a `HashMap` | 17 µs | 1,011 µs | 216 µs | 59 |
+| sorting 1,000 pairs | 121 µs | 2,345 µs | 816 µs | 19 |
+| `write!` of numbers | 57 µs | 670 µs | 190 µs | 12 |
+| `Box<dyn Shape>` | 52 µs | 424 µs | 111 µs | 8 |
+
+Each small function is a call today: `stars[at]` is several. To do (w2, first
+of all): small functions copied into their callers and Cranelift's best code,
+always, not only behind the first code. Making that costs 0.17 ms a function
+in place of 0.07, which nobody feels.
+
 1,000 random edits of one running program (`tests/live/many.rs`, seed 2): no
 new start, no wrong answer. Its memory grew from 23 to 26 MiB over the last
 500, Rinko's from 509 to 516.

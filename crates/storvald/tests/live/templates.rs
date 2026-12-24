@@ -32,11 +32,25 @@ impl LiveTemplate {
         let mut place: Place = Place::new(&format!("live_{name}"), &[]);
         // Not in the test's folder: what cargo builds there is for the next run
         // too.
-        place.folder = std::path::absolute(Path::new(REPOSITORY).join("target/live-templates").join(name)).expect("it is a path");
-        copy(&Path::new(REPOSITORY).join("templates").join(template), &place.folder);
-        use_this_repository(&place.folder.join("Cargo.toml"));
+        place.folder = template_folder(template, name);
         let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY))).expect("build it first: cargo build --release in crates/rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);
+        LiveTemplate::start(place, name)
+    }
+
+    /// The same, built by cargo: how it has to look when it runs live.
+    fn run_built(template: &str, name: &'static str) -> LiveTemplate {
+        let folder: PathBuf = template_folder(template, name);
+        let built = Command::new(env!("CARGO")).arg("build").current_dir(&folder).env_remove("CARGO_TARGET_DIR").status().expect("cargo starts");
+        assert!(built.success(), "the template builds");
+        let place: Place = Place::new(&format!("built_{name}"), &[]);
+        let rinko: FakeRinko = FakeRinko::on(&place);
+        rinko.say(&format!("!runs {}", folder.join(format!("target/debug/my-project{}", std::env::consts::EXE_SUFFIX)).display()));
+        rinko.say(r#"{"started":{"seconds":2.5}}"#);
+        LiveTemplate::start(place, name)
+    }
+
+    fn start(place: Place, name: &'static str) -> LiveTemplate {
         // What the program keeps between two runs is this test's.
         let kept: PathBuf = place.data.with_file_name("kept");
         std::fs::create_dir_all(&kept).expect("the folder can be made");
@@ -146,6 +160,14 @@ fn part_of(picture: &Picture, rect: RectEpx) -> Vec<[u8; 4]> {
     (top..bottom).flat_map(|y| (left..right).map(move |x| picture.at(x, y))).collect()
 }
 
+/// A copy of the template, for the TurboDot of this repository.
+fn template_folder(template: &str, name: &str) -> PathBuf {
+    let folder: PathBuf = std::path::absolute(Path::new(REPOSITORY).join("target/live-templates").join(name)).expect("it is a path");
+    copy(&Path::new(REPOSITORY).join("templates").join(template), &folder);
+    use_this_repository(&folder.join("Cargo.toml"));
+    folder
+}
+
 /// Writes each file that differs, and leaves the rest as it is. Not
 /// `std::fs::copy`: on Windows the new file gets the old one's time, and a build
 /// script that ran since then is not run for it.
@@ -223,6 +245,25 @@ fn the_app_template_changes_while_it_runs() {
     // The new button does what its code says.
     app.press_near_middle(0.0, 18.0);
     app.picture("forgotten", &field);
+}
+
+/// Red when live code computes, lays out or hands on anything else than what
+/// rustc makes of the same source.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn the_app_template_looks_live_as_it_does_built() {
+    let pictures = |mut app: LiveTemplate| {
+        let start: Vec<[u8; 4]> = app.picture("start", &[]);
+        app.press_near_middle(0.0, 43.0);
+        let once: Vec<[u8; 4]> = app.picture("once", &start);
+        app.press_near_middle(0.0, 43.0);
+        [app.picture("twice", &once), once, start]
+    };
+    let built = pictures(LiveTemplate::run_built("turbodot-app", "app"));
+    let live = pictures(LiveTemplate::run("turbodot-app", "app"));
+    for (index, name) in ["pressed twice", "pressed once", "at the start"].iter().enumerate() {
+        assert!(built[index] == live[index], "{name}: {} pixels differ", built[index].iter().zip(&live[index]).filter(|(a, b)| a != b).count());
+    }
 }
 
 /// The number after `word` in the last line that has it.
