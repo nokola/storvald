@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gogo_ui::{BuildOptions, EmbedPaths, NumbersFile};
 
 /// File `pages` writes into build's output folder. `built_pages!` includes
-/// it.
+/// it, and it includes a file for each page, in the folder `turbodot_pages`.
 pub const BUILT_PAGES_FILE: &str = "turbodot_pages.rs";
 
 /// File beside it, which keeps the numbers of the pages' nodes, pictures and
@@ -80,7 +80,61 @@ fn write_pages(folder: &str) -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", crate_dir.join(folder).display());
     let numbers: PathBuf = out_dir.join(NUMBERS_FILE);
     let numbers = NumbersFile { path: &numbers, is_program_running: std::env::var_os(IS_PROGRAM_RUNNING).is_some() };
-    write_built(&crate_dir, folder, &out_dir.join(BUILT_PAGES_FILE), EmbedPaths::Absolute, Some(numbers))
+    let out: PathBuf = out_dir.join(BUILT_PAGES_FILE);
+    write_built(&crate_dir, folder, &out, EmbedPaths::Absolute, Some(numbers))?;
+    split_built(&out).map_err(|why| format!("{}: {why}", out.display()))
+}
+
+/// Moves each module of the built pages in `out` into a file of its own,
+/// which `out` includes. Deletes the file of a page that is gone.
+///
+/// Needed for a save of a page while its program runs live: Rinko reads each
+/// file that changed again as a whole, and the pages of one program can be
+/// megabytes.
+fn split_built(out: &Path) -> std::io::Result<()> {
+    let folder: PathBuf = out.with_extension("");
+    let whole: String = std::fs::read_to_string(out)?;
+    let (rest, files) = split_modules(&whole, &folder.file_name().unwrap_or_default().to_string_lossy());
+    std::fs::create_dir_all(&folder)?;
+    for (name, text) in &files {
+        let file: PathBuf = folder.join(name);
+        // One that stays the same keeps its time: nobody reads it again.
+        if std::fs::read_to_string(&file).ok().as_deref() != Some(*text) {
+            std::fs::write(&file, text)?;
+        }
+    }
+    std::fs::write(out, rest)?;
+    for entry in std::fs::read_dir(&folder)? {
+        let entry = entry?;
+        if !files.iter().any(|(name, _)| entry.file_name().to_str() == Some(name)) {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Returns `whole` with an `include!` in each `pub mod` at its top, and those
+/// files: the name of each in `folder`, and its text.
+fn split_modules<'a>(whole: &'a str, folder: &str) -> (String, Vec<(String, &'a str)>) {
+    let mut rest = String::new();
+    let mut files: Vec<(String, &str)> = Vec::new();
+    let mut left: &str = whole;
+    while let Some(line) = left.split_inclusive('\n').next() {
+        rest.push_str(line);
+        left = &left[line.len()..];
+        let module: Option<&str> = line.strip_prefix("pub mod ").and_then(|line| line.trim_end().strip_suffix(" {"));
+        // The first line that is a `}` and nothing else ends it.
+        let Some((module, end)) = module.zip(left.find("\n}\n")) else { continue };
+        // Windows and macOS have one file for `Menu.rs` and `menu.rs`.
+        let mut name: String = format!("{module}.rs");
+        while files.iter().any(|(other, _)| other.eq_ignore_ascii_case(&name)) {
+            name.insert(0, '_');
+        }
+        let _ = writeln!(rest, "    include!(concat!(env!(\"OUT_DIR\"), \"/{folder}/{name}\"));");
+        files.push((name, &left[..end + 1]));
+        left = &left[end + 1..];
+    }
+    (rest, files)
 }
 
 /// Writes built pages into `out`, then `BUILT`, which a `Program` starts
@@ -494,6 +548,39 @@ macro_rules! built_pages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BUILT: &str = "use turbodot::gogo as gogo_ui;\n#[allow(dead_code)]\npub mod menu {\n    pub enum Theme {\n        Ink = 5,\n    }\n}\n\npub mod Menu {\n    pub static PAGE: u32 = 1;\n}\n\npub static BUILT: u32 = 2;\n";
+
+    #[test]
+    fn each_page_gets_a_file_of_its_own() {
+        let (rest, files) = split_modules(BUILT, "pages");
+        let texts: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), *text)).collect();
+        assert_eq!(texts, [("menu.rs", "    pub enum Theme {\n        Ink = 5,\n    }\n"), ("_Menu.rs", "    pub static PAGE: u32 = 1;\n")]);
+        let include = |name: &str| format!("    include!(concat!(env!(\"OUT_DIR\"), \"/pages/{name}\"));\n");
+        assert_eq!(rest, format!("use turbodot::gogo as gogo_ui;\n#[allow(dead_code)]\npub mod menu {{\n{}}}\n\npub mod Menu {{\n{}}}\n\npub static BUILT: u32 = 2;\n", include("menu.rs"), include("_Menu.rs")));
+        // Put together again it is what it was.
+        let whole: String = files.iter().fold(rest, |rest, (name, text)| rest.replace(&include(name), text));
+        assert_eq!(whole, BUILT);
+    }
+
+    #[test]
+    fn a_page_that_is_gone_leaves_no_file() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("turbodot-split-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let out: PathBuf = folder.join(BUILT_PAGES_FILE);
+        let files = || {
+            let mut names: Vec<String> = std::fs::read_dir(folder.join("turbodot_pages")).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        std::fs::write(&out, BUILT).unwrap();
+        split_built(&out).unwrap();
+        assert_eq!(files(), ["_Menu.rs", "menu.rs"]);
+        std::fs::write(&out, "pub mod score {\n    pub static PAGE: u32 = 1;\n}\n").unwrap();
+        split_built(&out).unwrap();
+        assert_eq!(files(), ["score.rs"]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     /// An `.ico` of two pictures, 3 and 5 bytes long: a 6-byte header, two
     /// 16-byte lines, then the pictures.
