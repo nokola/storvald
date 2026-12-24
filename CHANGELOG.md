@@ -12,6 +12,10 @@ What changed in Storvald for the people who use it, newest first.
 - **Run** beside a project's name starts it in a terminal, which stays open when
   the program ends. The command is one line of `.storvald/run.txt`: write it, or
   have Claude do it.
+- **Run live** beside the name of a Rust project runs its program, and changes
+  it while it runs: save a file, and it goes on with the new code and the values
+  it had. A TurboDot app runs in a pane, any other program beside Storvald. The
+  first press gets Rinko, the part that does it: about 10 MB, once.
 - **Copy** beside a project's folder puts its path on the clipboard.
 - **+ New session** starts at once, and Claude names it.
 - **In a chat**, paste a picture into your message or drop picture files on it;

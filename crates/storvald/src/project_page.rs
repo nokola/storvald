@@ -732,8 +732,6 @@ impl ProjectPage {
         let is_unused: bool = host.app.own_sources.as_ref() == Some(&self.folder) && host.app.updates_from() != UpdatesFrom::LocalBuild;
         host.ui.set_visible(NAMES.own_sources, is_unused);
         self.show_needed(host);
-        // Rinko may be in them.
-        self.show_run_live(host);
     }
 
     /// What the project needs on the PC, the one it can do nothing without
@@ -1100,10 +1098,10 @@ impl ProjectPage {
         self.show_terminal(host, terminal.id);
     }
 
-    /// Shows "Run live" while the project has a program for it, and Rinko is
-    /// there to run it.
+    /// Shows "Run live" while the project has a program for it. The first press
+    /// gets what runs it.
     fn show_run_live(&self, host: &mut Host<AppState>) {
-        host.ui.set_visible(NAMES.run_live, self.live_program.is_some() && host.app.has_rinko());
+        host.ui.set_visible(NAMES.run_live, self.live_program.is_some() && host.app.programs.is_some());
     }
 
     /// Runs the project's program live in a pane of its own. One that runs
@@ -1113,12 +1111,7 @@ impl ProjectPage {
         match host.app.live_run(&self.folder) {
             Some(run) if run.borrow().is_over() => run.borrow_mut().start_again(),
             Some(_) => {}
-            None => {
-                if let Err(why) = host.app.start_live_run(&self.folder, program) {
-                    self.say(host, &why);
-                    return;
-                }
-            }
+            None => host.app.start_live_run(&self.folder, program),
         }
         self.open_file(host, LIVE_PATH.to_string());
         self.keep_file(host, LIVE_PATH);

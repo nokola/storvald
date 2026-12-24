@@ -27,10 +27,14 @@ use turbodot::{PageGpu, Waker};
 use crate::AppState;
 use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
 use crate::live_program::LiveProgram;
+use crate::own_build::path_with_rust;
 use crate::ui::live_page::NAMES;
 
 /// How many lines of what is printed are kept, the last ones.
 const LINES_KEPT: usize = 1000;
+
+/// The step before Rinko's own: it comes from GitHub (`kept_rinko`).
+pub const GETS_RINKO: &str = "gets Rinko";
 
 /// How long a program that runs may take to show itself. One that has not by
 /// then has no window.
@@ -109,6 +113,8 @@ pub struct Said {
     pub runs_since: Option<Instant>,
     /// The person ended it.
     pub is_stopped: bool,
+    /// It waits for Rust, which the PC has not.
+    pub needs_rust: bool,
     pub change: Option<Change>,
     /// Why the program starts again now, until the change comes that it does
     /// so for.
@@ -129,7 +135,7 @@ pub struct Said {
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), has_run: false, runs_since: None, is_stopped: false, change: None, starts_again_for: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
+        Said { stage: Stage::Prepares(String::new()), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, change: None, starts_again_for: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), version: 0 }
     }
 }
 
@@ -222,9 +228,16 @@ impl Talk {
         std::thread::Builder::new().name("storvald-live-run".to_string()).spawn(read)
     }
 
+    /// With nobody there to say anything yet. `version`: of what was said
+    /// before, which this follows.
+    fn waiting(version: u64, waker: Waker) -> Arc<Talk> {
+        Arc::new(Talk { said: Mutex::new(Said { version: version + 1, ..Said::default() }), to_rinko: Mutex::default(), waker })
+    }
+
     /// Hears `rinko`, a command that has just started, until its end.
-    fn start(rinko: &mut Guest, waker: Waker) -> std::io::Result<Arc<Talk>> {
-        let talk: Arc<Talk> = Arc::new(Talk { said: Mutex::default(), to_rinko: Mutex::new(rinko.take_stdin()), waker });
+    fn start(rinko: &mut Guest, version: u64, waker: Waker) -> std::io::Result<Arc<Talk>> {
+        let talk: Arc<Talk> = Talk::waiting(version, waker);
+        *talk.to_rinko() = rinko.take_stdin();
         let last_words = rinko.take_stderr().map(|errors| talk.hear(errors, Said::keep_line)).transpose()?;
         let news = rinko.take_stdout().map(|news| talk.hear(news, |said, line| said.take(&line))).transpose()?;
         let of_thread: Arc<Talk> = talk.clone();
@@ -279,7 +292,8 @@ pub struct LiveRun {
     pub project: PathBuf,
     /// The same as the disk has it, which is how Rinko names files in it.
     pub on_disk: PathBuf,
-    rinko: PathBuf,
+    /// The Rinko that runs it. `None`: it waits for one (`waits`).
+    pub rinko: Option<PathBuf>,
     program: LiveProgram,
     waker: Waker,
     /// The program's box in the pane.
@@ -289,14 +303,43 @@ pub struct LiveRun {
 }
 
 impl LiveRun {
-    /// Runs `program` of the project in `project` with the Rinko in the file
-    /// `rinko`. `waker` wakes the window when there is something new to show.
-    ///
-    /// Returns why Rinko does not start, in words for the person.
-    pub fn start(rinko: PathBuf, program: LiveProgram, project: &Path, waker: Waker) -> Result<LiveRun, String> {
-        let mut app: GuestBox = GuestBox::new(NAMES.app);
-        let talk: Arc<Talk> = start_rinko(&mut app, &rinko, &program, &waker)?;
-        Ok(LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko, program, waker, app, talk, answers: Answers::default() })
+    /// A run of `program` of the project in `project`, which waits for its Rinko.
+    /// `waker` wakes the window when there is something new to show.
+    pub fn new(program: LiveProgram, project: &Path, waker: Waker) -> LiveRun {
+        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default() }
+    }
+
+    /// Whether it starts once it is given a Rinko (`start_with`).
+    pub fn waits(&self) -> bool {
+        self.rinko.is_none() && !self.is_over()
+    }
+
+    /// Says what it waits for: `step`, in words as Rinko's own, or Rust.
+    pub fn says_it_waits(&self, step: &str, needs_rust: bool) {
+        let now: Stage = Stage::Prepares(step.to_string());
+        let is_new = |said: &Said| (&said.stage, said.needs_rust) != (&now, needs_rust);
+        if is_new(&self.said()) {
+            self.talk.tell(|said| (said.stage, said.needs_rust) = (now, needs_rust));
+        }
+    }
+
+    /// Runs the program with the Rinko in the file `rinko`. One that does not
+    /// start says why.
+    pub fn start_with(&mut self, rinko: PathBuf) {
+        let version: u64 = self.said().version;
+        match start_rinko(&mut self.app, &rinko, &self.program, version, &self.waker) {
+            Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
+            Err(why) => self.fail(&why, ""),
+        }
+    }
+
+    /// Ends it before it began. `why`: in words for the person; `detail`: what
+    /// exactly went wrong, for the output.
+    pub fn fail(&self, why: &str, detail: &str) {
+        self.talk.tell(|said| {
+            (said.stage, said.needs_rust, said.trouble) = (Stage::Over, false, Some(why.to_string()));
+            detail.lines().for_each(|line| said.keep_line(line.to_string()));
+        });
     }
 
     pub fn said(&self) -> MutexGuard<'_, Said> {
@@ -326,21 +369,20 @@ impl LiveRun {
     }
 
     /// Starts the program from its beginning, with everything it holds
-    /// forgotten.
+    /// forgotten. After its end it waits for a Rinko: a newer one may have come.
     pub fn start_again(&mut self) {
         self.answers = Answers::default();
-        if !self.is_over() {
-            self.talk.tell(|said| {
-                said.program_starts();
-                said.lines.clear();
-            });
-            self.ask("start_again");
+        if self.is_over() {
+            let version: u64 = self.said().version;
+            (self.talk, self.rinko) = (Talk::waiting(version, self.waker.clone()), None);
+            self.waker.wake();
             return;
         }
-        match start_rinko(&mut self.app, &self.rinko, &self.program, &self.waker) {
-            Ok(talk) => self.talk = talk,
-            Err(why) => self.talk.tell(|said| said.trouble = Some(why)),
-        }
+        self.talk.tell(|said| {
+            said.program_starts();
+            said.lines.clear();
+        });
+        self.ask("start_again");
     }
 
     /// Ends the function the program hangs in, and the program goes on. When
@@ -382,15 +424,19 @@ impl LiveRun {
     }
 }
 
-/// Starts Rinko on `program`, in the box `app`.
-fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, waker: &Waker) -> Result<Arc<Talk>, String> {
+/// Starts Rinko on `program`, in the box `app`. `version`: of what the run said
+/// before.
+fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version: u64, waker: &Waker) -> Result<Arc<Talk>, String> {
     let folder: PathBuf = as_on_disk(&program.folder);
     let args: Vec<String> = ["run", "--talk", &folder.display().to_string(), "--bin", &program.name].map(str::to_string).to_vec();
     let mut command: Command = ProgramStart { program: rinko.to_path_buf(), args, folder, left_out: left_out_of(own_variables()) }.command();
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(path) = path_with_rust() {
+        command.env("PATH", path);
+    }
     app.start(command, waker.clone())?;
     let guest: &mut Guest = app.guest_mut().ok_or("the program was not started")?;
-    Talk::start(guest, waker.clone()).map_err(|why| why.to_string())
+    Talk::start(guest, version, waker.clone()).map_err(|why| why.to_string())
 }
 
 #[cfg(test)]

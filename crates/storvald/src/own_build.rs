@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::claude_code::{ProgramStart, is_in_project, left_out_of, own_variables};
-use crate::needed::program_on_pc;
+use crate::needed::{program_on_pc, with_new_folders};
 use crate::programs::Programs;
 use turbodot::Waker;
 use crate::update::OwnProgram;
@@ -166,6 +166,17 @@ pub fn find_cargo() -> Option<PathBuf> {
     }
     let name: &str = if cfg!(windows) { "cargo.exe" } else { "cargo" };
     program_on_pc(&[name], std::env::home_dir().map(|home| home.join(".cargo").join("bin")))
+}
+
+/// The `PATH` for a program that runs `cargo` by its name: this one's, with the
+/// folder of the PC's `cargo` (`find_cargo`) at its end. `None`: that folder is
+/// in it, or there is no `cargo`.
+///
+/// Needed on a Mac, where a program started from the Dock has a `PATH` without
+/// `~/.cargo/bin`.
+pub fn path_with_rust() -> Option<std::ffi::OsString> {
+    let folder: PathBuf = find_cargo()?.parent()?.to_path_buf();
+    with_new_folders(&std::env::var_os("PATH").unwrap_or_default(), &[folder.into_os_string()])
 }
 
 /// Has the build run below the PC's usual priority: the window and the

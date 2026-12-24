@@ -7,6 +7,8 @@ cargo build --release --manifest-path crates/rinko/Cargo.toml
 crates/rinko/target/release/rinko run path/to/your/project
 ```
 
+Storvald gets Rinko itself, at the first press on **Run live**. To run it without building it, download `rinko-<number>-<your system>.zip` from [Storvald's releases](https://github.com/nokola/storvald/releases). It needs Rust.
+
 The first run builds the crates your project uses, once. After that, cargo runs again only when a `Cargo.toml` or `Cargo.lock` changes.
 
 ## What changes while it runs

@@ -4,6 +4,8 @@
 //! recorded Claude Code did.
 #![allow(dead_code)]
 
+pub mod releases;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -11,12 +13,13 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use storvald::claude_code::{LiveSession, ProgramStart, RunsIn};
 use storvald::conversations::folder_of_project;
+use storvald::kept_rinko::KeptRinko;
 use storvald::needed::Needed;
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
 use storvald::side_rows::{List, RowKey};
 use storvald::terminal::{Run, terminal_of_path};
-use storvald::update::OwnProgram;
+use storvald::update::{OwnProgram, Releases};
 use storvald::ui::{project_page, shell_page};
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
@@ -70,7 +73,7 @@ pub struct StandIn {
     pub no_template: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
     pub missing: Mutex<Vec<Needed>>,
-    /// The file of Rinko. `None`: the PC has none.
+    /// The file of the person's own Rinko. `None`: they have none.
     pub rinko: Mutex<Option<PathBuf>>,
 }
 
@@ -266,8 +269,8 @@ impl Programs for StandIn {
         self.has_claude.then(|| PathBuf::from("claude"))
     }
 
-    fn rinko(&self, _own_sources: Option<&Path>) -> Option<PathBuf> {
-        self.rinko.lock().unwrap().clone()
+    fn rinko(&self, _own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
+        self.rinko.lock().unwrap().clone().or_else(|| Some(KeptRinko::in_data(data?).newest()?.1))
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {
@@ -435,8 +438,8 @@ pub struct Place {
     /// What builds Storvald, for a test of its own build. `None`: nothing is
     /// built.
     pub own_program: Option<Arc<dyn OwnProgram>>,
-    /// The address new versions come from (`Start::releases`).
-    pub releases: Option<String>,
+    /// Where new versions come from (`Start::releases`).
+    pub releases: Option<Releases>,
 }
 
 impl Place {

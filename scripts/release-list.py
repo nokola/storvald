@@ -4,28 +4,39 @@ folder `<dist>` with the release's files:
 
     latest.version.txt    program: 428
                           system: 7
+                          rinko: 12
 
     latest.jsonl          {"version":"0.6.0","build":428,"commit":"...","changes":{...},"programs":{...}}
                           {"system":{"version":7,"rules":{...},"skills":{...}}}
+                          {"rinko":{"version":12,"programs":{...}}}
 
-`programs` says each system's zip, and `changes` the changelog and its
-section for this version. `system` is Storvald's rules and skills
-(crates/storvald/system), with the count of their changes as their version
-(scripts/system-version.sh).
-scripts/sign.sh adds the last line of `latest.jsonl`: its signature.
+The first line's `programs` says each system's zip, and `changes` the
+changelog and its section for this version. The lines below it are the
+release's parts, each with a version of its own: the count of its changes
+(scripts/count-changes.sh). `system` is Storvald's rules and skills
+(crates/storvald/system), `rinko` the program that runs a project live
+(crates/rinko), a zip a system. scripts/sign.sh adds the last line of
+`latest.jsonl`: its signature.
 
 Fields and lines are only ever added: every Storvald out there reads these,
 and passes over what it does not know.
 
     python3 scripts/release-list.py program <dist> <before> <build> <commit> <system version>
     python3 scripts/release-list.py system <dist> <before> <system version>
+    python3 scripts/release-list.py rinko <dist> <before> <rinko version>
+    python3 scripts/release-list.py rinko-zips <dist>
+    python3 scripts/release-list.py check <dist>
     python3 scripts/release-list.py notes <dist> <file> <first words>
 
 `<before>` is the `latest.jsonl` of the release this one replaces, which may
-be missing for `program`: rules and skills newer than this commit's stay.
-`system` replaces them alone, and prints `new`; or `kept`, and writes
-nothing, when the release has them already. `notes` writes the release's
-text for GitHub's page: what changed, from the changelog.
+be missing for `program`: its parts stay, but for rules and skills older than
+this commit's. `system` and `rinko` replace that part alone, and print `new`; or
+`kept`, and write nothing, when the release has it already. `rinko` adds a
+system that was missing to the version that is there.
+
+`rinko-zips` prints the names of Rinko's zips in the list, a line each. `check`
+stops when a file the list names is not there as it says. `notes` writes the
+release's text for GitHub's page: what changed, from the changelog.
 """
 
 import hashlib
@@ -63,6 +74,14 @@ def file_entry(file: pathlib.Path) -> dict:
     return {"name": file.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def zips_in(dist: pathlib.Path, start: str) -> dict:
+    """The entry of each zip whose name starts with `start`, by its system."""
+    zips = {file.stem.removeprefix(start): file_entry(file) for file in sorted(dist.glob(f"{start}*.zip"))}
+    if not zips:
+        sys.exit(f"no {start}*.zip in {dist}")
+    return zips
+
+
 def section_of(changelog: str, version: str) -> str:
     """What the changelog says under `## <version>`."""
     parts = re.split(r"^## (.*)$", changelog.replace("\r\n", "\n"), flags=re.M)
@@ -72,8 +91,8 @@ def section_of(changelog: str, version: str) -> str:
     return text
 
 
-def carried_system(version: int) -> str:
-    """The line with this commit's rules and skills.
+def carried_system(version: int) -> dict:
+    """This commit's rules and skills.
 
     A skill is its `SKILL.md` alone, as the program carries it. Refuses a
     rule that is not a Markdown file with a title, and a skill whose head
@@ -85,49 +104,90 @@ def carried_system(version: int) -> str:
     wrong += [f"skills/{name}/SKILL.md: its head does not name it" for name, text in skills.items() if not text.startswith(f"---\nname: {name}\n")]
     if wrong:
         sys.exit("\n".join(wrong))
-    return line_of({"system": {"version": version, "rules": rules, "skills": skills}})
+    return {"version": version, "rules": rules, "skills": skills}
 
 
-def lines_of(list_file: pathlib.Path) -> tuple[str | None, str | None]:
-    """The lines of a list that say its programs, and its rules and skills."""
-    if not list_file.is_file():
-        return None, None
-    lines = read(list_file).split("\n")
-    return lines[0], next((line for line in lines if line.startswith('{"system":')), None)
+def read_list(file: pathlib.Path) -> tuple[dict | None, dict]:
+    """What the list `file` says of the programs, and its parts by their names.
+
+    With no such file there is neither.
+    """
+    if not file.is_file():
+        return None, {}
+    programs, *lines = [json.loads(line) for line in read(file).split("\n") if line]
+    parts = {name: said for line in lines for name, said in line.items() if name != "signature"}
+    return programs, parts
 
 
-def write(dist: pathlib.Path, programs: str, system: str) -> None:
-    (dist / "latest.jsonl").write_bytes(f"{programs}\n{system}\n".encode("utf-8"))
-    numbers = f"program: {json.loads(programs)['build']}\nsystem: {json.loads(system)['system']['version']}\n"
-    (dist / "latest.version.txt").write_bytes(numbers.encode("ascii"))
+def write(dist: pathlib.Path, programs: dict, parts: dict) -> None:
+    lines = [programs, *({name: said} for name, said in parts.items())]
+    (dist / "latest.jsonl").write_bytes("".join(f"{line_of(line)}\n" for line in lines).encode("utf-8"))
+    numbers = {"program": programs["build"], **{name: said["version"] for name, said in parts.items()}}
+    (dist / "latest.version.txt").write_bytes("".join(f"{name}: {number}\n" for name, number in numbers.items()).encode("ascii"))
 
 
-def as_new_as(system: str | None, version: int) -> str | None:
-    """The line `system`, when its set is of `version` or newer."""
-    return system if system and version <= json.loads(system)["system"]["version"] < FIRST_TIME else None
+def has(system: dict | None, version: int) -> bool:
+    """Whether `system` is a set of `version` or newer."""
+    return system is not None and version <= system["version"] < FIRST_TIME
+
+
+def with_new_rinko(published: dict | None, version: int, dist: pathlib.Path) -> dict | None:
+    """Rinko's part with the zips in `dist`, of `version`.
+
+    None when `published`, the part of the release, has all of them or is
+    newer. A zip that is there stays: Storvalds have its sum.
+    """
+    zips = zips_in(dist, f"rinko-{version}-")
+    if published and published["version"] == version:
+        zips |= published["programs"]
+    is_older = published is not None and version < published["version"]
+    part = {"version": version, "programs": zips}
+    return None if is_older or part == published else part
+
+
+def check(dist: pathlib.Path) -> None:
+    programs, parts = read_list(dist / "latest.jsonl")
+    entries = [programs["changes"], *programs["programs"].values(), *parts.get("rinko", {}).get("programs", {}).values()]
+    for entry in entries:
+        file = dist / entry["name"]
+        if not file.is_file():
+            sys.exit(f"{entry['name']} is missing")
+        if file_entry(file)["sha256"] != entry["sha256"]:
+            sys.exit(f"{entry['name']} is not the one the list names")
 
 
 def main(what: str, dist: pathlib.Path, *rest: str) -> None:
     if what == "program":
-        before, build, commit, set_version = pathlib.Path(rest[0]), int(rest[1]), rest[2], int(rest[3])
+        build, commit, set_version = int(rest[1]), rest[2], int(rest[3])
         version = of_workspace("version")
         section_of(read(ROOT / CHANGELOG), version)
         shutil.copyfile(ROOT / CHANGELOG, dist / CHANGELOG)
-        zips = {file.stem.removeprefix("storvald-"): file_entry(file) for file in sorted(dist.glob("storvald-*.zip"))}
-        if not zips:
-            sys.exit(f"no storvald-*.zip in {dist}")
         changes = {"section": version, **file_entry(dist / CHANGELOG)}
-        programs = line_of({"version": version, "build": build, "commit": commit, "changes": changes, "programs": zips})
-        write(dist, programs, as_new_as(lines_of(before)[1], set_version) or carried_system(set_version))
-    elif what == "system":
-        programs, system = lines_of(pathlib.Path(rest[0]))
-        if programs is None or as_new_as(system, int(rest[1])):
+        programs = {"version": version, "build": build, "commit": commit, "changes": changes, "programs": zips_in(dist, "storvald-")}
+        _, parts = read_list(pathlib.Path(rest[0]))
+        if not has(parts.get("system"), set_version):
+            parts["system"] = carried_system(set_version)
+        write(dist, programs, parts)
+    elif what in ("system", "rinko"):
+        programs, parts = read_list(pathlib.Path(rest[0]))
+        version = int(rest[1])
+        if what == "system":
+            new = None if has(parts.get("system"), version) else carried_system(version)
+        else:
+            new = with_new_rinko(parts.get("rinko"), version, dist)
+        if programs is None or new is None:
             print("kept")
             return
-        write(dist, programs, carried_system(int(rest[1])))
+        write(dist, programs, {**parts, what: new})
         print("new")
+    elif what == "rinko-zips":
+        _, parts = read_list(dist / "latest.jsonl")
+        for zip in parts.get("rinko", {}).get("programs", {}).values():
+            print(zip["name"])
+    elif what == "check":
+        check(dist)
     elif what == "notes":
-        programs = json.loads(lines_of(dist / "latest.jsonl")[0])
+        programs, _ = read_list(dist / "latest.jsonl")
         version = programs["version"]
         # The place GitHub gives a heading: `## 0.6.0` is `#060`.
         place = re.sub(r"[^\w\- ]", "", version.lower()).replace(" ", "-")
@@ -139,4 +199,6 @@ def main(what: str, dist: pathlib.Path, *rest: str) -> None:
 
 
 if __name__ == "__main__":
+    # A shell reads what it prints: no `\r` at a line's end, on Windows too.
+    sys.stdout.reconfigure(newline="\n")
     main(sys.argv[1], pathlib.Path(sys.argv[2]), *sys.argv[3:])

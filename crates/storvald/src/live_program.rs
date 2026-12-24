@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use crate::kept_rinko::{KeptRinko, PROGRAM};
+
 /// The environment variable with the file of a `rinko` to use before any
 /// other: for a person who works on Rinko.
 pub const RINKO_VARIABLE: &str = "STORVALD_RINKO";
@@ -118,21 +120,17 @@ fn member_folders(folder: &Path, manifest: &Table) -> Vec<PathBuf> {
     members
 }
 
-/// The file of Rinko on this PC: the one `RINKO_VARIABLE` names, the one beside
-/// this program, or the one built in Storvald's own sources (`own_sources`, or
-/// those this program was built in). `None`: there is none, and no project has
-/// "Run live".
-///
-/// Every look for Rinko is here: one that Storvald gets from GitHub is found
-/// here too.
-pub fn find_rinko(own_sources: Option<&Path>) -> Option<PathBuf> {
-    let file_name: String = format!("rinko{}", std::env::consts::EXE_SUFFIX);
+/// The file of Rinko on this PC: the one `RINKO_VARIABLE` names, the one built in
+/// Storvald's own sources (`own_sources`, or those this program was built in),
+/// the one beside this program, or the newest that Storvald got from GitHub
+/// (`kept_rinko`), in its data folder `data`. `None`: there is none yet.
+pub fn find_rinko(own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
     let this: PathBuf = std::env::current_exe().unwrap_or_default();
     let rinko_sources: &Path = Path::new("crates/rinko");
     let sources: Option<&Path> = own_sources.or_else(|| this.ancestors().find(|folder| folder.join(rinko_sources).is_dir()));
-    let built: Option<PathBuf> = sources.map(|sources| sources.join(rinko_sources).join("target").join("release").join(&file_name));
+    let built: Option<PathBuf> = sources.map(|sources| sources.join(rinko_sources).join("target").join("release").join(PROGRAM));
     let named: Option<PathBuf> = std::env::var_os(RINKO_VARIABLE).map(PathBuf::from);
-    [named, Some(this.with_file_name(&file_name)), built].into_iter().flatten().find(|file| file.is_file())
+    [named, built, Some(this.with_file_name(PROGRAM))].into_iter().flatten().find(|file| file.is_file()).or_else(|| Some(KeptRinko::in_data(data?).newest()?.1))
 }
 
 #[cfg(test)]

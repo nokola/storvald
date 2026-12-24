@@ -3374,7 +3374,9 @@ name = "storvald"
 version = "0.7.0"
 dependencies = [
  "alacritty_terminal",
+ "aws-lc-rs",
  "base64 0.23.1",
+ "flate2",
  "ignore",
  "jiff",
  "log",

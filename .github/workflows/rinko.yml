@@ -1,34 +1,55 @@
-# Runs the tests of Rinko's half inside the running program, on each system,
-# when that half changed.
+# Tests, builds and tries Rinko (crates/rinko) on each system at each push to
+# main that changes it, and puts it into the `pre-release` release
+# (scripts/publish-rinko.sh): every Storvald there gets it, with no new
+# Storvald. `stable` gets it with the next copy of `pre-release`.
 #
-# Needed beside `test`: they write machine code into memory and unwind through
-# it, so a mistake there ends the test program with no word about which test it
-# was. This one says where it stopped, in two minutes.
+# Apart from `test`, which publishes Storvald at each push: Rinko takes 10 to
+# 20 minutes to build, and changes on other days.
+#
+# Started by hand (Actions, "rinko", "Run workflow"), it adds a system that had
+# failed, or that GitHub had no machine for.
 name: rinko
 
 on:
   push:
     branches: [main]
-    paths: ['crates/rinko-player/**', '.github/workflows/rinko.yml']
+    paths: ['crates/rinko/**', 'crates/rinko-player/**', 'scripts/try-rinko.sh', '.github/workflows/rinko.yml']
+  workflow_dispatch:
 
 jobs:
-  player:
+  # A system whose Rinko fails is not published, and holds nothing up for the
+  # others.
+  rinko:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - os: windows-latest
+            built: rinko.exe
+            name: rinko-windows-x64.exe
+          - os: ubuntu-latest
+            built: rinko
+            name: rinko-linux-x64
+          - os: macos-latest
+            built: rinko
+            name: rinko-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update
-      - shell: bash
+      # Rinko's half inside the running program. Needed beside `test`: these
+      # tests write machine code into memory and unwind through it, so a mistake
+      # there ends the test program with no word about which test it was. This
+      # says where it stopped, in two minutes.
+      - id: player
+        shell: bash
         run: |
           set -o pipefail
           mkdir -p target
           cargo test -p rinko-player --lib -- --test-threads=1 --nocapture 2>&1 | tee target/player.txt
       # The end of what it said, and on Linux the functions it was in, as an
       # error note: anyone can read a run's notes, only admins its log.
-      - if: failure()
+      - if: failure() && steps.player.outcome == 'failure'
         shell: bash
         run: |
           set +e +o pipefail
@@ -37,8 +58,50 @@ jobs:
               program=$(ls -t target/debug/deps/rinko_player-* target/debug/build/rinko-player/*/out/rinko_player-* 2>/dev/null | grep -v '\.d$' | head -n 1 || true)
               gdb -batch -ex "handle SIGUSR1 nostop" -ex run -ex bt --args "$program" --test-threads=1 2>&1 | tail -n 45 > target/where.txt || true
           fi
-          for file in target/player.txt target/where.txt; do
-              [ -f "$file" ] || continue
-              text=$(tail -n 45 "$file" | tr -d '\r' | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
-              echo "::error title=$(basename "$file")::$text"
-          done
+          sh scripts/note-end-of.sh target/player.txt target/where.txt
+      - run: cargo build --release --locked --bin rinko --manifest-path crates/rinko/Cargo.toml
+      # As on a person's PC: a project in a folder of its own, and nothing of
+      # this repository.
+      - id: try
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          cp "crates/rinko/target/release/${{ matrix.built }}" "dist/${{ matrix.name }}"
+          bash scripts/try-rinko.sh "dist/${{ matrix.name }}" 2>&1 | tee target/try.txt
+      - if: failure() && steps.try.outcome == 'failure'
+        shell: bash
+        run: sh scripts/note-end-of.sh target/try.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  publish:
+    needs: rinko
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, with all that write the release's list. Each waits for its
+    # turn: without `max`, GitHub cancels one that waits when the next comes.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+      queue: max
+    steps:
+      # Every commit, without its files: Rinko's version is a count of them
+      # (scripts/rinko-version.sh).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORVALD_UPDATE_KEY: ${{ secrets.STORVALD_UPDATE_KEY }}
+        run: sh scripts/publish-rinko.sh pre-release

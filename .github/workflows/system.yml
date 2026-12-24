@@ -13,12 +13,12 @@ on:
 permissions:
   contents: write
 
-# The program's group: this one writes `latest.jsonl` again, which the
-# program's publish makes anew. A publish that waits there is cancelled by
-# this one, and the next push's publishes a newer build.
+# One at a time, with all that write the release's list. Each waits for its
+# turn: without `max`, GitHub cancels one that waits when the next comes.
 concurrency:
   group: publish
   cancel-in-progress: false
+  queue: max
 
 jobs:
   system:

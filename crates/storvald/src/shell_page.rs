@@ -364,6 +364,7 @@ impl Page<AppState> for ShellPage {
             host.with_child_page(NAMES.content, |_: &mut SettingsPage, host| SettingsPage::show_needed(host));
             host.with_child_page(NAMES.content, |new: &mut NewProjectPage, host| new.show_needed(host));
         }
+        host.app.follow_live_runs();
         let has_news = |news: Option<bool>| news.unwrap_or(false);
         if is_stale | has_news(host.app.own_build.as_ref().map(|build| build.take_news())) | has_news(host.app.update_check.as_ref().map(|check| check.take_news())) {
             self.show_updates(host);

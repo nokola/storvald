@@ -40,7 +40,7 @@ fn window() -> Result<(), String> {
     // says.
     let _ = std::fs::create_dir_all(&data_folder).and_then(|()| std::env::set_current_dir(&data_folder));
     let programs: Arc<KeptPrograms> = Arc::new(KeptPrograms::new(&data_folder, KeeperStart::ThisProgram));
-    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update::REPOSITORY.to_string()) };
+    let start: Start = Start { does_follow_page_files: true, data_folder: Some(data_folder.clone()), claude_folder: storvald::settings::claude_folder(), programs: Some(programs), longest_wait: None, own_program: Some(Arc::new(RunningProgram)), releases: Some(storvald::update::Releases::of_storvald()) };
     let options: StartOptions = StartOptions { remembers_window: true, data_folder: Some(data_folder), ..StartOptions::window(storvald::TITLE, storvald::WINDOW_SIZE_EPX) };
     turbodot::start_with_hooks(options, storvald::program(start)?, WindowHooks)
 }

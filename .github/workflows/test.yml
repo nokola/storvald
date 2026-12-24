@@ -63,6 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # What `publish` below does, with nothing sent.
+      - run: bash scripts/test-publish.sh
       - run: rustup update stable --no-self-update
       # TurboDot's `sound` feature plays through ALSA on Linux, and its
       # build reads ALSA's headers.
@@ -147,11 +149,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # One at a time, with the `stable` workflow too: each deletes a release
-    # and makes it again.
+    # One at a time, with the workflows `stable`, `system` and `rinko`: each
+    # writes a release, or makes it again. Each waits for its turn: without
+    # `max`, GitHub cancels one that waits when the next comes.
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     steps:
       # Every commit, without its files: the version of the rules and skills is
       # a count of them (scripts/system-version.sh).

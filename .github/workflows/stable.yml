@@ -1,5 +1,6 @@
-# Makes the `pre-release` release the `stable` one, as it is: the programs' zips,
-# their signed list (`latest.jsonl`) and its numbers (`latest.version.txt`).
+# Makes the `pre-release` release the `stable` one, as it is: the programs' zips
+# and Rinko's, their signed list (`latest.jsonl`) and its numbers
+# (`latest.version.txt`).
 # Every Storvald with "Stable" picked under Updates in its Settings updates
 # from `stable` (docs/todo-updates.md/UP2, UP14).
 #
@@ -15,6 +16,7 @@ permissions:
 concurrency:
   group: publish
   cancel-in-progress: false
+  queue: max
 
 jobs:
   stable:
@@ -38,10 +40,15 @@ jobs:
                   exit 1
               fi
           done
+          # Rinko's zips too: a Storvald gets the ones its list names.
+          if ! why=$(python3 scripts/release-list.py check dist 2>&1); then
+              echo "::error::The pre-release is not whole: $why. Push to main again, then run this one."
+              exit 1
+          fi
           build=$(sed -n 's/^program: //p' dist/latest.version.txt)
           # The first line alone: the rules and skills lie below it.
           commit=$(sed -n '1s/.*"commit":"\([0-9a-f]*\)".*/\1/p' dist/latest.jsonl)
           version=$(sed -n '1s/^{"version":"\([^"]*\)".*/\1/p' dist/latest.jsonl)
           python3 scripts/release-list.py notes dist notes.md \
-              "Download the zip for your system and run the program in it. Storvald updates itself from here."
+              "Download the \`storvald\` zip for your system and run the program in it. Storvald updates itself from here, and gets Rinko when you first run a project live."
           sh scripts/make-release.sh stable "$commit" "Storvald $version (build $build)" --latest

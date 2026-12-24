@@ -57,6 +57,12 @@ turbodot = { path = "../turbodot", version = "0.7.0", features = ["hot-reload", 
 [build-dependencies]
 turbodot = { path = "../turbodot", version = "0.7.0", default-features = false, features = ["import"] }
 
+# A release of a test's own, signed with a key of its own and zipped
+# (`tests/place/releases.rs`). Versions and features: TurboDot's.
+[dev-dependencies]
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+flate2 = "1.1.11"
+
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of
 # the one before (`text_file`).

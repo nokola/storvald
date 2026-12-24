@@ -11,13 +11,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use place::releases::{RinkoReleases, serve};
 use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
 use storvald::home_page::HomePage;
 use storvald::own_build::Built;
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{file_page, settings_page, what_changed_page};
-use storvald::update::OwnProgram;
+use storvald::kept_rinko::KeptRinko;
+use storvald::update::{OwnProgram, Releases};
 use turbodot::updates::ProgramFile;
 use storvald::what_changed_page::WhatChangedPage;
 use storvald::{AppState, Start};
@@ -529,25 +531,12 @@ fn the_sources_are_followed_from_home() {
 
 /// Serves the release `pre-release` on this PC, as GitHub serves it: the test's own
 /// list, signed with Storvald's key, a program and a changelog.
-///
-/// Returns the address of its repository.
-fn served_releases() -> String {
-    use std::io::{BufRead, BufReader, Write};
-    let listener: std::net::TcpListener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a place to listen");
-    let address: String = format!("http://127.0.0.1:{}/nokola/storvald", listener.local_addr().expect("its address").port());
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().filter_map(Result::ok) {
-            let mut lines = BufReader::new(stream.try_clone().expect("a stream")).lines().map_while(Result::ok);
-            let request: String = lines.next().unwrap_or_default();
-            lines.take_while(|line| !line.is_empty()).for_each(drop);
-            let path: &str = request.split(' ').nth(1).unwrap_or_default();
-            let file: Option<Vec<u8>> = path.strip_prefix("/nokola/storvald/releases/download/pre-release/").and_then(|name| std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/updates").join(name)).ok());
-            let status: &str = if file.is_some() { "200 OK" } else { "404 Not Found" };
-            let file: Vec<u8> = file.unwrap_or_default();
-            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", file.len()).and_then(|()| stream.write_all(&file));
-        }
+fn served_releases() -> Releases {
+    let address: String = serve(|path| {
+        let name: &str = path.strip_prefix("/nokola/storvald/releases/download/pre-release/")?;
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/updates").join(name)).ok()
     });
-    address
+    Releases { repository: format!("{address}/nokola/storvald"), ..Releases::of_storvald() }
 }
 
 /// With "Pre-release" picked, a new version from GitHub waits with two
@@ -599,6 +588,34 @@ fn a_new_version_says_what_changed() {
     program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
     frame(&mut program);
     assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.what_changed) && program.app().update_check.is_none());
+}
+
+/// A person who builds Storvald from its sources gets a newer Rinko all the
+/// same, once they have one from GitHub, and never a Storvald.
+///
+/// Red when their Rinko grows old, one who never ran anything live downloads
+/// one, or their own Storvald is replaced.
+#[test]
+fn a_newer_rinko_comes_with_a_local_build_too() {
+    let (release, releases): (RinkoReleases, Releases) = RinkoReleases::start();
+    release.publish(13, b"thirteen");
+    let mut place: Place = Place::new("rinko_newer", &[]);
+    place.own_program = Some(Arc::new(StandInBuild::default()));
+    place.releases = Some(releases);
+    let mut program: Program<AppState> = place.start();
+    program.app_mut().look_for_updates(true);
+    assert!(program.app().update_check.is_none(), "nothing from GitHub is in use");
+
+    let of_12: PathBuf = place.data.join("rinko").join("12").join(storvald::kept_rinko::PROGRAM);
+    std::fs::create_dir_all(of_12.parent().expect("a folder")).and_then(|()| std::fs::write(&of_12, "twelve")).expect("the file can be written");
+    program.app_mut().look_for_updates(true);
+    let kept: KeptRinko = KeptRinko::in_data(&place.data);
+    until(&mut program, |_| kept.newest().is_some_and(|(version, _)| version == 13));
+    assert_eq!(release.asked().len(), 3, "the numbers, the list, the zip");
+    assert!(of_12.is_file(), "a program may run with it");
+    assert!(!shows(&program, SHELL.update));
+    program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
+    assert!(program.app().update_check.is_none());
 }
 
 /// A project that is not Storvald's sources builds nothing.

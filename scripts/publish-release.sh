@@ -1,12 +1,14 @@
 #!/bin/sh
 # Publishes the programs in dist/ as the GitHub release `$1` (`pre-release`),
 # build number `$2`: each in a zip of its own under its plain name, `storvald.exe`
-# in `storvald-windows-x64.zip` (scripts/zip-program.py), with the two files
+# in `storvald-windows-x64.zip` (scripts/zip-programs.sh), with the two files
 # every Storvald finds its updates by (scripts/release-list.py,
 # crates/turbodot/src/updates/check.rs, docs/todo-updates.md/UP2, UP9):
 # `latest.version.txt`, the newest numbers, and `latest.jsonl`, the signed
 # list of the zips, with the rules and skills. `CHANGELOG.md` goes in too,
-# and its section for this version is the release's text on GitHub.
+# and its section for this version is the release's text on GitHub. The
+# Rinkos of the release before, which scripts/publish-rinko.sh put there, come
+# along as they are.
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
 # `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
@@ -36,39 +38,32 @@ if [ -z "${STORVALD_UPDATE_KEY:-}" ]; then
     exit 0
 fi
 
-# download-artifact hands each program over as it was, or in a zip.
-for zip in dist/*.zip; do
-    [ -e "$zip" ] || continue
-    unzip -o -q "$zip" -d dist
-    rm "$zip"
-done
-
-# The release this one replaces: with none yet, both files are missing.
+# The release this one replaces: with none yet, both files are missing. Any
+# other reason stops here: a list made without the one before has no Rinko.
 before=$(mktemp -d)
-gh release download "$release" --pattern latest.version.txt --pattern latest.jsonl --dir "$before" 2>/dev/null || true
+if why=$(gh release view "$release" 2>&1); then
+    run gh release download "$release" --pattern latest.version.txt --pattern latest.jsonl --dir "$before"
+elif [ "$why" != "release not found" ]; then
+    echo "::error::$release could not be read: $why"
+    exit 1
+fi
 published=$(sed -n 's/^program: //p' "$before/latest.version.txt" 2>/dev/null || true)
 if [ -n "$published" ] && [ "$published" -ge "$build" ]; then
     echo "::notice::$release has build $published already: build $build is not published"
     exit 0
 fi
 
-for program in dist/storvald-*; do
-    name=$(basename "$program")
-    # storvald-windows-x64.exe: windows-x64, run as storvald.exe
-    system=$(echo "$name" | sed 's/^storvald-//; s/\.exe$//')
-    case "$name" in
-        *.exe) plain=storvald.exe ;;
-        *) plain=storvald ;;
-    esac
-    run python3 scripts/zip-program.py "$program" "$plain" "dist/storvald-$system.zip"
-    rm "$program"
-done
-
+run sh scripts/zip-programs.sh storvald storvald
 if ! system_version=$(sh scripts/system-version.sh 2>&1); then
     echo "::error::$system_version"
     exit 1
 fi
 run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$system_version"
+# Before the old release is deleted, with its zips in it.
+for zip in $(python3 scripts/release-list.py rinko-zips dist); do
+    run gh release download "$release" --pattern "$zip" --dir dist
+done
+run python3 scripts/release-list.py check dist
 run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \
     "Build $build, made from each push to main whose tests pass. Storvald updates itself from here with **Pre-release** picked in Settings, **Updates**."

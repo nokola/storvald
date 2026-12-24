@@ -116,8 +116,9 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
 - each program alone in a zip: `storvald.exe` in `storvald-windows-x64.zip`.
   The one for macOS is missing when GitHub has no Mac free, and `stable`
   refuses such a release;
+- Rinko, which runs a project live, as the release before had it;
 - `latest.jsonl`: each zip's SHA-256, Storvald's rules and skills, and a
-  signature over both, made with the `STORVALD_UPDATE_KEY` secret (Settings,
+  signature over all of it, made with the `STORVALD_UPDATE_KEY` secret (Settings,
   Secrets and variables, Actions, **Repository secrets**). With no such
   secret nothing is published;
 - `latest.version.txt`: the newest numbers. Every six hours Storvald
@@ -125,5 +126,11 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
 - `CHANGELOG.md`, whose section for this version is the release's text.
 
 A push that changes only `crates/storvald/system/` updates its rules
-and skills by itself (`.github/workflows/system.yml`). The **stable**
-workflow copies `pre-release` to `stable` when you run it.
+and skills by itself (`.github/workflows/system.yml`). One that changes
+`crates/rinko/` or `crates/rinko-player/` builds Rinko, tries it and puts it
+in for each system that passed (`.github/workflows/rinko.yml`); run that
+workflow again for one that was missing. The **stable** workflow copies
+`pre-release` to `stable` when you run it.
+
+`bash scripts/test-publish.sh` tries all of this on your PC, and sends
+nothing.

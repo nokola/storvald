@@ -16,7 +16,8 @@
 //! - [`run_command`]: the command that runs a project, for its button "Run".
 //! - [`live_run`]: a project's program that changes while it runs, for its
 //!   button "Run live"; [`live_page`]: its pane (`ui/live_page.gogo`);
-//!   [`live_program`]: which program that is, and what runs it.
+//!   [`live_program`]: which program that is, and what runs it; [`kept_rinko`]:
+//!   what runs it, from GitHub.
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
 //! - [`skills`]: the skills Storvald carries, read from the `SKILL.md`
 //!   files under `system/skills/` when the program is built.
@@ -100,6 +101,7 @@ pub mod gogo_names;
 pub mod home_page;
 pub mod keeper;
 pub mod keeper_link;
+pub mod kept_rinko;
 pub mod kept_terminals;
 pub mod key_folder;
 pub mod kept_typing;
@@ -151,11 +153,12 @@ turbodot::built_pages!();
 
 use chat::Chat;
 use claude_code::{Conversation, ProgramStart, RunsIn, session_in_chat, session_in_terminal};
+use kept_rinko::{Coming, ComingRinko, KeptRinko, NewerRinko, WhyNot};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use known_models::{KnownModels, Picked};
 use live_program::LiveProgram;
-use live_run::LiveRun;
+use live_run::{GETS_RINKO, LiveRun};
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
@@ -168,7 +171,7 @@ use terminal::{Begin, FindStart, Terminal};
 use turbodot::gogo::{EventKind, SizeEpx};
 use typed_gogo::TypedGogo;
 use turbodot::updates::{self, Release, ReleasePart, UpdateCheck};
-use update::{OwnProgram, RulesAndSkills};
+use update::{OwnProgram, Releases, RulesAndSkills};
 
 /// The window's title, and the name of the folder TurboDot keeps this
 /// program's files in.
@@ -252,6 +255,8 @@ pub struct AppState {
     /// Needed here, not in a program's page: it goes on while another
     /// project's tab is in front.
     live_runs: Vec<Rc<RefCell<LiveRun>>>,
+    /// The Rinko they wait for, while it comes from GitHub.
+    coming_rinko: Option<Arc<ComingRinko>>,
     /// The open files with changes that are not on the disk, of every project.
     /// Each file's page puts its own here and takes it out.
     ///
@@ -278,9 +283,10 @@ pub struct AppState {
     /// Storvald's own build of them, with "Local build" picked.
     pub own_build: Option<Arc<OwnBuild>>,
     /// `Start::releases`.
-    releases: Option<String>,
+    releases: Option<Releases>,
     /// The look for a new version on GitHub, once the window shows, with
-    /// "Stable" or "Pre-release" picked.
+    /// "Stable" or "Pre-release" picked. With "Local build" picked, for a newer
+    /// Rinko alone, once there is one from there.
     pub update_check: Option<Arc<UpdateCheck>>,
     /// One of these came or went: the pages say anew what they have.
     pub is_update_look_stale: bool,
@@ -486,13 +492,13 @@ impl AppState {
         chat
     }
 
-    /// Whether Rinko is on this PC: with none, nothing runs live.
-    pub fn has_rinko(&self) -> bool {
-        self.rinko().is_some()
+    /// The Rinko to run a project with. `None`: it is not on this PC yet.
+    fn rinko(&self) -> Option<PathBuf> {
+        self.programs.as_ref()?.rinko(self.own_sources.as_deref(), self.data_folder.as_deref())
     }
 
-    fn rinko(&self) -> Option<PathBuf> {
-        self.programs.as_ref()?.rinko(self.own_sources.as_deref())
+    fn kept_rinko(&self) -> Option<KeptRinko> {
+        self.data_folder.as_deref().map(KeptRinko::in_data)
     }
 
     /// The program of the project in `folder` that runs live.
@@ -501,15 +507,59 @@ impl AppState {
     }
 
     /// Runs `program` of the project in `folder` live, in place of what does so
-    /// there now.
-    ///
-    /// Returns why it does not start, in words for the person.
-    pub fn start_live_run(&mut self, folder: &Path, program: LiveProgram) -> Result<(), String> {
-        let rinko: PathBuf = self.rinko().ok_or("Rinko, which runs it live, is not on this PC.")?;
+    /// there now. `live_run` has it, and says when it does not start.
+    pub fn start_live_run(&mut self, folder: &Path, program: LiveProgram) {
         self.end_live_run(folder);
-        let run: LiveRun = LiveRun::start(rinko, program, folder, self.waker.clone())?;
-        self.live_runs.push(Rc::new(RefCell::new(run)));
-        Ok(())
+        self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(program, folder, self.waker.clone()))));
+        if self.missing.rust {
+            // The person may have installed it since the last look.
+            self.look_for_needed(false);
+        }
+        self.follow_live_runs();
+    }
+
+    /// Starts the live runs that wait, once Rust and a Rinko are here, and says
+    /// in their panes what they wait for. The window's page calls it at each
+    /// frame.
+    pub(crate) fn follow_live_runs(&mut self) {
+        let waiting: Vec<Rc<RefCell<LiveRun>>> = self.live_runs.iter().filter(|run| run.borrow().waits()).cloned().collect();
+        if waiting.is_empty() {
+            return;
+        }
+        if self.missing.rust {
+            waiting.iter().for_each(|run| run.borrow().says_it_waits("", true));
+            return;
+        }
+        match self.rinko().map_or_else(|| self.get_rinko(), Coming::Here) {
+            Coming::Asked => waiting.iter().for_each(|run| run.borrow().says_it_waits(GETS_RINKO, false)),
+            Coming::Downloads(bytes) => waiting.iter().for_each(|run| run.borrow().says_it_waits(&format!("{GETS_RINKO}, {} MB, once", bytes.div_ceil(1_000_000)), false)),
+            Coming::Failed(why) => waiting.iter().for_each(|run| run.borrow().fail(&why.says, &why.detail)),
+            Coming::Here(rinko) => {
+                waiting.iter().for_each(|run| run.borrow_mut().start_with(rinko.clone()));
+                self.delete_old_rinkos();
+            }
+        }
+    }
+
+    /// Gets Rinko from GitHub, on a thread, unless that is being done.
+    ///
+    /// Returns how far it is.
+    fn get_rinko(&mut self) -> Coming {
+        let Some((kept, releases)) = self.kept_rinko().zip(self.releases.as_ref()) else { return Coming::Failed(WhyNot { says: "Rinko, which runs it live, is not on this PC.".to_string(), detail: String::new() }) };
+        let release: Release = releases.for_rinko(self.updates_from());
+        let now: Coming = self.coming_rinko.get_or_insert_with(|| ComingRinko::start(kept, release, self.waker.clone())).now();
+        // Once it is over the next one who needs Rinko looks anew.
+        if matches!(now, Coming::Here(_) | Coming::Failed(_)) {
+            self.coming_rinko = None;
+        }
+        now
+    }
+
+    fn delete_old_rinkos(&self) {
+        let in_use: Vec<PathBuf> = self.live_runs.iter().map(|run| run.borrow()).filter(|run| !run.is_over()).filter_map(|run| run.rinko.clone()).collect();
+        if let Some(kept) = self.kept_rinko() {
+            kept.delete_old(&in_use);
+        }
     }
 
     /// Ends the program of the project in `folder` that runs live.
@@ -829,30 +879,41 @@ impl AppState {
     /// Looks for a new version on GitHub from now on, on a thread, when
     /// updates come from there, and stops a look in the release picked before.
     /// `is_now`: whenever the last look was.
+    ///
+    /// The look brings a newer Rinko too, to who has one from GitHub: also to a
+    /// person who builds Storvald, whose own changes a release leaves alone.
     pub fn look_for_updates(&mut self, is_now: bool) {
-        let release: Option<Release> = self.releases.as_deref().zip(self.updates_from().release()).map(|(repository, name)| update::release(repository, name));
+        let from: UpdatesFrom = self.updates_from();
+        let is_from_github: bool = from.release().is_some();
+        let has_rinko: bool = self.kept_rinko().is_some_and(|kept| kept.newest().is_some());
+        let release: Option<Release> = self.releases.as_ref().and_then(|releases| match from {
+            UpdatesFrom::LocalBuild => has_rinko.then(|| releases.for_rinko(from)),
+            _ => releases.picked(from),
+        });
         if let Some(check) = self.update_check.take_if(|check| Some(check.release()) != release.as_ref()) {
             check.stop();
             self.is_update_look_stale = true;
         }
         let (Some(own), Some(data)) = (&self.own_program, &self.data_folder) else { return };
-        let rules: RulesAndSkills = RulesAndSkills { sets: &system_set::SETS, data: data.clone() };
-        match release {
-            Some(release) if self.update_check.is_none() => self.update_check = Some(UpdateCheck::start(release, data, vec![Arc::new(rules)], own.clone(), is_now, self.waker.clone())),
-            Some(_) => {}
-            // Rules and skills taken from GitHub before stay in use. One a
-            // person built has its own: those of its sources.
-            None if update::own_build().is_some() => {
-                let waker: Waker = self.waker.clone();
-                // An error: the OS has no thread to give, and Storvald uses
-                // the ones it carries.
-                let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || {
-                    if rules.read_kept() {
-                        waker.wake();
-                    }
-                });
+        let rules: Arc<RulesAndSkills> = Arc::new(RulesAndSkills { sets: &system_set::SETS, data: data.clone() });
+        if let (Some(release), None) = (release, &self.update_check) {
+            let mut parts: Vec<Arc<dyn ReleasePart>> = vec![Arc::new(NewerRinko { kept: KeptRinko::in_data(data), release: release.clone() })];
+            if is_from_github {
+                parts.push(rules.clone());
             }
-            None => {}
+            self.update_check = Some(UpdateCheck::start(release, data, parts, own.clone(), is_now, self.waker.clone()));
+        }
+        // Rules and skills taken from GitHub before stay in use. One a person
+        // built has its own: those of its sources.
+        if !is_from_github && update::own_build().is_some() {
+            let waker: Waker = self.waker.clone();
+            // An error: the OS has no thread to give, and Storvald uses the
+            // ones it carries.
+            let _ = std::thread::Builder::new().name("storvald-rules".to_string()).spawn(move || {
+                if rules.read_kept() {
+                    waker.wake();
+                }
+            });
         }
     }
 
@@ -1005,10 +1066,9 @@ pub struct Start {
     /// (`turbodot::updates::RunningProgram`). `None`: this program never builds itself,
     /// so a test runs no build.
     pub own_program: Option<Arc<dyn OwnProgram>>,
-    /// The address of the repository whose releases are new versions
-    /// (`update::REPOSITORY`). `None`: updates never come from there, so
-    /// a test asks nothing of GitHub.
-    pub releases: Option<String>,
+    /// The releases that are new versions (`Releases::of_storvald`). `None`:
+    /// updates never come from there, so a test asks nothing of GitHub.
+    pub releases: Option<Releases>,
 }
 
 /// Makes Storvald's pages, open on the window's page with the tabs of the
@@ -1031,7 +1091,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
     let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), coming_rinko: None, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();

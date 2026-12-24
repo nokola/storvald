@@ -33,7 +33,7 @@ impl LiveTemplate {
         // Not in the test's folder: what cargo builds there is for the next run
         // too.
         place.folder = template_folder(template, name);
-        let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY))).expect("build it first: cargo build --release in crates/rinko");
+        let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY)), None).expect("build it first: cargo build --release in crates/rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);
         LiveTemplate::start(place, name)
     }

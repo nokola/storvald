@@ -12,6 +12,7 @@ use std::time::SystemTime;
 use turbodot::updates::{ProgramFile, Release, ReleasePart, RunningProgram};
 
 use crate::own_build::{Built, CargoBuild};
+use crate::settings::UpdatesFrom;
 use crate::system_set::{self, Sets};
 
 /// The repository whose releases are Storvald's versions.
@@ -27,10 +28,38 @@ pub fn own_build() -> Option<u64> {
     option_env!("STORVALD_BUILD")?.parse().ok()
 }
 
-/// The release called `name` ("stable") of the repository at `repository`. For
-/// a program a person built any of its builds is newer.
-pub fn release(repository: &str, name: &str) -> Release {
-    Release { address: format!("{repository}/releases/download/{name}"), public_key: PUBLIC_KEY, build: own_build().unwrap_or(0) }
+/// The releases of a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Releases {
+    /// Its address.
+    pub repository: String,
+    /// The public half of the key they are signed with.
+    pub public_key: [u8; 32],
+}
+
+impl Releases {
+    pub fn of_storvald() -> Releases {
+        Releases { repository: REPOSITORY.to_string(), public_key: PUBLIC_KEY }
+    }
+
+    /// The release that updates come from with `from` picked. `None`: none of
+    /// these. For a program a person built any of its builds is newer.
+    pub fn picked(&self, from: UpdatesFrom) -> Option<Release> {
+        Some(self.named(from.release()?, own_build().unwrap_or(0)))
+    }
+
+    /// The release that Rinko comes from (`kept_rinko`) with `from` picked: the
+    /// same, the newest for one who builds Storvald from its sources, and the
+    /// stable one for one who takes no updates. No Storvald in it is newer than
+    /// this one.
+    pub fn for_rinko(&self, from: UpdatesFrom) -> Release {
+        let name: &str = from.release().unwrap_or(if from == UpdatesFrom::LocalBuild { "pre-release" } else { "stable" });
+        self.named(name, u64::MAX)
+    }
+
+    fn named(&self, name: &str, build: u64) -> Release {
+        Release { address: format!("{}/releases/download/{name}", self.repository), public_key: self.public_key, build }
+    }
 }
 
 /// Storvald's rules and skills in a release: `sets` takes them when they are
@@ -111,8 +140,11 @@ mod tests {
     /// list written in another way, or an address GitHub does not serve.
     #[test]
     fn a_release_signed_with_storvalds_key_is_storvalds() {
-        let stable: Release = release(REPOSITORY, "stable");
+        let releases: Releases = Releases::of_storvald();
+        let stable: Release = releases.picked(UpdatesFrom::Stable).expect("it comes from GitHub");
         assert_eq!(stable.address, "https://github.com/nokola/storvald/releases/download/stable");
+        let name = |from: UpdatesFrom| releases.for_rinko(from).address.rsplit('/').next().unwrap_or_default().to_string();
+        assert_eq!([UpdatesFrom::Stable, UpdatesFrom::PreRelease, UpdatesFrom::LocalBuild, UpdatesFrom::Off].map(name), ["stable", "pre-release", "pre-release", "stable"]);
         let published: Published = Published::read_signed(LIST, &stable.public_key).expect("signed with Storvald's key");
         assert_eq!((published.build, published.programs["windows-x64"].name.as_str()), (7, "storvald-windows-x64.zip"));
     }

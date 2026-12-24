@@ -139,10 +139,9 @@ pub fn follow_path_of_pc() {
     }
 }
 
-/// `own` with the folders of `of_pc` that it has not at its end. `None`: it
-/// has them all.
-#[cfg(any(windows, test))]
-fn with_new_folders(own: &std::ffi::OsStr, of_pc: &[std::ffi::OsString]) -> Option<std::ffi::OsString> {
+/// The path `own` with the folders of `of_pc` that it has not at its end.
+/// `None`: it has them all.
+pub fn with_new_folders(own: &std::ffi::OsStr, of_pc: &[std::ffi::OsString]) -> Option<std::ffi::OsString> {
     let known = |folder: &Path| folder.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
     let mut folders: Vec<PathBuf> = std::env::split_paths(own).collect();
     let mut seen: std::collections::HashSet<String> = folders.iter().map(|folder| known(folder)).collect();

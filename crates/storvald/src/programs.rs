@@ -83,8 +83,9 @@ pub trait Programs: Send + Sync {
 
     /// Where Rinko is, which runs a project live (`live_program::find_rinko`).
     /// `own_sources`: the folder of Storvald's own sources, while they are open
-    /// as a project. `None`: it is not on this PC.
-    fn rinko(&self, own_sources: Option<&Path>) -> Option<PathBuf>;
+    /// as a project; `data`: Storvald's data folder. `None`: it is not on this
+    /// PC.
+    fn rinko(&self, own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf>;
 
     /// Whether `needed` is on this PC.
     ///
@@ -286,8 +287,8 @@ impl Programs for OsPrograms {
         Some(self.claude.get_or_init(|| found).clone())
     }
 
-    fn rinko(&self, own_sources: Option<&Path>) -> Option<PathBuf> {
-        find_rinko(own_sources)
+    fn rinko(&self, own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
+        find_rinko(own_sources, data)
     }
 
     fn has(&self, needed: Needed) -> bool {

@@ -72,3 +72,8 @@ debug = false
 # slower than this one.
 [profile.dev]
 opt-level = 1
+
+# People download it (scripts/publish-rinko.sh). No `lto`: with "thin" the
+# program is 4 % larger and 2 % faster, and each build takes minutes more.
+[profile.release]
+strip = "symbols"

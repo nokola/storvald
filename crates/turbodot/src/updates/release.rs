@@ -8,15 +8,6 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::Release;
-
-impl Release {
-    /// Where its file `name` is.
-    pub(super) fn file(&self, name: &str) -> String {
-        format!("{}/{name}", self.address.trim_end_matches('/'))
-    }
-}
-
 /// The newest numbers of a release, as `latest.version.txt` says them:
 /// `program: 428`, and a line for each part it carries besides
 /// (`ReleasePart`).
@@ -169,6 +160,7 @@ pub(super) mod tests {
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
     use super::*;
+    use crate::Release;
 
     /// A maker's key, new for each test.
     pub(in crate::updates) struct Key(Ed25519KeyPair);

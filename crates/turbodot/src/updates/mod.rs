@@ -15,6 +15,7 @@
 //! `ProgramFile`), for a program that puts them together in its own way.
 
 mod check;
+mod download;
 pub(crate) mod in_loop;
 mod program_file;
 mod release;

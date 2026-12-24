@@ -1,0 +1,78 @@
+#!/bin/bash
+# Runs the Rinko in the file `$1` as a person's PC does: on a project in a folder
+# of its own, with nothing of this repository in reach. Saves a change while the
+# project's program runs, and stops unless the program goes on with it.
+#
+#     bash scripts/try-rinko.sh crates/rinko/target/release/rinko
+#
+# Run by .github/workflows/rinko.yml before it publishes a Rinko. Needs Rust.
+set -euo pipefail
+place=$(mktemp -d)
+trap 'touch "$place/done"; wait; rm -rf "$place"' EXIT
+cp "$1" "$place/rinko.exe"
+chmod +x "$place/rinko.exe"
+
+# A crate of other people's, a derive, and a value that a change keeps.
+mkdir -p "$place/moon/src"
+cat > "$place/moon/Cargo.toml" <<'TOML'
+[package]
+name = "moon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+TOML
+cat > "$place/moon/src/main.rs" <<'RUST'
+use std::time::Duration;
+
+#[derive(serde::Serialize)]
+struct Moon {
+    stars: u32,
+}
+
+impl Moon {
+    fn shine(&mut self) {
+        self.stars += 1;
+    }
+}
+
+fn main() {
+    let mut moon = Moon { stars: 0 };
+    loop {
+        moon.shine();
+        println!("{}", serde_json::to_string(&moon).unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+RUST
+
+# Rinko ends when nobody talks to it any more.
+while [ ! -e "$place/done" ]; do sleep 0.2; done \
+    | "$place/rinko.exe" run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
+
+# Waits up to `$1` seconds until Rinko has said the words `$2`.
+wait_for() {
+    for _ in $(seq "$1"); do
+        if grep -q "$2" "$place/said.txt"; then return; fi
+        sleep 1
+    done
+    echo "never came: $2"
+    tail -n 20 "$place/said.txt" "$place/errors.txt"
+    exit 1
+}
+
+wait_for 900 '"started"'
+wait_for 20 '{\\"stars\\":[0-9]'
+sed 's/+= 1;/+= 1_000_000;/' "$place/moon/src/main.rs" > "$place/main.rs"
+cat "$place/main.rs" > "$place/moon/src/main.rs"
+wait_for 60 '"changed"'
+# The first number after the change goes on from the last one before it: a
+# program that had started again would say 1000000.
+wait_for 20 '{\\"stars\\":1[0-9]\{6\}}'
+if grep -q '{\\"stars\\":1000000}' "$place/said.txt"; then
+    echo "the program started again"
+    exit 1
+fi
+grep -E '"started"|"changed"' "$place/said.txt"

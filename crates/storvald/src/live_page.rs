@@ -19,7 +19,8 @@ use turbodot::prelude::*;
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_run::{Change, LiveRun, Said, Stage};
+use crate::live_run::{Change, GETS_RINKO, LiveRun, Said, Stage};
+use crate::needed::{self, Missing, Needed};
 use crate::project_files::key_of;
 use crate::project_page::ProjectPage;
 use crate::screen_size::{fit_in, picks_are_settings, screen_of};
@@ -53,6 +54,7 @@ struct Look {
     /// The program has no window: what it prints takes all the room.
     is_console: bool,
     picks: LiveLook,
+    missing: Missing,
 }
 
 /// The page of a program that runs live.
@@ -97,7 +99,7 @@ impl LivePage {
         let is_ready: bool = !matches!(said.stage, Stage::Prepares(_));
         let is_console: bool = is_ready && !run.has_shown_itself() && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console;
-        let look: Look = Look { version: said.version, place: run.place(), is_console, picks: host.app.settings.live };
+        let look: Look = Look { version: said.version, place: run.place(), is_console, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -109,6 +111,11 @@ impl LivePage {
                 host.ui.set_markdown(NAMES.mistakes, &mistakes);
             }
             host.ui.set_visible(NAMES.mistakes, !mistakes.is_empty());
+            if said.needs_rust && !said.is_stopped {
+                needed::show_line(host, NAMES.needed, &[Needed::Rust]);
+            } else {
+                host.ui.set_visible(NAMES.needed.root, false);
+            }
             show(host, &said, &look);
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
@@ -186,6 +193,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
     let note: &str = match &said.stage {
         _ if is_in_own_window => "The app is in its own window.",
+        Stage::Prepares(step) if step.starts_with(GETS_RINKO) => "Rinko runs your app, and changes it each time you save.",
         Stage::Prepares(step) if step == BUILDS_THE_CRATES => "The first start takes a minute or more. After it, each save shows at once.",
         _ => "",
     };
@@ -205,6 +213,9 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
 fn now_in_words(said: &Said, place: Option<GuestPlace>) -> String {
     if said.is_stopped {
         return "Stopped".to_string();
+    }
+    if said.needs_rust {
+        return "Waits for Rust".to_string();
     }
     match (&said.stage, &said.change) {
         (Stage::Prepares(step), _) if step == BUILDS_THE_CRATES => "Builds the crates it uses, once".to_string(),
@@ -324,6 +335,8 @@ impl Page<AppState> for LivePage {
             Handler::WindowPressed => self.run.borrow_mut().change_window(),
             Handler::StartPressed => self.run.borrow_mut().start_again(),
             Handler::StopPressed => self.run.borrow_mut().stop(host.ui),
+            Handler::NeededGot => needed::get(host, &[Needed::Rust]),
+            Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::OutputToggled(is_on) => LivePage::keep_pick(host, |picks| picks.shows_output = is_on),
             Handler::OutputSized(height) => LivePage::keep_pick(host, |picks| picks.output_height = Some(height.round().max(0.0) as u32)),
             Handler::MistakePressed(link) => {
@@ -372,6 +385,7 @@ mod tests {
     fn the_run_says_what_it_does_now() {
         let now = |stage: Stage| now_in_words(&Said { stage, ..Said::default() }, None);
         assert_eq!([now(Stage::Prepares(String::new())), now(Stage::Prepares("reads the source".to_string())), now(Stage::Prepares(BUILDS_THE_CRATES.to_string()))], ["Starts", "Reads the source", "Builds the crates it uses, once"]);
+        assert_eq!(now_in_words(&Said { needs_rust: true, ..Said::default() }, None), "Waits for Rust");
         assert_eq!([now(Stage::Runs), now(Stage::Ended(Some(0))), now(Stage::Ended(Some(3))), now(Stage::Ended(None)), now(Stage::Over)], ["Runs", "Ended", "Ended with code 3", "Crashed", "Couldn't start"]);
         let changed = |milliseconds: f32, types: &[&str]| now_in_words(&Said { stage: Stage::Runs, change: Some(Change { milliseconds, started_again_for: types.iter().map(ToString::to_string).collect() }), ..Said::default() }, None);
         assert_eq!([changed(12.4, &[]), changed(1240.0, &[]), changed(80.0, &["Game", "Star"])], ["Changed in 12 ms", "Changed in 1.2 s", "Started again in 80 ms: Game, Star changed"]);

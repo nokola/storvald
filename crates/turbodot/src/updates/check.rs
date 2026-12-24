@@ -8,9 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::download::download;
 use super::program_file::ProgramFile;
 use super::release::{Newest, Published, PublishedFile, changes_from, this_system};
-use super::unzip::only_file;
 use crate::{NewVersion, Release, Waker};
 
 /// How often a program looks, at most: a few times a day.
@@ -22,16 +22,15 @@ const FILE_NAME: &str = "updates.json";
 /// The program out of its zip, in the data folder, until it waits.
 const DOWNLOADED: &str = "update.download";
 
-/// The largest numbers, list, changelog and program a download takes: more is
-/// a mistake.
+/// The largest numbers and changelog a download takes: more is a mistake.
 const LONGEST_NEWEST: u64 = 4 * 1024;
-const LONGEST_LIST: u64 = 4 * 1024 * 1024;
 const LONGEST_CHANGELOG: u64 = 4 * 1024 * 1024;
-const LONGEST_PROGRAM: u64 = 512 * 1024 * 1024;
 
 /// Something a release carries besides the program, with a version of its own:
 /// the levels of a game, the rules Storvald gives Claude. It is in the signed
-/// list, so it comes with no other download, and with no restart.
+/// list, so it comes with no other download, and with no restart. A large one
+/// is a zip that the list names: `take` gets it with
+/// `Release::download_program`.
 pub trait ReleasePart: Send + Sync {
     /// Its name in the release's numbers and in its list.
     fn name(&self) -> &str;
@@ -65,17 +64,6 @@ impl Looked {
     fn write(at: u64, file: &Path) {
         let _ = crate::write_whole(file, serde_json::to_string(&Looked { at }).expect("a number"));
     }
-}
-
-/// Downloads `url` with `client`, `limit` bytes at most.
-///
-/// Needed with one client for a whole look, so its downloads share
-/// connections: `ureq::get` makes a client of its own for each.
-///
-/// Returns its bytes; or why not, with no network too.
-fn download(client: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let mut answer = client.get(url).call().map_err(|e| format!("{url}: {e}"))?;
-    answer.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| format!("{url}: {e}"))
 }
 
 /// What one look found: whether it took newer parts, and the program it had
@@ -216,7 +204,7 @@ impl UpdateCheck {
         if !has_newer_part && !would_take_build(newest.build()) {
             return Ok(Found { parts: Ok(false), program: Ok(None) });
         }
-        let published: Published = Published::read_signed(&download(client, &self.release.file("latest.jsonl"), LONGEST_LIST)?, &self.release.public_key)?;
+        let published: Published = self.release.list(client)?;
         // The list's own numbers decide from here on: the ones above are not
         // signed.
         let mut parts: Result<bool, String> = Ok(false);
@@ -242,9 +230,7 @@ impl UpdateCheck {
     fn take_program(&self, client: &ureq::Agent, own: &dyn ProgramFile, published: &Published) -> Result<Option<NewVersion>, String> {
         let system: String = this_system();
         let file: &PublishedFile = published.programs.get(&system).ok_or_else(|| format!("build {} has no program for {system}", published.build))?;
-        let zip: Vec<u8> = download(client, &self.release.file(&file.name), LONGEST_PROGRAM)?;
-        file.check(&zip)?;
-        let program: Vec<u8> = only_file(&zip, LONGEST_PROGRAM)?;
+        let program: Vec<u8> = self.release.program(client, file)?;
         if self.is_stopped() {
             return Ok(None);
         }
