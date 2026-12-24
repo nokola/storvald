@@ -1,4 +1,4 @@
-# `first_frame_of_list_page` at commit a6182c8522d3979ba560716f1b910ea76254cef8: instructions by function, 17155862 in all.
+# `first_frame_of_list_page` at commit a87874245e95cd8b5277611f7a6df2f6cbaa2b4a: instructions by function, 17155869 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483372 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232872 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -113,7 +113,7 @@
 20604 <str>::trim_matches::<<char>::is_whitespace>
 20200 <fontique::collection::Inner>::fallback_families::<fontique::fallback::FallbackKey>
 19796 <parley::resolve::ResolveContext>::resolve_property::<()>
-19294 __memcmp_avx2_movbe
+19301 __memcmp_avx2_movbe
 19190 <fontique::family_name::FamilyNameMap>::get
 18988 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 18180 <fontique::collection::query::QueryState>::clear

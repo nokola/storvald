@@ -1,4 +1,4 @@
-# `line_typed` at commit a6182c8522d3979ba560716f1b910ea76254cef8: instructions by function, 519788 in all.
+# `line_typed` at commit a87874245e95cd8b5277611f7a6df2f6cbaa2b4a: instructions by function, 519809 in all.
 # A function's own code only: what it calls is counted at the called function.
 67774 __memcpy_avx_unaligned_erms
 23489 parley_engine::analysis::analyze_text
@@ -51,8 +51,8 @@
 2350 <gogo_ui::rich::RichText>::push_run
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+2181 __memcmp_avx2_movbe
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2160 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
