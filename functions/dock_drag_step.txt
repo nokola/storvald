@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit ae6e01e856cf789f3430ffa1d1e8b0a42b1b67bb: instructions by function, 539918 in all.
+# `dock_drag_step` at commit d1218e4c864ca3f75472d57955b8edba51a8f73f: instructions by function, 539918 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 84130 <gogo_ui::layout::LookCopy>::diff

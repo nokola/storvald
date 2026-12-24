@@ -1,8 +1,8 @@
-# `open_list_page_again` at commit ae6e01e856cf789f3430ffa1d1e8b0a42b1b67bb: instructions by function, 1797692 in all.
+# `open_list_page_again` at commit d1218e4c864ca3f75472d57955b8edba51a8f73f: instructions by function, 1797660 in all.
 # A function's own code only: what it calls is counted at the called function.
 250411 _int_malloc
 159330 <gogo_ui::runtime::Watchers>::extend
-151712 __memcpy_avx_unaligned_erms
+151680 __memcpy_avx_unaligned_erms
 118851 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
 63163 _int_free_merge_chunk
