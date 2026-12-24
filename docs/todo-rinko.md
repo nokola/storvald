@@ -86,6 +86,13 @@ with its new `Handler`, the arm for it in Rust, a new field with its mistake
 (`missing structure fields: lives`) and its mend. The new `Handler` and the
 new field started the program again; w6 mends that.
 
+A start of the app template with its crates built (release Rinko, PC at
+100 %): 20 s, of which cargo 2 s, build scripts 3 s, reading 1.5 s, all
+names and trait implementations of 287 crates 12 s, machine code of 1,869
+functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
+names would. Before all cores did the names it took 40 to 62 s. A new
+function in a file makes 607 functions anew in 50 to 100 ms.
+
 rustc's own programs: 2,409 of 2,630 pass at the first full run (3 minutes);
 92 refused (32 `asm!`, 15 `async`), 70 print something else, 1 crash, 1 hang,
 57 never start (most need a C library of rustc's own).
@@ -101,7 +108,7 @@ Written side by side, each in a copy of the repository under
 | w4 | TurboDot's feature `live` | joined; next: a project's tests make half the functions, Storvald's own `Hooks` live |
 | w5 | `turbodot::inside`: a program's picture in another's window | joined: `examples/inside`, a mouse move shows 0.4 ms later (Windows, shared texture), 1.2 to 4.3 ms through memory; next: its first picture (450 ms), Linux and Mac |
 | w6 | `project/convert`: values stay when a struct changes (RK6) | written, in its tests |
-| w7 | Storvald's **Run live** (RK9) | shows a running program, in its tests |
+| w7 | Storvald's **Run live** (RK9) | joined, tested with a stand-in for Rinko; `tests/live/templates.rs` runs the templates with the real one; next: `rinko ask` for Claude (RK11) |
 
 After them: the templates live end to end (RK18), `rinko test` (RK10),
 Storvald live, Claude's commands (RK11), Rinko in Storvald's releases.
@@ -474,6 +481,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 14 | A panic while the values of a changed struct are made anew loses what the program kept: it starts again | Half of the old value is moved out by then; going on with it would crash later | - |
   | 15 | In a program that runs live, a panic in the project's code stops that code, not the program: the picture stays, with a box over it that says what happened. The next save goes on. A project's own tests fail as always | You see where it was, and lose nothing | `live/code_state.rs` |
   | 16 | `turbodot` names `rinko-player` as a dependency (only its feature `live` uses it), so the next release on crates.io publishes `rinko-player` before `turbodot` | crates.io takes no crate that names one it does not have | - |
+  | 17 | **Run live** on a run that is over starts it again. **Stop** ends the app and Rinko; when the app hangs, the first press ends only the function that hangs | - | `live_run.rs` |
+  | 18 | The line about **Run live** in `CHANGELOG.md` waits until Storvald comes with Rinko; until then no button shows on a PC without it | People would look for a button they don't have | - |
 
 - P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
@@ -534,6 +543,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     <name>` answer in ms on the running app, in place of `cargo test` and a
     build.
   - Claude's save shows in your window at once. You see the work happen.
+
+  How it is made (Claude's design, 2026-12-23):
+  - `rinko ask <words>` in a project's folder goes to the session that runs
+    there: `rinko run` writes its port and a secret word into
+    `target/rinko/session.json`. Rinko answers what it knows itself
+    (`status`: runs or not, the mistakes, the last panic; `start again`;
+    `stop`). Everything else goes on to the program.
+  - The program's library answers it, by one more line in its `Cargo.toml`:
+    `ask = "live::ask"`. TurboDot knows `page` (the open page, its named
+    boxes with their texts and places), `press <name>`, `type <text>`, `key
+    <key>`, `wait <seconds>`, `picture <file.png>`. Several in one line, with
+    commas between: `press playAgain, wait 0.5, picture target/look.png`.
+  - The same works in the program's own window and inside Storvald, and for a
+    person in a terminal.
+  - `storvald live <words>` finds Rinko and hands the words on. A skill tells
+    Claude about it, only in a project that runs live.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust

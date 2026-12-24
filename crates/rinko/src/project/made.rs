@@ -171,10 +171,6 @@ impl Made {
         found.sort_unstable();
         found
     }
-
-    pub fn piece_count(&self) -> usize {
-        self.pieces.len()
-    }
 }
 
 impl Redo {

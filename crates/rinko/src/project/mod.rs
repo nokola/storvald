@@ -16,6 +16,7 @@ mod load;
 mod made;
 mod metadata;
 mod mistakes;
+mod prime;
 mod scripts;
 
 use std::mem;
@@ -108,6 +109,7 @@ impl Project {
         let ((player, prepared), workspace) = (built?, workspace?);
         on_step("reads the source");
         let loaded: Loaded = load::load(&workspace, &metadata, &prepared)?;
+        prime::prime(&loaded.db, &base_db::all_crates(&loaded.db));
         let compiled = symbols::Compiled::read(&player.names).map_err(|why| format!("{}: {why}", player.names.display()))?;
         Ok(Project {
             metadata,

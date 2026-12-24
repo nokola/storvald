@@ -82,16 +82,6 @@ pub fn functions(file: &SourceFile) -> Vec<ast::Fn> {
     found
 }
 
-/// Whether the function encloses the place `at`, a byte offset. For its name:
-/// `functions(file).iter().find(|it| has(it, at))`.
-pub fn has(function: &ast::Fn, at: u32) -> bool {
-    function.syntax().text_range().contains(at.into())
-}
-
-pub fn name_of(function: &ast::Fn) -> String {
-    function.name().map(|name| name.text().to_string()).unwrap_or_default()
-}
-
 fn is_body(node: &SyntaxNode) -> bool {
     node.kind() == SyntaxKind::BLOCK_EXPR && node.parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN)
 }
