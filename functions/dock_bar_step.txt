@@ -1,4 +1,4 @@
-# `dock_bar_step` at commit 90c154eed8b1d486a346791fd635af5ef7250e8a: instructions by function, 8629707 in all.
+# `dock_bar_step` at commit 5a54b6909a24d2ddc1f8f227a6ef5986125cfa7f: instructions by function, 8629707 in all.
 # A function's own code only: what it calls is counted at the called function.
 1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
 1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
