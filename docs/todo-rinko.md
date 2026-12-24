@@ -111,6 +111,12 @@ of all): small functions copied into their callers and Cranelift's best code,
 always, not only behind the first code. Making that costs 0.17 ms a function
 in place of 0.07, which nobody feels.
 
+Measured in w2's copy with that done (`src/shorten`, not joined yet, the night
+of 2026-12-23): bodies 2.4 times a release, chain 0.3, game 1.7, shapes 1.4,
+sorting 1.9, text 1.2, words 2.0, and grid 10.5, the only one over 3. What is
+left in grid: checks of bounds and overflow, which a release leaves out, and
+sums worked out more than once.
+
 1,000 random edits of one running program (`tests/live/many.rs`, seed 2): no
 new start, no wrong answer. Its memory grew from 23 to 26 MiB over the last
 500, Rinko's from 509 to 516.
@@ -644,6 +650,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The players run one test after the other each, as many players as there
     are cores to spare. A test that crashes its player counts as failed, and
     another player goes on. One that runs longer than a minute is stopped.
+  - Built in w6's copy, not joined yet (2026-12-23, night). The same as
+    `cargo test`, test by test: `gogo-text` 108 of 108, `turbodot` 225 of 225
+    (code 38 s, tests 15 s on a busy PC). `gogo-ui`: 7 to 9 of 2,296 take
+    longer than a minute, because live code is slow (w2). Storvald's own:
+    its first run is going.
 
 - P2 · <span style='color:red'>TODO</span> · **RK11: What Claude gets.**
   - `storvald live test`, `storvald live picture` and `storvald live press
