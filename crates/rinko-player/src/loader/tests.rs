@@ -103,6 +103,29 @@ fn a_constant_is_made_after_those_it_is_made_with() {
     assert_eq!(call(&program, "c"), 12);
 }
 
+/// `ALL` is made with `PAGES`, a static: `static ALL: Pages = Pages { list: PAGES }`.
+#[test]
+fn a_static_is_made_with_the_new_value_of_another() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let mut program: Program = Program::new().unwrap();
+    let init_all: Function = Asm::new().keep_arg().load(data("PAGES")).plus(1).store_at_kept_arg().end("init of ALL");
+    let reads = |name: &str, end: &str| Asm::new().load(data(name)).end(end);
+    let statics = ["ALL", "PAGES"].map(|name| made_by(name, DataKind::Static, &format!("init of {name}")));
+    program.apply(change(vec![writes("init of PAGES", 1), init_all, reads("ALL", "all"), reads("PAGES", "pages")], statics.clone().into())).unwrap();
+    assert_eq!([call(&program, "all"), call(&program, "pages")], [2, 1]);
+    // With the function alone, and with both statics sent again.
+    program.apply(change(vec![writes("init of PAGES", 10)], vec![])).unwrap();
+    assert_eq!([call(&program, "all"), call(&program, "pages")], [11, 10]);
+    program.apply(change(vec![writes("init of PAGES", 20)], statics.into())).unwrap();
+    assert_eq!([call(&program, "all"), call(&program, "pages")], [21, 20]);
+
+    // A later value can't be made: none of it is in.
+    let bad: Function = Asm::new().keep_arg().load(data("PAGES")).refuse("why", 7).end("init of BAD");
+    let why_not: String = program.apply(change(vec![writes("init of PAGES", 30), bad], vec![text("why", "no luck"), made_by("BAD", DataKind::Static, "init of BAD")])).unwrap_err();
+    assert!(why_not.starts_with("`BAD` has no value: no luck"), "{why_not}");
+    assert_eq!([call(&program, "all"), call(&program, "pages")], [21, 20]);
+}
+
 /// `KEY` is the address of a function that reads `COPY`, which is made of
 /// `KEY`: a `thread_local!` whose value uses it in its own `Drop`.
 #[test]

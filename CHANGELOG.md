@@ -13,14 +13,16 @@ What changed in Storvald for the people who use it, newest first.
   the program ends. The command is one line of `.storvald/run.txt`: write it, or
   have Claude do it.
 - **Run live** beside the name of a Rust project runs its program, and changes
-  it while it runs: save a file, and it goes on with the new code and the values
-  it had. A `.gogo` page changes as you type. A TurboDot app runs in a pane, any
-  other program beside Storvald. The first press gets Rinko, the part that does
-  it: about 10 MB, once. A mistake's file opens beside your app, and the pane
-  says why the app had to start again. Go to another branch, or add a page or a
-  crate to `Cargo.toml`, and it stays open until that is built. **Tests** in the
-  pane runs the
-  project's tests too, and after each save those that reach what changed.
+  it while it runs: save a file, and it goes on with the new code and the
+  values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
+  pane, any other program beside Storvald. The first press gets Rinko, the
+  part that does it: about 10 MB, once. A mistake's file opens beside your
+  app, and the pane says why the app had to start again. Go to another branch,
+  or add a page or a crate to `Cargo.toml`, and it stays open until that is
+  built. New pictures and changed ones show too. After you open Storvald again
+  its **Live** tab is there: press **Run live** to start your app. **Tests**
+  in the pane runs the project's tests too, and after each save those that
+  reach what changed.
 - **Claude can use your running app**: it reads the open page, presses, types
   and takes a picture, without a build.
 - **Copy** beside a project's folder puts its path on the clipboard.

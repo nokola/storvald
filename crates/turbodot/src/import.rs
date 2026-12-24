@@ -16,6 +16,8 @@
 
 pub mod settings;
 
+use std::io::Read;
+
 use gogo_ui::Diagnostic;
 use gogo_ui::outlines::{Circle, Command, Fill, Group, LinearGradient, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
@@ -41,6 +43,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("A0007", "a blend mode in an SVG"),
     ("A0008", "a clip shape made of shapes that overlap"),
     ("A0009", "an SVG read by a program built without the import"),
+    ("A0010", "a PNG or JPEG file with no picture in it"),
     ("A0101", "an `assets.toml` that is not TOML"),
     ("A0102", "a name in `assets.toml` that is no setting"),
     ("A0103", "a setting's value it does not take"),
@@ -75,14 +78,16 @@ pub fn svg_outlines(svg: &[u8]) -> Result<Outlines, Diagnostic> {
 /// What a program carries for the picture file `file`, read from the
 /// disk, with its import settings (`None`: TurboDot's defaults): an
 /// SVG's outlines, or its pixels when the settings keep it as a picture.
-/// `None`: the file is carried as it is (a PNG, a JPEG). The build calls
-/// it for each picture a page names (`gogo_ui::BuildOptions::import`).
+/// `None`: the file is carried as it is (a PNG, a JPEG), once its first bytes
+/// say that it is a picture. The build calls it for each picture a page names
+/// (`gogo_ui::BuildOptions::import`).
 ///
 /// Returns the bytes, or the import's error with the file's line.
 pub fn import_picture(file: &std::path::Path, settings: Option<&settings::AssetSettings>) -> Option<Result<Vec<u8>, Diagnostic>> {
     let is_svg: bool = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
     if !is_svg {
-        return None;
+        let has_picture: bool = !file.extension().is_some_and(|e| ["png", "jpg", "jpeg"].iter().any(|one| e.eq_ignore_ascii_case(one))) || starts_as_picture(file);
+        return (!has_picture).then(|| Err(Diagnostic::error("A0010", 0, "no picture can be read from the file: it is empty, damaged, or another kind of file")));
     }
     let svg: Vec<u8> = match std::fs::read(file) {
         Ok(svg) => svg,
@@ -92,6 +97,19 @@ pub fn import_picture(file: &std::path::Path, settings: Option<&settings::AssetS
         Some(s) if s.svg.value == settings::SvgAs::Picture => svg_kept_as_picture(&svg, &s.picture_scales.value).map(|picture| picture.to_bytes()),
         _ => svg_outlines_bytes(&svg),
     })
+}
+
+/// Whether the start of a PNG or JPEG file says how big its picture is. True for
+/// a WebP or a BMP with the ending of another: a program can read those too.
+///
+/// Needed so that a damaged file fails the build with its name. In the program
+/// it is an empty place on the page.
+fn starts_as_picture(file: &std::path::Path) -> bool {
+    // Behind a photo's own notes and its small preview (64 KB each).
+    const LONGEST_START: u64 = 1 << 20;
+    let mut start: Vec<u8> = Vec::new();
+    let is_read: bool = std::fs::File::open(file).and_then(|file| file.take(LONGEST_START).read_to_end(&mut start)).is_ok();
+    is_read && (gogo_ui::atlas::picture_size(&start).is_some() || start.starts_with(b"RIFF") || start.starts_with(b"BM"))
 }
 
 /// The Rust names of a program's `assets/` files (`assets::icons::FOLDER`
@@ -535,6 +553,20 @@ mod tests {
             let e = svg_outlines(svg).expect_err("refused");
             assert_eq!((e.code.as_str(), e.line), (code, line), "{}", e.message);
         }
+    }
+
+    #[test]
+    fn a_picture_file_with_no_picture_is_refused() {
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_no_picture_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("made");
+        let picture: Vec<u8> = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/live_page/moon.png")).expect("there");
+        let cases: [(&str, &[u8], Option<&str>); 6] = [("whole.png", &picture, None), ("Empty.PNG", b"", Some("A0010")), ("cut.png", &picture[..20], Some("A0010")), ("words.jpg", b"not a picture", Some("A0010")), ("other.png", b"RIFF\0\0\0\0WEBP", None), ("sound.wav", b"", None)];
+        for (name, bytes, code) in cases {
+            std::fs::write(folder.join(name), bytes).expect("written");
+            let refused: Option<Diagnostic> = import_picture(&folder.join(name), None).map(|imported| imported.expect_err("a PNG is carried as it is"));
+            assert_eq!(refused.map(|e| e.code).as_deref(), code, "{name}");
+        }
+        std::fs::remove_dir_all(&folder).expect("nobody reads it");
     }
 
     #[test]

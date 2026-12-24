@@ -12,14 +12,16 @@ use vfs::file_set::FileSet;
 use vfs::{FileId, VfsPath};
 
 use super::crates::Crates;
+use crate::written::Stamp;
 
 /// Every file the project's source is in, or takes text from.
 #[derive(Default)]
 pub struct Files {
     by_path: FxHashMap<String, FileId>,
     all: Vec<File>,
-    /// Files that `include_bytes!` names, by `key`.
-    taken_in: FxHashSet<String>,
+    /// Files that `include_bytes!` names, by `key`, each as it was when it was
+    /// looked at last. `None`: it is not there.
+    taken_in: FxHashMap<String, Option<Stamp>>,
     /// Files that live source names and that were not there, by `key`.
     awaited: FxHashSet<String>,
     /// How many files there were when rust-analyzer got the library's.
@@ -69,14 +71,31 @@ impl Files {
         self.by_path.get(&key(path)).copied().filter(|id| self.has_text(*id))
     }
 
-    /// Whether source takes the file in by name (`include_bytes!`), as
-    /// something other than text.
-    pub fn takes_in(&self, path: &Path) -> bool {
-        self.taken_in.contains(&key(path))
+    pub fn add_taken_in<'a>(&mut self, paths: impl IntoIterator<Item = &'a PathBuf>) {
+        for path in paths {
+            // One that is known keeps its stamp: source can name it twice, and
+            // what was made of it before is out of date then.
+            self.taken_in.entry(key(path)).or_insert_with(|| Stamp::of(path));
+        }
     }
 
-    pub fn add_taken_in(&mut self, paths: &[PathBuf]) {
-        self.taken_in.extend(paths.iter().map(|path| key(path)));
+    /// Whether source takes the file in by name (`include_bytes!`), and it is
+    /// there.
+    pub fn takes_in(&self, path: &Path) -> bool {
+        self.taken_in.get(&key(path)).is_some_and(Option::is_some)
+    }
+
+    /// Looks at some of the files that source takes in by name. Returns those,
+    /// by `key`, that are others than when they were looked at last.
+    pub fn new_bytes(&mut self, is_one: impl Fn(&Path) -> bool) -> Vec<String> {
+        let mut new: Vec<String> = Vec::new();
+        for (path, stamp) in self.taken_in.iter_mut().filter(|(path, _)| is_one(Path::new(path))) {
+            let now: Option<Stamp> = Stamp::of(Path::new(path));
+            if std::mem::replace(stamp, now) != now {
+                new.push(path.clone());
+            }
+        }
+        new
     }
 
     pub fn has_text(&self, id: FileId) -> bool {
@@ -123,14 +142,17 @@ impl Files {
         self.awaited.contains(&key(path))
     }
 
-    pub fn add_awaited(&mut self, path: &Path) {
-        self.awaited.insert(key(path));
+    /// WARNING: for a file of `include_bytes!`, `add_taken_in` too.
+    pub fn add_awaited(&mut self, absent: &Absent) {
+        if !absent.is_bytes {
+            self.awaited.insert(key(&absent.path));
+        }
     }
 
     /// The files that live source names and that have no text: what is taken
     /// in as something else, and what is not there.
     pub fn without_text(&self) -> impl Iterator<Item = &Path> {
-        self.taken_in.iter().chain(&self.awaited).map(Path::new)
+        self.taken_in.keys().chain(&self.awaited).map(Path::new)
     }
 
     pub fn get(&self, id: FileId) -> &File {
@@ -227,14 +249,17 @@ pub struct Texts {
     pub absent: Vec<Absent>,
 }
 
-/// A file that `include_str!`, `include!` or `#[path = …]` names and that is
-/// not there. rust-analyzer says nothing of it: to it, the text is empty.
+/// A file that `include_str!`, `include_bytes!`, `include!` or `#[path = …]`
+/// names and that is not there. rust-analyzer says nothing of it: to it, the
+/// text is empty.
 #[derive(Clone, Debug)]
 pub struct Absent {
     /// Where it is named, from the first byte of that file.
     pub by: PathBuf,
     pub at: u32,
     pub path: PathBuf,
+    /// `include_bytes!` names it.
+    pub is_bytes: bool,
 }
 
 /// Reads folders, and the files their source takes in by name.
@@ -255,11 +280,13 @@ pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env
         waiting.retain(|(path, _)| seen.insert(key(path)));
         let read: Vec<(PathBuf, bool, String)> = waiting.par_drain(..).filter_map(|(path, is_live)| Some((read_text(&path)?, path, is_live))).map(|(text, path, is_live)| (path, is_live, text)).collect();
         let named: Vec<(bool, TakenIn)> = read.par_iter().map(|(path, is_live, text)| (*is_live, taken_in(path, text, &env_of))).collect();
-        for (is_live, TakenIn { there, absent }) in named {
+        for (is_live, TakenIn { there, absent, bytes }) in named {
             waiting.extend(there.into_iter().map(|path| (path, is_live)));
-            found.absent.extend(absent.into_iter().filter(|_| is_live));
+            if is_live {
+                found.absent.extend(absent);
+                found.no_texts.extend(bytes.into_iter().map(|(_, named)| named));
+            }
         }
-        found.no_texts.par_extend(read.par_iter().filter(|(_, is_live, _)| *is_live).flat_map_iter(|(path, _, text)| bytes_in(path, text, &env_of)));
         found.texts.extend(read);
     }
     found
@@ -355,34 +382,43 @@ fn is_left_out(path: &Path, folder: &Folder) -> bool {
 
 /// The files that a text names (`taken_in`).
 pub struct TakenIn {
+    /// Those that are taken in as text, and are there.
     pub there: Vec<PathBuf>,
     pub absent: Vec<Absent>,
+    /// Those of `include_bytes!`, there or not, each with where the macro is.
+    pub bytes: Vec<(u32, PathBuf)>,
 }
 
-/// The files `text` names in `include!`, `include_str!` and `#[path = …]`.
+/// The files `text` names in `include!`, `include_str!`, `#[path = …]` and
+/// `include_bytes!`.
 ///
 /// Needed because rust-analyzer takes the text of a file it was not given for
 /// empty, and says nothing.
 pub fn taken_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> TakenIn {
-    let (there, absent): (Vec<_>, Vec<_>) = named_in(path, text, &["include_str!", "include!", "#[path"], env_of).into_iter().partition(|(_, named)| named.is_file());
-    let absent = absent.into_iter().map(|(at, named)| Absent { by: path.to_path_buf(), at, path: named });
-    TakenIn { there: there.into_iter().map(|(_, named)| named).collect(), absent: absent.collect() }
+    let named = |starts: &[&str]| named_in(path, text, starts, env_of).into_iter().partition(|(_, named)| named.is_file());
+    let (there, no_text): (Vec<_>, Vec<_>) = named(&["include_str!", "include!", "#[path"]);
+    let (bytes, no_bytes): (Vec<_>, Vec<_>) = named(&["include_bytes!"]);
+    let absent = no_text.into_iter().map(|one| (one, false)).chain(no_bytes.iter().cloned().map(|one| (one, true)));
+    TakenIn {
+        there: there.into_iter().map(|(_, named)| named).collect(),
+        absent: absent.map(|((at, named), is_bytes)| Absent { by: path.to_path_buf(), at, path: named, is_bytes }).collect(),
+        bytes: bytes.into_iter().chain(no_bytes).collect(),
+    }
 }
 
-/// The files `text` names in `include_bytes!`.
-pub fn bytes_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> Vec<PathBuf> {
-    named_in(path, text, &["include_bytes!"], env_of).into_iter().map(|(_, named)| named).collect()
+/// The file that source in `file` calls `named`, without a `..` in its path: one
+/// name for each file.
+pub fn beside(file: &Path, named: &str) -> PathBuf {
+    absolute(file.parent().unwrap_or(file)).join(named).normalize().into()
 }
 
 /// Each file named after one of `starts`, and where that is in `text`.
 fn named_in(path: &Path, text: &str, starts: &[&str], env_of: &impl Fn(&Path) -> Env) -> Vec<(u32, PathBuf)> {
-    // Without a `..` in it: one name for each file.
-    let whole = |named: String| PathBuf::from(absolute(path.parent().unwrap_or(path)).join(named).normalize());
     let mut found: Vec<(u32, PathBuf)> = Vec::new();
     for start in starts {
         for (at, _) in text.match_indices(*start) {
             let rest: &str = text[at + start.len()..].trim_start_matches([' ', '(', '[', '{', '=', '\n']);
-            found.extend(path_in(rest, || env_of(path)).map(|it| (at as u32, whole(it))));
+            found.extend(path_in(rest, || env_of(path)).map(|it| (at as u32, beside(path, &it))));
         }
     }
     found

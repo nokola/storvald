@@ -146,3 +146,54 @@ fn a_file_with_a_mistake_says_so_once_and_in_words() {
     project.save("src/new.rs", "pub fn other() {}\n");
     project.until_shown("at = 1 3");
 }
+
+/// As a page's pictures: a build script writes them, and a list that it writes
+/// too names them. The list stays the same when a picture has another color.
+#[test]
+fn bytes_that_source_takes_in_are_as_new_as_their_file() {
+    const MAIN: &str = r#"
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
+
+static LOGO: &[u8] = include_bytes!("../data/logo.bin");
+
+fn icon() -> &'static [u8] {
+    include_bytes!("../data/icon.bin")
+}
+
+fn main() {
+    loop {
+        println!("at = 1 {:?} {LOGO:?} {:?}", PICTURES[0].1, icon());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+    const SCRIPT: &str = r##"
+fn main() {
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    println!("cargo:rerun-if-changed=data/color.txt");
+    let color: u8 = std::fs::read_to_string("data/color.txt").unwrap().trim().parse().unwrap();
+    std::fs::write(out.join("star.bin"), [255, color]).unwrap();
+    let list = r#"pub static PICTURES: &[(&str, &[u8])] = &[("star", include_bytes!(concat!(env!("OUT_DIR"), "/star.bin")))];"#;
+    std::fs::write(out.join("pictures.rs"), list).unwrap();
+}
+"##;
+    // Not a character of any text.
+    let save_bytes = |project: &Saved, path: &str, bytes: &[u8]| std::fs::write(project.live.folder.join(path), bytes).unwrap();
+    let project = Saved::start("live-bytes", MAIN, &[("build.rs", SCRIPT), ("data/color.txt", "1\n"), ("data/logo.bin", "L"), ("data/icon.bin", "I")]);
+    project.until_shown("[255, 1] [76] [73]");
+    project.save("data/color.txt", "2\n");
+    project.until_shown("[255, 2] [76] [73]");
+    save_bytes(&project, "data/logo.bin", &[254, 3]);
+    project.until_shown("[255, 2] [254, 3] [73]");
+    save_bytes(&project, "data/icon.bin", &[253, 4]);
+    project.until_shown("[255, 2] [254, 3] [253, 4]");
+
+    // Files that are not there yet, one named by a static, one in a function.
+    for (named, line, bytes, shown) in [("logo", 4, [252, 5], "[255, 2] [252, 5] [253, 4]"), ("icon", 7, [251, 6], "[255, 2] [252, 5] [251, 6]")] {
+        project.replace("src/main.rs", &format!("{named}.bin"), &format!("new_{named}.bin"));
+        let mistakes = project.mistakes();
+        assert_eq!(mistakes.iter().map(|one| (one.line, one.text.starts_with("there is no file") && one.text.contains(named))).collect::<Vec<_>>(), [(line, true)], "{mistakes:?}");
+        save_bytes(&project, &format!("data/new_{named}.bin"), &bytes);
+        project.until_shown(shown);
+    }
+}

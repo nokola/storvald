@@ -70,7 +70,12 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
     let empty: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.own_dir().join("all_tests.rs"), true));
     let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, empty };
     let folders: Vec<Folder> = source.folders(known.crates);
-    let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().map(|one| (one.folder(), source.env_of(one))).collect();
+    // A build script writes source that is not in its crate's folder.
+    let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().flat_map(|one| {
+        let env: Env = source.env_of(one);
+        let out_dir: Option<PathBuf> = env.get("OUT_DIR").map(PathBuf::from);
+        [Some(one.folder()), out_dir].into_iter().flatten().map(move |folder| (folder, env.clone()))
+    }).collect();
     let Texts { texts, no_texts, absent } = files::read(&folders, known, |path| {
         let found = path.ancestors().find_map(|folder| env_by_folder.get(folder));
         found.cloned().unwrap_or_default()
@@ -126,7 +131,7 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
     let live_folders: Vec<Folder> = folders.into_iter().filter(|folder| folder.is_live).collect();
     let mut absent_by: FxHashMap<FileId, Vec<Absent>> = FxHashMap::default();
     for one in absent {
-        files.add_awaited(&one.path);
+        files.add_awaited(&one);
         absent_by.entry(files.add(&one.by, true)).or_default().push(one);
     }
     Ok(Loaded { db, layout_types, files, live_folders, root, programs, live, takers, absent: absent_by, macros })

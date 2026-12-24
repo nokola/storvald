@@ -512,11 +512,25 @@ impl AppState {
         self.live_runs.iter().find(|run| run.borrow().project == folder).cloned()
     }
 
+    /// Has the project in `folder` a live run that is asleep: its pane was open
+    /// when Storvald was closed.
+    pub fn leave_live_run(&mut self, folder: &Path) {
+        if self.live_run(folder).is_none() {
+            self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(None, folder, self.waker.clone()))));
+        }
+    }
+
     /// Runs `program` of the project in `folder` live, in place of what does so
-    /// there now. `live_run` has it, and says when it does not start.
+    /// there now, or in the run that is asleep there. `live_run` has it, and says
+    /// when it does not start.
     pub fn start_live_run(&mut self, folder: &Path, program: LiveProgram) {
-        self.end_live_run(folder);
-        self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(program, folder, self.waker.clone()))));
+        match self.live_run(folder).filter(|run| run.borrow().is_asleep()) {
+            Some(run) => run.borrow_mut().wake(program),
+            None => {
+                self.end_live_run(folder);
+                self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(Some(program), folder, self.waker.clone()))));
+            }
+        }
         if self.missing.rust {
             // The person may have installed it since the last look.
             self.look_for_needed(false);

@@ -100,6 +100,12 @@ turbodot = { version = "0.7.0", features = ["import"] }
 
 A program you ship does not need it: its build imports its pages' SVGs.
 
+## A0010 — a PNG or JPEG file with no picture in it
+
+The file is empty, was cut short, or is another kind of file with the ending
+`.png`, `.jpg` or `.jpeg`. Save it again from the program that made it, or
+name it after what it is.
+
 ## A0101 — an `assets.toml` that is not TOML
 
 The file can't be read as TOML: a quote not closed, a table named twice,

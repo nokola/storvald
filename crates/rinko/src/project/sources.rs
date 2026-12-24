@@ -63,8 +63,10 @@ pub struct Sources {
     pub(super) has_other_wrong: bool,
     /// Texts nobody has taken in yet. `None`: the file is gone.
     pub(super) edits: Vec<(PathBuf, Option<String>)>,
-    /// Something changed that all code can depend on: a file that source takes
-    /// in as bytes, or the crates.
+    /// Files of `include_bytes!`, by `files::key`, that are others now than when
+    /// code was made of them.
+    pub(super) new_bytes: Vec<String>,
+    /// The crates changed, on which all code can depend.
     pub(super) reaches_all: bool,
 }
 
@@ -115,6 +117,7 @@ impl Sources {
             wrong: FxHashMap::default(),
             has_other_wrong: false,
             edits: Vec::new(),
+            new_bytes: Vec::new(),
             reaches_all: false,
         })
     }
@@ -225,7 +228,7 @@ impl Sources {
 
     /// Whether there is something for `take_edits_in` to take in.
     pub fn has_edits(&self) -> bool {
-        !self.edits.is_empty() || self.reaches_all || self.has_other_wrong
+        !self.edits.is_empty() || !self.new_bytes.is_empty() || self.reaches_all || self.has_other_wrong
     }
 
     /// Functions whose body can't be read as Rust, and the mistakes outside
@@ -314,7 +317,11 @@ impl Sources {
             let function: Option<String> = of_broken.iter().find(|failed| place(failed) == Some(*at)).map(|failed| failed.name.clone());
             mistakes.push(Mistake { function, ..mistake.clone() });
         }
-        mistakes.extend(mistakes::of_failed(db, &self.loaded.files, &failed));
+        // A `static` with the bytes of a file that is not there: told already, with
+        // its line.
+        let is_told = |one: &Mistake| one.file.as_os_str().is_empty() && mistakes.iter().any(|told| told.text == one.text);
+        let of_failed: Vec<Mistake> = mistakes::of_failed(db, &self.loaded.files, &failed).into_iter().filter(|one| !is_told(one)).collect();
+        mistakes.extend(of_failed);
         mistakes::in_order(mistakes)
     }
 }

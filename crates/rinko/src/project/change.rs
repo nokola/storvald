@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 use rustc_hash::{FxHashMap, FxHasher};
-use span::{AstIdMap, ErasedFileAstId};
+use span::{AstIdMap, Edition, ErasedFileAstId};
 use syntax::ast::{self, AstNode, HasAttrs, HasName};
 use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextSize, WalkEvent};
 
@@ -212,6 +212,17 @@ impl Digest {
         let old: FxHashMap<ErasedFileAstId, &Key> = self.named.iter().map(|one| (one.id, &one.key)).collect();
         new.named.iter().any(|one| old.get(&one.id).is_some_and(|key| **key != one.key))
     }
+}
+
+/// What has to do with what the macros at these places of a file's text give:
+/// that is something else now, and the text is the same.
+pub fn at_macros(text: &str, places: &[u32]) -> Changed {
+    let mut other: String = text.to_string();
+    for at in places.iter().map(|at| *at as usize) {
+        other.replace_range(at..at + 1, "_");
+    }
+    let digest = |text: &str| Digest::of(&SourceFile::parse(text, Edition::CURRENT).tree());
+    digest(text).changed(&digest(&other))
 }
 
 impl FunctionDigest {
@@ -621,6 +632,15 @@ mod tests {
         assert_eq!(changed(GAME, &GAME.replace("+= STEP", "+= 2")), these(&[0], &[]));
         let new = parse(&GAME.replace("+= STEP", "+= 2"));
         assert!(Parts::of(&new).functions[0].syntax().text().to_string().contains("+= 2"));
+    }
+
+    #[test]
+    fn what_a_macro_gives_is_a_part_of_what_it_is_in() {
+        let text = "fn icon() -> &'static [u8] { include_bytes!(\"a.png\") }\npub static ALL: &[&[u8]] = &[include_bytes!(\"a.png\"), include_bytes!(\"b.png\")];\nconst ONE: &[u8] = include_bytes!(\"b.png\");\nmacro_rules! more { () => { include_bytes!(\"c.png\") } }\n";
+        let of = |name: &str| at_macros(text, &text.match_indices("include_bytes!").map(|(at, _)| at as u32).filter(|at| text[*at as usize..].starts_with(&format!("include_bytes!(\"{name}"))).collect::<Vec<u32>>());
+        assert_eq!(of("a"), Changed::These(These { functions: vec![0], statics: vec![0], ..These::default() }));
+        assert_eq!(of("b"), Changed::These(These { statics: vec![0], constants: vec![0], names: ["ONE".to_string()].into(), ..These::default() }));
+        assert_eq!(of("c"), Changed::Anything);
     }
 
     #[test]

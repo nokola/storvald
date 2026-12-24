@@ -211,6 +211,29 @@ fn a_new_file_comes_with_the_source_that_names_it() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when code keeps the bytes that a file had, or when more is made again
+/// than what is made of them.
+#[test]
+fn a_file_with_other_bytes_gives_the_code_of_a_new_start() {
+    let program: &str = "include!(\"pages.rs\");\nconst ONE: &[u8] = include_bytes!(\"one.bin\");\nfn icon() -> &'static [u8] {\n    include_bytes!(\"icon.bin\")\n}\nfn first() -> usize {\n    ONE.len()\n}\nfn main() {\n    println!(\"{} {} {} {}\", icon().len(), first(), BUILD.images.len(), IMAGES.len());\n}\n";
+    let pages: &str = "pub struct Build { pub images: &'static [(&'static str, &'static [u8])] }\npub static IMAGES: &[(&str, &[u8])] = &[(\"star\", include_bytes!(\"star.bin\"))];\npub static BUILD: Build = Build { images: IMAGES };\n";
+    let folder: PathBuf = folder_with("reach-bytes", program);
+    std::fs::write(folder.join("src/pages.rs"), pages).unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(folder.join("src").join(name), bytes).unwrap();
+    ["one.bin", "icon.bin", "star.bin"].iter().for_each(|name| write(name, b"a"));
+    let mut edited = Edited::open(&folder);
+    for (name, bytes) in [("one.bin", b"bb".as_slice()), ("icon.bin", b"c"), ("star.bin", b"dd"), ("star.bin", b"e")] {
+        write(name, bytes);
+        edited.project.file_changed(&folder.join("src").join(name)).unwrap();
+        assert!(edited.project.has_edits(), "{name}");
+        let update: Update = edited.set(&[]);
+        assert!(update.mistakes.is_empty() && update.change.is_some() && update.made_count <= 2, "{name}: {} made, {:?}", update.made_count, update.mistakes);
+        edited.compare(name);
+        assert!(!edited.project.has_edits(), "{name}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// `RINKO_TEST_PROJECT`: its folder. No file of it is written.
 #[test]
 #[ignore = "takes a project of your own"]

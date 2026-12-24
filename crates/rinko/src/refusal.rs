@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::Once;
 
 use crate::steps::Span;
@@ -36,6 +37,11 @@ impl Refusal {
     pub fn anywhere(what: impl Into<String>) -> Refusal {
         Refusal::new(what, Span::default())
     }
+}
+
+/// Of a file that source names and that is not there.
+pub fn no_file(path: &Path) -> String {
+    format!("there is no file `{}`", path.display())
 }
 
 impl fmt::Display for Refusal {

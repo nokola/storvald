@@ -156,6 +156,16 @@ fn used_files(dir: &Path) -> Vec<PathBuf> {
     used
 }
 
+/// How an error about the asset `key` starts: the line of the first of `files`
+/// that names it. Empty when none does, as for an asset that code names.
+fn place_of_asset(key: &str, files: &[PathBuf]) -> String {
+    // A theme writes a path without quotes around all of it: `res://a.png` is
+    // not `res://a.png.bak`.
+    let is_named = |line: &str| line.match_indices(key).any(|(at, _)| !line[at + key.len()..].starts_with(|next: char| next.is_alphanumeric() || next == '.'));
+    let line_in = |file: &PathBuf| std::fs::read_to_string(file).ok()?.lines().position(is_named);
+    files.iter().find_map(|file| Some(format!("{}:{}: error: ", file.display().to_string().trim_start_matches("\\\\?\\"), line_in(file)? + 1))).unwrap_or_default()
+}
+
 /// True when a file is a page: a root (`View`, `Panel`) or a `page` block
 /// starts one of its lines.
 fn is_page(source: &str) -> bool {
@@ -550,18 +560,21 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // An asset's file: the `res://` path resolved against `res_root` and
     // checked, as the path `include_bytes!` takes
     // (`BuildOptions::embed_paths`).
+    let place = |key: &str| -> String { place_of_asset(key, &[entries.as_slice(), used.as_slice()].concat()) };
     let asset_file = |key: &str| -> Result<String, String> {
         let rel = key.strip_prefix("res://").unwrap_or(key);
         let file = res_root.join(rel);
         if !file.is_file() {
-            return Err(format!("asset `{key}` not found at {}\n", file.display()));
+            // The file that is made next is the one to build again for.
+            println!("cargo:rerun-if-changed={}", file.display());
+            return Err(format!("{}asset `{key}` not found: there is no file at {}\n", place(key), file.display()));
         }
         // The fence (`BuildOptions::ignore_marker`): only named assets
         // embed anyway, so a fenced asset is an ERROR on the page that
         // names it — the marker says "not yet"; a silent embed would ship
         // art nobody decided on.
         if let Some(marker) = options.ignore_marker && let Some(ignore) = ignore_file_above(&file, res_root, marker) {
-            return Err(format!("asset `{key}` sits under {} — delete the marker to ship that folder\n", ignore.display()));
+            return Err(format!("{}asset `{key}` sits under {} — delete the marker to ship that folder\n", place(key), ignore.display()));
         }
         Ok(match options.embed_paths {
             EmbedPaths::Absolute => format!("{:?}", file.canonicalize().unwrap_or(file).display().to_string().trim_start_matches("\\\\?\\")),
@@ -613,7 +626,8 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     for (path, file) in markdown_pictures(res_root, options.ignore_marker) {
         let rel: &str = path.strip_prefix("res://").unwrap_or(&path);
         if !res_root.join(rel).is_file() {
-            errors.push_str(&format!("{} shows the picture `{path}`, and there is no file at {}\n", file.display(), res_root.join(rel).display()));
+            println!("cargo:rerun-if-changed={}", res_root.join(rel).display());
+            errors.push_str(&format!("{}asset `{path}` not found: there is no file at {}\n", place_of_asset(&path, &[file]), res_root.join(rel).display()));
             continue;
         }
         let mut images = options.compile.images.expect("set above").borrow_mut();

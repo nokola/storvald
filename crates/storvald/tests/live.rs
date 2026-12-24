@@ -142,10 +142,11 @@ fn press_run_live(program: &mut Program<AppState>) {
     tap_at(program, at);
 }
 
-/// Frames until `is_it`.
+/// Frames until `is_it`. The one that runs the tests has a low priority: on a PC
+/// that has much to do, its start alone takes half a minute.
 #[track_caller]
 fn wait(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
-    wait_within(Duration::from_secs(20), program, is_it);
+    wait_within(Duration::from_secs(90), program, is_it);
 }
 
 #[track_caller]
@@ -544,11 +545,48 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     wait(&mut program, |_| run.borrow().said().stage == Stage::Over);
 }
 
+/// Red when the pane is gone after Storvald was closed with it open, when the app
+/// starts with Storvald, or when nothing in the pane starts it.
+#[test]
+fn the_pane_comes_back_and_starts_nothing() {
+    let place: Place = Place::new("live_back", &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    press_run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait_for_now(&mut program, "Runs");
+
+    for by_the_pane in [true, false] {
+        program.focus_lost();
+        drop(program);
+        let heard: usize = rinko.heard().len();
+        program = place.start();
+        assert_eq!(page(&program).open_files(), [LIVE_PATH]);
+        wait(&mut program, |program| live_ui(program).is_some());
+        let run = program.app().live_run(&place.folder).expect("it is there");
+        assert!(run.borrow().is_asleep() && run.borrow().rinko.is_none() && rinko.heard().len() == heard);
+        assert_eq!((now(&program).as_str(), live(&program).text_of(LIVE.start_again)), ("", Some("Run live")));
+        assert!(live(&program).text_of(LIVE.note).unwrap_or_default().starts_with("Press Run live"));
+        let off: Vec<bool> = [LIVE.start_again, LIVE.stop, LIVE.output, LIVE.tests, LIVE.own_window].map(|tool| is_off(&program, tool)).into();
+        assert_eq!(off, [false, true, true, true, true]);
+        if by_the_pane { press(&mut program, LIVE.start_again) } else { press_run_live(&mut program) }
+        wait_for_now(&mut program, "Runs");
+        assert_eq!(live(&program).text_of(LIVE.start_again), Some("Start again"));
+    }
+
+    // A project that is no program any more has nothing to run.
+    program.focus_lost();
+    drop(program);
+    std::fs::remove_file(place.folder.join("Cargo.toml")).expect("it is there");
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| page(program).open_files().is_empty());
+}
+
 /// A phone is as large in the pane as it fits, the program has as many pixels,
 /// and the picks hold for the next run and the next start. What ran live is not
 /// brought back.
 #[test]
-fn a_screen_picked_is_kept_and_the_pane_is_not() {
+fn a_screen_picked_is_kept() {
     let place: Place = Place::new("live_size", &["notes.md"]);
     let _rinko: FakeRinko = FakeRinko::on(&place);
     let mut program: Program<AppState> = place.start();
@@ -569,7 +607,6 @@ fn a_screen_picked_is_kept_and_the_pane_is_not() {
     program.focus_lost();
     drop(program);
     let mut again: Program<AppState> = place.start();
-    assert!(page(&again).open_files().is_empty());
     press_run_live(&mut again);
     wait(&mut again, |program| live_ui(program).is_some());
     let app: RectEpx = live_rect(&again, LIVE.app);
@@ -632,7 +669,7 @@ fn place_of(program: &Program<AppState>) -> Option<GuestPlace> {
 }
 
 /// What the pane says before there is a program in it, for a look by eye:
-/// `target/pictures/live_{needs_rust,gets_rinko,no_rinko}.png`.
+/// `target/pictures/live_{needs_rust,gets_rinko,no_rinko,comes_back}.png`.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn pictures_of_a_first_run() {
@@ -654,6 +691,10 @@ fn pictures_of_a_first_run() {
     release.change_zip();
     release.hold_zip(false);
     drawn.save("no_rinko", |program| now(program) == "Couldn't start");
+    let Drawn { gpu, mut program } = drawn;
+    program.focus_lost();
+    drop(program);
+    Drawn { gpu, program: place.start() }.save("comes_back", |program| live_ui(program).is_some());
 }
 
 /// The notes example in the pane, in each state it has, for a look by eye:

@@ -1,6 +1,6 @@
 //! `include_bytes!`: rust-analyzer knows neither the file nor its length.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use hir_def::hir::ExprId;
 use hir_expand::tt;
@@ -12,6 +12,7 @@ use rustc_type_ir::{TypeFoldable, TypeFolder, TypeSuperFoldable};
 use syntax::ast::{self, AstNode, AstToken};
 
 use super::{Adjusted, Builder, Done};
+use crate::refusal::no_file;
 use crate::steps::*;
 
 impl<'db> Builder<'db> {
@@ -54,6 +55,7 @@ impl<'db> Builder<'db> {
         };
         match std::fs::read(&path) {
             Ok(bytes) => Ok(bytes.into()),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Err(self.mistake(no_file(&path))),
             Err(why) => Err(self.refuse(format!("`include_bytes!` of {}: {why}", path.display()))),
         }
     }
@@ -70,11 +72,9 @@ impl<'db> Builder<'db> {
         })?;
         let beside = kind.file_id().original_file_respecting_includes(self.db).file_id(self.db);
         let root = self.db.file_source_root(beside).source_root_id(self.db);
-        let folder: PathBuf = {
-            let source_root = self.db.source_root(root).source_root(self.db);
-            Path::new(source_root.path_for_file(&beside)?.as_path()?.as_str()).parent()?.to_path_buf()
-        };
-        Some(folder.join(text_of_literal(&written)?))
+        let source_root = self.db.source_root(root).source_root(self.db);
+        let folder = source_root.path_for_file(&beside)?.as_path()?.parent()?;
+        Some(folder.join(text_of_literal(&written)?).normalize().into())
     }
 }
 

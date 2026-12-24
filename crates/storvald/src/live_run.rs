@@ -263,7 +263,9 @@ pub struct LiveRun {
     pub on_disk: PathBuf,
     /// The Rinko that runs it. `None`: it waits for one (`waits`).
     pub rinko: Option<PathBuf>,
-    program: LiveProgram,
+    /// `None`: its pane was open in an earlier run of Storvald, and the person
+    /// has not started it since (`is_asleep`).
+    program: Option<LiveProgram>,
     waker: Waker,
     /// The program's box in the pane.
     pub app: GuestBox,
@@ -274,15 +276,29 @@ pub struct LiveRun {
 }
 
 impl LiveRun {
-    /// A run of `program` of the project in `project`, which waits for its Rinko.
-    /// `waker` wakes the window when there is something new to show.
-    pub fn new(program: LiveProgram, project: &Path, waker: Waker) -> LiveRun {
+    /// A run of `program` of the project in `project`, which waits for its Rinko,
+    /// or for the person when there is none. `waker` wakes the window when there
+    /// is something new to show.
+    pub fn new(program: Option<LiveProgram>, project: &Path, waker: Waker) -> LiveRun {
         LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default(), tests: None }
     }
 
     /// Whether it starts once it is given a Rinko (`start_with`).
     pub fn waits(&self) -> bool {
-        self.rinko.is_none() && !self.is_over()
+        self.rinko.is_none() && !self.is_asleep() && !self.is_over()
+    }
+
+    /// Whether it was open in an earlier run of Storvald, and nobody has started
+    /// it since. Nothing of it runs then, as of a terminal nobody has looked at.
+    pub fn is_asleep(&self) -> bool {
+        self.program.is_none()
+    }
+
+    /// Has one that is asleep wait for its Rinko, to run `program`.
+    pub fn wake(&mut self, program: LiveProgram) {
+        self.program = Some(program);
+        // Its page shows it.
+        self.talk.tell(|_| {});
     }
 
     /// Says what it waits for: `step`, in words as Rinko's own, or Rust.
@@ -297,11 +313,12 @@ impl LiveRun {
     /// Runs the program with the Rinko in the file `rinko`. One that does not
     /// start says why.
     pub fn start_with(&mut self, rinko: PathBuf) {
-        if let Some(tests) = &mut self.tests {
-            tests.start_with(&rinko, &self.program);
-        }
         let version: u64 = self.said().version;
-        match start_rinko(&mut self.app, &rinko, &self.program, version, &self.waker) {
+        let Some(program) = &self.program else { return };
+        if let Some(tests) = &mut self.tests {
+            tests.start_with(&rinko, program);
+        }
+        match start_rinko(&mut self.app, &rinko, program, version, &self.waker) {
             Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
             Err(why) => self.fail(&why, ""),
         }
@@ -406,8 +423,8 @@ impl LiveRun {
             return;
         }
         let tests: &mut LiveTests = self.tests.get_or_insert_with(|| LiveTests::new(self.waker.clone()));
-        if let Some(rinko) = &self.rinko {
-            tests.start_with(rinko, &self.program);
+        if let Some((rinko, program)) = self.rinko.as_ref().zip(self.program.as_ref()) {
+            tests.start_with(rinko, program);
         }
     }
 

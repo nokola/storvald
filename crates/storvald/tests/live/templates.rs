@@ -504,16 +504,17 @@ impl OwnStorvald {
 }
 
 /// A function its window's hooks did not have is called after the save, a text
-/// of its Rust changes, and one of a page.
+/// of its Rust changes, one of a page, and a picture.
 ///
-/// Red when `turbodot::start_with_hooks` does not run live, or when the live one
-/// has the data folder of the Storvald in use.
+/// Red when `turbodot::start_with_hooks` does not run live, when the live one has
+/// the data folder of the Storvald in use, or when one of them does not show.
 #[test]
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
 fn storvald_itself_changes_while_it_runs() {
     let mut own: OwnStorvald = OwnStorvald::run();
     let live: &mut LiveTemplate = &mut own.live;
-    let (game, app): (RectEpx, RectEpx) = (live.rect_of("newGame"), live.rect_of("newApp"));
+    let (mark, game, app): (RectEpx, RectEpx, RectEpx) = (live.rect_of("mark"), live.rect_of("newGame"), live.rect_of("newApp"));
+    live.change_and_look(mark, "icon/storvald.svg", "\"#FFFFFF\" fill-rule", "\"#FF0000\" fill-rule");
     live.change_and_look(game, "src/home_page.rs", "        HomePage::show_needed(host);\n    }\n\n    fn handle", "        HomePage::show_needed(host);\n        host.ui.set_text(NAMES.new_game, \"New Live Game\");\n    }\n\n    fn handle");
     live.change_and_look(game, "src/home_page.rs", "\"New Live Game\"", "\"A Live Game\"");
     live.change_and_look(app, "ui/home_page.gogo", "text=\"New App\"", "text=\"New Live App\"");

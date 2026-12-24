@@ -1107,15 +1107,24 @@ impl ProjectPage {
     /// Runs the project's program live in a pane of its own. One that runs
     /// goes on, and its pane is picked.
     fn run_live(&mut self, host: &mut Host<AppState>) {
-        let Some(program) = self.live_program.clone() else { return };
+        if self.live_program.is_none() {
+            return;
+        }
         match host.app.live_run(&self.folder) {
             Some(run) if run.borrow().is_over() => run.borrow_mut().start_again(),
-            Some(_) => {}
-            None => host.app.start_live_run(&self.folder, program),
+            Some(run) if !run.borrow().is_asleep() => {}
+            _ => self.start_live(host),
         }
         self.open_file(host, LIVE_PATH.to_string());
         self.keep_file(host, LIVE_PATH);
         self.give_keyboard(host, LIVE_PATH);
+    }
+
+    /// Starts the live run of the project's program, or the one that is asleep.
+    pub fn start_live(&self, host: &mut Host<AppState>) {
+        if let Some(program) = self.live_program.clone() {
+            host.app.start_live_run(&self.folder, program);
+        }
     }
 
     /// Opens a terminal that builds Storvald as its own build does
@@ -1885,7 +1894,11 @@ impl ProjectPage {
             // Letters typed before the project was looked through.
             self.show_go_to(host);
         }
-        self.close_gone(host, &read.gone_files);
+        let mut gone_files: Vec<String> = read.gone_files;
+        if self.live_program.is_none() && host.app.live_run(&self.folder).is_some_and(|run| run.borrow().is_asleep()) {
+            gone_files.push(LIVE_PATH.to_string());
+        }
+        self.close_gone(host, &gone_files);
         self.show_rows(host);
         if let Some(left) = self.left.take() {
             self.show_as_left(host, &left);
@@ -1944,7 +1957,7 @@ impl ProjectPage {
         todo_files.sort();
         let done_todo_files: Vec<String> = todo_files.iter().filter(|path| self.done_todos.contains(*path)).cloned().collect();
         let terminals: Vec<OpenTerminal> = host.app.terminals_of(&self.folder).map(|terminal| terminal.as_open()).collect();
-        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.iter().filter(|path| *path != LIVE_PATH).cloned().collect(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
+        host.app.keep_project(OpenProject { folder: self.folder.clone(), open_folders, open_lists: Some(open_lists), selected, todo_files, done_todo_files, open_files: self.open_files.clone(), terminals, temporary_files: self.temporary_files.clone(), top_row, layout: host.ui.save_layout(), last_look: self.look_to_keep() });
     }
 
     /// What the next start shows in "Working on" until its own look: the
@@ -2001,14 +2014,17 @@ impl Page<AppState> for ProjectPage {
             // Those that are gone close once the thread that reads the rows
             // says so (`close_gone`). Not a chat: its page would begin anew. Nor
             // a terminal, whose pane may have said why its program ended. What
-            // ran live ended with Storvald.
+            // ran live ended with Storvald: its pane says how to start it.
             let is_there = |path: &String| match PaneKind::of(path) {
                 PaneKind::Terminal(id) => self.terminals.iter().any(|terminal| terminal.id == id),
                 PaneKind::Chat(_) => self.can_open(path),
                 PaneKind::File => true,
-                PaneKind::Live => false,
+                PaneKind::Live => host.app.programs.is_some(),
             };
             self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
+            if self.open_files.iter().any(|path| path == LIVE_PATH) {
+                host.app.leave_live_run(&self.folder);
+            }
             asked_about = self.open_files.iter().filter(|path| !is_carried(path) && PaneKind::of(path) == PaneKind::File).cloned().collect();
             // One that is gone too: what was typed in it is all there is.
             let unsaved: Vec<String> = host.app.unsaved_in(&self.folder).map(str::to_string).collect();

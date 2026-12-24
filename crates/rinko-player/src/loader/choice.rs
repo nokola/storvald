@@ -85,8 +85,15 @@ impl Known {
         loop {
             while let Some(one) = data.get(done) {
                 done += 1;
-                if self.data.contains_key(&one.name) && self.stays_at(one)?.is_none() {
-                    to_follow.push(Target::Data(one.name.clone()));
+                let Some(old) = self.data.get(&one.name) else { continue };
+                if self.stays_at(one)?.is_none() {
+                    to_follow.push(Target::Data(old.message.name.clone()));
+                } else if one.kind == DataKind::Static {
+                    // Who has its address goes on with it. A value made with
+                    // its value is out of date.
+                    let readers = self.made_with.get(&Target::Data(old.message.name.clone())).into_iter().flatten().filter(|name| self.data[*name].message.init.is_some());
+                    let new: Vec<&String> = readers.filter(|name| chosen.insert((*name).clone())).collect();
+                    data.extend(new.into_iter().map(|name| self.data[name].message.clone()));
                 }
             }
             let Some(new) = to_follow.pop() else { break };

@@ -1,4 +1,5 @@
-//! Statics inside the functions of a crate that rustc compiled.
+//! Statics: those inside the functions of a crate that rustc compiled, and those
+//! that are made with another one.
 
 use super::*;
 
@@ -93,4 +94,38 @@ fn live_and_compiled_code_share_the_statics_in_generic_functions() {
         let printed: String = live.until_printed("counts =");
         assert_eq!(printed, format!("counts = {counts}"));
     }
+}
+
+/// Red when a static that is made with the value of another goes on with the one
+/// from before the change.
+#[test]
+fn a_static_follows_the_ones_it_is_made_with() {
+    const SOURCE: &str = r#"
+struct Page {
+    names: &'static [&'static str],
+    first: &'static str,
+}
+
+struct Book {
+    page: Page,
+    names: &'static &'static [&'static str],
+}
+
+static BOOK: Book = Book { page: Page { names: PAGE.names, first: PAGE.first }, names: &NAMES };
+static PAGE: Page = Page { names: NAMES, first: NAMES[0] };
+static NAMES: &[&str] = &["sea"];
+
+fn main() {
+    loop {
+        println!("names = {:?} {} {:?}", BOOK.page.names, BOOK.page.first, BOOK.names);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+    let mut live = Live::start("live-static-of-another", SOURCE);
+    live.until_printed(r#"names = ["sea"] sea ["sea"]"#);
+    live.edit(r#"&["sea"]"#, r#"&["lake", "sea"]"#);
+    live.until_printed(r#"names = ["lake", "sea"] lake ["lake", "sea"]"#);
+    live.edit(r#"&["lake", "sea"]"#, r#"&["pond"]"#);
+    live.until_printed(r#"names = ["pond"] pond ["pond"]"#);
 }

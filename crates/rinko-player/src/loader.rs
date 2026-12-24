@@ -19,7 +19,7 @@ use std::{mem, ptr};
 
 use crate::compiled::Found;
 use crate::memory::Memory;
-use crate::message::{Change, Data, Function, Panic, Target};
+use crate::message::{Change, Data, DataKind, Function, Panic, Target};
 use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
 use crate::{allocator, calls, links, missing, panics};
@@ -225,9 +225,22 @@ impl Program {
         Ok(Found { address: address.ok_or_else(|| format!("there is no live {target:?}"))?, is_function: matches!(target, Target::Function(_)) })
     }
 
-    /// Works out each value, in order. What is new gets its value at once:
-    /// the next one may be made with it.
+    /// Works out each value, in order. The next one may be made with it, so it
+    /// is in its place at once: also that of a static in use, which gets what it
+    /// held back when a later value can't be made.
     fn make_values(&self, data: &[ChosenData], places: &Places) -> Result<Vec<Vec<u8>>, String> {
+        let mut held: Vec<(usize, Vec<u8>)> = Vec::new();
+        let values: Result<Vec<Vec<u8>>, String> = self.make_each_value(data, places, &mut held);
+        if values.is_err() {
+            held.into_iter().rev().for_each(|(address, value)| write_over(address, &value));
+        }
+        values
+    }
+
+    /// `held`: gets the statics in use that were written over, each with what
+    /// was there.
+    fn make_each_value(&self, data: &[ChosenData], places: &Places, held: &mut Vec<(usize, Vec<u8>)>) -> Result<Vec<Vec<u8>>, String> {
+        let is_read: HashSet<&str> = data.iter().filter(|one| one.message.init.is_some()).flat_map(|one| &one.uses.data).map(String::as_str).collect();
         let mut values: Vec<Vec<u8>> = Vec::with_capacity(data.len());
         for one in data {
             let Data { name, bytes, align, links, init, .. } = &one.message;
@@ -248,6 +261,12 @@ impl Program {
                 // SAFETY: `place_of` gave it this memory, and nothing reads it
                 // yet.
                 unsafe { ptr::copy_nonoverlapping(value.as_ptr(), ptr::with_exposed_provenance_mut(address), value.len()) };
+            } else if one.message.kind == DataKind::Static && is_read.contains(name.as_str()) && self.known.data[name].first_value != value {
+                let mut was: Vec<u8> = vec![0; value.len()];
+                // SAFETY: a static stays only where its size does.
+                unsafe { ptr::copy_nonoverlapping(ptr::with_exposed_provenance(address), was.as_mut_ptr(), was.len()) };
+                held.push((address, was));
+                write_over(address, &value);
             }
             values.push(value);
         }

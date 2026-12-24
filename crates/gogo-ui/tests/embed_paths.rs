@@ -49,7 +49,8 @@ fn absolute_is_the_default_and_a_missing_file_fails_either_way() {
     std::fs::remove_file(dir.join("assets").join("pic.png")).unwrap();
     for embed_paths in [EmbedPaths::Absolute, EmbedPaths::FromCrate] {
         let err = build_pages(&dir.join("ui"), &out, BuildOptions { embed_paths, ..BuildOptions::new(&dir) }).unwrap_err();
-        assert!(err.contains("`res://assets/pic.png` not found"), "{embed_paths:?}: {err}");
+        let start: String = format!("{}:6: error: asset `res://assets/pic.png` not found: there is no file at ", dir.join("ui").join("page.gogo").display());
+        assert!(err.starts_with(&start), "{embed_paths:?}: {err}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

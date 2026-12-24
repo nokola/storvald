@@ -18,6 +18,7 @@ use vfs::FileId;
 use super::files::{Absent, Files};
 use super::round::Failed;
 use super::sources::parsed;
+use crate::refusal;
 
 /// Something in the source that keeps a change, or a part of it, from
 /// running.
@@ -123,7 +124,7 @@ pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: 
 /// `None`: it is there now, or the place is in a comment, or in something that
 /// is not always part of the program.
 pub fn of_absent(db: &RootDatabase, files: &Files, file: FileId, absent: &Absent) -> Option<(TextRange, Mistake)> {
-    if files.find(&absent.path).is_some_and(|id| !files.is_gone(id)) {
+    if files.find(&absent.path).is_some_and(|id| !files.is_gone(id)) || (absent.is_bytes && files.takes_in(&absent.path)) {
         return None;
     }
     let token = parsed(db, file).syntax().token_at_offset(absent.at.into()).right_biased().filter(|token| !matches!(token.kind(), SyntaxKind::COMMENT | SyntaxKind::STRING))?;
@@ -132,7 +133,7 @@ pub fn of_absent(db: &RootDatabase, files: &Files, file: FileId, absent: &Absent
         return None;
     }
     let (line, column) = line_and_column(db, file, absent.at);
-    Some((token.text_range(), Mistake { line, column, ..Mistake::of_file(&files.get(file).path, format!("there is no file `{}`", absent.path.display())) }))
+    Some((token.text_range(), Mistake { line, column, ..Mistake::of_file(&files.get(file).path, refusal::no_file(&absent.path)) }))
 }
 
 /// What cargo, rustc or a build script says is wrong: at least one.
@@ -140,16 +141,17 @@ pub fn of_absent(db: &RootDatabase, files: &Files, file: FileId, absent: &Absent
 /// `folder`: where the paths it names begin. `manifest`: the file it is about
 /// when it names none.
 pub fn of_cargo(said: &str, folder: &Path, manifest: &Path) -> Vec<Mistake> {
-    // `ui/menu.gogo:12: error G2041: …`, `src/x.c:3:5: error: …`, and
-    // `words.txt: …`.
+    // `ui/menu.gogo:12: error G2041: …`, `src/x.c:3:5: error: …`,
+    // `assets/moon.png: error A0010: …`, and `words.txt: …`.
     let in_file = |line: &str| {
         let line: &str = line.trim();
         let Some((place, text)) = line.split_once(": error ").or_else(|| line.split_once(": error: ")) else {
             let (file, text) = line.split_once(": ")?;
             return folder.join(file).is_file().then(|| Mistake::of_file(&folder.join(file), text.to_string()));
         };
-        let (rest, number) = place.rsplit_once(':')?;
-        let number: u32 = number.parse().ok()?;
+        let Some((rest, number)) = place.rsplit_once(':').and_then(|(rest, number)| Some((rest, number.parse::<u32>().ok()?))) else {
+            return folder.join(place).is_file().then(|| Mistake::of_file(&folder.join(place), text.to_string()));
+        };
         let (file, line, column) = match rest.rsplit_once(':').and_then(|(file, line)| Some((file, line.parse::<u32>().ok()?))) {
             Some((file, line)) => (file, line, number),
             None => (rest, number, 1),

@@ -310,10 +310,14 @@ impl Script {
         let mut command = Command::new(program);
         command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder)?).env(IS_PROGRAM_RUNNING, "1");
         let output = command.output().map_err(|why| format!("the build script did not start: {why}"))?;
+        let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
         if !output.status.success() {
+            // A file that isn't there: it runs again once the file is made.
+            let named = directives(&words, "rerun-if-changed").map(|path| folder.join(path));
+            let new: Vec<PathBuf> = named.filter(|path| !self.watched.contains(path)).collect();
+            self.watched.extend(new);
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
-        let words: String = String::from_utf8_lossy(&output.stdout).into_owned();
         self.cfgs = directives(&words, "rustc-cfg").map(str::to_string).collect();
         self.env = directives(&words, "rustc-env").filter_map(|pair| pair.split_once('=')).map(|(name, value)| (name.to_string(), value.to_string())).collect();
         self.watched = watched_in(&words, folder);

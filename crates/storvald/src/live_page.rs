@@ -53,6 +53,8 @@ picks_are_settings!(Size, Orientation);
 struct Look {
     /// `Said::version`.
     version: u64,
+    /// The person has not started it since Storvald did (`LiveRun::is_asleep`).
+    is_asleep: bool,
     place: Option<GuestPlace>,
     /// The program has no window: what it prints takes all the room.
     is_console: bool,
@@ -121,7 +123,7 @@ impl LivePage {
         let is_of_another_version: bool = run.is_of_another_version();
         let is_console: bool = is_ready && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
-        let look: Look = Look { version: said.version, place: run.place(), is_console, is_of_another_version, picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version, is_asleep: run.is_asleep(), place: run.place(), is_console, is_of_another_version, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -185,19 +187,21 @@ impl LivePage {
 
 /// Shows how far the run is, what can be done with it, and what it printed.
 fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
-    let Look { place, is_console, is_of_another_version, picks, .. } = *look;
+    let Look { is_asleep, place, is_console, is_of_another_version, picks, .. } = *look;
     let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
     let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
-    let is_prepared: bool = matches!(said.stage, Stage::Prepares(_)) && !said.is_stopped;
+    let is_prepared: bool = matches!(said.stage, Stage::Prepares(_)) && !said.is_stopped && !is_asleep;
 
-    host.ui.set_text(NAMES.now, &now_in_words(said, place));
+    host.ui.set_text(NAMES.now, &if is_asleep { String::new() } else { now_in_words(said, place) });
+    host.ui.set_text(NAMES.start_again, if is_asleep { "Run live" } else { "Start again" });
     host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
-    let off: [(NodeId, bool); 4] = [
+    let off: [(NodeId, bool); 5] = [
         (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
         (NAMES.start_again, is_prepared),
         (NAMES.stop, !runs && !is_prepared),
         // It shows whatever the button says.
-        (NAMES.output, is_console),
+        (NAMES.output, is_console || is_asleep),
+        (NAMES.tests, is_asleep),
     ];
     let of_screen = NAMES.orientation.radios().iter().map(|radio| (*radio, picks.size == PreviewSize::Fill));
     for (node, is_off) in off.into_iter().chain(of_screen) {
@@ -219,6 +223,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     // Its last picture, once it has ended: nothing in it answers.
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
     let note: &str = match &said.stage {
+        _ if is_asleep => "Press Run live: your app runs here, and changes each time you save.",
         _ if is_in_own_window => "The app is in its own window.",
         Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
         Stage::Prepares(step) if step.starts_with(GETS_RINKO) => "Rinko runs your app, and changes it each time you save.",
@@ -232,9 +237,10 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     if host.ui.source_of(NAMES.printed) != Some(&printed) {
         host.ui.set_text(NAMES.printed, &printed);
     }
-    let shows_printed: bool = is_console || picks.shows_output;
+    let shows_printed: bool = (is_console || picks.shows_output) && !is_asleep;
+    let shows_tests: bool = picks.shows_tests && !is_asleep;
     host.ui.set_checked(NAMES.tests, picks.shows_tests);
-    for (node, shows) in [(NAMES.printed, shows_printed), (NAMES.tests_edge, shows_printed && picks.shows_tests), (NAMES.tests_page.node(), picks.shows_tests), (NAMES.under, shows_printed || picks.shows_tests)] {
+    for (node, shows) in [(NAMES.printed, shows_printed), (NAMES.tests_edge, shows_printed && shows_tests), (NAMES.tests_page.node(), shows_tests), (NAMES.under, shows_printed || shows_tests)] {
         host.ui.set_visible(node, shows);
     }
     let height: Sizing = if is_console { Sizing::Fill(1.0) } else { Sizing::Exact(Epx(picks.output_height.unwrap_or(OUTPUT_HEIGHT_EPX) as f32)) };
@@ -392,6 +398,10 @@ impl Page<AppState> for LivePage {
                 self.size_app(host);
             }
             Handler::WindowPressed => self.run.borrow_mut().change_window(),
+            Handler::StartPressed if self.run.borrow().is_asleep() => {
+                host.with_parent_page(|project: &mut ProjectPage, host| project.start_live(host));
+                self.take_keyboard(host);
+            }
             Handler::StartPressed => self.run.borrow_mut().start_again(),
             Handler::StopPressed => self.run.borrow_mut().stop(host.ui),
             Handler::NeededGot => needed::get(host, &[Needed::Rust]),

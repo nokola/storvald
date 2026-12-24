@@ -7,7 +7,7 @@ use ide_db::{ChangeWithProcMacros, RootDatabase};
 use rustc_hash::FxHashSet;
 use vfs::FileId;
 
-use super::change::{Changed, Digest};
+use super::change::{self, Changed, Digest};
 use super::files::{self, Files, TakenIn};
 use super::load::Loaded;
 use super::made::Made;
@@ -28,6 +28,7 @@ impl Sources {
             return Ok(());
         }
         self.note_for_crates(path);
+        self.new_bytes.extend(self.loaded.files.new_bytes(|file| files::is_in(file, path)));
         for file in self.loaded.files.touched_at(path, &self.loaded.live_folders) {
             self.read_again(&file);
         }
@@ -46,8 +47,6 @@ impl Sources {
                 Err(_) if known.is_none() && !files::is_rust(file) => {}
                 Err(why) => self.take_wrong(file, vec![Mistake::of_file(file, why)]),
             }
-        } else if self.loaded.files.takes_in(file) {
-            self.reaches_all = true;
         }
     }
 
@@ -60,6 +59,7 @@ impl Sources {
             let text: Option<String> = files::read_text(&path);
             self.take_edit(path, text);
         }
+        self.new_bytes.extend(self.loaded.files.new_bytes(|_| true));
         let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
         let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
         for_scripts.chain(self.asked.changed().map(PathBuf::from)).collect()
@@ -88,6 +88,8 @@ impl Sources {
             said.push((file, Vec::new()));
             has_other_settings |= before != (script.cfgs.clone(), script.env.clone());
             written.extend(files::texts_in(&script.out_dir));
+            // The pictures of a page: the source that names them stays the same.
+            self.new_bytes.extend(self.loaded.files.new_bytes(|file| files::is_in(file, &script.out_dir)));
             // Costs the next start a run of the script, and nothing else.
             _ = self.prepared.save();
         }
@@ -138,13 +140,13 @@ impl Sources {
             let id: FileId = known.unwrap_or_else(|| files.add(&path, true));
             if files::is_rust(&path) {
                 edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| Digest::of(&parsed(db, id))))));
-                let TakenIn { there, absent: missing } = files::taken_in(&path, &text, &env_of);
+                let TakenIn { there, absent: missing, bytes } = files::taken_in(&path, &text, &env_of);
                 let new = there.into_iter().filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
                 let new: Vec<(PathBuf, Option<String>)> = new.map(|one| (files::read_text(&one), one)).map(|(text, one)| (one, text)).collect();
                 waiting.extend(new);
-                missing.iter().for_each(|one| files.add_awaited(&one.path));
+                missing.iter().for_each(|one| files.add_awaited(one));
                 absent.insert(id, missing);
-                files.add_taken_in(&files::bytes_in(&path, &text, &env_of));
+                files.add_taken_in(bytes.iter().map(|(_, named)| named));
             } else {
                 others.push(path);
             }
@@ -160,7 +162,18 @@ impl Sources {
         if others.iter().any(|path| can_take_in(db, files, &self.prepared, path)) {
             redo = Redo::everything();
         }
+        let new_bytes: Vec<String> = std::mem::take(&mut self.new_bytes);
+        let places: Vec<(FileId, Vec<u32>)> = if new_bytes.is_empty() { Vec::new() } else { places_of_bytes(db, files, live, &new_bytes) };
         let mut found = Edited::default();
+        for (id, at) in places {
+            let is_known: bool = match change::at_macros(db_text(db, id), &at) {
+                Changed::Anything => false,
+                Changed::These(these) => found.add(db, live, id, these),
+            };
+            if !is_known {
+                redo = Redo::everything();
+            }
+        }
         for (id, old) in edited {
             let new: Digest = Digest::of(&parsed(db, id));
             let is_known: bool = match old.map_or(Changed::Anything, |old| old.changed(&new)) {
@@ -184,6 +197,17 @@ impl Sources {
     }
 }
 
+/// The source files that take in one of `bytes` (`Sources::new_bytes`) by
+/// `include_bytes!`, each with where it does.
+fn places_of_bytes(db: &RootDatabase, files: &Files, live: &[Crate], bytes: &[String]) -> Vec<(FileId, Vec<u32>)> {
+    let source = files.live().filter(|(_, path)| files::is_rust(path)).map(|(id, path)| (id, path, db_text(db, id)));
+    let naming = source.filter(|(.., text)| text.contains("include_bytes!")).map(|(id, path, text)| {
+        let named = files::taken_in(path, text, &|path: &Path| env_at(db, live, path)).bytes;
+        (id, named.into_iter().filter(|(_, named)| bytes.contains(&files::key(named))).map(|(at, _)| at).collect::<Vec<u32>>())
+    });
+    naming.filter(|(_, at)| !at.is_empty()).collect()
+}
+
 /// Whether some source can have the text of this file in it, by
 /// `include_str!` or a macro of its own. A build script also writes files for
 /// itself.
@@ -199,7 +223,7 @@ fn can_take_in(db: &RootDatabase, files: &Files, prepared: &Prepared, path: &Pat
 
 /// What `env!` gives in a file of a live crate.
 fn env_at(db: &RootDatabase, live: &[Crate], path: &Path) -> Env {
-    let folder_of = |env: &Env| env.get("CARGO_MANIFEST_DIR").filter(|folder| files::is_in(path, Path::new(folder))).map_or(0, |folder| folder.len());
-    let all = live.iter().map(|one| one.env(db)).max_by_key(|env| folder_of(env));
+    let within = |env: &Env, name: &str| env.get(name).filter(|folder| files::is_in(path, Path::new(folder))).map_or(0, |folder| folder.len());
+    let all = live.iter().map(|one| one.env(db)).max_by_key(|env| within(env, "CARGO_MANIFEST_DIR").max(within(env, "OUT_DIR")));
     all.cloned().unwrap_or_default()
 }

@@ -63,6 +63,19 @@ impl LiveTemplate {
         self.wait(TIME_TO_ASK, |live| live.mistakes().is_empty() && !shows(&live.drawn.program, LIVE.mistakes));
     }
 
+    /// The program's picture with a star of this color in it.
+    #[track_caller]
+    fn star(&mut self, name: &str, before: &[[u8; 4]], color: [u8; 3]) -> Vec<[u8; 4]> {
+        let has_star = |picture: &[[u8; 4]]| picture.iter().filter(|pixel| pixel.iter().zip(color).all(|(it, wanted)| it.abs_diff(wanted) < 3)).count() > 200;
+        let mut shown: Vec<[u8; 4]> = self.picture(name, before);
+        if !has_star(&shown) {
+            // Its box can be there some frames before it.
+            shown = self.picture(name, &shown);
+        }
+        assert!(has_star(&shown), "{name}: the star is not there");
+        shown
+    }
+
     /// Frames until Rinko is done with what changed in `Cargo.toml`.
     #[track_caller]
     fn wait_for_crates(&mut self) {
@@ -194,25 +207,38 @@ fn a_day_with_the_game_template() {
     assert!(game.mistakes().is_empty() && game.started_again().is_none(), "{}", game.said());
 }
 
-/// Red when a page shows the font it had, or an empty box in the place of a
-/// picture that was just made.
+/// Red when a page shows the font it had, an empty box in the place of a picture
+/// that was just made, or the picture its file had before; or when nothing says
+/// that a picture isn't there or can't be read.
 #[test]
 #[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
 fn a_new_font_and_a_new_picture_show() {
-    forget("day_look", &["assets/star.svg", "assets/Mono.ttf"]);
+    forget("day_look", &["assets/star.svg", "assets/moon.png", "assets/Mono.ttf"]);
     let mut app: LiveTemplate = LiveTemplate::run("turbodot-app", "day_look");
     let start: Vec<[u8; 4]> = app.picture("start", &[]);
     let mono: PathBuf = Path::new(REPOSITORY).join("crates/storvald/assets/Roboto Mono Regular.ttf");
     std::fs::copy(mono, app.folder.join("assets/Mono.ttf")).expect("the font can be copied");
     app.edit("ui/look.gogo", "font = \"res://assets/Roboto Regular.ttf\"", "font = \"res://assets/Mono.ttf\"");
     let font: Vec<[u8; 4]> = app.picture("font", &start);
-    app.write("assets/star.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"#5B8CFF\" d=\"M12 2l3 7h7l-5.5 5 2 8L12 17l-6.5 5 2-8L2 9h7z\"/></svg>\n");
+    app.write("assets/star.svg", &star("#FF00AA"));
     app.edit("ui/home_page.gogo", "            Label presses", "            Image star source=\"res://assets/star.svg\", width=64, height=64, halign=center\n            Label presses");
-    let blue = |picture: &[[u8; 4]]| picture.iter().filter(|pixel| pixel[0].abs_diff(0x5B) < 3 && pixel[1].abs_diff(0x8C) < 3 && pixel[2].abs_diff(0xFF) < 3).count();
-    let mut shown: Vec<[u8; 4]> = app.picture("picture", &font);
-    if blue(&shown) < blue(&font) + 200 {
-        // Its box can be there some frames before it.
-        shown = app.picture("picture_in_its_box", &shown);
-    }
-    assert!(blue(&shown) > blue(&font) + 200, "the star is not there");
+    let pink: Vec<[u8; 4]> = app.star("picture", &font, [0xFF, 0x00, 0xAA]);
+    app.write("assets/star.svg", &star("#00FFAA"));
+    let green: Vec<[u8; 4]> = app.star("other_picture", &pink, [0x00, 0xFF, 0xAA]);
+
+    // The page is saved before its picture, and the first file is no picture.
+    app.edit("ui/home_page.gogo", "res://assets/star.svg", "res://assets/moon.png");
+    let line: u32 = app.read("ui/home_page.gogo").lines().position(|line| line.contains("moon.png")).expect("just written") as u32 + 1;
+    app.wait_for_mistake("ui/home_page.gogo", line, "`res://assets/moon.png` not found");
+    app.write("assets/moon.png", "words");
+    app.wait_for_mistake("assets/moon.png", 1, "no picture can be read");
+    let moon: PathBuf = Path::new(REPOSITORY).join("crates/turbodot/tests/live_page/moon.png");
+    std::fs::copy(moon, app.folder.join("assets/moon.png")).expect("the picture can be copied");
+    app.wait_until_mended();
+    app.picture("mended_picture", &green);
+    assert_eq!(app.started_again(), None);
+}
+
+fn star(color: &str) -> String {
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"{color}\" d=\"M12 2l3 7h7l-5.5 5 2 8L12 17l-6.5 5 2-8L2 9h7z\"/></svg>\n")
 }
