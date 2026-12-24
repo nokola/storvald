@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 1a8738d97393da6197929aaa37b275dcd60de25c: instructions by function, 7765785 in all.
+# `splitter_drag_step` at commit a27a73a7c580d2c37f3dc4f3c9d5a936378c9927: instructions by function, 7759005 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -9,16 +9,16 @@
 182726 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 177212 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 131223 <gogo_ui::layout::Lay>::size_at_flag'2
-111752 <gogo_ui::layout::Lay>::place_stack'2
+111240 <gogo_ui::layout::Lay>::place_stack'2
 110659 <gogo_ui::runtime::Resolved>::gone_by_id
-87203 <gogo_ui::layout::Lay>::stack_min
-85666 <gogo_ui::layout::Lay>::stack_min'2
-83674 <gogo_ui::layout::LookCopy>::diff
+85863 <gogo_ui::layout::Lay>::stack_min
+84370 <gogo_ui::layout::Lay>::stack_min'2
+79268 <gogo_ui::layout::LookCopy>::diff
 76935 <gogo_ui::layout::Lay>::inner_inset
 70987 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 69401 <gogo_ui::runtime::Resolved>::kind_default_of
 66863 <gogo_ui::layout::Lay>::content_min'2
-64653 __memcpy_avx_unaligned_erms
+64641 __memcpy_avx_unaligned_erms
 60046 gogo_ui::layout::star_split
 58867 <gogo_ui::layout::Lay>::size_at_flag
 57538 <gogo_ui::layout::Lay>::text_extent
@@ -26,31 +26,31 @@
 49642 <gogo_ui::layout::Lay>::show_under
 46780 <gogo_ui::layout::Lay>::place_children'2
 46713 <gogo_ui::layout::Lay>::main_min
-43089 gogo_ui::runtime::resolve_into
+43088 gogo_ui::runtime::resolve_into
 39508 <gogo_ui::layout::Lay>::bare_image_in_column
 33824 <gogo_ui::runtime::Resolved>::font
 33768 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
+28638 <gogo_ui::layout::Lay>::pane_slot
 28570 <gogo_text::TextEngine>::measured_keyed
-27945 <gogo_ui::layout::Lay>::pane_slot
 26402 <gogo_ui::layout::Lay>::seat
 25515 gogo_ui::runtime::resolve_into::{closure#47}
 25364 gogo_ui::runtime::shown_for_key
 23552 <parley::layout::line_break::BreakLines<()>>::break_next
 20976 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
-20153 <gogo_ui::draw::DrawCache>::patch
+20157 <gogo_ui::draw::DrawCache>::patch
 17136 gogo_ui::layout::free_axis
 16884 <gogo_ui::layout::Lay>::shown_text
 16443 <gogo_ui::layout::Lay>::across_row
 14911 gogo_text::parley_parts::laid_key
-14773 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-14458 <gogo_ui::layout::LayoutCache>::patch
+14748 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+14459 <gogo_ui::layout::LayoutCache>::patch
 14186 <gogo_ui::layout::Lay>::narrow_panes
 13974 gogo_ui::draw::own_opacity
 13578 <gogo_ui::runtime::Resolved>::follow
 13431 <gogo_ui::layout::Lay>::put_fitted
 12675 gogo_ui::runtime::deref
 12200 roundf
-11256 <gogo_ui::runtime::Resolved>::push_override
+11457 <gogo_ui::runtime::Resolved>::push_override
 10302 gogo_ui::draw::walk::{closure#3}
 10065 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9871 <gogo_ui::runtime::Resolved>::color_by_id
@@ -71,7 +71,7 @@
 4119 <gogo_ui::layout::LookCopy>::follow
 3636 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3355 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-3102 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+3051 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 1953 parley::layout::line_break::hanging_whitespace::<()>
@@ -83,19 +83,19 @@
 1190 <turbodot::pages::PageUi>::relayout
 1188 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 1080 <gogo_ui::runtime::Runtime>::write_prop_by_id
-934 <gogo_ui::layout::Lay>::place_stack
+924 <gogo_ui::layout::Lay>::place_stack
 715 core::slice::sort::shared::pivot::median3_rec::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 521 <parley::layout::line_break::LineBoxMetrics>::add_style
 402 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::measure
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
 333 __memcmp_avx2_movbe
+329 <gogo_ui::input::Input>::drag_splitter
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+302 gogo_ui::input::panes_of
+300 gogo_ui::splitter::limits_of
 296 <gogo_ui::runtime::Runtime>::tick
-293 <gogo_ui::input::Input>::drag_splitter
-288 gogo_ui::splitter::limits_of
-281 <gogo_ui::splitter::Panes>::read
 280 parley::layout::alignment::align::<u16>
 243 <gogo_text::TextEngine>::take_long
 240 <core::option::Option<parley::layout::line_break::PrevBoundaryState> as core::clone::Clone>::clone_from
@@ -134,7 +134,6 @@
 87 <gogo_ui::input::Input>::touch
 86 __memset_avx2_unaligned_erms
 83 gogo_ui::runtime::ladder_node::<false>
-82 <gogo_ui::splitter::SplitDrag>::step
 80 parley::layout::line_break::hangs::<()>
 76 core::ptr::drop_glue::<parley_engine::shape::reshape::CachedFragment>
 75 <gogo_text::TextEngine>::narrowest_wrap
@@ -165,7 +164,6 @@
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::runtime::own_word
 49 gogo_ui::draw::walk::{closure#2}
-48 <gogo_ui::page::Placement>::write
 48 <gogo_ui::runtime::Runtime>::write_pane_size
 47 <gogo_ui::layout::Lay>::place_alone
 46 <gogo_ui::runtime::Runtime>::set_screen
@@ -180,6 +178,7 @@
 40 <alloc::raw_vec::RawVecInner>::finish_grow
 40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 core::slice::sort::stable::driftsort_main::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt, alloc::vec::Vec<gogo_ui::page::NodeId>>
+39 <gogo_ui::page::Placement>::write
 36 <gogo_ui::runtime::Runtime>::set_prop_instant_by_id
 36 <std::sys::pal::unix::time::Timespec>::sub_timespec
 35 <gogo_ui::runtime::Runtime>::compose_motion
@@ -189,9 +188,9 @@
 31 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 31 <harfrust::buffer::Buffer>::new
 30 gogo_ui::font_style::split_lines
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 28 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 27 gogo_text::parley_parts::takes_lines_of_a_look
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <parley::layout::line_break::BreakerState as core::default::Default>::default
 25 <std::time::Instant>::elapsed
 25 gogo_ui::splitter::is_sideways
