@@ -43,6 +43,11 @@ impl Words {
         Words::with_run("", if hot_reload == HotReload::Off { "" } else { "Each save updates your app." })
     }
 
+    /// Of a project with several programs of which the person has picked none.
+    pub fn before_pick() -> Words {
+        Words::with_run("Which program do you want to run?", "")
+    }
+
     pub fn of(said: &Said, place: Option<GuestPlace>, hot_reload: HotReload) -> Words {
         let is_off: bool = hot_reload == HotReload::Off;
         if said.is_stopped {

@@ -33,6 +33,7 @@ pub mod jumps;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -52,7 +53,7 @@ use crate::kept_terminals::OpenTerminal;
 use crate::live_line::LiveLine;
 use crate::live_page::LivePage;
 use crate::live_pick::Line;
-use crate::live_program::LiveProgram;
+use crate::live_program::{LiveProgram, LivePrograms};
 use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::pane_kind::{LIVE_PATH, PaneKind};
@@ -310,8 +311,8 @@ pub struct ProjectPage {
     /// was started in last.
     run_command: Option<String>,
     run_terminal: Option<u32>,
-    /// Its program that can run live, for "Run live".
-    live_program: Option<LiveProgram>,
+    /// Its programs that can run live, for "Run live".
+    live_programs: Rc<LivePrograms>,
     /// What "Run live" says in the tree. `None`: it has no row.
     live_line: Option<LiveLine>,
     /// The open files that Files has under "Other open files".
@@ -443,7 +444,7 @@ impl ProjectPage {
             is_set_up: false,
             run_command: None,
             run_terminal: None,
-            live_program: None,
+            live_programs: Rc::default(),
             live_line: None,
             files_elsewhere: Vec::new(),
             side_rows: Vec::new(),
@@ -1126,7 +1127,7 @@ impl ProjectPage {
     /// none that still runs.
     fn live_line_now(&self, host: &Host<AppState>) -> Option<LiveLine> {
         let run = host.app.live_run(&self.folder);
-        if run.is_none() && (self.live_program.is_none() || host.app.programs.is_none()) {
+        if run.is_none() && (self.live_programs.all.is_empty() || host.app.programs.is_none()) {
             return None;
         }
         let of_run: Option<LiveLine> = run.filter(|run| !run.borrow().is_asleep()).map(|run| LiveLine::of(&run.borrow()));
@@ -1138,9 +1139,7 @@ impl ProjectPage {
     /// Needed beside `show_rows`: while crates are built it says another count
     /// many times a second, in one row of thousands.
     fn follow_live_run(&mut self, host: &mut Host<AppState>) {
-        if let Some(program) = &self.live_program {
-            host.app.build_quietly(&self.folder, program);
-        }
+        host.app.build_quietly(&self.folder, &self.live_programs);
         let now: Option<LiveLine> = self.live_line_now(host);
         if now == self.live_line {
             return;
@@ -1155,10 +1154,10 @@ impl ProjectPage {
     /// Picks the pane of the project's program that runs live, or opens it. "Run"
     /// in there runs the program.
     fn open_live(&mut self, host: &mut Host<AppState>) {
-        if self.live_program.is_none() {
+        if self.live_programs.all.is_empty() {
             return;
         }
-        host.app.open_live_run(&self.folder);
+        host.app.open_live_run(&self.folder, &self.live_programs);
         self.open_file(host, LIVE_PATH.to_string());
         self.keep_file(host, LIVE_PATH);
         self.give_keyboard(host, LIVE_PATH);
@@ -1168,7 +1167,7 @@ impl ProjectPage {
     /// chat at `chat`, which keeps the keyboard. So the person sees that its
     /// crates are built, and then the app change as Claude works.
     fn run_live_beside(&mut self, host: &mut Host<AppState>, chat: &str) {
-        if self.live_program.is_none() || self.open_files.iter().any(|path| path == LIVE_PATH) {
+        if self.live_programs.all.is_empty() || self.open_files.iter().any(|path| path == LIVE_PATH) {
             return;
         }
         self.start_live(host);
@@ -1191,10 +1190,18 @@ impl ProjectPage {
     }
 
     /// Starts the live run of the project's program, or the one that is asleep.
+    /// Where the person has to pick one first, its pane asks for that.
     pub fn start_live(&self, host: &mut Host<AppState>) {
-        if let Some(program) = self.live_program.clone() {
-            host.app.start_live_run(&self.folder, program);
+        match self.live_programs.to_run(host.app.settings.picked_program(&self.folder)).cloned() {
+            Some(program) => host.app.start_live_run(&self.folder, program),
+            None => host.app.open_live_run(&self.folder, &self.live_programs),
         }
+        host.app.note_live_programs(&self.folder, &self.live_programs);
+    }
+
+    fn set_live_programs(&mut self, host: &Host<AppState>, programs: LivePrograms) {
+        self.live_programs = Rc::new(programs);
+        host.app.note_live_programs(&self.folder, &self.live_programs);
     }
 
     /// Opens a terminal that builds Storvald as its own build does
@@ -1982,7 +1989,7 @@ impl ProjectPage {
         let counted: &HashMap<String, Option<Progress>> = &self.counted;
         self.to_count.retain(|path| !counted.contains_key(path) || saved_since.contains(path));
         self.show_run(host, read.run_command);
-        self.live_program = read.live_program;
+        self.set_live_programs(host, read.live_programs);
         self.live_line = self.live_line_now(host);
         if let Some(todo_files) = read.todo_files {
             self.todo_files = Some(todo_files);
@@ -1991,7 +1998,7 @@ impl ProjectPage {
             self.show_go_to(host);
         }
         let mut gone_files: Vec<String> = read.gone_files;
-        if self.live_program.is_none() && host.app.live_run(&self.folder).is_some_and(|run| run.borrow().is_asleep()) {
+        if self.live_programs.all.is_empty() && host.app.live_run(&self.folder).is_some_and(|run| run.borrow().is_asleep()) {
             gone_files.push(LIVE_PATH.to_string());
         }
         self.close_gone(host, &gone_files);
@@ -2119,7 +2126,7 @@ impl Page<AppState> for ProjectPage {
             };
             self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
             if self.open_files.iter().any(|path| path == LIVE_PATH) {
-                host.app.open_live_run(&self.folder);
+                host.app.open_live_run(&self.folder, &self.live_programs);
             }
             asked_about = self.open_files.iter().filter(|path| !is_carried(path) && PaneKind::of(path) == PaneKind::File).cloned().collect();
             // One that is gone too: what was typed in it is all there is.
@@ -2297,7 +2304,7 @@ impl Page<AppState> for ProjectPage {
                 continue;
             }
             if LiveProgram::is_told_by(&key) {
-                self.live_program = LiveProgram::of(&self.folder);
+                self.set_live_programs(host, LivePrograms::of(&self.folder));
             }
             host.app.note_saved(&self.folder, &key);
             let folder: &str = folder_of(&key);

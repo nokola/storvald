@@ -31,6 +31,13 @@ View livePage background=$back {
                         Label runOrStopText text="Run", valign=center, font_size=12, font_color=$ink
                     }
                 }
+                // Which of the project's programs "Run" runs. Shown once one of
+                // several is picked, and greyed out while it runs.
+                DropDown program .ToolPick, font_size=12, font_color=$ink, accessibility_name="Program to run", visibility=gone {
+                    repeat programs by $item.label {
+                        Radio text=$item.label, selected=$item.is_picked, on:activate=ProgramPicked
+                    }
+                }
                 Divider height=16, color=$rule
                 // How large the program is: as the pane, or as a screen
                 // (`src/screen_size.rs`), drawn smaller where the pane is.
@@ -114,6 +121,14 @@ View livePage background=$back {
                     Image signOfRun source="res://assets/icons/run.svg", width=14, height=14, margin_right=2, valign=center
                 }
                 Label messageNote text="", width=fill, wrap=true, horizontal_alignment=center, font_size=13, font_color=$dim
+                // The project has several programs, and the person has picked none.
+                Scroll pickProgram width=fill, height=hug, max_height=280, visibility=gone {
+                    Column width=fill, spacing=6 {
+                        repeat programsToPick by $item.label {
+                            Button .QuietButton, text=$item.label, width=fill, on:activate=ProgramPicked
+                        }
+                    }
+                }
                 // Where hot reload is what stops the program.
                 Button runWithout .QuietButton, text="Run without hot reload", halign=center, visibility=gone, on:activate=RunWithoutPressed
                 // What the program needs is built before it is run.

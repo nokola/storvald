@@ -15,6 +15,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -26,7 +27,7 @@ use turbodot::{PageGpu, Waker};
 
 use crate::AppState;
 use crate::claude_code::as_on_disk;
-use crate::live_program::{LiveProgram, rinko_command};
+use crate::live_program::{LiveProgram, LivePrograms, rinko_command};
 use crate::live_tests::LiveTests;
 use crate::rinko_pipes::{Heard, Pipes, Talk};
 use crate::ui::live_page::NAMES;
@@ -241,6 +242,8 @@ pub struct LiveRun {
     pub project: PathBuf,
     /// The same as the disk has it, which is how Rinko names files in it.
     pub on_disk: PathBuf,
+    /// All the project has to run, as its page read it last.
+    pub programs: Rc<LivePrograms>,
     /// The Rinko that runs it. `None`: it waits for one (`waits`).
     pub rinko: Option<PathBuf>,
     /// Whether a save changes the program while it runs. Else cargo built it, as
@@ -265,7 +268,7 @@ impl LiveRun {
     /// or for the person when there is none. `waker` wakes the window when there
     /// is something new to show.
     pub fn new(program: Option<LiveProgram>, project: &Path, waker: Waker) -> LiveRun {
-        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, has_hot_reload: true, program, ending: None, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), tests: None }
+        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), programs: Rc::default(), rinko: None, has_hot_reload: true, program, ending: None, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), tests: None }
     }
 
     /// Whether a start has to wait for the end of the program from before.
@@ -296,6 +299,18 @@ impl LiveRun {
         self.program = Some(program);
         // Its page shows it.
         self.talk.tell(|_| {});
+    }
+
+    /// Goes back to before its first run: another program of the project runs
+    /// next. Nothing of the one before runs any more (`can_run`). `ui`: that of the
+    /// run's pane.
+    pub fn forget_run(&mut self, ui: &mut PageUi) {
+        if self.is_asleep() {
+            return;
+        }
+        self.stop(ui);
+        let version: u64 = self.said().version + 1;
+        (self.talk, self.rinko, self.program, self.tests) = (Talk::waiting(version, self.waker.clone()), None, None, None);
     }
 
     /// Says that it waits for Rust.

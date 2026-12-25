@@ -4,8 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
+use crate::ai_files::path_text;
 use crate::cannot::cannot;
 use crate::claude_code::{ProgramStart, left_out_of, own_variables};
 use crate::own_build::{is_storvalds_sources, path_with_rust};
@@ -30,8 +32,8 @@ pub const RINKO_VARIABLE: &str = "STORVALD_RINKO";
 /// live, for one that has none in it (`player::RINKO` of `crates/rinko`).
 const RUNS_THIS: &str = "RINKO";
 
-/// The program of a Rust project.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A program of a Rust project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveProgram {
     /// The folder of its package.
     pub folder: PathBuf,
@@ -39,46 +41,83 @@ pub struct LiveProgram {
     pub name: String,
 }
 
-impl LiveProgram {
-    /// The program of the project in `folder`: of the package there, else of
-    /// the only package of its workspace that has one, else the one the
-    /// workspace's `Cargo.toml` names:
+/// The programs of a project, any of which can run live.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LivePrograms {
+    pub all: Vec<LiveProgram>,
+    /// The one the project itself says is run.
+    named: Option<LiveProgram>,
+}
+
+impl LivePrograms {
+    /// Those of the project in `folder`, with all packages of its workspace. For
+    /// a folder with no `Cargo.toml`, those of each project one folder down: the
+    /// Rust of an app can lie beside its other parts.
+    ///
+    /// A project says which is run by its package's `default-run`, or in the
+    /// `Cargo.toml` of its workspace:
     ///
     /// ```toml
     /// [workspace.metadata.rinko]
     /// program = "storvald"
     /// ```
-    ///
-    /// `None` for a project with no program, and for one with several of which
-    /// it names none, not as the package's `default-run` either: `cargo run`
-    /// refuses that one too.
-    pub fn of(folder: &Path) -> Option<LiveProgram> {
-        let manifest: Table = manifest_in(folder)?;
-        let own: Vec<Built> = programs_of(folder, &manifest);
-        if !own.is_empty() {
-            return the_one_to_run(folder, &manifest, own);
+    pub fn of(folder: &Path) -> LivePrograms {
+        if let Some(manifest) = manifest_in(folder) {
+            return LivePrograms::of_project(folder, &manifest);
         }
-        let mut members = member_folders(folder, &manifest).into_iter().filter_map(|member| {
-            let manifest: Table = manifest_in(&member)?;
-            let programs: Vec<Built> = programs_of(&member, &manifest);
-            (!programs.is_empty()).then_some((member, manifest, programs))
-        });
-        if let Some(name) = program_named_in(&manifest) {
-            let (member, ..) = members.find(|(_, _, programs)| programs.iter().any(|program| program.name == name))?;
-            return Some(LiveProgram { folder: member, name: name.to_string() });
-        }
-        let (member, manifest, programs) = members.next()?;
-        if members.next().is_some() { None } else { the_one_to_run(&member, &manifest, programs) }
+        let below = projects_below(folder).into_iter().filter_map(|folder| Some(LivePrograms::of_project(&folder, &manifest_in(&folder)?)));
+        below.filter(|found| !found.all.is_empty()).reduce(|before, next| LivePrograms { all: [before.all, next.all].concat(), named: None }).unwrap_or_default()
     }
 
-    /// Whether a change of the file `key`, from the project's folder, may make
-    /// it another program.
-    pub fn is_told_by(key: &str) -> bool {
-        key == "Cargo.toml" || key.ends_with("/Cargo.toml") || format!("/{key}").ends_with("/src/main.rs") || format!("/{key}").contains("/src/bin/")
+    fn of_project(folder: &Path, manifest: &Table) -> LivePrograms {
+        let members = member_folders(folder, manifest).into_iter().filter(|member| member != folder).filter_map(|member| manifest_in(&member).map(|manifest| (member, manifest)));
+        let own = std::iter::once((folder.to_path_buf(), manifest.clone()));
+        let packages: Vec<(PathBuf, Table, Vec<LiveProgram>)> = own.chain(members).map(|(folder, manifest)| (programs_of(&folder, &manifest), folder, manifest)).map(|(programs, folder, manifest)| (folder, manifest, programs)).filter(|(.., programs)| !programs.is_empty()).collect();
+        let mut all = packages.iter().flat_map(|(.., programs)| programs);
+        let named: Option<&LiveProgram> = match (program_named_in(manifest), packages.as_slice()) {
+            (Some(name), _) => all.find(|program| program.name == name),
+            // Of a workspace with a package of its own, that one is run.
+            (None, [(first, manifest, programs), others @ ..]) if others.is_empty() || first == folder => the_one_to_run(manifest, programs),
+            (None, _) => None,
+        };
+        LivePrograms { named: named.cloned(), all: packages.iter().flat_map(|(.., programs)| programs.clone()).collect() }
+    }
+
+    /// The one to run: the one the person `picked`, else the one the project says,
+    /// else the only one. `None`: the person has to pick one, or there is none.
+    pub fn to_run<'a>(&'a self, picked: Option<&'a LiveProgram>) -> Option<&'a LiveProgram> {
+        let only: Option<&LiveProgram> = if let [only] = self.all.as_slice() { Some(only) } else { None };
+        picked.filter(|picked| self.all.contains(picked)).or(self.named.as_ref()).or(only)
+    }
+
+    /// What the person reads for each of `all`: its name, and where two have the
+    /// same, the folder it is in too.
+    pub fn labels(&self, project: &Path) -> Vec<String> {
+        let label = |program: &LiveProgram| {
+            let is_alone: bool = self.all.iter().filter(|other| other.name == program.name).count() == 1;
+            let folder: String = path_text(program.folder.strip_prefix(project).unwrap_or(&program.folder));
+            if is_alone || folder.is_empty() { program.name.clone() } else { format!("{} ({folder})", program.name) }
+        };
+        self.all.iter().map(label).collect()
     }
 }
 
+/// The folders in `folder` with a `Cargo.toml`, by name.
+fn projects_below(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok);
+    let is_left_out = |name: &str| name.starts_with('.') || ["target", "node_modules"].contains(&name);
+    let mut found: Vec<PathBuf> = entries.filter(|entry| !is_left_out(&entry.file_name().to_string_lossy())).map(|entry| entry.path()).filter(|path| path.join("Cargo.toml").is_file()).collect();
+    found.sort();
+    found
+}
+
 impl LiveProgram {
+    /// Whether a change of the file `key`, from the project's folder, may make
+    /// other programs of its own (`LivePrograms::of`).
+    pub fn is_told_by(key: &str) -> bool {
+        key == "Cargo.toml" || key.ends_with("/Cargo.toml") || format!("/{key}").ends_with("/src/main.rs") || format!("/{key}").contains("/src/bin/")
+    }
+
     /// Whether a save of the file `key`, from the project's folder, shows only
     /// after a build: it is source, or lies where source and what it takes in do.
     ///
@@ -115,7 +154,11 @@ fn manifest_in(folder: &Path) -> Option<Table> {
 
 /// The programs of the package in `folder`: those its `Cargo.toml` names, and
 /// those cargo finds by their places (`src/main.rs`, `src/bin`).
-fn programs_of(folder: &Path, manifest: &Table) -> Vec<Built> {
+fn programs_of(folder: &Path, manifest: &Table) -> Vec<LiveProgram> {
+    built_from(folder, manifest).into_iter().map(|Built { name, .. }| LiveProgram { folder: folder.to_path_buf(), name }).collect()
+}
+
+fn built_from(folder: &Path, manifest: &Table) -> Vec<Built> {
     let Some(package) = manifest.get("package").and_then(Value::as_table) else { return Vec::new() };
     let package_name: &str = package.get("name").and_then(Value::as_str).unwrap_or_default();
     let main: PathBuf = folder.join("src").join("main.rs");
@@ -144,19 +187,18 @@ fn programs_of(folder: &Path, manifest: &Table) -> Vec<Built> {
     programs
 }
 
-/// Which of `programs` of the package in `folder` runs: its `default-run`, or
+/// Which of the `programs` of a package `cargo run` runs: its `default-run`, or
 /// the only one.
-fn the_one_to_run(folder: &Path, manifest: &Table, programs: Vec<Built>) -> Option<LiveProgram> {
+fn the_one_to_run<'a>(manifest: &Table, programs: &'a [LiveProgram]) -> Option<&'a LiveProgram> {
     let default: Option<&str> = manifest.get("package").and_then(|package| package.get("default-run")).and_then(Value::as_str);
-    let name: String = match (default, programs.as_slice()) {
-        (Some(name), _) => name.to_string(),
-        (None, [only]) => only.name.clone(),
-        (None, _) => return None,
-    };
-    Some(LiveProgram { folder: folder.to_path_buf(), name })
+    match (default, programs) {
+        (Some(name), _) => programs.iter().find(|program| program.name == name),
+        (None, [only]) => Some(only),
+        (None, _) => None,
+    }
 }
 
-/// The program a workspace's `Cargo.toml` says is run live.
+/// The program that the `Cargo.toml` of a workspace says is run live.
 fn program_named_in(manifest: &Table) -> Option<&str> {
     manifest.get("workspace")?.get("metadata")?.get("rinko")?.get("program")?.as_str()
 }
@@ -205,12 +247,22 @@ pub struct Answered {
 pub fn ask_live(words: &[String], own_rinko: Option<&Path>) -> Result<Answered, String> {
     let rinko: PathBuf = find_rinko(RinkoPlaces { this_program: own_rinko, own_sources: None }).ok_or_else(|| no_rinko("ask your app"))?;
     let words: Vec<String> = words_for_rinko(words);
-    let mut command: Command = rinko_command(&rinko, &words.iter().map(String::as_str).collect::<Vec<&str>>(), Path::new(".").to_path_buf());
+    let mut command: Command = rinko_command(&rinko, &words.iter().map(String::as_str).collect::<Vec<&str>>(), folder_to_ask(Path::new(".")));
     command.stdin(Stdio::null());
     without_window(&mut command);
     let output = command.output().map_err(|why| format!("{}: {why}", rinko.display()))?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     Ok(Answered { said: text(&output.stdout), trouble: text(&output.stderr), is_done: output.status.success() })
+}
+
+/// Where Rinko is asked from `here`: the only project one folder down, where
+/// `here` is in none.
+fn folder_to_ask(here: &Path) -> PathBuf {
+    let is_in_project: bool = std::path::absolute(here).is_ok_and(|here| here.ancestors().any(|above| above.join("Cargo.toml").is_file()));
+    match projects_below(here).as_slice() {
+        [only] if !is_in_project => only.clone(),
+        _ => here.to_path_buf(),
+    }
 }
 
 fn words_for_rinko(words: &[String]) -> Vec<String> {
@@ -300,12 +352,21 @@ mod tests {
         folder
     }
 
-    /// The package's folder in the project, and the program's name.
+    /// Which program runs when the person has picked none: its package's folder in
+    /// the project, and its name.
     fn program_in(name: &str, files: &[(&str, &str)]) -> Option<(String, String)> {
         let folder: PathBuf = project(name, files);
-        let program: Option<LiveProgram> = LiveProgram::of(&folder);
+        let programs: LivePrograms = LivePrograms::of(&folder);
         let _ = std::fs::remove_dir_all(&folder);
-        program.map(|program| (program.folder.strip_prefix(&folder).expect("in the project").display().to_string().replace('\\', "/"), program.name))
+        programs.to_run(None).map(|program| (path_text(program.folder.strip_prefix(&folder).expect("in the project")), program.name.clone()))
+    }
+
+    /// What the person picks one of.
+    fn labels_in(name: &str, files: &[(&str, &str)]) -> Vec<String> {
+        let folder: PathBuf = project(name, files);
+        let labels: Vec<String> = LivePrograms::of(&folder).labels(&folder);
+        let _ = std::fs::remove_dir_all(&folder);
+        labels
     }
 
     fn found(folder: &str, name: &str) -> Option<(String, String)> {
@@ -337,6 +398,35 @@ mod tests {
             program_in(&format!("named_{program}"), &files)
         };
         assert_eq!((named("tool"), named("gone")), (found("crates/tool", "tool"), None));
+        assert_eq!(labels_in("two_labels", &two), ["game", "tool"]);
+        // A package of the workspace's own is the one that is run.
+        let with_own: Vec<(&str, &str)> = [("Cargo.toml", "[package]\nname = \"moon\"\n[workspace]\nmembers = [\"tool\"]\n"), ("src/main.rs", ""), ("tool/Cargo.toml", "[package]\nname = \"tool\"\n"), ("tool/src/main.rs", "")].into();
+        assert_eq!((program_in("own_first", &with_own), labels_in("own_labels", &with_own)), (found("", "moon"), vec!["moon".to_string(), "tool".to_string()]));
+    }
+
+    /// Red when the folder over a Rust project shows nothing to run, or what cargo
+    /// built is taken for a project.
+    #[test]
+    fn a_project_one_folder_down_has_the_programs() {
+        let game = [("web/index.html", ""), ("rust/Cargo.toml", GAME.1), ("rust/src/main.rs", ""), ("target/Cargo.toml", GAME.1), ("target/src/main.rs", ""), (".git/Cargo.toml", GAME.1), (".git/src/main.rs", "")];
+        assert_eq!(program_in("below", &game), found("rust", "game"));
+        let two: Vec<(&str, &str)> = game.into_iter().chain([("server/Cargo.toml", GAME.1), ("server/src/main.rs", ""), ("rules/Cargo.toml", "[package]\nname = \"rules\"\n"), ("rules/src/lib.rs", "")]).collect();
+        assert_eq!((program_in("two_below", &two), labels_in("two_below_labels", &two)), (None, vec!["game (rust)".to_string(), "game (server)".to_string()]));
+        let deeper = [("apps/moon/Cargo.toml", GAME.1), ("apps/moon/src/main.rs", "")];
+        assert_eq!(program_in("deeper", &deeper), None);
+
+        let folder: PathBuf = project("asked", &two[..3]);
+        assert_eq!([&folder, &folder.join("rust"), &folder.join("rust/src")].map(|here| folder_to_ask(here)), [folder.join("rust"), folder.join("rust"), folder.join("rust/src")]);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Red when a pick is forgotten, or one that is gone since is run.
+    #[test]
+    fn the_persons_pick_comes_first() {
+        let program = |name: &str| LiveProgram { folder: PathBuf::from("app"), name: name.to_string() };
+        let programs = LivePrograms { all: vec![program("game"), program("editor")], named: Some(program("game")) };
+        assert_eq!([None, Some(&program("editor")), Some(&program("gone"))].map(|picked| programs.to_run(picked).cloned()), [Some(program("game")), Some(program("editor")), Some(program("game"))]);
+        assert_eq!(LivePrograms { named: None, ..programs }.to_run(None), None);
     }
 
     #[test]

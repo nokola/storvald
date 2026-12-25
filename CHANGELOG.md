@@ -29,7 +29,9 @@ What changed in Storvald for the people who use it, newest first.
   starts as soon as it has saved. A new app or game made with TurboDot runs live
   from the start, beside Claude's chat. After you open Storvald again the tab is
   there, with **Run** in it. What your app needs is built from the moment you
-  open the project. **Tests**
+  open the project. Your Rust project can lie one folder down from the folder you
+  open, and where a project has several programs, the pane asks which one to run
+  and keeps your pick. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
 - **Hot reload**, a switch in the **Run live** tab: off, your app is built and

@@ -230,6 +230,109 @@ fn run_live_shows_for_every_rust_program() {
     wait(&mut again, |program| line(program).as_deref() == Some(""));
 }
 
+/// The stand-in for Rinko that runs a package in `folder`: its files lie beside
+/// that.
+fn rinko_of(place: &Place, folder: &str) -> FakeRinko {
+    *place.programs.rinko.lock().unwrap() = Some(FakeRinko::program().to_path_buf());
+    let folder: PathBuf = place.folder.join(folder);
+    FakeRinko { says: folder.with_file_name("rinko-says.txt"), hears: folder.with_file_name("rinko-hears.txt") }
+}
+
+/// What the pane asks the person to pick one of. Empty: it asks nothing.
+fn programs_to_pick(program: &Program<AppState>) -> Vec<String> {
+    let ui: &PageUi = live(program);
+    let buttons: Vec<NodeId> = if shows(program, LIVE.pick_program) { ui.rows(LIVE.programs_to_pick) } else { Vec::new() };
+    buttons.into_iter().map(|button| ui.text_of(button).unwrap_or_default().to_string()).collect()
+}
+
+/// Red when a person who opens the folder over their Rust project has nothing to
+/// run, or its mistakes open no file.
+#[test]
+fn a_project_one_folder_down_runs_live() {
+    let place: Place = Place::new("live_below", &["notes.md"]);
+    let rinko: FakeRinko = rinko_of(&place, "app");
+    make_rust_program(&place.folder.join("app"));
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| line(program).as_deref() == Some(""));
+    run_live(&mut program);
+    wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
+    assert!(programs_to_pick(&program).is_empty() && !shows(&program, LIVE.program));
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    rinko.say(&mistake(&as_rinko_names(&place, "app/src/main.rs"), 2, "expected `u32`", true));
+    wait(&mut program, |program| shows(program, LIVE.mistakes));
+    assert_eq!(live(&program).source_of(LIVE.mistakes), Some("[app/src/main.rs:2](place:0) expected `u32`"));
+}
+
+/// A workspace with the programs `game` and `editor`, which says of none that it is
+/// the app.
+fn place_with_two_programs(name: &str) -> Place {
+    let place: Place = Place::new(name, &["notes.md"]);
+    for (folder, name) in [("game", "game"), ("tools/editor", "editor")] {
+        make_rust_program(&place.folder.join(folder));
+        std::fs::write(place.folder.join(folder).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\n")).expect("the file can be written");
+    }
+    std::fs::write(place.folder.join("Cargo.toml"), "[workspace]\nmembers = [\"game\", \"tools/*\"]\n").expect("the file can be written");
+    place
+}
+
+/// Red when Storvald guesses which program is the app or says nothing of several,
+/// when it asks again though the person has picked one, or when what was picked is
+/// not what runs.
+#[test]
+fn the_person_picks_one_of_several_programs() {
+    let place: Place = place_with_two_programs("live_several");
+    let (editor, game): (FakeRinko, FakeRinko) = (rinko_of(&place, "tools/editor"), rinko_of(&place, "game"));
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| line(program).as_deref() == Some(""));
+    open_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some() && !programs_to_pick(program).is_empty());
+    assert_eq!((now(&program).as_str(), programs_to_pick(&program)), ("Which program do you want to run?", vec!["game".to_string(), "editor".to_string()]));
+    assert!(!shows(&program, LIVE.how_to_run) && !shows(&program, LIVE.program));
+    assert!(is_off(&program, LIVE.run_or_stop));
+    press(&mut program, LIVE.run_or_stop);
+    assert_eq!(tool(&program), "Run");
+
+    // Enter picks the first: the keyboard is there.
+    let of_editor: NodeId = live(&program).rows(LIVE.programs_to_pick)[1];
+    assert_eq!(live(&program).input.focused(), Some(live(&program).rows(LIVE.programs_to_pick)[0]));
+    press(&mut program, of_editor);
+    assert!(programs_to_pick(&program).is_empty() && shows(&program, LIVE.how_to_run) && shows(&program, LIVE.program));
+    program.key(Key::Enter, Mods::NONE);
+    frame(&mut program);
+    wait(&mut program, |_| editor.heard() == ["run --talk <folder> --bin editor"]);
+    editor.say(r#"{"started":{"seconds":0.5}}"#);
+    wait_for_now(&mut program, "App is running");
+    assert!(is_off(&program, LIVE.program), "it is stopped first");
+    editor.say(r#"{"ended":{"code":3}}"#);
+    wait(&mut program, |program| tool(program) == "Run");
+    assert!(!is_off(&program, LIVE.program));
+
+    // The other one, from the list in the tools.
+    pick_in_tools(&mut program, "game");
+    assert_eq!((now(&program).as_str(), shows(&program, LIVE.how_to_run)), ("", true), "nothing is said of the one before");
+    press(&mut program, LIVE.run_or_stop);
+    wait(&mut program, |_| game.heard() == ["run --talk <folder> --bin game"]);
+
+    program.focus_lost();
+    drop(program);
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| line(program).is_some());
+    open_live(&mut program);
+    wait(&mut program, |program| live_ui(program).is_some_and(|_| shows(program, LIVE.program)));
+    assert!(programs_to_pick(&program).is_empty(), "it was picked before");
+    wait(&mut program, |program| shows(program, LIVE.how_to_run));
+    press(&mut program, LIVE.run_or_stop);
+    wait(&mut program, |_| game.heard().iter().filter(|line| *line == "run --talk <folder> --bin game").count() == 2);
+}
+
+/// Picks `label` in the list of the project's programs in the tools.
+fn pick_in_tools(program: &mut Program<AppState>, label: &str) {
+    press(program, LIVE.program);
+    let radio: NodeId = live(program).rows(LIVE.programs).into_iter().find(|row| live(program).text_of(*row) == Some(label)).expect("it is in the list");
+    let at: PointEpx = live_rect(program, radio).center();
+    tap_at(program, at);
+}
+
 /// Red when the tree says nothing of a program at work, says what is over, or
 /// loses the line while its tab is open.
 #[test]
@@ -1034,6 +1137,23 @@ fn pictures_of_a_first_run() {
     program.focus_lost();
     drop(program);
     Drawn { gpu, program: place.start() }.save("comes_back", |program| live_ui(program).is_some());
+}
+
+/// The question which of several programs to run, and the list of them in the
+/// tools, for a look by eye: `target/pictures/live_several{,_picked,_list}.png`.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn pictures_of_several_programs() {
+    let place: Place = place_with_two_programs("live_several_pictures");
+    let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
+    wait(&mut drawn.program, |program| line(program).is_some());
+    open_live(&mut drawn.program);
+    drawn.save("several", |program| live_ui(program).is_some_and(|_| programs_to_pick(program).len() == 2));
+    let editor: NodeId = live(&drawn.program).rows(LIVE.programs_to_pick)[1];
+    drawn.press(editor);
+    drawn.save("several_picked", |program| shows(program, LIVE.program));
+    drawn.press(LIVE.program);
+    drawn.save("several_list", |program| shows(program, LIVE.program));
 }
 
 /// What the pane says of an app that can't run with hot reload and of one that

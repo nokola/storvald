@@ -25,6 +25,7 @@ use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
 use crate::live_pick::{Line, LiveBox, LivePick};
+use crate::live_program::{LiveProgram, LivePrograms};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
 use crate::live_words::{HotReload, Words, built_ahead, listed};
@@ -69,6 +70,8 @@ struct Look {
     is_running: bool,
     /// Nobody has run it yet (`LiveRun::is_asleep`).
     is_asleep: bool,
+    /// The person has to pick one of several programs first.
+    needs_pick: bool,
     /// How many of its crates are built meanwhile (`QuietBuild::progress`).
     built_ahead: Option<Option<Built>>,
     place: Option<GuestPlace>,
@@ -89,6 +92,9 @@ struct Look {
 pub struct LivePage {
     run: Rc<RefCell<LiveRun>>,
     look: Option<Look>,
+    /// The programs its two lists of them show, and the place of the one that
+    /// "Run" runs.
+    shown_programs: Option<(Rc<LivePrograms>, Option<usize>)>,
     /// Where each link of the mistakes leads: a file as the project's page
     /// names it, and a line, 0 for the file alone.
     places: Vec<(String, u32)>,
@@ -126,13 +132,14 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, could_run: None, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
+        LivePage { run, look: None, shown_programs: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, could_run: None, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
     }
 
     /// Gives the program the keyboard: its pane was picked. Where nothing of it
-    /// runs, "Run" has it, for Enter.
+    /// runs, "Run" has it, for Enter, or the first program to pick.
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
-        host.focus(if self.run.borrow().can_run() { NAMES.run_or_stop } else { NAMES.app.node() });
+        let to_pick: Option<NodeId> = self.look.filter(|look| look.needs_pick).and_then(|_| host.ui.rows(NAMES.programs_to_pick).first().copied());
+        host.focus(if self.run.borrow().can_run() { to_pick.unwrap_or(NAMES.run_or_stop) } else { NAMES.app.node() });
     }
 
     /// Hands the keyboard from the program to "Run" as it ends, and back as it
@@ -161,6 +168,27 @@ impl LivePage {
         } else {
             self.run.borrow_mut().start_again();
         }
+        self.take_keyboard(host);
+    }
+
+    /// Has "Run" run the program at this place among the project's from now on.
+    fn pick_program(&mut self, host: &mut Host<AppState>, at: usize) {
+        let mut run = self.run.borrow_mut();
+        let Some(program) = run.programs.all.get(at).cloned() else { return };
+        // The list may have been open as the program started.
+        let is_other: bool = self.shown_programs.as_ref().is_none_or(|(_, picked)| *picked != Some(at));
+        if !is_other || !run.can_run() {
+            return;
+        }
+        run.forget_run(host.ui);
+        let project: PathBuf = run.project.clone();
+        drop(run);
+        // One that can't be written is kept for this run of Storvald alone.
+        if let Err(why) = host.app.pick_program(&project, program) {
+            log::warn!("STORVALD_SETTINGS not written: {why}");
+        }
+        self.show_tests_if_picked(host);
+        self.follow(host);
         self.take_keyboard(host);
     }
 
@@ -223,7 +251,13 @@ impl LivePage {
         let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
         let is_console: bool = is_ready && has_output && !may_start_without && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
-        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
+        let to_run: Option<&LiveProgram> = run.programs.to_run(host.app.settings.picked_program(&run.project));
+        let picked: Option<usize> = to_run.and_then(|program| run.programs.all.iter().position(|one| one == program));
+        if self.shown_programs.as_ref().is_none_or(|(programs, before)| *before != picked || *programs != run.programs) {
+            show_programs(host, &run.programs.labels(&run.project), picked);
+            self.shown_programs = Some((run.programs.clone(), picked));
+        }
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), needs_pick: picked.is_none() && run.programs.all.len() > 1, built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -382,6 +416,19 @@ fn mouse_over_app(host: &Host<AppState>) -> Option<PointEpx> {
     host.device.mouse_at().filter(|at| app.contains(*at)).map(|at| at - app.origin())
 }
 
+/// Lists the project's programs, by their `labels`: under the question which of
+/// them to run while none is `picked`, and then in the tools.
+fn show_programs(host: &mut Host<AppState>, labels: &[String], picked: Option<usize>) {
+    let item = |(at, label): (usize, &String)| Item::Record(vec![("label".to_string(), ItemValue::Str(label.clone())), ("is_picked".to_string(), ItemValue::Bool(Some(at) == picked))]);
+    let items: Vec<Item> = labels.iter().enumerate().map(item).collect();
+    for repeat in [NAMES.programs.node(), NAMES.programs_to_pick.node()] {
+        // An error: two of one label, which has the folder where the name is not
+        // enough.
+        let _ = host.ui.set_items(repeat, &items);
+    }
+    host.ui.set_visible(NAMES.program, picked.is_some() && labels.len() > 1);
+}
+
 /// Shows how far the run is, what can be done with it, and what it printed.
 fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     let Look { is_asleep, place, is_console, is_of_another_version, picks, .. } = *look;
@@ -394,12 +441,19 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
         (true, false) => HotReload::On,
     };
     let words: Words = if is_asleep { Words::before_first_run(hot_reload) } else { Words::of(said, place, hot_reload) };
+    let needs_pick: bool = look.needs_pick && words.can_run;
+    let words: Words = if needs_pick { Words::before_pick() } else { words };
     show_words(host, &words, said, is_console);
+    host.ui.set_visible(NAMES.how_to_run, words.can_run && !needs_pick);
+    host.ui.set_visible(NAMES.pick_program, needs_pick);
     let ahead: String = look.built_ahead.map(built_ahead).unwrap_or_default();
     host.ui.set_text(NAMES.ahead, &ahead);
     host.ui.set_visible(NAMES.ahead, !ahead.is_empty());
     host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
-    let off: [(NodeId, bool); 4] = [
+    let off: [(NodeId, bool); 6] = [
+        (NAMES.run_or_stop, needs_pick),
+        // The one that runs is stopped first.
+        (NAMES.program, !words.can_run),
         (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
         // It shows whatever the button says.
         (NAMES.output, is_console || is_asleep),
@@ -634,6 +688,7 @@ impl Page<AppState> for LivePage {
             Handler::WindowPressed => self.run.borrow_mut().change_window(),
             Handler::RunAgainPressed => self.run(host),
             Handler::RunOrStopPressed => self.run_or_stop(host),
+            Handler::ProgramPicked(at) => self.pick_program(host, at),
             Handler::NeededGot => needed::get(host, &[Needed::Rust]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::HotReloadChanged(is_on) => self.set_hot_reload(host, is_on),

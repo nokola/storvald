@@ -172,7 +172,7 @@ use keeper_link::{KeeperStart, KeptPrograms};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use known_models::{KnownModels, Picked};
-use live_program::{LiveProgram, RinkoPlaces, no_rinko};
+use live_program::{LiveProgram, LivePrograms, RinkoPlaces, no_rinko};
 use live_run::LiveRun;
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
@@ -576,11 +576,30 @@ impl AppState {
     }
 
     /// Has the project in `folder` a live run, one that is asleep if it had none:
-    /// its pane is open.
-    pub fn open_live_run(&mut self, folder: &Path) {
+    /// its pane is open. `programs`: all the project has to run.
+    pub fn open_live_run(&mut self, folder: &Path, programs: &Rc<LivePrograms>) {
         if self.live_run(folder).is_none() {
             self.add_live_run(folder, None);
         }
+        self.note_live_programs(folder, programs);
+    }
+
+    /// The project in `folder` has these programs now.
+    pub(crate) fn note_live_programs(&self, folder: &Path, programs: &Rc<LivePrograms>) {
+        if let Some(run) = self.live_run(folder) {
+            run.borrow_mut().programs = programs.clone();
+        }
+    }
+
+    /// Has `program` be the one of the project in `folder` that runs live from now
+    /// on.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn pick_program(&mut self, folder: &Path, program: LiveProgram) -> Result<(), String> {
+        self.settings.pick_program(folder, program);
+        // It builds for the one before.
+        self.forget_quiet_build(folder);
+        self.write_settings()
     }
 
     fn add_live_run(&mut self, folder: &Path, program: Option<LiveProgram>) {
@@ -614,11 +633,11 @@ impl AppState {
         self.follow_live_runs();
     }
 
-    /// Builds what `program` of the project in `folder` needs to run live, unless
-    /// it was done since the project was opened. A project that never ran live is
-    /// left alone: its owner has not asked for any of this. The project's page
-    /// calls it at each frame.
-    pub(crate) fn build_quietly(&mut self, folder: &Path, program: &LiveProgram) {
+    /// Builds what the project in `folder` needs to run live, unless it was done
+    /// since the project was opened. `programs`: all it has to run. A project that
+    /// never ran live is left alone: its owner has not asked for any of this. The
+    /// project's page calls it at each frame.
+    pub(crate) fn build_quietly(&mut self, folder: &Path, programs: &LivePrograms) {
         self.quiet_build.take_if(|build| build.is_over());
         // Without hot reload cargo builds something else, in the project's own
         // folder: only at a press.
@@ -628,6 +647,7 @@ impl AppState {
         if self.quiet_build.is_some() || self.missing.rust || self.live_runs.iter().any(|run| run.borrow().prepares()) {
             return;
         }
+        let Some(program) = programs.to_run(self.settings.picked_program(folder)) else { return };
         self.built_ahead.push(folder.to_path_buf());
         let Some(rinko) = self.rinko() else { return };
         // One that runs has them.
@@ -1119,7 +1139,7 @@ impl ClaudeStarter {
         if let Some(folder) = &self.claude_folder {
             write_rules(folder)?;
         }
-        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(|data| write_plugin(data, self.claude_folder.as_deref(), LiveProgram::of(project).is_some())).transpose()?;
+        let plugin: Option<PathBuf> = self.data_folder.as_deref().map(|data| write_plugin(data, self.claude_folder.as_deref(), !LivePrograms::of(project).all.is_empty())).transpose()?;
         let folder: PathBuf = session.path(project);
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let storvald: PathBuf = std::env::current_exe().map_err(|e| e.to_string())?;

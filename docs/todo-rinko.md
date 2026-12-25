@@ -1120,12 +1120,32 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,
      `bench`) and names none, and then Storvald shows no **Run live** and does not
-     say why (`live_program.rs`). Proposed, waits for the user's go:
-     - Storvald finds a Rust project one folder down.
+     say why (`live_program.rs`). DECIDED 2026-12-25 (the user), in work:
+     - Storvald finds a Rust project one folder down, so that the person keeps
+       opening the folder above it.
      - With several programs it shows **Run live** all the same, and the person picks
        one.
-     - `FanRust/Cargo.toml` names `fanrust-desktop`. Then FanRust is tried live, which
-       nobody has done yet: its own window loop, its GPU brushes, its speed.
+     - Nothing is added to `FanRust/Cargo.toml`: "Don't add teh two lines for FanRust.
+       I want to experience as end-user". Nobody has run FanRust live yet: its own
+       window loop, its GPU brushes, its speed.
+     - Built 2026-12-25 (`LivePrograms`), in the full test run. The pane asks "Which
+       program do you want to run?" with a button each. The pick is kept for the
+       project, and a list beside **Run** changes it while nothing runs. A project
+       that names its program, by `default-run` or `[workspace.metadata.rinko]`, is
+       not asked about; the list is there too.
+     - Found: FanRust makes its event loop itself and calls `Loop::new(…).run(…)`.
+       Only `turbodot::start` and `start_with_hooks` took changes in, so a save
+       would have changed nothing. `turbodot::Loop` with the feature `live` hands
+       all to the compiled loop now (`live/own_loop.rs`), in work.
+     - Tried with folders of its own (`RINKO_BUILD`, `CARGO_TARGET_DIR`), so that the
+       user's first start stays a first start. FanRust keeps the person's pictures in
+       `%LOCALAPPDATA%\FanRust`: a try by a helper sets that variable elsewhere.
+  7. The user, 2026-12-25: "Storvald live run says "this project needs a newer Rinko:
+     one with rinko-player =0.1.3, and this one has 0.1.2"". Rinko's own crate wants
+     0.1.3, and it is in the workspace, not in the Storvald that runs live. In work:
+     only what is in the program counts. And the message says what to do: in Storvald
+     to update Storvald, with `rinko` alone `cargo install rinko` (the user ran that
+     from a first wording, and it is not on crates.io yet).
   The user, 2026-12-25, on what they use in VS Code every day: "the AI window,
   mostly. and the live reload will be super helpful. I'm not starting some VS code
   projects waiting for running app and fast dev cycle. I'd like to iterate on
