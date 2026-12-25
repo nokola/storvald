@@ -61,8 +61,9 @@ fn a_running_game_takes_a_row_of_edits_and_keeps_its_score() {
     // A rule, by a constant other functions use.
     live.edit("const STEP: u32 = 1;", "const STEP: u32 = 100_000;");
     live.until_changed();
-    let first: u32 = number_in(&live.until_printed("points = "));
-    assert!(number_in(&live.until_printed("points = ")) >= first + 100_000);
+    // Lines from before the change can still be on their way.
+    let first: u32 = std::iter::repeat_with(|| number_in(&live.until_printed("points = "))).find(|points| *points >= 100_000).expect("they go on");
+    assert_eq!(number_in(&live.until_printed("points = ")), first + 100_000);
 
     // Code that nothing used before: a new function, a new type, more of std.
     live.edit("fn main() {", "struct Report<'a>(&'a Game);\n\nimpl std::fmt::Display for Report<'_> {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        let mut names: Vec<&str> = self.0.enemies.iter().map(|enemy| enemy.name.as_str()).collect();\n        names.sort_unstable();\n        write!(f, \"names {names:?} frames {}\", FRAMES.load(Ordering::Relaxed) > 5)\n    }\n}\n\nfn main() {");

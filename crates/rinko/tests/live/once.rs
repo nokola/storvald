@@ -56,7 +56,8 @@ fn main() {
         live.until_printed(line);
     }
 
-    // Only the program knows that this value is there.
+    // Only the program knows whether this value is there: from its first line on.
+    live.until_printed("now = 8");
     assert!(matches!(live.edit_all(&[("|| 1", "|| 5")]), News::Changed { .. }));
     let News::StartsAgain { why, .. } = live.until(TIME_TO_CHANGE, |news| matches!(news, News::StartsAgain { .. })) else { unreachable!() };
     assert_eq!(why, "your change in `STEP` shows only at a start");

@@ -1014,7 +1014,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       On Linux `main` is found since `3ba4099b`, other threads were not: there is a
       page between two stacks that nobody can read, and the look gave up there
       (`linux_stacks`, w4). What can't be read now counts as held, and the app starts
-      again. macOS: no machine was free on GitHub yet.
+      again. GitHub is green on Linux since `2a130820`, and
+      on the Mac but for a test that edited too soon (mended): the look at threads
+      works on arm64 too.
   54. An app that prints while it saves at its end could lose what it saves: Rinko
       had closed its output, and `println!` panicked. MENDED 2026-12-25 (w5).
   55. An app stopped in the first seconds after its start took 14.6 s to come back:
@@ -1068,11 +1070,29 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      2026-12-25: only right code runs, a longer first start is fine.
   3. A release build tried on the two templates and on Storvald itself: a change of
      Rust, a page, a mistake and its mend, stop and run, tests, start again.
+     DONE 2026-12-25 with the release of 04:27: Storvald live in Storvald, with a
+     chat and a terminal, and both templates with and without hot reload.
   4. The user works in it for a day; what gets in the way comes here, before
      anything else.
+     To try by hand first:
+     - Open Storvald's own project, **Run live**, **Run**. The first change waits
+       about a minute, until all is read; the pane says so. Then a line in
+       `home_page.rs`, a page as you type, a mistake (an argument too many) and its
+       mend, **Stop** and **Run** right after it.
+     - A chat beside it: a small fix by Claude, seen in the running app.
+     - An app that hangs: **Stop** ends it. Or save the mend: the loop ends after two
+       seconds and the app goes on.
+     - A thread's own loop changed: **Run again to see your change in …**.
+     - Remote Control: the five steps of CL75 in `todo-claude.md`.
   5. Storvald's own last 40 commits are saved file by file into a Storvald that
-     runs live (w1, 2026-12-25). After 17 of them: no crash, no old code, no
-     mistake left after a commit, the chat answers each time. In the way:
+     runs live (w1, 2026-12-25). All 375 saves: the app never crashed, no old code, no
+     mistake left after a commit, the chat answers each time. A save of Rust went in
+     after 0.16 s in the middle on a full PC, 3.9 at most. Rinko took 5.7 GB of
+     memory at most, the live Storvald 165 MB. In the way:
+     - Once "Rinko itself panics: ModuleId not found in ModulesMap", in a save that did
+       not compile: it read the project again and started the app again, values lost.
+       In work (w1), and the words for it.
+     - `3_000_000_000_000` for a `u32` goes in with a wrong number. In work (w1).
      - A mistake told as Rinko's fault: one argument too many or too few says "Rinko
        can't run a call with 4 arguments of a function with 3"; so do a missing
        `#[derive(Debug)]` and a `?` in a function without `Result`. MENDED
@@ -1123,6 +1143,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     stage where it's useful in storvald.exe so I can start developing with
     storvald full time (I'm in VS code now), and then continue". So RK32 first,
     and 1 at once, because it makes RK32 quicker; 2 and 3 after RK32.
+  - Measured 2026-12-25 on a nearly resting PC, after one touched line of Storvald:
+    its tests take 38 s to build, 35 without Rinko, those in `src` alone 8. So it is
+    the 26 programs of `tests/*.rs` that are linked each time. In work (w5): one
+    program for most of them, as gogo-ui has; `scripts/test-changed.py` for 2; and
+    Rinko's random edits, 9 of the 10 minutes of its `--lib`, 10 there and 100 on
+    GitHub.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write
