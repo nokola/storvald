@@ -1,7 +1,5 @@
 ---
-
 date: 2026-12-25
-
 ---
 
 # How does live app embedding work in Storvald?
