@@ -7,6 +7,10 @@ What changed in Storvald for the people who use it, newest first.
 - **Tests** in the **Run live** tab also runs the tests of your workspace's
   crates that the app uses. After a save, what failed last time comes first, then
   the tests in the file you saved, then the short ones.
+- **Run live** runs more Rust as rustc does. `rand` 0.8 gives right decimal numbers,
+  a value with `#[cfg]` in a `vec![]` is there or left out, `stringify!` gives the
+  same text, an `impl` in a function counts for `&mut` of its type too, and a
+  closure can use a variant of a type alias.
 - **Run live**: code of a crate that Rinko reads wrong no longer runs with a wrong
   value. It stops, and the pane names the function.
 

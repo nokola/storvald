@@ -1,4 +1,4 @@
-//! What `line!()`, `file!()`, `stringify!()` and others give.
+//! What `line!()`, `file!()`, `module_path!()` and others give.
 //!
 //! rust-analyzer needs only their types, and has a stand-in for each value: 0
 //! for every line. A literal that one of these macros made gets its real value
@@ -6,7 +6,7 @@
 
 use hir_def::hir::{ExprId, Literal};
 use hir_def::{FunctionId, HasModule, ModuleIdLt};
-use hir_expand::builtin::{BuiltinFnLikeExpander, EagerExpander};
+use hir_expand::builtin::{BuiltinFnLikeExpander, EagerExpander, stringify};
 use hir_expand::name::Name;
 use hir_expand::tt::{self, Leaf, LitKind, TopSubtree, TtElement};
 use hir_expand::{MacroCallId, MacroDefKind};
@@ -14,7 +14,6 @@ use hir_ty::next_solver::Ty;
 use span::{Edition, SyntaxContext};
 
 use super::Builder;
-use super::print_tokens::print_tokens;
 use crate::steps::*;
 use crate::world::Location;
 
@@ -49,7 +48,6 @@ impl<'db> Builder<'db> {
                     Some(Given::Text(place.file.to_string()))
                 }
                 BuiltinFnLikeExpander::ModulePath => Some(Given::Text(self.module_path())),
-                BuiltinFnLikeExpander::Stringify => Some(Given::Text(print_tokens(self.written_in(call).token_trees()))),
                 _ => None,
             },
             MacroDefKind::BuiltInEager(_, EagerExpander::Concat) => self.concat(call).map(Given::Text),
@@ -143,7 +141,7 @@ impl<'db> Builder<'db> {
                 _ => return None,
             }
         }
-        let condition: String = print_tokens(self.written_in(call).token_trees());
+        let condition: String = stringify(self.written_in(call).token_trees());
         Some(format!("assertion failed: {}", condition.strip_suffix(',').unwrap_or(&condition)))
     }
 
