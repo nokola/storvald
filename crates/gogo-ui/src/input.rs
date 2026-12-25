@@ -4696,9 +4696,14 @@ impl Input {
         best.map(|(_, n)| n)
     }
 
-    /// Selects the focused field's whole text, caret at the end — the
-    /// edit bar's All (the shell answers that tap), same result as
-    /// Ctrl+A. Returns false when no field holds focus.
+    /// Selects the focused field's whole text, caret at the end, as Ctrl+A
+    /// does. For code, and for All on the edit bar (the shell answers that
+    /// tap).
+    ///
+    /// An Input shows a finger's two handles then only while its edit bar is
+    /// up: a finger alone brings that.
+    ///
+    /// Returns false when no field holds focus.
     pub fn select_all(&mut self, page: &Page, rt: &mut Runtime) -> bool {
         if let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Document) {
             rt.ask_select(f, SelectAsk::All);
@@ -4708,7 +4713,7 @@ impl Input {
         let len = input_text(page, rt, f).chars().count();
         self.anchor = (len > 0).then_some(0);
         self.caret = len;
-        self.touch_sel = true;
+        self.touch_sel = rt.edit_bar == Some(f);
         self.publish(rt, f);
         rt.dirty = true;
         true

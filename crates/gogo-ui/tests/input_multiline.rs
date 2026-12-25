@@ -374,11 +374,23 @@ fn the_words_scroll_to_the_caret_and_under_the_wheel() {
     assert!(is_near(fx.words_rect().y, PAD), "{:?}", fx.words_rect());
 }
 
+/// `a_selection_shows_on_a_light_field`, for many lines.
+#[test]
+fn a_selection_has_the_color_of_its_words() {
+    let mut fx: Fx = Fx::new(&format!("{FOLDS_AT_10}, font_color=#203040"), "first\nsecond");
+    fx.input.select_all(&fx.page, &mut fx.rt);
+    fx.frame();
+    let marked: usize = fx.draws.iter().filter(|draw| matches!(draw, Draw::Quad { color, .. } if color.0 == [0x20, 0x30, 0x40, 64])).count();
+    assert_eq!(marked, 2, "one for each line: {:?}", fx.draws);
+}
+
 /// A finger's selection has its two handles under the lines they are on,
 /// and a drag of one moves that end.
 #[test]
 fn a_fingers_handles_hang_under_their_lines() {
     let mut fx: Fx = Fx::new(FOLDS_AT_10, "first\nsecond");
+    // As a finger's long press leaves it, and then its bar's All.
+    fx.rt.edit_bar = fx.page.find("prompt");
     fx.input.select_all(&fx.page, &mut fx.rt);
     fx.frame();
     let handles: Vec<RectEpx> = fx.draws.iter().filter_map(|draw| if let Draw::Circle { rect, .. } = draw { Some(*rect) } else { None }).collect();

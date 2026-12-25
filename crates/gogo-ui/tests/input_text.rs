@@ -446,6 +446,23 @@ fn select_all_keeps_the_bar_up() {
     assert!(fx.rt.sel_handles, "All is a touch door — handles show");
 }
 
+/// Red when a field that code selects all of shows the handles for a finger on
+/// a PC with a mouse.
+#[test]
+fn code_that_selects_all_shows_no_handles() {
+    let mut fx = Fx::new();
+    let field = fx.page.find("field").unwrap();
+    for id in [MOUSE_ID, 7] {
+        fx.point(Phase::Down, at_char(0), Epx(18.0), 40.0, id);
+        fx.point(Phase::Up, at_char(0), Epx(18.0), 40.1, id);
+        if id == MOUSE_ID {
+            "hello".chars().for_each(|letter| _ = fx.key(Key::Char(letter)));
+        }
+        assert!(fx.input.select_all(&fx.page, &mut fx.rt));
+        assert_eq!((fx.rt.selection, fx.rt.sel_handles), (Some((field, 0, 5)), false));
+    }
+}
+
 /// Code selects a part of a field's text: what is typed takes its place and
 /// the rest stays.
 #[test]
@@ -581,6 +598,23 @@ fn backspace_removes_a_whole_emoji() {
     let ev = fx.input.ime_replace(&mut fx.page, &mut fx.rt, "hi\u{1F60D}", 3, 3);
     assert!(ev.iter().any(|e| matches!(e.kind, EventKind::Edit(_))), "{ev:?}");
     assert_eq!(fx.rt.caret, Some((field, 3)));
+}
+
+/// Red when selected words can't be seen on a light field: with no
+/// `selection_color=` the highlight is the words' color at a quarter.
+#[test]
+fn a_selection_shows_on_a_light_field() {
+    for [red, green, blue] in [[0x20, 0x30, 0x40], [0xFF, 0xFF, 0xFF]] {
+        let mut fx = Fx::new();
+        let field = fx.page.find("field").unwrap();
+        fx.rt.set_prop(field, prop::FONT_COLOR, Color_Straight_Srgb_4xU8_RGBA([red, green, blue, 0xFF]));
+        fx.tap("field", 0.0);
+        "hello".chars().for_each(|letter| _ = fx.key(Key::Char(letter)));
+        assert!(fx.input.select_all(&fx.page, &mut fx.rt));
+        let f = KeptFrame::fresh(&fx.page, resolve(&fx.page, &fx.rt), RectEpx::new(0.0, 0.0, 400.0, 800.0), &FixedAdvance);
+        let draws = draw(&fx.page, f.frame());
+        assert!(draws.iter().any(|d| matches!(d, Draw::Selection { color, .. } if color.0 == [red, green, blue, 64])), "{draws:?}");
+    }
 }
 
 /// `selection_color=` paints the highlight, and the drag circles wear

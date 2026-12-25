@@ -1261,6 +1261,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     default. Refused, in work (w2), as the fork's 0.373.2, with no new crate:
     1. A safe function of any ABI is an `Fn` (rust#160186).
     2. The type of `x` in `-x` and `!x` can be known later (rust#159744).
+    3. Found with the crates' tests, a WRONG VALUE: a negative number that a procedural
+       macro makes as one literal was read as 0 (`offset!(-1)` of `time`).
+    HANDED OVER 2026-12-25 15:20: four commits in `target/w6/ra` (HEAD `98750853ab`). The
+    user pushes and approves on GitHub. Then by Claude: w2's patch for Rinko, all tests,
+    push. 0.7.2 waits for it, and for w1's fixes.
   - The replay has a workflow of its own, `replay.yml`. It hung twice at the start,
     because `ask_in` in `crates/rinko/src/ask/mod.rs` deleted a session's file when the
     answer took more than 2 s, and nobody could ask that session any more. The same

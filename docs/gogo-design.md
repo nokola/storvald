@@ -1189,7 +1189,7 @@ emulator-verified):
   never collapses past one char; the bar stays up (adjusting is not
   dismissing). Mouse and keyboard selections show no circles — they
   have drag-select and Shift+arrows. `selection_color=` (an Input's
-  own word) tints the highlight (unset = white at 25%) and, made
+  own word) tints the highlight (unset = the text's color at 25%) and, made
   opaque, the circles.
 - The IME re-seed law (found on device): an IME pushes whole text
   states on its own schedule, so a LOCAL change it never saw (the

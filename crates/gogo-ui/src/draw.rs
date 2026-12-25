@@ -765,10 +765,14 @@ fn input_plate(page: &Page, res: &Resolved, id: NodeId, opacity: f32) -> Color_S
     tinted(page, res, id, PropKey::Background, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([0x1A, 0x1A, 0x1A, 0x99]), opacity))
 }
 
-/// The color under an Input's selected words: `selection_color=`, else
-/// white at 25 %, over the dark plate.
-fn input_selection(page: &Page, res: &Resolved, id: NodeId, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
-    tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(mul_alpha(Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 64]), opacity))
+/// The color under the selected words of an Input or a Document:
+/// `selection_color=`, else that of its words at a quarter, which shows on a
+/// light page and on a dark one.
+///
+/// `ink`: the words' color, `opacity` in it.
+fn selection_color(page: &Page, res: &Resolved, id: NodeId, ink: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
+    let [red, green, blue, alpha]: [u8; 4] = ink.0;
+    tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * 64 + 127) / 255) as u8]))
 }
 
 /// How a Label lines its text up in its box, across and down, as the
@@ -1558,10 +1562,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             if let Some(view) = page.documents.iter().find(|view| view.node == id) {
                 let origin: PointEpx = rect.origin() + view.text_place();
                 let color: Color_Straight_Srgb_4xU8_RGBA = text_color();
-                // `selection_color=`; unwritten, the text's color at a
-                // quarter, which shows on a light page and a dark one.
-                let [red, green, blue, alpha]: [u8; 4] = color.0;
-                let selection: Color_Straight_Srgb_4xU8_RGBA = tinted(page, res, id, PropKey::SelectionColor, opacity).unwrap_or(Color_Straight_Srgb_4xU8_RGBA([red, green, blue, ((u32::from(alpha) * 64 + 127) / 255) as u8]));
+                let selection: Color_Straight_Srgb_4xU8_RGBA = selection_color(page, res, id, color, opacity);
                 // `highlight_color=`; unwritten, the selection's at half its
                 // strength: a place both selected and highlighted stands out.
                 let mut half: Color_Straight_Srgb_4xU8_RGBA = selection;
@@ -1596,21 +1597,19 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         Kind::Input if crate::field::is_multiline(page, res, id) => {
             plate_quad(out, rect, input_plate(page, res, id, opacity), border, border_color);
             if let Some(view) = crate::field::view_of(page, id) {
-                crate::field::push_draws(page, res, view, rect, text_color(), input_selection(page, res, id, opacity), out);
+                crate::field::push_draws(page, res, view, rect, text_color(), selection_color(page, res, id, text_color(), opacity), out);
             }
         }
         Kind::Input => {
             plate_quad(out, rect, input_plate(page, res, id, opacity), border, border_color);
             let words_rect: RectEpx = text_rect.inset(EdgesEpx { left: own(crate::field::FIELD_SIDE), right: own(crate::field::FIELD_SIDE), ..EdgesEpx::ZERO });
-            // The selection highlight, under the glyphs
-            // (`selection_color=`; unset = white at 25% over the dark
-            // chrome).
+            // The selection highlight, under the glyphs.
             if let Some((sn, lo, hi)) = res.selection && sn == id {
                 let (stext, skey) = match res.prop_as_written(page, id, PropKey::Text) {
                     Some(Value::VText { text, key }) => (text, key),
                     _ => (NO_STR, NO_KEY),
                 };
-                let sel_color = input_selection(page, res, id, opacity);
+                let sel_color = selection_color(page, res, id, text_color(), opacity);
                 out.push(Draw::Selection { rect: words_rect, text: stext, key: skey, font_size: res.text_size(page, id), font: res.font(page, id).unwrap_or(NO_STR), lo, hi, is_line: false, color: sel_color });
                 // Touch-born selections get drag circles, in the
                 // highlight's color made opaque (a faint wash works

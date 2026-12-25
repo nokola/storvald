@@ -11,6 +11,9 @@ What changed in Storvald for the people who use it, newest first.
   a value with `#[cfg]` in a `vec![]` is there or left out, `stringify!` gives the
   same text, an `impl` in a function counts for `&mut` of its type too, and a
   closure can use a variant of a type alias.
+- **Selected words** show in a field with a light background too, in the words' own
+  color. And a field whose words your code selects no longer has the round handles
+  for a finger on a PC with a mouse, as the find bar had.
 - **Claude can use your running app** while your PC is busy: a slow answer no longer
   makes "Nothing runs live here" out of a running app.
 - **Run live**: code of a crate that Rinko reads wrong no longer runs with a wrong
