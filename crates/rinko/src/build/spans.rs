@@ -53,6 +53,18 @@ impl<'db> Spans<'db> {
         self.source_map.macro_calls().any(|(known, _)| known.file_id == file && known.value == AstPtr::new(call))
     }
 
+    /// What each macro in the code wrote.
+    pub fn written_by_macros(&self) -> impl Iterator<Item = HirFileId> {
+        self.source_map.macro_calls().map(|(_, call)| call.into())
+    }
+
+    /// `None`: a macro wrote this part, and no person.
+    pub fn written_by_person(&self, file: HirFileId, start: TextSize) -> Option<Span> {
+        let HirFileId::MacroFile(call) = file else { return Some(self.at(start)) };
+        let (range, context) = hir_expand::span_for_offset(self.db, call.expansion_span_map(self.db), start);
+        context.outer_expn(self.db).is_none().then(|| self.at(range.range.start()))
+    }
+
     /// Whether it is what a `format_args!` stands for: also the one in a `println!`.
     pub fn is_text(&self, expr: ExprId) -> bool {
         self.source_map.expr_syntax(expr).is_ok_and(|it| it.value.kind() == SyntaxKind::FORMAT_ARGS_EXPR)

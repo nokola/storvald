@@ -1,4 +1,4 @@
-use std::any::{TypeId, type_name};
+use std::any::{TypeId, type_name, type_name_of_val};
 fn show<T: 'static + ?Sized>() {
     let id: u128 = unsafe { std::mem::transmute(TypeId::of::<T>()) };
     println!("{id:032x} {}", type_name::<T>());
@@ -55,4 +55,9 @@ fn main() {
     show::<std::num::Wrapping<u8>>();
     show::<std::panic::Location<'static>>();
     show::<std::ops::ControlFlow<u8, ()>>();
+    // What makes a tuple struct or a variant is a function with a name of its own.
+    struct Speed(#[allow(dead_code)] f32);
+    for name in [type_name_of_val(&Speed), type_name_of_val(&Speed(0.0)), type_name_of_val(&Some::<u8>), type_name_of_val(&Err::<u8, char>)] {
+        println!("{}", name.split_once("::").unwrap().1);
+    }
 }

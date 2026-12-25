@@ -22,6 +22,7 @@ mod coroutines;
 mod decide;
 mod drops;
 mod gaps;
+mod hidden_impls;
 mod include;
 mod kept;
 pub mod library;
@@ -56,7 +57,7 @@ use hir_def::expr_store::{Body, ExpressionStore};
 use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId};
 use hir_def::resolver::HasResolver;
 use hir_def::signatures::FunctionSignature;
-use hir_def::{ExpressionStoreOwnerId, FunctionId};
+use hir_def::{ExpressionStoreOwnerId, FunctionId, HasModule};
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::infer::DbInternerInferExt;
 use hir_ty::next_solver::{DbInterner, Ty, TypingMode};
@@ -91,6 +92,7 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
     let owner: InferBodyId<'db> = of.owner(db);
     let mut builder: Builder<'db> = Builder::new(db, owner);
     builder.checks_uses = builder.is_local_crate || checks_all;
+    builder.refuse_hidden_impls()?;
     builder.refuse_errors()?;
     let names: Names = if builder.is_local_crate { named::names_in(builder.store, builder.infer, db) } else { Names::default() };
     let gaps: Box<[Gap]> = builder.find_gaps();
@@ -451,14 +453,21 @@ impl<'db> Builder<'db> {
         Refusal::new(what, span)
     }
 
-    /// For source that does not compile. In someone else's crate it does: there
-    /// rust-analyzer is wrong.
     pub fn mistake(&mut self, what: impl Into<String>) -> Refusal {
         let span: Span = self.span();
-        match self.is_local_crate {
-            true => Refusal::mistake(what, span),
-            false => Refusal::new(format!("code that rust-analyzer reads wrong: {}", what.into()), span),
+        self.mistake_at(what, span)
+    }
+
+    /// For source that does not compile. In someone else's crate it does: there
+    /// rust-analyzer is wrong.
+    fn mistake_at(&self, what: impl Into<String>, at: Span) -> Refusal {
+        if self.is_local_crate {
+            return Refusal::mistake(what, at);
         }
+        let krate = self.store_owner.krate(self.db).extra_data(self.db);
+        let krate: String = krate.display_name.as_ref().map(|name| name.to_string()).unwrap_or_default();
+        let fault: String = format!("rust-analyzer reads this wrong: {}, {krate}, line {}", what.into(), self.spans.line_of(at));
+        Refusal { span: at, ..Refusal::fault(fault) }
     }
 
     pub fn adjustments(&self, id: ExprId) -> &'db [Adjustment] {

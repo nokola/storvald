@@ -6,9 +6,10 @@
 
 use hir_def::hir::{Array, Expr, ExprId, Statement};
 use hir_def::src::HasSource;
-use hir_def::{ExpressionStoreOwnerId, FunctionId, HasModule, Lookup};
+use hir_def::{ExpressionStoreOwnerId, FunctionId, HasModule, Lookup, TraitId};
+use hir_expand::HirFileId;
 use hir_ide::display::{DisplayTarget, HirDisplay};
-use hir_ty::db::signature_anon_consts_and_diagnostics;
+use hir_ty::db::{HirDatabase, signature_anon_consts_and_diagnostics};
 use hir_ty::next_solver::{DbInterner, TraitPredicate, Ty};
 use hir_ty::solver_errors::{SolverDiagnostic, SolverDiagnosticKind};
 use hir_ty::{InferenceDiagnostic, PathLoweringDiagnostic, TyLoweringDiagnostic};
@@ -23,16 +24,18 @@ use crate::steps::Span;
 /// changed types. It reads private fields too.
 pub const WRITTEN_MODULE: &str = "rinko_old";
 
+/// rust-analyzer says this of a `#![allow(…)]` in a block that a macro of `std` wrote.
+/// rustc takes it there.
+const INNER_ATTRIBUTE: &str = "A block in this position cannot accept inner attributes";
+
 impl<'db> Builder<'db> {
-    /// A type error in someone else's crate is rust-analyzer's own: rustc has
-    /// compiled that crate. The steps are right all the same where every type
-    /// in them is known, and `finish` looks at that.
+    /// Refuses a body in which something is wrong.
     pub(super) fn refuse_errors(&mut self) -> Done<()> {
         if self.infer.is_erroneous() {
             return Err(self.mistake("no types can be worked out"));
         }
         if !self.is_local_crate {
-            return Ok(());
+            return self.refuse_misread();
         }
         if let Some((at, what)) = self.wrong_text() {
             return Err(Refusal::mistake(what, self.spans.of_expr(at)));
@@ -51,6 +54,20 @@ impl<'db> Builder<'db> {
         // The first in the source, and before those that have no place.
         let first = all.into_iter().min_by_key(|(at, _)| at.map_or(u32::MAX, |at| at.start));
         first.map_or(Ok(()), |(at, what)| Err(Refusal::mistake(what, at.unwrap_or_default())))
+    }
+
+    /// Refuses a library's body that rust-analyzer finds something wrong in.
+    ///
+    /// rustc has compiled it, so rust-analyzer reads it wrong. Needed because that can
+    /// be code of another meaning: `1 as u32` for a macro's `1 as $bits << 24`.
+    fn refuse_misread(&mut self) -> Done<()> {
+        let (db, infer) = (self.db, self.infer);
+        // It asks for the size of a `T: MetaSized` of `std` too, which changes nothing.
+        let sized: Option<TraitId> = self.types.interner().lang_items().Sized;
+        let is_wrong = |one: &&InferenceDiagnostic| is_mistake(one) && !(sized.is_some() && trait_it_lacks(db, one) == sized);
+        let of_types = infer.diagnostics().iter().filter(is_wrong).find_map(|one| self.told(one));
+        let found = of_types.or_else(|| Some((None, self.spans.written_by_macros().find_map(|file| syntax_error(db, file))?)));
+        found.map_or(Ok(()), |(at, what)| Err(self.mistake_at(what, at.unwrap_or_default())))
     }
 
     /// Where it is, and what. `project::mistakes` says it better, but for one in
@@ -87,21 +104,28 @@ impl<'db> Builder<'db> {
     /// program would go on after a `bail!("no file");` without its `use`.
     pub(super) fn refuse_lost_macros(&mut self, function: FunctionId) -> Done<()> {
         let source = function.lookup(self.db).source(self.db);
-        if !self.is_local_crate || source.file_id.is_macro() {
-            return Ok(());
-        }
-        let mut walk = source.value.syntax().preorder();
+        self.refuse_lost_in(source.file_id, source.value.syntax())?;
+        // `assert!({ bail!("no file"); true })`: in what another macro is given.
+        let macros: Vec<HirFileId> = self.spans.written_by_macros().collect();
+        macros.into_iter().try_for_each(|file| self.refuse_lost_in(file, &file.parse_or_expand(self.db)))
+    }
+
+    fn refuse_lost_in(&self, file: HirFileId, code: &SyntaxNode) -> Done<()> {
+        let mut walk = code.preorder();
         while let Some(event) = walk.next() {
             let WalkEvent::Enter(node) = event else { continue };
-            if node != *source.value.syntax() && is_apart(&node) {
+            if node != *code && is_apart(&node) {
                 walk.skip_subtree();
                 continue;
             }
             let Some(call) = ast::MacroCall::cast(node) else { continue };
-            let is_line: bool = call.syntax().parent().and_then(|call| call.parent()).is_some_and(|line| matches!(line.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::STMT_LIST));
-            if is_line && !self.spans.has_macro_call(source.file_id, &call) {
+            let is_line: bool = call.syntax().parent().and_then(|call| call.parent()).is_some_and(|line| matches!(line.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::STMT_LIST | SyntaxKind::MACRO_STMTS));
+            if is_line
+                && !self.spans.has_macro_call(file, &call)
+                && let Some(at) = self.spans.written_by_person(file, call.syntax().text_range().start())
+            {
                 let name: String = call.path().map(|path| path.to_string()).unwrap_or_default();
-                return Err(Refusal::mistake(format!("unresolved macro `{name}!`"), self.spans.at(call.syntax().text_range().start())));
+                return Err(self.mistake_at(format!("unresolved macro `{name}!`"), at));
             }
         }
         Ok(())
@@ -156,6 +180,18 @@ impl<'db> Builder<'db> {
     fn display_target(&self) -> DisplayTarget {
         DisplayTarget::from_crate(self.db, self.store_owner.krate(self.db))
     }
+}
+
+/// In what a macro wrote.
+fn syntax_error(db: &dyn HirDatabase, file: HirFileId) -> Option<String> {
+    let found = file.macro_file()?.parse_macro_expansion_error(db)?;
+    let of_text = found.value.iter().map(|one| one.to_string()).find(|one| one != INNER_ATTRIBUTE);
+    of_text.or_else(|| found.err.map(|why| why.render_to_string(db).message))
+}
+
+fn trait_it_lacks(db: &dyn HirDatabase, one: &InferenceDiagnostic) -> Option<TraitId> {
+    let InferenceDiagnostic::SolverDiagnostic(SolverDiagnostic { kind: SolverDiagnosticKind::TraitUnimplemented { trait_predicate, .. }, .. }) = one else { return None };
+    Some(trait_predicate.get(DbInterner::new_no_crate(db)).trait_ref.def_id.0)
 }
 
 /// Whether code in a function is not part of it, or not of each program.

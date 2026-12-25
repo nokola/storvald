@@ -113,7 +113,10 @@ impl<'a, 'db> Speller<'a, 'db> {
                 };
                 match what {
                     What::Function(id) => self.function(id, args),
-                    What::Constructor(id) if self.is_type_name() => self.variant(id, args),
+                    What::Constructor(id) if self.is_type_name() => {
+                        self.variant(id, args);
+                        self.text("::{{constructor}}");
+                    }
                     _ => self.text(&self.world.name(&super::Instance { what, args })),
                 }
             }

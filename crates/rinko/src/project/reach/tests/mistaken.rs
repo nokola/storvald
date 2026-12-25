@@ -112,6 +112,7 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
     ("a new function with a type that is not there", "kept(), row.area()", "{ fn one() -> usize { let all: Vec<Rwo> = Vec::new(); all.len() } one() }, row.area()", &["25:94 no such type in this scope: `Rwo`"]),
     ("a new type with a field of a type that is not there", "kept(), row.area()", "{ struct Tree { next: Option<Rwo> } fn one(_: Tree) {} one(Tree { next: None }); 1 }, row.area()", &["25:88 no such type in this scope: `Rwo`"]),
     ("a macro with something else in it", "{ of + more }", "{ println!(\"a\" \"b\"); of + more }", &["11:39 expected `)`"]),
+    ("a macro that is not there, in what another is given", "{ of + more }", "{ assert!({ prinln!(\"a\"); true }); of + more }", &["11:49 unresolved macro `prinln!`"]),
     ("a macro that is not there, for its value", "{ of + more }", "{ formt!(\"a\").len() as u32 + of + more }", &["11:39 unresolved macro `formt!`"]),
     ("a match of another type", "Kind::Low => 0,", "0 => 0,", &["16:43 expected Kind, found i32: `0`"]),
     ("a bail without its use", "if one.len() > other.len() { one }", "if one.len() > other.len() { bail!(\"no\"); }\n if one.len() > other.len() { one }", &["18:88 unresolved macro `bail!`"]),

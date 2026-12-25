@@ -156,6 +156,16 @@ crate:
 - on crates.io, open its **Settings**, **Trusted Publishing**, **Add**: this
   repository, `publish.yml`, environment `crates-io`.
 
+### How do I check a new rust-analyzer or a new Rust in Rinko?
+
+Rinko reads code with rust-analyzer. Where rust-analyzer finds a mistake in a
+crate that rustc compiled, it reads that crate wrong, and Rinko refuses the
+function. List them all, in Storvald's crates and in `core`, `alloc` and `std`:
+
+`RINKO_SWEEP="crates/storvald;target/sweep" cargo test --release -p rinko --test build sweep -- --ignored --nocapture`
+
+Each line that says "rust-analyzer reads this wrong" is one to fix in our fork.
+
 ### What may I change in `rinko-player`?
 
 Everything but what a library calls, which `tests/for_libraries.rs` lists: add

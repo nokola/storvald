@@ -7,6 +7,7 @@
 mod project;
 #[cfg(feature = "other-computers")]
 mod other_computers;
+mod library;
 mod parts;
 mod source;
 mod sweep;
@@ -88,6 +89,14 @@ fn what_rinko_cant_do_is_named() {
     assert_eq!(refusal_of("pub fn wait() { let _ = async || 1; }", "wait").what, "async closures");
     let assembly: &str = "pub fn stop() { unsafe { std::arch::asm!(\"nop\") } }";
     assert_eq!(refusal_of(assembly, "stop").what, "inline assembly");
+}
+
+/// rust-analyzer does not find it, and takes the `into` for a mistake.
+#[test]
+fn an_impl_for_a_type_of_others_in_a_function_is_refused() {
+    let source: &str = "pub fn name() -> String { struct Local; impl From<Local> for String { fn from(_: Local) -> String { String::new() } } Local.into() }";
+    let refusal = refusal_of(source, "name");
+    assert_eq!((refusal.what.as_str(), refusal.is_mistake), ("`impl From<Local> for String` inside of a function", false));
 }
 
 #[test]

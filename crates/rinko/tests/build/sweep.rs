@@ -1,10 +1,15 @@
-//! Builds every body of a whole project and of its crates.
+//! Builds every body of the crates that a project uses, whether the program reaches
+//! it or not, and lists what is refused.
+//!
+//! Needed for each new version of rust-analyzer or of Rust: rustc has compiled these
+//! crates, so what is wrong there is read wrong.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use base_db::{CrateOrigin, LangCrateOrigin};
 use hir::Crate;
 use ide_db::RootDatabase;
 use rayon::prelude::*;
@@ -22,21 +27,26 @@ struct Count {
     times: Vec<(Duration, Duration, String)>,
 }
 
-/// Needs `RINKO_SWEEP`: the project's folder, where its scripts are built, and
-/// the crates to look at, with `;` between them.
+/// Needs `RINKO_SWEEP`: the project's folder, where its scripts are built, and the
+/// crates to look at, with `;` between them. No crate: all that are not the
+/// project's own, and `core`, `alloc` and `std`.
 #[test]
 #[ignore = "takes a minute, and a project"]
 fn sweep() {
     let asked: String = std::env::var("RINKO_SWEEP").expect("RINKO_SWEEP");
     let mut parts = asked.split(';');
-    let (folder, target) = (parts.next().unwrap(), parts.next().unwrap());
+    // As they are named from the repository's folder.
+    let root: &Path = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+    let (folder, target): (PathBuf, PathBuf) = (root.join(parts.next().unwrap()), root.join(parts.next().unwrap()));
     let names: Vec<&str> = parts.collect();
     let only: Option<String> = std::env::var("RINKO_ONLY").ok();
-    let (db, _vfs) = load(Path::new(folder), Some(target), None);
+    let (db, _vfs) = load(&folder, target.to_str(), None);
     let krates: Vec<(String, Crate)> = hir::attach_db(&db, || {
         let named = Crate::all(&db).into_iter().filter_map(|krate| Some((krate.display_name(&db)?.to_string(), krate)));
-        named.filter(|(name, _)| names.contains(&name.as_str())).collect()
+        named.filter(|(name, krate)| if names.is_empty() { is_library(krate.origin(&db)) } else { names.contains(&name.as_str()) }).collect()
     });
+    // Without them rust-analyzer reads on, and would find nothing wrong.
+    assert!(krates.iter().any(|(_, krate)| krate.origin(&db).is_lib()) || !names.is_empty(), "`cargo metadata` gives no crates in {}", folder.display());
     let mut all: BTreeMap<String, Count> = BTreeMap::new();
     for (name, krate) in krates {
         let count: usize = hir::attach_db(&db, || bodies(&db, krate).len());
@@ -89,6 +99,12 @@ fn sweep() {
     }
 }
 
+/// Not a crate that Rust's own library brings: rust-analyzer reads those without
+/// the crates that they use.
+fn is_library(origin: CrateOrigin) -> bool {
+    matches!(origin, CrateOrigin::Library { .. } | CrateOrigin::Lang(LangCrateOrigin::Core | LangCrateOrigin::Alloc | LangCrateOrigin::Std))
+}
+
 fn build_chunk(db: &RootDatabase, krate: Crate, from: usize, only: Option<&str>) -> Count {
     let mut count = Count::default();
     hir::attach_db(db, || {
@@ -123,6 +139,6 @@ fn build_body<'db>(db: &'db RootDatabase, body: Body<'db>, shows: bool, count: &
                 println!("=== {}\n{}", body.name, rinko::build::show(db, built));
             }
         }
-        Err(refusal) => count.refused.entry(refusal.to_string()).or_default().push(body.name.clone()),
+        Err(refusal) => count.refused.entry(refusal.fault.clone().unwrap_or_else(|| refusal.to_string())).or_default().push(body.name.clone()),
     });
 }

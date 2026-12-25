@@ -71,10 +71,13 @@ impl Sources {
         self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned())
     }
 
-    /// Texts that an editor has and the disk has not.
+    /// Texts that an editor has and the disk has not. The last of a file counts.
     pub fn unsaved(&self) -> Vec<(PathBuf, String)> {
         let live = self.loaded.files.live().map(|(id, path)| (path, db_text(&self.loaded.db, id)));
-        live.filter(|(path, text)| files::read_text(path).is_some_and(|saved| saved != *text)).map(|(path, text)| (path.to_path_buf(), text.to_string())).collect()
+        let taken = live.filter(|(path, text)| files::read_text(path).is_some_and(|saved| saved != *text)).map(|(path, text)| (path.to_path_buf(), text.to_string()));
+        // Those that Rinko panicked over are still here.
+        let waiting = self.edits.iter().filter_map(|(path, text)| Some((path.clone(), text.clone()?)));
+        taken.chain(waiting).collect()
     }
 
     /// Runs the build scripts that watch this file, and takes in what they
