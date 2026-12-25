@@ -991,6 +991,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       update waits for it, so it does not happen there; after a crash of Storvald
       it can. Mend: Rinko waits 3.5 s, and Storvald writes the list as soon as a
       terminal opens or ends. MENDED 2026-12-25 (w7).
+      Six runs of six pass with the release of 2026-12-25 02:55. There a change of
+      Rust shows after 93 to 191 ms, a typed page after 51 to 62, an icon after 4 to
+      6 s. The first change after a start waits 34 to 72 s, until all of Storvald's
+      source is read (RK24.4).
   50. A program that ends by `std::process::exit(0)`, such as a tool's `--help`:
       `rinko run` stays there in silence. Found by w5 by hand. P1. MENDED 2026-12-25
       (w5): `rinko run` ends with the program's own code. After a panic or `abort`

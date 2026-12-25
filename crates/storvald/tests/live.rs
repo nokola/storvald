@@ -504,19 +504,21 @@ fn what_is_typed_in_a_page_reaches_rinko() {
     program.app_mut().note_typed_gogo(Path::new("another/a.gogo"), Some("View a {}"));
     run_live(&mut program);
     let says = |line: &str, words: &[&str]| words.iter().all(|word| line.contains(word));
-    wait(&mut program, |_| rinko.heard().get(1).is_some_and(|line| says(line, &["set_text", "menu.gogo", "View menu {}"])));
+    // One that is to end may be gone before it has heard so.
+    let heard = || rinko.heard().into_iter().filter(|line| line != "\"quit\"").collect::<Vec<String>>();
+    wait(&mut program, |_| heard().get(1).is_some_and(|line| says(line, &["set_text", "menu.gogo", "View menu {}"])));
 
     program.app_mut().note_typed_gogo(&menu, Some("View menu { gap 1 }"));
     program.app_mut().note_typed_gogo(&menu, Some("View menu { gap 1 }"));
-    wait(&mut program, |_| rinko.heard().get(2).is_some_and(|line| says(line, &["set_text", "gap 1"])));
+    wait(&mut program, |_| heard().get(2).is_some_and(|line| says(line, &["set_text", "gap 1"])));
     let run = program.app().live_run(&place.folder).expect("it runs");
     run.borrow_mut().end();
     wait(&mut program, |_| run.borrow().is_over() && run.borrow().said().stage == Stage::Over);
     run.borrow_mut().start_again();
-    wait(&mut program, |_| rinko.heard().get(4).is_some_and(|line| says(line, &["set_text", "gap 1"])));
+    wait(&mut program, |_| heard().get(4).is_some_and(|line| says(line, &["set_text", "gap 1"])));
     program.app_mut().note_typed_gogo(&menu, None);
-    wait(&mut program, |_| rinko.heard().get(5).is_some_and(|line| says(line, &["forget_text", "menu.gogo"])));
-    assert_eq!(rinko.heard().len(), 6);
+    wait(&mut program, |_| heard().get(5).is_some_and(|line| says(line, &["forget_text", "menu.gogo"])));
+    assert_eq!(heard().len(), 6);
 }
 
 /// The first "Run" on a PC without Rust asks for it, and runs the program once
