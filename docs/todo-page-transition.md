@@ -378,6 +378,12 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     <span style='color:orange'>LATER</span>, for when a still spinner is
     seen to mislead.
   - PROPOSED (Claude), 2026-12-25: both fields start as `OsPreferred`.
+  - DECIDED 2026-12-25 (the user): "On by default for animations." Both
+    fields start as `On`. So a still spinner is seen only after a person
+    turns other anims off in the app, or after the app itself sets
+    `OsPreferred` and the OS asks for less motion. It is seen on a page at
+    rest too: the setting stops every anim at all times, not only while a
+    page transition plays.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
