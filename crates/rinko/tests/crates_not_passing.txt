@@ -1,0 +1,7 @@
+# Tests of crates that pass with cargo and not in Rinko, on Linux: `scripts/crates-tests.py`.
+bytes tests/test_bytes_vec_alloc.rs test_bytes_advance	wrong	the test did not start: the program's `#[global_allocator]` comes too late
+bytes tests/test_bytes_vec_alloc.rs test_bytes_into_vec	wrong	the test did not start: the program's `#[global_allocator]` comes too late
+bytes tests/test_bytes_vec_alloc.rs test_bytes_truncate	wrong	the test did not start: the program's `#[global_allocator]` comes too late
+bytes tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance	wrong	the test did not start: the program's `#[global_allocator]` comes too late
+tracing-subscriber src/lib.rs fmt::format::test::pretty::pretty_default	wrong	`file!()` gives the whole path, and cargo's starts at the crate's folder
+tracing-subscriber src/lib.rs fmt::format::test::pretty_default	wrong	`file!()` gives the whole path, and cargo's starts at the crate's folder

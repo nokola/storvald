@@ -1,0 +1,55 @@
+# Runs much more Rust in Rinko than `rinko` does at each push: rustc's own small
+# programs and the tests of 71 crates. CONTRIBUTING.md says how to run them on a PC.
+#
+# Needed because a change of Rinko, or a new Rust, can break code that no test of
+# Rinko's has. Once a week, because the crates take hours.
+name: weekly
+
+on:
+  schedule:
+    # Sunday morning, on the newest commit of main.
+    - cron: '0 8 * * 0'
+  # What they run and what is known not to pass: a change of it is tried at once.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/weekly.yml
+      - scripts/rustc-tests.py
+      - scripts/crates-tests.py
+      - scripts/known_failures.py
+      - crates/rinko/tests/*_not_passing.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  # So that what the script says stands where it said it, between cargo's lines.
+  PYTHONUNBUFFERED: 1
+
+jobs:
+  checks:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - rustc-tests.py
+          - crates-tests.py --part 1/3
+          - crates-tests.py --part 2/3
+          - crates-tests.py --part 3/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - id: check
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target
+          python3 scripts/${{ matrix.check }} 2>&1 | tee target/said.txt
+      # As an error note: anyone can read a run's notes, only admins its log.
+      - if: failure() && steps.check.outcome == 'failure'
+        run: sh scripts/note-end-of.sh target/said.txt

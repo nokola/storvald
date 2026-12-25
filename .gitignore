@@ -7,6 +7,9 @@
 /templates/*/Cargo.lock
 **/*.rs.bk
 
+# Python
+__pycache__/
+
 # Editors
 .vscode/
 .idea/

@@ -1200,6 +1200,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          tests, push, the clean-up below, a release for the user, 0.7.2.
          Until then a crate's code that rust-analyzer reads wrong is refused, not run
          with a wrong value (`Refusal::fault`). SHIPPED 2026-12-25.
+         SHIPPED 2026-12-25: all eleven are on crates.io in 0.373.1, the four new ones
+         have their trusted publisher, and Storvald builds with them: 3,903 tests pass.
+         From the next version on a push to the fork and an approval are enough. Left:
+         "mend" in comments, and 0.7.2.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
          with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
@@ -1236,6 +1240,23 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Found with it 2026-12-25: in three commits Rinko panics while the commit is half
     saved ("Can't find ast id", "ModuleId not found in ModulesMap"); the app runs on
     and the commit goes in at its end. Rinko's own to fix. In work (w1).
+    It was a false alarm: old code whose type the save deleted. One line,
+    `target/w1/fault_of_old_code.patch`, not in yet.
+  - The user, 2026-12-25: "can we run it on github instead, and skip running here, so
+    we get the benefit of faster iteration?" DECIDED: the whole runs are GitHub's, here
+    only small parts.
+  - `weekly.yml`: rustc's programs (`scripts/rustc-tests.py`) and the tests of 71 crates
+    in three parts (`scripts/crates-tests.py`). BUILT 2026-12-25. The lists were made on
+    Windows and 51 of the crates never ran, so the first runs on Linux are red until
+    the lists have GitHub's lines.
+  - The replay gets a workflow of its own. Before that (w1): it hung twice at the start,
+    because `ask_in` in `crates/rinko/src/ask/mod.rs` deletes a session's file when the
+    answer takes more than 2 s, and nobody can ask that session any more. The same can
+    happen to Claude with a person's running app. Fix: keep the file while somebody
+    listens on the port. Then one commit with mistakes put in, then
+    `target/w1/replay_on_github.patch`.
+  - Left: all library bodies (`RINKO_SWEEP`) with a list and parts (w2,
+    `target/w2/STATE.md`).
   - What does not pass today is a list with reasons in the repository. A run is red
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the

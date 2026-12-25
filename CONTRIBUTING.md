@@ -166,6 +166,16 @@ function. List them all, in Storvald's crates and in `core`, `alloc` and `std`:
 
 Each line that says "rust-analyzer reads this wrong" is one to fix in our fork.
 
+Two more checks compare Rinko with rustc. GitHub runs them once a week:
+
+- `python3 scripts/rustc-tests.py`: rustc's own small programs, about 2500
+- `python3 scripts/crates-tests.py`: the tests of 71 crates from crates.io. For one
+  of them: `python3 scripts/crates-tests.py regex`
+
+What does not pass today is in `crates/rinko/tests/rustc_not_passing.txt` and
+`crates_not_passing.txt`. A run is red when such a list is not true any more: fix
+the fault, or change the list with `--write`.
+
 ### What may I change in `rinko-player`?
 
 Everything but what a library calls, which `tests/for_libraries.rs` lists: add

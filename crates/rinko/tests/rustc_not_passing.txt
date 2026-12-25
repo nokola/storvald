@@ -1,0 +1,37 @@
+# rustc's own programs that Rinko does not run right, on Linux: `scripts/rustc-tests.py`.
+abi/custom.rs	refused	Rinko can't run inline assembly at 62:14
+asm/cfg.rs	refused	Rinko can't run inline assembly at 61:9
+associated-consts/associated-const-range-match-patterns.rs	refused	does not compile: a pattern is missing here at 16:13
+async-await/async-closures/type-name.rs	refused	Rinko can't run async closures at 9:19
+async-await/async-fn-size-moved-locals.rs	wrong	panics: assertion `left == right` failed |   left: 1025 |  right: 1028 (async-fn-size-moved-locals.rs:113)
+async-await/async-fn-size-uninit-locals.rs	wrong	panics: assertion `left == right` failed |   left: 2 |  right: 8 (async-fn-size-uninit-locals.rs:97)
+attributes/z-crate-attr/respect-existing-attrs.rs	wrong	panics: assertion `left == right` failed |   left: "respect_existing_attrs" |  right: "r#override" (respect-existing-attrs.rs:8)
+binding/pat-ranges.rs	refused	does not compile: a type error at 15:8
+c-variadic/copy.rs	refused	does not compile: a parameter without a type at 12:45
+c-variadic/inherent-method.rs	refused	does not compile: a parameter without a type at 7:66
+c-variadic/same-program-multiple-abis-x86_64.rs	refused	does not compile: a parameter without a type at 32:66
+c-variadic/trait-method.rs	refused	does not compile: a parameter without a type at 20:72
+c-variadic/valid.rs	refused	does not compile: a parameter without a type at 9:62
+closures/2229_closure_analysis/run_pass/if-let-capture.rs	wrong	panics: assertion `left == right` failed |   left: 48 |  right: 24 (if-let-capture.rs:44)
+codegen/huge-stacks.rs	wrong	panics: called `Result::unwrap()` on an `Err` value: Any { .. } (huge-stacks.rs:23)
+codegen/issue-28950.rs	crashed	its stack is full
+coercion/trait-object-arrays-11205.rs	refused	does not compile: a type error at 24:9
+const-generics/min_const_generics/macro.rs	refused	does not compile: a type that can't be worked out at 28:11
+foreign/foreign-mod-src/inner.rs	refused	does not compile: a type error at 5:1
+foreign/foreign-src/foreign.rs	refused	does not compile: a type error at 5:1
+impl-trait/call_method_ambiguous.rs	refused	does not compile: a type error at 24:1
+impl-trait/closure-in-impl-trait-arg.rs	refused	does not compile: a type that can't be worked out at 5:11
+impl-trait/closure-in-impl-trait.rs	refused	does not compile: a type that can't be worked out at 11:11
+lexer/lexer-crlf-line-endings-string-literal-doc-comment.rs	wrong	panics: assertion failed: source.contains("string\r\nliteral") (lexer-crlf-line-endings-string-literal-doc-comment.rs:36)
+lifetimes/any-lifetime-escape-higher-rank.rs	wrong	panics: assertion `left == right` failed |   left: Some("foo") |  right: None (any-lifetime-escape-higher-rank.rs:35)
+macros/macro-include-items.rs	refused	does not compile: a type error at 9:1
+macros/syntax-extension-source-utils.rs	refused	does not compile: a method or an operator the type does not have at 21:13
+non_modrs_mods/non_modrs_mods.rs	refused	does not compile: a call of something that is no function at 8:5
+parser/macro/statement-boundaries.rs	refused	does not compile: a type error at 87:5
+pattern/inc-range-pat.rs	refused	does not compile: a pattern is missing here at 8:13
+privacy/required-pub-in-blocks.rs	refused	does not compile: a type error at 55:1
+rfcs/rfc-2151-raw-identifiers/attr.rs	wrong	panics: assertion `left == right` failed |   left: 16 |  right: 9 (attr.rs:13)
+structs/struct-path-associated-type-2.rs	refused	does not compile: `{ … }` of something that is no struct at 16:13
+threads-sendsync/tls-in-global-alloc.rs	wrong	panics: called `Result::unwrap()` on an `Err` value: Any { .. } (tls-in-global-alloc.rs:103)
+type/type-name-basic.rs	wrong	panics: assertion `left == right` failed |   left: "fn(&u32)" |  right: "fn(&'_ u32)" (type-name-basic.rs:89)
+unboxed-closures/type-id-higher-rank.rs	wrong	panics: assertion failed: a != b (type-id-higher-rank.rs:17)
