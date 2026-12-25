@@ -1,6 +1,6 @@
-# `line_typed` at commit 8171febe7ac387ec80cd8e43e01ab2583aa1ec61: instructions by function, 519740 in all.
+# `line_typed` at commit ed6150616910e19a934f5b0e314855536488fca9: instructions by function, 519964 in all.
 # A function's own code only: what it calls is counted at the called function.
-67762 __memcpy_avx_unaligned_erms
+67774 __memcpy_avx_unaligned_erms
 23489 parley_engine::analysis::analyze_text
 23452 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 16338 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -48,11 +48,11 @@
 2473 harfrust::normalize::normalize
 2431 harfrust::ot::layout::substitute_start_with_digest
 2403 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
+2376 __memcmp_avx2_movbe
 2350 <gogo_ui::rich::RichText>::push_run
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2164 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -425,7 +425,7 @@
 25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 25 <alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::slice::iter::Iter<(gogo_edit::changes::SourceByte, gogo_edit::changes::SourceByte)>, <gogo_ui::document::DocumentView>::show_carets::{closure#4}>, <gogo_ui::document::DocumentView>::show_carets::{closure#5}>>>::from_iter
 25 <char as core::str::pattern::Pattern>::is_contained_in
-24 0x000000000520b680
+24 0x000000000520c680
 24 <alloc::raw_vec::RawVec<gogo_edit::changes::Place>>::grow_one
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>

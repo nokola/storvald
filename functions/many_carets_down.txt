@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 8171febe7ac387ec80cd8e43e01ab2583aa1ec61: instructions by function, 3356016509 in all.
+# `many_carets_down` at commit ed6150616910e19a934f5b0e314855536488fca9: instructions by function, 3356015962 in all.
 # A function's own code only: what it calls is counted at the called function.
 286329252 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 268018976 parley_engine::analysis::analyze_text
@@ -110,8 +110,8 @@
 29904 <parley::layout::run::Clusters<u16>>::new
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
-29432 __memcmp_avx2_movbe
 29370 core::unicode::unicode_data::conversions::to_lower
+28885 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>
@@ -214,7 +214,7 @@
 4539 harfrust::ot::gpos::position_finish_offsets
 4005 <icu_properties::provider::names::PropertyScriptToIcuScriptMap as icu_properties::names::PropertyEnumToValueNameLookup>::get
 4005 <read_fonts::model::font::Font>::normalized_coords
-3894 0x000000000520b680
+3894 0x000000000520c680
 3760 floorf
 3738 core::ptr::drop_glue::<icu_segmenter::word::WordSegmenter>
 3561 <gogo_ui::document::DocumentView>::mark
