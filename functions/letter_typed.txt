@@ -1,6 +1,6 @@
-# `letter_typed` at commit a7978de2200216dfea3ed2767426d75a6af82878: instructions by function, 650657 in all.
+# `letter_typed` at commit c89a2c5d6e1a2fcb8939b13af88e33d47147147e: instructions by function, 650665 in all.
 # A function's own code only: what it calls is counted at the called function.
-59718 __memcpy_avx_unaligned_erms
+59730 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 24472 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
@@ -83,7 +83,7 @@
 1109 parley::analysis::analyze_text::<u16>
 1079 gogo_ui::runtime::resolve_into
 1071 <gogo_text::parley_parts::ParleyParts>::places
-1069 __memcmp_avx2_movbe
+1065 __memcmp_avx2_movbe
 1056 free
 1020 <gogo_ui::blocks::SourceMap>::line_of
 984 <harfrust::buffer::Buffer>::sync
