@@ -51,10 +51,18 @@ jobs:
           fi
           mkdir -p ~/.ssh
           echo "$SERVER_KEY" > ~/.ssh/known_hosts
-          (umask 077; echo "$KEY" > ~/.ssh/id_ed25519)
+          (umask 077; tr -d '\r' <<< "$KEY" > ~/.ssh/id_ed25519)
+          if ! public=$(ssh-keygen -y -P '' -f ~/.ssh/id_ed25519); then
+              echo "::error::The secret \`WEBSITE_SSH_KEY\` is no private key without a password. It has to be the whole file \`website_key\`, with its first and its last line."
+              exit 1
+          fi
           # What no page links to stays here.
           unused=(--exclude='*.md' --exclude=_template.html --exclude=/index_game.html --exclude=/storvald1.png --exclude=/storvald1_annotated.png)
-          send() { rsync --recursive --perms --checksum --compress --itemize-changes "${unused[@]}" "$@"; }
+          send() {
+              rsync --recursive --perms --checksum --compress --itemize-changes "${unused[@]}" "$@" 2> said.txt && return
+              echo "::error::The server said: $(tr '\n' ' ' < said.txt). The public half of the secret is: $public"
+              exit 1
+          }
           send website/ "$SERVER:"
           # A page that is gone here is deleted there, in the blog alone: beside it the
           # server's folder may hold files that are not from here.
