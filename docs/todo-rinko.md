@@ -1144,6 +1144,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          change in 10 to 15 s. DECIDED by Claude: what failed last time comes first,
          then the tests in the saved file, then the short ones. A long test that
          breaks elsewhere is told later for that: after 6 to 9 s, not 1.
+       - Once the fork's 0.373.1 is in (its patch touches the same files), by Claude:
+         1. Rinko's unit tests end with `remove_dir_all(…).unwrap()`, some 40 of them.
+            On GitHub's Windows one was red for it, `sources.rs:469`: another program
+            still had a file of the folder open. One function that tries for some
+            seconds and never fails a test, as `own_folder.rs` of Storvald's tests.
+         2. "mend" in comments and names of tests becomes "fix", the user's word.
        - LATER: three tests of `sessions::` and `terminal::` take 4 s each, most likely
          for the 2 s of `LOOK_EVERY` in `session_watch.rs`; the tests inside
          `own_build.rs` wait the real 2 s.
@@ -1186,6 +1192,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          publish `rinko-rust-analyzer-hir-def` once by hand, give it its trusted
          publisher, push, approve the other seven. Then `target/w2/fork_0.373.1.patch`
          goes in here.
+         Later that day: four new crates, `mbe`, `hir-expand`, `test-fixture` and
+         `hir-def`, so eleven in all. One command publishes them in the right order,
+         `python3 rinko/publish.py` in the fork; then four trusted publishers.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
          with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
