@@ -44,18 +44,18 @@ sub-line.
 | id | What it is | Status |
 |---|---|---|
 | PT1 | A `page_transition <name> { }` block, picked by `page_transition=<name>` on a page's root | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT2 | Four slots: `forward_enter`, `forward_exit`, `back_enter`, `back_exit` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT2 | Four slots: `forward_enter`, `forward_exit`, `back_enter`, `back_exit`; all four are written | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24, all four required 2026-12-25 |
 | PT3 | `wait_for_completion=true` on an `exit` slot: the other page's `enter` starts when this exit ends | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT4 | What moves: a bare step moves the whole page, `each page_item { }` the marked items | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24 but for `pivot_in=page` and `stagger_max=`, which are open |
+| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` (2026-12-25); the name of `stagger_max=` is open |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:red'>TODO</span> PROPOSED |
+| PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
-| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:orange'>LATER</span> PROPOSED |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> designed with the rest (the user, 2026-12-25); the design is PROPOSED |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
@@ -100,13 +100,14 @@ Line numbers are as read on 2026-12-24.
 page_transition slide {
     forward_enter { translate.x from=60, to=0, duration=0.3, easing=cubic_out
                     and opacity from=0, to=1, duration=0.24 }
+    forward_exit  { }
     back_exit     { translate.x to=60, duration=0.2, easing=cubic_in
                     and opacity to=0, duration=0.2 }
     back_enter    { translate.x from=-30, to=0, duration=0.2, easing=cubic_out
                     and opacity from=0, to=1, duration=0.16 }
 }
 
-page_transition feather order=top_down, stagger_by=0.042, stagger_max=0.48, pivot=0x0.5, pivot_in=page {
+page_transition feather order=top_down, stagger_by=0.042, stagger_max=0.48, pivot_page=0x0.5 {
     forward_exit wait_for_completion=true {
         each page_item { rotate.y to=80, duration=0.28, easing=expo_in
                          and opacity to=0, duration=0.11, offset=0.17 }
@@ -180,6 +181,12 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     is drawn at rest: what its exit turned, moved or faded is set back.
     Without this rule a page whose `forward_exit` turned its items away
     would come back on Back with them still turned away.
+  - DECIDED 2026-12-25 (the user): "let's have all four slots required.
+    Works with Rust's "no hidden state"". A slot that moves nothing is
+    written empty, `forward_exit { }`, and a missing slot does not build.
+    This replaces "a slot left out" above. To the rest rule, which now
+    reads "a page that enters with an empty `enter` slot is drawn at
+    rest": "sounds good".
   - <span style='color:gray'>CUT</span>: `forward_in`, `forward_out`,
     `back_in`, `back_out` (`in` and `out` already mean something else on
     the same lines: `easing=expo_in`); `open`, `close`, `cover`, `uncover`
@@ -276,6 +283,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     box that every item turns about; `pivot=` stays a point of the item's
     own box. Inside a `page_transition` the camera is always at the page's
     center, whichever of the two is written.
+  - DECIDED 2026-12-25 (the user): the word is `pivot_page=`, "so that
+    it's in the same autocomplete place as "pivot".
+  - Open, 2026-12-25: the name of `stagger_max=`. It is the latest moment
+    the last item may start: with `stagger_by=0.042`, 6 tiles spread over
+    0.21 s and are not changed, 40 rows would spread over 1.64 s and are
+    held to 0.48 s. The user: "maybe stagger_max_total_time? a bit lengthy
+    but descriptive. other options?". Claude's options:
+    `stagger_max_total=`, `stagger_within=`, `stagger_total_max=`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT9: `enum
   PageTransition`.**
@@ -303,8 +318,10 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - Open: with `other_anims` off a spinner that stops looks broken, so an
     anim needs a way to say it always plays.
 
-- <span style='color:red'>TODO</span> **PT11: a `draw=gpu` Surface or a
+- <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
+  - DECIDED 2026-12-25 (the user): "Show the Surface's last frame as a
+    picture while the transition plays -> yes".
   - Child page: it turns once `PagePose` carries the turn (PT8).
   - `draw=gpu` Surface, two ways: hand the app the turn so its own code
     applies it, or show the Surface's last frame as a picture while the
@@ -326,9 +343,58 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     slat, for both pages, with a cut that is no screen rectangle once the
     slat turns).
 
-- <span style='color:orange'>LATER</span> **PT13: a hero item.** PROPOSED
+- <span style='color:red'>TODO</span> **PT13: a hero item.** PROPOSED
   (Claude): `hero=<name>` on a node of each page; the item flies from its
   place on one page to its place on the next. Needed by `continuum`.
+  - 2026-12-25 (the user): "let's design it now, it's a cool thing to do
+    and have with the rest. other options for "hero" item name?". The
+    design below is PROPOSED (Claude), 2026-12-25.
+  - The mark: `shared_item=<name>` on a node of each page. Two nodes with
+    the same name on two pages are a pair. It reads beside
+    `page_item=true`. Other names: `hero=` (Flutter's word, says nothing to
+    one who does not know it), `twin=`, `page_twin=`, `match=`.
+  - The motion: `each shared_item { fly duration=0.5, easing=expo_out }`
+    in an `enter` slot. The page that enters says whether pairs fly. With
+    no such line nothing flies and a marked node moves as the rest of its
+    page does.
+    ```gogo
+    page_transition continuum order=top_down, stagger_by=0.036, pivot_page=0x0.5 {
+        forward_exit wait_for_completion=true {
+            each page_item { rotate.y to=80, duration=0.26, easing=expo_in
+                             and opacity to=0, duration=0.1, offset=0.16 }
+        }
+        forward_enter {
+            each shared_item { fly duration=0.5, easing=expo_out }
+            and each page_item { rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+                                 and opacity from=0, to=1, duration=0.1 }
+        }
+    }
+
+    Image avatar shared_item=avatar      // in a row of the people page
+    Image portrait shared_item=avatar    // on the person page
+    ```
+  - What `fly` does: the node of the page that enters starts at the box of
+    its pair and ends at its own, scaled evenly, and fades in. The pair
+    goes the same way and fades out. Two same pictures look like one that
+    grows; a small name and a large title cross over.
+  - While the exit plays, the node of the page that exits stays where it
+    is, lit, and takes no part in its item's turn. Both nodes are drawn
+    over both pages, outside any clip of a list.
+  - Which node, when a page has many with one name (each row of a list):
+    first the node code names at the open, then the one in the item that
+    was pressed or chosen, then the only one drawn. On Back the page under
+    uses the node it flew from, if that node is still there.
+  - No pair, a node off the screen, or page transitions off (PT10): no
+    flight, and the slots play as they do without the mark.
+  - A `shared_item` may sit inside a `page_item` (PT5 does not refuse it),
+    and one node may carry both marks.
+  - A name that is on one page of the program only does not build.
+  - Cost: `translate`, `scale` and `opacity` of two small subtrees; no
+    layout, no texture. On Back the page that exits lives until its
+    node's flight ends.
+  - Open: which point of the two boxes is matched (a corner or the
+    center), where the boxes do not have the same shape; whether TurboDot
+    knows, at the open, which node was pressed or chosen.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT14: colors in the
   editor.**
@@ -357,6 +423,8 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   4. The effects file, first row of PT7's table.
   5. Less motion (PT10).
   6. PT11, PT13, PT12.
+  - 2026-12-25: the user wants PT13 "with the rest", so it goes after
+    step 4, before less motion.
 
 ## From the demo
 
