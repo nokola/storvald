@@ -168,7 +168,7 @@ impl Shared {
     fn serve(&self, stream: TcpStream, word: &str) -> io::Result<()> {
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(TIME_TO_HEAR))?;
-        let Some(asked) = read_line(&mut BufReader::new(&stream)).filter(|asked| asked["word"] == word) else { return Ok(()) };
+        let Some(asked) = read_line(&mut BufReader::new(&stream)).ok().filter(|asked| asked["word"] == word) else { return Ok(()) };
         write_line(&stream, &json!({ "heard": true }))?;
         let words: Vec<String> = asked["words"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
         let Answer { text, is_done } = self.carry_out(&words, Path::new(asked["folder"].as_str().unwrap_or_default()));

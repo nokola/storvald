@@ -11,6 +11,8 @@ What changed in Storvald for the people who use it, newest first.
   a value with `#[cfg]` in a `vec![]` is there or left out, `stringify!` gives the
   same text, an `impl` in a function counts for `&mut` of its type too, and a
   closure can use a variant of a type alias.
+- **Claude can use your running app** while your PC is busy: a slow answer no longer
+  makes "Nothing runs live here" out of a running app.
 - **Run live**: code of a crate that Rinko reads wrong no longer runs with a wrong
   value. It stops, and the pane names the function.
 

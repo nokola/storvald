@@ -615,7 +615,9 @@ mod tests {
         let tested = |tests_all_live: bool| Metadata::read(&Options { purpose: Purpose::Test, folder: folder.join("app"), tests_all_live, ..Options::default() }).unwrap().packages;
         assert_eq!(tested(false), ["app"]);
         assert_eq!(tested(true), ["app", "rules", "words"]);
-        assert_eq!(["rules", "gone"].map(|name| folder_of_package(&folder, name)), [Some(folder.join("rules")), None]);
+        // cargo says `/private/var` for a Mac's `/var`.
+        let whole = |folder: PathBuf| folder.canonicalize().unwrap();
+        assert_eq!(["rules", "gone"].map(|name| folder_of_package(&folder, name).map(whole)), [Some(whole(folder.join("rules"))), None]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -289,7 +289,9 @@ impl Project {
         }
         let mut round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
         update.made_count = round.made_count;
-        round.failed.iter().for_each(|failed| failed.why.keep_fault());
+        // Not of what only code from before needs, while a change waits: rust-analyzer
+        // panics about what the source has no more.
+        round.failed.iter().filter(|failed| failed.is_needed).for_each(|failed| failed.why.keep_fault());
         update.mistakes = self.sources.mistakes_of(outside, &broken, &round.failed.iter().collect::<Vec<_>>());
         if self.needs_all(&update.mistakes, &broken, &round.used) {
             return self.wait_for_all(redo, started);

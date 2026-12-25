@@ -38,9 +38,12 @@ pub(crate) use door::Door;
 /// of a workspace, and all projects of who sets `CARGO_TARGET_DIR`.
 const SESSIONS: &str = "rinko/sessions";
 
-/// A session says at once that it heard. Another program that has the port of
-/// one that crashed does not.
-const TIME_TO_HEAR: Duration = Duration::from_secs(2);
+/// For who listens it takes no time. Windows tries for seconds where nobody does.
+const TIME_TO_CONNECT: Duration = Duration::from_secs(2);
+
+/// A session says at once that it heard, and some seconds later while cargo builds
+/// on all cores.
+const TIME_TO_HEAR: Duration = Duration::from_secs(10);
 
 /// The most bytes of one line: a long text to type is the longest.
 const MOST_BYTES: u64 = 1 << 20;
@@ -65,7 +68,7 @@ pub fn ask(folder: &Path, words: &[String]) -> Result<Answer, String> {
     let folder: PathBuf = whole_path(folder);
     // First without cargo, which takes longer than the answer does.
     for above in folder.ancestors() {
-        if let Some(answer) = ask_in(&above.join("target").join(SESSIONS), &folder, is_status, &line)? {
+        if let Some(answer) = ask_in(&above.join("target").join(SESSIONS), &folder, is_status, &line, TIME_TO_HEAR)? {
             return Ok(answer);
         }
     }
@@ -73,7 +76,7 @@ pub fn ask(folder: &Path, words: &[String]) -> Result<Answer, String> {
     let projects: Vec<PathBuf> = if is_in_project { vec![folder.clone()] } else { projects_below(&folder) };
     let as_usual = projects.iter().filter(|_| !is_in_project).map(|project| project.join("target"));
     for target in as_usual.chain(projects.iter().filter_map(|project| target_folder(project))) {
-        if let Some(answer) = ask_in(&target.join(SESSIONS), &folder, is_status, &line)? {
+        if let Some(answer) = ask_in(&target.join(SESSIONS), &folder, is_status, &line, TIME_TO_HEAR)? {
             return Ok(answer);
         }
     }
@@ -109,18 +112,20 @@ struct Session {
 /// there is none. The file of one that crashed is deleted.
 ///
 /// `line`: what is said to it, with its secret word. `tells_others`: whether to
-/// say that the project runs live more than once.
-fn ask_in(sessions: &Path, folder: &Path, tells_others: bool, line: &dyn Fn(&str) -> Value) -> Result<Option<Answer>, String> {
+/// say that the project runs live more than once. `time_to_hear`: `TIME_TO_HEAR`,
+/// or less in a test.
+fn ask_in(sessions: &Path, folder: &Path, tells_others: bool, line: &dyn Fn(&str) -> Value, time_to_hear: Duration) -> Result<Option<Answer>, String> {
     while let Some(Session { file, port, word, folder: of }) = nearest(sessions_in(sessions), folder)? {
-        let Ok(mut from) = say_to_session(port, &line(&word)) else {
-            if fs::remove_file(file).is_err() {
-                return Ok(None);
-            }
-            continue;
+        let mut from: BufReader<TcpStream> = match say_to_session(port, &line(&word), time_to_hear) {
+            Ok(from) => from,
+            // The file stays: without it nobody could ask that session again.
+            Err(Unheard::Slow) => return Err(format!("Rinko has not answered for {} seconds. Ask again. If nothing runs live here, delete `{}`.", time_to_hear.as_secs(), file.display())),
+            Err(Unheard::Gone) if fs::remove_file(file).is_ok() => continue,
+            Err(Unheard::Gone) => return Ok(None),
         };
-        let answer: Value = read_line(&mut from).ok_or("The session ended before it answered.")?;
+        let answer: Value = read_line(&mut from).map_err(|_| "The session ended before it answered.")?;
         let mut text: String = answer["text"].as_str().unwrap_or_default().to_string();
-        let runs = |other: &Session| TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, other.port)), TIME_TO_HEAR).is_ok();
+        let runs = |other: &Session| connect(other.port).is_ok();
         if tells_others && sessions_in(sessions).iter().any(|other| other.port != port && other.folder == of && runs(other)) {
             text.push_str("\nThis project runs live more than once: this is the one that was started last.");
         }
@@ -162,19 +167,37 @@ fn nearest(mut sessions: Vec<Session>, folder: &Path) -> Result<Option<Session>,
     }
 }
 
+/// Why a session did not say that it heard.
+#[derive(Debug, PartialEq)]
+enum Unheard {
+    /// Nobody listens at its port, or another program has that now.
+    Gone,
+    /// Somebody listens, and has said nothing yet.
+    Slow,
+}
+
 /// Sends `line`, and waits until the session says that it heard it.
-fn say_to_session(port: u16, line: &Value) -> io::Result<BufReader<TcpStream>> {
-    let stream: TcpStream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), TIME_TO_HEAR)?;
-    stream.set_nodelay(true)?;
-    write_line(&stream, line)?;
-    stream.set_read_timeout(Some(TIME_TO_HEAR))?;
-    let mut from: BufReader<TcpStream> = BufReader::new(stream);
-    if read_line(&mut from).is_none_or(|heard| heard["heard"] != true) {
-        return Err(io::ErrorKind::InvalidData.into());
+fn say_to_session(port: u16, line: &Value, time_to_hear: Duration) -> Result<BufReader<TcpStream>, Unheard> {
+    let say = || -> io::Result<BufReader<TcpStream>> {
+        let stream: TcpStream = connect(port)?;
+        stream.set_nodelay(true)?;
+        write_line(&stream, line)?;
+        stream.set_read_timeout(Some(time_to_hear))?;
+        Ok(BufReader::new(stream))
+    };
+    let mut from: BufReader<TcpStream> = say().map_err(|_| Unheard::Gone)?;
+    match read_line(&mut from) {
+        Ok(heard) if heard["heard"] == true => {}
+        Err(why) if matches!(why.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return Err(Unheard::Slow),
+        _ => return Err(Unheard::Gone),
     }
     // Its commands may wait.
-    from.get_ref().set_read_timeout(None)?;
+    from.get_ref().set_read_timeout(None).map_err(|_| Unheard::Gone)?;
     Ok(from)
+}
+
+fn connect(port: u16) -> io::Result<TcpStream> {
+    TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), TIME_TO_CONNECT)
 }
 
 /// Where cargo builds the project of `folder`. `None`: there is no project, or a
@@ -193,10 +216,10 @@ fn write_line(mut to: &TcpStream, line: &Value) -> io::Result<()> {
     to.write_all(format!("{line}\n").as_bytes())
 }
 
-fn read_line(from: &mut impl BufRead) -> Option<Value> {
+fn read_line(from: &mut impl BufRead) -> io::Result<Value> {
     let mut line: String = String::new();
-    from.take(MOST_BYTES).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
+    from.take(MOST_BYTES).read_line(&mut line)?;
+    Ok(serde_json::from_str(&line)?)
 }
 
 /// The path from `folder`, with `/`.
@@ -207,7 +230,28 @@ fn from_folder(file: &Path, folder: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
+
+    /// Red when a slow answer leaves a session that nobody can ask any more.
+    #[test]
+    fn a_slow_session_can_be_asked_again() {
+        let sessions: PathBuf = std::env::temp_dir().join(format!("rinko-slow-session-{}", std::process::id()));
+        fs::create_dir_all(&sessions).unwrap();
+        let listener: TcpListener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port: u16 = listener.local_addr().unwrap().port();
+        let file: PathBuf = sessions.join(format!("{port}.json"));
+        fs::write(&file, json!({ "port": port, "word": "", "folder": "/game" }).to_string()).unwrap();
+        let ask = || ask_in(&sessions, Path::new("/game"), false, &|_| json!({}), Duration::from_millis(50));
+
+        let said: String = ask().unwrap_err();
+        assert!(said.contains("Ask again.") && file.exists(), "{said}");
+        drop(listener);
+        assert_eq!(ask(), Ok(None));
+        assert!(!file.exists(), "nobody is there");
+        fs::remove_dir_all(&sessions).unwrap();
+    }
 
     /// The projects of one target folder are told apart by their folders.
     #[test]
