@@ -132,7 +132,10 @@ impl Project {
 
 /// Gives up where `work` panics: the program then starts again.
 fn or_give_up<T>(work: impl FnOnce() -> Result<T, GiveUp>) -> Result<T, GiveUp> {
-    caught(|| Ok(work())).unwrap_or_else(|why| Err(GiveUp::new(why.to_string())))
+    caught(|| Ok(work())).unwrap_or_else(|why| {
+        why.keep_fault();
+        Err(GiveUp::new("there is a fault in Rinko"))
+    })
 }
 
 fn set_texts(db: &mut RootDatabase, texts: FxHashMap<FileId, String>) {

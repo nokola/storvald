@@ -32,6 +32,7 @@ pub fn show(news: News) {
         News::Ended { code: Some(code) } => eprintln!("rinko: your app ended with code {code}"),
         News::Ended { code: None } => eprintln!("rinko: your app crashed. Save a change to start your app again."),
         News::Failed(why) => eprintln!("rinko: {why}"),
+        News::Fault(what) => eprintln!("rinko has a fault: {what}"),
         News::LostConnection => eprintln!("rinko lost the connection to your app"),
     }
 }

@@ -54,6 +54,9 @@ pub enum News {
     Ended { code: Option<i32> },
     /// Something went wrong that is no mistake in the source.
     Failed(String),
+    /// What panicked inside Rinko, and where: for a log. A person reads what it
+    /// means for them in `Mistakes`, `StartsAgain` or `Failed`.
+    Fault(String),
     /// To `Ask::Question`, one for each.
     Answered(Answer),
     /// The program runs, and hears and says nothing any more.

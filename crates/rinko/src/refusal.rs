@@ -1,10 +1,11 @@
 //! What Rinko cannot run, said so that a person can act on it.
 
-use std::cell::Cell;
+use std::any::Any;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 
 use crate::steps::Span;
 
@@ -21,22 +22,45 @@ pub struct Refusal {
     /// Whether the source does not compile: nothing could run it, and the
     /// person has to change it.
     pub is_mistake: bool,
+    /// What went wrong inside Rinko: for who mends Rinko. `what` says what it means
+    /// for the person.
+    pub fault: Option<String>,
 }
 
 impl Refusal {
     pub fn new(what: impl Into<String>, span: Span) -> Refusal {
-        Refusal { what: what.into(), span, is_mistake: false }
+        Refusal { what: what.into(), span, is_mistake: false, fault: None }
     }
 
     /// Of source that does not compile.
     pub fn mistake(what: impl Into<String>, span: Span) -> Refusal {
-        Refusal { what: what.into(), span, is_mistake: true }
+        Refusal { what: what.into(), span, is_mistake: true, fault: None }
     }
 
     /// Of something that has no place in the source: a type, a layout.
     pub fn anywhere(what: impl Into<String>) -> Refusal {
         Refusal::new(what, Span::default())
     }
+
+    /// Of something that Rinko itself does wrong. `what`: for who mends Rinko.
+    pub fn fault(what: impl Into<String>) -> Refusal {
+        Refusal { fault: Some(in_one_line(&what.into())), ..Refusal::anywhere("this function because of a fault in Rinko") }
+    }
+
+    /// Has `take_fault` say what went wrong, if this is of a fault. Not for one that
+    /// nobody is told about: rust-analyzer panics about each item that is gone.
+    pub fn keep_fault(&self) {
+        if let Some(fault) = &self.fault {
+            *LAST_FAULT.lock().unwrap() = Some(fault.clone());
+        }
+    }
+}
+
+static LAST_FAULT: Mutex<Option<String>> = Mutex::new(None);
+
+/// The last fault in Rinko that a person was told about, once.
+pub fn take_fault() -> Option<String> {
+    LAST_FAULT.lock().unwrap().take()
 }
 
 /// Of a file that source names and that is not there.
@@ -95,6 +119,8 @@ impl fmt::Display for Refusal {
 thread_local! {
     /// Whether a panic of this thread becomes a refusal.
     static IS_CAUGHT: Cell<bool> = const { Cell::new(false) };
+    /// The last such panic.
+    static PANIC: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// Runs `work`, and makes a refusal of a panic in it, which prints nothing.
@@ -106,19 +132,47 @@ pub fn caught<T>(work: impl FnOnce() -> Result<T, Refusal>) -> Result<T, Refusal
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
         let print = panic::take_hook();
-        panic::set_hook(Box::new(move |panic| {
-            if !IS_CAUGHT.get() {
-                print(panic);
-            }
+        panic::set_hook(Box::new(move |panic| match IS_CAUGHT.get() {
+            true => PANIC.set(panic.to_string()),
+            false => print(panic),
         }));
     });
     let was_caught: bool = IS_CAUGHT.replace(true);
     let done = catch_unwind(AssertUnwindSafe(work));
     IS_CAUGHT.set(was_caught);
     done.unwrap_or_else(|payload| {
-        let text: &str = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
-        Err(Refusal::anywhere(format!("this: Rinko itself panics: {}", text.lines().next().unwrap_or_default())))
+        // The hook hears nothing of a panic that comes from another thread.
+        let said: String = Some(PANIC.take()).filter(|said| !said.is_empty()).unwrap_or_else(|| text_of(&*payload));
+        Err(Refusal::fault(said))
     })
+}
+
+fn text_of(payload: &(dyn Any + Send)) -> String {
+    let text: Option<&str> = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied());
+    text.unwrap_or("a panic").to_string()
+}
+
+/// `told`: what it means for the person when Rinko panics in `work`.
+pub fn or_fault<T>(work: impl FnOnce() -> Result<T, String>, told: &str) -> Result<T, String> {
+    caught(|| Ok(work())).unwrap_or_else(|why| {
+        why.keep_fault();
+        Err(told.to_string())
+    })
+}
+
+/// The start of it. rust-analyzer writes whole tables into some.
+fn in_one_line(fault: &str) -> String {
+    const LONGEST: usize = 500;
+    let start: String = fault.chars().take(LONGEST).collect();
+    start.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+#[test]
+fn a_panic_is_told_to_a_person_and_to_who_mends_it() {
+    let refusal: Refusal = caught(|| -> Result<(), Refusal> { panic!("no {}\n  such module", 7) }).unwrap_err();
+    assert_eq!(refusal.to_string(), "Rinko can't run this function because of a fault in Rinko");
+    let fault: String = refusal.fault.unwrap();
+    assert!(fault.starts_with("panicked at ") && fault.contains("refusal.rs") && fault.ends_with(": no 7 such module"), "{fault}");
 }
 
 #[test]

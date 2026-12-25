@@ -19,8 +19,8 @@ use rinko_talk::Panic;
 use crate::memory;
 use crate::player;
 use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
-use crate::refusal::caught;
-use crate::session::TIME_TO_REST;
+use crate::refusal::or_fault;
+use crate::session::{CANT_READ, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
 use players::Place;
 use running::{Planned, ProgramRun, Running, USUAL_TEST};
@@ -76,7 +76,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let mut unsaved: Vec<(PathBuf, String)> = Vec::new();
     loop {
         let open = || TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) });
-        let project = match caught(|| Ok(open())).unwrap_or_else(|why| Err(why.to_string())) {
+        let project = match or_fault(open, CANT_READ) {
             Ok(project) => project,
             // It was open before: the next save can mend it.
             Err(why) if watch.is_some() => {
@@ -104,7 +104,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
                 Err(why) => Over::OpenAgain(why),
             })
         };
-        let over: Over = caught(tests).unwrap_or_else(|why| Over::Broken(why.to_string()));
+        let over: Over = or_fault(tests, "Rinko can't run your tests because of a fault in Rinko").unwrap_or_else(Over::Broken);
         match over {
             Over::Quit => {
                 let has_passed: bool = session.last.has_passed() && !session.is_wrong;

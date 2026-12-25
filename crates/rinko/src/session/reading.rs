@@ -4,9 +4,9 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-use super::{Event, News, Opened, Session, news_of};
+use super::{CANT_READ, Event, News, Opened, READS_AGAIN, Session, news_of};
 use crate::project::{CRATES_REBUILT, LiveTexts, NewCrates, Opening, Project, Start, Update};
-use crate::refusal::caught;
+use crate::refusal::or_fault;
 use crate::watch::Watch;
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
@@ -27,7 +27,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 Ok(Box::new((project, update)))
             };
             // After a panic the session would wait for the project for ever.
-            _ = events.send(Event::Read(caught(|| Ok(read())).unwrap_or_else(|why| Err(why.to_string()))));
+            _ = events.send(Event::Read(or_fault(read, CANT_READ)));
         });
     }
 
@@ -93,14 +93,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let (events, on_news) = (self.events.clone(), self.on_news.clone());
         std::thread::spawn(move || {
             let ask = || question.ask(&|opening| on_news(news_of(opening, true))).map(Box::new);
-            _ = events.send(Event::Crates(caught(|| Ok(ask())).unwrap_or_else(|why| Err(why.to_string()))));
+            _ = events.send(Event::Crates(or_fault(ask, "Rinko can't read the crates of your project because of a fault in Rinko")));
         });
     }
 
     pub(super) fn take_crates(&mut self, crates: Result<Box<NewCrates>, String>) -> Result<(), String> {
         self.is_asking = false;
         let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
-        let taken: Result<(), String> = caught(|| Ok(project.take_crates(crates.map(|crates| *crates)))).unwrap_or_else(|why| Err(why.to_string()));
+        let taken: Result<(), String> = or_fault(|| project.take_crates(crates.map(|crates| *crates)), READS_AGAIN);
         if let Err(why) = taken {
             self.read_anew(why);
             return Ok(());

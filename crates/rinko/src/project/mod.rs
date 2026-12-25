@@ -65,7 +65,7 @@ use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
-use crate::refusal::caught;
+use crate::refusal::{Refusal, caught};
 use crate::world::{Instance, Read};
 use crate::written::Stamp;
 use behind::{Ahead, Behind};
@@ -277,6 +277,7 @@ impl Project {
         }
         let mut round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
         update.made_count = round.made_count;
+        round.failed.iter().for_each(|failed| failed.why.keep_fault());
         update.mistakes = self.sources.mistakes_of(outside, &broken, &round.failed.iter().collect::<Vec<_>>());
         if self.needs_all(&update.mistakes, &broken, &round.used) {
             return self.wait_for_all(redo, started);
@@ -393,15 +394,24 @@ impl Project {
         Update { needs_all: true, took: started.elapsed(), ..Update::default() }
     }
 
-    /// As `update`. An error: Rinko panicked over the edits, and the next call
-    /// tries them again.
-    pub fn try_update(&mut self) -> Result<Update, String> {
+    /// What cargo is to be called with from now on, when these files have changed
+    /// it. The project has to be read again then.
+    pub fn other_cargo_args(&self, files: &[PathBuf]) -> Option<Vec<String>> {
+        let options: &Options = &self.sources.options;
+        files.iter().any(|file| file.ends_with("Cargo.toml")).then(|| cargo_args_of(&options.folder)).filter(|now| *now != options.cargo_args)
+    }
+
+    /// As `update`. `None`: Rinko panicked over the edits (`take_fault`), and the
+    /// next call tries them again, with everything made anew.
+    pub fn try_update(&mut self) -> Option<Update> {
         let edits: Vec<(PathBuf, Option<String>)> = self.sources.edits.clone();
-        caught(|| Ok(self.update())).map_err(|why| {
+        let done: Result<Update, Refusal> = caught(|| Ok(self.update()));
+        done.inspect_err(|why| {
+            why.keep_fault();
             self.sources.edits.splice(0..0, edits);
             self.owed = Redo::everything();
-            why.what
         })
+        .ok()
     }
 
     fn change_of(&mut self, round: Round) -> Option<Change> {

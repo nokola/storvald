@@ -18,9 +18,9 @@ type Done<T> = Result<T, Refusal>;
 ///
 pub(crate) fn finish(target: &Target, context: &mut Context, name: Name, drops: Vec<DropInFrame>, lines: Lines) -> Done<Function> {
     if let Err(why) = context.compile(&*target.isa, &mut Default::default()) {
-        return Err(Refusal::anywhere(format!("this: Cranelift says {}", cranelift_codegen::print_errors::pretty_error(why.func, why.inner))));
+        return Err(Refusal::fault(format!("Cranelift says {}", cranelift_codegen::print_errors::pretty_error(why.func, why.inner))));
     }
-    let made: &CompiledCode = context.compiled_code().ok_or_else(|| Refusal::anywhere("this: Cranelift gave no code"))?;
+    let made: &CompiledCode = context.compiled_code().ok_or_else(|| Refusal::fault("Cranelift gave no code"))?;
     let links: Vec<Link> = made.buffer.relocs().iter().map(|reloc| link(target, &context.func, reloc)).collect::<Done<_>>()?;
     let mut places: Vec<LineAt> = Vec::new();
     for source in made.buffer.get_srclocs_sorted() {
@@ -51,7 +51,7 @@ fn link(target: &Target, function: &IrFunction, reloc: &MachReloc) -> Done<Link>
         Reloc::Arm64Call => LinkKind::ArmCall26,
         Reloc::Aarch64AdrPrelPgHi21 => LinkKind::ArmPage21,
         Reloc::Aarch64AddAbsLo12Nc => LinkKind::ArmLow12,
-        other => return Err(Refusal::anywhere(format!("a link of the kind {other:?}"))),
+        other => return Err(Refusal::fault(format!("a link of the kind {other:?}"))),
     };
     let to: Option<message::Target> = match &reloc.target {
         RelocTarget::ExternalName(ExternalName::User(name)) => function.params.user_named_funcs().get(*name).and_then(|name| target.names.of_number(name.index)),
@@ -59,7 +59,7 @@ fn link(target: &Target, function: &IrFunction, reloc: &MachReloc) -> Done<Link>
         // An address inside the function's own code.
         RelocTarget::Label(_) | RelocTarget::ExternalName(_) => None,
     };
-    let to: message::Target = to.ok_or_else(|| Refusal::anywhere(format!("a link to {:?}", reloc.target)))?;
+    let to: message::Target = to.ok_or_else(|| Refusal::fault(format!("a link to {:?}", reloc.target)))?;
     Ok(Link { at: reloc.offset, kind, to, add: reloc.addend })
 }
 
@@ -100,7 +100,7 @@ fn at_panic(made: &CompiledCode, unwind: &Unwind, calls: Vec<(u32, u32)>, drops:
     if calls.is_empty() {
         return Ok(AtPanic::default());
     }
-    let frame: &MachBufferFrameLayout = made.buffer.frame_layout().ok_or_else(|| Refusal::anywhere("this: Cranelift does not say where its stack slots are"))?;
+    let frame: &MachBufferFrameLayout = made.buffer.frame_layout().ok_or_else(|| Refusal::fault("Cranelift does not say where its stack slots are"))?;
     // Everything counts from the stack pointer here, and from what the unwind
     // data names there.
     let base: i32 = match unwind {
@@ -122,7 +122,7 @@ fn at_panic(made: &CompiledCode, unwind: &Unwind, calls: Vec<(u32, u32)>, drops:
 
 /// `has_cleanup`: whether a panic drops something here.
 fn unwind(target: &Target, made: &CompiledCode, has_cleanup: bool) -> Done<Unwind> {
-    let found: Option<UnwindInfo> = made.create_unwind_info(&*target.isa).map_err(|why| Refusal::anywhere(format!("this: no way out of it for a panic: {why}")))?;
+    let found: Option<UnwindInfo> = made.create_unwind_info(&*target.isa).map_err(|why| Refusal::fault(format!("no way out of it for a panic: {why}")))?;
     Ok(match found {
         None => Unwind::None,
         Some(UnwindInfo::WindowsX64(info)) => {
@@ -156,10 +156,10 @@ fn eh_frame(target: &Target, info: cranelift_codegen::isa::unwind::systemv::Unwi
     let cie = table.add_cie(cie);
     table.add_fde(cie, entry);
     let mut section = EhFrame(EndianVec::new(gimli::LittleEndian));
-    table.write_eh_frame(&mut section).map_err(|why| Refusal::anywhere(format!("this: no way out of it for a panic: {why}")))?;
+    table.write_eh_frame(&mut section).map_err(|why| Refusal::fault(format!("no way out of it for a panic: {why}")))?;
     let mut bytes: Vec<u8> = section.0.slice().to_vec();
     let mut place_of = |mark: u64| -> Done<u32> {
-        let at: usize = bytes.windows(8).position(|eight| eight == mark.to_le_bytes()).ok_or_else(|| Refusal::anywhere("this: a table for panics without its addresses"))?;
+        let at: usize = bytes.windows(8).position(|eight| eight == mark.to_le_bytes()).ok_or_else(|| Refusal::fault("a table for panics without its addresses"))?;
         bytes[at..at + 8].fill(0);
         Ok(at as u32)
     };

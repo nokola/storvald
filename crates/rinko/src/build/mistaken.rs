@@ -37,6 +37,9 @@ impl<'db> Builder<'db> {
         if let Some((at, what)) = self.wrong_text() {
             return Err(Refusal::mistake(what, self.spans.of_expr(at)));
         }
+        if let Some((at, what)) = self.too_large_number() {
+            return Err(Refusal::mistake(what, self.spans.of_expr(at)));
+        }
         if let ExpressionStoreOwnerId::Body(of) = self.store_owner
             && signature_anon_consts_and_diagnostics(self.db, of.generic_def(self.db)).iter().any(|(_, found)| found.iter().any(is_mistake_in_type))
         {

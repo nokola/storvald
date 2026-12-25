@@ -34,12 +34,14 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
         if let Some(is_it) = compared(one_float.partial_cmp(&other_float)) {
             return truth(is_it);
         }
-        // Each is rounded to its own size once: that is exact for these four.
+        // Each is rounded to its own size once: that is exact for the first four,
+        // and a remainder needs no rounding.
         let value: f64 = match op {
             BinaryOp::Add => one_float + other_float,
             BinaryOp::Sub => one_float - other_float,
             BinaryOp::Mul => one_float * other_float,
             BinaryOp::Div => one_float / other_float,
+            BinaryOp::Rem => one_float % other_float,
             _ => return None,
         };
         return bits_of_float(value, kind);
@@ -110,7 +112,7 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
 /// is.
 ///
 /// Needed because `f64::NAN` is `0.0 / 0.0`: the processor gives that a minus
-/// sign, and rustc does not.
+/// sign, and rustc does not. So does `fmod` of Linux for `1.0 % 0.0`.
 fn bits_of_float(value: f64, kind: FloatTy) -> Option<u128> {
     let value: f64 = if value.is_nan() { f64::NAN } else { value };
     match kind {

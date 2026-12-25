@@ -173,6 +173,7 @@ impl Heard for Said {
             News::Panicked(panic) => self.panic = Some(panic),
             News::Ended { code } => self.stage = Stage::Ended(code),
             News::Failed(why) => self.trouble = Some(why),
+            News::Fault(what) => log::warn!("STORVALD_LIVE Rinko has a fault: {what}"),
             News::Answered(answer) => {
                 self.answer = Some(answer);
                 self.answer_count += 1;

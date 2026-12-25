@@ -31,6 +31,7 @@ use crate::ask::Door;
 use crate::memory;
 use crate::player::{Player, Said};
 use crate::project::{CargoNews, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values, why_again};
+use crate::refusal::take_fault;
 use crate::watch::{Gathered, Watch};
 
 use not_shown::NotShown;
@@ -114,6 +115,12 @@ pub(crate) const TIME_TO_SAVE: Duration = Duration::from_millis(3500);
 /// was not read, because the program did not go by it.
 pub const READS_LEFT_OUT: &str = "reading more of the crates your app uses";
 
+/// What a person reads when Rinko panics while it reads the project.
+pub(crate) const CANT_READ: &str = "Rinko can't read your project because of a fault in Rinko";
+
+/// Why the program starts again after a panic of Rinko.
+const READS_AGAIN: &str = "Rinko had to read your project again";
+
 /// How long nothing happens before the session does what nobody waits for: it
 /// keeps the program for the next start and frees memory.
 pub(crate) const TIME_TO_REST: Duration = Duration::from_secs(5);
@@ -165,6 +172,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
+    session.tell_fault();
     session.keep();
     if session.settings.ends_process {
         mem::forget(session.project);
@@ -312,10 +320,15 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             if let Some(files) = edited.take() {
                 self.take_files(&files)?;
             }
+            self.tell_fault();
             if let Some(code) = self.code_at_end() {
                 return Ok(code);
             }
         }
+    }
+
+    fn tell_fault(&self) {
+        take_fault().into_iter().for_each(|fault| (self.on_news)(News::Fault(fault)));
     }
 
     /// The program's exit code, when it has ended by itself and nothing is to
@@ -426,6 +439,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// and a program can write into its own folder all the time.
     fn note_files(&mut self, paths: &[PathBuf]) -> bool {
         let Some(Opened { project, .. }) = &mut self.project else { return false };
+        if let Some(cargo_args) = project.other_cargo_args(paths) {
+            self.settings.options.cargo_args = cargo_args;
+            self.read_anew("`default-features` changed in `Cargo.toml`".to_string());
+            return false;
+        }
         if let Err(why) = paths.iter().try_for_each(|path| project.file_changed(path)) {
             self.read_anew(why);
             return false;
@@ -447,13 +465,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             return Ok(());
         }
         let update: Update = match project.try_update() {
-            Ok(update) => update,
-            Err(why) => {
-                (self.on_news)(News::Failed(why.clone()));
+            Some(update) => update,
+            None => {
                 self.panics += 1;
-                // Not for ever: the same source can make it panic again.
-                if self.panics == 2 {
-                    self.read_anew(why);
+                match self.panics {
+                    1 => return self.show(),
+                    2 => self.read_anew(READS_AGAIN.to_string()),
+                    // Not for ever: the same source can make it panic again.
+                    _ => (self.on_news)(News::Failed("Rinko can't take in your last change because of a fault in Rinko, and tries again with your next save".to_string())),
                 }
                 return Ok(());
             }

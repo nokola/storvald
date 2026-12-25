@@ -67,6 +67,8 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
     ("a cast that is none", "{ of + more }", "{ (\"1\" as u32) + more }", &["11:40 casting `&'static str` as `u32` is invalid: needs casting through a raw pointer first"]),
     ("a type with one parameter less", "HashMap<&str, u32>", "HashMap<&str>", &["17:46 this struct takes 4 generic arguments but 1 generic argument was supplied: `<&str>`"]),
     ("a minus for a number without one", "wide: 3,", "wide: -3,", &["12:32 cannot apply unary operator `-` to type `u32`"]),
+    ("a number that is too large", "wide: 3,", "wide: 3_000_000_000_000,", &["12:32 3000000000000 doesn't fit into `u32`"]),
+    ("a negative one", "wide: 3,", "wide: -129i8 as u32,", &["12:33 -129 doesn't fit into `i8`"]),
     ("two numbers of different types", "{ of + more }", "{ of + more as u64 }", &["11:39 `u32` doesn't implement `Add<u64>`", "11:39 expected u32, found u64: `of + more as u64`"]),
     ("a type nobody can tell", "let names = vec![made()];", "let names = vec![made()]; let none = Vec::new();", &["20:59 type annotations needed for `Vec<_>`"]),
     ("a value where a reference goes", "told(&row));", "told(row));", &["23:57 expected &Row, found Row: `row`"]),

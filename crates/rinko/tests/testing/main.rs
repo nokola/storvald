@@ -546,7 +546,7 @@ fn a_name_that_no_file_can_have_ends_no_session() {
     let write = |text: &str| std::fs::write(project.folder.join("src/lib.rs"), text).unwrap();
     write(&format!("{good}\n#[path = \"a::b::c\"]\nmod lost;\n"));
     project.until(|news| match news {
-        News::Failed(why) => why.contains("a::b::c"),
+        News::Failed(why) => why.ends_with("because of a fault in Rinko"),
         News::Mistakes { mistakes, .. } => mistakes.iter().any(|one| one.text.contains("a::b::c")),
         _ => false,
     });

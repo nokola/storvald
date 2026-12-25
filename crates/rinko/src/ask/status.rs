@@ -65,6 +65,8 @@ pub struct Status {
     pub panic: Option<Panic>,
     pub panic_count: usize,
     pub failed: Option<String>,
+    /// See `News::Fault`. Until the next change.
+    pub fault: Option<String>,
 }
 
 impl Status {
@@ -79,7 +81,7 @@ impl Status {
             }
             News::IsBehind(is_behind) => self.is_behind = *is_behind,
             News::Changed { functions, .. } => {
-                (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
+                (self.changed, self.panic, self.failed, self.fault) = (Some((*functions, Instant::now())), None, None, None);
                 if !self.started_again.as_mut().is_some_and(|again| mem::take(&mut again.is_change_due)) {
                     self.started_again = None;
                 }
@@ -95,6 +97,7 @@ impl Status {
             }
             News::Ended { code } => self.ended = Some(*code),
             News::Failed(why) => self.failed = Some(why.clone()),
+            News::Fault(what) => self.fault = Some(what.clone()),
             News::LostConnection => self.failed = Some("Rinko lost the connection to the program. Ask `start again`".to_string()),
             News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } | News::Answered(_) => {}
         }
@@ -160,6 +163,9 @@ impl Status {
             let in_folder: String = format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR);
             _ = writeln!(out, "Not in the program: {}", why.replace(&in_folder, ""));
         }
+        if let Some(what) = &self.fault {
+            _ = writeln!(out, "Rinko has a fault: {what}");
+        }
         out.truncate(out.trim_end().len());
         out
     }
@@ -197,6 +203,15 @@ mod tests {
         status.hear(&News::Started { seconds: 1.0 });
         status.runs = true;
         assert_eq!(status.told(Path::new("")), "The program runs without hot reload. Ask `start again` after a change.");
+    }
+
+    #[test]
+    fn a_fault_in_rinko_is_told_until_the_next_change() {
+        let mut status = Status { runs: true, ..Status::default() };
+        status.hear(&News::Fault("panicked at round.rs:7: no such piece".to_string()));
+        assert!(status.told(Path::new("")).ends_with("\nRinko has a fault: panicked at round.rs:7: no such piece"));
+        status.hear(&News::Changed { functions: 1, milliseconds: 20.0 });
+        assert!(!status.told(Path::new("")).contains("fault"));
     }
 
     /// The code that calls a C library is new, also when the library is missing.

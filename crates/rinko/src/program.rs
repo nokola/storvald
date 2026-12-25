@@ -19,6 +19,7 @@ use crate::build_folder::BuildFolder;
 use crate::memory;
 use crate::project::cargo_args_of;
 pub use crate::project::skip_checks;
+use crate::refusal::{or_fault, take_fault};
 use crate::session::{self, Ask, Settings};
 use crate::{children, testing};
 
@@ -87,10 +88,12 @@ fn run(settings: Settings) -> ExitCode {
         // Else its cargo goes on when who runs Rinko ends it.
         children::hold();
     }
-    let ended: Result<i32, String> = match talks {
+    let run = || match talks {
         true => session::run(settings, Some(asks(of_line, Ask::Quit)), |news| say(line_of(&news))),
         false => session::run(settings, None, session::show),
     };
+    let ended: Result<i32, String> = or_fault(run, "Rinko ended because of a fault in Rinko");
+    print_fault();
     match ended {
         Ok(code) => ends_with(code),
         Err(why) if talks => {
@@ -136,10 +139,17 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
         true => {
             // One round needs no asks, and does not end with who sends them.
             let asks = (!settings.runs_once).then(|| asks(of_line, testing::Ask::Quit));
-            testing::run(settings, asks, |news| say(line_of(&news)))
+            testing::run(settings, asks, |news| {
+                print_fault();
+                say(line_of(&news));
+            })
         }
-        false => testing::run(settings, None, |news| testing::show(news, &tests)),
+        false => testing::run(settings, None, |news| {
+            print_fault();
+            testing::show(news, &tests);
+        }),
     };
+    print_fault();
     match ended {
         Ok(true) => ExitCode::SUCCESS,
         // As `cargo test` ends.
@@ -150,6 +160,11 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
         }
         Err(why) => failed(&why),
     }
+}
+
+/// For who mends Rinko: what panicked.
+fn print_fault() {
+    take_fault().into_iter().for_each(|what| eprintln!("rinko has a fault: {what}"));
 }
 
 fn failed(why: &str) -> ExitCode {

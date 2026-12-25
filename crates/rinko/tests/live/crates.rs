@@ -49,8 +49,15 @@ fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
     // A feature of one's own.
     project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", if cfg!(feature = \"loud\") { \"LOUD\" } else { \"quiet\" })"));
     project.until_shown("quiet");
-    project.save("Cargo.toml", &format!("{}\n[features]\ndefault = [\"loud\"]\nloud = []\n", manifest(name, "units = { path = \"units\" }\n")));
+    let with_feature: String = format!("{}\n[features]\ndefault = [\"loud\"]\nloud = []\n", manifest(name, "units = { path = \"units\" }\n"));
+    project.save("Cargo.toml", &with_feature);
     assert!(project.until_shown("LOUD") > after);
+
+    // And off while Rinko runs it: the program starts again.
+    project.save("Cargo.toml", &format!("{with_feature}[package.metadata.rinko]\ndefault-features = false\n"));
+    let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Mistakes { .. } | News::Failed(_)));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "`default-features` changed in `Cargo.toml`"), "{news:?}");
+    project.until_shown("quiet");
 }
 
 #[test]
