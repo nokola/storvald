@@ -3,7 +3,7 @@
 //! the row itself, and deleted after a question (docs/todo-richtext.md,
 //! RT8.11).
 
-mod place;
+use crate::place;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;

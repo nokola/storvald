@@ -6,6 +6,7 @@
 
 pub mod releases;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -463,7 +464,12 @@ pub struct Place {
 }
 
 impl Place {
+    /// `name`: this test's own, among all that use this module.
     pub fn new(name: &str, files: &[&str]) -> Place {
+        static TESTS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+        let test: String = std::thread::current().name().unwrap_or_default().to_string();
+        let first: String = TESTS.lock().unwrap().entry(name.to_string()).or_insert_with(|| test.clone()).clone();
+        assert_eq!(first, test, "two tests with the name `{name}` delete each other's folder");
         let all: PathBuf = std::env::temp_dir().join(format!("storvald_work_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&all);
         let place = Place { folder: all.join("Moon Lander"), data: all.join("data"), claude: all.join("claude"), programs: Arc::new(StandIn { has_claude: true, ..StandIn::default() }), own_program: None, releases: None };

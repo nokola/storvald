@@ -3,6 +3,7 @@ name = "storvald"
 description = "Storvald: an AI-first creative environment for unslop games and apps. In development: this version is the `storvald` command with one window: a Home menu, and a tab for each open project."
 # People get the program from GitHub's releases.
 publish = false
+autotests = false
 version.workspace = true
 edition.workspace = true
 # The workspace's license, and the SIL Open Font License of Roboto Mono,
@@ -67,6 +68,44 @@ turbodot = { path = "../turbodot", version = "0.7.1", default-features = false, 
 # compiled.
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.52.0", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# One test program for the test files that need none of their own:
+# `tests/suite.rs` lists them as modules. Cargo finds no test file by
+# itself (`autotests = false`): a new file goes into `tests/suite.rs`, or
+# gets an entry here when it must be a program of its own.
+#
+# Needed because each program carries all of Storvald, and is linked again
+# after each change in it.
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "allocations"
+path = "tests/allocations.rs"
+
+# Alone: counts allocations with an allocator of its own, one test a program.
+[[test]]
+name = "allocations_home"
+path = "tests/allocations_home.rs"
+
+# Alone: its tests with real programs set environment variables, which
+# every test of a program would read.
+[[test]]
+name = "live"
+path = "tests/live.rs"
+
+# Alone: an update changes the rules and skills in use, which are the
+# program's (`system_set::SETS`).
+[[test]]
+name = "own_build"
+path = "tests/own_build.rs"
+
+# Alone: changes the rules and skills in use, as `own_build`.
+[[test]]
+name = "system_updates"
+path = "tests/system_updates.rs"
 
 # Storvald's icon: its mark on a plate of the homepage's background. Draw
 # it after a change to the picture or the color, from the repository's

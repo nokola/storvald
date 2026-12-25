@@ -1,7 +1,7 @@
 //! A program Storvald needs and can't find on the PC (`storvald::needed`): the
 //! page that needs it says so, and has a way to get it.
 
-mod place;
+use crate::place;
 
 use place::*;
 use storvald::home_page::HomePage;

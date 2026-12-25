@@ -1,7 +1,7 @@
 //! "Offer to Storvald" over a rule, a fact or a skill of the person's own, and
 //! "Change it" over one of Storvald's, run with no window (`src/offer.rs`).
 
-mod place;
+use crate::place;
 
 use std::path::{Path, PathBuf};
 

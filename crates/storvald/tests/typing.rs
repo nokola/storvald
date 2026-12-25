@@ -2,7 +2,7 @@
 //! when they are saved and how, what another program writes into them
 //! meanwhile, and the bars over their text (docs/todo-richtext.md, RT8.3).
 
-mod place;
+use crate::place;
 
 use std::path::{Path, PathBuf};
 
@@ -1836,7 +1836,7 @@ fn the_list_of_words_is_drawn() {
         ("over", "text=\"Line 21\"\n        ", "Label ma"),
     ];
     for (name, after, words) in typed {
-        let mut open: Open = Open::with(&format!("typing_words_{name}"), &[("look.gogo", LOOK_FILE), ("menu.gogo", &page)]);
+        let mut open: Open = Open::with(&format!("typing_drawn_words_{name}"), &[("look.gogo", LOOK_FILE), ("menu.gogo", &page)]);
         open.show("menu.gogo");
         open.caret_after("menu.gogo", after);
         open.type_words(words);

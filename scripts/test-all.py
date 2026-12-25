@@ -33,6 +33,9 @@ CORES = os.cpu_count() or 4
 # Together they ask for as many threads as `cargo test` gives one program.
 THREADS_EACH = 4
 AT_ONCE = max(1, CORES // THREADS_EACH)
+# Storvald's has most of the tests: with four threads it runs on alone at the end.
+# The player's tests share one stop signal, so they run one after another.
+THREADS_OF = {"storvald/suite": CORES, "rinko-player/rinko_player": 1}
 LIMIT_S = 180
 
 lock = threading.Lock()
@@ -105,7 +108,7 @@ def main():
         with ThreadPoolExecutor(1) as beside, ThreadPoolExecutor(AT_ONCE) as pool:
             docs = beside.submit(run, "docs' examples", ["cargo", "test", "--doc", "--no-fail-fast"], ROOT, env, log)
             # As cargo starts them: it names itself and the crate's folder.
-            ran = list(pool.map(lambda program: run(program[0], [program[1], f"--test-threads={THREADS_EACH}"], program[2], dict(env, CARGO=cargo, CARGO_MANIFEST_DIR=program[2]), log), programs))
+            ran = list(pool.map(lambda program: run(program[0], [program[1], f"--test-threads={THREADS_OF.get(program[0], THREADS_EACH)}"], program[2], dict(env, CARGO=cargo, CARGO_MANIFEST_DIR=program[2]), log), programs))
             ran.append(docs.result())
     failed = [name for name, did_pass, *_ in ran if not did_pass]
     slowest = sorted(ran, key=lambda one: -one[2])[:5]

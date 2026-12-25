@@ -8,8 +8,8 @@ metadata:
 A terminal of Storvald runs and draws with no window, so you can look at a
 real program in it yourself before the person does.
 
-How to: write a throwaway test beside `crates/storvald/tests/terminal.rs`
-(`mod place;`) that makes `Start { programs: Some(Arc::new(OsPrograms::default())), .. }`
+How to: write a throwaway test at the end of
+`crates/storvald/tests/terminal.rs` that makes `Start { programs: Some(Arc::new(OsPrograms::default())), .. }`
 on a `Place`'s folders, taps `RowKey::NewTerminal`, types with
 `program.key`, sleeps 16 ms between frames, then saves
 `Gpu::draw_program(..)` as a picture and prints

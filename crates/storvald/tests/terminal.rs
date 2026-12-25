@@ -2,7 +2,7 @@
 //! keyboard and the mouse, and when it ends. The programs are a stand-in
 //! (`place`), but for one real shell.
 
-mod place;
+use crate::place;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};

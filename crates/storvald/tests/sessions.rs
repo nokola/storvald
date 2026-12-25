@@ -1,7 +1,7 @@
 //! The sessions of Claude Code in a project's side pane, run with no window
 //! and no `claude` (`place`).
 
-mod place;
+use crate::place;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

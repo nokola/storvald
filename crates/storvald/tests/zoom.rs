@@ -1,7 +1,7 @@
 //! Ctrl and the wheel over each part of Storvald, and the "Zoom" part of
 //! Settings, with no window (docs/todo-zoom.md).
 
-mod place;
+use crate::place;
 
 use place::*;
 use storvald::settings_page::SettingsPage;

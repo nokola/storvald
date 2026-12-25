@@ -3,7 +3,7 @@
 //! button that runs it. With no window, no `claude`, no `git` and no network
 //! (`place`).
 
-mod place;
+use crate::place;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

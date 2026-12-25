@@ -2,7 +2,7 @@
 //! and no `claude`: a recorded one answers (`place`, `streams/`), or the test
 //! says what it writes.
 
-mod place;
+use crate::place;
 
 use std::path::PathBuf;
 use std::sync::Arc;
