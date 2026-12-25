@@ -1,3 +1,6 @@
+---
+date: 2026-12-25
+---
 # Source Code Editors are Dead
 
 In the age of AI, source code is no longer your human output. It is similar to assembly or machine code. 
@@ -115,7 +118,9 @@ Here's what a project looks like in Storvald:
 
 At a glance, it has your AI chats, TODO-s taht track IDC - Intent, Decisions. Context is below, not on screen. And Files is also further down.
 
-Here's a video showing a few functions: [https://youtu.be/fOiem44vLxxdg](https://youtu.be/fOi44vLxxdg)
+Here's a video showing a few functions: [https://youtu.be/r6JfbRNee8k](https://youtu.be/r6JfbRNee8k)
+
+<iframe width="560" height="315" src="https://www.youtube.com/embed/r6JfbRNee8k?si=gLUehITvqINwG06q" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 
 Storvald will track TODOs, Decisions, Intent, and Context for you, so you **don't miss crucial stuff while developing**. 
 
