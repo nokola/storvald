@@ -1,9 +1,9 @@
-# `open_code_page` at commit 664bcacc6830b80c1b9e81068a1411fce49b9dd8: instructions by function, 125307615 in all.
+# `open_code_page` at commit dd65f0cae72a0257d325027b632b58b5d77e0641: instructions by function, 125255633 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13635908 __memcmp_avx2_movbe
+13583948 __memcmp_avx2_movbe
 5562612 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
 3240408 core::slice::memchr::memchr_aligned
@@ -169,7 +169,7 @@
 855 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 854 <parley::resolve::ResolveContext>::resolve_font_family
 828 <parley::builder::RangedBuilder<()>>::push_default::<parley::style::StyleProperty<()>>
-824 gogo_ui::draw::walk'2
+810 gogo_ui::draw::walk'2
 784 <harfrust::buffer::Buffer>::set_glyph_flags
 782 <gogo_text::parley_parts::ParleyParts>::build
 776 parley::layout::style_metrics::resolve_style_metrics::<()>
@@ -398,7 +398,6 @@
 129 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 128 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
 128 <fontique::collection::Collection>::generic_families
-128 <gogo_ui::runtime::Resolved>::color_by_id
 128 core::ptr::drop_glue::<parley::style::TextStyle<()>>
 127 <read_fonts::tables::gpos::PairPosFormat2>::coverage
 125 <parley::layout::line_break::BreakerState as core::default::Default>::default
@@ -443,6 +442,7 @@
 96 <alloc::raw_vec::RawVec<(i64, i64)>>::grow_one
 96 <alloc::raw_vec::RawVec<harfrust::ot::map::FeatureInfo>>::grow_one
 96 <alloc::raw_vec::RawVec<harfrust::ot::map::LookupMap>>::grow_one
+96 <gogo_ui::runtime::Resolved>::color_by_id
 95 <fontique::collection::Collection>::family_by_name
 95 <std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::initialize::<<std::sync::once_lock::OnceLock<read_fonts::model::metrics::glyph::GlyphMetrics>>::get_or_init<<harfrust::shaper_font::ShaperFont>::glyph_metrics::{closure#0}>::{closure#0}, !>
 94 <gogo_ui::document::tops::BlockTops>::resize
@@ -634,6 +634,7 @@
 24 <alloc::raw_vec::RawVec<parley_engine::shape::shaped_text::ShapedRun>>::grow_one
 24 <alloc::raw_vec::RawVec<parley_engine::shape::shaper::FontInstance>>::grow_one
 24 <harfrust::shaper_font::LayoutCache as core::any::Any>::type_id
+24 gogo_ui::draw::selection_color
 24 harfrust::plan::features_equivalent
 23 <gogo_ui::document::DocumentView>::set_colors
 23 <read_fonts::tables::gdef::Gdef>::mark_glyph_sets_def

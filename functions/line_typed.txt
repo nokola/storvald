@@ -1,4 +1,4 @@
-# `line_typed` at commit 664bcacc6830b80c1b9e81068a1411fce49b9dd8: instructions by function, 519288 in all.
+# `line_typed` at commit dd65f0cae72a0257d325027b632b58b5d77e0641: instructions by function, 519273 in all.
 # A function's own code only: what it calls is counted at the called function.
 67774 __memcpy_avx_unaligned_erms
 23489 parley_engine::analysis::analyze_text
@@ -52,7 +52,7 @@
 2284 <harfrust::shaper_font::ShaperFont>::default_glyph_h_advances
 2268 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 2178 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
-2149 __memcmp_avx2_movbe
+2156 __memcmp_avx2_movbe
 2136 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 2112 <icu_segmenter::provider::v1::BreakState as zerovec::ule::AsULE>::from_unaligned
 2002 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
@@ -73,7 +73,7 @@
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
 942 <gogo_text::parley_parts::ParleyParts>::is_settled
 924 free
-922 gogo_ui::draw::walk'2
+908 gogo_ui::draw::walk'2
 896 <harfrust::buffer::Buffer>::set_glyph_flags
 882 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 872 malloc
@@ -234,7 +234,6 @@
 130 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 129 <parley::resolve::ResolveContext>::resolve_entire_style_set::<u16>
 129 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
-128 <gogo_ui::runtime::Resolved>::color_by_id
 128 gogo_edit::letters::line_end
 125 <gogo_edit::language::LineScan>::line
 123 <parley_engine::lru_cache::LruCache<parley_engine::shape::cache::ShapeDataKey, read_fonts::model::font::Font>>::entry::<parley_engine::shape::cache::ShapeDataKey, <parley_engine::shape::shaper::Shaper>::font_metrics::{closure#0}>
@@ -274,6 +273,7 @@
 99 <read_fonts::model::font::Font>::metrics
 99 core::ptr::drop_glue::<gogo_ui::document::edit::DocumentRows>
 98 <gogo_ui::document::DocumentView>::measure_block
+96 <gogo_ui::runtime::Resolved>::color_by_id
 96 <harfrust::language::Language as core::clone::Clone>::clone
 96 <harfrust::plan::ShapePlanKey>::new
 96 <icu_segmenter::line::LineSegmenter>::new_for_non_complex_scripts
@@ -431,6 +431,7 @@
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 24 <parley::layout::data::LineData>::style_baseline
 24 <parley::resolve::ResolveContext>::variations
+24 gogo_ui::draw::selection_color
 24 gogo_ui::layout::sym_diff_nodes
 23 <[u8]>::repeat
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter

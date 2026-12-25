@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 664bcacc6830b80c1b9e81068a1411fce49b9dd8: instructions by function, 197921919 in all.
+# `long_line_letter_typed` at commit dd65f0cae72a0257d325027b632b58b5d77e0641: instructions by function, 197921904 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 144264 <parley::layout::data::LayoutData<()>>::process_shaped_run
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124083 __memcmp_avx2_movbe
+124090 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113036 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -118,7 +118,7 @@
 1018 free
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 978 <parley::layout::line_break::BreakLines<()>>::start_new_line
-973 gogo_ui::draw::walk'2
+959 gogo_ui::draw::walk'2
 861 <harfrust::buffer::Buffer>::sync
 730 <fontique::collection::query::Query>::first_available_font
 729 <gogo_ui::document::edit::DocumentRows as gogo_edit::rows::TextRows>::x_of
@@ -254,7 +254,6 @@
 130 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 129 <parley::resolve::ResolveContext>::resolve_entire_style_set::<u16>
 129 core::ptr::drop_glue::<parley_engine::shape::reshape::Reshaper>
-128 <gogo_ui::runtime::Resolved>::color_by_id
 128 <read_fonts::model::font::Font>::style_metrics
 126 <alloc::vec::Vec<core::option::Option<parlance::font_family::FontFamily>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<core::option::Option<parlance::font_family::FontFamily>, core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::slice::iter::Iter<gogo_ui::rich::TextFormat>, core::slice::iter::Iter<core::option::Option<&gogo_text::parley_parts::Face>>>, <gogo_text::parley_parts::ParleyParts>::build_rich::{closure#3}>>>::from_iter
 124 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -289,6 +288,7 @@
 99 <parley::layout::line_break::SubtreeHistory>::current
 97 <harfrust::ot::OtData>::glyph_class
 96 <gogo_ui::rich::RichText>::clear
+96 <gogo_ui::runtime::Resolved>::color_by_id
 96 <harfrust::language::Language as core::clone::Clone>::clone
 96 <harfrust::plan::ShapePlanKey>::new
 96 <icu_segmenter::line::LineSegmenter>::new_for_non_complex_scripts
@@ -444,6 +444,7 @@
 24 <alloc::raw_vec::RawVec<gogo_ui::dock::Part>>::grow_one
 24 <alloc::vec::Vec<usize> as alloc::vec::spec_from_iter::SpecFromIter<usize, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_edit::edit::ClosedPair>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#0}>, <gogo_edit::edit::TextEdit>::closed_at<<gogo_edit::edit::TextEdit>::type_over::{closure#0}>::{closure#1}>>>::from_iter
 24 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
+24 gogo_ui::draw::selection_color
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
 23 <gogo_ui::document::DocumentView>::set_colors
