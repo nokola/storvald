@@ -73,6 +73,7 @@ started again.
 | UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 | UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
 | UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
+| UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:orange'>PENDING</span> - the user's setup and a first run. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
 
 ## The points
 
@@ -1114,6 +1115,44 @@ started again.
     other change. **Open beside** is removed altogether, with `--data-folder`,
     at the user's word.
     Check: `a_window_older_than_its_sources_keeps_its_own_pages`.
+- P2 · <span style='color:orange'>PENDING</span> - the user's setup and a first run · **UP18: Claude publishes the crates, and the user approves each time.**
+  The user, 2026-12-24: "How can we make it so you can publish crates? In a
+  safe way ideally".
+  - Claude's proposal: crates.io's Trusted Publishing. No key is kept anywhere:
+    crates.io gives one job of one workflow of this repository a token for 30
+    minutes.
+    1. Claude raises the version in a push to `main`.
+    2. GitHub runs all tests, then a new workflow `publish.yml` lists the crates
+       whose version is not on crates.io, and waits.
+    3. The user presses **Approve** on GitHub, on a phone too. Then
+       `cargo publish` runs there, with the same files that were tested.
+  - Needed as a stop, because a published version can't be deleted or changed,
+    only marked as not to use (`cargo yank`), and a crate runs on the PC of all
+    who build with it.
+  - What the user sets up once: on GitHub an environment `crates-io` with
+    themselves as its required reviewer and `main` as its only branch; on
+    crates.io for each crate **Settings**, **Trusted Publishing** with this
+    repository, `publish.yml` and `crates-io`.
+  - The first version of a new crate needs a token, so `rinko-player` goes out
+    by hand once.
+  - After a first good run: **Trusted Publishing only** for each crate, and the
+    token on the PC deleted. Nobody can publish from a PC then.
+  - In place of it, less safe: a token on this PC that can only update these
+    crates and ends after some weeks. No stop before a publish, and each program
+    on the PC can read it.
+  - Check: a run with nothing new publishes nothing; a version that is there
+    already is passed over; a push that changes no version asks for nothing.
+  - DECIDED 2026-12-24 (the user): "Yes."
+  - BUILT 2026-12-24: `publish.yml`, `scripts/new-crates.py`,
+    `scripts/wait-for-tests.sh`; `scripts/test-publish.sh` tries them. Before
+    anyone is asked, it builds the crates as crates.io would, waits for the
+    tests of that commit, and stops when the environment has no reviewer:
+    GitHub makes one that is missing by itself, and then asks nobody.
+  - Its first run: 0.7.1, after `rinko-player` 0.1.1 by hand.
+  - The user, 2026-12-24: "What is the rinko-player crate? Why not just rinko
+    name?" Answered: it is the part inside the app, small; `rinko` has
+    rust-analyzer in it, and each app would build that.
+
 ## Draft for the docs: how Storvald updates itself
 
 Written 2026-12-20 for the docs of the day it is built; nothing of it is

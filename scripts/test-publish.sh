@@ -2,14 +2,15 @@
 # Tries what publishes a release (publish-release.sh, publish-system.sh and the
 # workflow `stable`) from the first one on, with nothing sent anywhere: a
 # stand-in for `gh` keeps each release as a folder, one for `git` says the
-# version of the rules and skills, and the key is made here.
+# version of the rules and skills, and the key is made here. Then what publishes
+# the crates (new-crates.py, wait-for-tests.sh), with a folder for crates.io.
 #
 # Needed because a mistake in them shows after the merge, in a release that is
 # gone or that no Storvald takes.
 #
 #     bash scripts/test-publish.sh
 #
-# Needs `openssl` 3, `unzip` and Python.
+# Needs `openssl` 3, `unzip`, Python and cargo.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 place=$(mktemp -d)
@@ -183,5 +184,53 @@ is "$(cd "$RELEASES/stable" && ls -- *.zip | tr '\n' ' ')" "$(zips)"
 echo more >> "$release/storvald-linux-x64.zip"
 if stable; then fail "a release with another file than its list says became stable"; fi
 grep -q "storvald-linux-x64.zip is not the one the list names" "$place/said.txt" || fail "it does not say why"
+
+echo "a crate is published when its version is new"
+index=$place/index
+on_crates_io() {
+    mkdir -p "$index/${1:0:2}/${1:2:2}"
+    echo "{\"name\":\"$1\",\"vers\":\"$2\"}" >> "$index/${1:0:2}/${1:2:2}/$1"
+}
+new_crates() {
+    (cd "$root" && python3 scripts/new-crates.py "$index")
+}
+for dir in "$root"/crates/*/; do
+    if ! grep -q '^publish = false' "$dir/Cargo.toml"; then
+        name=$(basename "$dir")
+        on_crates_io "$name" 0.0.1
+        on_crates_io "$name" "$(cd "$root" && cargo pkgid -p "$name" | sed 's/.*[#@]//')"
+    fi
+done
+is "$(new_crates)" ""
+rm "$index/go/go/gogo-ui" "$index/tu/rb/turbodot"
+on_crates_io gogo-ui 0.0.1
+on_crates_io turbodot 0.0.1
+is "$(new_crates)" "-p gogo-ui -p turbodot"
+rm "$index/go/go/gogo-ui"
+if new_crates > /dev/null 2> "$place/said.txt"; then fail "turbodot goes out without a crate it needs"; fi
+grep -q 'cargo publish -p gogo-ui' "$place/said.txt" || fail "it does not say what to do"
+on_crates_io turbodot "$(cd "$root" && cargo pkgid -p turbodot | sed 's/.*[#@]//')"
+is "$(new_crates 2> "$place/said.txt")" ""
+grep -q 'cargo publish -p gogo-ui' "$place/said.txt" || fail "it says nothing of a crate that is not there"
+
+echo "and only when the tests passed"
+cat > "$place/bin/gh" <<'GH'
+#!/bin/sh
+# `gh run list` and `gh run view`, as wait-for-tests.sh calls them.
+case "$2" in
+    list) echo "5 $STATUS" ;;
+    view) printf '%b' "$JOBS" ;;
+esac
+GH
+# Whether they did, for a run that is `$1` with the jobs `$2`.
+have_passed() {
+    STATUS=$1 JOBS=$2 TRIES=1 PAUSE=0 sh "$root/scripts/wait-for-tests.sh" "$GITHUB_SHA" > "$place/said.txt"
+}
+passed="success test (windows-latest)\nsuccess packages\nfailure publish\ncancelled build-mac (macos-latest)\n"
+have_passed completed "$passed" || { cat "$place/said.txt"; fail "a Mac there was none of holds it up"; }
+if have_passed in_progress "$passed"; then fail "it does not wait"; fi
+if have_passed completed "${passed}failure test (ubuntu-latest)\n"; then fail "a red test does not stop it"; fi
+grep -q 'failure test (ubuntu-latest)' "$place/said.txt" || fail "it does not say which"
+if have_passed completed "${passed}cancelled test (ubuntu-latest)\n"; then fail "a test that did not run does not stop it"; fi
 
 echo "all is as it should be"

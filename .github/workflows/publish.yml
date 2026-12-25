@@ -1,0 +1,88 @@
+# Publishes the crates of this repository to crates.io once a person has said yes
+# (docs/todo-updates.md/UP18).
+#
+# A push to main that raises a version starts it: change `version` in Cargo.toml.
+# The job `publish` waits for the reviewer of the environment `crates-io`, on the
+# run's page.
+#
+# Needed as a stop, because a version on crates.io can't be changed or deleted,
+# and runs on the PC of everyone who builds with it.
+#
+# No key is kept anywhere: crates.io gives a token for 30 minutes, to the job
+# `publish` of this file in this environment alone. So this file does nothing
+# else, and takes nothing from a cache.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml, "crates/*/Cargo.toml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.look.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: look
+        shell: bash
+        run: |
+          if ! crates=$(python3 scripts/new-crates.py 2> said.txt); then
+              echo "::error::$(cat said.txt)"
+              exit 1
+          fi
+          cat said.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "New: ${crates:-nothing}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+
+  # All that can go wrong goes wrong here, before anyone is asked.
+  try:
+    needs: look
+    if: needs.look.outputs.crates != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CRATES: ${{ needs.look.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v7
+      # GitHub makes an environment that is not there yet, and asks nobody.
+      - name: Someone is asked first
+        shell: bash
+        run: |
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/crates-io" --jq '.protection_rules[].type' || true)
+          if ! grep -qx required_reviewers <<< "$rules"; then
+              echo "::error::Nobody would be asked before the crates are published. In this repository's Settings, Environments, \`crates-io\`: add yourself under Required reviewers."
+              exit 1
+          fi
+      - run: rustup update stable --no-self-update
+      # TurboDot's `sound` feature reads ALSA's headers as it is built.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - run: cargo publish --dry-run --locked $CRATES
+      - run: sh scripts/wait-for-tests.sh "$GITHUB_SHA"
+
+  publish:
+    needs: [look, try]
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      # By its commit, not by a name that its owner can move.
+      - id: crates-io
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # `try` built them already, from the same commit.
+      - run: cargo publish --no-verify --locked $CRATES
+        env:
+          CRATES: ${{ needs.look.outputs.crates }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
