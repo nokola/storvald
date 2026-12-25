@@ -32,7 +32,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     /// The project is read: from now on changes show.
-    pub(super) fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
+    pub(super) fn take_project(&mut self, (mut project, mut update): (Project, Update)) -> Result<(), String> {
         let events: Sender<Event> = self.events.clone();
         let mut watch = Watch::new(move |path| _ = events.send(Event::File(path)))?;
         watch.follow(project.watched());
@@ -46,6 +46,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         self.starts_over &= goes_on.is_some() && project.has_edited_rust();
         let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
         unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
+        // Whether the edits have a mistake, `show` finds out.
+        if (project.has_mistake() || project.has_edits()) && let Some(why) = self.why_anew.take() {
+            project.start_again_for(why);
+            update.is_held = true;
+        }
         let is_newer: bool = project.has_edits() || !changed.is_empty();
         let is_behind: bool = project.is_behind();
         self.project = Some(Opened { project, watch });
@@ -56,6 +61,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         let mut has_to_start: bool = false;
         match (goes_on, &mut self.player) {
+            // The program goes on. It starts again in `tell`, with the first update
+            // without a mistake.
+            (None, _) if update.is_held => {}
             (None, _) if self.why_anew.is_some() => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: self.why_anew.take().unwrap_or_default() });
                 self.start()?;
@@ -117,7 +125,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     /// Reads the project once more, for this reason. The program starts again
-    /// with it.
+    /// with it, once the source has no mistake.
     pub(super) fn read_anew(&mut self, why: String) {
         if self.why_anew.is_none() {
             self.read_project(None);

@@ -1,6 +1,6 @@
 //! `Cargo.toml` and what cargo builds change while the program runs.
 
-use super::files::Saved;
+use super::files::{Saved, TIME_TO_ASK};
 use super::*;
 
 const MAIN: &str = r#"
@@ -78,6 +78,53 @@ fn a_new_dependency_is_built_and_the_program_starts_again_with_it() {
     project.save("Cargo.toml", &manifest(name, "no-such-crate-of-ours = \"1\"\n"));
     let mistakes = project.mistakes();
     assert!(mistakes[0].line == 7 && mistakes[0].text.contains("no-such-crate-of-ours"), "{mistakes:?}");
+}
+
+/// Red when the program ends for a start with a function that does not compile, or
+/// never starts again.
+#[test]
+fn the_program_goes_on_until_the_source_compiles_and_then_starts_again() {
+    let name: &str = "live-waits-for-mend";
+    let project = Saved::start(name, MAIN, &[]);
+    project.until_shown("at =");
+    let with_itoa: String = manifest(name, "itoa = \"1\"\n");
+    let changes: [(String, &str, bool); 3] = [
+        (with_itoa.clone(), "your app now uses `itoa`", true),
+        (format!("{with_itoa}[package.metadata.rinko]\ndefault-features = false\n"), "`default-features` changed in `Cargo.toml`", true),
+        (with_itoa, "`default-features` changed in `Cargo.toml`", false),
+    ];
+    for (at, (cargo, why, is_saved)) in changes.iter().enumerate() {
+        let edit = |text: &str| match is_saved {
+            true => project.save("src/main.rs", text),
+            false => project.live.asks.send(Ask::SetText { file: project.live.folder.join("src/main.rs"), text: text.to_string() }).unwrap(),
+        };
+        edit(&MAIN.replace("{at}\")", "{at}\"); let wide: u32 = \"one\""));
+        assert!(project.mistakes()[0].text.contains("u32"));
+        project.save("Cargo.toml", cargo);
+        let (mut is_reading, mut is_held): (bool, bool) = (false, false);
+        project.live.until(TIME_TO_ASK, |news| match news {
+            News::StartsAgain { .. } | News::Failed(_) | News::Panicked(_) | News::Ended { .. } => panic!("{why}: {news:?}"),
+            News::ChangesWait(Some(_)) => {
+                is_reading = true;
+                false
+            }
+            News::Mistakes { mistakes, is_held: told } => {
+                is_held = *told && mistakes.len() == 1;
+                false
+            }
+            News::ChangesWait(None) => is_reading,
+            _ => false,
+        });
+        assert!(is_held, "{why}");
+        // Another edit, and the mistake is still there.
+        edit(&MAIN.replace("{at}\")", "{at}!\"); let wide: u32 = \"one\""));
+        project.mistakes();
+        project.until_shown("at =");
+        edit(&MAIN.replace("at = {at}", &format!("at = {{at}} mended {at}")));
+        let news = project.live.until(TIME_TO_ASK, |news| matches!(news, News::StartsAgain { .. } | News::Changed { .. } | News::Failed(_) | News::Ended { .. }));
+        assert!(matches!(&news, News::StartsAgain { why: told, .. } if told == why), "{news:?}");
+        project.until_shown(&format!(" mended {at}"));
+    }
 }
 
 #[test]

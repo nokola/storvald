@@ -89,7 +89,7 @@ impl Saved {
 
 /// Cargo runs, and rustc builds a small crate, after those that build for the
 /// other tests: one at a time, in the folder that all projects share.
-const TIME_TO_ASK: Duration = Duration::from_secs(300);
+pub const TIME_TO_ASK: Duration = Duration::from_secs(300);
 
 #[test]
 fn files_are_made_renamed_and_deleted_while_the_program_runs() {

@@ -110,8 +110,8 @@ pub struct Project {
     is_started: bool,
     /// Whether rustc would not compile the source as it is.
     has_mistake: bool,
-    /// The program that runs is of another player, for this reason, and can't
-    /// take what the new crates change.
+    /// The program that runs can't take what is made now, for this reason: it is of
+    /// another player, or of the project as it was read before.
     new_player: Option<String>,
     /// The program that runs is from last time and lacks something: until it has
     /// all that the source makes.
@@ -248,11 +248,23 @@ impl Project {
     /// An error: the project has to be opened anew.
     pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<(), String> {
         if let Some(why) = self.sources.take_crates(answer)? {
-            self.made = Made::default();
-            self.held.clear();
-            self.new_player = Some(why);
+            self.start_again_for(why);
         }
         Ok(())
+    }
+
+    /// The program that runs can't take what is made from now on. It goes on until
+    /// the source has no mistake, and starts again then.
+    pub fn start_again_for(&mut self, why: String) {
+        self.made = Made::default();
+        self.held.clear();
+        self.owed = Redo::everything();
+        self.new_player = Some(why);
+    }
+
+    /// Whether rustc would not compile the source, as the last `update` found it.
+    pub fn has_mistake(&self) -> bool {
+        self.has_mistake
     }
 
     /// Makes what the edits since the last call changed.
@@ -405,7 +417,11 @@ impl Project {
     /// next call tries them again, with everything made anew.
     pub fn try_update(&mut self) -> Option<Update> {
         let edits: Vec<(PathBuf, Option<String>)> = self.sources.edits.clone();
-        let done: Result<Update, Refusal> = caught(|| Ok(self.update()));
+        let done: Result<Update, Refusal> = caught(|| {
+            #[cfg(test)]
+            crate::session::tests::fault_if_due(&self.sources.options.folder);
+            Ok(self.update())
+        });
         done.inspect_err(|why| {
             why.keep_fault();
             self.sources.edits.splice(0..0, edits);

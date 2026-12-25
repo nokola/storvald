@@ -1096,9 +1096,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        it. A fault of Rinko's own is told in a person's words, and the inside words
        go to the log and to `rinko ask status`. The first one over a save says
        nothing: Rinko reads again by itself.
-     - Found with it (w1, read in the code): after the project is read anew the app
-       starts even while the source has a mistake, and the function with the mistake
-       is missing. In work: the app that runs stays until the source compiles.
+     - Found with it: after a changed `default-features`, another Rust or a second
+       fault of Rinko's the app started even while the source had a mistake, and the
+       function with the mistake was missing. MENDED 2026-12-25 (w1): the app runs on
+       until the source compiles, then starts again and says why.
      - `3_000_000_000_000` for a `u32` goes in with a wrong number. In work (w1).
        MENDED 2026-12-25: "3000000000000 doesn't fit into `u32`", the change waits.
        Not in a pattern (`match small { 300 => … }`), LATER.
@@ -1153,7 +1154,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          is missing here". The fault is in rust-analyzer's `hir-def`, 5 lines: it
          becomes the eighth crate of the fork. With two more mends for code from
          `itertools` that makes 0.373.1, which the user pushes and approves.
-         2026-12-25: its four commits are ready in a clone of Claude's. For the user:
+         2026-12-25: its commits are tried in a clone of Claude's; a fifth mend is
+         coming (`pin!`), then they are made anew. For the user, once:
          publish `rinko-rust-analyzer-hir-def` once by hand, give it its trusted
          publisher, push, approve the other seven. Then `target/w2/fork_0.373.1.patch`
          goes in here.
@@ -1213,6 +1215,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     overflowed the stack (`bytes`), MENDED; `#[path = "a::b::c"]` in a comment of
     `syn` ended `rinko test` without a word (`anyhow`), MENDED; `flatten_ok` and
     `intersperse` of `itertools`, both in the fork's 0.373.1.
+    Rust's own tests, 2026-12-25 (w2, module by module): `HashMap` and `HashSet` 77 of
+    77, `alloc` 1,084 passed and 19 failed, 16 of them `ThinBox`. `core` is running.
+    They found four false "does not compile", each of which holds a person's change
+    back, so they come first:
+    - `Vec<char> == vec![]`: every crate was given `proc_macro`, which has a second
+      `PartialEq` for `char`. Mended by w2, not laid in yet.
+    - `let it: Pin<&mut dyn Future<…>> = pin!(…)`: a fifth mend for the fork.
+    - `#[path = "../shared/mod.rs"]` to a file outside of the crate that has a `mod`
+      itself. Mended by w2, not laid in yet.
+    - In a function's body, `impl From<Local> for String` or `impl Iterator for &mut
+      Local`: not found. In work.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write

@@ -17,6 +17,8 @@ mod printed;
 mod program;
 mod reading;
 mod show;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use std::collections::BTreeMap;
 use std::mem;
