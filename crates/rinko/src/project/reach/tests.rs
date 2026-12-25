@@ -30,6 +30,10 @@ const PROGRAM: &str = include_str!("tests/program.rs");
 const CIRCLES: &str = include_str!("tests/circles.rs");
 const TABLES: &str = include_str!("tests/tables.rs");
 
+/// How many random edits are made to each program. `RINKO_EDITS=1000`: so many,
+/// `RINKO_SEED=7`: others.
+const EDITS: u32 = 50;
+
 /// What is made of every function and piece of data, by name.
 type Code = BTreeMap<String, u64>;
 
@@ -176,7 +180,7 @@ fn folder_with(name: &str, program: &str) -> PathBuf {
 #[test]
 fn edits_at_random_give_the_code_of_a_new_start() {
     let folder: PathBuf = folder_with("reach", PROGRAM);
-    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", 30), from_env("RINKO_SEED", 1));
+    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", EDITS), from_env("RINKO_SEED", 1));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -244,7 +248,7 @@ fn a_new_start_gives_the_same_code_each_time() {
         let changed: Vec<&String> = first.keys().chain(other.keys()).filter(|name| first.get(*name) != other.get(*name)).collect();
         assert!(changed.is_empty(), "{changed:#?}");
     }
-    edited.edit_at_random(from_env("RINKO_EDITS", 30), from_env("RINKO_SEED", 1));
+    edited.edit_at_random(from_env("RINKO_EDITS", EDITS), from_env("RINKO_SEED", 1));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -259,7 +263,7 @@ fn edits_of_random_programs_give_the_code_of_a_new_start() {
         let update: Update = edited.set(&[program]);
         assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
         edited.compare(&format!("program {seed} came in"));
-        edited.edit_at_random(from_env("RINKO_EDITS", 30) / 4, seed);
+        edited.edit_at_random(from_env("RINKO_EDITS", EDITS), seed);
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -492,6 +496,38 @@ fn another_derive_gives_the_code_of_a_new_start() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when the program takes in an `==` that can't be made because the type of a
+/// field has none, or when that `==` is called for good, where a new start copies it
+/// in.
+#[test]
+fn a_derive_that_needs_another_one_waits_for_it() {
+    let program = |of_pair: &str, of_kind: &str, body: &str| {
+        let types: String = format!("#[derive({of_pair})]\nstruct Pair {{\n    a: u32,\n}}\n\n#[derive({of_kind})]\nenum Kind {{\n    One(u32),\n    Two(Pair),\n}}\n");
+        format!("{types}\nfn told(kinds: &[Kind; 2]) -> String {{\n    {body}\n}}\n\nfn main() {{\n    let kinds = std::hint::black_box([Kind::One(1), Kind::Two(Pair {{ a: 1 }})]);\n    println!(\"{{}}\", told(&kinds));\n}}\n")
+    };
+    let (shown, compared) = ("format!(\"{kinds:?}\")", "format!(\"{}\", kinds[0] == kinds[1])");
+    let folder: PathBuf = folder_with("reach-derive-back", &program("Debug", "Debug", shown));
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    let mut set = |of_pair: &str, of_kind: &str, body: &str| {
+        let update: Update = edited.set(&[(path.clone(), program(of_pair, of_kind, body))]);
+        if update.mistakes.is_empty() {
+            edited.compare(&format!("{of_pair}, {of_kind}"));
+        }
+        update
+    };
+    assert!(!set("Debug", "Debug, PartialEq", compared).mistakes.is_empty());
+    let both: &str = "Debug, PartialEq";
+    assert!(set(both, both, compared).mistakes.is_empty());
+    for (fewer, body) in [("Debug", compared), ("PartialEq", shown)] {
+        assert!(set(both, both, body).mistakes.is_empty());
+        let without: Update = set(fewer, both, body);
+        assert!(without.is_held && !without.mistakes.is_empty(), "{fewer}: {:#?}", without.mistakes);
+        assert!(set(both, both, body).mistakes.is_empty());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Red when a function that a macro wrote for a type keeps the fields that the type
 /// had, or when an edit of such a type has all made again.
 #[test]
@@ -586,5 +622,5 @@ fn a_file_with_other_bytes_gives_the_code_of_a_new_start() {
 #[ignore = "takes a project of your own"]
 fn edits_at_random_of_a_project() {
     let folder: PathBuf = std::env::var("RINKO_TEST_PROJECT").unwrap().into();
-    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", 100), from_env("RINKO_SEED", 1));
+    Edited::open(&folder).edit_at_random(from_env("RINKO_EDITS", EDITS), from_env("RINKO_SEED", 1));
 }

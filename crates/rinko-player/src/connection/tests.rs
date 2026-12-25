@@ -220,6 +220,36 @@ fn a_change_does_not_go_in_while_a_thread_has_an_old_value() {
     assert_eq!(main.join().unwrap(), 101);
 }
 
+/// A thread is in `main`, which is another one now. Then it leaves.
+#[cfg(windows)]
+#[test]
+fn a_thread_that_stays_in_old_code_is_told_until_it_leaves() {
+    let (mut rinko, player) = Rinko::start();
+    let served: Player = player.clone();
+    let main: JoinHandle<i32> = thread::spawn(move || served.serve());
+    rinko.sends(1, vec![Asm::new().loop_until_stopped().end("main"), Asm::new().number(1).end("frame")]);
+    assert_eq!(rinko.hears(), applied(1));
+    rinko.says(run("main"));
+    // A moment after it is said to run, it does.
+    while !player.state().is_running {
+        thread::yield_now();
+    }
+    thread::sleep(Duration::from_millis(100));
+    let once: Vec<Target> = ["main", "frame"].map(function).to_vec();
+    rinko.says(ToPlayer::Change(Change { number: 2, once, ..change(vec![Asm::new().number(7).end("main"), Asm::new().number(2).end("frame")], vec![]) }));
+    assert_eq!(rinko.hears(), applied(2));
+    assert_eq!(rinko.hears(), FromPlayer::TooLate(vec![function("main")]));
+
+    rinko.says(ToPlayer::Stop);
+    let mut heard: Vec<FromPlayer> = Vec::new();
+    while !heard.contains(&FromPlayer::TooLate(Vec::new())) {
+        heard.push(rinko.hears());
+    }
+    assert!(heard.iter().any(|one| matches!(one, FromPlayer::Finished { .. })), "{heard:?}");
+    rinko.says(ToPlayer::Quit);
+    assert_eq!(main.join().unwrap(), 101);
+}
+
 /// `main` works before it opens its window, and a change goes in at once
 /// meanwhile: the first look between two frames says so. The change that was
 /// there before `main` ran is no news.

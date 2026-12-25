@@ -6,8 +6,9 @@
 //! over a list, with sums and indexes that fail at some turn. A few others
 //! move values out of larger ones and set them again, and some of these values
 //! panic when they are dropped. Others add numbers up close to where their
-//! type ends, and panic where a sum does not fit. The last few keep a value
-//! from one turn of a loop to the next. The same seed gives the same program.
+//! type ends, and panic where a sum does not fit. A few keep a value from one
+//! turn of a loop to the next. The last few use the same items of a list again
+//! and again. The same seed gives the same program.
 //!
 //! There are two forms of them. With an even seed most locals are read many
 //! times, and printed at the end. With an odd one each is read once, or never:
@@ -15,6 +16,7 @@
 //! with that shows only there.
 
 mod head;
+mod items;
 mod numbers;
 mod passing;
 mod references;
@@ -30,6 +32,7 @@ const LOOPS: u32 = 8;
 const NUMBERS: u32 = 8;
 const MOVES: u32 = 8;
 const KEEPS: u32 = 8;
+const ITEMS: u32 = 8;
 const DEPTH_AT_MOST: u32 = 3;
 
 /// The types that the locals have. Each function has some of them.
@@ -86,6 +89,9 @@ pub fn random_program(seed: u32) -> String {
     for number in 0..KEEPS {
         maker.keeps_last(number);
     }
+    for number in 0..ITEMS {
+        maker.items(number);
+    }
     // The seed is in it because a function that only moves keeps the lines that
     // its panics name: no two programs may have the same `main`.
     _ = writeln!(maker.text, "\nfn main() {{\n    // Program {seed}.\n    std::panic::set_hook(Box::new(|_| {{}}));");
@@ -101,6 +107,9 @@ pub fn random_program(seed: u32) -> String {
     }
     for number in 0..KEEPS {
         _ = writeln!(maker.text, "    show_kept(k{number});");
+    }
+    for number in 0..ITEMS {
+        _ = writeln!(maker.text, "    show_items(i{number});");
     }
     for number in 0..NUMBERS {
         _ = writeln!(maker.text, "    show_numbers(n{number});");

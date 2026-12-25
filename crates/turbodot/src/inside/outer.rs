@@ -17,12 +17,12 @@ use super::{Address, VARIABLE};
 const LONGEST_CONNECT: Duration = Duration::from_millis(500);
 
 /// And for it to answer. It does so in less than a millisecond, but while the
-/// program that was inside before is still ending: that one has two seconds.
+/// program that was inside before is still ending: that one has three seconds.
 const LONGEST_ANSWER: Duration = Duration::from_secs(4);
 
-/// How long this program may take to end once the outer one is gone. Then its
-/// process is ended, whatever it does.
-const LONGEST_GOODBYE: Duration = Duration::from_secs(2);
+/// How long this program may take to save and end once the outer one is gone. Then
+/// its process is ended, whatever it does. The outer one waits a little longer.
+const LONGEST_GOODBYE: Duration = Duration::from_secs(3);
 
 /// How long after a frame the next one is drawn while the outer program shows
 /// none: its window is minimized, or another tab of it is in view.
@@ -331,6 +331,12 @@ impl Outer {
 
     pub(crate) fn tell_place(&mut self) {
         self.tell(&FromGuest::InOwnWindow(!self.is_inside));
+    }
+
+    /// Says that this program has saved and writes nothing any more: the outer one
+    /// starts another at once (`start::Saved::let_go`).
+    pub(crate) fn tell_saved(&mut self) {
+        self.tell(&FromGuest::Saved);
     }
 
     /// An error: the outer program is gone, and the connection's thread says so.

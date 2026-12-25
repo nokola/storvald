@@ -1,6 +1,8 @@
 //! What happens to a project's files beside edits: they are made, renamed and
 //! deleted, `Cargo.toml` changes, and so do things that are no code.
 
+use rinko::project::Project;
+
 use super::*;
 
 const MAIN: &str = r#"
@@ -196,6 +198,39 @@ fn main() {
         save_bytes(&project, &format!("data/new_{named}.bin"), &bytes);
         project.until_shown(shown);
     }
+}
+
+/// After `Cargo.toml` changed: cargo has answered and the build scripts have run,
+/// and the project has not taken that in yet.
+#[test]
+fn a_file_saved_before_new_crates_are_taken_in_counts() {
+    const MAIN: &str = "include!(concat!(env!(\"OUT_DIR\"), \"/word.rs\"));\n\nfn main() {\n    println!(\"{WORD}\");\n}\n";
+    const SCRIPT: &str = r#"
+fn main() {
+    println!("cargo:rerun-if-changed=data/word.txt");
+    let word: String = std::fs::read_to_string("data/word.txt").unwrap();
+    let file = std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("word.rs");
+    std::fs::write(file, format!("const WORD: &str = {word:?};\n")).unwrap();
+}
+"#;
+    const NAME: &str = "live-saved-before";
+    let folder: PathBuf = folder_of(NAME);
+    write_all(&folder, &[("Cargo.toml", &manifest(NAME, "")), ("src/main.rs", MAIN), ("build.rs", SCRIPT), ("data/word.txt", "one")]);
+    let open = || {
+        let mut project: Project = Project::open(&options_of(&folder), Some(env!("CARGO_BIN_EXE_rinko").as_ref()), &|_| {}).unwrap();
+        assert!(project.update().mistakes.is_empty());
+        project
+    };
+    let mut project: Project = open();
+    let cargo_toml: PathBuf = folder.join("Cargo.toml");
+    write(&cargo_toml, &(manifest(NAME, "") + "\n[features]\nmore = []\n"));
+    project.file_changed(&cargo_toml).unwrap();
+    assert!(project.has_other_crates());
+    let answer = project.question(Some(env!("CARGO_BIN_EXE_rinko").as_ref())).ask(&|_| {});
+    write(&folder.join("data/word.txt"), "two");
+    project.take_crates(answer).unwrap();
+    assert!(project.update().mistakes.is_empty());
+    assert!(project.is_same_as(&open().start().unwrap()).unwrap());
 }
 
 /// Red when a save is lost in a project that a person opens by a link to its

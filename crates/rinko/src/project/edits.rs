@@ -62,9 +62,13 @@ impl Sources {
             self.take_edit(path, text);
         }
         self.new_bytes.extend(self.loaded.files.new_bytes(|_| true));
+        self.changed_for_scripts().chain(self.answers.changed().map(PathBuf::from)).collect()
+    }
+
+    /// What build scripts watch and have not run for, the newest file of each.
+    pub(super) fn changed_for_scripts(&self) -> impl Iterator<Item = PathBuf> {
         let is_outdated = |script: &&Script| script.watched_time() != script.ran_for;
-        let for_scripts = self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned());
-        for_scripts.chain(self.answers.changed().map(PathBuf::from)).collect()
+        self.prepared.scripts.values().filter(is_outdated).filter_map(|script| script.newest_watched().cloned())
     }
 
     /// Texts that an editor has and the disk has not.

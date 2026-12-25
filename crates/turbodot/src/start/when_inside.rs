@@ -118,7 +118,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
                     self.say_goodbye();
                     event_loop.exit();
                     // Its connection says no more.
-                    self.outer = None;
+                    self.outer_before = self.outer.take();
                 }
                 Told::Message(message) => {
                     self.take_told(event_loop, message);

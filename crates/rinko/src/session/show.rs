@@ -14,12 +14,9 @@ pub fn show(news: News) {
         News::ChangesWait(None) => eprintln!("rinko has read your app: every change shows from now on"),
         News::IsBehind(true) => eprintln!("rinko: your app is not responding. Changes will show once your app responds"),
         News::IsBehind(false) => eprintln!("rinko: your app responds again and has your changes"),
-        News::Changed { functions, milliseconds, shows_at_next_start } => {
-            eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms");
-            if !shows_at_next_start.is_empty() {
-                eprintln!("rinko: your change in {} shows once you start your app again", listed(&shows_at_next_start));
-            }
-        }
+        News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
+        News::ShowsAtNextStart(names) if names.is_empty() => {}
+        News::ShowsAtNextStart(names) => eprintln!("rinko: your change in {} shows once you start your app again", listed(&names)),
         News::StartsAgain { changed, why } => {
             let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };
             eprintln!("rinko starts your app again: {changed}{why}");
@@ -32,8 +29,9 @@ pub fn show(news: News) {
             }
         }
         News::CargoSays(_) | News::Builds { .. } | News::Ended { code: Some(0) } | News::Answered(_) => {}
-        News::Ended { code } => eprintln!("rinko: your app ended{}. Save a change to start your app again.", code.map(|code| format!(" with {code}")).unwrap_or_default()),
+        News::Ended { code: Some(code) } => eprintln!("rinko: your app ended with code {code}"),
+        News::Ended { code: None } => eprintln!("rinko: your app crashed. Save a change to start your app again."),
         News::Failed(why) => eprintln!("rinko: {why}"),
-        News::LostConnection => eprintln!("rinko lost the connection to your app. Save a change to start your app again."),
+        News::LostConnection => eprintln!("rinko lost the connection to your app"),
     }
 }

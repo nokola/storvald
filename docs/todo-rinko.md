@@ -661,6 +661,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   test of more than a minute has failed (row 37). Out of date in the table: row
   11 and 22 (Rinko is in `storvald.exe`, RK25), row 21 (the crates are published
   from the fork, RK27).
+  The user, 2026-12-25: 1 to 6 and 8 to 23 "ok". Of 7, "when an app hangs, the
+  first **Stop** ends only the function that hangs": "hmm. maybe have Stop always
+  stop? and if app hangs, acn we detect and show a window to "Stop not responding
+  function?" or just let it hang and stop all - simpler. thoughts?".
+  - DECIDED with that: **Stop** always stops the app (row 17). TODO.
+  - Proposed: no window, because an app also stands still for a moment while it
+    loads. The line that is there already, "App is not responding", gets a button
+    that ends the function that hangs, with its name, so that a mend goes in and
+    the values stay.
+  - DECIDED (the user, the same night): "stop alone is enough". So no button, and
+    **Stop** no longer asks for the function first. Nothing is lost by it: a saved
+    mend ends a loop of the main thread by itself after 2 s (`stop::Why::
+    ChangeWaits`) and goes in with all values kept.
+  - The shared build folder (row 20) is "good"; it takes 5.2 GB with Storvald, the
+    templates and a test app, and what nobody used for 30 days is deleted.
 
   | # | Decision | Why | Undo by |
   |---|---|---|---|
@@ -928,6 +943,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       what a `LazyLock` or `thread_local!` made its value from, doesn't show, and
       nothing says so. The button **Run again to see your change in …** fits
       (item 30). In work (w4).
+      MENDED 2026-12-25 (w4; `project/once.rs`, `rinko-player/src/too_late.rs`):
+      the button comes and goes with the old code. LATER, nothing is said yet: a
+      thread's function called in a loop (`loop { serve(connect()) }`), thread
+      pools (rayon, tokio), a `OnceLock` in a field, `once_cell`, `lazy_static`.
   45. DECIDED by Claude 2026-12-24, for review: another first value of a `static`
       shows at once, in place of the value it has. A changed C file gives the C
       code's own `static` values their first values again. LATER: a DLL that is
@@ -954,8 +973,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       Worse, found at the same edit: while the source does not compile, the change
       goes in, and the `==` of a type around it only panics, so the open app stops
       for a mistake in the source. For a mistake in a body Rinko waits; for a
-      function of a `#[derive]` that was copied in it did not. Both mended by w1,
-      being tested. From then on 50 random edits of each program here, 100 on
+      function of a `#[derive]` that was copied in it did not. Both MENDED
+      2026-12-25 (w1). From then on 50 random edits of each program here, 100 on
       GitHub (`RINKO_EDITS: 100` in `rinko.yml`, laid in with it).
       Claude first took an `impl Drop` and Rust 1.101 for the cause: the note on
       the run's page ended after 12 lines. It now says what the test stopped with.
@@ -971,14 +990,32 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       Rinko ended the old program after 1 s, before that. **Restart** after an
       update waits for it, so it does not happen there; after a crash of Storvald
       it can. Mend: Rinko waits 3.5 s, and Storvald writes the list as soon as a
-      terminal opens or ends. Written, not tested.
+      terminal opens or ends. MENDED 2026-12-25 (w7).
   50. A program that ends by `std::process::exit(0)`, such as a tool's `--help`:
-      `rinko run` stays there in silence. Found by w5 by hand. P1. Written, its tests run
+      `rinko run` stays there in silence. Found by w5 by hand. P1. MENDED 2026-12-25
       (w5): `rinko run` ends with the program's own code. After a panic or `abort`
       it stays, and a save starts the program again.
   51. A question a number asks about itself (`if c < c { x / c }`, out of a macro):
       Rinko refused the whole function, "attempt to divide by zero". Never a wrong
       answer. Found by w2's made-up programs, mended in the group after `a251d7ad`.
+  53. On Linux and macOS a window's program whose `main` holds a value of a type
+      that changed goes on with a wrong value (item 29). GitHub is red for it since
+      `4db0f44f`, whose tests have such a program. Mend: `other_systems` (w4), alone
+      in the push after the next group.
+  54. An app that prints while it saves at its end could lose what it saves: Rinko
+      had closed its output, and `println!` panicked. MENDED 2026-12-25 (w5).
+  55. An app stopped in the first seconds after its start took 14.6 s to come back:
+      Rinko was killed before it had kept what it built. MENDED 2026-12-25 (w7):
+      0.4 s. LATER: a program that shows no picture inside Storvald (a console
+      program, another engine) is still ended at **Stop** with no time to save.
+  56. `panic!("{foo}")` with one text and nothing else must print the braces before
+      edition 2021; Rinko puts the value in. Found with rustc's own programs.
+      MENDED 2026-12-25 (w2): 2,500 of them pass. LATER: `unreachable!("{foo}")`
+      there; a `todo!("text")` whose panic holds a `String`, a `&str` with rustc.
+  57. LATER, not laid in: the pointer of a `Vec` made once in front of a loop (w2,
+      `loops30.patch`, 15 lines). 200 bodies by index take 0.68 to 0.91 of the
+      time, nothing else changes. 1,660 made-up programs do as rustc's do. Left out
+      because the user said "sounds good" to adding no more there (RK18).
   52. FOR THE USER, 2026-12-25: nothing says which Rust hot reload needs. The user:
       "does that set min rust version automatically if we want hot reload?" No:
       no `Cargo.toml` has a `rust-version`. Rinko is tested with 1.100 to 1.102;
@@ -1007,6 +1044,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   2. The next one: a mistake in a `#[derive]` does not stop the open app (RK23.48),
      **Stop** then **Run** in half a second with all saved, a program that ends
      by `exit` (RK23.50), a list of terminals that outlives a crash (RK23.49).
+     SHIPPED 2026-12-25, with a **Stop** that always stops, Remote Control that stays
+     on (CL75), and "Run again to see your change in …" for a thread's own loop.
      Not in it: new projects that start sooner (RK24.8). One with a window starts
      by a guess and can run wrong code for some seconds. HELD by Claude
      2026-12-25: only right code runs, a longer first start is fine.
@@ -1014,6 +1053,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      Rust, a page, a mistake and its mend, stop and run, tests, start again.
   4. The user works in it for a day; what gets in the way comes here, before
      anything else.
+  5. Storvald's own last 40 commits are saved file by file into a Storvald that
+     runs live (w1, 2026-12-25). After 17 of them: no crash, no old code, no
+     mistake left after a commit, the chat answers each time. In the way:
+     - A mistake told as Rinko's fault: one argument too many or too few says "Rinko
+       can't run a call with 4 arguments of a function with 3"; so do a missing
+       `#[derive(Debug)]` and a `?` in a function without `Result`. In work (w1).
+     - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app
+       again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
+       run at full speed; 12 of the 40 commits touch them. Known, for the user.
+     - While the source does not compile, a save takes 2 to 9 s there. LATER.
   The user, 2026-12-25, on what they use in VS Code every day: "the AI window,
   mostly. and the live reload will be super helpful. I'm not starting some VS code
   projects waiting for running app and fast dev cycle. I'd like to iterate on

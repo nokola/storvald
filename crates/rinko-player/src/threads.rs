@@ -31,19 +31,27 @@ pub fn mark_blocks_in_use(start: usize, block_bytes: usize, blocks: &mut [bool])
     system::own_stack(&mut mark) && system::other_stacks(&mut mark)
 }
 
-/// One of these pieces of code that another thread than this one is in, or will
-/// return into. By the same values as `mark_blocks_in_use`.
+/// Which of these pieces of code another thread than this one is in, or will
+/// return into: `is_found` gets it. By the same values as `mark_blocks_in_use`.
+/// Returns whether it saw every other thread.
 ///
-/// `places`: sorted, none in another.
-pub fn other_thread_in<T: Copy>(places: &[(Range<usize>, T)]) -> Option<T> {
-    let (Some((first, _)), Some((last, _))) = (places.first(), places.last()) else { return None };
+/// `code`: sorted, none in another.
+pub fn find_in(code: &[Range<usize>], is_found: &mut [bool]) -> bool {
+    let (Some(first), Some(last)) = (code.first(), code.last()) else { return true };
     let all: Range<usize> = first.start..last.end;
-    let mut found: Option<T> = None;
     system::other_stacks(&mut |words| {
         for word in words.iter().filter(|word| all.contains(word)) {
-            let place = places.partition_point(|(code, _)| code.start <= *word).checked_sub(1).map(|index| &places[index]);
-            found = found.or(place.filter(|(code, _)| code.contains(word)).map(|(_, what)| *what));
+            if let Some(at) = code.partition_point(|one| one.start <= *word).checked_sub(1).filter(|at| code[*at].contains(word)) {
+                is_found[at] = true;
+            }
         }
-    });
-    found
+    })
+}
+
+/// The first of these pieces of code that another thread can be in. `None` also on
+/// a system where nobody can look.
+pub fn other_thread_in(code: &[Range<usize>]) -> Option<usize> {
+    let mut is_found: Vec<bool> = vec![false; code.len()];
+    find_in(code, &mut is_found);
+    is_found.iter().position(|is_found| *is_found)
 }

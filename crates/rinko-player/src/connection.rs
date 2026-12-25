@@ -13,12 +13,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use std::{env, io, mem, process, thread};
 
+use crate::calls::Placed;
 use crate::encode::{read_frame, write_frame};
 use crate::handles::keep_own_pipes;
 use crate::loader::Program;
-use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, greeting};
-use crate::name::Name;
+use crate::message::{Asked, Change, FileText, FromPlayer, Panic, Target, ToPlayer, WHERE, greeting};
+use crate::name::{Name, NameMap};
 use crate::stop::{PATIENCE, Why};
+use crate::too_late::{self, TooLate};
 use crate::turn;
 use crate::{calls, panics, stop, threads};
 use test_runs::TestRuns;
@@ -60,6 +62,7 @@ struct Shared {
     /// `state` is not what it was.
     news: Condvar,
     tests: TestRuns,
+    too_late: Mutex<TooLate>,
 }
 
 #[derive(Default)]
@@ -115,7 +118,7 @@ impl Player {
         // of the end of the connection only once the last of them ends. The
         // handle that std's `connect` and `accept` give goes to none.
         let from_rinko: Arc<TcpStream> = Arc::new(stream);
-        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(from_rinko.clone()), state: Mutex::default(), news: Condvar::new(), tests: TestRuns::default() }) };
+        let player: Player = Player { shared: Arc::new(Shared { program: Mutex::new(program), to_rinko: Mutex::new(from_rinko.clone()), state: Mutex::default(), news: Condvar::new(), tests: TestRuns::default(), too_late: Mutex::default() }) };
 
         let reporter: Player = player.clone();
         panics::watch(move |panic| reporter.tell(FromPlayer::Panicked(panic)));
@@ -337,13 +340,24 @@ impl Player {
     fn apply(&self, mut change: Change) -> bool {
         let number: u64 = change.number;
         let convert: Vec<String> = mem::take(&mut change.convert);
-        let held_in: Vec<(Range<usize>, Name)> = calls::places_of(&mem::take(&mut change.held));
-        let is_free = || threads::other_thread_in(&held_in).map_or(Ok(()), |why| Err(why.to_string()));
+        let whys: NameMap<Name> = mem::take(&mut change.held).into_iter().map(|one| (one.function, one.why)).collect();
+        let holding: Vec<Placed> = calls::placed_as(|function| whys.contains_key(&function));
+        let held_in: Vec<Range<usize>> = holding.iter().map(Placed::code).collect();
+        let is_free = || threads::other_thread_in(&held_in).map_or(Ok(()), |at| Err(whys[&holding[at].function.name].to_string()));
         if let Err(why) = is_free() {
             self.tell(FromPlayer::ValuesLost { change: number, why });
             return false;
         }
-        let why_not: Option<String> = self.program().apply(change).err();
+        let once: Vec<Target> = mem::take(&mut change.once);
+        let why_not: Option<String> = {
+            let mut program = self.program();
+            let before: Vec<Placed> = too_late::code_of(&once);
+            let why_not: Option<String> = program.apply(change).err();
+            if why_not.is_none() {
+                self.note_too_late(&once, before, &program);
+            }
+            why_not
+        };
         let is_in: bool = why_not.is_none();
         // A thread can have come there meanwhile.
         let kept: Result<(), String> = if is_in { is_free().and_then(|()| self.convert(&convert)) } else { Ok(()) };
@@ -351,6 +365,7 @@ impl Player {
             Ok(()) => FromPlayer::Applied { change: number, why_not },
             Err(why) => FromPlayer::ValuesLost { change: number, why },
         });
+        self.tell_too_late();
         is_in
     }
 
@@ -386,13 +401,17 @@ impl Player {
         code
     }
 
-    fn tell(&self, message: FromPlayer) {
+    pub(crate) fn tell(&self, message: FromPlayer) {
         // When Rinko is gone, `read_messages` notices.
         _ = write_frame(&mut &**self.shared.to_rinko.lock().unwrap_or_else(PoisonError::into_inner), &message);
     }
 
-    fn program(&self) -> MutexGuard<'_, Program> {
+    pub(crate) fn program(&self) -> MutexGuard<'_, Program> {
         self.shared.program.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn too_late(&self) -> MutexGuard<'_, TooLate> {
+        self.shared.too_late.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

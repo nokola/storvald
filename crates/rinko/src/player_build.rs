@@ -8,6 +8,8 @@
 //! So the program is linked twice: first to learn which crates are part of it,
 //! then with a table of all their symbols (`symbols`).
 
+mod shared;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,6 +26,8 @@ use crate::player_source;
 use crate::symbols::{self, Rlib, Symbol};
 use crate::tools::{self, messages, output_telling};
 use crate::written::{self, Stamp};
+use shared::Shared;
+pub(crate) use shared::{FOLDER as SHARED_PLAYERS, old as old_players};
 
 /// What the player is made of.
 #[derive(Clone, Debug, Default)]
@@ -76,6 +80,26 @@ pub struct PlayerBuilt {
     pub steps: Vec<(&'static str, Duration)>,
 }
 
+/// `PlayerBuilt::note`.
+const NOTE: &str = "made-of.txt";
+
+impl PlayerBuilt {
+    /// Where the files of a player are, whether it is built or not.
+    fn in_folder(folder: &Path, name: &str, rustc: &str) -> PlayerBuilt {
+        let program: PathBuf = folder.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+        PlayerBuilt { program, names: folder.join("names.txt"), messages: folder.join("cargo.jsonl"), note: folder.join(NOTE), rustc: rustc.to_string(), steps: Vec::new() }
+    }
+
+    fn folder(&self) -> &Path {
+        self.note.parent().unwrap_or(&self.note)
+    }
+
+    /// Whether it is there, made of this, and no source file of it changed.
+    fn holds(&self, made_of: u64) -> bool {
+        [&self.program, &self.names, &self.messages].iter().all(|file| file.exists()) && written::still_holds(&self.note, made_of)
+    }
+}
+
 /// The player's name in cargo. Another one for each player: cargo puts the
 /// finished programs of all of them into one folder, by their names.
 fn name_of(plan: &PlayerPlan) -> String {
@@ -112,22 +136,30 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     let rustc: String = tools::rustc_version(&plan.folder)?;
     let host: &str = tools::host_of(&rustc)?;
     let player_crate: PathBuf = player_source::folder_in(build_folder.path());
-    let (manifest, source): (String, String) = (manifest(plan, &player_crate), source(plan));
+    let (manifest, source): (String, String) = (manifest(plan, &name_of(plan), &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt { program: file(&plan.name).with_extension(std::env::consts::EXE_EXTENSION), names: file("names.txt"), messages: file("cargo.jsonl"), note: file("made-of.txt"), rustc: rustc.clone(), steps: Vec::new() };
+    let mut built: PlayerBuilt = PlayerBuilt::in_folder(&plan.folder, &plan.name, &rustc);
+    let shared = Shared::of(build_folder.path(), made_of(plan, &rustc, &self::manifest(plan, "", &player_crate), &source)?, &built);
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;
-    let is_there = || [&built.program, &built.names, &built.messages].iter().all(|file| file.exists()) && written::still_holds(&built.note, made_of);
-    if is_there() {
+    if built.holds(made_of) {
         return Ok(built);
     }
     // The one it waited for may have built just this player.
     build_folder.hold()?;
-    if is_there() {
+    if built.holds(made_of) {
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
     _ = fs::remove_file(&built.note);
+    let started: SystemTime = SystemTime::now();
+    let step_started: Instant = Instant::now();
+    // An error: it is built, as if there were none.
+    if let Ok(Some(sources)) = shared.take(&built) {
+        written::note(&built.note, made_of, &sources, started).map_err(|why| format!("can't write `{}`: {why}", built.note.display()))?;
+        built.steps.push(("take the one of another project", step_started.elapsed()));
+        return Ok(built);
+    }
     write_crate(plan, &player_crate)?;
 
     let started: SystemTime = SystemTime::now();
@@ -154,7 +186,11 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     write(&built.messages, output.as_bytes())?;
     time("link the program", step_started);
 
-    written::note(&built.note, made_of, &source_files(&program)?, started).map_err(|why| format!("can't write `{}`: {why}", built.note.display()))?;
+    let mut sources: Vec<PathBuf> = source_files(&program)?;
+    written::note(&built.note, made_of, &sources, started).map_err(|why| format!("can't write `{}`: {why}", built.note.display()))?;
+    sources.retain(|file| !file.starts_with(&plan.folder));
+    // An error costs the next project its time, and nothing else.
+    _ = shared.give(build_folder.path(), &built, &sources, started);
     Ok(built)
 }
 
@@ -166,7 +202,11 @@ pub fn put_player(player: &Path, place: &Path) -> io::Result<()> {
     fs::create_dir_all(place.parent().unwrap_or(place))?;
     // One file for both, where the disk can do that: nobody writes the
     // player's, a new one takes its name.
-    put(player, place, |from, to| fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ())))
+    put(player, place, link_or_copy)
+}
+
+fn link_or_copy(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
 }
 
 /// Puts a program at `place` that runs without Rinko: the player, with this
@@ -187,7 +227,7 @@ pub fn write_tests(file: &Path, changes: Vec<Change>, tests: Vec<NamedTest>) -> 
 
 /// Writes what cargo makes the player of.
 pub fn write_crate(plan: &PlayerPlan, player_crate: &Path) -> Result<(), String> {
-    write(&plan.folder.join("Cargo.toml"), manifest(plan, player_crate).as_bytes())?;
+    write(&plan.folder.join("Cargo.toml"), manifest(plan, &name_of(plan), player_crate).as_bytes())?;
     write(&plan.folder.join("src/main.rs"), source(plan).as_bytes())?;
     player_source::write(player_crate).map_err(|why| format!("can't write `rinko-player`: {why}"))?;
     match &plan.lock {
@@ -197,9 +237,8 @@ pub fn write_crate(plan: &PlayerPlan, player_crate: &Path) -> Result<(), String>
 }
 
 /// `player_crate`: the folder of the `rinko-player` that Rinko brings.
-fn manifest(plan: &PlayerPlan, player_crate: &Path) -> String {
+fn manifest(plan: &PlayerPlan, name: &str, player_crate: &Path) -> String {
     let PlayerPlan { dependencies, extra_tables, player_crate_places, .. } = plan;
-    let name: String = name_of(plan);
     let player_crate: String = format!("path = {:?}", player_crate.display().to_string().replace('\\', "/"));
     let dependencies: String = dependencies.iter().map(|line| format!("{line}\n")).collect();
     let patches: String = player_crate_places.iter().map(|place| format!("\n[patch.{place:?}.rinko-player]\n{player_crate}\n")).collect();

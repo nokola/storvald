@@ -4870,6 +4870,9 @@ Keep a `GuestBox` in the page, `app: GuestBox::new(NAMES.app)`
   goes on as it is.
 - **It ends with your page.** It has three seconds to save. To let it ask
   "Save?" first, call `close()` and wait for `Ended`.
+- **To start it again after `stop()`**, wait for the `GuestEnd` that returns:
+  `has_saved()` before the next one reads what this one saved, `is_over()` before a
+  build writes over its file, or Windows refuses.
 - **A tool may start it** (`cargo run`), and start it again later: the box keeps
   the last picture meanwhile (`Waiting`). WARNING: such a tool must end when its
   standard input does (`Stdio::piped()`), or it stays when your program crashes.

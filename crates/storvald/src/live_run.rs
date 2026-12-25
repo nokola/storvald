@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use rinko_talk::run::{Answer, Ask, News, Question};
 use rinko_talk::{Mistake, MistakeKind, Panic, of_line};
-use turbodot::inside::{Guest, GuestBox, GuestPlace};
+use turbodot::inside::{Guest, GuestBox, GuestEnd, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
 
@@ -41,9 +41,6 @@ const SHOWS_ITSELF_WITHIN: Duration = Duration::from_millis(500);
 /// The same for one that cargo has just built: the system looks through each new
 /// program before its first start.
 const NEW_ONE_SHOWS_ITSELF_WITHIN: Duration = Duration::from_secs(2);
-
-/// A program that leaves what it was sent unanswered for so long hangs.
-const HANGS_AFTER: Duration = Duration::from_millis(500);
 
 /// How far a build is: so many of its steps are done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +110,7 @@ pub struct Said {
     /// The program started again for the last change. `None`: it ran on.
     pub started_again: Option<StartedAgain>,
     /// The functions whose changes since the program started show only at the
-    /// next start, because they ran already: `main`.
+    /// next start: `main`, which ran already, or a thread's loop.
     pub shows_at_next_start: Vec<String>,
     /// Every mistake there is now.
     pub mistakes: Vec<Mistake>,
@@ -155,7 +152,7 @@ impl Heard for Said {
                 self.program_starts();
                 self.started_again = Some(StartedAgain { changed, why });
             }
-            News::Changed { milliseconds, shows_at_next_start, .. } => {
+            News::Changed { milliseconds, .. } => {
                 // Rinko tells of the change right after the start it is the
                 // reason for. When the program lost its values as the change
                 // went in, it told of it before.
@@ -165,8 +162,8 @@ impl Heard for Said {
                 }
                 self.program_starts();
                 self.change_ms = Some(milliseconds);
-                self.shows_at_next_start = shows_at_next_start;
             }
+            News::ShowsAtNextStart(names) => self.shows_at_next_start = names,
             News::ChangesWait(step) => self.changes_wait = step,
             News::IsBehind(is_behind) => self.is_behind = is_behind,
             // What is still wrong is said again after it.
@@ -222,7 +219,6 @@ impl Said {
         self.built = None;
         self.build_log.clear();
         self.change_ms = None;
-        self.shows_at_next_start.clear();
         self.panic = None;
         self.trouble = None;
     }
@@ -234,37 +230,6 @@ fn keep_line(lines: &mut VecDeque<String>, line: String) {
         lines.pop_front();
     }
     lines.push_back(line);
-}
-
-/// Whether the program answers what it is sent: a move of the mouse, a key, a
-/// size.
-///
-/// Needed to tell one that hangs, which "Stop" helps out of the function it
-/// hangs in.
-#[derive(Default)]
-struct Answers {
-    missing_since: Option<Instant>,
-    /// Rinko was asked to end the function that hangs, and the program has not
-    /// answered since.
-    is_stop_asked: bool,
-}
-
-impl Answers {
-    /// Notes whether the program has answered all it was sent until `now`.
-    fn note(&mut self, is_answered: bool, now: Instant) {
-        if is_answered {
-            *self = Answers::default();
-        } else {
-            self.missing_since.get_or_insert(now);
-        }
-    }
-
-    /// Whether "Stop", pressed at `now`, is to end the function the program
-    /// hangs in. Once: a program that does not go on after that is ended.
-    fn takes_stop(&mut self, now: Instant) -> bool {
-        let is_hanging: bool = self.missing_since.is_some_and(|since| now.saturating_duration_since(since) >= HANGS_AFTER);
-        is_hanging && !std::mem::replace(&mut self.is_stop_asked, true)
-    }
 }
 
 /// A project's program that runs live.
@@ -284,11 +249,13 @@ pub struct LiveRun {
     /// `None`: its pane is open, and the person has not run it since
     /// (`is_asleep`).
     program: Option<LiveProgram>,
+    /// The program that "Stop" ended. It may still save what the next one reads as
+    /// it starts, and until it is gone Windows lets cargo build none in its place.
+    pub ending: Option<GuestEnd>,
     waker: Waker,
     /// The program's box in the pane.
     pub app: GuestBox,
     talk: Arc<Talk<Said>>,
-    answers: Answers,
     /// `None`: the person has not asked for them.
     pub tests: Option<LiveTests>,
 }
@@ -298,7 +265,13 @@ impl LiveRun {
     /// or for the person when there is none. `waker` wakes the window when there
     /// is something new to show.
     pub fn new(program: Option<LiveProgram>, project: &Path, waker: Waker) -> LiveRun {
-        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, has_hot_reload: true, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default(), tests: None }
+        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, has_hot_reload: true, program, ending: None, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), tests: None }
+    }
+
+    /// Whether a start has to wait for the end of the program from before.
+    /// `builds_its_file`: cargo does, for a start without hot reload.
+    pub fn waits_for_end(&self, builds_its_file: bool) -> bool {
+        self.ending.as_ref().is_some_and(|end| if builds_its_file { !end.is_over() } else { !end.has_saved() })
     }
 
     /// Whether it starts once it is given a Rinko (`start_with`).
@@ -420,7 +393,6 @@ impl LiveRun {
     }
 
     fn wait_for_rinko(&mut self) {
-        self.answers = Answers::default();
         let version: u64 = self.said().version;
         (self.talk, self.rinko) = (Talk::waiting(version, self.waker.clone()), None);
         self.waker.wake();
@@ -432,7 +404,6 @@ impl LiveRun {
         if self.is_over() {
             return self.wait_for_rinko();
         }
-        self.answers = Answers::default();
         if !self.has_hot_reload {
             // It says at once that it starts, though the old one may take a moment
             // to save.
@@ -447,21 +418,26 @@ impl LiveRun {
         self.talk.tell(|said| {
             said.program_starts();
             said.started_again = None;
+            said.shows_at_next_start.clear();
             said.lines.clear();
         });
         self.talk.ask(&Ask::StartAgain);
     }
 
-    /// Ends the function the program hangs in, and the program goes on. When
-    /// it does not hang, or did not go on after that, ends the program. `ui`:
-    /// that of the run's pane.
+    /// Ends the program, one that hangs too. `ui`: that of the run's pane.
     pub fn stop(&mut self, ui: &mut PageUi) {
-        if self.has_hot_reload && self.answers.takes_stop(Instant::now()) {
-            self.talk.ask(&Ask::Stop);
-            return;
+        self.tell_end();
+        let end: Option<GuestEnd> = self.app.stop(ui);
+        if end.is_some() {
+            self.ending = end;
         }
+    }
+
+    /// Tells Rinko that it is to end, before the program is: it keeps what it
+    /// built, for the next run to start with, while the program still saves.
+    fn tell_end(&self) {
         self.talk.tell(|said| said.is_stopped = true);
-        self.app.stop(ui);
+        self.talk.ask(&Ask::Quit);
     }
 
     /// Moves the program into a window of its own, or back into the pane.
@@ -473,15 +449,15 @@ impl LiveRun {
     /// Shows the program's newest picture. For `Page::before_draw` of its pane.
     pub fn before_draw(&mut self, host: &mut Host<'_, AppState>, gpu: &mut PageGpu<'_>) {
         self.app.before_draw(host, gpu);
-        let is_answered: bool = self.app.guest().is_none_or(|guest| guest.place() != GuestPlace::Inside || guest.messages_not_shown() == 0);
-        self.answers.note(is_answered, Instant::now());
     }
 
     /// Ends the program, as a close of its window would, and Rinko.
-    pub fn end(&mut self) {
-        self.talk.tell(|said| said.is_stopped = true);
-        self.app = GuestBox::new(NAMES.app);
+    ///
+    /// Returns the end of the program, for the next run (`ending`).
+    pub fn end(&mut self) -> Option<GuestEnd> {
+        self.tell_end();
         self.tests = None;
+        std::mem::replace(&mut self.app, GuestBox::new(NAMES.app)).end().or(self.ending.take())
     }
 
     /// Has the project's tests run beside the program from now on, or no more.
@@ -564,7 +540,7 @@ mod tests {
         assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
         let answered: Said = said(&[r#"{"answered":{"is_done":true,"number":7,"text":"ui/a.gogo:1 View"}}"#]);
         assert_eq!((answered.answer, answered.answer_count), (Some(Answer { number: 7, text: "ui/a.gogo:1 View".to_string(), is_done: true }), 1));
-        assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2,"shows_at_next_start":[]}}"#, r#"{"is_behind":true}"#]).is_behind);
+        assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);
         assert_eq!(said(&["Compiling moon", r#"{"new_news":1}"#]).stage, Stage::Prepares(String::new()), "passed over");
     }
 
@@ -596,7 +572,7 @@ mod tests {
     /// after it.
     #[test]
     fn a_change_ends_what_went_wrong_before() {
-        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"changed":{"functions":4,"milliseconds":80.5,"shows_at_next_start":[]}}"#]);
+        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"changed":{"functions":4,"milliseconds":80.5}}"#]);
         assert_eq!((changed.panic, changed.trouble, changed.change_ms), (None, None, Some(80.5)));
         // A page put back as it was changes nothing in the program.
         assert_eq!(said(&[r#"{"failed":"no"}"#, r#"{"mistakes":{"is_held":false,"all":[]}}"#]).trouble, None);
@@ -606,8 +582,8 @@ mod tests {
     /// is still said after the next one, which the program ran on with.
     #[test]
     fn a_start_has_its_reason_until_the_next_change() {
-        const CHANGED: &str = r#"{"changed":{"functions":4,"milliseconds":80.5,"shows_at_next_start":[]}}"#;
-        const NEXT: &str = r#"{"changed":{"functions":1,"milliseconds":3.0,"shows_at_next_start":[]}}"#;
+        const CHANGED: &str = r#"{"changed":{"functions":4,"milliseconds":80.5}}"#;
+        const NEXT: &str = r#"{"changed":{"functions":1,"milliseconds":3.0}}"#;
         let reason = |said: &Said| said.started_again.as_ref().map(|again| (again.changed.join(" "), again.why.clone()));
         // Known before the change goes in: told of the start, then the change.
         let mut before: Said = said(&[CHANGED, r#"{"starts_again":{"changed":["app::Game"],"why":"`Instant` has no `Default`"}}"#]);
@@ -628,33 +604,14 @@ mod tests {
         }
     }
 
-    /// Red when it is still said once the program has started again.
+    /// Red when the change after it ends it, which shows nothing more of `main`.
     #[test]
-    fn a_change_of_main_is_said_until_the_next_start() {
-        const OF_MAIN: &str = r#"{"changed":{"functions":1,"milliseconds":3.0,"shows_at_next_start":["main"]}}"#;
-        for start in [r#"{"started":{"seconds":0.1}}"#, r#"{"starts_again":{"changed":[],"why":"no frames"}}"#] {
-            let mut said: Said = said(&[OF_MAIN]);
-            assert_eq!(said.shows_at_next_start, ["main"]);
-            said.take(start);
-            assert_eq!(said.shows_at_next_start, [""; 0]);
-        }
-    }
-
-    /// Red when "Stop" leaves a program there that hangs outside its own
-    /// functions, or ends one that only took a moment to answer.
-    #[test]
-    fn stop_helps_a_program_that_hangs_once() {
-        let start: Instant = Instant::now();
-        let mut answers = Answers::default();
-        assert!(!answers.takes_stop(start), "it answers");
-        answers = Answers::default();
-        answers.note(false, start);
-        assert!(!answers.takes_stop(start + HANGS_AFTER / 2), "it is about to");
-        answers.note(false, start + HANGS_AFTER);
-        assert!(answers.takes_stop(start + HANGS_AFTER) && !answers.takes_stop(start + HANGS_AFTER * 2));
-        answers.note(true, start + HANGS_AFTER * 3);
-        answers.note(false, start + HANGS_AFTER * 4);
-        assert!(answers.takes_stop(start + HANGS_AFTER * 5), "it went on in between");
+    fn a_change_of_main_is_said_until_rinko_says_otherwise() {
+        const CHANGED: &str = r#"{"changed":{"functions":1,"milliseconds":3.0}}"#;
+        let mut said: Said = said(&[CHANGED, r#"{"shows_at_next_start":["main"]}"#, CHANGED]);
+        assert_eq!(said.shows_at_next_start, ["main"]);
+        said.take(r#"{"shows_at_next_start":[]}"#);
+        assert_eq!(said.shows_at_next_start, [""; 0]);
     }
 
     #[test]

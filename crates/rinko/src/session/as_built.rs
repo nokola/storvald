@@ -7,8 +7,7 @@
 
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, Command, Output, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,13 +16,16 @@ use rinko_talk::run::Answer;
 use rinko_talk::{BUILDS_THE_CRATES, Mistake};
 use serde_json::Value;
 
-use super::{Ask, News, Settings, TIME_TO_SAVE, news_of, read_lines};
+use super::printed::Printed;
+use super::{Ask, News, Settings, TIME_TO_SAVE, news_of};
 use crate::ask::Door;
 use crate::children::{self, Family};
+use crate::player;
 use crate::project::{CargoNews, Opening, mistakes_of_cargo};
 use crate::tools;
 
-/// What `cargo run` ends with when there is a mistake.
+/// What `cargo run` ends with when there is a mistake, and a program that
+/// panicked.
 const NOT_BUILT: i32 = 101;
 
 /// What the program says when it is asked something.
@@ -33,8 +35,8 @@ enum Event {
     Ask(Ask),
     /// The build is over, with these mistakes. An error: cargo did not start.
     Built(Result<Vec<Mistake>, String>),
-    /// The program with this number is over.
-    Ended(u32, Option<i32>),
+    /// The program with this number is over. `None`: nobody knows how.
+    Ended(u32, Option<ExitStatus>),
 }
 
 /// Builds the program and runs it until it ends, or `asks` says `Quit`. Returns
@@ -141,15 +143,16 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
                 self.program = Some(self.start(began.unwrap_or_else(Instant::now)).map_err(|why| format!("can't start cargo: {why}"))?);
                 self.door.program_changed(true);
             }
-            Event::Ended(number, code) if number == self.count && self.program.take().is_some() => {
+            Event::Ended(number, status) if number == self.count && let Some(program) = self.program.take() => {
                 self.door.program_changed(false);
                 if self.ends_until.take().is_some() {
                     self.build();
                     return Ok(None);
                 }
-                (self.on_news)(News::Ended { code });
+                program.printed.wait_for_rest();
+                (self.on_news)(News::Ended { code: status.and_then(player::code_of).filter(|code| *code != NOT_BUILT) });
                 if !self.settings.outlives_program {
-                    return Ok(Some(code.unwrap_or(NOT_BUILT)));
+                    return Ok(Some(status.and_then(|status| status.code()).unwrap_or(NOT_BUILT)));
                 }
             }
             Event::Ended(..) => {}
@@ -157,7 +160,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
             // runs. Who shows it told it to, and it saves what its user made.
             Event::Ask(Ask::StartAgain) => match (&self.program, self.build_began) {
                 (Some(program), _) => {
-                    program.is_heard.store(false, Ordering::Relaxed);
+                    program.printed.stop();
                     self.ends_until = Some(Instant::now() + TIME_TO_SAVE);
                 }
                 (None, Some(_)) => self.is_outdated = true,
@@ -192,24 +195,24 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
         cargo.env("CARGO_BUILD_WARNINGS", "allow");
         cargo.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let (mut child, family) = Family::start(&mut cargo)?;
-        let is_heard: Arc<AtomicBool> = Arc::new(AtomicBool::new(true));
-        read_lines(child.stdout.take(), false, is_heard.clone(), self.on_news.clone());
-        let (on_news, is_wanted): (N, Arc<AtomicBool>) = (self.on_news.clone(), is_heard.clone());
-        let starts = move || if is_wanted.load(Ordering::Relaxed) { on_news(News::Started { seconds: began.elapsed().as_secs_f32() }) };
+        let mut printed = Printed::new();
+        printed.read(child.stdout.take(), false, self.on_news.clone());
+        let (on_news, is_heard) = (self.on_news.clone(), printed.is_heard());
+        let starts = move || if is_heard() { on_news(News::Started { seconds: began.elapsed().as_secs_f32() }) };
         let errors = child.stderr.take().map(|from| ProgramErrors { from: BufReader::new(from), waiting: Vec::new(), starts: Some(starts) });
-        read_lines(errors, true, is_heard.clone(), self.on_news.clone());
-        let program = Program { child: Arc::new(Mutex::new(child)), family, is_heard };
+        printed.read(errors, true, self.on_news.clone());
+        let program = Program { child: Arc::new(Mutex::new(child)), family, printed };
         let (number, events, child): (u32, Sender<Event>, Arc<Mutex<Child>>) = (self.count, self.events.clone(), program.child.clone());
         std::thread::spawn(move || {
-            let code: Option<i32> = loop {
+            let status: Option<ExitStatus> = loop {
                 match child.lock().unwrap().try_wait() {
                     Ok(None) => {}
-                    Ok(Some(status)) => break status.code(),
+                    Ok(Some(status)) => break Some(status),
                     Err(_) => break None,
                 }
                 std::thread::sleep(Duration::from_millis(5));
             };
-            _ = events.send(Event::Ended(number, code));
+            _ = events.send(Event::Ended(number, status));
         });
         Ok(program)
     }
@@ -226,8 +229,7 @@ struct Program {
     /// Shared with the thread that waits for its end.
     child: Arc<Mutex<Child>>,
     family: Family,
-    /// Whether what it prints is told: until another takes its place.
-    is_heard: Arc<AtomicBool>,
+    printed: Printed,
 }
 
 impl Program {
@@ -242,7 +244,7 @@ impl Program {
 
     /// Ends the program, unless it does so by itself within `longest`.
     fn end_within(self, longest: Duration) {
-        self.is_heard.store(false, Ordering::Relaxed);
+        self.printed.stop();
         let asked: Instant = Instant::now();
         while self.runs() && asked.elapsed() < longest {
             std::thread::sleep(Duration::from_millis(5));

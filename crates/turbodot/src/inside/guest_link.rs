@@ -25,8 +25,9 @@ const LOOK_FOR_PROGRAM_EVERY: [Duration; 2] = [Duration::from_millis(2), Duratio
 const LONGEST_HELLO: Duration = Duration::from_secs(3);
 
 /// How long a guest has to save what its user made and end, once it was told
-/// to: then it is killed.
-const LONGEST_GOODBYE: Duration = Duration::from_secs(3);
+/// to: then it is killed. A little longer than the three seconds after which it
+/// ends itself.
+const LONGEST_GOODBYE: Duration = Duration::from_millis(3500);
 
 /// How long the guest's process may take to end after its connection closed,
 /// and after that of the last program it started.
@@ -45,6 +46,10 @@ pub(super) struct Link {
     connection: Mutex<Option<Arc<TcpStream>>>,
     /// `Guest` is gone: the threads end.
     is_dropped: AtomicBool,
+    /// The program that `end` told of it has saved, or is gone.
+    has_saved: AtomicBool,
+    /// `end` is through: nothing of the guest runs any more.
+    is_over: AtomicBool,
     wake: Waker,
 }
 
@@ -108,7 +113,7 @@ impl Link {
     /// Returns why there is no thread for that.
     pub(super) fn start(process: Process, listener: TcpListener, word: String, wake: Waker) -> Result<Arc<Link>, String> {
         let news: News = News { place: GuestPlace::Starting, new_program: None, process_id: None, is_of_another_version: false, way: Way::Textures, pictures: None, next: None, at_rest_since: None, cursor: MouseCursor::Arrow, caret: None, holds_mouse: false };
-        let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), wake });
+        let link: Arc<Link> = Arc::new(Link { news: Mutex::new(news), picture_came: Condvar::new(), process: Mutex::new(process), connection: Mutex::new(None), is_dropped: AtomicBool::new(false), has_saved: AtomicBool::new(false), is_over: AtomicBool::new(false), wake });
         let of_thread: Arc<Link> = link.clone();
         std::thread::Builder::new().name("turbodot-guest".to_string()).spawn(move || of_thread.run(listener, &word)).map_err(|why| format!("no thread for the program: {why}"))?;
         Ok(link)
@@ -126,6 +131,16 @@ impl Link {
         self.connection.lock().unwrap().as_ref().is_some_and(|connection| connection.shutdown(Shutdown::Write).is_ok())
     }
 
+    /// See `GuestEnd::has_saved`.
+    pub(super) fn has_saved(&self) -> bool {
+        self.has_saved.load(Ordering::Relaxed)
+    }
+
+    /// See `GuestEnd::is_over`.
+    pub(super) fn is_over(&self) -> bool {
+        self.is_over.load(Ordering::Relaxed)
+    }
+
     /// Ends the guest: the program inside hears the end of the connection as the
     /// end of this program, and has its time to save. Then its process is
     /// killed, if it goes on.
@@ -137,21 +152,30 @@ impl Link {
         }
         let link: Arc<Link> = self.clone();
         let end = move || {
-            if !is_told {
-                return link.process.lock().unwrap().wait();
-            }
             let start: Instant = Instant::now();
-            while link.connection.lock().unwrap().is_some() && start.elapsed() < LONGEST_GOODBYE {
+            while is_told && link.connection.lock().unwrap().is_some() && start.elapsed() < LONGEST_GOODBYE {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            if link.exit_code_within(LONGEST_END).is_none() {
+            // Also one of an older TurboDot, which doesn't say `Saved`.
+            link.note_end(&link.has_saved);
+            if !is_told || link.exit_code_within(LONGEST_END).is_none() {
                 let mut process = link.process.lock().unwrap();
                 process.kill();
                 process.wait();
             }
+            link.note_end(&link.is_over);
         };
         // With no thread to be had, the program inside still ends by itself.
-        let _ = std::thread::Builder::new().name("turbodot-guest-end".to_string()).spawn(end);
+        if std::thread::Builder::new().name("turbodot-guest-end".to_string()).spawn(end).is_err() {
+            self.note_end(&self.has_saved);
+            self.note_end(&self.is_over);
+        }
+    }
+
+    /// `flag`: how far the end is now.
+    fn note_end(&self, flag: &AtomicBool) {
+        flag.store(true, Ordering::Relaxed);
+        self.wake.wake();
     }
 
     /// Waits until the process has ended, `longest` at most.
@@ -237,8 +261,10 @@ impl Link {
         self.wake.wake();
         let mut line: Vec<u8> = Vec::new();
         while let Some(message) = read_message(&mut from_program, &mut line) {
-            if !self.is_dropped.load(Ordering::Relaxed) {
-                self.hear(message, &to_program);
+            match message {
+                FromGuest::Saved => self.note_end(&self.has_saved),
+                message if !self.is_dropped.load(Ordering::Relaxed) => self.hear(message, &to_program),
+                _ => {}
             }
         }
         self.process.lock().unwrap().set_ends_with_us(true);
@@ -247,7 +273,7 @@ impl Link {
 
     fn hear(&self, message: FromGuest, to_program: &Sender<ToGuest>) {
         match message {
-            FromGuest::Hello { .. } => return,
+            FromGuest::Hello { .. } | FromGuest::Saved => return,
             FromGuest::Drawn(drawn) => return self.picture_drawn(drawn, to_program),
             FromGuest::CannotOpen { set, why } => {
                 let mut news: MutexGuard<'_, News> = self.news();

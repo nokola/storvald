@@ -71,9 +71,9 @@ pub enum GuestPlace {
 /// its own if that one was.
 ///
 /// Dropped, it ends the guest, as closing its window would, with no question to
-/// its user (`close` asks). A guest that has not ended after three seconds is
-/// killed, and so is a command that goes on without its program. The end of
-/// this program ends the guest too.
+/// its user (`close` asks). It has three seconds to save and end. Then it is
+/// killed, and so is a command that goes on without its program. The end of this
+/// program ends the guest too.
 ///
 /// WARNING: a command that starts its program again must end when its standard
 /// input does (`Stdio::piped()`): nothing else tells it that this program is
@@ -513,6 +513,13 @@ impl Guest {
         self.link.end_program()
     }
 
+    /// Ends the guest, as a drop of it does.
+    ///
+    /// Returns what tells when it is gone: the program inside may still save.
+    pub fn end(self) -> GuestEnd {
+        GuestEnd(self.link.clone())
+    }
+
     /// Moves the guest into a window of its own. It goes on as it is.
     pub fn detach(&mut self) {
         self.let_guest_come_to_front();
@@ -573,6 +580,27 @@ impl Guest {
             // SAFETY: a number is handed over; a refusal changes nothing.
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(process_id) };
         }
+    }
+}
+
+/// Tells when a guest is gone that was told to end (`Guest::end`).
+///
+/// Needed by who builds the guest's program anew: Windows lets nobody write over
+/// the file of a program that runs.
+#[derive(Clone)]
+pub struct GuestEnd(Arc<Link>);
+
+impl GuestEnd {
+    /// Whether it has saved what its user made: another one can start that reads
+    /// it. The guest's waker wakes this program when that comes true.
+    pub fn has_saved(&self) -> bool {
+        self.0.has_saved()
+    }
+
+    /// Whether nothing of it runs any more, a few seconds after the end began at
+    /// the latest. The waker wakes this program for that too.
+    pub fn is_over(&self) -> bool {
+        self.0.is_over()
     }
 }
 

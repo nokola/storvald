@@ -11,15 +11,22 @@
 //!   <words>` write them into the other file, and
 //!   `!runs <file>` start that program, as Rinko starts the project's.
 //!   `!connects <version>` is a program of the project's that says it was built
-//!   with that version of `turbodot::inside`.
+//!   with that version of `turbodot::inside`. `!saves <ms> <more ms>` is one of
+//!   this version: told to end, it takes so long to save, and so much longer until
+//!   it is gone. It has `saved` and `gone` written into the other file.
 //! - `rinko-hears.txt`: what it was started with after `rinko`, what it is told, and `end`
 //!   when it is told no more.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+
+/// Held while a program of the project's runs that has something to save: Rinko
+/// ends after it.
+static SAVES: Mutex<()> = Mutex::new(());
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(2).collect();
@@ -42,6 +49,7 @@ fn main() {
             hear(&line);
         }
         hear("end");
+        drop(SAVES.lock());
         std::process::exit(0);
     });
     let mut said: usize = 0;
@@ -59,7 +67,21 @@ fn main() {
                 }
                 Some(("!hears", words)) => hears_too(words),
                 Some(("!runs", file)) => program = Some(Command::new(file).spawn().expect("the program starts")),
-                Some(("!connects", version)) => connect(version),
+                // Until Storvald has read it.
+                Some(("!connects", version)) => _ = BufReader::new(connect(version)).read_line(&mut String::new()),
+                Some(("!saves", times)) => {
+                    let (mut program, hears): (TcpStream, _) = (connect("1"), hears_too.clone());
+                    let [to_save, to_end]: [Duration; 2] = times.split(' ').map(|ms| Duration::from_millis(ms.parse().expect("a number"))).collect::<Vec<Duration>>().try_into().expect("two");
+                    std::thread::spawn(move || {
+                        let _until_gone: MutexGuard<'_, ()> = SAVES.lock().expect("one at a time");
+                        BufReader::new(&program).lines().for_each(drop);
+                        std::thread::sleep(to_save);
+                        hears("saved");
+                        writeln!(program, "\"Saved\"").expect("Storvald hears it");
+                        std::thread::sleep(to_end);
+                        hears("gone");
+                    });
+                }
                 _ => println!("{line}"),
             }
         }
@@ -71,12 +93,12 @@ fn main() {
     }
 }
 
-/// Says hello to Storvald, as a program that starts inside it does.
-fn connect(version: &str) {
+/// Says hello to Storvald, as a program that starts inside it does. Returns the
+/// connection.
+fn connect(version: &str) -> TcpStream {
     let address: String = std::env::var("TURBODOT_INSIDE").expect("Storvald says where it listens");
     let (port, word) = address.split_once(':').expect("a port and a word");
     let mut storvald: TcpStream = TcpStream::connect(("127.0.0.1", port.parse::<u16>().expect("a number"))).expect("Storvald listens");
     writeln!(storvald, "{{\"Hello\":{{\"word\":\"{word}\",\"version\":{version},\"process_id\":1}}}}").expect("Storvald hears it");
-    // Until Storvald has read it.
-    let _ = std::io::BufReader::new(storvald).read_line(&mut String::new());
+    storvald
 }

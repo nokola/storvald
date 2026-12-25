@@ -18,7 +18,8 @@ pub struct Failed {
     /// nearest one of the project that needs it.
     pub place: Option<DefWithBodyId>,
     pub is_live: bool,
-    /// Whether the player goes on with an older version.
+    /// Whether the player goes on with an older version: its own, or a copy that is
+    /// in others.
     pub has_old: bool,
     /// Whether the code needs it that the source has now. Else only an older
     /// version of something does, and the source may have it no more.

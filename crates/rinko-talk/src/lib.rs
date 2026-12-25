@@ -14,7 +14,7 @@ pub mod test;
 /// The step that can take minutes.
 pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 
-/// `{"changed":{"functions":1,"milliseconds":3.2,"shows_at_next_start":[]}}`: one object with one key.
+/// `{"changed":{"functions":1,"milliseconds":3.2}}`: one object with one key.
 pub fn line_of(said: &impl Serialize) -> String {
     serde_json::to_string(said).expect("texts, numbers and lists")
 }

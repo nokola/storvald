@@ -241,6 +241,37 @@ fn until_read_without_a_start(live: &Live) {
     });
 }
 
+/// Red when a program that is stopped and run again at once waits until the whole
+/// project is read: the session before kept what it built only once its program
+/// had saved and was gone.
+#[test]
+fn a_program_that_is_run_again_while_the_one_before_saves_runs_at_once() {
+    const NOTES: &str = r#"
+struct Notes;
+
+impl window::App for Notes {
+    fn frame(&mut self) {}
+}
+
+fn main() {
+    println!("run = NOW");
+    window::start(Notes);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+}
+"#;
+    let project = "live-right-away";
+    // Another program than the last time this test ran.
+    let source: String = NOTES.replace("NOW", &format!("{}", std::time::UNIX_EPOCH.elapsed().unwrap().as_millis()));
+    let first = Live::start_in_window(project, &source);
+    first.until_printed("run = ");
+    first.asks.send(Ask::Quit).unwrap();
+    // A process of its own takes longer to come to this.
+    std::thread::sleep(Duration::from_millis(100));
+    let live = Live::begin(project, &source, "window = { path = \"../live-window\" }\n");
+    assert!(runs_at_once(&live));
+    until_read_without_a_start(&live);
+}
+
 /// Red when Rinko takes what it writes itself for an edit: it would keep the
 /// program again and again.
 #[test]

@@ -159,6 +159,13 @@ thread_local! {
     static COPIES: Cell<*mut Copies> = const { Cell::new(std::ptr::null_mut()) };
 }
 
+/// Whether this thread has used the `#[thread_local]` static with its descriptor
+/// at this address.
+pub fn has_copy(about: usize) -> bool {
+    // SAFETY: only this thread has the map, and the borrow ends here.
+    !COPIES.get().is_null() && unsafe { (*COPIES.get()).contains_key(&about) }
+}
+
 /// This thread's copy of a `#[thread_local]` static. `about`: its size, its
 /// alignment, and the `extern "C" fn(*mut u8)` that fills a new copy.
 ///

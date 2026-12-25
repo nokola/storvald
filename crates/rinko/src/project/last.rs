@@ -89,6 +89,7 @@ impl Last {
     /// a program does its work once and ends, often before the project is read:
     /// the person would see what the old code does, and it would be done.
     pub fn find(options: &Options) -> Option<Last> {
+        kept::wait_for_writer(options);
         let OnDisk { maker, start, texts, beside } = kept::read(options, KIND)?;
         let still_runs: bool = maker == kept::maker_of(options) && Stamp::of(start.player()) == Some(start.built);
         let texts: LiveTexts = texts.into_iter().map(|(path, text)| (path.into(), text)).collect();

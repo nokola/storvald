@@ -342,9 +342,10 @@ impl Page<AppState> for ShellPage {
 
     /// Follows Storvald's own sources once they are found among the open
     /// projects, says which programs the PC lacks, shows what the sources'
-    /// build, or the look for a new version, did since the last frame, hears again the chats a keeper ran while
-    /// Storvald restarted, writes the rules again when another set is in
-    /// use, and the zoom levels once the wheel rests.
+    /// build, or the look for a new version, did since the last frame, hears
+    /// again the chats a keeper ran while Storvald restarted, turns Remote
+    /// Control on again where the person left it on, writes the rules again when
+    /// another set is in use, and the zoom levels once the wheel rests.
     fn frame(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
         self.tabs_zoom.apply(host.ui, &host.app.settings.zoom, &[NAMES.tabs.node()]);
         host.app.write_zoom_in_time(dt_sec);
@@ -373,6 +374,7 @@ impl Page<AppState> for ShellPage {
             }
         }
         host.app.hear_kept_chats();
+        host.app.turn_remote_control_on();
         // Rules taken from GitHub, or taken back: a session started in an
         // editor gets them too, at its start.
         let set_version: u64 = SETS.version();

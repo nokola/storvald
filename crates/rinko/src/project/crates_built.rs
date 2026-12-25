@@ -3,11 +3,11 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
 use rinko_talk::BUILDS_THE_CRATES;
+use serde_json::Value;
 
 use super::answers::Answers;
 use super::crates::Crates;
@@ -55,20 +55,24 @@ pub fn build_ahead(options: &Options, skipper: &Path, on_step: OnStep<'_>) -> Re
     if are_answers_new { answers.keep(&metadata.rinko_folder(), options) } else { Ok(()) }
 }
 
-/// An error where cargo would write another `Cargo.lock` over the one there is.
-fn check_lock(options: &Options, rust: &str, on_step: OnStep<'_>) -> Result<(), String> {
-    let mut asked: Command = metadata::cargo("metadata", options);
-    asked.args(["--format-version", "1", "--locked", "--filter-platform", tools::host_of(rust)?]);
-    let output: Output = tools::run_telling(&mut asked, &|news| if news.is_progress() { on_step(Opening::Cargo(news)) })?;
-    // Any other failure comes again at the next call of cargo, which tells it.
-    if output.status.success() || !String::from_utf8_lossy(&output.stderr).contains("--locked") {
-        return Ok(());
+/// `CargoSaid::ask`, but an error where cargo would write another `Cargo.lock`
+/// over the one there is.
+fn ask_and_keep_lock(options: &Options, last: Option<&CargoSaid>, on_step: OnStep<'_>) -> Result<(CargoSaid, Value), String> {
+    const LOCKED: &str = "--locked";
+    let mut locked: Options = options.clone();
+    if !locked.cargo_args.iter().any(|arg| arg == LOCKED) {
+        locked.cargo_args.push(LOCKED.to_owned());
+    }
+    // Its error for a project without a lock is for nobody.
+    let answer = CargoSaid::ask(&locked, last, &|news| if news.is_progress() { on_step(Opening::Cargo(news)) });
+    if !answer.as_ref().is_err_and(|why| why.contains(LOCKED)) {
+        return answer;
     }
     let manifest: Vec<u8> = metadata::output_of(metadata::cargo("locate-project", options).args(["--workspace", "--message-format", "plain"]))?;
     let lock: PathBuf = Path::new(String::from_utf8_lossy(&manifest).trim()).with_file_name("Cargo.lock");
     match lock.exists() {
         true => Err(format!("`{}` does not fit `Cargo.toml` any more. Cargo updates it when you run your app", lock.display())),
-        false => Ok(()),
+        false => CargoSaid::ask(options, last, &|news| on_step(Opening::Cargo(news))),
     }
 }
 
@@ -88,7 +92,7 @@ impl CratesBuilt {
 }
 
 impl<P> CratesBuilt<P> {
-    /// `keeps_lock`: see `check_lock`. `prepare`: comes after the player.
+    /// `keeps_lock`: see `ask_and_keep_lock`. `prepare`: comes after the player.
     fn make_with(options: &Options, keeps_lock: bool, on_step: OnStep<'_>, prepare: impl FnOnce(&Metadata, &PlayerBuilt, &BuildFolder<'_>) -> Result<P, String>) -> Result<CratesBuilt<P>, String> {
         on_step(Opening::Step(CHECKS_THE_CRATES));
         let started: SystemTime = SystemTime::now();
@@ -99,10 +103,11 @@ impl<P> CratesBuilt<P> {
         let (metadata, mut answers, said, before) = match last {
             Some(last) if !are_answers_new => (Metadata::of(&last.said, options)?, last, None, None),
             last => {
-                if keeps_lock {
-                    check_lock(options, &rust, on_step)?;
-                }
-                let (said, all) = CargoSaid::ask(options, last.as_ref().map(|last| &last.said), &|news| on_step(Opening::Cargo(news)))?;
+                let last_said: Option<&CargoSaid> = last.as_ref().map(|last| &last.said);
+                let (said, all) = match keeps_lock {
+                    true => ask_and_keep_lock(options, last_said, on_step)?,
+                    false => CargoSaid::ask(options, last_said, &|news| on_step(Opening::Cargo(news)))?,
+                };
                 let metadata: Metadata = Metadata::of(&said, options)?;
                 let answers: Answers = Answers::new(options, said, &metadata, started);
                 (metadata, answers, Some(all), last)

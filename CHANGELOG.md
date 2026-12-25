@@ -17,13 +17,16 @@ What changed in Storvald for the people who use it, newest first.
   goes on with the new code and the values it had. A `.gogo` page changes as you
   type. A TurboDot app runs in a pane, any other program beside Storvald. A
   mistake's file opens beside your app, and the pane says why the app had to
-  start again. Add a case to an enum,
+  start again. It has three seconds to save first. Change code that your app is
+  past, or still in, such as a thread's own loop, and **Run again to see your
+  change** says so. Add a case to an enum,
   and your app runs on while the pane names the lines that still need code for
   that case. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
   built. New pictures and changed ones show too. The middle of the pane
   says how far a start is, and why the app stopped; the line under **Working
-  on** says it in a word or two. A new app or game made with TurboDot runs live
+  on** says it in a word or two. Press **Stop**, then **Run**, and your app
+  starts as soon as it has saved. A new app or game made with TurboDot runs live
   from the start, beside Claude's chat. After you open Storvald again the tab is
   there, with **Run** in it. What your app needs is built from the moment you
   open the project. **Tests**
@@ -50,7 +53,9 @@ What changed in Storvald for the people who use it, newest first.
   answers, how full its memory of the chat is and how many agents work in the
   background. Press the model to pick another one or how hard it thinks,
   **Context** to compact the conversation, **Agents** to see what each does and
-  to stop one. It turns **Remote Control** on too.
+  to stop one. It turns **Remote Control** on too, and that stays on: your phone
+  reaches the chat with its tab closed, and again after Storvald was closed and
+  opened.
 - **A screen reader** (Narrator, NVDA, VoiceOver) reads Storvald's pages,
   your files and Claude's replies, and presses what is on them. It says each
   reply and each question of Claude's as it comes. Tab goes to the links in a
@@ -108,7 +113,8 @@ What changed in Storvald for the people who use it, newest first.
   **Build**.
 - **Claude Code** in a chat or a terminal: sessions by project under
   **Working on**, Claude's questions as buttons.
-- **Terminals** beside your files. They come back at the next start.
+- **Terminals** beside your files. They come back at the next start, also after a
+  crash. Open Storvald within a minute of one, and what ran in them still runs.
 - **Files**: the keys you know from VS Code, colors for 24 languages, many
   carets. Files save by themselves, and typing not saved yet survives a
   restart.

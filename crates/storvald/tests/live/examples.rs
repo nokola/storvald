@@ -83,7 +83,9 @@ fn example_folder(name: &str) -> PathBuf {
     write(&manifest, read(&manifest).replace("\"../../crates/", &format!("\"{crates}/")));
     let of_all: String = read("Cargo.toml");
     let members: &str = of_all.lines().find(|line| line.starts_with("members = ")).expect("the repository is a workspace");
-    write("Cargo.toml", of_all.replace(members, &format!("members = [\"examples/{name}\"]")));
+    // It names folders that are not in the copy.
+    let built_first: &str = of_all.lines().find(|line| line.starts_with("default-members = ")).unwrap_or_default();
+    write("Cargo.toml", of_all.replace(members, &format!("members = [\"examples/{name}\"]")).replace(built_first, ""));
     write("Cargo.lock", read("Cargo.lock"));
     folder
 }

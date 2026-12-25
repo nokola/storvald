@@ -230,6 +230,10 @@ impl KnownFunction {
 }
 
 impl Placed {
+    pub fn kind(&self) -> DataKind {
+        self.message.kind
+    }
+
     /// As Rinko sent it.
     pub fn whole(&self) -> Data {
         let mut data: Data = self.message.clone();

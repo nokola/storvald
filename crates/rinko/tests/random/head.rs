@@ -217,6 +217,24 @@ fn show_moves(run: fn(u32)) {
     }
 }
 
+fn rows_of(count: u32) -> Vec<[u32; 3]> {
+    (0..count).map(|one| [one, one * 7 + 1, 5]).collect()
+}
+
+/// Gets the list, and drops it.
+fn last_of(mut rows: Vec<[u32; 3]>) -> u32 {
+    rows.pop().map_or(9, |last| last[1] % 100)
+}
+
+fn show_items(run: fn(usize, usize) -> u32) {
+    for at in 0..4 {
+        for near in [0, 1, 2, 4] {
+            let result = std::panic::catch_unwind(|| run(at, near));
+            println!("{at} {near} {:?}", result.ok());
+        }
+    }
+}
+
 fn show_numbers(run: fn(i64) -> String) {
     for x in [0, 1, 2, 3, 5, 8, 9, 20, 31, 40, 64, 100, 126, 127, 128, 200, 255, 256, 32767, 65535, 1 << 31, (1 << 32) - 2, i64::MAX, -1, -2, -5, -9, -100, -128, -129, -32768, i64::MIN] {
         println!("{x} {:?}", std::panic::catch_unwind(|| run(x)).ok());

@@ -445,18 +445,19 @@ fn the_pane_follows_the_run_and_ends_it() {
     wait(&mut program, |program| live(program).source_of(LIVE.printed) == Some("Hello from the moon"));
     wait(&mut program, |program| !shows(program, LIVE.room) && live_rect(program, LIVE.printed).h > Epx(400.0));
 
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
     wait_for_now(&mut program, "App updated in 12 ms");
     assert!(!shows(&program, LIVE.why_again));
     rinko.say(STARTS_AGAIN);
-    rinko.say(r#"{"changed":{"functions":2,"milliseconds":80.0,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":2,"milliseconds":80.0}}"#);
     wait_for_now(&mut program, "App restarted in 80 ms");
     let why: &str = "App restarted because `moon::Star` changed and Rinko couldn't keep the app's values: `since` of `moon::Star`, which the program holds in `moon::Sky`: `std::time::Instant` has no `Default`.";
     assert!(shows(&program, LIVE.why_again) && live(&program).source_of(LIVE.why_again) == Some(why), "{:?}", live(&program).source_of(LIVE.why_again));
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
     wait_for_now(&mut program, "App updated in 7 ms");
     assert!(!shows(&program, LIVE.why_again), "the app ran on with this one");
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":8.0,"shows_at_next_start":["main"]}}"#);
+    rinko.say(r#"{"shows_at_next_start":["main"]}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":8.0}}"#);
     wait_for_now(&mut program, "App updated in 8 ms");
     // This one has no window: the button stands over its output.
     assert_eq!((shows(&program, LIVE.output_run_again), live(&program).text_of(LIVE.output_run_again)), (true, Some("Run again to see your change in `main`")));
@@ -801,6 +802,46 @@ fn an_app_runs_without_hot_reload_until_it_is_switched_on() {
     wait(&mut program, |_| runs(&rinko) == [WITH, WITHOUT, WITHOUT, WITH, WITHOUT]);
 }
 
+/// What a Rinko and its app heard, whose app takes a moment to save and two
+/// seconds more to end, when `run_again` ended that app and ran it again.
+fn ended_and_run_again(name: &str, has_hot_reload: bool, run_again: impl Fn(&mut Program<AppState>)) -> Vec<String> {
+    let place: Place = Place::new(name, &["notes.md"]);
+    let rinko: FakeRinko = FakeRinko::on(&place);
+    let mut program: Program<AppState> = place.start();
+    program.app_mut().set_hot_reload(&place.folder, has_hot_reload).expect("the settings can be written");
+    run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    rinko.say("!saves 300 2000");
+    wait(&mut program, |program| place_of(program) == Some(GuestPlace::Inside));
+    std::fs::remove_file(&rinko.says).expect("it is there");
+    run_again(&mut program);
+    assert_eq!((now(&program).as_str(), tool(&program)), ("Starting your app…", "Stop"));
+    wait(&mut program, |_| rinko.heard().iter().filter(|line| line.starts_with("run ")).count() == 2);
+    rinko.heard().into_iter().filter(|line| line != "end").collect()
+}
+
+/// Red when an app starts while the one of before still saves, because it reads
+/// what was there before and what the person did is lost. Red too when it waits
+/// longer than that for nothing: with hot reload nobody writes over the app's file.
+#[test]
+fn a_run_right_after_stop_waits_until_the_app_has_saved() {
+    let stop_and_run = |program: &mut Program<AppState>| {
+        press_stop(program);
+        press(program, LIVE.run_or_stop);
+    };
+    const RUN: &str = "run --talk <folder> --bin moon";
+    const WITHOUT: &str = "run --talk <folder> --bin moon --no-reload";
+    // Told at once: it keeps what it built while the app saves.
+    const QUIT: &str = "\"quit\"";
+    assert_eq!(ended_and_run_again("live_saves", true, stop_and_run), [RUN, QUIT, "saved", RUN]);
+    assert_eq!(ended_and_run_again("live_saves_built", false, stop_and_run), [WITHOUT, QUIT, "saved", "gone", WITHOUT]);
+    let close_and_run = |program: &mut Program<AppState>| {
+        close_live_pane(program);
+        run_live(program);
+    };
+    assert_eq!(ended_and_run_again("live_saves_closed", true, close_and_run), [RUN, QUIT, "saved", RUN]);
+}
+
 /// Red when the offer to run it again is where the program's window would be.
 #[test]
 fn a_program_with_no_window_is_run_again_over_its_output() {
@@ -833,7 +874,7 @@ fn a_run_goes_on_behind_another_tab_and_ends_with_its_project() {
     let run = program.app().live_run(&place.folder).expect("it runs");
     program.tap(SHELL.home, 40.0);
     frame(&mut program);
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":7.0}}"#);
     wait(&mut program, |_| run.borrow().said().change_ms.is_some());
     let tab: NodeId = program.ui().rows(SHELL.projects)[0];
     program.tap(tab, 50.0);
@@ -1071,15 +1112,16 @@ fn a_program_shows_in_the_pane_and_hears_the_mouse_and_the_keys() {
     drawn.save("typed", is_at_rest);
 
     drawn.press(LIVE.size.radios()[1]);
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
     drawn.save("phone", |program| now(program) == "App updated in 12 ms" && is_at_rest(program));
     drawn.press(LIVE.size.radios()[0]);
     rinko.say(STARTS_AGAIN);
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
     drawn.save("started_again", |program| shows(program, LIVE.why_again) && is_at_rest(program));
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3,"shows_at_next_start":["main"]}}"#);
+    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3}}"#);
+    rinko.say(r#"{"shows_at_next_start":["main"]}"#);
     drawn.save("run_again", |program| shows(program, LIVE.run_again) && is_at_rest(program));
-    rinko.say(r#"{"changed":{"functions":1,"milliseconds":12.3,"shows_at_next_start":[]}}"#);
+    rinko.say(r#"{"shows_at_next_start":[]}"#);
 
     rinko.say(&mistake(&as_rinko_names(&place, "src/main.rs"), 2, "expected `u32`, found `&str`", true));
     drawn.save("mistakes", |program| shows(program, LIVE.held) && is_at_rest(program));

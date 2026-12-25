@@ -83,6 +83,10 @@ fn a_start_after_it_builds_no_crate() {
     drop(run.stdin.take());
     lines.for_each(drop);
     run.wait().unwrap();
+    // `build` left nothing to check either.
+    let said: String = std::fs::read_to_string(folder.join("target/rinko/player/build-ahead/scripts-cargo.jsonl")).unwrap();
+    let of_engine: Vec<&str> = said.lines().filter(|line| line.contains("compiler-artifact") && line.contains("\"name\":\"engine\"")).collect();
+    assert!(!of_engine.is_empty() && of_engine.iter().all(|line| line.contains("\"fresh\":true")), "{of_engine:#?}");
 }
 
 #[test]

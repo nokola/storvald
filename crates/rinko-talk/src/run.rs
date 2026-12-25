@@ -28,10 +28,13 @@ pub enum News {
     /// Whether the program has not put in what was sent to it a while ago: it
     /// stands still. `false`: it has, after that.
     IsBehind(bool),
-    /// The running program has new code. `shows_at_next_start`: what it can't
-    /// show of all changes since it started, by names in the source, because that
-    /// code ran once: `main`, `Game::new`.
-    Changed { functions: usize, milliseconds: f32, shows_at_next_start: Vec<String> },
+    /// The running program has new code.
+    Changed { functions: usize, milliseconds: f32 },
+    /// What the running program can't show of the changes since its start, by
+    /// names in the source: `main`, `Game::new`. It ran that code already, or a
+    /// thread is still in the old one. Told when it changes: none when the program
+    /// starts again, and fewer when the thread leaves that code.
+    ShowsAtNextStart(Vec<String>),
     /// The program starts again, because an edit changed these types and it
     /// can't keep its values of them. `why`: names in backticks, no full stop.
     StartsAgain { changed: Vec<String>, why: String },
@@ -46,7 +49,8 @@ pub enum News {
     /// A line the program printed.
     Printed { line: String, is_error: bool },
     Panicked(Panic),
-    /// The program is over. `None`: it crashed or was ended.
+    /// The program is over, and all that it printed is told. `None`: it panicked,
+    /// crashed or was ended.
     Ended { code: Option<i32> },
     /// Something went wrong that is no mistake in the source.
     Failed(String),
@@ -106,7 +110,8 @@ mod tests {
     #[test]
     fn a_line_is_one_object_with_one_key() {
         assert_eq!(line_of(&News::Printed { line: "a\nb".into(), is_error: false }), r#"{"printed":{"line":"a\nb","is_error":false}}"#);
-        assert_eq!(line_of(&News::Changed { functions: 1, milliseconds: 3.2, shows_at_next_start: vec!["main".into()] }), r#"{"changed":{"functions":1,"milliseconds":3.2,"shows_at_next_start":["main"]}}"#);
+        assert_eq!(line_of(&News::Changed { functions: 1, milliseconds: 3.2 }), r#"{"changed":{"functions":1,"milliseconds":3.2}}"#);
+        assert_eq!(line_of(&News::ShowsAtNextStart(vec!["main".into()])), r#"{"shows_at_next_start":["main"]}"#);
         assert_eq!(of_line(r#"{"set_text":{"file":"src/main.rs","text":"fn main() {}\n"}}"#), Some(Ask::SetText { file: "src/main.rs".into(), text: "fn main() {}\n".into() }));
         let question = Question { number: 7, words: vec!["at".to_string(), "120,300".to_string()], folder: "/moon".to_string() };
         assert_eq!(of_line(r#"{"ask":{"number":7,"words":["at","120,300"],"folder":"/moon"}}"#), Some(Ask::Question(question)));

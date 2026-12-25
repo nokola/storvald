@@ -1,9 +1,11 @@
-//! Work of the kinds a project's own code does. Prints how long each took, the
-//! best of many times, so that a busy PC changes little, and what came out.
+//! Work of the kinds a project's own code does. `main` does what it is told, and
+//! answers with how long it took and what came out.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::hint::black_box;
+use std::io::{BufRead, BufReader, Write as _};
+use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
@@ -86,7 +88,7 @@ fn chain() -> u64 {
     (0..20_000u64).map(|x| x * 3).filter(|x| x % 2 == 0).zip(1..).map(|(x, at): (u64, u64)| x ^ at).take_while(|x| *x < 1 << 40).sum()
 }
 
-fn words() -> usize {
+fn words_counted() -> usize {
     let text: String = "the star falls and the ship catches the star that falls ".repeat(40);
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for word in text.split_whitespace() {
@@ -157,26 +159,37 @@ fn grid() -> usize {
     cells.iter().map(|cell| *cell as usize).sum()
 }
 
-fn best_of<T: std::fmt::Debug>(name: &str, mut work: impl FnMut() -> T) {
+/// The best of many times, in nanoseconds.
+fn best_of<T: std::fmt::Debug>(mut work: impl FnMut() -> T) -> String {
     let started: Instant = Instant::now();
     let mut best: Duration = Duration::MAX;
     let mut count: u32 = 0;
-    while count < 20 || (started.elapsed() < Duration::from_millis(700) && count < 20_000) {
+    while count < 5 || started.elapsed() < Duration::from_millis(60) {
         let one: Instant = Instant::now();
         black_box(work());
         best = best.min(one.elapsed());
         count += 1;
     }
-    println!("{name} {} {:?}", best.as_nanos(), work());
+    format!("{} {:?}", best.as_nanos(), work())
 }
 
+/// The first argument is the address of who tells it what to do, a word a line.
 fn main() {
-    best_of("game", game);
-    best_of("bodies", bodies);
-    best_of("chain", chain);
-    best_of("words", words);
-    best_of("sorting", sorting);
-    best_of("text", text);
-    best_of("shapes", shapes);
-    best_of("grid", grid);
+    let mut answers: TcpStream = TcpStream::connect(std::env::args().nth(1).unwrap()).unwrap();
+    let words = BufReader::new(answers.try_clone().unwrap());
+    for word in words.lines().map_while(Result::ok) {
+        let answer: String = match word.as_str() {
+            "game" => best_of(game),
+            "bodies" => best_of(bodies),
+            "chain" => best_of(chain),
+            "words" => best_of(words_counted),
+            "sorting" => best_of(sorting),
+            "text" => best_of(text),
+            "shapes" => best_of(shapes),
+            "grid" => best_of(grid),
+            _ => panic!("no work of this name: {word}"),
+        };
+        answers.write_all(format!("{answer}
+").as_bytes()).unwrap();
+    }
 }

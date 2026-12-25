@@ -1,8 +1,8 @@
-//! What each `use` in the project's own source names.
+//! What each `use`, and each macro in an attribute, names in the project's own source.
 //!
 //! Needed where crates were left out (`left_out`): a `use` of a trait that is not
 //! there is no mistake to rust-analyzer when another trait has a method of the
-//! same name.
+//! same name. Neither is a `#[derive]` that would give a type such a method.
 
 use hir::{ModuleDef, PathResolution, ScopeDef, Semantics};
 use hir_def::nameres::crate_def_map;
@@ -68,17 +68,36 @@ pub fn traits_in_functions(loaded: &Loaded) -> Vec<TraitId> {
     found
 }
 
-/// Whether the file has a `use` that `old`, an earlier text of it, does not
-/// have, of something that is not there.
+/// Whether the file has a `use` or an attribute that `old`, an earlier text of it,
+/// does not have, and that names something that is not there.
 pub fn has_new_unknown(loaded: &Loaded, file: FileId, old: &str) -> bool {
     let semantics = Semantics::new(&loaded.db);
-    let old: FxHashSet<String> = imports_in(&SourceFile::parse(old, Edition::CURRENT).tree()).map(|import| import.text).collect();
-    let new: Vec<Import> = imports_in(&semantics.parse_guess_edition(file)).filter(|import| !old.contains(&import.text)).collect();
-    new.iter().any(|import| match (named_by(&semantics, import), import.is_glob) {
+    let (old, now): (SourceFile, SourceFile) = (SourceFile::parse(old, Edition::CURRENT).tree(), semantics.parse_guess_edition(file));
+    let known: FxHashSet<String> = imports_in(&old).map(|import| import.text).collect();
+    let is_unknown = |import: Import| match (named_by(&semantics, &import), import.is_glob) {
         (None, _) => true,
         (Some(ModuleDef::Module(of)), true) => lacks_names(&loaded.db, of.into()),
         _ => false,
-    })
+    };
+    if imports_in(&now).filter(|import| !known.contains(&import.text)).any(is_unknown) {
+        return true;
+    }
+    let text_of = |attribute: &ast::Attr| attribute.syntax().text().to_string();
+    let known: FxHashSet<String> = attributes_in(&old).map(|attribute| text_of(&attribute)).collect();
+    attributes_in(&now).filter(|attribute| !known.contains(&text_of(attribute))).any(|attribute| is_unknown_macro(&semantics, &attribute))
+}
+
+fn attributes_in(file: &SourceFile) -> impl Iterator<Item = ast::Attr> {
+    file.syntax().descendants().filter_map(ast::Attr::cast)
+}
+
+/// Whether the attribute is a macro that is not there, or a `#[derive]` of one.
+fn is_unknown_macro(semantics: &Semantics<'_, RootDatabase>, attribute: &ast::Attr) -> bool {
+    let of_derive: Option<Vec<Option<hir::Macro>>> = attribute.meta().and_then(|meta| semantics.resolve_derive_macro(&meta));
+    match of_derive {
+        Some(macros) => macros.iter().any(Option::is_none),
+        None => attribute.path().is_some_and(|path| semantics.resolve_path(&path).is_none()),
+    }
 }
 
 /// Whether the module has a `use` of something that is not there.

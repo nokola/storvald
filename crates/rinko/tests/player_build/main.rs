@@ -241,12 +241,36 @@ fn players_built_at_once_do_not_mix() {
 /// Neither the crates they share nor `rinko-player`, which Rinko brings.
 #[test]
 fn a_second_project_compiles_nothing_but_its_program() {
-    let plans: [PlayerPlan; 2] = ["shares_1", "shares_2"].map(|name| plan(name, &["d1 = { package = \"semver\", version = \"1\" }"]));
+    let mut plans: [PlayerPlan; 2] = ["shares_1", "shares_2"].map(|name| plan(name, &["d1 = { package = \"semver\", version = \"1\" }"]));
+    // Else it takes the player of the first.
+    plans[1].has_allocator = true;
     plans.iter().for_each(|plan| _ = std::fs::remove_dir_all(&plan.folder));
     build(&plans[0]).unwrap();
     let second: PlayerBuilt = build(&plans[1]).unwrap();
     let compiled: Vec<String> = compiled_for(&second);
     assert!(matches!(compiled.as_slice(), [one] if one.starts_with("rinko-program")), "{compiled:?}");
+}
+
+/// Until a source file changes that it is made of. What the first project does with
+/// its own one is nothing to the second.
+///
+/// In a build folder of its own: the players of other tests would push this one out.
+#[test]
+fn a_project_takes_the_player_of_another_that_is_made_of_the_same() {
+    let mut plans: [PlayerPlan; 2] = [plan_with_runner("takes_1"), plan("takes_2", &[])];
+    let folder: PathBuf = plans[1].folder.clone();
+    plans[1] = PlayerPlan { name: "takes_2".to_string(), folder, ..plans[0].clone() };
+    let build = |plan: &PlayerPlan| player_build::build(plan, &BuildFolder::at(folder_of("takes_build"), &|_| ())).unwrap();
+    for round in 0..2 {
+        write_runner(&plans[0], 3 + round);
+        let [first, second] = plans.each_ref().map(build);
+        assert!(first.steps.len() > 1 && second.steps.len() == 1, "{:?} {:?}", first.steps, second.steps);
+        std::fs::write(&first.names, "").unwrap();
+        std::fs::remove_file(&first.program).unwrap();
+        assert_eq!(code_of(&second), 3 + round);
+        assert!(Compiled::read(&second.names).unwrap().count() > 1000);
+        assert!(build(&plans[1]).steps.is_empty());
+    }
 }
 
 /// For a project of your own: `RINKO_TEST_DEPENDENCIES` names a file with its

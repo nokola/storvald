@@ -8,9 +8,11 @@
 //! Needed because cargo takes one such table for a package. With a second one, by
 //! another of its names (`sqlx-macros@0.8.6`), it builds nothing.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use toml::{Table, Value};
+
+use crate::cargo_settings;
 
 /// What the packages are called in them.
 #[derive(Clone, Debug, Default)]
@@ -21,12 +23,7 @@ impl OwnTables {
     /// `Cargo.toml`, and in cargo's own settings there, in each folder above it and in
     /// the person's `~/.cargo`.
     pub fn of(workspace_root: &Path, folder: &Path) -> OwnTables {
-        let of_person: Option<PathBuf> = std::env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".cargo")));
-        // `.`, where nobody names a folder.
-        let folder: PathBuf = std::path::absolute(folder).unwrap_or_default();
-        let folders = folder.ancestors().map(|folder| folder.join(".cargo")).chain(of_person);
-        let files = folders.flat_map(|folder| [folder.join("config.toml"), folder.join("config")]);
-        let names = [workspace_root.join("Cargo.toml")].into_iter().chain(files).flat_map(|file| names_in(&file));
+        let names = [workspace_root.join("Cargo.toml")].into_iter().chain(cargo_settings::files_for(folder)).flat_map(|file| names_in(&file));
         OwnTables(names.collect())
     }
 
@@ -63,6 +60,8 @@ fn name_and_version(own: &str) -> (&str, &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]

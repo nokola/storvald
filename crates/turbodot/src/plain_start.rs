@@ -104,8 +104,9 @@ pub(crate) fn run_in_window<A: App>(options: StartOptions, program: Program<A>, 
         crate::panic::note_panics(data_dir.join(crate::notes_on_disk::CRASH_FILE));
         crate::notes_on_disk::log_to_folder(&data_dir);
         program.add_symbol_font();
-        Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir.clone())), options, program, hooks).run(event_loop);
+        let saved = Loop::new(Arc::new(crate::device::DesktopDevice::new(data_dir.clone())), options, program, hooks).run_and_save(event_loop);
         crate::panic::forget_panics(&data_dir);
+        saved.let_go();
         // An update put a new program in this one's place.
         #[cfg(feature = "updates")]
         if crate::updates::is_restart_asked() {

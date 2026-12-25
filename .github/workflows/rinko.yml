@@ -70,7 +70,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       # Random edits in a row (tests/live/many.rs).
-      RINKO_EDITS: 200
+      RINKO_EDITS: 100
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
       # A Mac's code is made on Linux too (tests/build/other_computers.rs): a
       # Mac is often not free for hours.

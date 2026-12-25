@@ -88,6 +88,9 @@ pub(crate) enum FromGuest {
     HoldsMouse(bool),
     /// It is in a window of its own (true) or inside again.
     InOwnWindow(bool),
+    /// It ends, has saved what its user made and writes nothing any more: another
+    /// one can start on the same files.
+    Saved,
 }
 
 /// A picture the guest drew, or has handed to its GPU to draw.

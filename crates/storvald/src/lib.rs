@@ -59,6 +59,8 @@
 //! - [`key_folder`]: where the person keeps the signing keys of their programs.
 //! - [`keeper`]: the process that runs the programs of terminals and chats,
 //!   so they outlive a restart; [`keeper_link`]: the window's side of it.
+//! - [`remote_control`]: a chat that a phone reaches is reached again after the
+//!   next start.
 //! - [`zoom_parts`]: the parts with a zoom of their own: text, the tree, tabs.
 //! - [`own_build`]: Storvald builds itself, with its own sources open as a
 //!   project; [`update`]: a new version, from GitHub or from that build,
@@ -81,6 +83,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use turbodot::inside::GuestEnd;
 use turbodot::{AppHost, IntoPage, Program, Waker, WheelStep, ZoomPart};
 
 pub mod about_page;
@@ -130,6 +133,7 @@ pub mod pane_kind;
 mod pick_tool;
 pub mod preview_page;
 pub mod programs;
+pub mod remote_control;
 pub mod rinko_pipes;
 pub mod run_command;
 pub mod rust_handlers;
@@ -216,9 +220,9 @@ pub struct UnsavedFile {
     pub path: String,
 }
 
-/// The chats a keeper ran while Storvald restarted, by their project's folder
-/// and their session's, until the window hears them again.
-type KeptChats = Arc<Mutex<Vec<(PathBuf, String)>>>;
+/// Chats that a thread found, by their project's folder and their session's,
+/// until the window's next frame.
+type FoundChats = Arc<Mutex<Vec<(PathBuf, String)>>>;
 
 /// Program-wide state, reached by every page.
 pub struct AppState {
@@ -267,6 +271,9 @@ pub struct AppState {
     /// Needed here, not in a program's page: it goes on while another
     /// project's tab is in front.
     live_runs: Vec<Rc<RefCell<LiveRun>>>,
+    /// Those whose pane was closed and that may still save, each with its
+    /// project's folder: the next run of the project waits for it.
+    ending_apps: Vec<(PathBuf, GuestEnd)>,
     /// What builds the crates of a project ahead of its first live run.
     quiet_build: Option<QuietBuild>,
     /// The open projects whose crates were built ahead since they were opened,
@@ -315,7 +322,11 @@ pub struct AppState {
     /// The chats whose agents an earlier window left running in a keeper, by
     /// their project's folder and their session's: found on a thread
     /// (`go_on_with_kept_programs`), heard again at the next frame.
-    kept_chats: KeptChats,
+    kept_chats: FoundChats,
+    /// The chats in which the person left Remote Control on: found on a thread
+    /// (`look_for_remote_chats`), and turned on again at the next frame.
+    /// `None`: the window shows nothing yet.
+    remote_chats: Option<FoundChats>,
     /// A project that was just made, by its folder, and what its first session
     /// is told, until its page starts that session.
     pub first_message: Option<(PathBuf, String)>,
@@ -340,7 +351,7 @@ impl turbodot::App for AppState {
         host.app.keep_terminals();
         // The pages handed over what is not saved.
         host.app.kept_typing.settle();
-        host.app.live_runs.iter().for_each(|run| run.borrow_mut().end());
+        host.app.live_runs.iter().for_each(|run| _ = run.borrow_mut().end());
         if let Some(programs) = &host.app.programs {
             // One that runs live may start again, for a change or because the
             // person asked: it finds them then, as after an update. Else its
@@ -380,6 +391,7 @@ impl AppState {
     pub fn open_project(&mut self, folder: PathBuf) -> Result<(), String> {
         if self.tabs.project(&folder).is_none() {
             self.tabs.projects.push(OpenProject::new(folder.clone()));
+            self.look_for_remote_chats(vec![folder.clone()]);
         }
         self.write_tabs();
         self.look_for_own_sources();
@@ -389,7 +401,7 @@ impl AppState {
 
     /// Takes `folder` out of the open projects: its tab closes. It
     /// stays among the recent ones. Its chats go on until Claude's turn in
-    /// them is over.
+    /// them is over, and those with Remote Control on after that too.
     pub fn close_project(&mut self, folder: &Path) {
         for chat in self.chats_of(folder) {
             chat.set_has_page(false);
@@ -455,7 +467,7 @@ impl AppState {
     pub fn go_on_with_kept_programs(&self) {
         let Some(programs) = self.programs.clone() else { return };
         let terminals: Vec<Arc<Terminal>> = self.terminals.clone();
-        let (waker, kept_chats): (Waker, KeptChats) = (self.waker.clone(), self.kept_chats.clone());
+        let (waker, kept_chats): (Waker, FoundChats) = (self.waker.clone(), self.kept_chats.clone());
         // An error: the OS has no thread to give, and they start anew when
         // shown.
         let _ = std::thread::Builder::new().name("storvald-kept-programs".to_string()).spawn(move || {
@@ -483,6 +495,47 @@ impl AppState {
             // unheard.
             let _ = std::thread::Builder::new().name("storvald-kept-chat".to_string()).spawn(move || chat.reattach(&programs));
         }
+    }
+
+    /// Has Remote Control on again in the chats of the open projects where the
+    /// person left it on, and from now on in those of a project that is opened.
+    ///
+    /// Does nothing in a Storvald that runs live (`Start::on_this_pc`). It shows
+    /// inside another one, may have the same projects open and ends at each
+    /// **Stop**: the person's phone would lose the chats it has with the other.
+    pub fn bring_remote_control_back(&mut self) {
+        if self.own_program.is_none() {
+            return;
+        }
+        self.remote_chats = Some(FoundChats::default());
+        self.look_for_remote_chats(self.tabs.projects.iter().map(|project| project.folder.clone()).collect());
+    }
+
+    /// Finds the chats of `projects` in which the person left Remote Control on,
+    /// for the next frame (`turn_remote_control_on`). Reads on a thread.
+    fn look_for_remote_chats(&self, projects: Vec<PathBuf>) {
+        let Some(found) = self.remote_chats.clone() else { return };
+        let waker: Waker = self.waker.clone();
+        // An error: the OS has no thread to give, and the person turns it on
+        // where they need it.
+        let _ = std::thread::Builder::new().name("storvald-remote-chats".to_string()).spawn(move || {
+            let chats: Vec<(PathBuf, String)> = projects.iter().flat_map(|project| remote_control::left_on_in(project).map(|session| (project.clone(), session))).collect();
+            if !chats.is_empty() {
+                found.lock().unwrap_or_else(PoisonError::into_inner).extend(chats);
+                waker.wake();
+            }
+        });
+    }
+
+    /// Turns Remote Control on in the chats that `look_for_remote_chats` found,
+    /// one after another on a thread. Their tabs need not be open.
+    pub fn turn_remote_control_on(&mut self) {
+        let found: Vec<(PathBuf, String)> = self.remote_chats.iter().flat_map(|found| std::mem::take(&mut *found.lock().unwrap_or_else(PoisonError::into_inner))).collect();
+        let Some(programs) = self.programs.clone().filter(|_| !found.is_empty()) else { return };
+        let chats: Vec<Arc<Chat>> = found.iter().map(|(project, session)| self.chat(project, session)).collect();
+        let starter: ClaudeStarter = self.claude_starter();
+        // An error: as `look_for_remote_chats` has it.
+        let _ = std::thread::Builder::new().name("storvald-remote-control".to_string()).spawn(move || remote_control::turn_on_again(&chats, &programs, |chat| starter.start_in_chat(chat)));
     }
 
     /// Writes the last lines of the terminals for the next start, and deletes
@@ -526,8 +579,14 @@ impl AppState {
     /// its pane is open.
     pub fn open_live_run(&mut self, folder: &Path) {
         if self.live_run(folder).is_none() {
-            self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(None, folder, self.waker.clone()))));
+            self.add_live_run(folder, None);
         }
+    }
+
+    fn add_live_run(&mut self, folder: &Path, program: Option<LiveProgram>) {
+        let mut run: LiveRun = LiveRun::new(program, folder, self.waker.clone());
+        run.ending = self.ending_apps.extract_if(.., |(project, _)| project == folder).last().map(|(_, end)| end);
+        self.live_runs.push(Rc::new(RefCell::new(run)));
     }
 
     /// Runs `program` of the project in `folder` live, in place of what does so
@@ -545,7 +604,7 @@ impl AppState {
             Some(run) => run.borrow_mut().wake(program),
             None => {
                 self.end_live_run(folder);
-                self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(Some(program), folder, self.waker.clone()))));
+                self.add_live_run(folder, Some(program));
             }
         }
         if self.missing.rust {
@@ -607,6 +666,9 @@ impl AppState {
         for run in &waiting {
             let mut run = run.borrow_mut();
             let has_hot_reload: bool = self.settings.has_hot_reload(&run.project);
+            if run.waits_for_end(!has_hot_reload) {
+                continue;
+            }
             run.start_with(rinko.clone(), has_hot_reload);
             typed.iter().for_each(|(file, text)| run.tell_text(file, Some(text)));
         }
@@ -651,14 +713,11 @@ impl AppState {
 
     /// Ends the program of the project in `folder` that runs live.
     pub fn end_live_run(&mut self, folder: &Path) {
-        self.live_runs.retain(|run| {
-            let mut run = run.borrow_mut();
-            let is_other: bool = run.project != folder;
-            if !is_other {
-                run.end();
-            }
-            is_other
-        });
+        self.ending_apps.retain(|(_, end)| !end.is_over());
+        for run in self.live_runs.extract_if(.., |run| run.borrow().project == folder) {
+            let end: Option<GuestEnd> = run.borrow_mut().end();
+            self.ending_apps.extend(end.map(|end| (folder.to_path_buf(), end)));
+        }
     }
 
     /// What starts `claude`, for a thread to have.
@@ -1114,8 +1173,9 @@ fn session_in(project: &Path, session: &str) -> Result<Session, String> {
 
 /// What Storvald's window does beside its pages: goes on with the programs a
 /// keeper ran while Storvald restarted (`AppState::go_on_with_kept_programs`),
-/// looks for updates and for the programs it needs, and deletes programs of
-/// earlier updates (`updates::delete_old_programs`).
+/// has Remote Control on again where the person left it on, looks for updates
+/// and for the programs it needs, and deletes programs of earlier updates
+/// (`updates::delete_old_programs`).
 pub struct WindowHooks;
 
 impl turbodot::hooks::Hooks<AppState> for WindowHooks {
@@ -1129,6 +1189,7 @@ impl turbodot::hooks::Hooks<AppState> for WindowHooks {
     fn first_frame_drawn(&mut self, cx: &mut turbodot::hooks::Cx<'_, AppState>) {
         let app: &mut AppState = cx.program.app_mut();
         app.go_on_with_kept_programs();
+        app.bring_remote_control_back();
         app.look_for_updates(false);
         app.look_for_own_sources();
         app.look_for_needed(false);
@@ -1232,7 +1293,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
     let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), ending_apps: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: FoundChats::default(), remote_chats: None, first_message: None, crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();

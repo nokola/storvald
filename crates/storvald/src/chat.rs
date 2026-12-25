@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, ToolCall};
+use crate::agent::{Agent, AgentEvent, Answer, Answerer, Background, ClaudeAgent, ContextUse, Hear, Heard, Model, Pick, Question, RemoteControl, RemoteNews, ToolCall};
 use crate::cannot::cannot;
 use crate::chat_pictures::in_markdown;
 use crate::chat_text::{doing, plain, said_by_the_agent, said_by_the_person, short_number, used};
@@ -24,6 +24,7 @@ use crate::claude_code::ProgramStart;
 use crate::conversations::{LastAnswer, Talk, file_of, last_answer_in, talk_in};
 use crate::known_models::{KnownModels, Picked};
 use crate::programs::Programs;
+use crate::remote_control;
 use turbodot::Waker;
 use crate::sessions::{Session, sessions_of};
 
@@ -427,6 +428,17 @@ impl Chat {
         })
     }
 
+    /// Whether Remote Control is on in it, or connects.
+    pub fn has_remote_control(&self) -> bool {
+        !self.state().remote_control.is_off()
+    }
+
+    /// Whether its program starts, or connects to be reached by Remote Control.
+    pub(crate) fn is_connecting(&self) -> bool {
+        let state = self.state();
+        state.is_starting || state.remote_control == RemoteControl::Connecting
+    }
+
     /// Hears again the agent an earlier window started, when a keeper ran it
     /// on while Storvald restarted: what it did in its turn so far, then what
     /// it does. Reads its file first.
@@ -453,6 +465,10 @@ impl Chat {
         let note: ChatNote = serde_json::from_value(note).unwrap_or_default();
         (state.is_working, state.is_stopping, state.said, state.is_nameless, state.answered) = (note.is_working, note.is_stopping, note.said, note.is_nameless, note.answered);
         (state.background, state.remote_control) = (Arc::new(note.background), note.remote_control);
+        if matches!(state.remote_control, RemoteControl::On(_) | RemoteControl::Reconnecting(_)) {
+            // The window before may be of a Storvald that did not keep it.
+            remote_control::note(self.folder(), true);
+        }
         state.name = note.name.or(state.name.take());
         state.queued.splice(0..0, note.queued);
         if state.is_working {
@@ -714,19 +730,32 @@ impl Chat {
     /// conversation is open, a fifth of a second, and the first one waits
     /// until the keeper runs: seconds in a Storvald that runs live.
     pub fn start(self: &Arc<Self>, programs: &Arc<dyn Programs>, find: impl FnOnce(&Chat) -> Result<ChatStart, String> + Send + 'static) {
+        let Some(number) = self.begin_start() else { return };
+        let (chat, programs): (Arc<Chat>, Arc<dyn Programs>) = (self.clone(), programs.clone());
+        let thread = std::thread::Builder::new().name("storvald-chat-start".to_string()).spawn(move || chat.start_program(&programs, number, find));
+        if let Err(why) = thread {
+            self.state().give_up_start(why.to_string());
+        }
+    }
+
+    /// As `start`, on this thread: returns once its program runs, or could not
+    /// start.
+    pub(crate) fn start_here(self: &Arc<Self>, programs: &Arc<dyn Programs>, find: impl FnOnce(&Chat) -> Result<ChatStart, String>) {
+        if let Some(number) = self.begin_start() {
+            self.start_program(programs, number, find);
+        }
+    }
+
+    /// Returns the number of the program that is to start; `None` when one runs.
+    fn begin_start(&self) -> Option<u32> {
         let mut state = self.state();
         if state.is_running() {
-            return;
+            return None;
         }
         state.program += 1;
         state.is_starting = true;
         state.trouble.clear();
-        let number: u32 = state.program;
-        let (chat, programs): (Arc<Chat>, Arc<dyn Programs>) = (self.clone(), programs.clone());
-        let thread = std::thread::Builder::new().name("storvald-chat-start".to_string()).spawn(move || chat.start_program(&programs, number, find));
-        if let Err(why) = thread {
-            state.give_up_start(why.to_string());
-        }
+        Some(state.program)
     }
 
     /// What `start` does on its thread, for the program number `number`.
@@ -746,6 +775,11 @@ impl Chat {
         match found {
             Ok(ChatStart { start, is_nameless }) => {
                 state.is_nameless = is_nameless;
+                // As the person left it, whatever this start is for.
+                if state.remote_control.is_off() && remote_control::is_left_on(self.folder()) {
+                    state.remote_control = RemoteControl::Connecting;
+                    state.due.push(Box::new(|agent| agent.set_remote_control(true)));
+                }
                 let agent: ClaudeAgent = ClaudeAgent::start(programs, &self.keeper_key(), start, self.hearer(number));
                 self.take_agent(&mut state, agent);
             }
@@ -857,6 +891,10 @@ impl Chat {
     pub fn set_remote_control(&self, is_on: bool) {
         let mut state = self.state();
         state.trouble.clear();
+        // On is kept once it is (`RemoteNews::Connected`).
+        if !is_on {
+            remote_control::note(self.folder(), false);
+        }
         if !state.ask_agent(move |agent| agent.set_remote_control(is_on)) {
             return;
         }
@@ -865,8 +903,8 @@ impl Chat {
     }
 
     /// A page shows it (`true`), or its tab is closed. A chat with no page
-    /// goes on until Claude's turn is over and nothing it started is at work,
-    /// and its program then ends.
+    /// goes on until Claude's turn is over, nothing it started is at work and
+    /// Remote Control is off, and its program then ends.
     pub fn set_has_page(&self, has_page: bool) {
         let mut state = self.state();
         state.has_page = has_page;
@@ -876,8 +914,8 @@ impl Chat {
     fn end_unseen(&self, state: &mut State) {
         // What it started ends with it. The turn Claude begins when that is
         // done comes here again, and so does the one that answers what is
-        // still queued.
-        if !state.has_page && !state.is_working && state.background.is_none() && state.queued.is_empty() {
+        // still queued. With Remote Control the person goes on elsewhere.
+        if !state.has_page && !state.is_working && state.background.is_none() && state.queued.is_empty() && state.remote_control.is_off() {
             state.let_go();
         }
     }
@@ -970,7 +1008,16 @@ impl Chat {
                 state.doing = THINKING.to_string();
             }
             AgentEvent::CompactFailed(why) => self.keep(&mut state, Author::Storvald, cannot("compact the conversation", why)),
-            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) | AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) | AgentEvent::Background(_) | AgentEvent::TaskDid { .. } | AgentEvent::StopTaskFailed(_) => state.hear_about_itself(event, &self.models),
+            AgentEvent::RemoteControl(_) | AgentEvent::RemoteControlFailed(_) => {
+                let is_ended: bool = event == AgentEvent::RemoteControl(RemoteNews::Ended);
+                state.hear_about_itself(event, &self.models);
+                // One that can't connect now is tried again at the next start.
+                if is_ended || matches!(state.remote_control, RemoteControl::On(_)) {
+                    remote_control::note(self.folder(), !is_ended);
+                }
+                self.end_unseen(&mut state);
+            }
             AgentEvent::TurnEnded(why) => {
                 let was_stopped: bool = state.is_stopping;
                 self.end_turn(&mut state);
@@ -1298,7 +1345,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let chat: Arc<Chat> = Chat::new(&folder, "s", folder.join(FILE_NAME), None, Arc::new(KnownModels::new(None)), Waker::default());
-        let note: serde_json::Value = serde_json::to_value(ChatNote { queued: vec!["Before".into()], ..ChatNote::default() }).unwrap();
+        let remote_control: RemoteControl = RemoteControl::On("https://claude.ai/code/s1".to_string());
+        let note: serde_json::Value = serde_json::to_value(ChatNote { queued: vec!["Before".into()], remote_control, ..ChatNote::default() }).unwrap();
         let kept: Arc<Kept> = Arc::new(Kept { key: chat.keeper_key(), lines: Mutex::new(vec![FromProgram::CaughtUp]), note, to_program: Mutex::new(None) });
         let programs: Arc<dyn Programs> = kept.clone();
         chat.say("After");
@@ -1310,6 +1358,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(chat.is_running() && chat.look(0).queued.is_empty());
+        assert!(chat.has_remote_control() && remote_control::is_left_on(&folder), "after the next close of Storvald too");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

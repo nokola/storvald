@@ -854,6 +854,10 @@ impl ProjectPage {
         if let Some(path) = picked {
             self.show_in_tree(host, &path);
         }
+        // Not only as Storvald ends: its programs outlive a crash of the window, and
+        // the next one finds a terminal by what is kept of it alone.
+        self.keep(host);
+        host.app.write_tabs();
     }
 
     /// Drops the session in the folder `session`, which has ended, when there
@@ -1590,7 +1594,11 @@ impl ProjectPage {
         if let Some(chat) = &chat {
             chat.set_has_page(false);
         }
-        if self.end_look(session) {
+        let is_look: bool = self.end_look(session);
+        if chat.as_ref().is_some_and(|chat| chat.has_remote_control()) {
+            // The person goes on in it elsewhere.
+            self.show_rows(host);
+        } else if is_look {
             // Its conversation stays where it was held.
             self.drop_session(host, session);
             self.show_rows(host);

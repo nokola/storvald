@@ -127,7 +127,7 @@ sub-line.
 | CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
 | CL73 | NEW "Stop" beside each agent and command that "Agents" lists | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. Proposed 2026-12-22 (Claude); the user the same day: "Yes add stop button" |
 | CL74 | NEW A message sent while Claude works says "Queued", with a button that takes it back. The user, 2026-12-22: "for queued messages say "queued" and have a remove button" | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22: over the box a row each, "Queued", the words in one line, "Remove"; pictures go with their message. Check `a_message_waits_for_the_turn_to_end`; picture `chat_queued.png` |
-| CL75 | A chat with Remote Control on shows "disconnected" on the phone once Storvald is closed, and stays so after it opens again | <span style='color:red'>TODO</span> PROPOSED 2026-12-25 (Claude), found by the user |
+| CL75 | A chat with Remote Control on shows "disconnected" on the phone once Storvald is closed, and stays so after it opens again | <span style='color:orange'>PENDING</span> - the user's try; built 2026-12-25 |
 
 ## How Storvald runs Claude Code
 
@@ -1820,7 +1820,7 @@ user's PC:
     says "Couldn't stop it" and why. A task from a Storvald before the tasks' ids
     has no button. Not built: "Stop all", and stopping what an agent runs itself.
     Check: `an_agent_in_the_background_is_stopped`.
-- <span style='color:red'>TODO</span> **CL75: Remote Control stays as the
+- <span style='color:orange'>PENDING</span> **CL75: Remote Control stays as the
   person left it.**
   The user, 2026-12-25: "for some reason I have 2 sessions on my phone that I
   think I started in storvald that show "disconnected"". Both are Storvald's,
@@ -1832,6 +1832,26 @@ user's PC:
     it on starts its program and connects again; the switch shows it. Not known:
     whether claude.ai shows it as the same session or a second one.
   - DECIDED 2026-12-25 (the user): "sounds good, build it, I'll check manually".
+  - Built 2026-12-25: the chat's session folder has an empty file while it is on
+    (`remote_control.rs`). After the window shows, chats of the open projects that
+    have it start their program one after another and connect. A chat with it on
+    keeps its program when its tab is closed, which ended it before. The switch
+    off, and an end on the phone, take the file away.
+  - PENDING - the user's try with a real `claude`:
+    1. In the two chats that say "disconnected" turn **Remote Control** on once:
+       Storvald did not remember it before.
+    2. Close the tab of one: the phone stays connected. Write "hi" from the phone:
+       its row under **Working on** says "busy", then "idle".
+    3. Close Storvald, wait for "disconnected", open Storvald and no tab: each chat
+       is connected again within seconds, one after another.
+    4. On the phone: is it the same session with all that was said, or a second
+       one beside it? Nobody could check that.
+    5. Turn it off in one chat, close and open Storvald: that one stays off. End
+       the other one on the phone: its switch in Storvald goes off.
+  - Claude's decisions, for review: there is no limit, so ten chats with it on are
+    ten `claude` programs while Storvald is open; a Storvald that runs live in
+    Storvald never turns it on by itself; where a chat can't connect, the switch
+    shows off and the next start tries again.
 
 ## Questions for the user
 

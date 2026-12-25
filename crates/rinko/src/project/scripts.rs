@@ -7,10 +7,11 @@
 //! of the time.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{fs, io};
 
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
@@ -64,7 +65,9 @@ pub struct Script {
     pub link_folders: Vec<String>,
     /// The files and folders it asked cargo to watch.
     pub watched: Vec<PathBuf>,
-    /// The newest time one of them was written, when the script ran last.
+    /// The newest time one of them was written, when the script ran last. `None`
+    /// also where that was while cargo ran it: it may have read the file before,
+    /// and runs again.
     pub ran_for: Option<SystemTime>,
     /// Nobody has read what it wrote into `out_dir` from then on. `None`: all is
     /// read.
@@ -160,6 +163,11 @@ impl Prepared {
         let started: SystemTime = SystemTime::now();
         let (said, mistakes): (String, String) = ask_cargo(metadata, options, skipper, build_folder, &folder.join(SETTINGS))?;
         prepared.take_all(&said, metadata);
+        for folder in &prepared.live_part.folders {
+            if let Some(script) = prepared.scripts.get_mut(folder) {
+                script.ran_for = script.watched_time().filter(|time| *time < started - STEP_OF_FILE_TIMES);
+            }
+        }
         fs::write(folder.join(SAID), &said).map_err(|why| format!("{}: {why}", folder.join(SAID).display()))?;
         prepared.has_asked_cargo = true;
         prepared.cfg = tools::rustc_cfg(&options.folder)?;
@@ -203,7 +211,6 @@ impl Prepared {
                 // Only a script of the project's own runs again.
                 if metadata.live_folders.contains(folder) {
                     script.watched = watched_by(&script.out_dir, folder);
-                    script.ran_for = script.watched_time();
                 }
             }
             Some("compiler-artifact") => {
@@ -333,7 +340,7 @@ fn ask_cargo(metadata: &Metadata, options: &Options, skipper: Option<&Path>, bui
 ///
 /// `settings`: a file for `settings_of`.
 fn cargo_check(metadata: &Metadata, options: &Options, skipper: Option<&Path>, build_folder: &BuildFolder<'_>, settings: &Path) -> Result<Command, String> {
-    fs::write(settings, settings_of(metadata)).map_err(|why| format!("{}: {why}", settings.display()))?;
+    fs::write(settings, settings_of(metadata, skipper.is_some())).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command: Command = tools::cargo("check", &options.folder);
     command.args(["--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path());
     for package in &metadata.packages {
@@ -362,8 +369,14 @@ fn cargo_check(metadata: &Metadata, options: &Options, skipper: Option<&Path>, b
 /// workspace: two clones of a repository would have one build script and one
 /// `OUT_DIR`. The number of codegen units is part of the name too. A high one
 /// has no other effect: rustc makes as many as the crate has modules.
-fn settings_of(metadata: &Metadata) -> String {
-    let units: u64 = 1_000 + written::number_of(&metadata.workspace_root) % 1_000_000_000;
+///
+/// `skips_checks`: whether rustc's stand-in works for it (`skip_checks`). What it
+/// "checked" has a name of its own then: no cargo that has rustc check for real
+/// may take one of its empty files for what rustc wrote. The names of what is
+/// built stay: cargo gives `codegen-units` of the profile to nothing that a build
+/// script or a macro is made of.
+fn settings_of(metadata: &Metadata, skips_checks: bool) -> String {
+    let units: u64 = 1_000 + written::number_of(&(&metadata.workspace_root, skips_checks)) % 1_000_000_000;
     let Quick { for_scripts, for_saves, .. } = &metadata.quick;
     let mut lines: BTreeMap<String, String> = BTreeMap::new();
     for_scripts.iter().for_each(|package| *lines.entry(package.clone()).or_default() += "opt-level = 0\n");
@@ -372,7 +385,9 @@ fn settings_of(metadata: &Metadata) -> String {
         let name: String = metadata.own_tables.name_of(&package).map_or(package.clone(), str::to_string);
         *lines.entry(name).or_default() += &format!("codegen-units = {units}\n");
     }
-    lines.iter().map(|(package, lines)| format!("[profile.dev.package.\"{package}\"]\n{lines}")).collect()
+    let of_packages = lines.iter().map(|(package, lines)| format!("[profile.dev.package.\"{package}\"]\n{lines}"));
+    let of_all: Option<String> = skips_checks.then(|| "[profile.dev]\ncodegen-units = 255\n".to_owned());
+    of_all.into_iter().chain(of_packages).collect()
 }
 
 impl Script {
@@ -488,14 +503,19 @@ pub fn skip_checks() -> Option<ExitCode> {
     std::env::var_os(SKIPS_CHECKS)?;
     let mut args = std::env::args_os().skip(1);
     let rustc = args.next()?;
-    let args: Vec<_> = args.collect();
+    let args: Vec<OsString> = args.collect();
     // Set where a build script runs: what it asks of rustc is its own business.
     let is_from_script: bool = std::env::var_os("CARGO_CFG_TARGET_ARCH").is_some();
-    if !is_from_script && args.iter().filter_map(|arg| arg.to_str()).any(is_check) {
-        return Some(ExitCode::SUCCESS);
-    }
-    if !is_from_script && is_script_left_out() {
-        return Some(ExitCode::FAILURE);
+    if !is_from_script {
+        let args: Vec<String> = args.iter().filter_map(|arg| arg.to_str()).flat_map(written_out).collect();
+        if is_check(&args) {
+            // An error: cargo asks again at the next start.
+            _ = write_empty(&args);
+            return Some(ExitCode::SUCCESS);
+        }
+        if is_script_left_out() {
+            return Some(ExitCode::FAILURE);
+        }
     }
     let status = Command::new(rustc).args(args).env_remove(SKIPS_CHECKS).status().ok()?;
     Some(ExitCode::from(status.code().unwrap_or(1) as u8))
@@ -507,16 +527,31 @@ fn is_script_left_out() -> bool {
     crate_name.starts_with("build_script_") && folders.lines().any(|one| Path::new(one) == Path::new(&folder))
 }
 
+/// `arg`: one argument for rustc, or `@file` with an argument on each line: that
+/// is how cargo passes them on Windows when they are too long for a command line,
+/// as those of a crate with many dependencies are.
+fn written_out(arg: &str) -> Vec<String> {
+    let from_file = arg.strip_prefix('@').and_then(|file| fs::read_to_string(file).ok());
+    from_file.map_or_else(|| vec![arg.to_string()], |args| args.lines().map(str::to_string).collect())
+}
+
 /// Whether rustc is asked to check only.
+fn is_check(args: &[String]) -> bool {
+    args.iter().any(|arg| arg.starts_with("--emit=") && arg.contains("metadata") && !arg.contains("link"))
+}
+
+/// Writes empty files in the place of those that rustc would write.
 ///
-/// `arg`: one argument, or `@file` with an argument on each line: that is how
-/// cargo passes them on Windows when they are too long for a command line, as
-/// those of a crate with many dependencies are.
-fn is_check(arg: &str) -> bool {
-    match arg.strip_prefix('@') {
-        Some(file) => fs::read_to_string(file).is_ok_and(|args| args.lines().any(is_check)),
-        None => arg.starts_with("--emit=") && arg.contains("metadata") && !arg.contains("link"),
+/// Needed because cargo asks again, at each start, for what left no file: 200
+/// times for a TurboDot app, which takes 4 s.
+fn write_empty(args: &[String]) -> io::Result<()> {
+    let value_of = |name: &str| args.iter().skip_while(|arg| *arg != name).nth(1);
+    let (Some(folder), Some(name)) = (value_of("--out-dir"), value_of("--crate-name")) else { return Ok(()) };
+    let end: &str = args.iter().find_map(|arg| arg.strip_prefix("-C").unwrap_or(arg).strip_prefix("extra-filename=")).unwrap_or_default();
+    for file in [format!("lib{name}{end}.rmeta"), format!("{name}{end}.d")] {
+        fs::write(Path::new(folder).join(file), "")?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -600,16 +635,30 @@ mod tests {
         let file: PathBuf = std::env::temp_dir().join(format!("rinko-arguments-{}", std::process::id()));
         let is_check_in = |args: &str| {
             fs::write(&file, args).unwrap();
-            is_check(&format!("@{}", file.display()))
+            is_check(&written_out(&format!("@{}", file.display())))
         };
-        assert!(is_check("--emit=dep-info,metadata") && is_check_in("--crate-name\napp\n--emit=dep-info,metadata\n"));
-        assert!(!is_check("--emit=dep-info,metadata,link") && !is_check_in("--crate-name\napp\n--emit=dep-info,link\n"));
+        assert!(is_check(&written_out("--emit=dep-info,metadata")) && is_check_in("--crate-name\napp\n--emit=dep-info,metadata\n"));
+        assert!(!is_check(&written_out("--emit=dep-info,metadata,link")) && !is_check_in("--crate-name\napp\n--emit=dep-info,link\n"));
         fs::remove_file(&file).unwrap();
     }
 
     /// The file the build script wrote.
     fn written(prepared: &Prepared) -> String {
         fs::read_to_string(prepared.scripts.values().next().unwrap().out_dir.join("words.rs")).unwrap()
+    }
+
+    /// The first time the script runs, it does what a person can do meanwhile:
+    /// saves a file that it has read.
+    #[test]
+    fn a_file_saved_while_cargo_runs_the_scripts_is_taken_in() {
+        let fixture = Fixture::new("saved-meanwhile");
+        let words: &str = "let words = std::fs::read_to_string(\"words.txt\").unwrap();\n";
+        let saves: String = format!("{words}    if words == \"one\" {{\n        std::fs::write(\"words.txt\", \"two\").unwrap();\n    }}\n");
+        fixture.write("app/build.rs", &BUILD_SCRIPT.replace(words, &saves));
+        let prepared: Prepared = fixture.prepare();
+        assert_eq!((prepared.has_asked_cargo, written(&prepared).as_str()), (true, "two"));
+        let again: Prepared = fixture.prepare();
+        assert_eq!((again.has_asked_cargo, &again.scripts), (false, &prepared.scripts));
     }
 
     /// Two clones of one repository.

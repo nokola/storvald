@@ -155,6 +155,9 @@ pub enum FromPlayer {
     /// Answers `TellPrinted`: what is kept so far. Empty also for a test that
     /// is over.
     Printed { number: u32, printed: String },
+    /// All of `Change::once` whose newest code comes too late. Told when that
+    /// changes.
+    TooLate(Vec<Target>),
 }
 
 /// What the player prints when the test with this number is over.
@@ -190,6 +193,11 @@ pub struct Change {
     /// the one that converts is in the function which has them. Then the change
     /// does not go in.
     pub held: Vec<HeldValue>,
+    /// Code that this change is about and that runs once. A `Function` of a
+    /// thread: it is too late while the thread is in the code from before. A
+    /// static as `Data`, whose first use makes its value: it is too late when that
+    /// has been. The player says so (`FromPlayer::TooLate`).
+    pub once: Vec<Target>,
     /// A live function `extern "C" fn(*mut &'static dyn GlobalAlloc)`, which
     /// writes what the program takes its memory from after this change. Has to
     /// come in the first change, and that one has to be small (`Allocator`).

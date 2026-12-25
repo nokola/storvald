@@ -362,12 +362,14 @@ impl<'db> Finder<'_, 'db> {
             }
             _ => return Some(known),
         };
-        for (side, range) in [(&question.left, left), (&question.right, right)] {
+        for (side, mut range) in [(&question.left, left), (&question.right, right)] {
+            if let Some(at) = self.numbers_at(whole_local(side)) {
+                // In `x < x` both sides are one local.
+                range = known[at].within(range);
+                known[at] = range;
+            }
             if range.is_empty() {
                 return None;
-            }
-            if let Some(at) = self.numbers_at(whole_local(side)) {
-                known[at] = known[at].within(range);
             }
         }
         Some(known)

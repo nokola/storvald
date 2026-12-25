@@ -55,7 +55,7 @@ pub struct Status {
     pub ended: Option<Option<i32>>,
     /// How many functions the last change had, and when it came.
     pub changed: Option<(usize, Instant)>,
-    /// See `News::Changed`.
+    /// See `News::ShowsAtNextStart`.
     pub shows_at_next_start: Vec<String>,
     /// The program started again for the last change.
     pub started_again: Option<StartedAgain>,
@@ -78,13 +78,13 @@ impl Status {
                 self.changes_wait = step.clone();
             }
             News::IsBehind(is_behind) => self.is_behind = *is_behind,
-            News::Changed { functions, shows_at_next_start, .. } => {
-                self.shows_at_next_start.clone_from(shows_at_next_start);
+            News::Changed { functions, .. } => {
                 (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
                 if !self.started_again.as_mut().is_some_and(|again| mem::take(&mut again.is_change_due)) {
                     self.started_again = None;
                 }
             }
+            News::ShowsAtNextStart(names) => self.shows_at_next_start.clone_from(names),
             News::StartsAgain { changed, why } => {
                 self.started_again = Some(StartedAgain { changed: changed.clone(), why: why.clone(), is_change_due: !changed.is_empty(), is_told: false });
             }
@@ -123,7 +123,7 @@ impl Status {
             _ = writeln!(out, "{}", again.told());
         }
         if !self.shows_at_next_start.is_empty() {
-            _ = writeln!(out, "Your change in {} shows once you ask `start again`: that code ran once.", listed(&self.shows_at_next_start));
+            _ = writeln!(out, "Your change in {} shows once you ask `start again`: the program that runs goes on without it.", listed(&self.shows_at_next_start));
         }
         if let Some(step) = &self.changes_wait {
             _ = match self.is_read {

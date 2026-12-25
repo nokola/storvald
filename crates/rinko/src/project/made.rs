@@ -243,6 +243,15 @@ impl Made {
                 None => _ = self.waited.insert(of, true),
             }
         }
+        // Nobody may copy from these any more once they can be made, and no name in
+        // the source says when that is: `Kind` can be compared again when the type
+        // of its field can.
+        for failed in &round.failed {
+            let of: KeptInstance = self.instances.get_mut().unwrap().get(failed.id);
+            if self.shorts.get(&of).is_some_and(|kept| !kept.origin.is_settled) && let Some(kept) = self.shorts.remove(&of) {
+                self.waited.insert(of, kept.short.waits);
+            }
+        }
         for one in round.data {
             let digest: u64 = round.digests[&one.name];
             let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
@@ -343,6 +352,14 @@ impl Made {
         }
         let mut waiting: Vec<PieceId> = self.ids(of);
         let mut found: FxHashSet<PieceId> = waiting.iter().copied().collect();
+        while let Some(next) = waiting.pop() {
+            waiting.extend(self.users_of(next).map(|(user, _)| user).filter(|user| found.insert(*user)));
+        }
+        self.instances_of(found)
+    }
+
+    /// The pieces that need this one.
+    pub(super) fn users_of(&self, id: PieceId) -> impl Iterator<Item = (PieceId, &Piece)> {
         let users: &Vec<Vec<PieceId>> = self.users.get_or_init(|| {
             let mut users: Vec<Vec<PieceId>> = vec![Vec::new(); self.pieces.len()];
             for (user, piece) in self.all() {
@@ -351,10 +368,7 @@ impl Made {
             }
             users
         });
-        while let Some(next) = waiting.pop() {
-            waiting.extend(users.get(next.index()).into_iter().flatten().copied().filter(|user| found.insert(*user)));
-        }
-        self.instances_of(found)
+        users.get(id.index()).into_iter().flatten().filter_map(|user| Some((*user, self.piece(*user)?)))
     }
 
     /// The pieces that do something else with this round's code than before.

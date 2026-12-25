@@ -9,6 +9,7 @@ mod build_ahead;
 mod copied;
 mod crates;
 mod edits;
+mod ends;
 mod files;
 mod gone;
 mod left_out;

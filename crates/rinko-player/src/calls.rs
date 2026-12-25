@@ -3,8 +3,8 @@
 use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::message::{Function, HeldValue, Within};
-use crate::name::{Name, NameMap};
+use crate::message::{Function, Within};
+use crate::name::Name;
 
 #[cfg_attr(all(windows, target_arch = "x86_64"), path = "calls/windows.rs")]
 #[cfg_attr(unix, path = "calls/unix.rs")]
@@ -18,11 +18,18 @@ const MAX_CALLS: usize = 64;
 const MAX_FRAMES: usize = 10_000;
 
 /// One version of a function, where it lies.
+#[derive(Clone)]
 pub struct Placed {
     pub start: usize,
     pub code_bytes: usize,
     /// Without its code.
     pub function: Arc<Function>,
+}
+
+impl Placed {
+    pub fn code(&self) -> Range<usize> {
+        self.start..self.start + self.code_bytes
+    }
 }
 
 /// Every version of every live function that is still in memory, sorted by
@@ -41,11 +48,14 @@ pub fn forget(range: Range<usize>) {
     PLACED.write().unwrap_or_else(PoisonError::into_inner).retain(|one| !range.contains(&one.start));
 }
 
-/// Where each version of these functions lies, with why it matters.
-pub fn places_of(held: &[HeldValue]) -> Vec<(Range<usize>, Name)> {
-    let whys: NameMap<Name> = held.iter().map(|one| (one.function, one.why)).collect();
-    let placed = PLACED.read().unwrap_or_else(PoisonError::into_inner);
-    placed.iter().filter_map(|one| Some((one.start..one.start + one.code_bytes, *whys.get(&one.function.name)?))).collect()
+/// Each version of the functions with these names, sorted by address.
+pub fn placed_as(is_one: impl Fn(Name) -> bool) -> Vec<Placed> {
+    PLACED.read().unwrap_or_else(PoisonError::into_inner).iter().filter(|one| is_one(one.function.name)).cloned().collect()
+}
+
+/// Whether this version is still where it was.
+pub fn is_there(version: &Placed) -> bool {
+    PLACED.read().unwrap_or_else(PoisonError::into_inner).iter().any(|one| one.start == version.start && Arc::ptr_eq(&one.function, &version.function))
 }
 
 /// The live functions that called their way to here, innermost first: name,

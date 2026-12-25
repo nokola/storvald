@@ -21,7 +21,7 @@ use crate::message::{Change, Data, DataKind, Function, Panic, Target};
 use crate::name::{MapByName, Name, NameMap, NameSet};
 use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
-use crate::{allocator, calls, libraries, links, missing, panics};
+use crate::{allocator, calls, helpers, libraries, links, missing, panics};
 
 use choice::{Choice, ChosenData, Known, KnownFunction, can_stay, room_bytes};
 use code::{Code, PlacedFunction};
@@ -61,6 +61,17 @@ impl Program {
     /// The fixed address of a live function.
     pub fn function(&self, name: &str) -> Option<usize> {
         self.slots.address_of(name.into())
+    }
+
+    /// Whether a static holds something else than it began with. Of a
+    /// `#[thread_local]` one: whether this thread has used it.
+    pub fn has_other_value(&self, name: &Name) -> bool {
+        self.known.data.get(name).is_some_and(|known| match known.kind() {
+            DataKind::ThreadLocal => helpers::has_copy(known.address),
+            // SAFETY: it lies there, as long as it was at first. Another thread can
+            // write to it meanwhile: then it is another value anyway.
+            _ => known.first_value.iter().enumerate().any(|(at, byte)| unsafe { ptr::with_exposed_provenance::<u8>(known.address + at).read_volatile() } != *byte),
+        })
     }
 
     /// How many changes went in.

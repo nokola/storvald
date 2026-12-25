@@ -112,7 +112,7 @@ const MOST_NOTE_BYTES: u64 = 256 * 1024;
 pub(crate) fn note_panics(crash_file: PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if CATCHING.with(|c| c.get()) == 0 {
+        if CATCHING.with(|c| c.get()) == 0 && crate::notes_on_disk::may_write() {
             let thread = std::thread::current();
             let lost: &str = if GPU_DEVICE_LOST.load(Ordering::SeqCst) { "The GPU's driver had lost the device.\n" } else { "" };
             let report: String = format!("{}, thread '{}'\n{lost}{info}\n\n{}", crate::notes_on_disk::now_in_words(), thread.name().unwrap_or("unnamed"), std::backtrace::Backtrace::force_capture());

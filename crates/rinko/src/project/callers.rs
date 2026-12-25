@@ -33,6 +33,11 @@ impl Made {
         self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
     }
 
+    /// Whether a function has this one copied in, and an edit can change it.
+    pub fn is_copied(&self, of: &KeptInstance) -> bool {
+        self.open_shorts().any(|(_, kept)| kept.links.copied.contains(of))
+    }
+
     /// Those that call a function which a type has by a `#[derive]`, or have its
     /// address. `is_any`: all that have to do with the type.
     ///

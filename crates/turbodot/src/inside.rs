@@ -41,7 +41,7 @@ mod process;
 #[cfg(windows)]
 mod textures_d3d12;
 
-pub use guest::{Guest, GuestPicture, GuestPlace};
+pub use guest::{Guest, GuestEnd, GuestPicture, GuestPlace};
 pub use guest_box::GuestBox;
 
 use std::hash::{BuildHasher, RandomState};

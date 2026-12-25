@@ -92,13 +92,18 @@ fn run(settings: Settings) -> ExitCode {
         false => session::run(settings, None, session::show),
     };
     match ended {
-        Ok(code) => ExitCode::from(code as u8),
+        Ok(code) => ends_with(code),
         Err(why) if talks => {
             say(line_of(&session::News::Failed(why)));
             ExitCode::FAILURE
         }
         Err(why) => failed(&why),
     }
+}
+
+/// `ExitCode` holds a byte, and Windows has larger codes.
+fn ends_with(code: i32) -> ExitCode {
+    u8::try_from(code).map_or_else(|_| std::process::exit(code), ExitCode::from)
 }
 
 fn build(settings: &Settings) -> ExitCode {

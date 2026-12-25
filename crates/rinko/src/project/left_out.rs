@@ -183,8 +183,8 @@ impl Sources {
         }
     }
 
-    /// Whether a file has a `use` that it did not have when the program was made,
-    /// of something that is not there.
+    /// Whether a file has a `use` or an attribute that it did not have when the
+    /// program was made, and that names something that is not there.
     pub(super) fn has_new_import(&self) -> bool {
         let rust = self.left_out.behind.iter().filter(|(path, _)| path.extension().is_some_and(|it| it == "rs"));
         rust.filter_map(|(path, old)| Some((self.loaded.files.find(path)?, old))).any(|(id, old)| imports::has_new_unknown(&self.loaded, id, old.as_deref().unwrap_or_default()))

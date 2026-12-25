@@ -7,7 +7,8 @@
 //! Cargo puts a number of 16 digits into the name of each thing it builds:
 //! `libserde-82250adf0dbdd46f.rlib`. A project has a note in `uses` with the
 //! numbers of all that was built for it, and each start writes it anew. What is
-//! in no note of the last 30 days goes.
+//! in no note of the last 30 days goes. Whole players have a rule of their own
+//! (`player_build::old_players`).
 
 use std::fs;
 use std::io;
@@ -17,6 +18,7 @@ use std::time::{Duration, SystemTime};
 use rustc_hash::FxHashSet;
 
 use super::BuildFolder;
+use crate::player_build::{SHARED_PLAYERS, old_players};
 
 const TIME_TO_KEEP: Duration = Duration::from_hours(30 * 24);
 
@@ -51,7 +53,8 @@ impl BuildFolder<'_> {
         }
         let trash: PathBuf = self.path.join(TRASH);
         let used: FxHashSet<String> = self.used(now);
-        for (number, old) in self.unused(&self.path, &used, now).iter().enumerate() {
+        let all_old: Vec<PathBuf> = [self.unused(&self.path, &used, now), old_players(&self.path, now)].concat();
+        for (number, old) in all_old.iter().enumerate() {
             fs::create_dir_all(&trash)?;
             // An error: a program in it runs. The next look finds it again.
             _ = fs::rename(old, trash.join(format!("{number}-{}", std::process::id())));
@@ -90,7 +93,7 @@ impl BuildFolder<'_> {
                 if !is_used && age(&path, now).is_some_and(|age| age > TIME_TO_KEEP) {
                     found.push(path);
                 }
-            } else if path.is_dir() && !(within == self.path && [USES, TRASH].contains(&name.as_str())) {
+            } else if path.is_dir() && !(within == self.path && [USES, TRASH, SHARED_PLAYERS].contains(&name.as_str())) {
                 found.extend(self.unused(&path, used, now));
             }
         }
@@ -140,8 +143,8 @@ mod tests {
                 fs::File::options().write(true).open(&file).unwrap().set_modified(now - days * DAY).unwrap();
             }
         };
-        let units = [format!("x86/debug/build/serde/{USED}/out/libserde.rlib"), format!("x86/debug/build/serde/{OLD}/out/libserde.rlib"), format!("debug/deps/liblog-{OLD}.rlib"), format!("debug/deps/liblog-{NEW}.rlib"), "debug/.cargo-lock".to_string()];
-        units.iter().for_each(|unit| write(unit, "12345", unit.contains(NEW).then_some(1)));
+        let units = [format!("x86/debug/build/serde/{USED}/out/libserde.rlib"), format!("x86/debug/build/serde/{OLD}/out/libserde.rlib"), format!("debug/deps/liblog-{OLD}.rlib"), format!("debug/deps/liblog-{NEW}.rlib"), "debug/.cargo-lock".to_string(), format!("{SHARED_PLAYERS}/{NEW}/made-of.txt"), format!("{SHARED_PLAYERS}/{OLD}/made-of.txt")];
+        units.iter().for_each(|unit| write(unit, "12345", unit.contains(NEW).then_some(if unit.starts_with(SHARED_PLAYERS) { 6 } else { 1 })));
         write("said.jsonl", &format!("{{\"filenames\":[\"D:\\\\x86\\\\debug\\\\build\\\\serde\\\\{USED}\\\\out\\\\libserde.rlib\"]}}"), None);
         let nobody = |_: BuildNews<'_>| panic!("it does not wait");
         let folder = BuildFolder::at(path.clone(), &nobody);
@@ -155,11 +158,11 @@ mod tests {
         let other = BuildFolder::at(path.clone(), &nobody);
         other.hold().unwrap();
         folder.tidy(now).unwrap();
-        assert_eq!((left(), folder.size_bytes()), (vec![true; 5], None), "another builds in it");
+        assert_eq!((left(), folder.size_bytes()), (vec![true; 7], None), "another builds in it");
         drop(other);
         // On Linux a process that another test starts just now has the lock too,
         // for a moment: it is a copy of this one until its own program runs.
-        let tidy_until = |at: SystemTime, expected: [bool; 5]| {
+        let tidy_until = |at: SystemTime, expected: [bool; 7]| {
             let is_done = |_: &u32| {
                 std::thread::sleep(Duration::from_millis(20));
                 folder.tidy(at).unwrap();
@@ -167,7 +170,7 @@ mod tests {
             };
             assert!((0..200).any(|turn| is_done(&turn)), "{:?} for {expected:?}", left());
         };
-        tidy_until(now, [true, false, false, true, true]);
+        tidy_until(now, [true, false, false, true, true, true, false]);
         assert!(!path.join(TRASH).exists() && !path.join(USES).join("other").exists());
         assert!(folder.size_bytes().is_some_and(|size| size >= 15), "{:?}", folder.size_bytes());
 
@@ -175,7 +178,7 @@ mod tests {
         fs::File::options().write(true).open(path.join(SIZE)).unwrap().set_modified(now).unwrap();
         folder.tidy(now + DAY / 2).unwrap();
         assert!(left()[0], "looks once a day");
-        tidy_until(now + 2 * DAY, [false, false, false, true, true]);
+        tidy_until(now + 2 * DAY, [false, false, false, true, true, false, false]);
         fs::remove_dir_all(&path).unwrap();
     }
 }

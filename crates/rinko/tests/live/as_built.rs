@@ -75,6 +75,11 @@ fn main() {
     write(&live.folder.join("src/main.rs"), "fn main() {\n    std::process::exit(3);\n}\n");
     live.asks.send(Ask::StartAgain).unwrap();
     live.until(TIME_TO_START, |news| matches!(news, News::Ended { code: Some(3) }));
+
+    // Red when a person reads a number for a crash.
+    write(&live.folder.join("src/main.rs"), "fn main() {\n    std::process::abort();\n}\n");
+    live.asks.send(Ask::StartAgain).unwrap();
+    live.until(TIME_TO_START, |news| matches!(news, News::Ended { code: None }));
 }
 
 #[test]

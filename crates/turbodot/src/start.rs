@@ -816,6 +816,31 @@ enum Owner {
 /// The app's GPU parts, as its hooks build them on the GPU thread.
 type PartsOf<A, H> = <<H as Hooks<A>>::GpuStart as GpuStartHooks>::Parts;
 
+/// What is left of a program whose loop has ended and whose state is dropped.
+#[must_use]
+pub(crate) struct Saved {
+    outer: Option<Outer>,
+    gfx: Option<Gfx>,
+}
+
+impl Saved {
+    /// Tells the outer program that this one has saved, and lets go of the GPU.
+    /// That takes a tenth of a second, and on a busy PC up to two.
+    ///
+    /// WARNING: the outer program starts another one meanwhile, on the same files.
+    /// So nothing is written from here on: the window's place, the pages and the
+    /// state are, and the log and the note of a crash take nothing any more. Only a
+    /// thread that the program itself started could still write.
+    pub(crate) fn let_go(self) {
+        #[cfg(not(target_os = "android"))]
+        crate::notes_on_disk::write_no_more();
+        if let Some(mut outer) = self.outer {
+            outer.tell_saved();
+        }
+        drop(self.gfx);
+    }
+}
+
 /// The loop: the window, the GPU, the input, the screen's metrics and the
 /// pages, with the app's own work beside its program reached through its
 /// hooks `H`.
@@ -830,6 +855,9 @@ pub struct Loop<A: App, H: Hooks<A>> {
     /// The program this one runs inside (`turbodot::inside`), in place of a
     /// window. `None`: a program of its own.
     outer: Option<Outer>,
+    /// The same one once it is gone, or wants this one to end: it still waits for
+    /// `Outer::tell_saved`.
+    outer_before: Option<Outer>,
     /// The window has shown no GPU frame yet: Windows fills it with the
     /// program's color, or a picture drawn on the CPU.
     is_window_new: bool,
@@ -1035,6 +1063,7 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             boot: Instant::now(),
             window: None,
             outer: None,
+            outer_before: None,
             is_window_new: false,
             is_woken: Arc::default(),
             gfx_rx: None,
@@ -1122,7 +1151,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// another thread is made from it. A saved page file wakes the loop
     /// (`Program::on_page_file_saved`), and so does an app's
     /// `Cx::waker`.
-    pub fn run(mut self, event_loop: EventLoop<()>) {
+    pub fn run(self, event_loop: EventLoop<()>) {
+        self.run_and_save(event_loop).let_go();
+    }
+
+    /// `run`, up to the moment when all of the program is saved.
+    pub(crate) fn run_and_save(mut self, event_loop: EventLoop<()>) -> Saved {
         // Before the GPU's start: its thread wakes the loop with it.
         let (is_woken, wakes): (Arc<AtomicBool>, _) = (self.is_woken.clone(), wakes(&event_loop));
         self.wake.wake_with(move |is_frame_due| {
@@ -1152,6 +1186,8 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
             self.file_watcher.wake_with(move || waker.wake());
         }
         event_loop.run_app(&mut self).expect("event loop");
+        // The rest goes first: the program's state may write as it is dropped.
+        Saved { outer: self.outer.take().or(self.outer_before.take()), gfx: self.gfx.take() }
     }
 
     /// Test instrument: whether the PC's loop waits for the OS's next
@@ -5916,6 +5952,30 @@ pub(crate) mod tests {
         hear(&folder);
         std::fs::write(&plan, "# Plan, again").expect("the file is written");
         hear(&plan);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Red when a program that has told the outer one that it saved still writes: the
+    /// next run, on the same files, has started by then.
+    #[test]
+    fn a_program_that_has_saved_writes_no_more() {
+        const INTO: &str = "TURBODOT_TEST_SAVED_INTO";
+        if let Some(folder) = std::env::var_os(INTO).map(std::path::PathBuf::from) {
+            // The program that ends, which is this test again.
+            crate::panic::note_panics(folder.join(crate::notes_on_disk::CRASH_FILE));
+            crate::notes_on_disk::log_to_folder(&folder);
+            log::warn!("it ends");
+            Saved { outer: None, gfx: None }.let_go();
+            log::warn!("the GPU is gone");
+            let _ = std::thread::spawn(|| panic!("too late")).join();
+            return;
+        }
+        let folder: std::path::PathBuf = std::env::temp_dir().join(format!("turbodot_saved_test_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "start::tests::a_program_that_has_saved_writes_no_more"]).env(INTO, &folder).output().expect("the test starts again");
+        assert!(run.status.success(), "{run:?}");
+        let written: Vec<(String, String)> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().path()).map(|file| (file.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&file).unwrap())).collect();
+        assert!(matches!(&written[..], [(name, log)] if name == "log.txt" && log.ends_with("it ends\n") && log.lines().count() == 1), "{written:?}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

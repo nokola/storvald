@@ -321,7 +321,7 @@ impl Making<'_> {
             let body = world.body_id(of.what);
             let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
-            Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some(), is_needed: false, id, read }
+            Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some() || (self.source.keeps_old && self.made.is_copied(&kept(*of))), is_needed: false, id, read }
         };
         let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));

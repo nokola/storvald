@@ -648,6 +648,19 @@ fn terminals_come_back_at_the_next_start() {
     assert_eq!(shown_terminal(&again), Some(2), "the next number");
 }
 
+/// Red when a terminal is kept only as Storvald ends in order: its program runs on
+/// after a crash, and nobody would see it again.
+#[test]
+fn a_terminal_comes_back_after_storvald_was_killed() {
+    let place: Place = Place::new("terminal_killed", &["main.rs"]);
+    let (mut program, _shell) = with_terminal(&place);
+    frame(&mut program);
+    let rows: Vec<String> = of_terminals(&program);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    drop(program);
+    assert_eq!(of_terminals(&place.start()), rows);
+}
+
 /// A terminal that is closed before its program is there leaves none running.
 #[test]
 fn a_terminal_closed_as_it_starts_leaves_no_program() {

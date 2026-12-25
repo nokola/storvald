@@ -344,6 +344,25 @@ fn two_states(n: u8, turns: u8) -> u32 {
     }
 }
 
+/// `one < one` is never so: nothing is left that `one` can be there.
+#[inline(never)]
+fn below_itself(x: u32) -> u32 {
+    let one: u32 = (x > 3) as u32;
+    if one < one { x / one } else { x + one }
+}
+
+#[inline(never)]
+fn above_itself(x: u8) -> u32 {
+    let few: u32 = x as u32 % 2;
+    if few > few { 1 << (few - 1) } else { few }
+}
+
+#[inline(never)]
+fn unlike_itself(x: u8) -> u32 {
+    let few: u32 = x as u32 & 1;
+    if few != few { 100 % few } else { few }
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
     for x in [0, 5, 20, 100, 250] {
@@ -383,6 +402,9 @@ fn main() {
         fails("told", || told(n));
     }
     println!();
+    for x in 3..5 {
+        println!("{} {} {}", below_itself(x), above_itself(x as u8), unlike_itself(x as u8));
+    }
     for (n, turns) in [(5, 3), (99, 4), (100, 3), (200, 0), (200, 2), (150, 5), (156, 1)] {
         println!("{:?}", std::panic::catch_unwind(|| two_states(n, turns)).ok());
     }

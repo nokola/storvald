@@ -18,10 +18,12 @@ impl Live {
         self.until_news()
     }
 
-    /// What the session says next, but for lines and that all is well.
+    /// What the session says next, but for lines, that all is well, and that a part
+    /// shows at the next start. On a busy computer the program can take many
+    /// seconds to put a change in, and that is said too.
     pub fn until_news(&self) -> News {
         self.until(TIME_TO_CHANGE, |news| match news {
-            News::Printed { .. } => false,
+            News::Printed { .. } | News::IsBehind(_) | News::ShowsAtNextStart(_) => false,
             News::Mistakes { mistakes, .. } => !mistakes.is_empty(),
             _ => true,
         })

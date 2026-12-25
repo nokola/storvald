@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -44,6 +45,20 @@ pub(crate) fn log_to_folder(data_folder: &Path) {
     if log::set_logger(Box::leak(Box::new(to_file))).is_ok() {
         log::set_max_level(LevelFilter::Warn);
     }
+}
+
+/// See `write_no_more`.
+static IS_OVER: AtomicBool = AtomicBool::new(false);
+
+/// From now on this run writes neither its log nor the note of a crash: both are
+/// the next run's, which may have started.
+pub(crate) fn write_no_more() {
+    IS_OVER.store(true, Ordering::Relaxed);
+}
+
+/// Whether this run may still write its log and the note of a crash.
+pub(crate) fn may_write() -> bool {
+    !IS_OVER.load(Ordering::Relaxed)
 }
 
 /// Now, as a person writes it.
@@ -91,7 +106,7 @@ impl Log for LogFile {
     }
 
     fn log(&self, record: &Record<'_>) {
-        if self.enabled(record.metadata()) {
+        if self.enabled(record.metadata()) && may_write() {
             self.write(&format!("{} {} {}: {}\n", now_in_words(), record.level(), record.target(), record.args()));
         }
     }

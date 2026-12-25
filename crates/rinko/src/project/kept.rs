@@ -2,9 +2,11 @@
 //! `target/rinko/kept`. Everything in them can be made again: one that is
 //! broken, or of another Rinko, counts as not there.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use rinko_player::encode::{Encoded, bytes_from_message, message_from_bytes};
@@ -12,6 +14,7 @@ use rinko_player::encode::{Encoded, bytes_from_message, message_from_bytes};
 use super::files;
 use super::metadata::Options;
 use super::scripts::newest_in;
+use crate::cargo_settings;
 use crate::written::{self, number_of};
 
 /// What was kept as `kind` for these options. Looked for without asking cargo,
@@ -33,6 +36,37 @@ pub fn write(rinko_folder: &Path, options: &Options, kind: &str, what: &impl Enc
     let new: PathBuf = to.with_extension(format!("{kind}-{}", std::process::id()));
     fs::write(&new, bytes)?;
     fs::rename(&new, &to)
+}
+
+/// Whoever has this file locked is writing what it keeps.
+const LOCK: &str = "lock";
+
+/// The longest a start waits for that.
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
+
+/// Has a session of the same project that starts now wait (`wait_for_writer`)
+/// until what this returns is dropped, or this process is gone.
+///
+/// `None`: the file can't be made or locked, and nobody waits.
+pub fn hold(rinko_folder: &Path, options: &Options) -> Option<File> {
+    let file: PathBuf = file_in(rinko_folder, options, LOCK);
+    fs::create_dir_all(file.parent()?).ok()?;
+    let lock: File = File::options().create(true).write(true).truncate(false).open(file).ok()?;
+    lock.try_lock().ok()?;
+    Some(lock)
+}
+
+/// Waits while another session of the project writes what it keeps.
+///
+/// Needed because a program is stopped and run again within a tenth of a second:
+/// the new session looked before the old one had written, and read the whole
+/// project, which takes from seconds to a minute.
+pub fn wait_for_writer(options: &Options) {
+    let Some(lock) = target_dirs(&options.folder).into_iter().find_map(|folder| File::open(file_in(&folder.join("rinko"), options, LOCK)).ok()) else { return };
+    let start: Instant = Instant::now();
+    while matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)) && start.elapsed() < LONGEST_WAIT {
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn file_in(rinko_folder: &Path, options: &Options, kind: &str) -> PathBuf {
@@ -91,10 +125,7 @@ pub fn text(path: &Path) -> String {
 /// Not the time of its program file: Storvald, which has Rinko in it, is built
 /// anew many times a day.
 pub fn maker_of(options: &Options) -> u64 {
-    const NAMES: [&str; 8] = ["CARGO_BUILD_", "CARGO_ENCODED_RUSTFLAGS", "CARGO_HOME", "CARGO_PROFILE_", "CARGO_TARGET_", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN"];
-    let mut environment: Vec<(String, String)> = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).filter(|(name, _)| NAMES.iter().any(|start| name.starts_with(start))).collect();
-    environment.sort_unstable();
-    number_of(&(env!("RINKO_MADE_OF"), asked(options), environment))
+    number_of(&(env!("RINKO_MADE_OF"), asked(options), cargo_settings::environment()))
 }
 
 fn asked(options: &Options) -> u64 {
@@ -102,27 +133,14 @@ fn asked(options: &Options) -> u64 {
     number_of(&(purpose, std::path::absolute(folder).ok(), program, packages, features, cargo_args))
 }
 
-/// The folder and those it is in.
-pub fn folders_up(folder: &Path) -> Vec<PathBuf> {
-    let folder: PathBuf = std::path::absolute(folder).unwrap_or_default();
-    folder.ancestors().map(Path::to_path_buf).collect()
-}
-
-/// Where cargo looks for its settings, the nearest first.
-pub fn cargo_configs(folder: &Path) -> Vec<PathBuf> {
-    let home: Option<PathBuf> = std::env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".cargo")));
-    let folders = folders_up(folder).into_iter().map(|folder| folder.join(".cargo")).chain(home);
-    folders.flat_map(|folder| ["config.toml", "config"].map(|name| folder.join(name))).collect()
-}
-
 /// Folders cargo can build this project in.
 fn target_dirs(folder: &Path) -> Vec<PathBuf> {
     let from_environment = ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"].into_iter().filter_map(std::env::var_os).map(|path| folder.join(path));
-    let from_settings = cargo_configs(folder).into_iter().filter_map(|file| {
+    let from_settings = cargo_settings::files_for(folder).into_iter().filter_map(|file| {
         // From the folder that `.cargo` is in.
         Some(file.parent()?.parent()?.join(target_dir_in(&fs::read_to_string(&file).ok()?)?))
     });
-    from_environment.chain(from_settings).chain(folders_up(folder).into_iter().map(|folder| folder.join("target"))).collect()
+    from_environment.chain(from_settings).chain(cargo_settings::folders_up(folder).into_iter().map(|folder| folder.join("target"))).collect()
 }
 
 /// `target-dir` of `[build]` in a file of cargo's settings.
@@ -166,6 +184,32 @@ mod tests {
         assert_eq!(read::<String>(&options, "test"), None);
         fs::remove_file(&file).unwrap();
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Red when a session starts with what was kept before the other one wrote, and
+    /// when one that is killed while it writes is waited for.
+    #[test]
+    fn a_start_waits_for_a_session_that_writes() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-held-{}", std::process::id()));
+        let options = Options { folder: folder.clone(), ..Options::default() };
+        let rinko_folder: PathBuf = target_dirs(&folder)[0].join("rinko");
+        wait_for_writer(&options);
+        let held: File = hold(&rinko_folder, &options).unwrap();
+        let writer = thread::spawn({
+            let (rinko_folder, options) = (rinko_folder.clone(), options.clone());
+            move || {
+                thread::sleep(Duration::from_millis(100));
+                write(&rinko_folder, &options, "test", &"new".to_string()).unwrap();
+                drop(held);
+            }
+        });
+        wait_for_writer(&options);
+        assert_eq!(read::<String>(&options, "test").as_deref(), Some("new"));
+        writer.join().unwrap();
+        for kind in ["test", LOCK] {
+            fs::remove_file(file_in(&rinko_folder, &options, kind)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]

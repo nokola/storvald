@@ -1,6 +1,8 @@
 //! Changes that come while other code runs: on a thread of the program, or in a
 //! loop of `main`.
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+use super::once::at_next_start;
 use super::*;
 
 /// A function takes more than before, and two loops call it: that of a thread
@@ -164,6 +166,43 @@ fn main() {
     let news = live.until(TIME_TO_CHANGE, |news| matches!(news, News::StartsAgain { .. }));
     assert!(matches!(&news, News::StartsAgain { why, .. } if why == "a thread went on without your change in `fight`"), "{news:?}");
     live.until_printed("blows = 1000");
+}
+
+/// The same in a program with a window, which goes on: the person hears of the
+/// thread until it leaves the old code.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn a_program_with_a_window_says_that_a_thread_goes_on_without_a_change() {
+    const GAME: &str = r#"
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+static IS_OVER: AtomicBool = AtomicBool::new(false);
+
+struct Game;
+
+impl window::App for Game {
+    fn frame(&mut self) {}
+}
+
+fn fight() {
+    println!("the fight begins");
+    while !IS_OVER.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("the fight is over");
+}
+
+fn main() {
+    std::thread::spawn(fight);
+    window::start(Game);
+}
+"#;
+    let mut live = Live::start_in_window("live-thread-goes-on", GAME);
+    // Until then the thread can still begin with the code of the edit.
+    live.until_printed("the fight begins");
+    assert_eq!(at_next_start(&mut live, ("the fight is over", "the fight ended")), ["fight"]);
+    assert_eq!(at_next_start(&mut live, ("AtomicBool::new(false)", "AtomicBool::new(true)")), [""; 0]);
 }
 
 /// A function more in a trait: those behind it have other places in the table of

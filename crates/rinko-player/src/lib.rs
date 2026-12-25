@@ -63,6 +63,7 @@ mod stop;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod test_code;
 mod threads;
+mod too_late;
 mod turn;
 mod unwind;
 

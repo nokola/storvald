@@ -164,15 +164,29 @@ fn crates_the_program_does_not_go_by_are_read_when_they_matter() {
 /// A project in the folder `name` that was started once, as the next start reads
 /// it, and its source.
 fn part_of(name: &str) -> (Project, PathBuf, String) {
+    let (project, folder, source) = second_start_of(name, CRATES.into_iter().chain([CHORDS]), PROGRAM);
+    assert_eq!(project.left_out_count(), 4);
+    (project, folder, source)
+}
+
+fn second_start_of<'a>(name: &str, crates: impl Iterator<Item = (&'a str, &'a str, &'a str)>, program: &str) -> (Project, PathBuf, String) {
     let folder: PathBuf = folder_of(name);
-    CRATES.into_iter().chain([CHORDS]).for_each(|one| write_crate(&folder, one));
-    let source: String = format!("// {:?}\n{PROGRAM}", std::time::SystemTime::now());
+    crates.for_each(|one| write_crate(&folder, one));
+    let source: String = format!("// {:?}\n{program}", std::time::SystemTime::now());
     let live = Live::begin(name, &source, DEPENDENCIES);
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     drop(live);
     let (project, _) = open_again(&folder, &kept(&folder));
-    assert_eq!(project.left_out_count(), 4);
     (project, folder, source)
+}
+
+/// Has the crates join that were left out.
+fn read_the_rest(project: &mut Project) {
+    while let Some(work) = project.left_out_work(true).unwrap() {
+        let is_done: bool = work.run();
+        project.left_out_done(is_done);
+    }
+    assert_eq!(project.left_out_count(), 0);
 }
 
 #[test]
@@ -205,13 +219,61 @@ fn edits_show_while_the_other_crates_are_read() {
     assert!(edit(&mut project, "kit::greetings(count)").needs_all);
     assert_eq!(project.left_out_count(), 4);
 
-    while let Some(work) = project.left_out_work(true).unwrap() {
-        let is_done: bool = work.run();
-        project.left_out_done(is_done);
-    }
-    assert_eq!(project.left_out_count(), 0);
+    read_the_rest(&mut project);
     let update: Update = project.update();
     assert!(!update.needs_all && update.mistakes.len() == 1, "{:?}", update.mistakes);
     let update: Update = edit(&mut project, "kit::greeting(count + 2)");
     assert!(update.mistakes.is_empty() && update.change.is_some_and(|change| change.functions.len() == 1));
+}
+
+/// Red when the type has the trait's method still, and not the one that comes with
+/// the `#[derive]`: without its crate that is no mistake. Or when each new attribute
+/// waits for the crates that were left out.
+#[test]
+fn a_derive_of_a_crate_that_was_left_out_reaches_what_calls_the_type() {
+    const KIT: (&str, &str, &str) = ("kit", "echo = { path = \"../echo\" }\n", "pub use echo::Echo;\n\npub trait Loud {\n    fn say(&self) -> &'static str;\n}\n");
+    const ECHO: (&str, &str, &str) = (
+        "echo",
+        "[lib]\nproc-macro = true\n",
+        "use proc_macro::TokenStream;\n\n#[proc_macro_derive(Echo)]\npub fn echo(_: TokenStream) -> TokenStream {\n    \"impl Page { fn say(&self) -> &'static str { \\\"echo\\\" } }\".parse().unwrap()\n}\n",
+    );
+    const PROGRAM: &str = "use kit::Loud;
+
+struct Page;
+
+impl Loud for Page {
+    fn say(&self) -> &'static str {
+        \"loud\"
+    }
+}
+
+fn line(count: u32) -> String {
+    format!(\"{count} {}\", Page.say())
+}
+
+fn main() {
+    let mut count = 0;
+    loop {
+        count += 1;
+        println!(\"{}\", line(count));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+";
+    let (mut project, folder, source) = second_start_of("live-part-derive", [KIT, ECHO].into_iter(), PROGRAM);
+    assert_eq!(project.left_out_count(), 1);
+    let main: PathBuf = folder.join("src/main.rs");
+    // What comes with Rust needs no other crate.
+    let source: String = source.replace("fn line", "/// Of one round.\n#[inline(never)]\n#[must_use = \"text\"]\n#[rustfmt::skip]\nfn line");
+    let source: String = source.replace("struct Page;", "#[derive(Clone, Debug)]\n#[allow(dead_code)]\n#[cfg_attr(test, derive(Default))]\nstruct Page;");
+    project.set_text(&main, source.clone());
+    let update: Update = project.update();
+    assert!(!update.needs_all && update.mistakes.is_empty(), "{:?}", update.mistakes);
+    project.set_text(&main, source.replace("#[derive(Clone", "#[derive(kit::Echo, Clone"));
+    assert!(project.update().needs_all);
+    read_the_rest(&mut project);
+    let update: Update = project.update();
+    assert!(!update.needs_all && update.mistakes.is_empty(), "{:?}", update.mistakes);
+    let functions = update.change.map(|change| change.functions).unwrap_or_default();
+    assert!(functions.iter().any(|one| one.name.as_str().contains("line")), "{:?}", functions.iter().map(|one| one.name).collect::<Vec<_>>());
 }

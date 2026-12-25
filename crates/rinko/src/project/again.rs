@@ -140,6 +140,10 @@ impl Sources {
         (self.metadata, self.player, self.prepared) = (built.metadata, built.player, built.prepared);
         self.are_answers_new = true;
         self.put_crates(&known, self.places_after(&before.crates))?;
+        // Saved after the scripts had run for this answer. Only the old ones ran
+        // for it since.
+        let changed: Vec<PathBuf> = self.changed_for_scripts().collect();
+        changed.iter().try_for_each(|file| self.file_changed(file))?;
         Ok(new_player)
     }
 

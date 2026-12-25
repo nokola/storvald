@@ -12,6 +12,7 @@ use rinko_player::encoded_structs;
 use super::crates::Crates;
 use super::kept::{self, Seen};
 use super::metadata::{CargoSaid, Metadata, Options};
+use crate::cargo_settings;
 use crate::written::Stamp;
 
 /// How `kept` calls it.
@@ -151,8 +152,8 @@ impl Answers {
 fn deciders(metadata: &Metadata, options: &Options) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = metadata.local_folders().map(|folder| folder.join("Cargo.toml")).collect();
     all.extend([metadata.workspace_root.join("Cargo.toml"), metadata.workspace_root.join("Cargo.lock")]);
-    all.extend(kept::cargo_configs(&options.folder));
-    all.extend(kept::folders_up(&options.folder).iter().flat_map(|folder| ["rust-toolchain.toml", "rust-toolchain"].map(|name| folder.join(name))));
+    all.extend(cargo_settings::files_for(&options.folder));
+    all.extend(cargo_settings::folders_up(&options.folder).iter().flat_map(|folder| ["rust-toolchain.toml", "rust-toolchain"].map(|name| folder.join(name))));
     all.sort_unstable();
     all.dedup();
     all

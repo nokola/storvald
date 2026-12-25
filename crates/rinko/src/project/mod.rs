@@ -53,12 +53,13 @@ mod values;
 mod whole_program;
 
 use std::fmt;
+use std::fs::File;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use hir_def::AdtId;
-use rinko_player::message::Change;
+use rinko_player::message::{Change, HeldValue, Target};
 use rinko_player::name::NameSet;
 use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
@@ -89,7 +90,7 @@ pub use made::HeldCode;
 pub use manifest::cargo_args_of;
 pub use metadata::{Options, Purpose};
 pub use mistakes::{Mistake, MistakeKind, of_cargo as mistakes_of_cargo};
-pub use once::{listed, why_again};
+pub use once::{MayBeLate, listed, why_again};
 pub use scripts::skip_checks;
 pub use tested::{TestCode, TestUpdate, TestedProject};
 pub use values::Values;
@@ -134,6 +135,8 @@ pub struct Update {
     /// The names of what changed in code that ran once (`once`): only the next
     /// start shows it.
     pub shows_at_next_start: Vec<String>,
+    /// The code in `Change::once`, with the names of what changed in it.
+    pub may_be_late: Vec<MayBeLate>,
     /// Crates were left out, and one may have to do with the edits: they have to
     /// join first (`left_out_work`), and then comes `update` again. Nothing else here
     /// counts.
@@ -319,11 +322,20 @@ impl Project {
     }
 
     fn note_code_of_start(&self, others: &[Other], update: &mut Update) {
-        let AtStart { names, in_threads } = self.at_start(others);
+        let AtStart { names, mut may_be_late } = self.at_start(others);
         update.shows_at_next_start = names;
-        if let Some(change) = update.change.as_mut().filter(|_| !self.has_window()) {
-            change.held.extend(in_threads);
+        let Some(change) = &mut update.change else { return };
+        if !self.has_window() {
+            // It starts again, and so the change must not go in while a thread is in
+            // the code from before.
+            may_be_late.retain(|MayBeLate { code, names }| {
+                let Target::Function(function) = code else { return true };
+                change.held.push(HeldValue { function: *function, why: format!("a thread went on without your change in {}", listed(names)).into() });
+                false
+            });
         }
+        change.once = may_be_late.iter().map(|late| late.code).collect();
+        update.may_be_late = may_be_late;
     }
 
     /// Whether the program runs frame by frame, and not one time from its start to
@@ -371,8 +383,8 @@ impl Project {
 
     /// See `Update::needs_all`.
     fn wait_for_all(&mut self, redo: Redo, started: Instant) -> Update {
-        // What a new `use` reaches was found out by the names that are there. It can
-        // bring more with the other crates.
+        // What a new `use` or attribute reaches was found out by the names that are
+        // there. It can bring more with the other crates.
         self.owed = if self.sources.has_new_import() { Redo::everything() } else { redo };
         self.sources.forget_unused(&self.made);
         Update { needs_all: true, took: started.elapsed(), ..Update::default() }
@@ -441,6 +453,7 @@ impl Project {
     ///
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
+        let others_wait: Option<File> = kept::hold(&self.sources.metadata.rinko_folder(), &self.sources.options);
         self.sources.keep_answers()?;
         if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() || self.is_behind() {
             return Err("an edit waits for a mistake to be fixed".into());
@@ -451,6 +464,8 @@ impl Project {
         }
         let texts: Vec<(String, String)> = self.sources.saved_texts()?;
         Last::keep(&self.sources.metadata.rinko_folder(), &self.sources.options, self.start_of(self.all_code())?, texts, beside)?;
+        // They can start with that. The rest takes many times as long.
+        drop(others_wait);
         self.sources.note_needed()
     }
 

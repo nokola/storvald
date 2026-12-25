@@ -5,6 +5,7 @@
 mod place;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use place::*;
@@ -18,6 +19,7 @@ use storvald::zoom_parts;
 use storvald::ui::chat_page;
 use storvald::AppState;
 use turbodot::{PlatformAsk, Program};
+use turbodot::updates::RunningProgram;
 use turbodot::gogo::{Key, Kind, Mods, NodeId, NodeName, Phase, PointEpx, PropKey, RectEpx, Value as PropValue};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 
@@ -1345,6 +1347,158 @@ fn remote_control_is_turned_on_and_off() {
     press(&mut program, &session, CHAT.remote_control.root);
     until(&mut program, |_| claude.sent.lock().unwrap().last().is_some_and(|line| line["request"] == json!({ "subtype": "remote_control", "enabled": false })));
     assert!(!is_on(&program) && is_there(&program, &session, CHAT.remote_name));
+}
+
+/// Claude Code's answer that Remote Control is on, or why it cannot be.
+fn remote_answer(failed: Option<&str>) -> Value {
+    let answer: Value = match failed {
+        None => json!({ "subtype": "success", "request_id": "storvald-remote-on", "response": { "session_url": "https://claude.ai/code/s1" } }),
+        Some(why) => json!({ "subtype": "error", "request_id": "storvald-remote-on", "error": why }),
+    };
+    json!({ "type": "control_response", "response": answer })
+}
+
+/// Whether `claude` was asked for Remote Control, and nothing was said to it.
+fn is_asked_for_remote_alone(claude: &ChatProgram) -> bool {
+    let sent = claude.sent.lock().unwrap();
+    sent.iter().any(|line| line["request"] == json!({ "subtype": "remote_control", "enabled": true })) && sent.iter().all(|line| line["type"] != "user")
+}
+
+/// Whether Storvald has `claude` end.
+fn is_let_go(claude: &ChatProgram) -> bool {
+    claude.is_let_go.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether Remote Control goes on at the next start in the chat of `session`.
+fn is_remote_kept(place: &Place, session: &str) -> bool {
+    place.folder.join(chat_path(session)).with_file_name("remote-control-is-on").exists()
+}
+
+/// Storvald opened again, its window showing.
+fn opened_again(place: &Place) -> Program<AppState> {
+    let mut again: Program<AppState> = place.start_and_look();
+    again.app_mut().bring_remote_control_back();
+    again
+}
+
+/// Remote Control stays on while the chat's tab is closed, and is on again when
+/// Storvald was closed and opened, until the person turns it off, here or
+/// elsewhere.
+///
+/// Red when the phone says "disconnected" with Storvald open, when Claude begins
+/// a turn nobody asked for or looks as if it works, when a chat that was
+/// turned off goes on, or when a Storvald inside another one takes the chat.
+#[test]
+fn remote_control_stays_as_the_person_left_it() {
+    let mut place: Place = Place::new("chat_remote_stays", &["main.rs"]);
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    until(&mut program, |program| is_there(program, &session, CHAT.remote));
+    press(&mut program, &session, CHAT.remote_control.root);
+    claude.say(remote_answer(None));
+    until(&mut program, |program| is_there(program, &session, CHAT.remote_link));
+    // Nothing was said in it yet, and it has a tab no more.
+    program.key(Key::Char('w'), Mods { ctrl: true, ..Mods::NONE });
+    frame(&mut program);
+    frame(&mut program);
+    assert!(page(&program).open_files().is_empty() && !is_let_go(&claude));
+    assert_eq!(working_on(&program), ["  New session [idle]"]);
+    drop(program);
+
+    let has_no_chat_for_a_while = |program: &mut Program<AppState>| {
+        for _ in 0..20 {
+            frame(program);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        program.app().chats.is_empty()
+    };
+    assert!(has_no_chat_for_a_while(&mut opened_again(&place)), "it runs live inside another Storvald");
+    place.own_program = Some(Arc::new(RunningProgram));
+    let mut again: Program<AppState> = place.start_and_look();
+    assert!(has_no_chat_for_a_while(&mut again), "the window shows nothing yet");
+    again.app_mut().bring_remote_control_back();
+    until(&mut again, |_| place.programs.chats.lock().unwrap().len() == 2);
+    let claude: ChatProgram = place.programs.chat(1);
+    until(&mut again, |_| is_asked_for_remote_alone(&claude));
+    assert_eq!(claude.arg_after("--session-id"), place.programs.chat(0).arg_after("--session-id"), "nothing to go on with yet");
+    assert_eq!((working_on(&again), page(&again).open_files().len()), (vec!["  New session [idle]".to_string()], 0));
+    claude.say(remote_answer(None));
+    claude.say(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": "From my phone" }] } }));
+    for line in reply("Done.") {
+        claude.say(line);
+    }
+    until(&mut again, |_| pieces(&place, &session).len() == 2);
+    assert!(!is_let_go(&claude), "after a turn too");
+    drop(again);
+
+    let mut again: Program<AppState> = opened_again(&place);
+    until(&mut again, |_| place.programs.chats.lock().unwrap().len() == 3);
+    let claude: ChatProgram = place.programs.chat(2);
+    until(&mut again, |_| is_asked_for_remote_alone(&claude));
+    assert_eq!(claude.arg_after("--resume"), place.programs.chat(0).arg_after("--session-id"));
+    claude.say(remote_answer(None));
+    // Ended on the phone.
+    claude.say(json!({ "type": "system", "subtype": "bridge_state", "state": "failed", "failure_kind": "ended_elsewhere" }));
+    until(&mut again, |_| is_let_go(&claude));
+    assert!(!is_remote_kept(&place, &session));
+
+    // By the switch.
+    let row: RowKey = RowKey::EarlierSession(session.clone());
+    until(&mut again, |program| page(program).side_rows().iter().any(|shown| shown.key == row));
+    open_earlier(&mut again);
+    tap(&mut again, &row);
+    until(&mut again, |program| pane_of(program, &session).is_some() && is_there(program, &session, CHAT.remote));
+    press(&mut again, &session, CHAT.remote_control.root);
+    let claude: ChatProgram = place.programs.chat(3);
+    claude.say(remote_answer(None));
+    until(&mut again, |_| is_remote_kept(&place, &session));
+    press(&mut again, &session, CHAT.remote_control.root);
+    assert!(!is_remote_kept(&place, &session));
+}
+
+/// Chats start one after another as Storvald opens. One that cannot connect says
+/// why once it is opened, and is tried again at the next start; one whose
+/// conversation another program has waits for the end of that.
+///
+/// Red when all of them start at once on a PC that has just opened Storvald, when
+/// one failure turns Remote Control off for good, or when two programs write one
+/// conversation.
+#[test]
+fn chats_with_remote_control_connect_one_after_another() {
+    let mut place: Place = Place::new("chat_remote_two", &["main.rs"]);
+    place.own_program = Some(Arc::new(RunningProgram));
+    *place.programs.about_claude.lock().unwrap() = Some(AboutClaude { model: "claude-opus-5-6", effort: None, tokens: 1, room: 600_000 });
+    let made = |id: &str, name: &str, stamp: &str| {
+        let session = storvald::sessions::make_session(&place.folder, stamp, name, id).expect("the folder can be made");
+        std::fs::write(place.folder.join(chat_path(&session.folder)), "").expect("written");
+        std::fs::write(place.folder.join(chat_path(&session.folder)).with_file_name("remote-control-is-on"), "").expect("written");
+        session.folder
+    };
+    let sessions: [String; 2] = [made("a-1", "Boss", "2026-12-20-1000"), made("b-2", "Moon", "2026-12-21-1000")];
+    // The last one first. The Storvald before this one has it still.
+    place.programs.set_live(&[(100, "b-2", None, "idle", &place.folder)]);
+    let mut program: Program<AppState> = opened_again(&place);
+    for _ in 0..60 {
+        frame(&mut program);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(place.programs.chats.lock().unwrap().is_empty());
+    place.programs.set_live(&[]);
+    until(&mut program, |_| !place.programs.chats.lock().unwrap().is_empty());
+    let first: ChatProgram = place.programs.chat(0);
+    assert_eq!(first.arg_after("--session-id").as_deref(), Some("b-2"));
+    for _ in 0..60 {
+        frame(&mut program);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(place.programs.chats.lock().unwrap().len(), 1, "until the first one is connected");
+    first.say(remote_answer(Some("No network.")));
+    until(&mut program, |_| is_let_go(&first) && place.programs.chats.lock().unwrap().len() == 2);
+    place.programs.chat(1).say(remote_answer(None));
+    assert!(sessions.iter().all(|session| is_remote_kept(&place, session)));
+    let chat = program.app_mut().chat(&place.folder, &sessions[1]);
+    assert_eq!(chat.look(0).trouble, "Cannot turn on Remote Control. No network.");
 }
 
 /// A picture of one color.

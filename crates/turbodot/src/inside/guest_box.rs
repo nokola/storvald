@@ -6,7 +6,7 @@ use gogo_ui::draw::area_px_box;
 use gogo_ui::{Epx, EventKind, HoverPhase, Phase, PictureSurface, PointEpx, PointPx, PointerSample, PxPerEpx, RectEpx, RectPx, SizeEpx, WholeSizePx, prop};
 use gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA;
 
-use super::guest::{Guest, GuestPicture};
+use super::guest::{Guest, GuestEnd, GuestPicture};
 use crate::guest_input::{ForGuest, GuestInput};
 use crate::pages::PageUi;
 use crate::{Host, PageGpu, Waker};
@@ -80,12 +80,20 @@ impl GuestBox {
 
     /// Ends the program in the box and shows nothing. `ui`: the page's
     /// (`host.ui`).
-    pub fn stop(&mut self, ui: &mut PageUi) {
-        self.guest = None;
+    ///
+    /// Returns what tells when it is gone. `None`: there was none.
+    pub fn stop(&mut self, ui: &mut PageUi) -> Option<GuestEnd> {
+        let end: Option<GuestEnd> = self.guest.take().map(Guest::end);
         ui.clear_picture(self.surface);
         ui.guest_inputs.set(self.surface.node(), None);
         ui.set_capture_mouse(self.surface, false);
         ui.input.set_surface_cursor(self.surface, gogo_ui::MouseCursor::Arrow);
+        end
+    }
+
+    /// `stop`, for a box whose page is gone.
+    pub fn end(self) -> Option<GuestEnd> {
+        self.guest.map(Guest::end)
     }
 
     /// The program in the box: where it is, what it wrote, `close`, `detach`.

@@ -2,6 +2,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus};
 use std::sync::mpsc::{self, Sender};
@@ -118,7 +119,8 @@ impl Player {
         self.send(&ToPlayer::Change(change))
     }
 
-    /// Ends the program: asks first, then insists.
+    /// Ends a program that has nothing to save, or stands still: asks first, then
+    /// insists.
     pub fn end(self) {
         self.end_within(Duration::from_secs(1));
     }
@@ -148,6 +150,13 @@ impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.connection.shutdown(std::net::Shutdown::Both);
     }
+}
+
+/// The code that a program ended with. `None`: it crashed.
+pub fn code_of(status: ExitStatus) -> Option<i32> {
+    // Windows says by such codes what went wrong: a breakpoint, and its errors.
+    const CRASHED: [RangeInclusive<u32>; 2] = [0x8000_0003..=0x8000_0003, 0xC000_0000..=0xCFFF_FFFF];
+    status.code().filter(|code| !cfg!(windows) || CRASHED.iter().all(|crashed| !crashed.contains(&code.cast_unsigned())))
 }
 
 /// What a program that has ended wrote as errors, where its command had them

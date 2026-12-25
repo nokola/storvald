@@ -282,7 +282,7 @@ macro_rules! encoded_structs {
 }
 
 encoded_structs! {
-    Change { number, functions, data, convert, held, allocator }
+    Change { number, functions, data, convert, held, once, allocator }
     HeldValue { function, why }
     Function { name, code, links, libraries, unwind, at_panic, file, lines, copied }
     LineAt { from, within, line }
@@ -327,7 +327,7 @@ macro_rules! enums {
 
 enums! {
     ToPlayer { 0 Change(change), 1 Run { name }, 2 Stop, 3 Quit, 4 Ask(asked), 5 Test(test), 6 Tests(tests), 7 FileText(text), 8 TellPrinted { number }, 9 TestsAtOnce { count } }
-    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic, printed, micros }, 6 Printed { number, printed }, 7 TestStarted { number } }
+    FromPlayer { 0 Applied { change, why_not }, 1 Panicked(panic), 2 Finished { name, code, panicked }, 3 ValuesLost { change, why }, 4 Answer { number, text, is_done }, 5 Tested { number, code, panic, printed, micros }, 6 Printed { number, printed }, 7 TestStarted { number }, 8 TooLate(targets) }
     Unwind { 0 None, 1 Windows(bytes), 2 EhFrame { bytes, function_at, cleanup_at } }
     DataKind { 0 Constant, 1 Static, 2 ThreadLocal, 3 Table }
     LinkKind { 0 Absolute64, 1 Relative32, 2 ArmCall26, 3 ArmPage21, 4 ArmLow12 }
@@ -350,6 +350,7 @@ mod tests {
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16].into(), align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],
             held: vec![HeldValue { function: "app::work".into(), why: "a thread is in it".into() }],
+            once: vec![Target::Function("app::play".into()), Target::Data("NAMES".into())],
             allocator: Some("allocator COUNTING".into()),
         })
     }
@@ -379,6 +380,7 @@ mod tests {
             FromPlayer::Tested { number: 4, code: 101, panic: Some(Panic::default()), printed: "one".into(), micros: 0 },
             FromPlayer::Printed { number: 5, printed: "two".into() },
             FromPlayer::Answer { number: 3, text: "typed".into(), is_done: true },
+            FromPlayer::TooLate(vec![Target::Function("app::play".into())]),
         ];
         (to, from)
     }
