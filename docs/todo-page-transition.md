@@ -343,6 +343,30 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     names of the type and its fields are Claude's.
   - Open: with `other_anims` off a spinner that stops looks broken, so an
     anim needs a way to say it always plays.
+  - PROPOSED (Claude), 2026-12-25, at the user's "design the spinner
+    always-plays word":
+    - What `other_anims` off does: an anim goes to its end at once. Every
+      property has its last value, and what follows the anim (a `then`,
+      the code that hears its end) runs as it would. It covers `anim`
+      blocks, `transition` timings of a state and `tap_pulse`. It does not
+      cover scrolling, the caret's blink, or what code moves frame by
+      frame.
+    - An anim with `repeat=forever` has no end, so it does not start and
+      its nodes stay as written: a spinner is a still picture.
+    - The word, on an anim's header: `plays_with_motion_off=true`.
+      ```gogo
+      anim spin repeat=forever, plays_with_motion_off=true {
+          wheel.rotate from=0, to=360, duration=0.9
+      }
+      ```
+    - It must be written, `true` or `false`, on every anim with
+      `repeat=forever`: that is the one kind where "go to the end" means
+      nothing, so its author says which it is, a sign that work goes on
+      or decoration. On any other anim it may be left out and is `false`.
+    - Not legal on a `page_transition`: page transitions have their own
+      setting.
+    - Other names: `plays_always=true` (shorter; "always" is not exact),
+      `essential=true` (says why, not what, and starts with no verb).
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
@@ -475,6 +499,56 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - A new navigation while a transition plays: the demo runs the playing
     one to its end at once.
   - G0060 refuses an anim that moves nothing; what it says for a slot.
+  - READ 2026-12-25, at the user's "check the PT15 points". Nothing was
+    run; each line says what the code does today and what the design
+    needs. What is PROPOSED here is Claude's.
+    - **A list's clip.** A clip outside a turn is a scissor, a rectangle
+      straight on the screen (`Draw::ClipPush` with no turn in force,
+      `crates/gogo-wgpu/src/ui.rs`); the 3D turn is done later, in the
+      vertex shader. USER SEES, if left: a row that turns toward the
+      viewer grows past its list's box and is cut along the box's edge.
+      Three ways: leave it; lift the clip from an item while the
+      transition plays (a row half in view then shows whole, over what is
+      above the list); cut each item where it was cut at rest, turned
+      with it. PROPOSED: the third. A quad already has a slot for such a
+      rectangle (`TurnedClip`, made for a 2D turn); the 3D case needs the
+      place of the fragment before the turn, in a shader used only by a
+      frame that has such a clip. It goes with PT8's renderer work.
+    - **`each` and the rows of a `repeat`.** An `each .Style` lists its
+      wearers at build (`style_wearers`, `crates/gogo-ui/src/compile.rs`),
+      and a row is a copy of its template's nodes made at run time
+      (`row_nodes`, `crates/gogo-ui/src/runtime.rs`). So an `each` of
+      today does not reach rows. Not proven by a run. The design needs:
+      `each page_item` and `each page_shared_item` list their nodes when
+      the slot starts to play. They must anyway, to know which items are
+      on the screen and where.
+    - **The draw walk.** The kept draw list copies the commands of each
+      subtree whose look did not change and makes those of the others
+      again (`draw_retained`, `DrawCache`). Not read: whether a change of
+      motion alone makes a subtree's commands again. If it does, a
+      transition makes every item's commands again each frame, and the
+      mend is to write only the new angle into the item's push command.
+      The phone measurement is still owed.
+    - **A new navigation while a transition plays.** Today nothing waits:
+      `leave` runs at once, several pages can be on their way together
+      (`on_their_way`), and a new anim takes a property from the one
+      that was moving it (the handoff law) but starts at its `from=`, so
+      a page caught half turned jumps to it. PROPOSED, the demo's rule:
+      the playing transition goes to its end at once (each page at the
+      end of its slot, a flight landed, an `enter` that waited is
+      dropped), then the new one starts. A player can already be written
+      at any time of its chain.
+    - **G0060 in a slot.** It is raised for an `each` that finds no node.
+      `each page_item` always finds one (a page with no mark is its own
+      item), and `each page_shared_item` with no pair plays nothing and
+      is no error, so neither raises it. An empty slot is legal.
+      PROPOSED: a slot takes only a bare step, `each page_item` and
+      `each page_shared_item`; a node's name or `each .Style` in a slot
+      does not build, because the block belongs to no page.
+    - **A row chosen with Enter.** A key accept and a tap run the same
+      completions for the node in focus (`activate_focused`,
+      `crates/gogo-ui/src/input.rs`), so the node is known in both cases
+      and one place can keep it for the open.
 
 - <span style='color:red'>TODO</span> **PT16: the order of the work.**
   PROPOSED (Claude), each a unit that is checked by itself.
