@@ -9,16 +9,16 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 
 ## Last run
 
-2026-12-25T00:09:18Z, commit [0af2fd4](https://github.com/nokola/storvald/commit/0af2fd4f26ccca66f3d75db3e0d3bdad7cd0466d), rustc 1.101.0, machine `github-ubuntu26`. 508 runs so far.
+2026-12-25T00:32:09Z, commit [4597eca](https://github.com/nokola/storvald/commit/4597ecae1d42498c96166d15029d3d1c0e2973bc), rustc 1.101.0, machine `github-ubuntu26`. 509 runs so far.
 
 | Scenario | What is counted | Instructions | Against run before | Allocations | Nodes placed | Nodes measured |
 |---|---|---:|---:|---:|---:|---:|
-| `compile_controls_page` | gogo compiles the controls page's file | 3,278,062 | -0.0 % | 3,323 | 0 | 0 |
-| `start_program` | program is made and runs its first frame | 794,800 | -0.0 % | 250 | 6 | 8 |
-| `open_controls_page` | tap that opens the controls page: page is made | 184,553 | -0.1 % | 69 | 0 | 0 |
+| `compile_controls_page` | gogo compiles the controls page's file | 3,277,954 | -0.0 % | 3,323 | 0 | 0 |
+| `start_program` | program is made and runs its first frame | 794,800 | +0.0 % | 250 | 6 | 8 |
+| `open_controls_page` | tap that opens the controls page: page is made | 184,553 | +0.0 % | 69 | 0 | 0 |
 | `first_frame_of_controls_page` | first frame of the controls page: its first layout | 4,143,210 | +0.0 % | 386 | 115 | 192 |
-| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,798,411 | -0.0 % | 2,563 | 0 | 0 |
-| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,155,067 | -0.0 % | 1,009 | 413 | 710 |
+| `open_list_page` | tap that opens the list page: page and its 100 rows are made | 1,798,411 | +0.0 % | 2,563 | 0 | 0 |
+| `first_frame_of_list_page` | first frame of the list page: its first layout | 17,155,067 | +0.0 % | 1,009 | 413 | 710 |
 | `open_list_page_again` | same tap, at page's second open | 1,784,782 | +0.0 % | 2,557 | 0 | 0 |
 | `first_frame_of_list_page_again` | first frame of the list page at its second open | 8,349,665 | +0.0 % | 599 | 413 | 710 |
 | `draw_list_of_list_page` | draw list of the list page, walked whole | 2,706,538 | +0.0 % | 7 | 0 | 0 |
@@ -32,8 +32,8 @@ What gogo and TurboDot cost in the measured program (`perf/` on `main`), counted
 | `dock_drop` | pane is dropped in another group of a Dock, and the frame after | 2,225,140 | +0.0 % | 7 | 454 | 40 |
 | `text_change` | code writes a new text to one label, and the frame after | 67,036 | +0.0 % | 3 | 0 | 2 |
 | `open_code_page` | page opens a megabyte of code to type in: it is read and colored, and its first frame | 125,660,974 | +0.0 % | 884 | 2 | 4 |
-| `letter_typed` | letter is typed into the middle of that code, and the frame after | 650,681 | -0.0 % | 53 | 0 | 2 |
-| `line_typed` | Enter is pressed there, and the frame after | 519,801 | -0.0 % | 52 | 0 | 2 |
+| `letter_typed` | letter is typed into the middle of that code, and the frame after | 650,681 | +0.0 % | 53 | 0 | 2 |
+| `line_typed` | Enter is pressed there, and the frame after | 519,801 | +0.0 % | 52 | 0 | 2 |
 | `long_line_letter_typed` | letter is typed into the middle of a megabyte of JSON that is one line, and the frame after | 197,882,283 | +0.0 % | 100 | 0 | 2 |
 | `many_carets_down` | Down with a caret at each of 28,000 places of that line, and the frame after | 3,356,076,176 | +0.0 % | 3,581 | 0 | 0 |
 | `field_letter_typed` | letter is typed into a field of 2 KB in many lines, and the frame after | 7,224,380 | +0.0 % | 117 | 0 | 2 |
