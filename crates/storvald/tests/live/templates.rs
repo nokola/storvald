@@ -538,10 +538,10 @@ fn the_game_template_changes_while_it_runs() {
 /// A copy of Storvald's crate that is a project of its own.
 fn storvald_folder() -> PathBuf {
     let folder: PathBuf = copy_of(Path::new("crates/storvald"), "storvald");
-    let turbodot: String = std::path::absolute(Path::new(REPOSITORY).join("crates/turbodot")).expect("it is there").display().to_string().replace('\\', "/");
+    let crates: String = std::path::absolute(Path::new(REPOSITORY).join("crates")).expect("it is there").display().to_string().replace('\\', "/");
     let manifest: PathBuf = folder.join("Cargo.toml");
     let mut text: String = std::fs::read_to_string(&manifest).expect("the file is there");
-    for (old, new) in [("version.workspace = true", "version = \"0.7.0\""), ("edition.workspace = true", "edition = \"2024\""), ("repository.workspace = true\n", ""), ("path = \"../turbodot\"", &format!("path = \"{turbodot}\"")), ("[package.metadata.rinko]", "[workspace]\n\n[package.metadata.rinko]")] {
+    for (old, new) in [("version.workspace = true", "version = \"0.7.0\""), ("edition.workspace = true", "edition = \"2024\""), ("repository.workspace = true\n", ""), ("path = \"../", &format!("path = \"{crates}/")), ("[package.metadata.rinko]", "[workspace]\n\n[package.metadata.rinko]")] {
         assert!(text.contains(old), "`{old}` in Cargo.toml");
         text = text.replace(old, new);
     }

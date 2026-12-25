@@ -2131,6 +2131,10 @@ What stands out:
     `Page::clone_subtree` (+2,454, about 24 a row), half in `malloc`. In the
     other direction a Dock's drag -0.9 %, opening a page of code -0.3 %. PENDING -
     `clone_subtree` in PF17's pass.
+  - GitHub's run of `a251d7ad` (2026-12-25), against `e059def3`: red. A frame of a
+    page that slides +0.2 %, 7 instructions; a Dock's drag +0.9 % (541,905 to
+    546,832), which goes back and forth between these two since `3e17989a`.
+    Nothing to repair.
 
 ## Verified clean
 

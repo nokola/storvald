@@ -629,6 +629,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 
   Left for the user: how it feels by hand, and how **Run live** looks.
 
+  - Proposed 2026-12-25, after the user's "are we good enough with the current
+    hot reload speed? what is the tradeoff for 50ms, if any?": yes, stop here.
+    The app templates take 39 to 68 ms on a full PC, Storvald 54 to 142 ms in
+    Rinko. To always stay under 50 ms in a program as large as Storvald, Rinko
+    must remember more between two changes and make less again: more memory, and
+    more rules about what a change reaches. A rule that misses something leaves
+    old code running without a word (RK23.48). One last measurement on a quiet
+    PC stays to do.
+
 - P1 · <span style='color:red'>TODO</span> · **RK19: Decisions made while the user was away.**
 
   | # | Decision | Why | Undo by |
@@ -910,6 +919,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   47. After a second start, a new `use …::*` of a crate that was left out: the
       pane said it reads more crates, and the change never came. Found by w3 before
       it was pushed, and mended.
+  48. With Rust 1.101 and up, a type's first `impl Drop`: some code that goes by it
+      stays as it was. Found by GitHub's random edits on `a251d7ad`; with 1.100
+      they pass. P1, in work (w1).
+      Corrected 2026-12-25: that it takes Rust 1.101 was a guess. The tests make
+      50 edits of a program on GitHub and 30 spread over all of them here, so the
+      edit that failed never ran on the user's PC. Being checked with 1.100.1.
+  49. Storvald live in Storvald, one time of three on a full PC: after "start
+      again" its terminal session stood under "Earlier", as if it had ended; the
+      chat went on. TODO (w7): `templates::storvald_itself_runs_a_chat_and_a_terminal`.
+      That test and the one beside it take all crates beside Storvald's own as
+      folders now (2026-12-25): a function of Storvald's shows after 54 to 142 ms, a
+      typed page after 80 ms.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really

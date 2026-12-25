@@ -102,8 +102,9 @@ jobs:
         run: |
           set -o pipefail
           cargo test --locked --features "$FEATURES" --no-fail-fast 2>&1 | tee ../../target/tests.txt
-      # Which tests failed, and the first lines of what each of them said.
+      # Which tests failed, the first lines of what each of them said, and what
+      # it stopped with: a long test says a lot before that.
       - if: failure() && steps.tests.outcome == 'failure'
         run: |
-          awk '/^---- .* stdout ----$/ { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' ../../target/tests.txt | split -l 45 - ../../target/failed-
+          awk '/^---- .* stdout ----$/ || / panicked at / { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' ../../target/tests.txt | split -l 45 - ../../target/failed-
           sh ../../scripts/note-end-of.sh ../../target/failed-*
