@@ -33,6 +33,8 @@ UI changes, quick, in-place update for code changes.
     itself.
   - Shared: the projects you open in it, and Claude's rules, memory and
     sessions in `~/.claude`.
+- **To test as you go**: `python3 scripts/test-changed.py` runs the tests that
+  your changes can break.
 - **To keep the PC free**: turn **Auto-build** off in the title bar.
   **Build 3 changes** then builds when you press it.
 
