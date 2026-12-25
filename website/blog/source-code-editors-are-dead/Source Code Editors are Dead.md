@@ -35,7 +35,7 @@ This is a good starting intent that can benefit of some back-and-forth human AI 
 
 This is almost the least clear intent. It tells the AI *I have something in mind* but it does not tell what.
 
-> I like to append for new features: "reminder code goals: make it easy to read/write/maintain and perfomant, with rust-y ergonomics: no hidden action at a distance, one thing per action, pragmatic."
+> I like to append for new features: "reminder code goals: make it easy to read/write/maintain and performant, with rust-y ergonomics: no hidden action at a distance, one thing per action, pragmatic."
 
 This is partial intent - useful as reminder for AI what matters. Especially in longer contexts.
 
@@ -47,7 +47,7 @@ Here's a screenshot at the "end intent" of one such hour-long conversation about
 
 ![image.png](image.png)
 
-The initial intent is now expanded into very specific details. It's more clear, more actionable. When combined with the rest oc IDC will **result in higher quality output and less or no slop.**
+The initial intent is now expanded into very specific details. It's more clear, more actionable. When combined with the rest of IDC will **result in higher quality output and less or no slop.**
 
 ### Decisions
 
@@ -82,7 +82,7 @@ Context is the skills, memories, and rules. But, DRY. Don't repeat yourself.
 
 Context is structured:
 
-1. **System context** - shared accross all your projects. So you don't have to repeat for every project that "performance matters" or "use XYZ design choices"
+1. **System context** - shared across all your projects. So you don't have to repeat for every project that "performance matters" or "use XYZ design choices"
    1. **Rules** - your rules (the human) and AI's rules. Good to have the distinction so **AI does not override and forget what's important**
    2. **Memory.** Two types: **Public** - what can go in source control. **Private** - details about your system, for example you may have mentioned to only use drive D: or specific folder. Does not go in source control
    3. **Skills** - Skills from you or from the IDE
@@ -92,7 +92,7 @@ Here's an example of Storvald's IDE Context:
 
 ![image.png](image-3.png)
 
-Notive that I have quite a bit System public memory (44) and just a few private (3) - lots of reuse. 
+Notice that I have quite a bit System public memory (44) and just a few private (3) - lots of reuse. 
 
 And I have 7 skills that come from my IDE (Storvald), 18 that I contributed. It helps keep my stuff organized.
 
@@ -102,7 +102,7 @@ You're not writing code anymore. You're not reviewing code.
 
 You're creating and reviewing Intent, Decisions, Context - the IDC review.
 
-Code is still there if you need it, and it some cases you might. The same way that sometimes you need assembly. 
+Code is still there if you need it, and in some cases you might. The same way that sometimes you need assembly. 
 
 ## What about the new editors (IDEs?)
 
@@ -116,7 +116,7 @@ Here's what a project looks like in Storvald:
 
 ![storvald1_annotated.png](storvald1_annotated.png)
 
-At a glance, it has your AI chats, TODO-s taht track IDC - Intent, Decisions. Context is below, not on screen. And Files is also further down.
+At a glance, it has your AI chats, TODO-s that track IDC - Intent, Decisions. Context is below, not on screen. And Files is also further down.
 
 Here's a video showing a few functions: [https://youtu.be/r6JfbRNee8k](https://youtu.be/r6JfbRNee8k)
 
@@ -140,7 +140,7 @@ With this new method:
 
 1. Ported the app from Unity to Rust in \~4 weeks
 2. Reduced startup time by \~15x
-3. Reduced crash rate to it's lowest ever
+3. Reduced crash rate to its lowest ever
 4. Added 20-ish new features
 5. Fixed 5 or 6 bugs that were bugging me for years.
 
