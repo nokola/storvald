@@ -1168,7 +1168,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
          with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
-         on a busy PC with its crates built, 1.1 s at the second start.
+         on a busy PC with its crates built, 1.1 s at the second start. Changes are
+         taken after 32 s then, once all code is read; a changed line is in after
+         53 ms. It painted 66 to 96 pictures a second beside two helpers' tests: to be
+         measured on a quiet PC. The user has this release since 2026-12-25 08:35.
      - Tried with folders of its own (`RINKO_BUILD`, `CARGO_TARGET_DIR`), so that the
        user's first start stays a first start. FanRust keeps the person's pictures in
        `%LOCALAPPDATA%\FanRust`: a try by a helper sets that variable elsewhere.
