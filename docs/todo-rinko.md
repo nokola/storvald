@@ -1238,6 +1238,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     - In a function's body, `impl Iterator for &mut Local`: a sixth fix for the fork.
       `impl From<Local> for String` there is only refused: the function can't run, and
       the change goes in.
+    FOUND 2026-12-25 with rand 0.8: `rng.gen::<f32>()` gave 4,194,304. rust-analyzer
+    read `1 as $t << n` in a macro as a type with arguments, and the shift was lost.
+    In a library Rinko passed over such a mistake, so it was a wrong answer. The fix
+    is in `mbe`, so `mbe` and `hir-expand` join the fork: ten crates, three new ones
+    that the user publishes once by hand.
+    DECIDED 2026-12-25 (Claude): rustc has built every library, so a mistake that
+    Rinko sees in one is a fault of Rinko's. The function is refused and says why.
+    Checked first: all bodies that Storvald (5,620), FanRust (5,304) and the examples
+    (11,565) reach in their libraries have none, and with the fork's fixes 62,700
+    bodies of 55 crates. Of `std` two causes are let through, both without effect.
     Known: a constant that Rinko can't work out (`f16::NAN`, unstable) refuses the whole
     change, "has no value", so no test starts and no program. To be refused is only what
     reads the constant, 60 to 80 lines. LATER, or at the first stable crate with one.
