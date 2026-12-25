@@ -138,7 +138,13 @@ fn is_off(program: &Program<AppState>, node: NodeId) -> bool {
     live(program).runtime.has(node, DISABLED)
 }
 
+/// Presses `node`. A tool that does not fit in the row is behind its "…".
 fn press(program: &mut Program<AppState>, node: impl NodeName) {
+    let node: NodeId = node.node();
+    if let Some(more) = live(program).page.find("tools#more").filter(|more| !shows(program, node) && shows(program, *more)) {
+        let at: PointEpx = live_rect(program, more).center();
+        tap_at(program, at);
+    }
     let at: PointEpx = live_rect(program, node).center();
     tap_at(program, at);
 }

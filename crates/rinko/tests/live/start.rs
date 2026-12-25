@@ -88,6 +88,36 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     live.until_printed("changed = ");
 }
 
+/// `main` runs once: what changed in it while no Rinko ran would never show in
+/// the program from last time.
+#[test]
+fn a_main_that_changed_meanwhile_runs_from_its_first_line() {
+    let project = "live-other-main";
+    let from = |first: u32| COUNTER.replace("Counter { at: 0 }", &format!("Counter {{ at: {first} }}"));
+    // Whatever ran last here, this one does then.
+    for first in [0, 1000] {
+        drop(Live::start(project, &from(first)));
+        let live = Live::begin(project, &from(first), "");
+        assert!(runs_at_once(&live));
+        live.until_printed(&format!("counted = {}", first + 1));
+    }
+
+    // More lines above it change nothing that it does.
+    let live = Live::begin(project, &format!("// The program.\n{}", from(1000)), "");
+    assert!(runs_at_once(&live));
+    live.until(TIME_TO_START, |news| {
+        assert!(!matches!(news, News::StartsAgain { .. }), "{news:?}");
+        matches!(news, News::ChangesWait(None))
+    });
+    drop(live);
+
+    let live = Live::begin(project, &from(5000), "");
+    assert!(runs_at_once(&live));
+    let News::StartsAgain { why, .. } = live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. })) else { unreachable!() };
+    assert_eq!(why, "`main` changed since the last run");
+    live.until_printed("counted = 5001");
+}
+
 /// Red when Rinko takes what it writes itself for an edit: it would keep the
 /// program again and again.
 #[test]

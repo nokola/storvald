@@ -317,14 +317,24 @@ impl Made {
     /// Ask before `keep`.
     pub fn changed(&self, round: &Round) -> FxHashSet<KeptInstance> {
         let new = || round.pieces.iter().map(|(id, piece)| (*id, piece));
-        let is_other = |(id, piece): &(PieceId, &Piece)| self.piece(*id).is_none_or(|old| (old.meaning, old.is_refused) != (piece.meaning, piece.is_refused));
-        let mut found: FxHashSet<PieceId> = new().filter(is_other).map(|(id, _)| id).collect();
+        let mut found: FxHashSet<PieceId> = new().filter(|(id, piece)| self.does_other(*id, piece)).map(|(id, _)| id).collect();
         let data: NameSet = round.data.iter().map(|data| data.name).filter(|name| self.data.contains_key(name)).collect();
         if !data.is_empty() {
             let reads = self.all().chain(new()).filter(|(_, piece)| piece.data.iter().any(|name| data.contains(name)));
             found.extend(reads.map(|(id, _)| id));
         }
         self.instances_of(found)
+    }
+
+    /// Whether one of these is made anew, and does something else than before. As
+    /// `changed`, but for the data that they read.
+    pub fn is_any_new(&self, round: &Round, of: impl Iterator<Item = KeptInstance>) -> bool {
+        let wanted: Vec<PieceId> = self.ids(of);
+        round.pieces.iter().any(|(id, piece)| wanted.contains(id) && self.does_other(*id, piece))
+    }
+
+    fn does_other(&self, id: PieceId, now: &Piece) -> bool {
+        self.piece(id).is_none_or(|old| (old.meaning, old.is_refused) != (now.meaning, now.is_refused))
     }
 
     /// The pieces that read a text with one of these words in it, which are
