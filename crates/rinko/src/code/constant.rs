@@ -3,7 +3,7 @@
 
 use cranelift_codegen::ir::immediates::{Ieee32, Ieee64};
 use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Type, Value, types};
-use hir_def::StaticId;
+use hir_def::{Lookup, StaticId};
 use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rinko_player::message::{self, Data, DataKind, Link, LinkKind};
 use rinko_player::name::Name;
@@ -208,7 +208,11 @@ impl<'db> Maker<'_, 'db> {
         let name: Name = match self.world.resolve_static(id).map_err(|why| self.at_span(why))? {
             ResolvedStatic::CompiledThreadLocal(symbol) => return Ok(self.call_for_address(symbol)),
             ResolvedStatic::Compiled(symbol) => return Ok(self.address_of_name(message::Target::Compiled(symbol.into()))),
-            ResolvedStatic::Foreign(name) => return Ok(self.address_of_name(message::Target::ForeignStatic(name.into()))),
+            ResolvedStatic::Foreign(name) => {
+                let name: Name = name.into();
+                self.links.need_foreign(name, id.lookup(self.world.db).container);
+                return Ok(self.address_of_name(message::Target::ForeignStatic(name)));
+            }
             ResolvedStatic::Made(name) => name.into(),
         };
         let is_thread_local: bool = self.world.is_thread_local(id);

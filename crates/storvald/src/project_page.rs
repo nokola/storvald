@@ -1119,10 +1119,12 @@ impl ProjectPage {
     /// What "Run live" says now. `None`: the project has no program for it, and
     /// none that still runs.
     fn live_line_now(&self, host: &Host<AppState>) -> Option<LiveLine> {
-        match host.app.live_run(&self.folder) {
-            Some(run) => Some(LiveLine::of(&run.borrow())),
-            None => (self.live_program.is_some() && host.app.programs.is_some()).then(LiveLine::default),
+        let run = host.app.live_run(&self.folder);
+        if run.is_none() && (self.live_program.is_none() || host.app.programs.is_none()) {
+            return None;
         }
+        let of_run: Option<LiveLine> = run.filter(|run| !run.borrow().is_asleep()).map(|run| LiveLine::of(&run.borrow()));
+        Some(of_run.or_else(|| host.app.quiet_build_line(&self.folder)).unwrap_or_default())
     }
 
     /// Has "Run live" say what the program does now.
@@ -1130,6 +1132,9 @@ impl ProjectPage {
     /// Needed beside `show_rows`: while crates are built it says another count
     /// many times a second, in one row of thousands.
     fn follow_live_run(&mut self, host: &mut Host<AppState>) {
+        if let Some(program) = &self.live_program {
+            host.app.build_quietly(&self.folder, program);
+        }
         let now: Option<LiveLine> = self.live_line_now(host);
         if now == self.live_line {
             return;

@@ -235,12 +235,7 @@ fn every_function_knows_of_another_associated_type() {
 /// a Mac, and a file from that folder on.
 #[test]
 fn a_file_is_known_by_each_of_its_names() {
-    #[cfg(unix)]
-    {
-        let folder: PathBuf = folder_of("live-names-folder");
-        std::fs::create_dir_all(&folder).unwrap();
-        _ = std::os::unix::fs::symlink(&folder, folder.with_file_name("live-names"));
-    }
+    linked_folder("live-names");
     let mut live = Live::start("live-names", "fn word() -> &'static str {\n    \"one\"\n}\n\nfn main() {\n    loop {\n        println!(\"{}\", word());\n        std::thread::sleep(std::time::Duration::from_millis(5));\n    }\n}\n");
     live.until_printed("one");
     live.edit("\"one\"", "\"two\"");

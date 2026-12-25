@@ -37,6 +37,8 @@ pub fn find(name: &str) -> Option<Found> {
         "rinko_thread_local" => rinko_thread_local as *const (),
         "rinko_stopped" => stop::rinko_stopped as *const (),
         "rinko_refused" => rinko_refused as *const (),
+        #[cfg(all(unix, target_arch = "x86_64"))]
+        "rinko_call_with_floats" => rinko_call_with_floats as *const (),
         "memcpy" => memcpy as *const (),
         "memmove" => memmove as *const (),
         "memset" => memset as *const (),
@@ -130,6 +132,20 @@ unsafe extern "C-unwind" fn rinko_refused(text: *const u8, length: usize) -> ! {
 /// the live function that called it.
 pub fn is_helper(file: &str) -> bool {
     file == file!() || stop::is_own_file(file) || missing::is_own_file(file)
+}
+
+// ---- calls that Cranelift does not know
+
+/// Calls a C function with `...` that gets floats. Its address is in the last of
+/// the 8 registers for floats, the arguments are where the function wants them.
+///
+/// Needed because C has to be told in `al` how many of these registers have
+/// something, and Cranelift can't do that. More than there are does no harm:
+/// the function saves those that nobody filled, and never looks at them.
+#[cfg(all(unix, target_arch = "x86_64"))]
+#[unsafe(naked)]
+unsafe extern "C" fn rinko_call_with_floats() {
+    std::arch::naked_asm!("movq r11, xmm7", "mov eax, 8", "jmp r11")
 }
 
 // ---- thread-locals

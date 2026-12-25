@@ -11,7 +11,6 @@ mod code;
 pub mod tests;
 
 use std::alloc::{self, GlobalAlloc, Layout};
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{mem, ptr};
@@ -22,7 +21,7 @@ use crate::message::{Change, Data, DataKind, Function, Panic, Target};
 use crate::name::{MapByName, Name, NameMap, NameSet};
 use crate::regions::{Kind, Regions};
 use crate::slots::{Slot, Slots};
-use crate::{allocator, calls, links, missing, panics};
+use crate::{allocator, calls, libraries, links, missing, panics};
 
 use choice::{Choice, ChosenData, Known, KnownFunction, can_stay, room_bytes};
 use code::{Code, PlacedFunction};
@@ -32,8 +31,6 @@ pub struct Program {
     regions: Regions,
     slots: Slots,
     known: Known,
-    /// Of all changes so far.
-    libraries: BTreeSet<String>,
     change_count: u64,
 }
 
@@ -58,7 +55,7 @@ struct Places {
 impl Program {
     pub fn new() -> Result<Program, String> {
         let memory: Memory = Memory::reserve()?;
-        Ok(Program { regions: Regions::new(&memory), memory, slots: Slots::default(), known: Known::default(), libraries: BTreeSet::new(), change_count: 0 })
+        Ok(Program { regions: Regions::new(&memory), memory, slots: Slots::default(), known: Known::default(), change_count: 0 })
     }
 
     /// The fixed address of a live function.
@@ -73,7 +70,7 @@ impl Program {
 
     /// All that is in, as one change for another program.
     pub fn whole(&self) -> Change {
-        Change { libraries: self.libraries.iter().cloned().collect(), ..self.known.whole() }
+        self.known.whole()
     }
 
     /// On an error nothing has changed: the text says why.
@@ -99,12 +96,7 @@ impl Program {
     }
 
     fn put_in(&mut self, change: Change) -> Result<(), String> {
-        // A library that is not there is missed when a function of it is.
-        for name in &change.libraries {
-            if self.libraries.insert(name.clone()) {
-                links::load_library(name);
-            }
-        }
+        change.functions.iter().flat_map(|function| &function.libraries).copied().collect::<NameSet>().into_iter().for_each(libraries::load);
         let mut choice: Choice = self.known.choose(change)?;
         self.free_old_code(&mut choice);
         let early: NameSet = self.early_functions(&choice);
@@ -156,8 +148,9 @@ impl Program {
         if let Some(drop) = choice.functions.values().flat_map(|function| &function.at_panic.drops).find(|drop| !is_live(&drop.function)) {
             return Err(format!("there is no live function `{}`", drop.function));
         }
-        let functions_links = choice.functions.values().chain(copied).flat_map(|function| &function.links);
-        for link in functions_links.chain(choice.data.iter().flat_map(|data| &data.message.links)) {
+        let of_functions = choice.functions.values().chain(copied).flat_map(|function| function.links.iter().map(|link| (link, function.libraries.as_slice())));
+        let of_data = choice.data.iter().flat_map(|data| &data.message.links).map(|link| (link, [].as_slice()));
+        for (link, libraries) in of_functions.chain(of_data) {
             let (found, what, name) = match &link.to {
                 to if outside.contains_key(to) => continue,
                 Target::Function(name) if is_live(name) => continue,
@@ -165,8 +158,8 @@ impl Program {
                 Target::Function(name) => (None, "live function", name),
                 Target::Data(name) => (None, "live data", name),
                 Target::Compiled(name) => (links::find_compiled(name), "compiled function or static", name),
-                Target::Foreign(name) => (links::find_foreign(name).or_else(|| Some(Found { address: missing::stand_in_for(name)?, is_function: true })), "function in the system's libraries", name),
-                Target::ForeignStatic(name) => (links::find_foreign(name), "static in the system's libraries", name),
+                Target::Foreign(name) => (links::find_foreign(name, libraries).or_else(|| Some(Found { address: missing::stand_in_for(name)?, is_function: true })), "function in the system's libraries", name),
+                Target::ForeignStatic(name) => (links::find_foreign(name, libraries), "static in the system's libraries", name),
             };
             outside.insert(link.to, found.ok_or_else(|| format!("there is no {what} `{name}`"))?);
         }

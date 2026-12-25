@@ -1770,6 +1770,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-native",
  "either",
+ "find-msvc-tools",
  "gimli",
  "la-arena",
  "mimalloc",

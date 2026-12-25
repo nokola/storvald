@@ -2,6 +2,7 @@
 
 use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, Signature, StackSlot, Type, UserExternalNameRef, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
+use hir_def::ItemContainerId;
 use hir_ty::next_solver::Ty;
 use rinko_player::message::{self, Data};
 use rinko_player::name::{Name, NameSet};
@@ -11,7 +12,7 @@ use super::cleanup::Cleanups;
 use super::lines::Lines;
 use super::spot::Spot;
 use super::target::Target;
-use super::{Bodies, Boxed, Need};
+use super::{Bodies, Boxed, Foreign, Need};
 use crate::refusal::Refusal;
 use crate::shorten::Checks;
 use crate::steps::{Span, Steps};
@@ -69,6 +70,7 @@ pub(crate) struct Links<'db> {
     pub data: Vec<Data>,
     data_names: NameSet,
     pub needs: Vec<Need<'db>>,
+    pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
     needed: FxHashSet<Instance<'db>>,
     functions: FxHashMap<UserExternalNameRef, FuncRef>,
@@ -79,6 +81,16 @@ impl<'db> Links<'db> {
     pub fn need(&mut self, instance: Instance<'db>) {
         if self.needed.insert(instance) {
             self.needs.push(Need::Code(instance));
+        }
+    }
+
+    /// Notes something of a C library that `declared` is in, if that is an
+    /// `extern` block.
+    pub fn need_foreign(&mut self, name: Name, declared: ItemContainerId) {
+        if let ItemContainerId::ExternBlockId(block) = declared
+            && !self.foreign.iter().any(|known| known.name == name)
+        {
+            self.foreign.push(Foreign { name, block });
         }
     }
 

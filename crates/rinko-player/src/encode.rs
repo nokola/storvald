@@ -282,8 +282,8 @@ macro_rules! encoded_structs {
 }
 
 encoded_structs! {
-    Change { number, libraries, functions, data, convert, allocator }
-    Function { name, code, links, unwind, at_panic, file, lines, copied }
+    Change { number, functions, data, convert, allocator }
+    Function { name, code, links, libraries, unwind, at_panic, file, lines, copied }
     LineAt { from, within, line }
     Copied { name, file, called_at }
     AtPanic { calls, drops }
@@ -342,10 +342,9 @@ mod tests {
         let at_panic: AtPanic = AtPanic { calls: vec![(3, 0)], drops: vec![DropAtPanic { at: -8, behind: Some(16), extra_at: None, flag_at: Some(-9), function: "drop".into(), then: None }] };
         ToPlayer::Change(Change {
             number: 9,
-            libraries: vec!["winmm".into()],
             functions: vec![
-                Function { name: "app::main".into(), code: vec![1, 2, 3].into(), links: vec![link], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![LineAt { from: 0, within: 0, line: 3 }, LineAt { from: 2, within: 1, line: 4 }], copied: vec![Copied { name: "app::draw".into(), file: "src/draw.rs".into(), called_at: (9, 0) }] },
-                Function { name: "b".into(), code: Part::default(), links: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] },
+                Function { name: "app::main".into(), code: vec![1, 2, 3].into(), links: vec![link], libraries: vec!["winmm.dll".into()], unwind: Unwind::Windows(vec![1, 0, 0, 0]), at_panic, file: "src/main.rs".into(), lines: vec![LineAt { from: 0, within: 0, line: 3 }, LineAt { from: 2, within: 1, line: 4 }], copied: vec![Copied { name: "app::draw".into(), file: "src/draw.rs".into(), called_at: (9, 0) }] },
+                Function { name: "b".into(), code: Part::default(), links: vec![], libraries: vec![], unwind: Unwind::EhFrame { bytes: vec![4; 40], function_at: 28, cleanup_at: Some((12, 40)) }, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] },
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16].into(), align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],

@@ -197,3 +197,40 @@ fn main() {
         project.until_shown(shown);
     }
 }
+
+/// Red when a save is lost in a project that a person opens by a link to its
+/// folder: cargo, rustc and the system each have their own way to name a file
+/// there.
+#[test]
+fn a_project_behind_a_link_takes_in_every_save() {
+    const MAIN: &str = r#"
+mod word;
+
+static LOGO: &[u8] = include_bytes!("../data/logo.bin");
+
+fn show() {
+    println!("at = 1 {} {LOGO:?}", word::said());
+}
+
+fn main() {
+    loop {
+        show();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+    let says = |word: &str| format!("pub fn said() -> &'static str {{\n    \"{word}\"\n}}\n");
+    let folder: PathBuf = linked_folder("live-linked");
+    let project = Saved::start("live-linked", MAIN, &[("src/word.rs", &says("one")), ("data/logo.bin", "L")]);
+    project.until_shown("one [76]");
+    project.save("src/word.rs", &says("two"));
+    project.until_shown("two [76]");
+    project.save("data/logo.bin", "M");
+    project.until_shown("two [77]");
+    project.save("src/more.rs", &says("three"));
+    project.save("src/main.rs", &MAIN.replace("mod word;", "mod more;").replace("word::said", "more::said"));
+    project.until_shown("three [77]");
+    // Another program may save it by the folder's own name.
+    write(&folder.join("src/more.rs"), &says("four"));
+    project.until_shown("four [77]");
+}

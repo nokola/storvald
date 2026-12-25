@@ -18,9 +18,10 @@ use rinko_player::name::{Name, NameMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
+use super::libraries::{Libraries, Needed};
 use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
 use super::redo::{Origin, Redo};
-use crate::code::{self, Bodies, Made as MadeCode, Need, Target};
+use crate::code::{self, Bodies, Foreign, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::steps::Gap;
 use crate::world::{Compiled, Home, Instance, LiveType, Read, Used, What, World, written_for};
@@ -32,6 +33,7 @@ pub struct Source<'a> {
     pub live: &'a [base_db::Crate],
     pub compiled: &'a (dyn Compiled + Sync),
     pub target: &'a Target,
+    pub libraries: &'a Libraries,
     /// Functions whose body can't be read as Rust.
     pub broken: FxHashMap<ErasedAstId, Refusal>,
     /// Whether a function goes on with its last version that compiled, where
@@ -342,9 +344,12 @@ impl Making<'_> {
     }
 
     /// `failed`: why this code only says that there is none.
-    fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
+    fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, mut made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
         let data: Box<[Name]> = made.data.iter().map(|data| data.name).collect();
         let origin: Origin = origin_of(bodies, &made);
+        let is_outside = |foreign: &&Foreign| self.source.compiled.symbol(&foreign.name).is_none();
+        let Needed { files, lacks } = self.source.libraries.needed_for(bodies.world, made.foreign.iter().filter(is_outside));
+        made.function.libraries = files;
         let function: Arc<Function> = Arc::new(made.function);
         let mut piece = Piece {
             digest: made::digest_of_named(&function),
@@ -355,6 +360,7 @@ impl Making<'_> {
             function,
             starts: made.starts.into_boxed_slice(),
             boxed: made.boxed.into_iter().map(made::kept_boxed).collect(),
+            lacks: lacks.into(),
             data,
             is_old: false,
             is_refused: failed.is_some(),

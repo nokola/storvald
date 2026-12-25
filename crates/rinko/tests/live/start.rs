@@ -76,6 +76,7 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     let live = Live::begin("live-again", &changed, "");
     assert!(runs_at_once(&live));
     live.until_printed("counted on = 1 by 1");
+    live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. }));
     live.until_printed("changed = 1 by 1");
     drop(live);
 
@@ -85,6 +86,20 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     live.until(TIME_TO_START, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.len() == 1));
     live.until_read();
     live.until_printed("changed = ");
+}
+
+/// Red when a person who starts the program and saves at once loses what the
+/// program has by then.
+#[test]
+fn a_save_right_after_the_start_keeps_the_values() {
+    let project = "live-early-save";
+    drop(Live::start(project, COUNTER));
+    let mut live = Live::begin(project, COUNTER, "");
+    assert!(runs_at_once(&live));
+    live.until_printed("counted = 5");
+    save(&mut live, "counted = ", "saved = ");
+    until_read_without_a_start(&live);
+    assert!(number_in(&live.until_printed("saved = ")) > 5);
 }
 
 /// Code that runs once has run by the time the change is in: `main` itself, and

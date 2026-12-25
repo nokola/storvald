@@ -4,9 +4,10 @@
 
 use cranelift_codegen::ir::condcodes::FloatCC;
 use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
-use hir_def::CallableDefId;
+use hir_def::{CallableDefId, Lookup};
 use hir_ty::next_solver::{Ty, TyKind};
 use rinko_player::message;
+use rinko_player::name::Name;
 use rustc_type_ir::ClosureKind;
 use rustc_type_ir::inherent::IntoKind;
 
@@ -193,7 +194,13 @@ impl<'db> Maker<'_, 'db> {
                 message::Target::Function(self.world.name(instance))
             }
             Resolved::Compiled { symbol, .. } => message::Target::Compiled(symbol.into()),
-            Resolved::Foreign { name, .. } => message::Target::Foreign(super::call::foreign_name(name).into()),
+            Resolved::Foreign { name, instance } => {
+                let name: Name = super::call::foreign_name(name).into();
+                if let What::Function(id) = instance.what {
+                    self.links.need_foreign(name, id.lookup(self.world.db).container);
+                }
+                message::Target::Foreign(name)
+            }
             Resolved::Intrinsic { name, .. } => return Err(self.refuse(format!("the address of `{name}`"))),
             Resolved::ThroughTable { .. } | Resolved::Nothing => return Err(self.refuse("the address of a function that has none")),
         })

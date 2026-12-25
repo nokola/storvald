@@ -806,7 +806,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       outlined, so an app that uses Ctrl+click itself never gets it. In work (w7).
   25. Code that names a system library the program had not loaded
       (`#[link(name = "user32")]`) ends with "there is no function in the
-      system's libraries". In work (w4).
+      system's libraries". SHIPPED (2026-12-24): a library that `#[link]` or a
+      build script names is loaded with the function that needs it. `printf`
+      and its like take floats on Windows and Linux too.
   26. `main` changed while no Rinko ran: the next start shows the program of last
       time, and the new `main` never comes in. SHIPPED (2026-12-24): the app
       starts again with it. The same for any Rust that changed meanwhile
@@ -817,6 +819,20 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       that leads to a folder elsewhere. A save there is told of under the other
       folder's name, which nobody watches on Windows and a Mac. A project that is
       itself opened through a link works, and is tested.
+  28. A function gets another parameter while a loop that calls it runs, in `main`
+      or in a thread: the program ended with an access violation. In work (w4):
+      the loop goes on with the old function, everything called anew has the new
+      one.
+  29. A thread of the program holds a value of a type that changed: a crash, or a
+      wrong value in silence. In work (w4): the app starts again and says why.
+  30. DECIDED by Claude 2026-12-24, for review: an edit inside `main` while it
+      runs, or of a `static`'s first value. A program without a window starts
+      again by itself ("App restarted because `main` changed while it ran."). One
+      with a window goes on, because it would lose what it holds, and the pane
+      says "Your change in `main` shows once you press Start again." In work (w4).
+  31. A save in the first seconds after a second start started the app again, and
+      its values were lost. Found by GitHub's try of the program. MENDED
+      2026-12-24: only what had changed before the start does that.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -874,7 +890,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      costs time and makes no mistake: Rinko finds what a crate left out is
      needed for. In work (w3).
   9. For 6, Rinko's half: a command that builds the crates and the player, with
-     a low priority, and stops there. In work (w3).
+     a low priority, and stops there. SHIPPED (2026-12-24): `rinko build`. All
+     built already: 0.3 s of the processor, and no word. It ends with who
+     started it, and a `Cargo.lock` that doesn't fit stays as it is. Known: the
+     first one after a new Rinko has cargo look at all crates again, 10 s of the
+     processor, which took 4 minutes on a full PC.
 
 - P1 · <span style='color:red'>TODO</span> · **RK26: The live run has its line in the tree, and builds from the opening on.**
   The user, 2026-12-24: "show the run live as a tool under new Working On. Start
@@ -922,8 +942,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     project opened for the first time runs nothing; every kind of tab has a row
     that is picked with it.
   - SHIPPED (2026-12-24): the line (`live_line.rs`), the tab of a new project,
-    "Other open files", and a jump to a file picks its row. Left: the build at
-    the opening (`rinko build` by w3, then `quiet_build.rs`).
+    "Other open files", and a jump to a file picks its row. SHIPPED
+    (2026-12-24): the build at the opening (`quiet_build.rs`). Left: try it with
+    a real project after the next release.
   - A new app has TurboDot 0.7.0 from crates.io, and **Run live** needs 0.7.1:
     its tab says so until 0.7.1 is published, which is the user's to do.
 
@@ -990,6 +1011,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     good for now".
   - Rinko is also the wrapper cargo starts for each `rustc`: `main` has to ask
     for that before anything else.
+  - DECIDED 2026-12-24 (the user): the name `rinko-player` stays.
+  - ASKED 2026-12-24 (the user): "For the modified rust-analyzer - do we need a
+    separate e.g. turbodot-rust-analyzer crate like the wgpu copies and maintain
+    it over time?" Claude's answer: no. `rinko` ships in Storvald and is built
+    from this repository, so the changed copy in `vendor/` is enough. wgpu had to
+    be published because each app downloads it. On crates.io it would be seven
+    crates for each update: `ra_ap_hir_ty` and the six that name it. No other
+    crate of ours has it in its tree. Recommended for the long run: offer the
+    three changes to rust-analyzer, then the copy goes. Needs the user, because
+    it goes out under their name.
+    DECIDED 2026-12-24 (the user), the other way: "Lets have rinko crate
+    published, option 2. And use our own rinko-rust-analyzer etc crates similar
+    to how we did for wgpu. Goal is reusable by others, if useful". How: RK27.
   - Goes: the download (`kept_rinko.rs`), the part `rinko` of the releases'
     list, `publish-rinko.sh`, and the texts about it.
   - Measure before and after: Storvald's first picture, the size of the program
@@ -998,6 +1032,39 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     (mimalloc).
   - Told to the user as concerns: about 70 MB in place of 41, longer first
     builds, a new Rust needs a new Storvald.
+
+- P2 · <span style='color:red'>TODO</span> · **RK27: `rinko` is on crates.io, for others to use.**
+  The user, 2026-12-24: "Lets have rinko crate published, option 2. And use our
+  own rinko-rust-analyzer etc crates similar to how we did for wgpu. Goal is
+  reusable by others, if useful".
+  - `cargo install rinko` gives the program, and `rinko = "0.7"` the library.
+  - Claude's decisions, for review:
+    1. The copies are seven: `ra_ap_hir_ty`, which we changed, and the six that
+       name it, because a crate on crates.io can't say "use that one in its
+       place". Names: `rinko-rust-analyzer-hir-ty`, and `-hir`, `-hir-analysis`,
+       `-hir-ide`, `-ide-db`, `-ide-diagnostics`, `-load-cargo`. The other 23
+       `ra_ap_*` crates stay rust-analyzer's own.
+    2. Versions say what they are made of: `0.373.0` is `ra_ap_* 0.0.373`, and
+       the last number counts our own changes on it.
+    3. Not a fork of rust-analyzer's repository, as wgpu has: one script takes
+       the seven from crates.io, puts our changes in and writes them into this
+       repository. A new rust-analyzer is one command, and they are published
+       with the other crates (UP18). Each of our changes is a file of its own, so
+       it can be offered to rust-analyzer later.
+       The user asked: "Why no fork? Pros/cons? If there are changes that
+       intermix with our fix isn't this a problem?" The script joins three ways,
+       as a fork's merge does, stops at a clash and writes nothing. A fork needs
+       the same mending by hand there, and a script on top: rust-analyzer's
+       repository has other names than its crates.
+    4. `rinko-player` hands out its own source, because a package has no folder
+       beside it.
+  - Known: crates.io takes a new crate from a person alone, and after the first
+    five only one each ten minutes. With `rinko-talk` they are ten: about an
+    hour, once.
+  - Checks: `rinko` built from its package with nothing of this repository in
+    reach runs a small project live; a program that uses the library; the script
+    run twice changes nothing.
+  - In work (w6).
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.

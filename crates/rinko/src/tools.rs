@@ -1,5 +1,6 @@
 //! Runs cargo and rustc.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
@@ -10,6 +11,8 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
+use crate::children::Polite;
+
 /// What cargo is at, for a person who waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CargoNews<'a> {
@@ -17,6 +20,25 @@ pub enum CargoNews<'a> {
     Line(&'a str),
     /// So many of its steps are done.
     Built { done: u32, of: u32 },
+}
+
+impl CargoNews<'_> {
+    /// Whether cargo is at something, and not telling what is wrong.
+    pub fn is_progress(&self) -> bool {
+        const STARTS: [&str; 7] = ["Adding ", "Blocking ", "Compiling ", "Downloaded ", "Downloading ", "Locking ", "Updating "];
+        match self {
+            CargoNews::Line(line) => STARTS.iter().any(|start| line.starts_with(start)),
+            CargoNews::Built { .. } => true,
+        }
+    }
+
+    /// Whether cargo knows by now what there is to build.
+    fn is_building(&self) -> bool {
+        match self {
+            CargoNews::Line(line) => line.starts_with("Compiling "),
+            CargoNews::Built { .. } => true,
+        }
+    }
 }
 
 impl fmt::Display for CargoNews<'_> {
@@ -119,13 +141,21 @@ pub fn run_telling(command: &mut Command, on_news: &dyn Fn(CargoNews<'_>)) -> Re
     command.env("CARGO_TERM_PROGRESS_WHEN", "always").env("CARGO_TERM_PROGRESS_WIDTH", "100");
     run_with(command, &|command| {
         let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let polite: Option<Polite> = Polite::of(&child);
+        let is_building: Cell<bool> = Cell::default();
+        let on_news = |news: CargoNews<'_>| {
+            if news.is_building() && !is_building.replace(true) {
+                polite.iter().for_each(Polite::step_back);
+            }
+            on_news(news);
+        };
         let (mut stdout, mut stderr) = (child.stdout.take().expect("it is piped"), child.stderr.take().expect("it is piped"));
         std::thread::scope(|scope| {
             let printed = scope.spawn(move || {
                 let mut printed: Vec<u8> = Vec::new();
                 stdout.read_to_end(&mut printed).map(|_| printed)
             });
-            let mut told = Told { on_news, line: Vec::new(), is_returned: false, said: Vec::new(), last: (0, 0) };
+            let mut told = Told { on_news: &on_news, line: Vec::new(), is_returned: false, said: Vec::new(), last: (0, 0) };
             let mut part: [u8; 4096] = [0; 4096];
             loop {
                 match stderr.read(&mut part)? {

@@ -4,11 +4,13 @@
 #[path = "../project/mod.rs"]
 mod project;
 
+mod build_ahead;
 mod copied;
 mod crates;
 mod edits;
 mod files;
 mod left_out;
+mod libraries;
 mod many;
 mod memory;
 mod stands_still;
@@ -22,6 +24,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use project::live::{Live, TIME_TO_CHANGE, TIME_TO_START, number_in};
-use project::{folder_of, manifest, package, target_of, write, write_all};
+use project::{folder_of, linked_folder, manifest, new_package, package, target_of, write, write_all};
 use rinko::project::MistakeKind;
 use rinko::session::{Ask, News};

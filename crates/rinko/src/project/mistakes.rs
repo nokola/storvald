@@ -17,6 +17,7 @@ use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange};
 use vfs::FileId;
 
 use super::files::{Absent, Files};
+use super::libraries::Lack;
 use super::round::Failed;
 use super::sources::parsed;
 use crate::refusal::{self, Refusal, caught};
@@ -123,6 +124,12 @@ pub fn of_gaps<'a>(db: &RootDatabase, files: &Files, gaps: impl Iterator<Item = 
         Some(Mistake { line, column, kind: MistakeKind::Runs, ..Mistake::of_file(&files.get(file).path, gap.text.to_string()) })
     };
     gaps.filter_map(told).collect()
+}
+
+/// What to tell about a C library that the program can't have.
+pub fn of_lack(db: &RootDatabase, files: &Files, Lack { place: (file, start), text, kind }: &Lack) -> Mistake {
+    let (line, column) = line_and_column(db, *file, *start);
+    Mistake { line, column, kind: *kind, ..Mistake::of_file(&files.get(*file).path, text.clone()) }
 }
 
 /// `mod name;` without a file. `has_failed`: also a name in a `use` or a macro's

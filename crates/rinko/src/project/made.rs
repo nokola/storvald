@@ -12,6 +12,7 @@ use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::bodies::{BodyNames, SharedBodies, Shorts};
+use super::libraries::Lack;
 use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
@@ -96,6 +97,8 @@ pub struct Piece {
     pub meaning: u64,
     pub needs: Box<[PieceId]>,
     pub boxed: Vec<Boxed<'static>>,
+    /// The C libraries it calls that the program can't have.
+    pub lacks: Box<[Lack]>,
     /// The names of the data it reads.
     pub data: Box<[Name]>,
     pub origin: Origin,
@@ -155,6 +158,11 @@ impl Made {
         self.gaps.iter().filter(move |(read, _)| is_needed(read)).flat_map(|(read, gaps)| gaps.iter().map(|gap| (read.place(), gap)))
     }
 
+    /// The C libraries that the program lacks.
+    pub fn lacks(&self) -> impl Iterator<Item = &Lack> {
+        self.pieces.iter().flatten().flat_map(|piece| &piece.lacks)
+    }
+
     /// The names in each of the project's own bodies.
     pub fn names(&self) -> &FxHashMap<Read, BodyNames> {
         &self.names
@@ -170,7 +178,7 @@ impl Made {
 
     /// Whether this one stays as it is.
     pub fn is_current(&self, id: PieceId, redo: &Redo) -> bool {
-        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled || !(piece.is_old || piece.is_refused)))
+        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled || !(piece.is_old || piece.is_refused || !piece.lacks.is_empty())))
     }
 
     fn is_changed(&self, id: PieceId, piece: &Piece, redo: &Redo) -> bool {
@@ -470,6 +478,7 @@ pub fn digest_of_function(function: &Function, hash_target: &HashTarget) -> u64 
     let mut digest = FxHasher::default();
     function.code.hash(&mut digest);
     digest_of_links(&function.links, hash_target, &mut digest);
+    function.libraries.hash(&mut digest);
     let AtPanic { calls, drops } = &function.at_panic;
     calls.hash(&mut digest);
     for DropAtPanic { at, behind, extra_at, flag_at, function, then } in drops {

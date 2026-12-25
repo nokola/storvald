@@ -8,6 +8,7 @@
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`talk`).
 
+mod build;
 mod left_out;
 mod show;
 mod talk;
@@ -31,6 +32,7 @@ use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, Mistake, NewCra
 use crate::refusal::caught;
 use crate::watch::{Gathered, Watch};
 
+pub use build::build;
 pub use show::show;
 pub use talk::{ask_of, line_of};
 
@@ -219,11 +221,12 @@ struct Session<N> {
     /// read.
     last: Option<Start>,
     /// Whether the program that runs began with the code of its last run, and
-    /// somebody changed the project's Rust since. It starts again once that is
-    /// in.
+    /// somebody had changed the project's Rust between the two. It starts again
+    /// once that is in.
     ///
     /// Needed because code that runs once has run by then: `main`, and what
-    /// makes the program's first values.
+    /// makes the program's first values. A save after the start is one like any
+    /// other, also while the project is still read.
     starts_over: bool,
     /// Whether that was so when reading the project began: `ChangesWait` tells
     /// about it, and not `Step`.
@@ -281,6 +284,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.last = None;
             return None;
         }
+        self.starts_over = texts.is_other_rust_on_disk();
         (self.on_news)(News::Started { seconds: self.started.elapsed().as_secs_f32() });
         Some(texts)
     }
@@ -316,8 +320,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;
         // From here on `watch` tells what changes.
         let changed: Vec<PathBuf> = project.look_again();
-        // Before what an editor has: that was typed with the program in view.
-        self.starts_over = lacks.is_some() && project.has_edited_rust();
+        // It may be as it was again. Before what an editor has: that was typed with
+        // the program in view.
+        self.starts_over &= lacks.is_some() && project.has_edited_rust();
         let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
         unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
         let is_newer: bool = project.has_edits() || !changed.is_empty();

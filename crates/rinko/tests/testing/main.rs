@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use project::{folder_of, manifest, package, target_of, write_all};
+use project::{folder_of, linked_folder, manifest, package, target_of, write, write_all};
 use rinko::project::Options;
 use rinko::testing::{self, Ask, News, Outcome, Settings, ShownTest, Summary};
 
@@ -470,6 +470,26 @@ fn a_file_that_is_no_source_runs_nothing() {
     std::thread::sleep(Duration::from_secs(1));
     let (ran, _) = project.edit("src/lib.rs", &library.replace("    assert_eq!", "    println!(\"one more\");\n    assert_eq!"));
     assert_eq!(ran, ["adds"]);
+}
+
+/// Red when a save is lost in a project that a person opens by a link to its
+/// folder.
+#[test]
+fn a_project_behind_a_link_runs_what_a_save_reaches() {
+    const LIBRARY: &str = "mod sum;\n\n#[test]\nfn adds() {\n    assert_eq!(sum::of(1, 1), 2);\n}\n\n#[test]\nfn has_an_a() {\n    assert!(include_bytes!(\"bytes.bin\").contains(&b'a'));\n}\n";
+    const SUM: &str = "pub fn of(a: u32, b: u32) -> u32 {\n    a + b\n}\n";
+    linked_folder("linked");
+    let mut project = Tested::start("linked", &[("Cargo.toml", &manifest("linked", "")), ("src/lib.rs", LIBRARY), ("src/sum.rs", SUM), ("src/bytes.bin", "a")], TIME_TO_RUN);
+    assert_eq!(project.round(TIME_TO_START).0.len(), 2);
+    let mut ran_after = |file: &str, text: &str| -> Vec<String> {
+        write(&project.folder.join(file), text);
+        project.round(TIME_TO_RUN).0.into_keys().collect()
+    };
+    assert_eq!(ran_after("src/sum.rs", &SUM.replace("a + b", "a + b + 1")), ["adds"]);
+    assert_eq!(ran_after("src/sum.rs", SUM), ["adds"]);
+    assert_eq!(ran_after("src/bytes.bin", "ab"), ["has_an_a"]);
+    write(&folder_of("linked").join("src/more.rs"), "#[test]\nfn is_new() {}\n");
+    assert_eq!(ran_after("src/lib.rs", &format!("mod more;\n{LIBRARY}")), ["more::is_new"]);
 }
 
 /// What a build script refuses, such as a page of TurboDot's, and a

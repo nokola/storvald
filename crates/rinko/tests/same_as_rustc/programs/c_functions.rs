@@ -4,9 +4,9 @@
 
 use std::ffi::{CStr, c_char, c_int};
 
-// On Windows from a library that every program has: another one would have to be
-// loaded first.
-#[cfg_attr(windows, link(name = "ntdll", kind = "raw-dylib"))]
+// Windows' own `ntdll.dll`, which every program has, knows a `sprintf` too, but
+// no floats: the one of the library named here has to run.
+#[cfg_attr(windows, link(name = "msvcrt", kind = "raw-dylib"))]
 unsafe extern "C" {
     fn sprintf(to: *mut c_char, format: *const c_char, ...) -> c_int;
 }
@@ -45,7 +45,12 @@ fn main() {
     written!(c"%d %d %d %d %d %d %d %s %d %d", 1, 2, 3, 4, 5, 6, 7, c"eight".as_ptr(), 9, 10);
     #[cfg(unix)]
     written!(c"%d %lld %d", 1, i64::MIN, 2);
-    // Rinko can't on Linux: C reads there from a register how many floats came.
-    #[cfg(target_vendor = "apple")]
     written!(c"%d %.2f %s %g", 1, 2.5_f64, c"three".as_ptr(), 1e9_f64);
+    // More than there are registers for numbers.
+    written!(c"%d %d %d %d %d %d %d %.1f %.1f %.1f", 1, 2, 3, 4, 5, 6, 7, 0.5_f64, 1.5_f64, -2.5_f64);
+    // Through a pointer.
+    let by_address: unsafe extern "C" fn(*mut c_char, *const c_char, ...) -> c_int = sprintf;
+    let mut text: [c_char; 200] = [0; 200];
+    unsafe { std::hint::black_box(by_address)(text.as_mut_ptr(), c"%.3f and %d".as_ptr(), 0.125_f64, 8) };
+    println!("{:?}", unsafe { CStr::from_ptr(text.as_ptr()) });
 }

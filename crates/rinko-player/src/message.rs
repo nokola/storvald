@@ -179,9 +179,6 @@ pub struct Asked {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Change {
     pub number: u64,
-    /// The names in `#[link(name = "…")]` of the project's own crates. The
-    /// player loads those the program does not have yet.
-    pub libraries: Vec<String>,
     pub functions: Vec<Function>,
     /// A constant comes after the ones it needs for its own value.
     pub data: Vec<Data>,
@@ -204,6 +201,9 @@ pub struct Function {
     pub name: Name,
     pub code: Part,
     pub links: Vec<Link>,
+    /// The C libraries it calls, each as a whole path or as a name that the
+    /// system looks for. The player loads those the program does not have yet.
+    pub libraries: Vec<Name>,
     pub unwind: Unwind,
     pub at_panic: AtPanic,
     /// The source file, for a panic's trace. Empty: none.

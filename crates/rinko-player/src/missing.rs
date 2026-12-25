@@ -7,6 +7,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::libraries;
+
 /// A panic goes on through the live function that calls it.
 type StandIn = extern "C-unwind" fn() -> !;
 
@@ -52,7 +54,7 @@ pub fn text(name: &str) -> String {
 /// Whoever calls it hands it arguments. It never looks at them.
 extern "C-unwind" fn stand_in<const ROW: usize, const PLACE: usize>() -> ! {
     let name: String = NAMES.lock().unwrap_or_else(PoisonError::into_inner)[ROW * STAND_INS[0].len() + PLACE].clone();
-    panic!("{}", text(&name))
+    panic!("{}{}", text(&name), libraries::why_missing())
 }
 
 /// Whether a panic at this place in the source is a stand-in's.

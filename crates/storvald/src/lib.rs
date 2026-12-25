@@ -17,7 +17,8 @@
 //! - [`live_run`]: a project's program that changes while it runs, for the
 //!   line "Run live" of its tree ([`live_line`]); [`live_page`]: its pane
 //!   (`ui/live_page.gogo`); [`live_program`]: which program that is, and what
-//!   runs it; [`rinko_talk`]: what that says.
+//!   runs it; [`rinko_talk`]: what that says; [`quiet_build`]: what it needs,
+//!   built before anyone waits for it.
 //! - [`live_tests`]: the project's tests beside it, and [`live_tests_page`]:
 //!   their list under it (`ui/live_tests_page.gogo`).
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
@@ -135,6 +136,7 @@ pub mod rust_handlers;
 pub mod project_files;
 pub mod project_page;
 pub mod project_setup;
+pub mod quiet_build;
 pub mod session_watch;
 mod screen_size;
 pub mod sessions;
@@ -166,12 +168,14 @@ use keeper_link::{KeeperStart, KeptPrograms};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use known_models::{KnownModels, Picked};
+use live_line::LiveLine;
 use live_program::{LiveProgram, RinkoPlaces, no_rinko};
 use live_run::LiveRun;
 use needed::{Missing, Needed};
 use open_tabs::{OpenProject, OpenTabs};
 use own_build::OwnBuild;
 use programs::{Programs, shell_in};
+use quiet_build::QuietBuild;
 use sessions::{Session, chat_path, sessions_of, stamp_now, write_settings};
 use settings::{Settings, UpdatesFrom, write_whole};
 use shell_page::ShellPage;
@@ -264,6 +268,11 @@ pub struct AppState {
     /// Needed here, not in a program's page: it goes on while another
     /// project's tab is in front.
     live_runs: Vec<Rc<RefCell<LiveRun>>>,
+    /// What builds the crates of a project ahead of its first live run.
+    quiet_build: Option<QuietBuild>,
+    /// The open projects whose crates were built ahead since they were opened,
+    /// or are now: a build that failed is not tried at each frame.
+    built_ahead: Vec<PathBuf>,
     /// `Start::own_rinko`.
     own_rinko: Option<PathBuf>,
     /// The open files with changes that are not on the disk, of every project.
@@ -387,6 +396,7 @@ impl AppState {
             chat.set_has_page(false);
         }
         self.end_live_run(folder);
+        self.forget_quiet_build(folder);
         self.tabs.projects.retain(|open| open.folder != folder);
         self.write_tabs();
         if self.own_sources.as_deref() == Some(folder) {
@@ -525,6 +535,13 @@ impl AppState {
     /// there now, or in the run that is asleep there. `live_run` has it, and says
     /// when it does not start.
     pub fn start_live_run(&mut self, folder: &Path, program: LiveProgram) {
+        if self.settings.note_run_live(folder) && let Err(why) = self.write_settings() {
+            log::warn!("{why}");
+        }
+        // One cargo waits for the other. What a build has done by now stays.
+        if let Some(build) = self.quiet_build.take().filter(|build| build.project != folder) {
+            self.built_ahead.retain(|built| *built != build.project);
+        }
         match self.live_run(folder).filter(|run| run.borrow().is_asleep()) {
             Some(run) => run.borrow_mut().wake(program),
             None => {
@@ -537,6 +554,37 @@ impl AppState {
             self.look_for_needed(false);
         }
         self.follow_live_runs();
+    }
+
+    /// Builds what `program` of the project in `folder` needs to run live, unless
+    /// it was done since the project was opened. A project that never ran live is
+    /// left alone: its owner has not asked for any of this. The project's page
+    /// calls it at each frame.
+    pub(crate) fn build_quietly(&mut self, folder: &Path, program: &LiveProgram) {
+        self.quiet_build.take_if(|build| build.is_over());
+        if self.built_ahead.iter().any(|built| built == folder) || !self.settings.projects_run_live.iter().any(|known| known == folder) {
+            return;
+        }
+        if self.quiet_build.is_some() || self.missing.rust || self.live_runs.iter().any(|run| run.borrow().prepares()) {
+            return;
+        }
+        self.built_ahead.push(folder.to_path_buf());
+        let Some(rinko) = self.rinko() else { return };
+        // One that runs has them.
+        if self.live_run(folder).is_none_or(|run| run.borrow().is_asleep()) {
+            self.quiet_build = Some(QuietBuild::start(&rinko, program, folder, self.waker.clone()));
+        }
+    }
+
+    /// What "Run live" of the project in `folder` says of its quiet build.
+    pub(crate) fn quiet_build_line(&self, folder: &Path) -> Option<LiveLine> {
+        self.quiet_build.as_ref().filter(|build| build.project == folder)?.line()
+    }
+
+    /// Ends the quiet build of the project in `folder`, which is closed.
+    fn forget_quiet_build(&mut self, folder: &Path) {
+        self.built_ahead.retain(|built| built != folder);
+        self.quiet_build.take_if(|build| build.project == folder);
     }
 
     /// Starts the live runs that wait, once Rust is here, and says in their panes
@@ -1159,7 +1207,7 @@ pub fn program_on<P: IntoPage<AppState, Kind>, Kind>(first: P, start: Start) -> 
     let settings: Settings = start.data_folder.as_deref().map(|folder| Settings::read(&folder.join(settings::FILE_NAME))).unwrap_or_default();
     let tabs: OpenTabs = start.data_folder.as_deref().map(|folder| OpenTabs::read(&folder.join(open_tabs::FILE_NAME))).unwrap_or_default();
     let crash_note: Option<String> = start.data_folder.as_deref().and_then(turbodot::take_crash_note);
-    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
+    let mut app: AppState = AppState { settings, zoom_written_in_sec: None, written_tabs: tabs.clone(), tabs, kept_typing: KeptTyping::read(start.data_folder.as_deref()), models: Arc::new(KnownModels::new(start.data_folder.as_deref())), data_folder: start.data_folder, claude_folder: start.claude_folder, programs: start.programs, longest_wait: start.longest_wait, waker: Waker::default(), terminals: Vec::new(), next_terminal: 0, chats: Vec::new(), live_runs: Vec::new(), quiet_build: None, built_ahead: Vec::new(), own_rinko: start.own_rinko, unsaved_files: Vec::new(), typed_gogo: TypedGogo::default(), own_program: start.own_program, own_sources: None, found_own_sources: Arc::default(), own_build: None, releases: start.releases, update_check: None, is_update_look_stale: false, missing: Missing::default(), found_missing: Arc::default(), kept_chats: Arc::default(), first_message: None, crash_note };
     app.bring_terminals_back();
     let mut program: Program<AppState> = if start.does_follow_page_files { Program::following_page_files(&ui::BUILT, app, first)? } else { Program::new(&ui::BUILT, app, first)? };
     program.add_symbol_font();

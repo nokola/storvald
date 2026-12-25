@@ -1,6 +1,6 @@
 //! What `rinko` does when it is called. `rinko run` runs a Rust project, and has
-//! it change as its files are saved. `rinko test` runs its tests. `rinko ask`
-//! asks the program that runs there.
+//! it change as its files are saved. `rinko build` builds ahead what that needs.
+//! `rinko test` runs its tests. `rinko ask` asks the program that runs there.
 //!
 //! In the library, because Storvald has Rinko in it: `storvald rinko run` is
 //! `rinko run`.
@@ -18,14 +18,16 @@ use crate::memory;
 use crate::project::cargo_args_of;
 pub use crate::project::skip_checks;
 use crate::session::{self, Ask, Settings};
-use crate::testing;
+use crate::{children, testing};
 
 const HELP: &str = "Runs a Rust project, or its tests, and takes in what you save.
 
     rinko run [folder] [--bin name] [--features a,b] [--talk] [-- arguments for the program]
+    rinko build [folder] [--bin name] [--features a,b] [--talk]
     rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--test-threads n] [--talk]
 
 run     The running program goes on with the new code.
+build   Builds the crates that `run` needs, and ends. Other programs go first.
 test    After each save, the tests run that reach what changed.
 
 --once  runs the tests once, and ends as `cargo test` does
@@ -63,6 +65,7 @@ pub fn start(args: &[String]) -> ExitCode {
     let args: &[String] = if args.first().is_some_and(|word| word == "rinko") { &args[1..] } else { args };
     let ended: Option<ExitCode> = match args.split_first().map(|(command, args)| (command.as_str(), args)) {
         Some(("run", args)) => settings_of(args).map(run),
+        Some(("build", args)) => settings_of(args).map(|settings| build(&settings)),
         Some(("test", args)) => test_settings_of(args).map(|(settings, talks)| test(settings, talks)),
         Some(("ask", words)) if !words.is_empty() => Some(tell_answer(ask::ask(Path::new("."), words))),
         _ => None,
@@ -82,6 +85,29 @@ fn run(settings: Settings) -> ExitCode {
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
+        Err(why) if talks => {
+            say(session::line_of(&session::News::Failed(why)));
+            ExitCode::FAILURE
+        }
+        Err(why) => failed(&why),
+    }
+}
+
+fn build(settings: &Settings) -> ExitCode {
+    children::let_others_go_first();
+    let talks: bool = settings.reads_output;
+    if talks {
+        children::hold();
+        let asks: Receiver<Ask> = asks(session::ask_of, Ask::Quit);
+        std::thread::spawn(move || if asks.into_iter().any(|ask| ask == Ask::Quit) { children::end_all() });
+    }
+    let built: Result<(), String> = match talks {
+        true => session::build(settings, |news| say(session::line_of(&news))),
+        false => session::build(settings, session::show),
+    };
+    children::let_go();
+    match built {
+        Ok(()) => ExitCode::SUCCESS,
         Err(why) if talks => {
             say(session::line_of(&session::News::Failed(why)));
             ExitCode::FAILURE

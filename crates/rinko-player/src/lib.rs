@@ -47,6 +47,7 @@ mod connection;
 pub mod encode;
 pub mod handles;
 pub mod helpers;
+pub mod libraries;
 mod links;
 mod loader;
 mod memory;

@@ -195,12 +195,14 @@ impl<'db> Maker<'_, 'db> {
         if passing.takes_location {
             values.push(self.location_here()?);
         }
-        let signature: IrSignature = match (passing.is_variadic(), self.target.rules) {
-            (true, CRules::AppleArm64) => self.put_on_stack(passing.signature_before_dots(self.target), &mut values)?,
-            // C reads a float behind `...` from a number's register, or counts
-            // them in one. Cranelift does neither.
-            (true, _) if values.iter().any(|value| self.type_of(*value).is_float()) => return Err(self.refuse("a float in a call of a C function with `...`")),
-            _ => passing.signature(self.target),
+        let (code, signature): (Code, IrSignature) = match (passing.is_variadic(), self.target.rules) {
+            (true, CRules::AppleArm64) => (code, self.put_on_stack(passing.signature_before_dots(self.target), &mut values)?),
+            (true, CRules::WindowsX64) => {
+                let count: usize = passing.signature_before_dots(self.target).params.len();
+                (code, self.put_in_registers_for_numbers(count, passing.signature(self.target), &mut values))
+            }
+            (true, CRules::SystemVX64) if values.iter().any(|value| self.type_of(*value).is_float()) => self.count_floats(code, passing.signature(self.target), &mut values)?,
+            _ => (code, passing.signature(self.target)),
         };
         let results: Vec<Value> = self.emit_call(code, &signature, &values)?;
         if let Some(space) = space {
@@ -236,6 +238,37 @@ impl<'db> Maker<'_, 'db> {
         }
         signature.params.resize(values.len(), AbiParam::new(types::I64));
         Ok(signature)
+    }
+
+    /// C on Windows looks for a float behind `...` where a number would be.
+    /// `count`: how many parameters come before that.
+    fn put_in_registers_for_numbers(&mut self, count: usize, mut signature: IrSignature, values: &mut [Value]) -> IrSignature {
+        for (param, value) in signature.params.iter_mut().zip(values).skip(count) {
+            if param.value_type == types::F64 {
+                *param = AbiParam::new(types::I64);
+                *value = self.as_type(*value, types::I64);
+            }
+        }
+        signature
+    }
+
+    /// C on Linux has to be told in a register of its own that there are floats.
+    /// Cranelift knows no such call. So this one calls a function of the player's
+    /// that does it, and hands on `code`'s address in the last register for
+    /// floats.
+    fn count_floats(&mut self, code: Code, mut signature: IrSignature, values: &mut Vec<Value>) -> Done<(Code, IrSignature)> {
+        const REGISTERS: usize = 8;
+        let used: usize = signature.params.iter().filter(|param| !param.value_type.is_int()).count();
+        let free: usize = REGISTERS.checked_sub(used + 1).ok_or_else(|| self.refuse("more than 7 floats in a call of a C function with `...`"))?;
+        let address: Value = match code {
+            Code::Named(name) => self.address_of_name(name),
+            Code::At(address) => address,
+        };
+        let zero: Value = self.bcx.ins().f64const(0.0);
+        values.extend(std::iter::repeat_n(zero, free));
+        values.push(self.as_type(address, types::F64));
+        signature.params.extend(std::iter::repeat_n(AbiParam::new(types::F64), free + 1));
+        Ok((Code::Named(message::Target::Foreign("rinko_call_with_floats".into())), signature))
     }
 
     fn emit_call(&mut self, code: Code, signature: &IrSignature, values: &[Value]) -> Done<Vec<Value>> {

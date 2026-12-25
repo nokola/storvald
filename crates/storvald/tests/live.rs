@@ -59,6 +59,11 @@ impl FakeRinko {
         FakeRinko { says: place.folder.with_file_name("tests-says.txt"), hears: place.folder.with_file_name("tests-hears.txt") }
     }
 
+    /// The one that builds the project's crates ahead.
+    fn of_quiet_build(place: &Place) -> FakeRinko {
+        FakeRinko { says: place.folder.with_file_name("build-says.txt"), hears: place.folder.with_file_name("build-hears.txt") }
+    }
+
     /// Its file, built when it is older than its source.
     fn program() -> &'static Path {
         static BUILT: OnceLock<PathBuf> = OnceLock::new();
@@ -234,6 +239,53 @@ fn the_tree_says_what_the_program_does() {
     assert!(is_line_picked(&program), "the tab picks it");
     close_live_pane(&mut program);
     assert_eq!(line(&program), None);
+}
+
+/// Red when a project that ran live waits for a press before its crates are
+/// built, when one that never did is built, or when a build goes on beside the
+/// run that needs the same crates.
+#[test]
+fn a_project_that_ran_live_is_built_as_it_opens() {
+    let place: Place = Place::new("live_ahead", &["notes.md"]);
+    let (rinko, build): (FakeRinko, FakeRinko) = (FakeRinko::on(&place), FakeRinko::of_quiet_build(&place));
+    let starts = |rinko: &FakeRinko, word: &str| rinko.heard().iter().filter(|line| line.starts_with(word)).count();
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| line(program).as_deref() == Some(""));
+    press_run_live(&mut program);
+    rinko.say(r#"{"started":{"seconds":2.5}}"#);
+    wait(&mut program, |program| line(program).as_deref() == Some("running"));
+    close_live_pane(&mut program);
+    assert!(build.heard().is_empty(), "nobody had run it live as it opened: {:?}", build.heard());
+
+    program.focus_lost();
+    drop(program);
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |_| build.heard() == ["build --talk <folder> --bin moon"]);
+    assert_eq!(line(&program).as_deref(), Some(""), "all may be there");
+    build.say(r#"{"step":"building the crates your app uses"}"#);
+    build.say(r#"{"builds":{"done":3,"of":10}}"#);
+    wait(&mut program, |program| line(program).as_deref() == Some("building 3 of 10"));
+    assert!(live_ui(&program).is_none(), "it opens no tab");
+
+    let runs: usize = starts(&rinko, "run ");
+    press_run_live(&mut program);
+    build.say("!hears I go on");
+    wait(&mut program, |program| line(program).as_deref() == Some("running") && starts(&rinko, "run ") == runs + 1);
+    assert_eq!(build.heard().iter().filter(|line| *line != "end").count(), 1, "{:?}", build.heard());
+
+    // One that fails says nothing: nobody has asked for it.
+    program.focus_lost();
+    drop(program);
+    std::fs::write(&build.says, "{\"step\":\"building the crates your app uses\"}\n").expect("the file can be written");
+    let mut program: Program<AppState> = place.start();
+    wait(&mut program, |program| line(program).as_deref() == Some("building"));
+    build.say(r#"{"failed":"no room"}"#);
+    build.say("!fails no room");
+    wait(&mut program, |program| line(program).as_deref() == Some(""));
+    for _ in 0..20 {
+        frame(&mut program);
+    }
+    assert_eq!(starts(&build, "build "), 2, "it is not tried again at each frame");
 }
 
 /// Red when a file of another project is open and the tree has no line for it.

@@ -24,7 +24,8 @@ What changed in Storvald for the people who use it, newest first.
   says how far a start is, and why the app stopped; the line under **Working
   on** says it in a word or two. A new app or game made with TurboDot runs live
   from the start, beside Claude's chat. After you open Storvald again the tab is
-  there: press **Run live** to start your app. **Tests**
+  there: press **Run live** to start your app. What it needs is built from the
+  moment you open the project. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
 - **Pick** in the **Run live** tab: click a box of your running app, and its

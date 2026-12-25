@@ -151,7 +151,7 @@ impl Asm {
         }
         let Asm { code, links, call_at, at_panic } = self.bytes(&[0x48, 0x83, 0xc4, 0x28, 0xc3]);
         let unwind: Unwind = unwind(code.len(), !at_panic.calls.is_empty());
-        Function { name: name.into(), code: code.into(), links, unwind, at_panic, file: format!("{name}.rs").into(), lines: vec![LineAt { from: 0, within: 0, line: 10 }, LineAt { from: call_at, within: 0, line: 11 }], copied: vec![] }
+        Function { name: name.into(), code: code.into(), links, libraries: vec![], unwind, at_panic, file: format!("{name}.rs").into(), lines: vec![LineAt { from: 0, within: 0, line: 10 }, LineAt { from: call_at, within: 0, line: 11 }], copied: vec![] }
     }
 }
 

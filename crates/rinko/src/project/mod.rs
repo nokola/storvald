@@ -27,6 +27,7 @@ mod imports;
 mod kept;
 mod last;
 mod left_out;
+mod libraries;
 mod lines_now;
 mod load;
 mod made;
@@ -69,6 +70,7 @@ use values::Planned;
 
 pub use crate::tools::CargoNews;
 pub use again::{CRATES_REBUILT, NewCrates, Question};
+pub use crates_built::build_ahead;
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};

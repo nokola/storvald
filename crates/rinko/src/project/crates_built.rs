@@ -2,36 +2,95 @@
 //! start, and again when its crates change.
 
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use super::answers::Answers;
 use super::crates::Crates;
-use super::metadata::{CargoSaid, Metadata, Options};
-use super::scripts::Prepared;
+use super::metadata::{self, CargoSaid, Metadata, Options};
+use super::scripts::{self, Prepared};
 use super::{OnStep, Opening};
 use super::sources::plan_of;
 use crate::build_folder::{BuildFolder, BuildNews};
 use crate::player_build::{self, PlayerBuilt};
 use crate::tools;
 
-pub struct CratesBuilt {
+/// `P`: what was made of the project's own build scripts and macros.
+pub struct CratesBuilt<P = Prepared> {
     pub answers: Answers,
     /// Not at an earlier start.
     pub are_answers_new: bool,
     pub metadata: Metadata,
     pub player: PlayerBuilt,
-    pub prepared: Prepared,
+    pub prepared: P,
 }
 
+const CHECKS_THE_CRATES: &str = "checking which crates your app uses";
 /// The step that takes long. Storvald knows it by these words.
 const BUILDS_THE_CRATES: &str = "building the crates your app uses";
+
+/// Builds what `CratesBuilt::make` builds, and keeps what it asks, for the next
+/// start. Nobody has said yet that the project is to run: none of its own code
+/// does, and none of its files change but those in `target`, and a `Cargo.lock`
+/// where there is none.
+///
+/// `on_step` hears nothing where all is built. `skipper`: see `skip_checks`.
+pub fn build_ahead(options: &Options, skipper: &Path, on_step: OnStep<'_>) -> Result<(), String> {
+    // `make_with` tells these two steps even then. Each waits here until cargo has
+    // something to say.
+    let held: Mutex<Option<String>> = Mutex::default();
+    let on_step = |news: Opening<'_>| match news {
+        Opening::Step(step) if [CHECKS_THE_CRATES, BUILDS_THE_CRATES].contains(&step) => *held.lock().unwrap() = Some(step.to_string()),
+        news => {
+            if let Some(step) = held.lock().unwrap().take() {
+                on_step(Opening::Step(&step));
+            }
+            on_step(news);
+        }
+    };
+    let prepare = |metadata: &Metadata, player: &PlayerBuilt, build_folder: &BuildFolder<'_>| scripts::build_ahead(metadata, options, skipper, player, build_folder);
+    let CratesBuilt { answers, are_answers_new, metadata, .. } = CratesBuilt::make_with(options, true, &on_step, prepare)?;
+    if are_answers_new { answers.keep(&metadata.rinko_folder(), options) } else { Ok(()) }
+}
+
+/// An error where cargo would write another `Cargo.lock` over the one there is.
+fn check_lock(options: &Options, rust: &str, on_step: OnStep<'_>) -> Result<(), String> {
+    let mut asked: Command = metadata::cargo("metadata", options);
+    asked.args(["--format-version", "1", "--locked", "--filter-platform", tools::host_of(rust)?]);
+    let output: Output = tools::run_telling(&mut asked, &|news| if news.is_progress() { on_step(Opening::Cargo(news)) })?;
+    // Any other failure comes again at the next call of cargo, which tells it.
+    if output.status.success() || !String::from_utf8_lossy(&output.stderr).contains("--locked") {
+        return Ok(());
+    }
+    let manifest: Vec<u8> = metadata::output_of(metadata::cargo("locate-project", options).args(["--workspace", "--message-format", "plain"]))?;
+    let lock: PathBuf = Path::new(String::from_utf8_lossy(&manifest).trim()).with_file_name("Cargo.lock");
+    match lock.exists() {
+        true => Err(format!("`{}` does not fit `Cargo.toml` any more. Cargo updates it when you run your app", lock.display())),
+        false => Ok(()),
+    }
+}
 
 impl CratesBuilt {
     /// What is as it was at an earlier start is not done again. `runs_scripts`:
     /// also the build scripts whose files alone changed since they ran.
     pub fn make(options: &Options, skipper: Option<&Path>, runs_scripts: bool, on_step: OnStep<'_>) -> Result<CratesBuilt, String> {
-        on_step(Opening::Step("checking which crates your app uses"));
+        CratesBuilt::make_with(options, false, on_step, |metadata, player, build_folder| {
+            on_step(Opening::Step("running your app's build scripts"));
+            let mut prepared: Prepared = Prepared::make(metadata, options, skipper, player, build_folder)?;
+            if runs_scripts {
+                prepared.run_outdated(metadata)?;
+            }
+            Ok(prepared)
+        })
+    }
+}
+
+impl<P> CratesBuilt<P> {
+    /// `keeps_lock`: see `check_lock`. `prepare`: comes after the player.
+    fn make_with(options: &Options, keeps_lock: bool, on_step: OnStep<'_>, prepare: impl FnOnce(&Metadata, &PlayerBuilt, &BuildFolder<'_>) -> Result<P, String>) -> Result<CratesBuilt<P>, String> {
+        on_step(Opening::Step(CHECKS_THE_CRATES));
         let started: SystemTime = SystemTime::now();
         let rust: String = tools::rustc_version(&options.folder)?;
         let last: Option<Answers> = Answers::last(options, &rust);
@@ -39,6 +98,9 @@ impl CratesBuilt {
         let (metadata, mut answers, said, before) = match last {
             Some(last) if !are_answers_new => (Metadata::of(&last.said, options)?, last, None, None),
             last => {
+                if keeps_lock {
+                    check_lock(options, &rust, on_step)?;
+                }
                 let (said, all) = CargoSaid::ask(options, last.as_ref().map(|last| &last.said), &|news| on_step(Opening::Cargo(news)))?;
                 let metadata: Metadata = Metadata::of(&said, options)?;
                 let answers: Answers = Answers::new(options, said, &metadata, started);
@@ -64,11 +126,7 @@ impl CratesBuilt {
                 let build_folder = BuildFolder::of_user(&tells)?;
                 on_step(Opening::Step(BUILDS_THE_CRATES));
                 let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &build_folder)?;
-                on_step(Opening::Step("running your app's build scripts"));
-                let mut prepared: Prepared = Prepared::make(&metadata, options, skipper, &player, &build_folder)?;
-                if runs_scripts {
-                    prepared.run_outdated(&metadata)?;
-                }
+                let prepared: P = prepare(&metadata, &player, &build_folder)?;
                 Ok::<_, String>((player, prepared))
             })();
             (crates.map(|crates| crates.join().expect("asking for the crates does not panic")), built)

@@ -18,6 +18,14 @@ impl LiveLine {
         if run.is_asleep() { LiveLine::default() } else { LiveLine::of_said(&run.said()) }
     }
 
+    /// Crates are built, `built` of them so far.
+    pub fn of_build(built: Option<Built>) -> LiveLine {
+        match built {
+            Some(Built { done, of }) => LiveLine { words: format!("building {done} of {of}").into(), is_warning: false },
+            None => says("building"),
+        }
+    }
+
     fn of_said(said: &Said) -> LiveLine {
         if said.is_stopped {
             return says("stopped");
@@ -27,12 +35,12 @@ impl LiveLine {
         }
         match (said.mistakes.len(), &said.stage) {
             (0, Stage::Prepares(_)) if said.trouble.is_some() => warns("can't start"),
-            (0, Stage::Prepares(step)) if step == BUILDS_THE_CRATES => builds(said.built),
+            (0, Stage::Prepares(step)) if step == BUILDS_THE_CRATES => LiveLine::of_build(said.built),
             (0, Stage::Prepares(_)) => says("starting"),
             (0, Stage::Runs) => match &said.changes_wait {
                 _ if said.is_behind => warns("not responding"),
                 _ if said.panic.is_some() => warns("panicked"),
-                Some(step) if step == BUILDS_THE_CRATES => builds(said.built),
+                Some(step) if step == BUILDS_THE_CRATES => LiveLine::of_build(said.built),
                 _ => says("running"),
             },
             (0, Stage::Ended(Some(0))) => says("ended"),
@@ -52,13 +60,6 @@ fn says(words: &'static str) -> LiveLine {
 
 fn warns(words: impl Into<Cow<'static, str>>) -> LiveLine {
     LiveLine { words: words.into(), is_warning: true }
-}
-
-fn builds(built: Option<Built>) -> LiveLine {
-    match built {
-        Some(Built { done, of }) => LiveLine { words: format!("building {done} of {of}").into(), is_warning: false },
-        None => says("building"),
-    }
 }
 
 #[cfg(test)]

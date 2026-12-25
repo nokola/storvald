@@ -3,10 +3,12 @@
 //!
 //! It is called as Rinko is: `rinko run --talk <folder> --bin <name>`. Beside the
 //! project's folder lie the files it talks with the test through, for
-//! `test --talk <folder>` with `tests` in place of `rinko` in their names:
+//! `test --talk <folder>` with `tests` in place of `rinko` in their names, and
+//! for `build --talk <folder> --bin <name>` with `build`:
 //!
 //! - `rinko-says.txt`: a line there is one it says, as soon as the test has
-//!   written it. `!fails <words>` has it end with these last words, and
+//!   written it. `!fails <words>` has it end with these last words, `!hears
+//!   <words>` write them into the other file, and
 //!   `!runs <file>` start that program, as Rinko starts the project's.
 //!   `!connects <version>` is a program of the project's that says it was built
 //!   with that version of `turbodot::inside`.
@@ -22,13 +24,18 @@ use std::time::Duration;
 fn main() {
     let args: Vec<String> = std::env::args().skip(2).collect();
     let folder: PathBuf = PathBuf::from(&args[2]);
-    let name: &str = if args[0] == "test" { "tests" } else { "rinko" };
+    let name: &str = match args[0].as_str() {
+        "test" => "tests",
+        "build" => "build",
+        _ => "rinko",
+    };
     let [says, hears]: [PathBuf; 2] = ["says", "hears"].map(|what| folder.with_file_name(format!("{name}-{what}.txt")));
     let hear = move |line: &str| {
         let mut file = std::fs::File::options().create(true).append(true).open(&hears).expect("the test's folder is there");
         writeln!(file, "{line}").expect("the disk has room");
     };
     hear(&args.join(" ").replace(&args[2], "<folder>"));
+    let hears_too = hear.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             hear(&line);
@@ -49,6 +56,7 @@ fn main() {
                     eprintln!("{why}");
                     std::process::exit(1);
                 }
+                Some(("!hears", words)) => hears_too(words),
                 Some(("!runs", file)) => program = Some(Command::new(file).spawn().expect("the program starts")),
                 Some(("!connects", version)) => connect(version),
                 _ => println!("{line}"),

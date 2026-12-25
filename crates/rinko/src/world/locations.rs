@@ -184,7 +184,7 @@ fn item_of(db: &dyn HirDatabase, owner: ExpressionStoreOwnerId) -> ErasedAstId {
 
 /// Where a person wrote what is at `start` in a file. For what a macro wrote:
 /// where they called that.
-fn written_place(db: &dyn HirDatabase, file: HirFileId, start: TextSize) -> FileRange {
+pub(super) fn written_place(db: &dyn HirDatabase, file: HirFileId, start: TextSize) -> FileRange {
     match file {
         HirFileId::FileId(file_id) => FileRange { file_id, range: TextRange::empty(start) },
         HirFileId::MacroFile(call) => {

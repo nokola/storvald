@@ -12,6 +12,7 @@ use rinko_player::message::Change;
 use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 
+use super::libraries::Libraries;
 use super::made::{KeptInstance, Made, in_round, kept};
 use super::redo::Redo;
 use super::round::{Failed, Round, Source};
@@ -44,6 +45,7 @@ pub struct WholeProgram {
 #[derive(Default)]
 pub struct ProgramMaker {
     made: Made,
+    libraries: Libraries,
 }
 
 impl ProgramMaker {
@@ -52,7 +54,7 @@ impl ProgramMaker {
     pub fn make(&mut self, program: &ProgramSource<'_>, on_steps: Option<&dyn Fn(String)>) -> Result<WholeProgram, String> {
         let &ProgramSource { db, krate, compiled, target } = program;
         let main: Instance<'_> = main_of(db, krate).ok_or("it has no `main`")?;
-        let source = Source { root: krate, live: &[krate], compiled, target, broken: FxHashMap::default(), keeps_old: false, known_use: None };
+        let source = Source { root: krate, live: &[krate], compiled, target, libraries: &self.libraries, broken: FxHashMap::default(), keeps_old: false, known_use: None };
         let round: Round = self.made.round(db, &source, &[main], &Redo::everything());
         hir::attach_db(db, || {
             let world: World<'_> = World::new(db, krate, [krate], compiled);

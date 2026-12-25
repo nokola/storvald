@@ -64,7 +64,7 @@ impl Running {
 fn calls(name: &str, symbol: &str) -> Function {
     let link: Link = Link { at: 5, kind: LinkKind::Relative32, to: Target::Compiled(symbol.into()), add: -4 };
     let code: Vec<u8> = vec![0x48, 0x83, 0xec, 0x28, 0xe8, 0, 0, 0, 0, 0x48, 0x83, 0xc4, 0x28, 0xc3];
-    Function { name: name.into(), code: code.into(), links: vec![link], unwind: Unwind::None, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] }
+    Function { name: name.into(), code: code.into(), links: vec![link], libraries: vec![], unwind: Unwind::None, at_panic: AtPanic::default(), file: "".into(), lines: vec![], copied: vec![] }
 }
 
 /// The addresses of these.

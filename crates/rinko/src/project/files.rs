@@ -216,6 +216,11 @@ impl LiveTexts {
     pub fn get(&self, path: &Path) -> Option<String> {
         self.0.get(&key(path)).map(|(_, text)| text.clone())
     }
+
+    /// Whether some of the Rust here is something else on disk now, or gone.
+    pub fn is_other_rust_on_disk(&self) -> bool {
+        self.0.values().any(|(path, text)| is_rust(path) && read_text(path).as_ref() != Some(text))
+    }
 }
 
 impl FromIterator<(PathBuf, String)> for LiveTexts {

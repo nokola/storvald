@@ -229,6 +229,10 @@ impl Heard for Said {
         keep_line(&mut self.lines, line);
     }
 
+    fn did_not_start(&mut self, why: String) {
+        (self.stage, self.needs_rust, self.trouble) = (Stage::Over, false, Some(why));
+    }
+
     fn end(&mut self) {
         self.stage = Stage::Over;
     }
@@ -366,7 +370,7 @@ impl LiveRun {
 
     /// Ends it before it began. `why`: in words for the person.
     pub fn fail(&self, why: &str) {
-        self.talk.tell(|said| (said.stage, said.needs_rust, said.trouble) = (Stage::Over, false, Some(why.to_string())));
+        self.talk.tell(|said| said.did_not_start(why.to_string()));
     }
 
     pub fn said(&self) -> MutexGuard<'_, Said> {
@@ -382,6 +386,11 @@ impl LiveRun {
     pub fn is_over(&self) -> bool {
         let said: MutexGuard<'_, Said> = self.said();
         said.is_stopped || said.stage == Stage::Over
+    }
+
+    /// Whether it gets ready for its first start, which nothing may hold up.
+    pub fn prepares(&self) -> bool {
+        !self.is_asleep() && !self.is_over() && matches!(self.said().stage, Stage::Prepares(_))
     }
 
     /// Whether the program has shown itself in the pane or in a window. One

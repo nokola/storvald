@@ -331,13 +331,14 @@ impl Sources {
     /// `keeps_old`: see `Source`.
     pub fn round(&self, made: &Made, roots: &[Instance<'_>], redo: &Redo, broken: &Broken, keeps_old: bool) -> Round {
         let broken = broken.iter().map(|(place, (why, _))| (*place, why.clone())).collect();
-        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, broken, keeps_old, known_use: self.left_out.known_use() };
+        let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, libraries: &self.loaded.libraries, broken, keeps_old, known_use: self.left_out.known_use() };
         made.round(&self.loaded.db, &source, roots, redo)
     }
 
-    /// These, and what the code lacks that runs now.
+    /// These, and what the code lacks that runs now: values, and C libraries.
     pub fn with_gaps(&self, mut mistakes: Vec<Mistake>, made: &Made) -> Vec<Mistake> {
         mistakes.extend(mistakes::of_gaps(&self.loaded.db, &self.loaded.files, made.gaps()));
+        mistakes.extend(made.lacks().map(|lack| mistakes::of_lack(&self.loaded.db, &self.loaded.files, lack)));
         mistakes::in_order(mistakes)
     }
 

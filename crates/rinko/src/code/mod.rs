@@ -38,8 +38,10 @@ use base_db::Crate;
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::{Function as IrFunction, UserFuncName};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use hir_def::ExternBlockId;
 use hir_ty::next_solver::Ty;
 use rinko_player::message::{Data, Function};
+use rinko_player::name::Name;
 
 use crate::refusal::Refusal;
 use crate::shorten::{self, Checks, MadeShort, Short, Shortener, Unrolled};
@@ -97,6 +99,7 @@ pub struct Made<'db> {
     /// with several functions: its name says that it is the same.
     pub data: Vec<Data>,
     pub needs: Vec<Need<'db>>,
+    pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
     /// The functions whose code is in it too: an edit of one changes it.
     pub copied: Vec<Instance<'db>>,
@@ -119,6 +122,14 @@ pub struct Boxed<'db> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Need<'db> {
     Code(Instance<'db>),
+}
+
+/// A function or a static of a C library that the code refers to by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Foreign {
+    pub name: Name,
+    /// Where source declares it.
+    pub block: ExternBlockId,
 }
 
 /// Makes the function's machine code.
@@ -232,5 +243,5 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
     let starts: Vec<Option<StartLine>> = std::mem::take(&mut lines.starts);
     bcx.finalize(target.config);
     let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines)?;
-    Ok(Made { function, data: links.data, needs: links.needs, boxed: links.boxed, copied: Vec::new(), starts })
+    Ok(Made { function, data: links.data, needs: links.needs, foreign: links.foreign, boxed: links.boxed, copied: Vec::new(), starts })
 }

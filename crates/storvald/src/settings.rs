@@ -33,6 +33,9 @@ pub struct Settings {
     /// Those whose person said that Claude's memory of them stays outside:
     /// they are not asked again.
     pub memory_stays_outside: Vec<PathBuf>,
+    /// The projects that ran live, the last one first, once each: what they need
+    /// for that is built as they are opened (`quiet_build`).
+    pub projects_run_live: Vec<PathBuf>,
     /// Side of the music switch.
     pub is_music_on: bool,
     /// Side of the "Entrances" switch over a `.gogo` file's page: whether
@@ -98,7 +101,7 @@ impl UpdatesFrom {
 /// each change.
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
+        Settings { recent_projects: Vec::new(), new_projects_in: None, projects_set_up: Vec::new(), memory_stays_outside: Vec::new(), projects_run_live: Vec::new(), is_music_on: false, plays_preview_entrances: true, shows_folder_names_in_tabs: false, wraps_lines: false, why_panel_height: None, preview: PreviewLook::default(), live: LiveLook::default(), is_auto_build_on: true, updates: None, zoom: ZoomLevels::default(), zoom_wheel_step: WheelStep::default() }
     }
 }
 
@@ -202,10 +205,25 @@ impl Settings {
     /// Puts `folder` first among the recent projects, once, and forgets
     /// the ones past `RECENT_PROJECT_LIMIT`.
     pub fn note_opened(&mut self, folder: PathBuf) {
-        self.recent_projects.retain(|recent| *recent != folder);
-        self.recent_projects.insert(0, folder);
-        self.recent_projects.truncate(RECENT_PROJECT_LIMIT);
+        put_first(&mut self.recent_projects, folder);
     }
+
+    /// The project in `folder` runs live.
+    ///
+    /// Returns whether that is news.
+    pub fn note_run_live(&mut self, folder: &Path) -> bool {
+        let is_known: bool = self.projects_run_live.iter().any(|known| known == folder);
+        put_first(&mut self.projects_run_live, folder.to_path_buf());
+        !is_known
+    }
+}
+
+/// Puts `folder` first among `folders`, once, and forgets those past
+/// `RECENT_PROJECT_LIMIT`.
+fn put_first(folders: &mut Vec<PathBuf>, folder: PathBuf) {
+    folders.retain(|known| *known != folder);
+    folders.insert(0, folder);
+    folders.truncate(RECENT_PROJECT_LIMIT);
 }
 
 /// Writes `what` into `file` as JSON, whole or not at all, making its folder
@@ -272,7 +290,7 @@ mod tests {
         let file: PathBuf = folder.join("deeper").join("settings.json");
         let mut zoom: ZoomLevels = ZoomLevels::default();
         zoom.set(zoom_parts::TEXT, 1.331);
-        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
+        let settings: Settings = Settings { recent_projects: vec![PathBuf::from("C:/games/Moon Lander"), PathBuf::from("D:/apps/notes")], new_projects_in: Some(PathBuf::from("D:/games")), projects_set_up: vec![PathBuf::from("D:/apps/notes")], memory_stays_outside: vec![PathBuf::from("D:/apps/notes")], projects_run_live: vec![PathBuf::from("D:/games/Moon Lander")], is_music_on: true, plays_preview_entrances: false, shows_folder_names_in_tabs: true, wraps_lines: true, why_panel_height: Some(260), preview: PreviewLook { size: PreviewSize::Phone, orientation: PreviewOrientation::Landscape, screen_class: Some("landscapeSmall".to_string()), sample_rows: 10, has_longer_texts: true, variant: Some("dark".to_string()), reveals_line: false, shows_docs: false, docs_height: Some(300) }, live: LiveLook { size: PreviewSize::Tablet, orientation: PreviewOrientation::Landscape, shows_output: true, output_height: Some(240), shows_tests: true }, is_auto_build_on: false, updates: Some(UpdatesFrom::PreRelease), zoom, zoom_wheel_step: WheelStep::of_percent(5) };
         settings.write(&file).expect("the folder is made and the file written");
         assert_eq!(Settings::read(&file), settings);
         assert!(!file.with_extension("json.new").exists(), "the file beside it took the file's place");

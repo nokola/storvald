@@ -391,18 +391,27 @@ fn a_c_function_that_is_nowhere_stops_only_who_calls_it() {
     for (name, c_function) in [("one", "no_such_call"), ("two", "no_such_call"), ("three", "nor_this")] {
         catch_unwind(AssertUnwindSafe(|| call(&program, name))).unwrap_err();
         let panic: Panic = REPORTED.lock().unwrap().pop().unwrap();
-        assert_eq!((panic.message, panic.file, panic.line), (crate::missing::text(c_function), format!("{name}.rs"), 11));
+        assert_eq!((panic.file, panic.line), (format!("{name}.rs"), 11));
+        // Behind it are the libraries that did not load: another test asks for
+        // one.
+        assert_eq!(panic.message.lines().next(), Some(crate::missing::text(c_function).as_str()));
     }
 }
 
 #[test]
 #[cfg(windows)]
 fn a_library_is_loaded_for_live_code_that_links_to_it() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
     let mut program: Program = Program::new().unwrap();
-    let check = || vec![Asm::new().call(foreign("WinHttpCheckPlatform")).end("check")];
-    assert_eq!(crate::links::find_foreign("WinHttpCheckPlatform"), None);
-    let libraries: Vec<String> = vec!["winhttp".into(), "no_such_library".into()];
-    program.apply(Change { libraries, ..change(check(), vec![]) }).unwrap();
+    let check = |libraries: Vec<Name>| change(vec![Function { libraries, ..Asm::new().call(foreign("WinHttpCheckPlatform")).end("check") }], vec![]);
+    assert_eq!(crate::links::find_foreign("WinHttpCheckPlatform", &[]), None);
+
+    program.apply(check(vec!["no_such_library.dll".into()])).unwrap();
+    let panic: Box<dyn Any + Send> = catch_unwind(AssertUnwindSafe(|| call(&program, "check"))).unwrap_err();
+    let text: &String = panic.downcast_ref().unwrap();
+    assert!(text.contains("`WinHttpCheckPlatform`\nthe system did not load `no_such_library.dll`: "), "{text}");
+
+    program.apply(check(vec!["no_such_library.dll".into(), "winhttp.dll".into()])).unwrap();
     assert_eq!(call(&program, "check"), 1);
 }
 

@@ -22,6 +22,7 @@ use super::convert::Taker;
 use super::crates::{CrateFacts, Crates, atom_of};
 use super::files::{self, Absent, Files, Folder, Known, Texts};
 use super::metadata::{Metadata, Purpose};
+use super::libraries::Libraries;
 use super::scripts::Prepared;
 use crate::layouts;
 use crate::world::is_tested;
@@ -46,6 +47,7 @@ pub struct Loaded {
     /// The crates Rinko makes everything of.
     pub live: Vec<Crate>,
     pub takers: Vec<Taker>,
+    pub libraries: Libraries,
     /// Files that live source names and that are not there, by the file that
     /// names them.
     pub absent: FxHashMap<FileId, Vec<Absent>>,
@@ -140,7 +142,8 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
         files.add_awaited(&one);
         absent_by.entry(files.add(&one.by, true)).or_default().push(one);
     }
-    Ok(Loaded { db, layout_types, files, live_folders, root, programs, crates, live, takers, absent: absent_by, macros })
+    let libraries = Libraries::new(crates.iter().copied().zip(source.crates.all.iter().map(CrateFacts::folder)), &prepared.scripts, metadata);
+    Ok(Loaded { db, layout_types, files, live_folders, root, programs, crates, live, takers, libraries, absent: absent_by, macros })
 }
 
 impl Loaded {

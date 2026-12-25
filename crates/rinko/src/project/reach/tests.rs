@@ -17,6 +17,7 @@ use std::time::Duration;
 use rinko_player::message::{self, Data, Function};
 use rustc_hash::FxHashMap;
 
+use super::super::files;
 use super::super::made::{Made, digest_of_data, digest_of_function};
 use super::super::redo::Redo;
 use super::super::sources::db_text;
@@ -161,6 +162,9 @@ fn from_env(name: &str, or: u32) -> u32 {
 fn folder_with(name: &str, program: &str) -> PathBuf {
     let folder: PathBuf = std::env::temp_dir().join(format!("rinko-{name}-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("src")).unwrap();
+    // As a project's files are named: on a Mac the folder for temporary ones is
+    // behind a link.
+    let folder: PathBuf = files::followed(&folder).unwrap();
     std::fs::write(folder.join("Cargo.toml"), format!("[workspace]\n[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")).unwrap();
     std::fs::write(folder.join("src/main.rs"), program).unwrap();
     std::fs::write(folder.join("src/tables.rs"), TABLES).unwrap();

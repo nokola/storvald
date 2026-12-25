@@ -25,7 +25,7 @@ From its second start on, a program shows at once as it was, and what you change
 
 A save with a mistake waits, and the program runs on as it was. A `match` that leaves a case out runs until that case comes: Rinko names the case and the line. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
 
-Rinko runs code that rustc refuses for its borrows, so `cargo check` it. It can't run inline assembly, or on a phone.
+Rinko runs code that rustc refuses for its borrows, so `cargo check` it. It can't run inline assembly, C code that your own `build.rs` links into the program (a DLL works), or on a phone.
 
 Your own packages, those of the workspace and of `path` dependencies, take about twice as long as in a release, and up to ten times in a tight loop. One you rarely change can run at full speed:
 
@@ -37,6 +37,10 @@ compiled = ["my-physics"]
 `default-features = false` there leaves your program's default features out while it runs live.
 
 The other crates are built once for all your projects, in one folder: `rinko --help` says where it is and how large. Rinko deletes what no project used for 30 days, and you can delete the folder at any time. `RINKO_BUILD` names another one; on Windows, give it a short path.
+
+## `rinko build [folder]`
+
+The first start builds the crates your project uses, which takes minutes. `rinko build` does that ahead: it lets other programs go first, and runs none of your own code.
 
 ## `rinko ask <words>`
 

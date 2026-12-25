@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use project::live::{Live, TIME_TO_START};
-use project::{folder_of, manifest, write, write_all};
+use project::{folder_of, manifest, package, write, write_all};
 use rinko::ask::Answer;
 use rinko::session::{Ask, News};
 use rinko_player::Asked;
@@ -74,12 +74,16 @@ fn ask_in(folder: &Path, words: &[&str]) -> Result<Answer, String> {
 /// other tests, which run beside it.
 #[test]
 fn an_ask_finds_the_session_and_hears_of_a_save() {
-    let live = Live::begin("asked-of", COUNTS, "");
-    live.until_ready();
-    // The program of this test's last run is there first, with its last code: the
-    // code of now may have come as a change.
-    let first: Answer = ask(&live, &["status"]);
-    assert!(first.is_done && first.text.starts_with("The program runs. ") && first.text.ends_with("\nNo mistakes."), "{first:?}");
+    // Of two starts, because the first one begins with whatever ran here last,
+    // and starts again with the code of now.
+    let start = || {
+        let live = Live::begin("asked-of", COUNTS, "");
+        live.until_ready();
+        live
+    };
+    drop(start());
+    let live = start();
+    assert_eq!(ask(&live, &["status"]), Answer { text: "The program runs. No change since the start.\nNo mistakes.".into(), is_done: true });
 
     // Asked in the same moment as the save, the answer is about the new code.
     save(&live, "at + 1", "at + STEP");
@@ -195,10 +199,30 @@ fn a_session_that_starts_says_what_it_is_at() {
 /// It runs with the code of its last run then, and the answers say so.
 #[test]
 fn a_program_from_last_time_is_asked_while_the_project_is_read() {
-    let first = Live::begin("asked-again", COUNTS, "");
+    // Rinko calls the macro while it reads the project. As long as the file
+    // `holds/on` is there, the macro waits, and the project is not read. Not for
+    // ever: a test that fails leaves the file.
+    const HOLDS: &str = r#"use proc_macro::TokenStream;
+
+#[proc_macro]
+pub fn held(source: TokenStream) -> TokenStream {
+    let started = std::time::Instant::now();
+    while std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/on")).exists() && started.elapsed().as_secs() < 300 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    source
+}
+"#;
+    let source: String = COUNTS.replace("    at + 1", "    holds::held!(at + 1)");
+    let begin = || Live::begin("asked-again", &source, "holds = { path = \"holds\" }");
+    let on: PathBuf = folder_of("asked-again").join("holds/on");
+    _ = std::fs::remove_file(&on);
+    write_all(&folder_of("asked-again"), &[("holds/Cargo.toml", &(package("holds") + "[lib]\nproc-macro = true\n")), ("holds/src/lib.rs", HOLDS)]);
+    let first = begin();
     first.until_ready();
     drop(first);
-    let live = Live::begin("asked-again", COUNTS, "");
+    std::fs::write(&on, "").unwrap();
+    let live = begin();
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     let answer: Answer = ask_early(&live, &["status"]);
     assert!(answer.is_done && answer.text.starts_with("The program runs.") && answer.text.contains("\nThe program has the code of its last run: Rinko is "), "{answer:?}");
@@ -214,6 +238,9 @@ fn a_program_from_last_time_is_asked_while_the_project_is_read() {
     }
     let answer: Answer = asks.join().unwrap().unwrap();
     assert!(answer.text.starts_with("The program started again before it answered.\nThis is the code of its last run: Rinko is "), "{answer:?}");
+    std::fs::remove_file(&on).unwrap();
+    live.until_read();
+    assert_eq!(ask(&live, &["status"]).text, "The program runs. No change since the start.\nNo mistakes.");
 }
 
 /// A session that crashed leaves its file. The next ask deletes it.

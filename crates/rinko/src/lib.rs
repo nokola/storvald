@@ -24,6 +24,7 @@ pub mod ask;
 mod at_work;
 pub mod build;
 pub mod build_folder;
+pub mod children;
 pub mod code;
 mod layouts;
 pub mod memory;

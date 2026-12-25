@@ -35,6 +35,7 @@ pub(crate) fn finish(target: &Target, context: &mut Context, name: Name, drops: 
         name,
         code: made.code_buffer().to_vec().into(),
         links,
+        libraries: Vec::new(),
         at_panic: at_panic(made, &unwind, calls, drops)?,
         unwind,
         file: lines.file,

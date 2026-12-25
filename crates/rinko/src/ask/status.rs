@@ -122,14 +122,17 @@ impl Status {
             let place: String = if *line == 0 { String::new() } else { format!("{}:{line}:{column}: ", from_folder(file, folder)) };
             let _ = writeln!(out, "{place}{}{text}", if *kind == MistakeKind::Limit { "Rinko can't run " } else { "" });
         }
-        let mut others = self.mistakes.iter().filter(|mistake| mistake.kind != MistakeKind::Runs).peekable();
+        // The mistake of a C library names no function: those that call the library
+        // have their new code.
+        let keeps_old = |mistake: &&Mistake| mistake.kind == MistakeKind::Waits || mistake.kind == MistakeKind::Limit && mistake.function.is_some();
+        let mut others = self.mistakes.iter().filter(keeps_old).peekable();
         if self.is_held {
             out.push_str("Your last change is not in the program: Rinko waits until these mistakes are fixed.\n");
         } else if others.peek().is_some() {
             let has_functions: bool = others.any(|mistake| mistake.function.is_some());
             out.push_str(if has_functions { "A function with a mistake runs with its old code.\n" } else { "The program runs on with its old code.\n" });
         } else if !self.mistakes.is_empty() {
-            out.push_str("Your last change is in the program. The program panics at a value that has no code yet.\n");
+            out.push_str("Your last change is in the program. The program panics where code or a library is missing.\n");
         } else if self.failed.is_none() && self.changes_wait.is_none() {
             out.push_str("No mistakes.\n");
         }
@@ -167,5 +170,19 @@ mod tests {
         assert_eq!(status.told(Path::new("")), "The program runs. No change since the start.\nNo mistakes.");
         status.hear(&News::ChangesWait(Some("checking which crates your app uses".into())));
         assert!(status.told(Path::new("")).contains("Rinko is checking which crates your app uses. A change that needs that is not in the program yet."));
+    }
+
+    /// The code that calls a C library is new, also when the library is missing.
+    #[test]
+    fn code_that_lacks_a_library_is_not_told_of_as_old() {
+        for (kind, function, end) in [
+            (MistakeKind::Runs, None, "The program panics where code or a library is missing.\n"),
+            (MistakeKind::Limit, None, "The program panics where code or a library is missing.\n"),
+            (MistakeKind::Limit, Some("app::draw".to_string()), "A function with a mistake runs with its old code.\n"),
+        ] {
+            let mut status = Status { runs: true, mistakes: vec![Mistake { kind, function, ..Mistake::of_file(Path::new("main.rs"), "text".into()) }], ..Status::default() };
+            let told: String = status.told(Path::new(""));
+            assert!(told.ends_with(end.trim_end()), "{told}");
+        }
     }
 }

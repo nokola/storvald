@@ -6,10 +6,31 @@
 pub mod live;
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The folder of the project with this name.
 pub fn folder_of(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+/// Makes `folder_of(name)` a link to another folder, on Windows a junction: that
+/// takes no rights. Returns the other one.
+pub fn linked_folder(name: &str) -> PathBuf {
+    let (link, folder): (PathBuf, PathBuf) = (folder_of(name), folder_of(&format!("{name}-folder")));
+    std::fs::create_dir_all(&folder).unwrap();
+    let is_linked = || link.canonicalize().is_ok_and(|to| to == folder.canonicalize().unwrap());
+    if !is_linked() {
+        // An older test made a folder of that name.
+        _ = std::fs::remove_dir_all(&link);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&folder, &link).unwrap();
+        // `cmd` takes a word with a `/` for an option.
+        #[cfg(windows)]
+        std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &folder].map(|path| std::path::absolute(path).unwrap())).output().unwrap();
+    }
+    assert!(is_linked(), "no link to {}", folder.display());
+    folder
 }
 
 /// Where cargo builds the project in this folder.
@@ -20,6 +41,16 @@ pub fn target_of(folder: &Path) -> PathBuf {
 /// The `Cargo.toml` of a crate that belongs to a project.
 pub fn package(name: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+}
+
+/// The same with another version for each run of the tests: nothing that earlier
+/// runs did with such a crate counts.
+pub fn new_package(name: &str) -> String {
+    static VERSION: LazyLock<String> = LazyLock::new(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        format!("0.1.{}", now.as_nanos() as u64)
+    });
+    package(name).replace("0.1.0", &VERSION)
 }
 
 /// The `Cargo.toml` of a project. `dependencies`: lines for it, and for what

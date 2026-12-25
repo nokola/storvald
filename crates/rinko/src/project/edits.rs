@@ -81,14 +81,14 @@ impl Sources {
         let mut said: Vec<(PathBuf, Vec<Mistake>)> = Vec::new();
         for folder in &self.metadata.live_folders {
             let Some(script) = self.prepared.scripts.get_mut(folder).filter(|script| script.watched.iter().any(|watched| files::is_in(path, watched))) else { continue };
-            let before: (Vec<String>, Vec<(String, String)>) = (script.cfgs.clone(), script.env.clone());
+            let before: Script = script.clone();
             let file: PathBuf = folder.join("build.rs");
             if let Err(why) = script.run(folder, &self.metadata, &self.prepared.cfg) {
                 said.push((file.clone(), mistakes::of_cargo(&why, folder, &file)));
                 continue;
             }
             said.push((file, Vec::new()));
-            has_other_settings |= before != (script.cfgs.clone(), script.env.clone());
+            has_other_settings |= !script.has_same_settings(&before);
             written.extend(files::texts_in(&script.out_dir));
             // The pictures of a page: the source that names them stays the same.
             self.new_bytes.extend(self.loaded.files.new_bytes(|file| files::is_in(file, &script.out_dir)));
