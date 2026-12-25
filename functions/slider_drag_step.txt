@@ -1,19 +1,19 @@
-# `slider_drag_step` at commit e059def3b20d57ee5d79ccc688e2b27587184a70: instructions by function, 61458 in all.
+# `slider_drag_step` at commit a251d7addc9f30839bf041d301c88f371c106a75: instructions by function, 61478 in all.
 # A function's own code only: what it calls is counted at the called function.
-14130 gogo_ui::draw::walk'2
+14135 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4491 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3351 __memcpy_avx_unaligned_erms
-2425 gogo_ui::runtime::resolve_into
-1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1102 <gogo_ui::layout::LookCopy>::diff
-906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-741 <gogo_ui::draw::DrawCache>::patch
+2421 gogo_ui::runtime::resolve_into
+1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1100 <gogo_ui::layout::LookCopy>::diff
+920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+738 <gogo_ui::draw::DrawCache>::patch
 730 gogo_ui::input::event_action
-719 gogo_ui::draw::walk
+720 gogo_ui::draw::walk
 466 gogo_ui::runtime::settle_seats
 381 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
@@ -21,7 +21,7 @@
 312 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-288 __memcmp_avx2_movbe
+281 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 232 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tick
@@ -43,7 +43,7 @@
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-126 gogo_ui::layout::mark_differing
+128 gogo_ui::layout::mark_differing
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 113 <gogo_ui::runtime::Runtime>::resolve_retained
@@ -52,7 +52,7 @@
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 104 gogo_ui::runtime::ladder_motion_and_seat
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
-97 <gogo_ui::runtime::Runtime>::write_prop_by_id
+98 <gogo_ui::runtime::Runtime>::write_prop_by_id
 96 gogo_ui::draw::push_shown
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 93 <gogo_ui::runtime::Runtime>::root_pose
@@ -67,8 +67,8 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
 71 <gogo_ui::input::Input>::push_event
+69 <gogo_ui::runtime::Runtime>::compose_motion
 69 <turbodot::pages::PageStack>::next_autorepeats
-66 <gogo_ui::runtime::Runtime>::compose_motion
 66 <turbodot::pages::PageStack>::one_and_other_slots
 62 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements
@@ -93,8 +93,8 @@
 34 gogo_ui::zoom::settle
 32 <gogo_ui::runtime::Resolved>::num_by_id
 32 gogo_ui::input::value_of
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 core::iter::traits::iterator::Iterator::any::check::<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
