@@ -54,8 +54,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use hir_def::AdtId;
-use rinko_player::message::{Change, Panic};
+use rinko_player::message::Change;
 use rinko_player::name::NameSet;
+use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 

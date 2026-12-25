@@ -11,15 +11,15 @@
 //! ```
 //!
 //! What Rinko says is read on a thread into `Said`, which the run's pane shows
-//! (`live_page`). Its `session/talk.rs` says which lines there are.
+//! (`live_page`). `rinko_talk::run` says which lines there are.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
-use serde_json::json;
+use rinko_talk::run::{Answer, Ask, News, Question};
+use rinko_talk::{Mistake, Panic, of_line};
 use turbodot::inside::{Guest, GuestBox, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
@@ -28,14 +28,11 @@ use crate::AppState;
 use crate::claude_code::as_on_disk;
 use crate::live_program::{LiveProgram, rinko_command};
 use crate::live_tests::LiveTests;
-use crate::rinko_talk::{Heard, Pipes, Talk};
+use crate::rinko_pipes::{Heard, Pipes, Talk};
 use crate::ui::live_page::NAMES;
 
 /// How many lines of what is printed are kept, the last ones.
 const LINES_KEPT: usize = 1000;
-
-/// The step of Rinko that takes long, in its own words.
-pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 
 /// How long a program that runs may take to show itself. One that has not by
 /// then has no window.
@@ -44,62 +41,11 @@ const SHOWS_ITSELF_WITHIN: Duration = Duration::from_millis(500);
 /// A program that leaves what it was sent unanswered for so long hangs.
 const HANGS_AFTER: Duration = Duration::from_millis(500);
 
-/// A line Rinko says.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum News {
-    Step(String),
-    CargoSays(String),
-    Builds(Built),
-    Started {},
-    Changed { milliseconds: f32 },
-    StartsAgain(StartedAgain),
-    ChangesWait(Option<String>),
-    IsBehind(bool),
-    Mistakes { all: Vec<Mistake>, is_held: bool },
-    Printed { line: String },
-    Panicked(Panic),
-    Ended { code: Option<i32> },
-    Failed(String),
-    Answered(Answer),
-}
-
-/// What the program answered to `LiveRun::ask`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Answer {
-    /// As the question had it.
-    pub number: u32,
-    pub text: String,
-    /// `false`: it has no answer, or ended before it had one.
-    pub is_done: bool,
-}
-
 /// How far a build is: so many of its steps are done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Built {
     pub done: u32,
     pub of: u32,
-}
-
-/// A mistake in the project's Rust, or something Rinko cannot run
-/// (`is_limit`).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Mistake {
-    pub file: PathBuf,
-    /// From 1. 0: it is of no line.
-    pub line: u32,
-    pub text: String,
-    /// The function it is in.
-    pub function: Option<String>,
-    pub is_limit: bool,
-}
-
-/// Where the program panicked, and what it said.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Panic {
-    pub message: String,
-    pub file: PathBuf,
-    pub line: u32,
 }
 
 /// A step of Rinko's as a line of its own: "Reading your app's source…".
@@ -123,7 +69,7 @@ pub enum Stage {
 }
 
 /// Why the program started again at a change, with what it held forgotten.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartedAgain {
     /// The types that changed. Empty: the running program lost its values as
     /// the change went in.
@@ -189,17 +135,17 @@ impl Heard for Said {
     }
 
     fn take(&mut self, line: &str) {
-        let Ok(news) = serde_json::from_str::<News>(line) else { return };
+        let Some(news) = of_line(line) else { return };
         match news {
             News::Step(step) => (self.stage, self.built) = (Stage::Prepares(step), None),
             News::CargoSays(line) => keep_line(&mut self.build_log, line),
-            News::Builds(built) => self.built = Some(built),
-            News::Started {} => self.program_starts(),
-            News::StartsAgain(started_again) => {
+            News::Builds { done, of } => self.built = Some(Built { done, of }),
+            News::Started { .. } => self.program_starts(),
+            News::StartsAgain { changed, why } => {
                 self.program_starts();
-                self.started_again = Some(started_again);
+                self.started_again = Some(StartedAgain { changed, why });
             }
-            News::Changed { milliseconds } => {
+            News::Changed { milliseconds, .. } => {
                 // Rinko tells of the change right after the start it is the
                 // reason for. When the program lost its values as the change
                 // went in, it told of it before.
@@ -213,8 +159,8 @@ impl Heard for Said {
             News::ChangesWait(step) => self.changes_wait = step,
             News::IsBehind(is_behind) => self.is_behind = is_behind,
             // What is still wrong is said again after it.
-            News::Mistakes { all, is_held } => (self.mistakes, self.is_held, self.trouble) = (all, is_held, None),
-            News::Printed { line } => keep_line(&mut self.lines, line),
+            News::Mistakes { mistakes, is_held } => (self.mistakes, self.is_held, self.trouble) = (mistakes, is_held, None),
+            News::Printed { line, .. } => keep_line(&mut self.lines, line),
             News::Panicked(panic) => self.panic = Some(panic),
             News::Ended { code } => self.stage = Stage::Ended(code),
             News::Failed(why) => self.trouble = Some(why),
@@ -222,6 +168,7 @@ impl Heard for Said {
                 self.answer = Some(answer);
                 self.answer_count += 1;
             }
+            News::LostConnection => self.trouble = Some("Rinko lost the connection to your app. Press Start again.".to_string()),
         }
     }
 
@@ -425,7 +372,7 @@ impl LiveRun {
             said.started_again = None;
             said.lines.clear();
         });
-        self.talk.ask(&json!("start_again"));
+        self.talk.ask(&Ask::StartAgain);
     }
 
     /// Ends the function the program hangs in, and the program goes on. When
@@ -433,7 +380,7 @@ impl LiveRun {
     /// that of the run's pane.
     pub fn stop(&mut self, ui: &mut PageUi) {
         if self.answers.takes_stop(Instant::now()) {
-            self.talk.ask(&json!("stop"));
+            self.talk.ask(&Ask::Stop);
             return;
         }
         self.talk.tell(|said| said.is_stopped = true);
@@ -476,7 +423,8 @@ impl LiveRun {
     /// Asks the program that runs `words`, of `rinko ask`: `Said::answer` has what
     /// it says, one for each `number`.
     pub fn ask(&self, number: u32, words: &[&str]) {
-        self.talk.ask(&json!({ "ask": { "number": number, "words": words, "folder": self.on_disk.display().to_string() } }));
+        let words = words.iter().map(|word| word.to_string()).collect();
+        self.talk.ask(&Ask::Question(Question { number, words, folder: self.on_disk.display().to_string() }));
     }
 
     /// The file `file` of the project says `text`, which nobody saved yet, and
@@ -486,10 +434,10 @@ impl LiveRun {
     /// Does nothing for a file of another project.
     pub fn tell_text(&self, file: &Path, text: Option<&str>) {
         let Ok(place) = file.strip_prefix(&self.project) else { return };
-        let file: String = self.on_disk.join(place).display().to_string();
+        let file: PathBuf = self.on_disk.join(place);
         self.talk.ask(&match text {
-            Some(text) => json!({ "set_text": { "file": file, "text": text } }),
-            None => json!({ "forget_text": { "file": file } }),
+            Some(text) => Ask::SetText { file, text: text.to_string() },
+            None => Ask::ForgetText { file },
         });
     }
 }
@@ -507,6 +455,8 @@ fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version:
 
 #[cfg(test)]
 mod tests {
+    use rinko_talk::MistakeKind;
+
     use super::*;
 
     fn said(lines: &[&str]) -> Said {
@@ -515,21 +465,20 @@ mod tests {
         said
     }
 
-    /// Every line `rinko/src/session/talk.rs` writes.
     #[test]
     fn each_line_of_rinko_is_understood() {
         let start: Said = said(&[r#"{"step":"reading your app's source"}"#]);
         assert_eq!((start.stage, start.has_run), (Stage::Prepares("reading your app's source".to_string()), false));
         let runs: Said = said(&[
             r#"{"started":{"seconds":3.5}}"#,
-            r#"{"mistakes":{"is_held":true,"all":[{"file":"C:\\moon\\src\\main.rs","line":2,"column":5,"text":"expected `u32`","function":null,"is_limit":false}]}}"#,
+            r#"{"mistakes":{"is_held":true,"all":[{"file":"C:\\moon\\src\\main.rs","line":2,"column":5,"text":"expected `u32`","function":null,"kind":"waits"}]}}"#,
             r#"{"printed":{"line":"Hello","is_error":false}}"#,
         ]);
         assert_eq!((runs.stage, runs.has_run, runs.is_held), (Stage::Runs, true, true));
-        assert_eq!(runs.mistakes, [Mistake { file: r"C:\moon\src\main.rs".into(), line: 2, text: "expected `u32`".to_string(), function: None, is_limit: false }]);
+        assert_eq!(runs.mistakes, [Mistake { file: r"C:\moon\src\main.rs".into(), line: 2, column: 5, text: "expected `u32`".to_string(), function: None, kind: MistakeKind::Waits }]);
         assert_eq!(runs.lines, ["Hello"]);
-        let panicked: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[{"name":"main","file":"src/main.rs","line":2}]}}"#, r#"{"ended":{"code":null}}"#]);
-        assert_eq!((panicked.panic, panicked.stage), (Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9 }), Stage::Ended(None)));
+        let panicked: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"ended":{"code":null}}"#]);
+        assert_eq!((panicked.panic, panicked.stage), (Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9, calls: Vec::new() }), Stage::Ended(None)));
         assert_eq!(said(&[r#"{"failed":"the disk is full"}"#]).trouble.as_deref(), Some("the disk is full"));
         // The program runs all the time.
         let mut waits: Said = said(&[r#"{"started":{"seconds":0.4}}"#, r#"{"changes_wait":"reading your app's source"}"#]);

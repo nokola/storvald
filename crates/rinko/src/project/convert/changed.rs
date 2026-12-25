@@ -18,6 +18,11 @@ pub struct Changed<'a, 'db> {
     /// Types the source had before and has no more, or not with these
     /// arguments, or in another file.
     gone: FxHashSet<Ty<'db>>,
+    /// See `Edit`.
+    traits: &'a [String],
+    /// The types with a `dyn` value of one of these traits in them, however deep.
+    /// They look as before.
+    with_table: FxHashSet<Ty<'db>>,
 }
 
 impl<'a, 'db> Changed<'a, 'db> {
@@ -47,15 +52,12 @@ impl<'a, 'db> Changed<'a, 'db> {
                 types.insert(ty);
             }
         }
-        loop {
-            let has_changed = |ty: Ty<'db>| any_in(ty, &mut |part| types.contains(&part));
-            let around = edit.before.values().map(|one| &one.definition).filter(|one| !types.contains(&one.ty));
-            let more: Vec<Ty<'db>> = around.filter(|one| one.variants.iter().flat_map(|variant| &variant.fields).any(|field| has_changed(field.ty))).map(|one| one.ty).collect();
-            if more.is_empty() {
-                return Changed { world: edit.world, before: edit.before.values().map(|one| (one.definition.ty, one)).collect(), types, gone };
-            }
-            types.extend(more);
+        add_around(edit, &mut types, |_| false);
+        let mut with_table: FxHashSet<Ty<'db>> = FxHashSet::default();
+        if !edit.traits.is_empty() {
+            add_around(edit, &mut with_table, |part| edit.world.has_table_of(part, edit.traits));
         }
+        Changed { world: edit.world, before: edit.before.values().map(|one| (one.definition.ty, one)).collect(), types, gone, traits: edit.traits, with_table }
     }
 
     pub fn types(&self) -> impl Iterator<Item = &'a LiveType<'db>> {
@@ -91,12 +93,12 @@ impl<'a, 'db> Changed<'a, 'db> {
     }
 
     /// The type that changed or is gone in what this one names, or in what a
-    /// future keeps while it waits.
+    /// future keeps while it waits. Also a `dyn` type with another table.
     pub fn part_in(&self, ty: Ty<'db>) -> Option<Ty<'db>> {
         let mut found: Option<Ty<'db>> = None;
         any_in(ty, &mut |part| {
             found = match part.kind() {
-                _ if self.has_copy(part) => Some(part),
+                _ if self.has_copy(part) || self.with_table.contains(&part) || self.world.has_table_of(part, self.traits) => Some(part),
                 TyKind::Coroutine(id, args) => self.world.kept_types(id.0, args).unwrap_or_default().into_iter().find_map(|kept| self.part_in(kept)),
                 _ => None,
             };
@@ -120,6 +122,20 @@ impl<'a, 'db> Changed<'a, 'db> {
             }
             _ => false,
         }
+    }
+}
+
+/// Adds the types that have one of `types` in a field, or one that `is_it` says
+/// yes to, and those that have such a type, and so on.
+fn add_around<'db>(edit: &Edit<'_, 'db>, types: &mut FxHashSet<Ty<'db>>, is_it: impl Fn(Ty<'db>) -> bool) {
+    loop {
+        let has_one = |ty: Ty<'db>| any_in(ty, &mut |part| types.contains(&part) || is_it(part));
+        let around = edit.before.values().map(|one| &one.definition).filter(|one| !types.contains(&one.ty));
+        let more: Vec<Ty<'db>> = around.filter(|one| one.variants.iter().flat_map(|variant| &variant.fields).any(|field| has_one(field.ty))).map(|one| one.ty).collect();
+        if more.is_empty() {
+            return;
+        }
+        types.extend(more);
     }
 }
 

@@ -12,6 +12,7 @@ use ide_db::RootDatabase;
 use ide_db::assists::AssistResolveStrategy;
 use ide_db::Severity;
 use ide_diagnostics::{Diagnostic, DiagnosticsConfig};
+pub use rinko_talk::{Mistake, MistakeKind};
 use rustc_hash::FxHashSet;
 use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange};
 use vfs::FileId;
@@ -23,43 +24,6 @@ use super::sources::parsed;
 use crate::refusal::{self, Refusal, caught};
 use crate::steps::Gap;
 use crate::world::start_of_item;
-
-/// Something in the source that keeps a change, or a part of it, from
-/// running, or that can end the program.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mistake {
-    pub file: PathBuf,
-    /// Both count from 1.
-    pub line: u32,
-    pub column: u32,
-    pub text: String,
-    /// The function it is in, by its full name.
-    pub function: Option<String>,
-    pub kind: MistakeKind,
-}
-
-/// What becomes of the code that a mistake is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MistakeKind {
-    /// It does not compile, and waits.
-    Waits,
-    /// It compiles, and Rinko can't run it.
-    Limit,
-    /// It runs, up to a value that it has no code for (`Gap`).
-    Runs,
-}
-
-impl Mistake {
-    /// Of a file as a whole.
-    pub fn of_file(file: &Path, text: String) -> Mistake {
-        Mistake { file: file.to_path_buf(), line: 1, column: 1, text, function: None, kind: MistakeKind::Waits }
-    }
-
-    /// Where it is and what it says: two with the same are one.
-    pub fn place(&self) -> (&Path, u32, u32, &str) {
-        (&self.file, self.line, self.column, &self.text)
-    }
-}
 
 /// Of the first thing that stopped Rinko.
 fn kind_of(why: &Refusal) -> MistakeKind {

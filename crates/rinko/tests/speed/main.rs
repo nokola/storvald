@@ -14,8 +14,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use project::{folder_of, manifest, write_all};
-use rinko::project::Options;
+use project::{folder_of, manifest, options_of, write_all};
 use rinko::session::{self, News, Settings};
 
 const WORK: &str = include_str!("work.rs");
@@ -62,7 +61,7 @@ fn built(folder: &Path, options: &[&str]) -> Times {
 
 fn live(folder: &Path) -> Times {
     let (to, news) = mpsc::channel();
-    let settings = Settings { options: Options { folder: folder.to_path_buf(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, ..Settings::default() };
+    let settings = Settings { options: options_of(folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, ..Settings::default() };
     let session = std::thread::spawn(move || session::run(settings, None, move |one| _ = to.send(one)));
     let mut times: Times = HashMap::new();
     while let Ok(one) = news.recv_timeout(Duration::from_secs(300)) {

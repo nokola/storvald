@@ -521,7 +521,7 @@ fn close_live_pane(program: &mut Program<AppState>) {
 
 /// A line of JSON for one mistake of `file`.
 fn mistake(file: &Path, line: u32, text: &str, is_held: bool) -> String {
-    serde_json::json!({ "mistakes": { "is_held": is_held, "all": [{ "file": file, "line": line, "column": 5, "text": text, "function": "moon::main", "is_limit": false }] } }).to_string()
+    serde_json::json!({ "mistakes": { "is_held": is_held, "all": [{ "file": file, "line": line, "column": 5, "text": text, "function": "moon::main", "kind": "waits" }] } }).to_string()
 }
 
 /// A file of the project, as Rinko names it: Storvald starts Rinko in the folder

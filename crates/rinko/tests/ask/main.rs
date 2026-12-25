@@ -11,6 +11,7 @@ use project::{folder_of, manifest, package, write, write_all};
 use rinko::ask::Answer;
 use rinko::session::{Ask, News};
 use rinko_player::Asked;
+use rinko_talk::run;
 
 const COUNTS: &str = "fn step(at: u32) -> u32 {
     at + 1
@@ -143,7 +144,7 @@ fn a_program_with_nobody_to_answer_says_so_and_its_end_too() {
     // The same for a question whose answer is news.
     live.asks.send(Ask::Question(Asked { number: 5, words: vec!["at".into(), "1,2".into()], folder: String::new() })).unwrap();
     live.asks.send(Ask::StartAgain).unwrap();
-    live.until(TIME_TO_START, |news| matches!(news, News::Answered { number: 5, is_done: false, .. }));
+    live.until(TIME_TO_START, |news| matches!(news, News::Answered(run::Answer { number: 5, is_done: false, .. })));
     assert_eq!(ask(&live, &["wait", "long"]), Answer { text: "`wait long`: name the seconds, 60 at most.".into(), is_done: false });
 }
 

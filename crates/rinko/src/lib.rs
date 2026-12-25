@@ -40,7 +40,6 @@ pub mod shorten;
 mod shown;
 pub mod steps;
 pub mod symbols;
-mod talk;
 pub mod testing;
 mod thread_addresses;
 mod tools;

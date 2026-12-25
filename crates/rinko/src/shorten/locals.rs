@@ -16,6 +16,8 @@ pub(super) struct About {
     pub is_borrowed: bool,
     /// A panic drops it: it has to stay where it is.
     pub is_dropped_at_panic: bool,
+    /// A call gets its own memory, and may write over it.
+    pub is_given_away: bool,
     /// It may be read before anything has set it, for all that `separate`
     /// knows. In a loop such a read gets the value of the turn before.
     pub may_be_unset: bool,
@@ -29,6 +31,14 @@ impl About {
     /// on every way to its readers. So no way sets it again in between.
     pub fn has_one_value(self) -> bool {
         self.writes == 1 && !self.is_borrowed && !self.may_be_unset
+    }
+
+    /// Whether it still has that value further on, where nothing read it so far.
+    ///
+    /// Needed because of `let count = big.count; change(big); count`: to read
+    /// `big.count` there gives what `change` has made of it.
+    pub fn keeps_its_value(self) -> bool {
+        self.has_one_value() && !self.is_given_away
     }
 }
 
@@ -61,6 +71,16 @@ pub(super) fn about_locals(steps: &mut Steps<'_>) -> Vec<About> {
             Access::AtPanic => (local.is_borrowed, local.is_dropped_at_panic) = (true, true),
         }
     });
+    for block in &steps.blocks {
+        let End::Call(call) = &block.end else { continue };
+        for arg in &call.args {
+            if let Operand::Move(place) = arg
+                && visit::is_in_local(place)
+            {
+                about[place.local.0 as usize].is_given_away = true;
+            }
+        }
+    }
     about
 }
 

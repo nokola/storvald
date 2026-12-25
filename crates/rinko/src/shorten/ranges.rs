@@ -315,7 +315,9 @@ impl<'db> Finder<'_, 'db> {
     fn ways_of_switch(&self, value: &Operand<'db>, targets: &[(u128, BlockId)], otherwise: BlockId, questions: &[Question<'db>], known: &Known) -> Vec<(BlockId, Known)> {
         let local: Option<LocalId> = whole_local(value);
         let ty: Option<Ty<'db>> = type_of_operand(self.world, self.locals, value);
-        let question: Option<&Question<'db>> = questions.iter().find(|question| Some(question.answer) == local);
+        // Something may have set the answer by its address since then.
+        let is_as_asked: bool = self.numbers_at(local).is_some();
+        let question: Option<&Question<'db>> = questions.iter().find(|question| is_as_asked && Some(question.answer) == local);
         let mut ways: Vec<(BlockId, Known)> = Vec::with_capacity(targets.len() + 1);
         let mut rest: Option<Known> = Some(known.clone());
         for (bits, to) in targets {

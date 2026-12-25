@@ -1,7 +1,7 @@
 //! A second start reads only the crates that the program goes by, and all of
 //! them as soon as an edit may have to do with another.
 
-use rinko::project::{Last, Mistake, Options, Project, LeftOutWork, Update};
+use rinko::project::{Last, Mistake, Project, LeftOutWork, Update};
 use rinko::session::READS_LEFT_OUT;
 
 use super::*;
@@ -76,7 +76,7 @@ fn write_crate(folder: &Path, (name, dependencies, source): (&str, &str, &str)) 
 
 /// As the next start reads it, and whether the program comes out as it was.
 fn open_again(folder: &Path) -> (Project, bool) {
-    let options = Options { folder: folder.to_path_buf(), ..Options::default() };
+    let options = options_of(folder);
     let last: Last = Last::find(&options).expect("the program was kept");
     let mut project: Project = Project::open_as_it_was(&options, Some(env!("CARGO_BIN_EXE_rinko").as_ref()), Some(&last.texts), &|_| {}).unwrap();
     project.update();

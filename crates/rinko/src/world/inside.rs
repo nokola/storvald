@@ -25,6 +25,8 @@ pub type Inside = Arc<[AdtId]>;
 pub struct Noted {
     types: RefCell<FxHashSet<AdtId>>,
     traits: RefCell<FxHashSet<TraitId>>,
+    /// The traits of all work so far (`noting`).
+    all_traits: RefCell<FxHashSet<TraitId>>,
     /// The last list that was noted. Most are asked for many times in a row.
     last: Cell<Option<*const [AdtId]>>,
 }
@@ -40,6 +42,12 @@ impl World<'_> {
     pub(super) fn note_table(&self, of: TraitId) {
         let traits = all_super_traits(self.db, of).iter().copied().filter(|id| self.is_live(id.krate(self.db)));
         self.noted.traits.borrow_mut().extend(traits);
+    }
+
+    /// The project's own traits that the work so far called through a table, or
+    /// made one for.
+    pub(super) fn traits_with_table(&self) -> Vec<TraitId> {
+        self.noted.all_traits.borrow().iter().copied().collect()
     }
 
     pub(super) fn note_all(&self, inside: &Inside) {
@@ -58,6 +66,7 @@ impl World<'_> {
         let types: FxHashSet<AdtId> = self.noted.types.replace(before.0);
         let traits: FxHashSet<TraitId> = self.noted.traits.replace(before.1);
         self.noted.last.take();
+        self.noted.all_traits.borrow_mut().extend(&traits);
         let sources = types.into_iter().map(|id| source_of(self.db, id)).chain(traits.into_iter().map(|id| id.lookup(self.db).id.map(|id| id.erase())));
         (done, sources.flat_map(|source| written_for(self.db, source.file_id).chain([source])).collect())
     }

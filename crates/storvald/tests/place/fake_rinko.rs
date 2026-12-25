@@ -32,7 +32,8 @@ fn main() {
     let [says, hears]: [PathBuf; 2] = ["says", "hears"].map(|what| folder.with_file_name(format!("{name}-{what}.txt")));
     let hear = move |line: &str| {
         let mut file = std::fs::File::options().create(true).append(true).open(&hears).expect("the test's folder is there");
-        writeln!(file, "{line}").expect("the disk has room");
+        // In one piece: the Rinko before this one may write its `end` meanwhile.
+        file.write_all(format!("{line}\n").as_bytes()).expect("the disk has room");
     };
     hear(&args.join(" ").replace(&args[2], "<folder>"));
     let hears_too = hear.clone();

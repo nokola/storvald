@@ -135,3 +135,77 @@ fn a_thread_with_a_value_that_changed_starts_the_program_again() {
     assert!(matches!(news, News::Changed { .. }), "{news:?}");
     assert!(number_in(&live.until_printed("points =")) > 50);
 }
+
+/// A function more in a trait: those behind it have other places in the table of
+/// a `dyn` value. The game's own shape is asked by new code only. The old loop of
+/// a thread would call the wrong one.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn a_trait_gets_a_function_while_a_thread_calls_another_one() {
+    const SHAPES: &str = r#"
+trait Shape {
+    fn area(&self) -> u32;
+}
+
+struct Square {
+    side: u32,
+}
+
+impl Shape for Square {
+    fn area(&self) -> u32 {
+        self.side * self.side
+    }
+}
+
+struct Game {
+    score: u32,
+    shape: Box<dyn Shape>,
+}
+
+impl window::App for Game {
+    fn frame(&mut self) {
+        self.score += 1;
+        println!("score = {} area {}", self.score, self.shape.area());
+    }
+}
+
+fn watch(shape: &dyn Shape) {
+    loop {
+        assert!(shape.area() == 9);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+fn main() {
+    if WATCHES {
+        std::thread::spawn(|| watch(&Square { side: 3 }));
+    }
+    window::start(Game { score: 0, shape: Box::new(Square { side: 2 }) });
+}
+
+const WATCHES: bool = false;
+"#;
+    const DECLARED: &str = "    fn area(&self) -> u32;";
+    const WRITTEN: &str = "impl Shape for Square {\n";
+    // Before the others, so that these get other places.
+    let more = |name: &str| [format!("    fn {name}(&self) -> String;\n{DECLARED}"), format!("{WRITTEN}    fn {name}(&self) -> String {{\n        \"{name}\".to_string()\n    }}\n")];
+    let mut live = Live::start_in_window("live-tables", SHAPES);
+    let before: u32 = number_in(&live.until_printed("score ="));
+    let [declared, written] = more("first");
+    let news = live.edit_all(&[(DECLARED, &declared), (WRITTEN, &written), ("area {}\", self.score, self.shape.area()", "{} {}\", self.score, self.shape.first(), self.shape.area()")]);
+    assert!(matches!(news, News::Changed { .. }), "{news:?}");
+    let line: String = live.until_printed("first 4");
+    assert!(number_in(&line) > before, "{line} after {before}");
+
+    // `main` alone changes: it shows at the next start.
+    live.edit("WATCHES: bool = false", "WATCHES: bool = true");
+    live.until_changed();
+    live.asks.send(Ask::StartAgain).unwrap();
+    live.until_it_starts_again("score =", number_in(&line));
+    while number_in(&live.until_printed("score =")) < 50 {}
+    let [declared, written] = more("second");
+    live.edit_all(&[(DECLARED, &declared), (WRITTEN, &written)]);
+    let news = live.until(TIME_TO_CHANGE, |news| matches!(news, News::StartsAgain { .. }));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "a thread holds a value of `dyn live_tables::Shape`, which changed"), "{news:?}");
+    live.until_it_starts_again("score =", 50);
+}

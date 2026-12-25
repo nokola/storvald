@@ -1,0 +1,17 @@
+[package]
+name = "rinko-talk"
+description = "What Rinko, which changes a Rust program while it runs, and a program that runs it say to each other: JSON lines."
+keywords = ["hot-reload", "live", "editor", "json"]
+categories = ["development-tools"]
+readme = "README.md"
+# Until `rinko` is on crates.io too: a new crate that a person has to publish
+# stops the workflow `publish` for all others.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.154"

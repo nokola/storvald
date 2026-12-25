@@ -6,12 +6,11 @@
 //! what changes meanwhile, shows after that.
 //!
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
-//! program that runs Rinko, such as an editor (`talk`).
+//! program that runs Rinko, such as an editor (`rinko_talk`).
 
 mod build;
 mod left_out;
 mod show;
-mod talk;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
@@ -23,69 +22,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer};
+use rinko_player::message::{Asked, Change, FileText, FromPlayer, ToPlayer};
+use rinko_talk::run::{self, Answer, Question};
+use rinko_talk::Panic;
 
 use crate::ask::Door;
 use crate::memory;
 use crate::player::{self, Player, Said};
-use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, Mistake, NewCrates, Opening, Options, Project, Start, Update, Values};
+use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
 use crate::watch::{Gathered, Watch};
 
 pub use build::build;
+pub use rinko_talk::run::News;
 pub use show::show;
-pub use talk::{ask_of, line_of};
 
-/// What a session says.
-#[derive(Clone, Debug)]
-pub enum News {
-    /// What opening the project is at: "reading your app's source".
-    Step(String),
-    /// A line cargo wrote on the way: `Compiling serde v1.0.228`.
-    CargoSays(String),
-    /// So many of the steps of the cargo that builds are done.
-    Builds { done: u32, of: u32 },
-    /// The program runs.
-    Started { seconds: f32 },
-    /// The program runs, and does not show every change yet, because the
-    /// project is read or its crates are built: what that is at. `None`: it is
-    /// done.
-    ChangesWait(Option<String>),
-    /// Whether the program has not put in what was sent to it a while ago: it
-    /// stands still. `false`: it has, after that.
-    IsBehind(bool),
-    /// The running program has new code.
-    Changed { functions: usize, milliseconds: f32 },
-    /// The program starts again, because an edit changed these types and it
-    /// can't keep its values of them.
-    StartsAgain { changed: Vec<String>, why: String },
-    /// All mistakes there are now. None: the last ones are gone. `is_held`:
-    /// the program runs on as it was until they are. What `Failed` said before
-    /// is over; what is still wrong is said again after it.
-    Mistakes { mistakes: Vec<Mistake>, is_held: bool },
-    /// A line the program printed.
-    Printed { line: String, is_error: bool },
-    Panicked(Panic),
-    /// The program is over. `None`: it crashed or was ended.
-    Ended { code: Option<i32> },
-    /// Something went wrong that is no mistake in the source.
-    Failed(String),
-    /// The answer to `Ask::Question`, or that there is none (`is_done`): the
-    /// program is gone, or does not know.
-    Answered { number: u32, text: String, is_done: bool },
-    /// The program runs, and hears and says nothing any more.
-    LostConnection,
-}
-
-impl News {
-    /// `runs`: a program runs already, with the code it had before.
-    fn of_opening(opening: Opening<'_>, runs: bool) -> News {
-        match opening {
-            Opening::Step(step) if runs => News::ChangesWait(Some(step.to_string())),
-            Opening::Step(step) => News::Step(step.to_string()),
-            Opening::Cargo(CargoNews::Line(line)) => News::CargoSays(line.to_string()),
-            Opening::Cargo(CargoNews::Built { done, of }) => News::Builds { done, of },
-        }
+/// `runs`: a program runs already, with the code it had before.
+fn news_of(opening: Opening<'_>, runs: bool) -> News {
+    match opening {
+        Opening::Step(step) if runs => News::ChangesWait(Some(step.to_string())),
+        Opening::Step(step) => News::Step(step.to_string()),
+        Opening::Cargo(CargoNews::Line(line)) => News::CargoSays(line.to_string()),
+        Opening::Cargo(CargoNews::Built { done, of }) => News::Builds { done, of },
     }
 }
 
@@ -110,6 +68,19 @@ pub enum Ask {
     /// A file says what is on the disk again: the text of `SetText` was saved, or
     /// given up.
     ForgetText { file: PathBuf },
+}
+
+impl From<run::Ask> for Ask {
+    fn from(ask: run::Ask) -> Ask {
+        match ask {
+            run::Ask::SetText { file, text } => Ask::SetText { file, text },
+            run::Ask::ForgetText { file } => Ask::ForgetText { file },
+            run::Ask::StartAgain => Ask::StartAgain,
+            run::Ask::Question(Question { number, words, folder }) => Ask::Question(Asked { number, words, folder }),
+            run::Ask::Stop => Ask::Stop,
+            run::Ask::Quit => Ask::Quit,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -296,7 +267,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let (runs, last): (bool, Option<Start>) = (self.player.is_some(), self.last.clone());
         self.is_read_behind = runs;
         std::thread::spawn(move || {
-            let on_step = |opening: Opening<'_>| on_news(News::of_opening(opening, runs));
+            let on_step = |opening: Opening<'_>| on_news(news_of(opening, runs));
             let read = || {
                 let mut project = Project::open_as_it_was(&settings.options, settings.skipper.as_deref(), texts.as_ref(), &on_step)?;
                 let mut update: Update = project.update();
@@ -560,7 +531,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.questions.push(number);
                 _ = player.send(&ToPlayer::Ask(Asked { number: number | IS_QUESTION, ..asked }));
             }
-            None => (self.on_news)(News::Answered { number, text: String::new(), is_done: false }),
+            None => (self.on_news)(News::Answered(Answer { number, text: String::new(), is_done: false })),
         }
     }
 
@@ -574,7 +545,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// Whoever asked hears that no answer comes.
     fn drop_questions(&mut self) {
         for number in mem::take(&mut self.questions) {
-            (self.on_news)(News::Answered { number, text: String::new(), is_done: false });
+            (self.on_news)(News::Answered(Answer { number, text: String::new(), is_done: false }));
         }
     }
 
@@ -656,7 +627,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let question = project.question(self.settings.skipper.as_deref());
         let (events, on_news) = (self.events.clone(), self.on_news.clone());
         std::thread::spawn(move || {
-            let ask = || question.ask(&|opening| on_news(News::of_opening(opening, true))).map(Box::new);
+            let ask = || question.ask(&|opening| on_news(news_of(opening, true))).map(Box::new);
             _ = events.send(Event::Crates(caught(|| Ok(ask())).unwrap_or_else(|why| Err(why.to_string()))));
         });
     }
@@ -794,10 +765,12 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why });
                 self.start_again();
             }
-            Said::Message(FromPlayer::Panicked(mut panic)) => {
+            Said::Message(FromPlayer::Panicked(panic)) => {
+                let mut panic: Panic = player::panic_of(panic);
                 self.after_panic = AfterPanic::Waits;
                 self.project.iter().for_each(|Opened { project, .. }| project.move_to_lines_now(&mut panic));
-                (self.on_news)(News::Panicked(panic.without_marks()));
+                player::drop_marks(&mut panic);
+                (self.on_news)(News::Panicked(panic));
             }
             Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
                 self.forget_untaken();
@@ -825,7 +798,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             Said::Message(FromPlayer::Answer { number, text, is_done }) if number & IS_QUESTION != 0 => {
                 let number: u32 = number & !IS_QUESTION;
                 self.questions.retain(|open| *open != number);
-                (self.on_news)(News::Answered { number, text, is_done });
+                (self.on_news)(News::Answered(Answer { number, text, is_done }));
             }
             Said::Message(FromPlayer::Answer { number, text, is_done }) => self.door.answered(number, text, is_done),
             Said::Message(_) => {}

@@ -28,6 +28,15 @@ pub enum BuildNews<'a> {
     Cargo(CargoNews<'a>),
 }
 
+/// Where Rinko's own tests build, those in `tests` too: in the folder cargo has
+/// for tests (`CARGO_TARGET_TMPDIR`). It tells only the latter where that is.
+#[cfg(test)]
+pub fn of_tests() -> PathBuf {
+    let program: PathBuf = std::env::current_exe().expect("a program has a file");
+    let cargos: &Path = program.ancestors().find(|folder| folder.join(".rustc_info.json").is_file()).expect("cargo built the test");
+    cargos.join("tmp/rinko-build")
+}
+
 /// The build folder in the hands of one Rinko.
 pub struct BuildFolder<'a> {
     path: PathBuf,

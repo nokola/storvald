@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 rinko-player = { path = "../rinko-player" }
+rinko-talk = { path = "../rinko-talk", version = "0.7.1" }
 
 # rust-analyzer's crates: they read Rust and work out every type. They change
 # every week and promise nothing, so all of them stay at one version.

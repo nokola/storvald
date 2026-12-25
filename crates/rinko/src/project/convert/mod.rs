@@ -52,6 +52,8 @@ pub struct Edit<'a, 'db> {
     pub before: &'a Types<'db>,
     /// The types of the newest code.
     pub now: &'a Types<'db>,
+    /// The traits whose tables changed.
+    pub traits: &'a [String],
     /// The project's own crates.
     pub live: &'a [Crate],
     pub takers: &'a [Taker],

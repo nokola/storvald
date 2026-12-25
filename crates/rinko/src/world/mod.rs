@@ -68,7 +68,7 @@ pub use mentions::{Home, Mentions, Read, Reads, any_in};
 pub use shapes::{FieldShape, LiveType, Shape, VariantShape};
 pub use locations::{LineTable, Location, StartLine, location_in, start_of, start_of_item, start_of_macro, written_at};
 pub use source::Inlining;
-pub use tables::TableEntry;
+pub use tables::{TableEntry, TableShape};
 pub use used::{Used, UseOf, UsedItem};
 
 pub type ClosureId<'db> = InternedClosureId<'db>;

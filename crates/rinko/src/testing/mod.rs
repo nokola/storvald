@@ -6,7 +6,6 @@ mod players;
 mod running;
 mod show;
 mod spare;
-mod talk;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,86 +14,19 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use rinko_player::message::Panic;
+use rinko_talk::Panic;
 
 use crate::memory;
-use crate::project::{Mistake, MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::player;
+use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
 use crate::session::TIME_TO_REST;
 use crate::watch::{Gathered, Watch};
 use players::Place;
 use running::{Planned, ProgramRun, Running, USUAL_TEST};
 use spare::Spare;
 
-pub use outcome::{Failure, Outcome};
+pub use rinko_talk::test::{Ask, Failure, News, Outcome, ShownTest, Summary};
 pub use show::show;
-pub use talk::{ask_of, line_of};
-
-/// What a session says.
-#[derive(Clone, Debug)]
-pub enum News {
-    /// What opening the project is at: "reading your app's source".
-    Step(String),
-    /// Every test there is. Again when an edit made it another list. A number
-    /// for a test is always its place in the last one.
-    Tests(Vec<ShownTest>),
-    /// All mistakes there are now. None: the last ones are gone. `is_held`: no
-    /// test runs until they are.
-    Mistakes { mistakes: Vec<Mistake>, is_held: bool },
-    /// These tests run now. What still ran of an earlier round does not end.
-    Runs { tests: Vec<usize> },
-    Tested { test: usize, outcome: Outcome, seconds: f32 },
-    /// The round is over.
-    Ran(Summary),
-    /// Something went wrong that is no mistake in the source.
-    Failed(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShownTest {
-    /// Which program it is in: `gogo-ui src/lib.rs`.
-    pub program: String,
-    /// `parse::tests::a_number`.
-    pub name: String,
-    pub place: Option<(PathBuf, u32)>,
-    pub ignored: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Summary {
-    /// Of the tests that ran.
-    pub passed: usize,
-    pub failed: usize,
-    /// Tests that failed in an earlier round and were not reached by this one.
-    pub still_failing: usize,
-    /// Tests that reach source that does not compile.
-    pub broken: usize,
-    pub ignored: usize,
-    /// Tests that reach nothing that changed.
-    pub left_alone: usize,
-    /// How long Rinko took to read the edit and make its code, and then the
-    /// tests.
-    pub made_seconds: f32,
-    pub ran_seconds: f32,
-}
-
-impl Summary {
-    pub fn has_passed(&self) -> bool {
-        self.failed + self.still_failing + self.broken == 0
-    }
-}
-
-/// What a session can be told.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ask {
-    /// An editor's text of a file, saved or not.
-    SetText { file: PathBuf, text: String },
-    RunAll,
-    /// Runs these tests, whether anything changed for them or not.
-    Run { tests: Vec<usize> },
-    /// Ends the tests that run.
-    Stop,
-    Quit,
-}
 
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -432,10 +364,10 @@ impl<'a> Session<'a> {
     fn take(&mut self, test: usize, mut outcome: Outcome, took: Duration) {
         let has_failed: bool = matches!(outcome, Outcome::Failed(_));
         if let Outcome::Failed(Failure { panic: Some(panic), printed, .. }) = &mut outcome {
-            let place = |panic: &Panic| format!(" panicked at {}:{}:", panic.file, panic.line);
+            let place = |panic: &Panic| format!(" panicked at {}:{}:", panic.file.display(), panic.line);
             let before: String = place(panic);
             self.project.move_to_lines_now(panic);
-            *panic = std::mem::take(panic).without_marks();
+            player::drop_marks(panic);
             *printed = printed.replace(&before, &place(panic));
         }
         self.due.remove(&test);

@@ -14,11 +14,11 @@ use std::thread::{JoinHandle, Scope};
 use std::time::{Duration, Instant};
 
 use rinko_player::message::FromPlayer;
+use rinko_talk::test::Outcome;
 
-use super::outcome::Outcome;
 use super::players::{NewPlayer, Place, TestPlayer, frames_of};
 use super::spare::Taken;
-use crate::player::{Frame, Said};
+use crate::player::{Frame, Said, panic_of};
 use crate::project::{Test, TestCode};
 use crash::Crash;
 use crew::{Crew, Over};
@@ -233,7 +233,7 @@ fn hear(crew: &mut Crew, program: &Program, said: Said) -> Vec<Over> {
             crew.take_start(program, number);
             Vec::new()
         }
-        Said::Message(FromPlayer::Tested { number, code, panic, printed, micros }) => crew.take_end(program, number, code, panic, printed, Duration::from_micros(micros)),
+        Said::Message(FromPlayer::Tested { number, code, panic, printed, micros }) => crew.take_end(program, number, code, panic.map(panic_of), printed, Duration::from_micros(micros)),
         Said::Message(FromPlayer::Printed { number, printed }) => crew.end_overdue(program, number, printed),
         Said::Message(_) | Said::Cut => Vec::new(),
         Said::Ended(status) => crew.take_crash(program, status.code()),

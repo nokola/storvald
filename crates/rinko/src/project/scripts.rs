@@ -282,7 +282,7 @@ struct LivePart {
 
 /// What cargo's answer depends on, but for the files in `sources`.
 fn made_of(metadata: &Metadata, options: &Options, build_folder: &BuildFolder<'_>) -> u64 {
-    let Options { purpose, folder, program: _, packages: _, features, cargo_args } = options;
+    let Options { purpose, folder, program: _, packages: _, features, cargo_args, builds_in: _ } = options;
     written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.quick.for_saves, build_folder.path(), &metadata.rust, include_str!("scripts.rs")))
 }
 
@@ -558,7 +558,7 @@ mod tests {
         }
 
         fn options(&self) -> Options {
-            Options { folder: self.folder.join("app"), ..Options::default() }
+            Options::of_test(&self.folder.join("app"))
         }
 
         fn prepare(&self) -> Prepared {
@@ -568,7 +568,7 @@ mod tests {
         fn try_to_prepare(&self) -> Result<Prepared, String> {
             let options: Options = self.options();
             let metadata: Metadata = Metadata::read(&options).unwrap();
-            let build_folder = BuildFolder::of_user(&|_| ()).unwrap();
+            let build_folder = options.build_folder(&|_| ()).unwrap();
             let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &build_folder).unwrap();
             let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &build_folder)?;
             prepared.run_outdated(&metadata).map(|()| prepared)

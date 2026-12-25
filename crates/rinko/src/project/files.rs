@@ -199,13 +199,27 @@ pub fn absolute(path: &Path) -> AbsPathBuf {
     AbsPathBuf::assert_utf8(path.to_path_buf())
 }
 
-/// One spelling for each file. Windows takes `D:\x` and `d:/X` for the same.
+/// One spelling for each file. Windows takes `D:\x` and `d:/X` for the same, and
+/// rust-analyzer `/app/../x` and `/x`: of two such files it would have only one.
 pub fn key(path: &Path) -> String {
     let words: String = path.to_string_lossy().replace('\\', "/");
+    let words: String = if words.contains("/..") { without_parents(&words) } else { words };
     match cfg!(windows) {
         true => words.trim_start_matches("//?/").to_lowercase(),
         false => words,
     }
+}
+
+/// `/target/build` for `/crates/../target/build`.
+fn without_parents(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            ".." if parts.len() > 1 => _ = parts.pop(),
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 /// Texts of live files that count in the place of what is on disk now.
@@ -489,5 +503,10 @@ mod tests {
         files.set_has_text(first);
         assert_eq!(files.find(Path::new("D:/App/src/main.rs")), Some(first));
         assert_eq!(files.find(Path::new("d:/app/SRC/main.rs")).is_some(), cfg!(windows));
+        // Red when a build folder with `..` in its path, as `RINKO_BUILD` may have
+        // on Linux, gives the files of a build script twice: the text of only one
+        // follows the next run of the script.
+        assert_eq!(files.find(Path::new("D:/App/build/../src/main.rs")), Some(first));
+        assert!(is_in(Path::new("D:/App/src/main.rs"), Path::new("D:/App/build/..")));
     }
 }

@@ -4357,6 +4357,7 @@ dependencies = [
  "ra_ap_vfs",
  "rayon",
  "rinko-player",
+ "rinko-talk",
  "rustc-demangle",
  "rustc-hash 2.1.5",
  "rustc-stable-hash",
@@ -4375,6 +4376,14 @@ version = "0.1.2"
 dependencies = [
  "libc",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rinko-talk"
+version = "0.7.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4914,6 +4923,7 @@ dependencies = [
  "log",
  "portable-pty",
  "rinko",
+ "rinko-talk",
  "serde",
  "serde_json",
  "similar",

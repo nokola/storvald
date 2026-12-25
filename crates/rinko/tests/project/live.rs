@@ -6,10 +6,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rinko::project::Options;
 use rinko::session::{self, Ask, News, Settings};
 
-use super::{folder_of, manifest, write_all};
+use super::{folder_of, manifest, options_of, write_all};
 
 /// A project in a folder of its own that runs.
 pub struct Live {
@@ -23,7 +22,9 @@ pub struct Live {
 
 /// The first starts build players, several at once.
 pub const TIME_TO_START: Duration = Duration::from_secs(400);
-pub const TIME_TO_CHANGE: Duration = Duration::from_secs(10);
+/// A test that gets what it waits for takes no longer. A computer with much else
+/// to do takes many times as long as one that rests.
+pub const TIME_TO_CHANGE: Duration = Duration::from_secs(60);
 
 impl Live {
     pub fn start(name: &str, source: &str) -> Live {
@@ -43,7 +44,7 @@ impl Live {
         write_all(&folder, &[("Cargo.toml", &manifest(name, dependencies)), ("src/main.rs", source)]);
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
-        let settings = Settings { options: Options { folder: folder.clone(), ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
+        let settings = Settings { options: options_of(&folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
         let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
         Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
     }

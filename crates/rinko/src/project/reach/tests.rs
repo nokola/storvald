@@ -46,7 +46,7 @@ struct Edited {
 
 impl Edited {
     fn open(folder: &Path) -> Edited {
-        let project = Project::open(&Options { folder: folder.to_path_buf(), ..Options::default() }, None, &|_| {}).unwrap();
+        let project = Project::open(&Options::of_test(folder), None, &|_| {}).unwrap();
         let mut edited = Edited { texts: source_of(&project), project, player: Code::new() };
         let first: Update = edited.set(&[]);
         assert!(first.mistakes.is_empty(), "{:#?}", first.mistakes);

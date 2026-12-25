@@ -2,8 +2,10 @@
 
 use std::mem;
 
+use rinko_talk::test::Outcome;
+
 use super::crew::Over;
-use crate::testing::outcome::{Outcome, code_in_words};
+use crate::testing::outcome::code_in_words;
 
 /// The tests that ran as their program crashed. Each runs again in a player of
 /// its own.

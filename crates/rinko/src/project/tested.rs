@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hir_def::StaticId;
-use rinko_player::message::{Change, NamedTest, Panic, TESTS};
+use rinko_player::message::{Change, NamedTest, TESTS};
+use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 

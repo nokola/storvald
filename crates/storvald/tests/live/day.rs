@@ -48,7 +48,7 @@ impl LiveTemplate {
         std::fs::read_to_string(self.folder.join(file)).expect("the file is there")
     }
 
-    fn mistakes(&self) -> Vec<storvald::live_run::Mistake> {
+    fn mistakes(&self) -> Vec<rinko_talk::Mistake> {
         self.drawn.program.app().live_run(&self.folder).expect("it runs").borrow().said().mistakes.clone()
     }
 

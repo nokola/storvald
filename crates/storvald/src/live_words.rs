@@ -2,9 +2,10 @@
 //! person has to know in a box in the middle, or over the program's lower edge
 //! while it runs. The rest stands beside the tools.
 
+use rinko_talk::BUILDS_THE_CRATES;
 use turbodot::inside::GuestPlace;
 
-use crate::live_run::{BUILDS_THE_CRATES, Said, Stage, step_in_words};
+use crate::live_run::{Said, Stage, step_in_words};
 
 /// What a run says now. "": nothing shows there.
 #[derive(Debug, Default, PartialEq, Eq)]

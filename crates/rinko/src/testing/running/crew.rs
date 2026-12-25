@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::mem;
 use std::time::{Duration, Instant};
 
-use rinko_player::message::{Panic, TestRun, ToPlayer};
+use rinko_player::message::{TestRun, ToPlayer};
+use rinko_talk::Panic;
+use rinko_talk::test::Outcome;
 
 use super::{Planned, Program};
-use crate::testing::outcome::{Ended, Outcome};
+use crate::testing::outcome::{Ended, outcome_of};
 use crate::testing::players::TestPlayer;
 use crate::testing::spare::Taken;
 
@@ -150,7 +152,7 @@ impl Crew {
             self.overdue_count = self.overdue_count.saturating_sub(1);
             return Vec::new();
         };
-        let mut outcome: Outcome = Outcome::of(&program.tests[number as usize].test, Ended::Returned { code, panic, printed: String::new() });
+        let mut outcome: Outcome = outcome_of(&program.tests[number as usize].test, Ended::Returned { code, panic, printed: String::new() });
         // Only then, because it can wait for the program.
         if let Outcome::Failed(failure) = &mut outcome {
             failure.printed = self.printed(kept, player.printed_until_end_of(number, run.printed_before));
@@ -166,7 +168,7 @@ impl Crew {
         self.overdue_count += 1;
         let printed: String = self.printed(kept, player.printed_since(run.printed_before));
         let Planned { test, limit, .. } = &program.tests[number as usize];
-        let outcome: Outcome = Outcome::of(test, Ended::RanTooLong { limit: *limit, printed });
+        let outcome: Outcome = outcome_of(test, Ended::RanTooLong { limit: *limit, printed });
         self.over(Over { test: number as usize, outcome, took: run.started.elapsed(), has_crashed: false })
     }
 
@@ -198,7 +200,7 @@ impl Crew {
         match running[..] {
             [(test, took)] if self.is_alone => {
                 let ended = Ended::Crashed { code, printed: printed.unwrap_or_default() };
-                self.over(Over { test, outcome: Outcome::of(&program.tests[test].test, ended), took, has_crashed: true })
+                self.over(Over { test, outcome: outcome_of(&program.tests[test].test, ended), took, has_crashed: true })
             }
             [] => Vec::new(),
             _ => {

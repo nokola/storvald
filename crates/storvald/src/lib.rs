@@ -17,8 +17,8 @@
 //! - [`live_run`]: a project's program that changes while it runs, for the
 //!   line "Run live" of its tree ([`live_line`]); [`live_page`]: its pane
 //!   (`ui/live_page.gogo`); [`live_program`]: which program that is, and what
-//!   runs it; [`rinko_talk`]: what that says; [`quiet_build`]: what it needs,
-//!   built before anyone waits for it.
+//!   runs it; [`rinko_pipes`]: the pipes to that; [`quiet_build`]: what it
+//!   needs, built before anyone waits for it.
 //! - [`live_tests`]: the project's tests beside it, and [`live_tests_page`]:
 //!   their list under it (`ui/live_tests_page.gogo`).
 //! - [`file_page`]: an open file in it (`ui/file_page.gogo`).
@@ -130,7 +130,7 @@ pub mod pane_kind;
 mod pick_tool;
 pub mod preview_page;
 pub mod programs;
-pub mod rinko_talk;
+pub mod rinko_pipes;
 pub mod run_command;
 pub mod rust_handlers;
 pub mod project_files;

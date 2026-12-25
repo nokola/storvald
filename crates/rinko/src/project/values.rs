@@ -46,16 +46,18 @@ impl Planned {
 }
 
 impl Project {
-    /// `None`: no type changed. `round`: the project's new code.
+    /// `None`: no type changed, and no trait's table. `round`: the project's new
+    /// code.
     pub(super) fn plan_values(&self, round: &Round) -> Option<Planned> {
-        let changed: Vec<String> = self.made.reshaped(round);
-        if changed.is_empty() {
+        let mut changed: Vec<String> = self.made.reshaped(round);
+        let traits: Vec<String> = self.made.reshaped_tables(round);
+        if changed.is_empty() && traits.is_empty() {
             return None;
         }
         let (plan, held) = self.sources.in_world(|world| {
             let boxed: Vec<_> = self.made.boxed().collect();
             let holds: Vec<_> = self.made.holds().collect();
-            let edit = Edit { world, before: self.made.types(), now: round.types(), live: &self.sources.loaded.live, takers: &self.sources.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, holds: &holds, paths: &self.paths };
+            let edit = Edit { world, before: self.made.types(), now: round.types(), traits: &traits, live: &self.sources.loaded.live, takers: &self.sources.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, holds: &holds, paths: &self.paths };
             let plan = or_give_up(|| Plan::make(&edit));
             let held = if plan.is_ok() { or_give_up(|| Ok(convert::in_functions(&edit))) } else { Ok(Vec::new()) };
             match held {
@@ -63,6 +65,7 @@ impl Project {
                 Err(why) => (Err(why), Vec::new()),
             }
         });
+        changed.extend(traits);
         Some(Planned { changed, plan, held })
     }
 

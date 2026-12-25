@@ -5,11 +5,11 @@ mod project;
 
 use std::path::{Path, PathBuf};
 
-use rinko::project::{Options, Project};
+use rinko::project::Project;
 use rinko_player::message::Function;
 use rinko_player::name::Name;
 
-use project::{folder_of, manifest, write_all};
+use project::{folder_of, manifest, options_of, write_all};
 
 /// `even` and `odd` call each other, and each is small enough to be copied.
 const CIRCLE: &str = "
@@ -27,7 +27,7 @@ fn made(first: &str, second: &str) -> Vec<Function> {
     let folder: PathBuf = folder_of(&format!("circle-{first}"));
     let main: String = format!("{CIRCLE}\nfn main() {{\n    let n = std::hint::black_box(9);\n    println!(\"{{}} {{}}\", {first}(n), {second}(n));\n}}\n");
     write_all(&folder, &[("Cargo.toml", &manifest("circle", "")), ("src/main.rs", &main)]);
-    let options = Options { folder, ..Options::default() };
+    let options = options_of(&folder);
     let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap();
     project.update();
     let mut functions: Vec<Function> = project.start().unwrap().code.functions;

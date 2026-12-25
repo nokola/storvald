@@ -9,9 +9,21 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rinko::project::Options;
+
 /// The folder of the project with this name.
 pub fn folder_of(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+/// Where the crates of these projects are built: once for all test programs, and
+/// not among the person's own projects.
+pub fn build_folder() -> PathBuf {
+    folder_of("rinko-build")
+}
+
+pub fn options_of(folder: &Path) -> Options {
+    Options { folder: folder.to_path_buf(), builds_in: Some(build_folder()), ..Options::default() }
 }
 
 /// Makes `folder_of(name)` a link to another folder, on Windows a junction: that

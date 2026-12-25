@@ -87,7 +87,7 @@ fn a_panic_names_the_copied_functions_too() {
     live.until_printed("at =");
     live.edit("    at.rem_euclid(1000)", "    let list = [1, 2, 3];\n    list[at as usize + 3]");
     let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
-    let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|(name, _, line)| Some((name.strip_prefix("live_copied_panic::")?, *line))).collect();
+    let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|call| Some((call.name.strip_prefix("live_copied_panic::")?, call.line))).collect();
     // The line of the panic, then those of the calls. `main` runs since before
     // the edit, which moved it down by one: it is made of the lines from then.
     assert_eq!(calls, [("bounced", 15), ("turn", 20), ("main", 32)], "{panic:?}");
@@ -111,7 +111,7 @@ fn a_panic_names_the_lines_of_now() {
     let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
     let now: String = edits.iter().fold(program, |text, (old, new)| text.replace(old, new));
     let line_of = |part: &str| now[..now.find(part).unwrap()].matches('\n').count() as u32 + 1;
-    let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|(name, _, line)| Some((name.strip_prefix("live_panic_lines::")?, *line))).collect();
+    let calls: Vec<(&str, u32)> = panic.calls.iter().filter_map(|call| Some((call.name.strip_prefix("live_panic_lines::")?, call.line))).collect();
     assert_eq!(calls, [("checked", line_of("assert!(")), ("turn", line_of("ball.at = checked")), ("main", line_of("turn(&mut balls);"))], "{panic:?}");
     assert_eq!(panic.line, line_of("assert!("), "{panic:?}");
 }

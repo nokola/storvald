@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use project::{folder_of, package, write_all};
+use project::{build_folder, folder_of, package, write_all};
 use rinko::build_folder::{BuildFolder, BuildNews};
 use rinko::player_build::{self, PlayerBuilt, PlayerPlan};
 use rinko::symbols::Compiled;
@@ -110,9 +110,9 @@ fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
     PlayerPlan { name: name.to_owned(), dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
 }
 
-/// In the folder that all projects share.
+/// In the folder that all tests share.
 fn build(plan: &PlayerPlan) -> Result<PlayerBuilt, String> {
-    player_build::build(plan, &BuildFolder::of_user(&|news| if news == BuildNews::Waits { println!("{} waits", plan.folder.display()) }).unwrap())
+    player_build::build(plan, &BuildFolder::at(build_folder(), &|news| if news == BuildNews::Waits { println!("{} waits", plan.folder.display()) }))
 }
 
 /// The names of the crates that cargo compiled for it, in the last run.

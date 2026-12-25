@@ -340,6 +340,10 @@ impl<'db> Finder<'_, 'db> {
             (false, true) => *bits & 1 == 0,
             _ => return None,
         };
+        // Something may set the answer by its address before the end reads it.
+        if self.about[value.local.0 as usize].is_borrowed {
+            return None;
+        }
         // Only the end reads the answer.
         let mut uses: Vec<(usize, Access)> = Vec::new();
         for (at, step) in block.steps.iter().enumerate() {

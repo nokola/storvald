@@ -18,7 +18,7 @@ use super::redo::{Origin, Redo};
 use super::round::{Failed, Round};
 use crate::code::{self, Boxed};
 use crate::steps::Gap;
-use crate::world::{Instance, LiveType, Read, StartLine, What};
+use crate::world::{Instance, LiveType, Read, StartLine, TableShape, What};
 
 #[derive(Default)]
 pub struct Made {
@@ -30,6 +30,9 @@ pub struct Made {
     data: NameMap<KnownData>,
     /// The project's own types as the player's values have them.
     types: Types<'static>,
+    /// What decides about the tables of the project's own traits, by the trait's
+    /// name.
+    tables: FxHashMap<String, TableShape>,
     /// Those the newest source has: the others are gone from it, but the
     /// running program may still have values of them.
     types_in_source: FxHashSet<String>,
@@ -247,6 +250,7 @@ impl Made {
         }
         self.types_in_source.extend(round.types.keys().cloned());
         self.types.extend(round.types);
+        self.tables.extend(round.tables);
         round.failed
     }
 
@@ -465,6 +469,15 @@ impl Made {
     /// round's code expects.
     pub fn reshaped(&self, round: &Round) -> Vec<String> {
         let mut found: Vec<String> = round.types.iter().filter(|(name, new)| self.types.get(*name).is_some_and(|old| old.shape != new.shape)).map(|(name, _)| name.clone()).collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// The traits whose functions are at other places now in the table of a `dyn`
+    /// value, or take or return something else. The player writes the new table
+    /// over the old one.
+    pub fn reshaped_tables(&self, round: &Round) -> Vec<String> {
+        let mut found: Vec<String> = round.tables.iter().filter(|(name, new)| self.tables.get(*name).is_some_and(|old| old != *new)).map(|(name, _)| name.clone()).collect();
         found.sort_unstable();
         found
     }

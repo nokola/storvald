@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
 
+use rinko_talk::MistakeKind;
+use rinko_talk::run::Answer;
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
 use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx};
@@ -22,7 +24,7 @@ use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
 use crate::live_pick::{Line, LiveBox, LivePick};
-use crate::live_run::{Answer, Built, LiveRun, Said, Stage, StartedAgain};
+use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
 use crate::live_words::Words;
 use crate::needed::{self, Missing, Needed};
@@ -446,7 +448,7 @@ pub fn mistakes_in_markdown(said: &Said, project: &Path, is_there: impl Fn(&Path
         lines.push(format!("{} {what}", place_of(&panic.file, panic.line)));
     }
     for mistake in &said.mistakes {
-        let what: String = if mistake.is_limit { format!("Rinko can't run this code live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
+        let what: String = if mistake.kind == MistakeKind::Limit { format!("Rinko can't run this code live: {}", escaped(&mistake.text)) } else { escaped(&mistake.text) };
         let of: String = mistake.function.as_ref().filter(|_| mistake.line == 0).map(|name| format!(" (in `{name}`)")).unwrap_or_default();
         lines.push(format!("{} {what}{of}", place_of(&mistake.file, mistake.line)));
     }
@@ -575,11 +577,12 @@ impl Page<AppState> for LivePage {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::live_run::{Mistake, Panic};
+    use rinko_talk::{Mistake, Panic};
 
-    fn mistake(file: &str, line: u32, text: &str, is_limit: bool) -> Mistake {
-        Mistake { file: file.into(), line, text: text.to_string(), function: Some("game::step".to_string()), is_limit }
+    use super::*;
+
+    fn mistake(file: &str, line: u32, text: &str, kind: MistakeKind) -> Mistake {
+        Mistake { file: file.into(), line, column: 1, text: text.to_string(), function: Some("game::step".to_string()), kind }
     }
 
     /// Red when a sign in a mistake's words is taken for Markdown, a file
@@ -587,8 +590,8 @@ mod tests {
     #[test]
     fn each_mistake_is_a_line_with_a_link_to_its_place() {
         let said = Said {
-            panic: Some(Panic { message: "index 3 of [_; 3]".to_string(), file: "src/sky.rs".into(), line: 9 }),
-            mistakes: vec![mistake("/games/moon/src/main.rs", 12, "expected `Vec<u8>`,\nfound *u8", false), mistake("/games/rules/src/lib.rs", 0, "inline assembly", true), mistake("/rustc/library/vec.rs", 7, "gone", false)],
+            panic: Some(Panic { message: "index 3 of [_; 3]".to_string(), file: "src/sky.rs".into(), line: 9, calls: Vec::new() }),
+            mistakes: vec![mistake("/games/moon/src/main.rs", 12, "expected `Vec<u8>`,\nfound *u8", MistakeKind::Waits), mistake("/games/rules/src/lib.rs", 0, "inline assembly", MistakeKind::Limit), mistake("/rustc/library/vec.rs", 7, "gone", MistakeKind::Waits)],
             ..Said::default()
         };
         let mut places: Vec<(String, u32)> = Vec::new();

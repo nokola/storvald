@@ -1,7 +1,5 @@
 //! What a session says to a person in a terminal.
 
-use std::path::Path;
-
 use super::{News, READS_LEFT_OUT};
 use crate::shown;
 
@@ -23,11 +21,11 @@ pub fn show(news: News) {
         News::Mistakes { mistakes, is_held } => shown::mistakes(&mistakes, is_held, "keeps your app as it was"),
         News::Printed { line, .. } => println!("{line}"),
         News::Panicked(panic) => {
-            for (name, file, line) in &panic.calls {
-                eprintln!("    {name} ({}:{line})", shown::path(Path::new(file)));
+            for call in &panic.calls {
+                eprintln!("    {} ({}:{})", call.name, shown::path(&call.file), call.line);
             }
         }
-        News::CargoSays(_) | News::Builds { .. } | News::Ended { code: Some(0) } | News::Answered { .. } => {}
+        News::CargoSays(_) | News::Builds { .. } | News::Ended { code: Some(0) } | News::Answered(_) => {}
         News::Ended { code } => eprintln!("rinko: your app ended{}. Save a change to start your app again.", code.map(|code| format!(" with {code}")).unwrap_or_default()),
         News::Failed(why) => eprintln!("rinko: {why}"),
         News::LostConnection => eprintln!("rinko lost the connection to your app. Save a change to start your app again."),

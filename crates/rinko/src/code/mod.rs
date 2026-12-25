@@ -101,7 +101,7 @@ pub struct Made<'db> {
     pub needs: Vec<Need<'db>>,
     pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
-    /// The types of its values that name a type of the project.
+    /// The types of its values that name a type or a trait of the project.
     pub holds: Vec<Ty<'db>>,
     /// The functions whose code is in it too: an edit of one changes it.
     pub copied: Vec<Instance<'db>>,

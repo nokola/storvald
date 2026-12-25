@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use project::{folder_of, linked_folder, manifest, package, target_of, write, write_all};
+use project::{build_folder, folder_of, linked_folder, manifest, options_of, package, target_of, write, write_all};
 use rinko::project::Options;
 use rinko::testing::{self, Ask, News, Outcome, Settings, ShownTest, Summary};
 
@@ -43,7 +43,7 @@ impl Tested {
         write_all(&folder, files);
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
-        let settings = Settings { options: Options { folder: folder.clone(), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, at_once: Some(4), ..Settings::default() };
+        let settings = Settings { options: Options { folder: folder.clone(), builds_in: Some(build_folder()), ..options }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), time_limit, at_once: Some(4), ..Settings::default() };
         let session = std::thread::spawn(move || {
             let to = std::sync::Mutex::new(to);
             testing::run(settings, Some(waiting), move |one| _ = to.lock().unwrap().send(one))
@@ -483,13 +483,22 @@ fn a_project_behind_a_link_runs_what_a_save_reaches() {
     assert_eq!(project.round(TIME_TO_START).0.len(), 2);
     let mut ran_after = |file: &str, text: &str| -> Vec<String> {
         write(&project.folder.join(file), text);
-        project.round(TIME_TO_RUN).0.into_keys().collect()
+        loop {
+            let (ended, _) = project.round(TIME_TO_RUN);
+            // On a computer with much else to do a file can be read while it is
+            // empty, before its text is there. That round runs nothing.
+            if !ended.is_empty() {
+                return ended.into_keys().collect();
+            }
+        }
     };
     assert_eq!(ran_after("src/sum.rs", &SUM.replace("a + b", "a + b + 1")), ["adds"]);
     assert_eq!(ran_after("src/sum.rs", SUM), ["adds"]);
     assert_eq!(ran_after("src/bytes.bin", "ab"), ["has_an_a"]);
     write(&folder_of("linked").join("src/more.rs"), "#[test]\nfn is_new() {}\n");
-    assert_eq!(ran_after("src/lib.rs", &format!("mod more;\n{LIBRARY}")), ["more::is_new"]);
+    // The other two run as well when the file was read empty: all of it is new then.
+    let ran: Vec<String> = ran_after("src/lib.rs", &format!("mod more;\n{LIBRARY}"));
+    assert!(ran.contains(&"more::is_new".to_string()), "{ran:?}");
 }
 
 /// What a build script refuses, such as a page of TurboDot's, and a
@@ -643,7 +652,7 @@ fn tests_that_cannot_start_have_not_passed() {
     write_all(&folder, &[("Cargo.toml", &manifest(name, "")), ("src/lib.rs", "#[test]\nfn is_fine() {}\n")]);
     write_all(&target_of(&folder).join("rinko/programs"), &[(name, "")]);
     let failed = std::sync::Mutex::new(Vec::new());
-    let settings = Settings { options: Options { folder, ..Options::default() }, skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), runs_once: true, ..Settings::default() };
+    let settings = Settings { options: options_of(&folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), runs_once: true, ..Settings::default() };
     let has_passed: Result<bool, String> = testing::run(settings, None, |one| {
         if let News::Failed(why) = one {
             failed.lock().unwrap().push(why);

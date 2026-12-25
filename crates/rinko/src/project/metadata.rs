@@ -13,6 +13,7 @@ use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id,
 use super::manifest;
 use super::quick::Quick;
 use super::targets::{self, RootCrate};
+use crate::build_folder::{BuildFolder, BuildNews};
 use crate::tools::{self, CargoNews};
 use crate::written::number_of;
 
@@ -31,6 +32,24 @@ pub struct Options {
     pub features: Vec<String>,
     /// More arguments for cargo, such as `--config`.
     pub cargo_args: Vec<String>,
+    /// The folder the crates are built in. `None`: the one that all projects of
+    /// this computer's user share.
+    pub builds_in: Option<PathBuf>,
+}
+
+impl Options {
+    pub fn build_folder<'a>(&self, on_news: &'a dyn Fn(BuildNews<'_>)) -> Result<BuildFolder<'a>, String> {
+        match &self.builds_in {
+            Some(folder) => Ok(BuildFolder::at(folder.clone(), on_news)),
+            None => BuildFolder::of_user(on_news),
+        }
+    }
+
+    /// For a test, which builds nothing among the person's own projects.
+    #[cfg(test)]
+    pub fn of_test(folder: &Path) -> Options {
+        Options { folder: folder.to_path_buf(), builds_in: Some(crate::build_folder::of_tests()), ..Options::default() }
+    }
 }
 
 /// What Rinko opens a project for.

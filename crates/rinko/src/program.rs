@@ -12,6 +12,8 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 
+use rinko_talk::{line_of, of_line, run};
+
 use crate::ask::{self, Answer};
 use crate::build_folder::BuildFolder;
 use crate::memory;
@@ -81,13 +83,13 @@ fn run(settings: Settings) -> ExitCode {
     // For a program that runs Rinko.
     let talks: bool = settings.reads_output;
     let ended: Result<i32, String> = match talks {
-        true => session::run(settings, Some(asks(session::ask_of, Ask::Quit)), |news| say(session::line_of(&news))),
+        true => session::run(settings, Some(asks(|line| of_line::<run::Ask>(line).map(Ask::from), Ask::Quit)), |news| say(line_of(&news))),
         false => session::run(settings, None, session::show),
     };
     match ended {
         Ok(code) => ExitCode::from(code as u8),
         Err(why) if talks => {
-            say(session::line_of(&session::News::Failed(why)));
+            say(line_of(&session::News::Failed(why)));
             ExitCode::FAILURE
         }
         Err(why) => failed(&why),
@@ -99,18 +101,18 @@ fn build(settings: &Settings) -> ExitCode {
     let talks: bool = settings.reads_output;
     if talks {
         children::hold();
-        let asks: Receiver<Ask> = asks(session::ask_of, Ask::Quit);
-        std::thread::spawn(move || if asks.into_iter().any(|ask| ask == Ask::Quit) { children::end_all() });
+        let asks: Receiver<run::Ask> = asks(of_line, run::Ask::Quit);
+        std::thread::spawn(move || if asks.into_iter().any(|ask| ask == run::Ask::Quit) { children::end_all() });
     }
     let built: Result<(), String> = match talks {
-        true => session::build(settings, |news| say(session::line_of(&news))),
+        true => session::build(settings, |news| say(line_of(&news))),
         false => session::build(settings, session::show),
     };
     children::let_go();
     match built {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) if talks => {
-            say(session::line_of(&session::News::Failed(why)));
+            say(line_of(&session::News::Failed(why)));
             ExitCode::FAILURE
         }
         Err(why) => failed(&why),
@@ -123,8 +125,8 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
     let ended: Result<bool, String> = match talks {
         true => {
             // One round needs no asks, and does not end with who sends them.
-            let asks = (!settings.runs_once).then(|| asks(testing::ask_of, testing::Ask::Quit));
-            testing::run(settings, asks, |news| say(testing::line_of(&news)))
+            let asks = (!settings.runs_once).then(|| asks(of_line, testing::Ask::Quit));
+            testing::run(settings, asks, |news| say(line_of(&news)))
         }
         false => testing::run(settings, None, |news| testing::show(news, &tests)),
     };
@@ -133,7 +135,7 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
         // As `cargo test` ends.
         Ok(false) => ExitCode::from(101),
         Err(why) if talks => {
-            say(testing::line_of(&testing::News::Failed(why)));
+            say(line_of(&testing::News::Failed(why)));
             ExitCode::FAILURE
         }
         Err(why) => failed(&why),

@@ -4,7 +4,7 @@
 //! the running program, puts it in place and answers. Both are of one version
 //! (`VERSION`), so nothing here has to stay readable by an older one.
 
-use crate::name::{Name, without_marks};
+use crate::name::Name;
 use crate::part::Part;
 
 /// Which messages there are, and how they become bytes, as one number: both
@@ -371,14 +371,6 @@ pub struct Panic {
     pub line: u32,
     /// Live functions that were running, innermost first: name, file, line.
     pub calls: Vec<(String, String, u32)>,
-}
-
-impl Panic {
-    /// With the names as a person knows them.
-    pub fn without_marks(mut self) -> Panic {
-        self.calls.iter_mut().for_each(|(name, ..)| *name = without_marks(name));
-        self
-    }
 }
 
 #[cfg(test)]

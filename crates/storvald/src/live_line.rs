@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 
-use crate::live_run::{BUILDS_THE_CRATES, Built, LiveRun, Said, Stage};
+use rinko_talk::BUILDS_THE_CRATES;
+
+use crate::live_run::{Built, LiveRun, Said, Stage};
 
 /// The words, and whether the person has something to do: then they stand out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,8 +66,9 @@ fn warns(words: impl Into<Cow<'static, str>>) -> LiveLine {
 
 #[cfg(test)]
 mod tests {
+    use rinko_talk::{Mistake, MistakeKind, Panic};
+
     use super::*;
-    use crate::live_run::{Mistake, Panic};
 
     fn line(said: Said) -> String {
         let LiveLine { words, is_warning } = LiveLine::of_said(&said);
@@ -90,10 +93,10 @@ mod tests {
 
     #[test]
     fn what_the_person_has_to_do_stands_out() {
-        let mistake = Mistake { file: "src/main.rs".into(), line: 2, text: "expected `u32`".to_string(), function: None, is_limit: false };
+        let mistake = Mistake { file: "src/main.rs".into(), line: 2, column: 5, text: "expected `u32`".to_string(), function: None, kind: MistakeKind::Waits };
         assert_eq!(line(Said { mistakes: vec![mistake.clone()], ..at(Stage::Runs) }), "1 mistake!");
         assert_eq!(line(Said { mistakes: vec![mistake.clone(), mistake], ..at(Stage::Prepares(String::new())) }), "2 mistakes!");
-        let panic = Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9 });
+        let panic = Some(Panic { message: "no star".to_string(), file: "src/sky.rs".into(), line: 9, calls: Vec::new() });
         assert_eq!(line(Said { panic, ..at(Stage::Runs) }), "panicked!");
         assert_eq!([line(Said { needs_rust: true, ..Said::default() }), line(Said { is_behind: true, ..at(Stage::Runs) })], ["needs Rust!", "not responding!"]);
         assert_eq!(line(Said { trouble: Some("no `Cargo.toml`".to_string()), ..Said::default() }), "can't start!");

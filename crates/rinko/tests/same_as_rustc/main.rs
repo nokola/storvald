@@ -25,10 +25,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rinko::player::{self, Player, Said};
-use rinko::project::{Mistake, Options, Project, Update};
+use rinko::project::{Mistake, Project, Update};
 use rinko_player::message::{Change, FromPlayer, ToPlayer};
 
-use project::{folder_of, manifest, write_all};
+use project::{folder_of, manifest, options_of, write_all};
 
 /// A program that prints this long has a loop that never ends.
 const TIME_TO_END: Duration = Duration::from_secs(20);
@@ -139,7 +139,7 @@ fn project_folder(edition: &str) -> PathBuf {
 fn open(edition: &str) -> Project {
     let folder: PathBuf = project_folder(edition);
     write_all(&folder, &[("Cargo.toml", &manifest(&format!("same-{edition}"), "").replace("2024", edition)), ("src/main.rs", "fn main() {}\n")]);
-    let options = Options { folder, ..Options::default() };
+    let options = options_of(&folder);
     Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap()
 }
 

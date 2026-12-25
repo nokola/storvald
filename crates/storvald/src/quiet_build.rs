@@ -10,26 +10,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use serde::Deserialize;
+use rinko_talk::run::News;
+use rinko_talk::{BUILDS_THE_CRATES, of_line};
 use turbodot::Waker;
 
 use crate::claude_code::as_on_disk;
 use crate::live_line::LiveLine;
 use crate::live_program::{LiveProgram, rinko_command};
-use crate::live_run::{BUILDS_THE_CRATES, Built};
+use crate::live_run::Built;
 use crate::programs::without_window;
-use crate::rinko_talk::{Heard, RinkoProcess, Talk};
-
-/// The lines of Rinko's that matter here.
-///
-/// Why a build failed is not among them: nobody asked for it, and a press on
-/// "Run live" says it.
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum News {
-    Step(String),
-    Builds(Built),
-}
+use crate::rinko_pipes::{Heard, RinkoProcess, Talk};
 
 /// What Rinko said so far.
 #[derive(Default)]
@@ -53,10 +43,12 @@ impl Heard for Said {
     }
 
     fn take(&mut self, line: &str) {
-        match serde_json::from_str::<News>(line) {
-            Ok(News::Step(step)) => (self.is_building, self.built) = (step == BUILDS_THE_CRATES, None),
-            Ok(News::Builds(built)) => self.built = Some(built),
-            Err(_) => {}
+        match of_line(line) {
+            Some(News::Step(step)) => (self.is_building, self.built) = (step == BUILDS_THE_CRATES, None),
+            Some(News::Builds { done, of }) => self.built = Some(Built { done, of }),
+            // Why the build failed, too: nobody asked for it, and a press on
+            // "Run live" says it.
+            _ => {}
         }
     }
 

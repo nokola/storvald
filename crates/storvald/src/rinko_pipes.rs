@@ -1,13 +1,14 @@
-//! What a Rinko that runs says, and what it is told: a line of JSON each. A
-//! thread reads its lines into what is known of it (`Heard`), and wakes the
-//! window that shows it.
+//! The pipes to a Rinko that runs: what it says, and what it is told, a line
+//! each (`rinko_talk`). A thread reads its lines into what is known of it
+//! (`Heard`), and wakes the window that shows it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
-use serde_json::Value;
+use rinko_talk::line_of;
+use serde::Serialize;
 use turbodot::Waker;
 
 use crate::own_build::end_behind;
@@ -78,10 +79,10 @@ impl<T: Heard> Talk<T> {
     }
 
     /// Tells Rinko one line.
-    pub fn ask(&self, ask: &Value) {
+    pub fn ask(&self, ask: &impl Serialize) {
         if let Some(to_rinko) = &mut *self.to_rinko() {
             // An error: Rinko has ended, and what is known of it says so.
-            let _ = writeln!(to_rinko, "{ask}").and_then(|()| to_rinko.flush());
+            let _ = writeln!(to_rinko, "{}", line_of(ask)).and_then(|()| to_rinko.flush());
         }
     }
 

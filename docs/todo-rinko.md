@@ -180,6 +180,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
 | RK3: rust-analyzer reads the code | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | As RK2 |
 | RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
+| RK29: A press on **Run live** opens the tab, and **Run** starts the app | P1 | <span style='color:red'>TODO</span> | DESIGN | A look at the tab starts a program nobody asked for |
+| RK28: Start without hot reload | P1 | <span style='color:red'>TODO</span> | DESIGN | An app Rinko can't run doesn't run in Storvald at all |
+| RK27: `rinko` is on crates.io, for others to use | P2 | <span style='color:red'>TODO</span> | DESIGN | Nobody else can use it |
 | RK26: The live run has its line in the tree, and builds from the opening on | P1 | <span style='color:red'>TODO</span> | DESIGN | Minutes of waiting after the press, and a tab the tree doesn't know |
 | RK25: Rinko is a part of storvald.exe | P1 | <span style='color:red'>TODO</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
@@ -522,7 +525,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The app is in the rest of the pane. It has the keyboard after a press on
     it. A program with no window shows its output there.
   - Storvald runs `rinko run --talk <folder>` for it and reads its lines
-    (`crates/rinko/src/session/talk.rs`).
+    (`crates/rinko-talk/src/run.rs`, and `test.rs` for tests).
   - SHIPPED (2026-12-23), but **Pick**: a click on a box of the running app
     does not open its line yet.
   - **Pick** on the running app (Claude's design, 2026-12-24):
@@ -797,7 +800,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       `project/reach/tests/edits.rs`, and random edits against a fresh start.
       The same day another `#[derive]`, one more `//!` line, `pub use a::B`, a
       new `type A = B` and a trait's functions: of 854 Rust files changed in the
-      120 commits before, 827 are told apart.
+      120 commits before, 823 are told apart.
       Still all again: a macro call or `use a::*` outside of functions, the head
       of a type or an `impl`, `type A = u8` to `u16` (in work, w1), an edit in
       `macro_rules!`.
@@ -854,8 +857,25 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       change(big); println!("{count}")` prints what `change` wrote, when `big` is
       moved, has more than 16 bytes, and `change` writes over its parameter. Two
       rarer ones with a raw pointer: an `if` on a `bool` that was written by its
-      address, and a loop whose end is. Found and mended by w2, its tests run; it
-      is NOT in yet.
+      address, and a loop whose end is. MENDED 2026-12-24 (w2;
+      `given_to_a_call.rs`, `answers_by_address.rs`), as fast as before.
+  35. A trait that gets a function more while another thread's loop calls
+      through a `&dyn` of it: the loop called the wrong function, and the app
+      ended some seconds later. MENDED 2026-12-24 (w4): the app starts again and
+      says why. With no such thread the values stay.
+  36. A project whose own `build.rs` compiles C code (`cc`): the app panicked at
+      the first call of a C function. Mended by w4, for the next group: Rinko has
+      the system's linker make a library of it, which the app loads. That a saved
+      `.c` file shows in the running app comes with it, about 25 lines of 280. The
+      user, 2026-12-24: "why C hot reload? was this a target?" Answered: no, the
+      target is that such a project runs.
+  37. A build folder with `..` in its path, on Linux and macOS: a page or picture
+      that came or went showed one save late. MENDED 2026-12-24 (w7).
+  38. Delete a `const` that other code still names: beside the right mistake the
+      pane says "Rinko itself panics: Can't find ast id". TODO (w1), for every kind
+      of item.
+  39. A picture saved while cargo runs the build scripts shows at the next save
+      only. Read in the code, not tried. TODO (w3).
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -970,6 +990,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     a real project after the next release.
   - A new app has TurboDot 0.7.0 from crates.io, and **Run live** needs 0.7.1:
     its tab says so until 0.7.1 is published, which is the user's to do.
+    DONE 2026-12-24: 0.7.1 is out, and new projects take it.
 
 - P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
   The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.
@@ -1060,12 +1081,44 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Told to the user as concerns: about 70 MB in place of 41, longer first
     builds, a new Rust needs a new Storvald.
 
+- P1 · <span style='color:red'>TODO</span> · **RK29: A press on Run live opens the tab, and Run starts the app.**
+  The user, 2026-12-24: "Clicking "Run Live" tool should't startg the app
+  immediately. Show a message in center " > Run" and have a "> Run" button instead
+  of "Start Again". When running, the > Run button changes to "[] Stop"".
+  - A press on the line **Run live** in the tree opens the tab and starts nothing.
+  - In the middle of the pane: a button **Run** with a triangle, in accent color,
+    and under it "Each save updates your app." It has the keyboard, so Enter
+    starts. While crates are built ahead: "Building in the background: 12 of 287".
+  - In the tools: one button in place of **Start again** and **Stop**. **Run** with
+    a triangle while nothing runs, **Stop** with a square from the press on **Run**
+    until the app has ended.
+  - After an end the box in the middle has the same **Run** under its title: "App
+    ended with code 3", "App crashed", "App stopped", "App couldn't start". The
+    first two add "Saving a change runs your app too."
+  - Claude's decisions, for review:
+    1. The button is the first of the tools: a narrow pane moves the last ones into
+       a menu, and this one has to stay in sight.
+    2. A double click on **Run** doesn't stop the app at once: **Stop** hears
+       nothing in the first half second.
+    3. To start again while it runs: **Stop**, then **Run**. Where the pane asks for
+       it (a change in `main`, RK28 after a save), the message is a button itself:
+       **Run again to see your changes**.
+    4. RK28's button is called **Run without hot reload**, as there is no "Start"
+       left.
+    5. A new app or game still runs by itself beside Claude's chat (RK26): there the
+       person asked for the app.
+    6. Claude's `rinko ask "start again"` stays.
+  - Checks: a press on the line starts no Rinko; Enter in the opened tab does; the
+    button in each state; a double click; a tab that comes back when Storvald opens
+    again looks the same as one that was just opened.
+  - In work (w7), before RK28.
+
 - P1 · <span style='color:red'>TODO</span> · **RK28: Start without hot reload.**
   The user, 2026-12-24: ""App couldn't start" -> technically "App couldn't start
   with Hot Reload enabled" [Start without hot reload] would be a nice option.
   Also have an option for that in the Live Run toolbar."
   - The pane says "App couldn't start with hot reload", why, and has a button
-    **Start without hot reload**. Not where the reason is a mistake in the
+    **Run without hot reload** (RK29). Not where the reason is a mistake in the
     project's Rust: cargo stops at it too.
   - The tools get a switch **Hot reload**, on at first, kept for each project. A
     press on it starts the app again that way at once.

@@ -100,7 +100,7 @@ fn a_panic_says_where_and_the_next_change_goes_on() {
     let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
     assert!(panic.message.contains("index out of bounds"), "{panic:?}");
     assert!(panic.file.ends_with("main.rs") && panic.line == 3, "{panic:?}");
-    assert!(panic.calls.iter().any(|(name, ..)| name.ends_with("::work")), "{panic:?}");
+    assert!(panic.calls.iter().any(|call| call.name.ends_with("::work")), "{panic:?}");
     live.edit("list[at as usize]", "list[at as usize % 3]");
     live.until_printed("at =");
 }

@@ -35,6 +35,7 @@ log = "0.4.34"
 # ConPTY on Windows, a pseudo-terminal elsewhere.
 portable-pty = "0.9.0"
 rinko = { path = "../rinko", optional = true }
+rinko-talk = { path = "../rinko-talk", version = "0.7.1" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # Finds the lines two texts differ in: what was typed into an open file and
@@ -82,4 +83,4 @@ web = "../../website"
 # no Rinko in it then, and uses the one that runs it.
 [package.metadata.rinko]
 default-features = false
-compiled = ["turbodot", "gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko-player"]
+compiled = ["turbodot", "gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko-player", "rinko-talk"]

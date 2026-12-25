@@ -1,3 +1,0 @@
-# The tests build players: not in the folder of the person's own projects.
-[env]
-RINKO_BUILD = { value = "../../target/rinko-build", relative = true }

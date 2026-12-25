@@ -5,14 +5,20 @@
 //! round.
 
 use hir_def::signatures::{FnFlags, FunctionSignature};
+use hir_def::src::HasSource as _;
 use hir_def::{AssocItemId, FunctionId, GenericDefId, ItemContainerId, Lookup, TraitId};
 use hir_ty::next_solver::{ClauseKind, GenericArgs, Predicate, SolverDefId, TraitRef, Ty, TyKind};
 use rustc_hash::FxHashSet;
 use rustc_type_ir::inherent::{BoundExistentialPredicates as _, IntoKind};
 use rustc_type_ir::Interner as _;
+use syntax::SyntaxNode;
+use syntax::ast::{AstNode as _, HasName as _, HasTypeBounds as _};
 
 use super::{Resolved, World};
 use crate::refusal::Refusal;
+
+/// See `World::live_tables`.
+pub type TableShape = Vec<String>;
 
 #[derive(Clone, Debug)]
 pub enum TableEntry<'db> {
@@ -74,6 +80,34 @@ impl<'db> World<'db> {
             index += functions.len() + usize::from(segment.has_super_entry);
         }
         Ok(None)
+    }
+
+    /// What decides about the tables of the project's own traits, as far as this
+    /// `World` has to do with them: by the trait's name, its supertraits and what
+    /// each function in the table is called, takes and returns.
+    pub fn live_tables(&self) -> Vec<(String, TableShape)> {
+        self.traits_with_table().into_iter().map(|id| (self.trait_name(id), self.table_shape(id))).collect()
+    }
+
+    fn table_shape(&self, id: TraitId) -> TableShape {
+        let text = |node: &dyn Fn() -> Option<SyntaxNode>| node().map(|node| node.text().to_string()).unwrap_or_default();
+        let of_trait = id.lookup(self.db).source(self.db).value;
+        let functions = self.table_functions(id).into_iter().map(|id| {
+            let function = id.lookup(self.db).source(self.db).value;
+            let takes = function.param_list().into_iter().flat_map(|list| {
+                let types = list.params().filter_map(|param| Some(param.ty()?.syntax().text().to_string()));
+                list.self_param().map(|param| param.syntax().text().to_string()).into_iter().chain(types).collect::<Vec<String>>()
+            });
+            format!("{}({}) {}", function.name().map(|name| name.to_string()).unwrap_or_default(), takes.collect::<Vec<String>>().join(", "), text(&|| Some(function.ret_type()?.syntax().clone())))
+        });
+        std::iter::once(text(&|| Some(of_trait.type_bound_list()?.syntax().clone()))).chain(functions).collect()
+    }
+
+    /// Whether a function of one of these traits is in the table of this `dyn`
+    /// type.
+    pub fn has_table_of(&self, dyn_ty: Ty<'db>, traits: &[String]) -> bool {
+        let Some(of) = self.principal(dyn_ty) else { return false };
+        !traits.is_empty() && hir_ty::all_super_traits(self.db, of.def_id.0).iter().any(|id| traits.contains(&self.trait_name(*id)))
     }
 
     /// Where the table of a supertrait is in the table of `dyn_ty`. `None`:

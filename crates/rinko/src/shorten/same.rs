@@ -76,7 +76,7 @@ impl<'db> Finder<'_, 'db> {
             *step = StepKind::Set { to, value: Value::Use(Operand::Copy(Place::of(known.local))) };
             return true;
         }
-        if to.path.is_empty() && to.local != RETURNED && self.about[to.local.0 as usize].has_one_value() {
+        if to.path.is_empty() && to.local != RETURNED && self.about[to.local.0 as usize].keeps_its_value() {
             answers.push(Answer { local: to.local, block, is_checked });
             if let (true, StepKind::Set { value: Value::Binary { op: op @ (BinaryOp::Add | BinaryOp::Sub), left, right }, .. }) = (is_checked, &*step)
                 && let (Some(from), Some(number)) = (self.lasting(left), self.whole_number(right))
@@ -148,6 +148,6 @@ impl<'db> Finder<'_, 'db> {
     }
 
     fn is_lasting(&self, place: &Place<'db>) -> bool {
-        self.about[place.local.0 as usize].has_one_value() && visit::is_in_local(place) && visit::indexes_in(place).next().is_none()
+        self.about[place.local.0 as usize].keeps_its_value() && visit::is_in_local(place) && visit::indexes_in(place).next().is_none()
     }
 }

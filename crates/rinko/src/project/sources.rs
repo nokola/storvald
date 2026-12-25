@@ -32,7 +32,6 @@ use super::redo::Redo;
 use super::round::{Failed, Round, Source};
 use super::scripts::{self, Prepared};
 use super::targets::{Kind, RootCrate};
-use crate::build_folder::BuildFolder;
 use crate::code::{self, Target};
 use crate::layouts::{self, Layouts};
 use crate::player_build::{self, PlayerBuilt, PlayerPlan};
@@ -170,9 +169,10 @@ impl Sources {
     /// An error leaves the folder as it is.
     pub fn tidy(&self) -> impl FnOnce() + Send + 'static {
         let said: [PathBuf; 2] = [self.player.messages.clone(), self.player.messages.with_file_name(scripts::SAID)];
-        let is_noted: bool = BuildFolder::of_user(&|_| ()).is_ok_and(|build_folder| build_folder.note_uses(&self.player.program, &said).is_ok());
+        let options: Options = self.options.clone();
+        let is_noted: bool = options.build_folder(&|_| ()).is_ok_and(|build_folder| build_folder.note_uses(&self.player.program, &said).is_ok());
         move || {
-            if is_noted && let Ok(build_folder) = BuildFolder::of_user(&|_| ()) {
+            if is_noted && let Ok(build_folder) = options.build_folder(&|_| ()) {
                 _ = build_folder.tidy(SystemTime::now());
             }
         }
@@ -415,9 +415,9 @@ mod tests {
         std::fs::create_dir_all(folder.join("src")).unwrap();
         std::fs::write(folder.join("Cargo.toml"), "[workspace]\n[package]\nname = \"layouts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").unwrap();
         std::fs::write(folder.join("src/main.rs"), "fn main() {}\n").unwrap();
-        let options = Options { folder: folder.clone(), ..Options::default() };
+        let options = Options::of_test(&folder);
         let (metadata, crates) = Crates::read(&options).unwrap();
-        let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap(), &BuildFolder::of_user(&|_| ()).unwrap()).unwrap();
+        let player: PlayerBuilt = player_build::build(&plan_of(&metadata).unwrap(), &options.build_folder(&|_| ()).unwrap()).unwrap();
         let layouts = Layouts::new(&folder, &player.rustc);
         let types: PathBuf = layouts.ask().unwrap().unwrap();
         let from_rustc: String = layouts::ask_rustc(&types).unwrap();

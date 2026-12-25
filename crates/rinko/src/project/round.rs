@@ -24,7 +24,7 @@ use super::redo::{Origin, Redo};
 use crate::code::{self, Bodies, Foreign, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::steps::Gap;
-use crate::world::{Compiled, Home, Instance, LiveType, Read, Used, What, World, written_for};
+use crate::world::{Compiled, Home, Instance, LiveType, Read, TableShape, Used, What, World, written_for};
 
 /// The project's source as one round sees it.
 pub struct Source<'a> {
@@ -57,6 +57,7 @@ pub struct Round {
     pub(super) needed: Vec<bool>,
     pub(super) digests: NameMap<u64>,
     pub(super) types: Types<'static>,
+    pub(super) tables: FxHashMap<String, TableShape>,
     /// `None`: the function has none.
     pub(super) shorts: RoundShorts,
     /// What it made again.
@@ -246,7 +247,10 @@ impl Making<'_> {
                 on_more(self.finish(id, made));
             }
             let types: Vec<LiveType<'_>> = world.live_types();
-            self.work.lock().unwrap().round.types.extend(types.into_iter().map(|one| (one.name.clone(), kept_type(one))));
+            let tables: Vec<(String, TableShape)> = world.live_tables();
+            let mut work = self.work.lock().unwrap();
+            work.round.types.extend(types.into_iter().map(|one| (one.name.clone(), kept_type(one))));
+            work.round.tables.extend(tables);
             if self.source.known_use.is_some() {
                 let mut seen = self.seen.lock().unwrap();
                 seen.types.extend(world.laid_out());

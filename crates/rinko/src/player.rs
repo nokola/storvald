@@ -10,7 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rinko_player::encode::{read_frame, write_frame};
-use rinko_player::message::{Change, FromPlayer, ToPlayer, WHERE, greeting};
+use rinko_player::message::{self, Change, FromPlayer, ToPlayer, WHERE, greeting};
+use rinko_player::name::without_marks;
+use rinko_talk::{Call, Panic};
 
 /// A message as the bytes that `write_frame` made of it. Shared, because the
 /// players of a round of tests all get the same code.
@@ -208,6 +210,18 @@ fn is_player(said: &str, word: &str) -> io::Result<bool> {
         true => Err(io::Error::other("the program holds another `rinko-player` than this Rinko can talk to: update the older one of the two")),
         false => Ok(knows_word),
     }
+}
+
+/// What the player says of a panic, as Rinko tells of it.
+pub fn panic_of(said: message::Panic) -> Panic {
+    let calls: Vec<Call> = said.calls.into_iter().map(|(name, file, line)| Call { name, file: file.into(), line }).collect();
+    Panic { message: said.message, file: said.file.into(), line: said.line, calls }
+}
+
+/// Has the calls of a panic by the names a person knows. Only after
+/// `move_to_lines_now`, which finds the functions by their whole names.
+pub fn drop_marks(panic: &mut Panic) {
+    panic.calls.iter_mut().for_each(|call| call.name = without_marks(&call.name));
 }
 
 /// The environment variable with the file of the Rinko that runs a program, as

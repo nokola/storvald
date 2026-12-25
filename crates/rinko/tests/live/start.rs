@@ -21,10 +21,12 @@ fn main() {
 }
 "#;
 
-/// The text on disk as well, as an editor that saves.
-fn save(live: &mut Live, old: &str, new: &str) {
-    assert_eq!(live.source.matches(old).count(), 1, "`{old}`");
-    live.source = live.source.replace(old, new);
+/// Puts each second text in the place of the first, and saves once.
+fn save(live: &mut Live, changes: &[(&str, &str)]) {
+    for (old, new) in changes {
+        assert_eq!(live.source.matches(old).count(), 1, "`{old}`");
+        live.source = live.source.replace(old, new);
+    }
     std::fs::write(live.folder.join("src/main.rs"), &live.source).unwrap();
 }
 
@@ -49,10 +51,12 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     let mut live = Live::begin("live-again", &first, "");
     assert!(runs_at_once(&live));
     let before: u32 = number_in(&live.until_printed("counted ="));
-    // Saved while the project is read: a type changes.
-    save(&mut live, "    at: u32,\n", "    at: u32,\n    step: u32,\n");
-    save(&mut live, "Counter { at: 0 }", "Counter { at: 0, step: 1 }");
-    save(&mut live, "println!(\"counted = {}\", counter.at);", "println!(\"counted on = {} by {}\", counter.at, counter.step);");
+    // Saved while the project is read: a type changes. Once, because the program
+    // could start again between two saves.
+    let new_field = ("    at: u32,\n", "    at: u32,\n    step: u32,\n");
+    let its_value = ("Counter { at: 0 }", "Counter { at: 0, step: 1 }");
+    let its_use = ("println!(\"counted = {}\", counter.at);", "println!(\"counted on = {} by {}\", counter.at, counter.step);");
+    save(&mut live, &[new_field, its_value, its_use]);
     // `main` holds the value itself: it can only start again.
     live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. }));
     live.until_printed("counted on = 1 by 1");
@@ -97,7 +101,7 @@ fn a_save_right_after_the_start_keeps_the_values() {
     let mut live = Live::begin(project, COUNTER, "");
     assert!(runs_at_once(&live));
     live.until_printed("counted = 5");
-    save(&mut live, "counted = ", "saved = ");
+    save(&mut live, &[("counted = ", "saved = ")]);
     until_read_without_a_start(&live);
     assert!(number_in(&live.until_printed("saved = ")) > 5);
 }

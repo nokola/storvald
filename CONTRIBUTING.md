@@ -39,8 +39,8 @@ UI changes, quick, in-place update for code changes.
 ## Before you send a change
 
 - `cargo test` passes. It compiles the docs' examples too.
-- **If you changed `crates/rinko`**: `cargo test` passes in that folder too. It
-  takes most of an hour.
+- **If you changed `crates/rinko`**: `cargo test -p rinko` passes too. It takes
+  most of an hour.
 - `cargo clippy --all-targets`: no new warning in files you touched.
 - **If people will notice**: add a line to [CHANGELOG.md](CHANGELOG.md),
   under this version. Each release shows it.

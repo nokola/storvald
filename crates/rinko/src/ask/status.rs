@@ -6,7 +6,7 @@ use std::mem;
 use std::path::Path;
 use std::time::Instant;
 
-use rinko_player::message::Panic;
+use rinko_talk::Panic;
 
 use super::from_folder;
 use crate::project::{Mistake, MistakeKind};
@@ -91,7 +91,7 @@ impl Status {
             News::Ended { code } => self.ended = Some(*code),
             News::Failed(why) => self.failed = Some(why.clone()),
             News::LostConnection => self.failed = Some("Rinko lost the connection to the program. Ask `start again`".to_string()),
-            News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } | News::Answered { .. } => {}
+            News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } | News::Answered(_) => {}
         }
     }
 
@@ -150,9 +150,9 @@ impl Status {
 }
 
 pub fn told_panic(panic: &Panic, folder: &Path) -> String {
-    let mut out: String = format!("The program panicked at {}:{}: {}", from_folder(Path::new(&panic.file), folder), panic.line, panic.message);
-    for (name, file, line) in panic.calls.iter().take(6) {
-        _ = write!(out, "\n  in {name}, {}:{line}", from_folder(Path::new(file), folder));
+    let mut out: String = format!("The program panicked at {}:{}: {}", from_folder(&panic.file, folder), panic.line, panic.message);
+    for call in panic.calls.iter().take(6) {
+        _ = write!(out, "\n  in {}, {}:{}", call.name, from_folder(&call.file, folder), call.line);
     }
     out
 }

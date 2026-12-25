@@ -18,15 +18,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, MutexGuard};
 
-use serde::Deserialize;
-use serde_json::json;
+use rinko_talk::test::{Ask, Failure, News, Outcome, ShownTest};
+use rinko_talk::{BUILDS_THE_CRATES, Mistake, of_line};
 use turbodot::Waker;
 
 use crate::claude_code::as_on_disk;
 use crate::live_program::{LiveProgram, rinko_command};
-use crate::live_run::{BUILDS_THE_CRATES, Mistake, Panic, step_in_words};
+use crate::live_run::step_in_words;
 use crate::own_build::at_low_priority;
-use crate::rinko_talk::{Heard, RinkoProcess, Talk};
+use crate::rinko_pipes::{Heard, RinkoProcess, Talk};
 
 /// How many lines of what a failed test printed are kept, the last ones: a
 /// panic is at the end.
@@ -35,49 +35,10 @@ const PRINTED_KEPT: usize = 40;
 /// How many of the last words of a Rinko that failed are kept.
 const LAST_WORDS_KEPT: usize = 8;
 
-/// A line `rinko test --talk` says (`rinko/src/testing/talk.rs`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum News {
-    Step(String),
-    Tests(Vec<Told>),
-    Mistakes { all: Vec<Mistake>, is_held: bool },
-    Runs { tests: Vec<usize> },
-    Tested(Tested),
-    Ran { broken: usize },
-    Failed(String),
-}
-
-/// A test, as Rinko tells of it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Told {
-    /// Which program it is in: `moon src/lib.rs`.
-    pub program: String,
-    /// `sky::tests::a_star`.
-    pub name: String,
-    pub file: Option<PathBuf>,
-    pub line: Option<u32>,
-    /// Why it runs only when it is asked for.
-    pub ignored: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Tested {
-    test: usize,
-    has_passed: bool,
-    seconds: f32,
-    #[serde(default)]
-    why: Option<String>,
-    #[serde(default)]
-    panic: Option<Panic>,
-    #[serde(default)]
-    printed: String,
-}
-
 /// A test, and how it ended last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Test {
-    pub told: Told,
+    pub told: ShownTest,
     /// `None`: it has not run yet.
     pub ended: Option<Ended>,
 }
@@ -136,19 +97,19 @@ impl Heard for Known {
     }
 
     fn take(&mut self, line: &str) {
-        let Ok(news) = serde_json::from_str::<News>(line) else { return };
+        let Some(news) = of_line(line) else { return };
         match news {
             News::Step(step) => (self.step, self.trouble, self.is_running) = (Some(step), None, false),
             News::Tests(told) => self.take_list(told),
-            News::Mistakes { all, is_held } => (self.mistakes, self.is_held, self.step) = (all, is_held, None),
+            News::Mistakes { mistakes, is_held } => (self.mistakes, self.is_held, self.step) = (mistakes, is_held, None),
             News::Runs { tests } => (self.round, self.ended_count, self.is_running, self.step) = (tests, 0, true, None),
-            News::Tested(tested) => self.take_end(tested),
-            News::Ran { broken } => {
+            News::Tested { test, outcome, seconds } => self.take_end(test, outcome, seconds),
+            News::Ran(summary) => {
                 if !self.is_running {
                     // It ran none.
                     self.round.clear();
                 }
-                (self.broken_count, self.is_running, self.trouble, self.step) = (broken, false, None, None);
+                (self.broken_count, self.is_running, self.trouble, self.step) = (summary.broken, false, None, None);
             }
             News::Failed(why) => self.trouble = Some(why),
         }
@@ -177,9 +138,9 @@ impl Heard for Known {
 impl Known {
     /// Takes in a new list of the tests: one that was there before stays as it
     /// ended.
-    fn take_list(&mut self, told: Vec<Told>) {
+    fn take_list(&mut self, told: Vec<ShownTest>) {
         let mut before: Vec<Test> = std::mem::take(&mut self.tests);
-        let mut ended_before = |told: &Told| {
+        let mut ended_before = |told: &ShownTest| {
             let at: usize = before.iter().position(|test| (&test.told.program, &test.told.name) == (&told.program, &told.name))?;
             // The lists are nearly the same: the next one is likely there too.
             before.swap_remove(at).ended
@@ -188,13 +149,12 @@ impl Known {
         (self.has_list, self.round, self.ended_count, self.step) = (true, Vec::new(), 0, None);
     }
 
-    fn take_end(&mut self, tested: Tested) {
-        let Tested { test, has_passed, seconds, why, panic, printed } = tested;
+    fn take_end(&mut self, test: usize, outcome: Outcome, seconds: f32) {
         let Some(test) = self.tests.get_mut(test) else { return };
         self.ended_count += 1;
-        test.ended = Some(match has_passed {
-            true => Ended::Passed { seconds },
-            false => Ended::Failed { words: words_of(&printed, why.as_deref()), place: panic.map(|panic| (panic.file, panic.line)) },
+        test.ended = Some(match outcome {
+            Outcome::Passed => Ended::Passed { seconds },
+            Outcome::Failed(Failure { why, panic, printed }) => Ended::Failed { words: words_of(&printed, why.as_deref()), place: panic.map(|panic| (panic.file, panic.line)) },
         });
     }
 
@@ -276,12 +236,12 @@ impl LiveTests {
 
     /// Runs every test that is not ignored.
     pub fn run_all(&self) {
-        self.talk.ask(&json!("run_all"));
+        self.talk.ask(&Ask::RunAll);
     }
 
     /// Runs this one, ignored or not, by its place in `Known::tests`.
     pub fn run(&self, test: usize) {
-        self.talk.ask(&json!({ "run": { "tests": [test] } }));
+        self.talk.ask(&Ask::Run { tests: vec![test] });
     }
 
     fn end(&mut self) {
@@ -302,8 +262,8 @@ impl Drop for LiveTests {
 mod tests {
     use super::*;
 
-    const LIST: &str = r#"{"tests":[{"program":"moon src/lib.rs","name":"sky::tests::a_star","file":"C:\\moon\\src\\sky.rs","line":12,"ignored":null},{"program":"moon src/lib.rs","name":"sky::tests::all_stars","file":"C:\\moon\\src\\sky.rs","line":20,"ignored":"slow"},{"program":"moon tests/land.rs","name":"it_lands","file":null,"line":null,"ignored":null}]}"#;
-    const FAILS: &str = r#"{"tested":{"test":0,"has_passed":false,"seconds":0.004,"why":null,"panic":{"message":"3 stars","file":"src/sky.rs","line":14,"calls":[]},"printed":"counts\n\nthread 'sky::tests::a_star' panicked at src/sky.rs:14:9:\n3 stars\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}}"#;
+    const LIST: &str = r#"{"tests":[{"program":"moon src/lib.rs","name":"sky::tests::a_star","place":["C:\\moon\\src\\sky.rs",12],"ignored":null},{"program":"moon src/lib.rs","name":"sky::tests::all_stars","place":["C:\\moon\\src\\sky.rs",20],"ignored":"slow"},{"program":"moon tests/land.rs","name":"it_lands","place":null,"ignored":null}]}"#;
+    const FAILS: &str = r#"{"tested":{"test":0,"seconds":0.004,"outcome":{"failed":{"why":null,"panic":{"message":"3 stars","file":"src/sky.rs","line":14,"calls":[]},"printed":"counts\n\nthread 'sky::tests::a_star' panicked at src/sky.rs:14:9:\n3 stars\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}}}}"#;
     const RAN: &str = r#"{"ran":{"passed":1,"failed":1,"still_failing":0,"broken":0,"ignored":1,"left_alone":0,"made_seconds":2.5,"ran_seconds":0.1}}"#;
 
     fn known(lines: &[&str]) -> Known {
@@ -312,12 +272,11 @@ mod tests {
         known
     }
 
-    /// Every line `rinko/src/testing/talk.rs` writes.
     #[test]
     fn a_round_is_followed_from_its_start_to_its_end() {
         let mut now: Known = known(&[]);
         let mut says: Vec<String> = vec![now.in_words()];
-        for line in [r#"{"step":"building the crates your app uses"}"#, r#"{"step":"reading your app's source"}"#, LIST, r#"{"runs":{"tests":[0,2]}}"#, FAILS, r#"{"tested":{"test":2,"has_passed":true,"seconds":0.25}}"#, RAN] {
+        for line in [r#"{"step":"building the crates your app uses"}"#, r#"{"step":"reading your app's source"}"#, LIST, r#"{"runs":{"tests":[0,2]}}"#, FAILS, r#"{"tested":{"test":2,"outcome":"passed","seconds":0.25}}"#, RAN] {
             now.take(line);
             says.push(now.in_words());
         }
@@ -331,7 +290,7 @@ mod tests {
     /// or one with the same name in another program is.
     #[test]
     fn a_new_list_keeps_how_each_test_ended() {
-        let two = r#"{"tests":[{"program":"moon tests/land.rs","name":"sky::tests::a_star","file":null,"line":null,"ignored":null},{"program":"moon src/lib.rs","name":"sky::tests::a_star","file":null,"line":null,"ignored":null}]}"#;
+        let two = r#"{"tests":[{"program":"moon tests/land.rs","name":"sky::tests::a_star","place":null,"ignored":null},{"program":"moon src/lib.rs","name":"sky::tests::a_star","place":null,"ignored":null}]}"#;
         let now: Known = known(&[LIST, r#"{"runs":{"tests":[0]}}"#, FAILS, RAN, two]);
         assert_eq!(now.tests.iter().map(Test::has_failed).collect::<Vec<bool>>(), [false, true]);
         assert!(now.round.is_empty(), "its numbers are of the list before");
@@ -340,7 +299,7 @@ mod tests {
     #[test]
     fn what_stands_in_the_way_is_said() {
         assert_eq!(known(&[r#"{"tests":[]}"#, RAN]).in_words(), "No tests yet");
-        let mistake = r#"{"file":"src/sky.rs","line":3,"column":1,"text":"no `star`","function":null,"is_limit":false}"#;
+        let mistake = r#"{"file":"src/sky.rs","line":3,"column":1,"text":"no `star`","function":null,"kind":"waits"}"#;
         let held: Known = known(&[LIST, &format!(r#"{{"mistakes":{{"is_held":true,"all":[{mistake}]}}}}"#)]);
         assert_eq!((held.in_words().as_str(), held.mistakes.len()), ("Tests will run once you fix this", 1));
         let broken: Known = known(&[LIST, r#"{"ran":{"passed":0,"failed":0,"still_failing":0,"broken":2,"ignored":1,"left_alone":0,"made_seconds":0.1,"ran_seconds":0.0}}"#]);

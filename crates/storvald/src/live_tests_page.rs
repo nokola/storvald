@@ -9,11 +9,12 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use rinko_talk::Mistake;
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::live_page::{LivePage, PLACE, mistakes_in_markdown, place_in_project};
-use crate::live_run::{LiveRun, Mistake, Said};
+use crate::live_run::{LiveRun, Said};
 use crate::live_tests::{Ended, Known, LiveTests, Test};
 use crate::ui::live_tests_page::{Handler, NAMES, PAGE};
 
@@ -109,7 +110,7 @@ impl LiveTestsPage {
     fn place_of(&self, row: Row) -> Option<(PathBuf, u32)> {
         let run = self.run.borrow();
         let known = run.tests.as_ref()?.known();
-        let of_test = |test: &Test| Some((test.told.file.clone()?, test.told.line.unwrap_or_default()));
+        let of_test = |test: &Test| test.told.place.clone();
         match row {
             Row::Program(_) => None,
             Row::Failed(at) | Row::Test(at) => of_test(known.tests.get(at)?),
@@ -175,7 +176,7 @@ fn item_of(row: Row, known: &Known, run: &LiveRun) -> Item {
 /// What stands behind a test's name: its file, how long it took, why it does
 /// not run by itself.
 fn about(test: &Test, run: &LiveRun) -> String {
-    let mut parts: Vec<String> = test.told.file.iter().map(|file| place_in_project(&run.on_disk, file).1).collect();
+    let mut parts: Vec<String> = test.told.place.iter().map(|(file, _)| place_in_project(&run.on_disk, file).1).collect();
     if let Some(Ended::Passed { seconds }) = &test.ended {
         parts.push(if *seconds < 1.0 { format!("{:.0} ms", seconds * 1000.0) } else { format!("{seconds:.1} s") });
     }

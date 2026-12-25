@@ -204,7 +204,7 @@ impl<'db> Looker<'_, 'db> {
     /// they are. What is behind an address can change, but not where it is.
     fn is_lasting(&self, place: &Place<'db>) -> bool {
         let deref_count: usize = place.path.iter().filter(|part| **part == Part::Deref).count();
-        self.about[place.local.0 as usize].has_one_value() && deref_count <= 1 && visit::indexes_in(place).next().is_none()
+        self.about[place.local.0 as usize].keeps_its_value() && deref_count <= 1 && visit::indexes_in(place).next().is_none()
     }
 
     fn has_lasting_address(&self, place: &Place<'db>) -> bool {

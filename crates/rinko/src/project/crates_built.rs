@@ -7,6 +7,8 @@ use std::process::{Command, Output};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
+use rinko_talk::BUILDS_THE_CRATES;
+
 use super::answers::Answers;
 use super::crates::Crates;
 use super::metadata::{self, CargoSaid, Metadata, Options};
@@ -28,8 +30,6 @@ pub struct CratesBuilt<P = Prepared> {
 }
 
 const CHECKS_THE_CRATES: &str = "checking which crates your app uses";
-/// The step that takes long. Storvald knows it by these words.
-const BUILDS_THE_CRATES: &str = "building the crates your app uses";
 
 /// Builds what `CratesBuilt::make` builds, and keeps what it asks, for the next
 /// start. Nobody has said yet that the project is to run: none of its own code
@@ -123,7 +123,7 @@ impl<P> CratesBuilt<P> {
                         on_step(Opening::Cargo(news));
                     }
                 };
-                let build_folder = BuildFolder::of_user(&tells)?;
+                let build_folder = options.build_folder(&tells)?;
                 on_step(Opening::Step(BUILDS_THE_CRATES));
                 let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &build_folder)?;
                 let prepared: P = prepare(&metadata, &player, &build_folder)?;

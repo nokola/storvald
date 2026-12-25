@@ -128,10 +128,14 @@ pub fn any_in<'db>(of: impl TypeVisitable<DbInterner<'db>>, is_it: &mut dyn FnMu
 }
 
 impl<'db> World<'db> {
-    /// Whether the type names one of the project's own, or a future: that can
-    /// have any inside.
+    /// Whether the type names one of the project's own, a `dyn` type of one of its
+    /// traits, or a future: that can have any inside.
     pub fn names_live_type(&self, ty: Ty<'db>) -> bool {
-        any_in(ty, &mut |part| self.is_live_adt(part) || matches!(part.kind(), TyKind::Coroutine(..)))
+        any_in(ty, &mut |part| match part.kind() {
+            TyKind::Coroutine(..) => true,
+            TyKind::Dynamic(..) => self.principal(part).is_some_and(|of| self.is_live(of.def_id.0.krate(self.db))),
+            _ => self.is_live_adt(part),
+        })
     }
 
     pub fn mentions(&self, instance: &Instance<'db>) -> Mentions {
