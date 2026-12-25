@@ -18,8 +18,9 @@ use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 use rustc_type_ir::{ClauseKind, ExistentialPredicate, TypeSuperVisitable, TypeVisitable, TypeVisitor};
 
 use super::{Used, UsedItem};
-use crate::world::{BodyKey, Instance, What, World};
+use crate::refusal::caught;
 use crate::steps::{Built, ConstBody};
+use crate::world::{BodyKey, Instance, What, World};
 
 fn is_unknown_use(one: &DefDiagnostic) -> bool {
     matches!(one.kind, DefDiagnosticKind::UnresolvedImport { .. } | DefDiagnosticKind::UnresolvedExternCrate { .. })
@@ -49,13 +50,23 @@ impl<'db> UseOf<'_, 'db> {
     /// not told.
     pub fn found(mut self) -> Used {
         while let Some(item) = self.new.pop() {
-            self.what_it_names(item);
+            self.unless_gone(|it| it.what_it_names(item));
         }
-        let is_foreign = |item: &UsedItem| !self.world.is_live(item.krate(self.world.db));
+        // What is gone was the project's own.
+        let is_foreign = |item: &UsedItem| caught(|| Ok(!self.world.is_live(item.krate(self.world.db)))).unwrap_or(false);
         let mut found: Used = self.found;
         found.items.retain(is_foreign);
         found.unsure.retain(is_foreign);
         found
+    }
+
+    /// Passes over what is gone from the source: old code that runs on still names
+    /// it, and rust-analyzer panics about it.
+    fn unless_gone(&mut self, look: impl FnOnce(&mut Self)) {
+        _ = caught(|| {
+            look(self);
+            Ok(())
+        });
     }
 
     /// The code has a value of this type.
@@ -63,14 +74,16 @@ impl<'db> UseOf<'_, 'db> {
     /// All types that such a value is made of count too: without any of them its
     /// size could not be told.
     pub fn value(&mut self, ty: Ty<'db>) {
-        self.memory_of(ty);
+        self.unless_gone(|it| it.memory_of(ty));
     }
 
     /// `built`: the steps of `of`.
     pub fn body(&mut self, of: BodyKey<'db>, built: &Built<'db>) {
-        self.names_in_body(of);
         let steps = std::iter::once(&built.steps).chain(&built.promoted).chain(built.coroutine.as_ref().map(|one| &one.at_drop));
-        steps.flat_map(|steps| &steps.locals).for_each(|local| _ = self.visit_ty(local.ty));
+        self.unless_gone(|it| {
+            it.names_in_body(of);
+            steps.flat_map(|steps| &steps.locals).for_each(|local| _ = it.visit_ty(local.ty));
+        });
     }
 
     /// As `body`, for one that stays the same as long as the project is open.
@@ -91,6 +104,10 @@ impl<'db> UseOf<'_, 'db> {
 
     /// The code calls it, or links to it.
     pub fn instance(&mut self, instance: &Instance<'db>) {
+        self.unless_gone(|it| it.names_in_instance(instance));
+    }
+
+    fn names_in_instance(&mut self, instance: &Instance<'db>) {
         _ = instance.args.visit_with(self);
         match instance.what {
             What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::PutInPlace(ty) | What::Clone(ty) => _ = self.visit_ty(ty),

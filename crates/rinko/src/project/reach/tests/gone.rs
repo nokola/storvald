@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use super::super::super::made::{KeptInstance, in_round};
 use super::{Edited, Options, Project, Update, folder_with};
+use crate::world::{UseOf, Used, World};
 
 /// Each item that goes is between `/*<` and `/*>*/`, after what it is and its name.
 const PROGRAM: &str = "mod far;
@@ -103,5 +105,26 @@ fn a_constant_that_never_had_a_value_is_gone() {
     assert!(matches!(first.as_slice(), [(file, 1, text)] if file == "list.rs" && text.starts_with("there is no file")), "{first:?}");
     project.set_text(&folder.join("src/list.rs"), "\n".to_string());
     assert_eq!(told(project.update()), [("main.rs".to_string(), 2, "no such value in this scope: `SUN`".to_string())]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when Rinko panics over code from before that names what is gone, while it
+/// looks which crates the program needs.
+#[test]
+fn what_code_goes_by_is_told_without_what_is_gone() {
+    let folder: PathBuf = folder_with("reach-gone-use", PROGRAM);
+    std::fs::write(folder.join("src/far.rs"), FAR).unwrap();
+    let mut edited = Edited::open(&folder);
+    let old: Vec<KeptInstance> = edited.project.made.all().map(|(id, _)| edited.project.made.instances.lock().unwrap().get(id)).collect();
+    let files: Vec<(PathBuf, String)> = edited.texts.iter().map(|(path, _)| (path.clone(), "fn main() {}\n".to_string())).collect();
+    edited.set(&files);
+    let count: usize = edited.project.sources.in_world(|world: &World<'_>| {
+        let nothing = Used::default();
+        let mut use_of: UseOf<'_, '_> = world.use_of(&nothing);
+        old.iter().for_each(|one| use_of.instance(&in_round(*one)));
+        use_of.found().items.len()
+    });
+    // What the crates of others have is still told.
+    assert!(count > 0);
     std::fs::remove_dir_all(&folder).unwrap();
 }
