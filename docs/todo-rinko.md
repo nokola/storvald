@@ -1195,6 +1195,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          Later that day: four new crates, `mbe`, `hir-expand`, `test-fixture` and
          `hir-def`, so eleven in all. One command publishes them in the right order,
          `python3 rinko/publish.py` in the fork; then four trusted publishers.
+         HANDED OVER 2026-12-25 13:07: the commits are in `target/w6/ra` (HEAD
+         `d4c0bf9068`), tried with `--dry-run`. The user pushes and publishes. Then by
+         Claude: lay `target/w2/fork_0.373.1.patch`, `cargo build` for `Cargo.lock`, all
+         tests, push, the two clean-ups below, a release for the user, 0.7.2.
+         Until then a crate's code that rust-analyzer reads wrong is refused, not run
+         with a wrong value (`Refusal::fault`). SHIPPED 2026-12-25.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
          with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
@@ -1224,6 +1230,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   commits saved into a Storvald that runs live.
   - One command each in the repository (w2 the first two, w1 the third), then one
     workflow with a job each: once a week and by a button.
+  - The commits: 20, not 40. Only 22 change Storvald's own source since it runs live
+    in itself, and before that a copy can't. An ignored test, for Windows, some 72
+    minutes for 22 on this PC with the crates built:
+    `REPLAY_COMMITS=20 cargo test -p storvald --no-default-features --test live -- replay --include-ignored --nocapture`.
+    Found with it 2026-12-25: in three commits Rinko panics while the commit is half
+    saved ("Can't find ast id", "ModuleId not found in ModulesMap"); the app runs on
+    and the commit goes in at its end. Rinko's own to fix. In work (w1).
   - What does not pass today is a list with reasons in the repository. A run is red
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the
