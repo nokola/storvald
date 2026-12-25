@@ -1991,6 +1991,10 @@ ideas, and what the code says:
     Nothing to repair. The run of `a27a73a7` after it has the megabyte of code
     at -0.32 % again, and is red for a dock's drop at +0.24 %, no code of that
     push either.
+  - RED 2026-12-24, GitHub's run of `a8787424` (Pick on the running app):
+    `leave_and_come_back` +0.21 % (233 instructions), `slide_frame` +0.23 % (7).
+    `open_code_page` and `color_code` fell by 0.04 and 0.07 %. By where things
+    lie: the push moved `BoxLines` out of the preview into `turbodot`.
 
 Crates and programs looked at on 2026-12-09 for PF3 and PF8. Filled in
 from the survey of that day; a row says what was read, not what was

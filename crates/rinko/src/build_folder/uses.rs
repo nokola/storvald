@@ -157,8 +157,17 @@ mod tests {
         folder.tidy(now).unwrap();
         assert_eq!((left(), folder.size_bytes()), (vec![true; 5], None), "another builds in it");
         drop(other);
-        folder.tidy(now).unwrap();
-        assert_eq!(left(), [true, false, false, true, true]);
+        // On Linux a process that another test starts just now has the lock too,
+        // for a moment: it is a copy of this one until its own program runs.
+        let tidy_until = |at: SystemTime, expected: [bool; 5]| {
+            let is_done = |_: &u32| {
+                std::thread::sleep(Duration::from_millis(20));
+                folder.tidy(at).unwrap();
+                left() == expected
+            };
+            assert!((0..200).any(|turn| is_done(&turn)), "{:?} for {expected:?}", left());
+        };
+        tidy_until(now, [true, false, false, true, true]);
         assert!(!path.join(TRASH).exists() && !path.join(USES).join("other").exists());
         assert!(folder.size_bytes().is_some_and(|size| size >= 15), "{:?}", folder.size_bytes());
 
@@ -166,8 +175,7 @@ mod tests {
         fs::File::options().write(true).open(path.join(SIZE)).unwrap().set_modified(now).unwrap();
         folder.tidy(now + DAY / 2).unwrap();
         assert!(left()[0], "looks once a day");
-        folder.tidy(now + 2 * DAY).unwrap();
-        assert_eq!(left(), [false, false, false, true, true]);
+        tidy_until(now + 2 * DAY, [false, false, false, true, true]);
         fs::remove_dir_all(&path).unwrap();
     }
 }
