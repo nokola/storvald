@@ -2,7 +2,7 @@
 //! runs, at each save of a Rust file.
 //!
 //! ```text
-//!   Storvald                                rinko run --talk <folder>
+//!   Storvald                                Rinko: `run --talk <folder>`
 //!   LiveRun  -- "start_again", "stop" -->   starts the program, changes it,
 //!            -- {"set_text":{…}} ------->   shows a page as it is typed,
 //!            -- {"ask":{…}} ------------>   asks it what is at a place,
@@ -15,7 +15,6 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -26,18 +25,14 @@ use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
 
 use crate::AppState;
-use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
-use crate::live_program::LiveProgram;
+use crate::claude_code::as_on_disk;
+use crate::live_program::{LiveProgram, rinko_command};
 use crate::live_tests::LiveTests;
-use crate::own_build::path_with_rust;
 use crate::rinko_talk::{Heard, Pipes, Talk};
 use crate::ui::live_page::NAMES;
 
 /// How many lines of what is printed are kept, the last ones.
 const LINES_KEPT: usize = 1000;
-
-/// The step before Rinko's own: it comes from GitHub (`kept_rinko`).
-pub const GETS_RINKO: &str = "downloading Rinko";
 
 /// The step of Rinko that takes long, in its own words.
 pub const BUILDS_THE_CRATES: &str = "building the crates your app uses";
@@ -348,12 +343,10 @@ impl LiveRun {
         self.talk.tell(|_| {});
     }
 
-    /// Says what it waits for: `step`, in words as Rinko's own, or Rust.
-    pub fn says_it_waits(&self, step: &str, needs_rust: bool) {
-        let now: Stage = Stage::Prepares(step.to_string());
-        let is_new = |said: &Said| (&said.stage, said.needs_rust) != (&now, needs_rust);
-        if is_new(&self.said()) {
-            self.talk.tell(|said| (said.stage, said.needs_rust) = (now, needs_rust));
+    /// Says that it waits for Rust.
+    pub fn waits_for_rust(&self) {
+        if !self.said().needs_rust {
+            self.talk.tell(|said| said.needs_rust = true);
         }
     }
 
@@ -367,17 +360,13 @@ impl LiveRun {
         }
         match start_rinko(&mut self.app, &rinko, program, version, &self.waker) {
             Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
-            Err(why) => self.fail(&why, ""),
+            Err(why) => self.fail(&why),
         }
     }
 
-    /// Ends it before it began. `why`: in words for the person; `detail`: what
-    /// exactly went wrong, for the output.
-    pub fn fail(&self, why: &str, detail: &str) {
-        self.talk.tell(|said| {
-            (said.stage, said.needs_rust, said.trouble) = (Stage::Over, false, Some(why.to_string()));
-            detail.lines().for_each(|line| said.keep_line(line.to_string()));
-        });
+    /// Ends it before it began. `why`: in words for the person.
+    pub fn fail(&self, why: &str) {
+        self.talk.tell(|said| (said.stage, said.needs_rust, said.trouble) = (Stage::Over, false, Some(why.to_string())));
     }
 
     pub fn said(&self) -> MutexGuard<'_, Said> {
@@ -500,13 +489,8 @@ impl LiveRun {
 /// before.
 fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version: u64, waker: &Waker) -> Result<Arc<Talk<Said>>, String> {
     let folder: PathBuf = as_on_disk(&program.folder);
-    let args: Vec<String> = ["run", "--talk", &folder.display().to_string(), "--bin", &program.name].map(str::to_string).to_vec();
-    let mut command: Command = ProgramStart { program: rinko.to_path_buf(), args, folder, left_out: left_out_of(own_variables()) }.command();
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if let Some(path) = path_with_rust() {
-        command.env("PATH", path);
-    }
-    app.start(command, waker.clone())?;
+    let words: [&str; 5] = ["run", "--talk", &folder.display().to_string(), "--bin", &program.name];
+    app.start(rinko_command(rinko, &words, folder), waker.clone())?;
     let guest: &mut Guest = app.guest_mut().ok_or("the program was not started")?;
     let pipes = Pipes { stdin: guest.take_stdin(), stdout: guest.take_stdout(), stderr: guest.take_stderr() };
     Talk::start(pipes, version, waker.clone()).map_err(|why| why.to_string())

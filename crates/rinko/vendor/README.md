@@ -1,8 +1,8 @@
 # `ra_ap_hir_ty`, with three changes
 
 rust-analyzer's crate that works out types, version 0.0.373 as crates.io has
-it, and `ra_ap_hir_ty.patch`. `[patch.crates-io]` in `../Cargo.toml` puts it in
-the place of crates.io's.
+it, and `ra_ap_hir_ty.patch`. `[patch.crates-io]` in `../Cargo.toml` and
+in the repository's puts it in the place of crates.io's.
 
 The changes are marked `RINKO` in its source:
 

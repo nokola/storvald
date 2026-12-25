@@ -1,8 +1,5 @@
 //! gogo's error catalog and TurboDot's asset error catalog against the
 //! copies the program carries.
-//!
-//! Not in the crates.io package (`exclude` in Cargo.toml): it reads
-//! `docs/` at the top of the repository, which a package does not carry.
 
 use std::path::PathBuf;
 

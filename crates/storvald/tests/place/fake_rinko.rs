@@ -1,7 +1,7 @@
 //! A stand-in for Rinko, which a test builds with `rustc` alone and has say what
 //! it wants (`FakeRinko`).
 //!
-//! It is called as Rinko is: `run --talk <folder> --bin <name>`. Beside the
+//! It is called as Rinko is: `rinko run --talk <folder> --bin <name>`. Beside the
 //! project's folder lie the files it talks with the test through, for
 //! `test --talk <folder>` with `tests` in place of `rinko` in their names:
 //!
@@ -10,7 +10,7 @@
 //!   `!runs <file>` start that program, as Rinko starts the project's.
 //!   `!connects <version>` is a program of the project's that says it was built
 //!   with that version of `turbodot::inside`.
-//! - `rinko-hears.txt`: what it was started with, what it is told, and `end`
+//! - `rinko-hears.txt`: what it was started with after `rinko`, what it is told, and `end`
 //!   when it is told no more.
 
 use std::io::{BufRead, Write};
@@ -20,7 +20,7 @@ use std::process::{Child, Command};
 use std::time::Duration;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(2).collect();
     let folder: PathBuf = PathBuf::from(&args[2]);
     let name: &str = if args[0] == "test" { "tests" } else { "rinko" };
     let [says, hears]: [PathBuf; 2] = ["says", "hears"].map(|what| folder.with_file_name(format!("{name}-{what}.txt")));

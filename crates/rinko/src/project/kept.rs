@@ -11,7 +11,7 @@ use rinko_player::encode::{Encoded, bytes_from_message, message_from_bytes};
 
 use super::files;
 use super::metadata::Options;
-use crate::written::{Stamp, number_of};
+use crate::written::number_of;
 
 /// What was kept as `kind` for these options. Looked for without asking cargo,
 /// which takes a second.
@@ -67,14 +67,16 @@ pub fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// This Rinko, how it was asked, and what cargo and rustc go by that no file
-/// says.
+/// What this Rinko is made of (`build.rs`), how it was asked, and what cargo and
+/// rustc go by that no file says.
+///
+/// Not the time of its program file: Storvald, which has Rinko in it, is built
+/// anew many times a day.
 pub fn maker_of(options: &Options) -> u64 {
     const NAMES: [&str; 8] = ["CARGO_BUILD_", "CARGO_ENCODED_RUSTFLAGS", "CARGO_HOME", "CARGO_PROFILE_", "CARGO_TARGET_", "RUSTC", "RUSTFLAGS", "RUSTUP_TOOLCHAIN"];
     let mut environment: Vec<(String, String)> = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).filter(|(name, _)| NAMES.iter().any(|start| name.starts_with(start))).collect();
     environment.sort_unstable();
-    let rinko: Option<Stamp> = std::env::current_exe().ok().and_then(|rinko| Stamp::of(&rinko));
-    number_of(&(rinko, asked(options), environment))
+    number_of(&(env!("RINKO_MADE_OF"), asked(options), environment))
 }
 
 fn asked(options: &Options) -> u64 {

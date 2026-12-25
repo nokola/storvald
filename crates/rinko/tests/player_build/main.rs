@@ -182,7 +182,7 @@ fn code_of(built: &PlayerBuilt) -> i32 {
 #[test]
 fn a_crate_can_run_the_program() {
     let mut plan: PlayerPlan = plan_with_runner("own_run");
-    let lock: String = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
+    let lock: String = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock")).unwrap();
     let own_line: String = lock[lock.find("name = \"rinko-player\"\n").unwrap()..].lines().take(2).collect::<Vec<&str>>().join("\n");
     let old_lock: PathBuf = crates_of(&plan).join("Cargo.lock");
     std::fs::write(&old_lock, lock.replace(&own_line, "name = \"rinko-player\"\nversion = \"0.0.9\"")).unwrap();

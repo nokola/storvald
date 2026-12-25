@@ -15,8 +15,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live**, under **Working on** in a Rust project, runs its program, and
   changes it while it runs: save a file, and it goes on with the new code and the
   values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
-  pane, any other program beside Storvald. The first press gets Rinko, the
-  part that does it: 13 MB, once. A mistake's file opens beside your
+  pane, any other program beside Storvald. A mistake's file opens beside your
   app, and the pane says why the app had to start again. Add a case to an enum,
   and your app runs on while the pane names the lines that still need code for
   that case. Go to another branch,

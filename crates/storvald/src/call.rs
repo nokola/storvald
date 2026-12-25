@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use crate::key_folder::{self, KEY_FOLDER};
-use crate::live_program::{LIVE, LIVE_USAGE};
+use crate::live_program::{LIVE, LIVE_USAGE, RINKO};
 use crate::page_commands::{CHECK_PAGES, DRAW_PAGE, DRAW_USAGE, DrawPage};
 
 /// The command Claude Code runs at a session's start (`sessions`).
@@ -32,6 +32,9 @@ pub enum Call {
     DrawPage(DrawPage),
     /// `live <words>`: ask the program that runs live in this folder.
     Live(Vec<String>),
+    /// `rinko <words>`, of a program that has no Rinko in it: one that has does
+    /// what they say before it comes here.
+    Rinko,
     /// `key-folder [<folder>]`: say where the person keeps their signing keys,
     /// or keep that folder for them (`key_folder`).
     KeyFolder(Option<PathBuf>),
@@ -59,6 +62,7 @@ impl Call {
             [name, words @ ..] if name == DRAW_PAGE => return DrawPage::parse(words).map_or_else(|why| Call::Misused(format!("{why}\n{DRAW_USAGE}")), Call::DrawPage),
             [name] if name == LIVE => return Call::Misused(format!("ask for something\n{LIVE_USAGE}")),
             [name, words @ ..] if name == LIVE => return Call::Live(words.to_vec()),
+            [name, ..] if name == RINKO => return Call::Rinko,
             [name] if name == KEY_FOLDER => return Call::KeyFolder(None),
             [name, folder] if name == KEY_FOLDER => return Call::KeyFolder(Some(PathBuf::from(folder))),
             [name, ..] if name == KEY_FOLDER => return Call::Misused(format!("put quotes around the folder\n{}", key_folder::USAGE)),

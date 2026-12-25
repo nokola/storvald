@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use rinko_player::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer};
 
 use crate::ask::Door;
+use crate::memory;
 use crate::player::{self, Player, Said};
 use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, Mistake, NewCrates, Opening, Options, Project, Start, Update, Values};
 use crate::refusal::caught;
@@ -113,7 +114,8 @@ pub enum Ask {
 pub struct Settings {
     pub options: Options,
     pub program_args: Vec<String>,
-    /// A program that starts with `project::skip_checks`: `rinko` itself.
+    /// A program that starts with `project::skip_checks`: `rinko` itself. The
+    /// project's program finds it in `player::RINKO`.
     pub skipper: Option<PathBuf>,
     /// The process ends with the session: what Rinko knows about the project,
     /// a few GB, is left to the system. To free it piece by piece takes many
@@ -188,13 +190,6 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         mem::forget(session.project);
     }
     code
-}
-
-/// Gives the system what was freed. Needed because the allocator holds on to
-/// it, hundreds of MB after a first round, and gives nothing back while the
-/// program waits.
-pub(crate) fn give_memory_back() {
-    mimalloc::collect(true);
 }
 
 /// In the number of an ask the program gets: it is a question (`Ask::Question`),
@@ -392,6 +387,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         self.after_panic = AfterPanic::NoPanic;
         let (number, events) = (self.player_count, self.events.clone());
         let mut command = player::command(start.player(), &self.settings.options.folder, &self.settings.program_args);
+        command.envs(self.settings.skipper.iter().map(|rinko| (player::RINKO, rinko)));
         if self.settings.reads_output {
             command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         }
@@ -454,7 +450,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             None => {
                 self.keep();
                 self.tidy();
-                give_memory_back();
+                memory::give_back();
                 self.read_left_out(true);
             }
         }

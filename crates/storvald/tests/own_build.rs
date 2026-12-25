@@ -11,14 +11,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use place::releases::{RinkoReleases, serve};
+use place::releases::serve;
 use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
 use storvald::home_page::HomePage;
 use storvald::own_build::Built;
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{file_page, settings_page, what_changed_page};
-use storvald::kept_rinko::KeptRinko;
 use storvald::update::{OwnProgram, Releases};
 use turbodot::updates::ProgramFile;
 use storvald::what_changed_page::WhatChangedPage;
@@ -629,34 +628,6 @@ fn a_new_version_says_what_changed() {
     program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
     frame(&mut program);
     assert!(!shows(&program, SHELL.update) && !shows(&program, SHELL.what_changed) && program.app().update_check.is_none());
-}
-
-/// A person who builds Storvald from its sources gets a newer Rinko all the
-/// same, once they have one from GitHub, and never a Storvald.
-///
-/// Red when their Rinko grows old, one who never ran anything live downloads
-/// one, or their own Storvald is replaced.
-#[test]
-fn a_newer_rinko_comes_with_a_local_build_too() {
-    let (release, releases): (RinkoReleases, Releases) = RinkoReleases::start();
-    release.publish(13, b"thirteen");
-    let mut place: Place = Place::new("rinko_newer", &[]);
-    place.own_program = Some(Arc::new(StandInBuild::default()));
-    place.releases = Some(releases);
-    let mut program: Program<AppState> = place.start();
-    program.app_mut().look_for_updates(true);
-    assert!(program.app().update_check.is_none(), "nothing from GitHub is in use");
-
-    let of_12: PathBuf = place.data.join("rinko").join("12").join(storvald::kept_rinko::PROGRAM);
-    std::fs::create_dir_all(of_12.parent().expect("a folder")).and_then(|()| std::fs::write(&of_12, "twelve")).expect("the file can be written");
-    program.app_mut().look_for_updates(true);
-    let kept: KeptRinko = KeptRinko::in_data(&place.data);
-    until(&mut program, |_| kept.newest().is_some_and(|(version, _)| version == 13));
-    assert_eq!(release.asked().len(), 3, "the numbers, the list, the zip");
-    assert!(of_12.is_file(), "a program may run with it");
-    assert!(!shows(&program, SHELL.update));
-    program.app_mut().set_updates_from(UpdatesFrom::Off).expect("the settings can be written");
-    assert!(program.app().update_check.is_none());
 }
 
 /// A project that is not Storvald's sources builds nothing.

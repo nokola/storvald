@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use storvald::claude_code::{LiveSession, ProgramStart, RunsIn};
 use storvald::conversations::folder_of_project;
-use storvald::kept_rinko::KeptRinko;
+use storvald::live_program::RinkoPlaces;
 use storvald::needed::Needed;
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, Programs};
 use storvald::project_page::ProjectPage;
@@ -289,8 +289,8 @@ impl Programs for StandIn {
         self.has_claude.then(|| PathBuf::from("claude"))
     }
 
-    fn rinko(&self, _own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
-        self.rinko.lock().unwrap().clone().or_else(|| Some(KeptRinko::in_data(data?).newest()?.1))
+    fn rinko(&self, _places: RinkoPlaces<'_>) -> Option<PathBuf> {
+        self.rinko.lock().unwrap().clone()
     }
 
     fn sessions(&self) -> Result<Vec<LiveSession>, String> {

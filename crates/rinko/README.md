@@ -2,7 +2,7 @@
 
 Save a Rust file, and the program that is running goes on with the new code: same window, same values, no build.
 
-In Storvald, press **Run live**. For a terminal, download `rinko-<number>-<your system>.zip` from [Storvald's releases](https://github.com/nokola/storvald/releases), or build it:
+In Storvald, press **Run live**. In a terminal, `storvald rinko run` does the same as `rinko run` below. For Rinko alone:
 
 ```
 cargo build --release --manifest-path crates/rinko/Cargo.toml
@@ -33,6 +33,8 @@ Your own packages, those of the workspace and of `path` dependencies, take about
 [package.metadata.rinko]
 compiled = ["my-physics"]
 ```
+
+`default-features = false` there leaves your program's default features out while it runs live.
 
 The other crates are built once for all your projects, in one folder: `rinko --help` says where it is and how large. Rinko deletes what no project used for 30 days, and you can delete the folder at any time. `RINKO_BUILD` names another one; on Windows, give it a short path.
 

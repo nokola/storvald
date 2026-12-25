@@ -1,8 +1,5 @@
 //! The docs of gogo that the program carries against the files they are made
 //! of: the cards and the cookbook.
-//!
-//! Not in the crates.io package (`exclude` in Cargo.toml): it reads `docs/` at
-//! the top of the repository, which a package does not carry.
 
 use std::path::{Path, PathBuf};
 
@@ -63,8 +60,8 @@ fn answers(cookbook: &str) -> Vec<(String, String)> {
 /// `docs/COOKBOOK.md`, one after the other. To write it again after one
 /// changed, run this test with `STORVALD_WRITE_DOCS=1` set.
 ///
-/// Needed because a crates.io package has no `docs/`: the program carries a
-/// copy. The docs beside a file would else say what a card said once.
+/// Needed because the program carries this copy: the docs beside a file would
+/// else say what a card said once.
 #[test]
 fn the_carried_docs_are_the_cards_and_the_cookbook() {
     let own: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));

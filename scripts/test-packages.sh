@@ -20,8 +20,10 @@ version_of() {
     cargo pkgid -p "$1" | sed 's/.*[#@]//'
 }
 
-# Not Rinko: a workspace of its own, which goes to nobody yet.
-names=$(for dir in crates/*/; do basename "$dir"; done | grep -vx rinko)
+# Not those that go to nobody.
+names=$(for dir in crates/*/; do
+    grep -q '^publish = false' "$dir/Cargo.toml" || basename "$dir"
+done)
 
 packages=""
 for name in $names; do

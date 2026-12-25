@@ -74,6 +74,7 @@ pub use find_tests::{ShouldPanic, Test};
 pub use last::{Last, Start};
 pub use left_out::LeftOutWork;
 pub use made::HeldCode;
+pub use manifest::cargo_args_of;
 pub use metadata::{Options, Purpose};
 pub use mistakes::{Mistake, MistakeKind};
 pub use scripts::skip_checks;

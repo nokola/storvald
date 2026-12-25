@@ -3,7 +3,7 @@
 //! changed.
 //!
 //! ```text
-//!   Storvald                                    rinko test --talk <folder>
+//!   Storvald                                    Rinko: `test --talk <folder>`
 //!   LiveTests  -- "run_all", {"run":…} ----->   runs them
 //!     Known    <-- {"tested":{…}} -----------   says how each ended, a line each
 //! ```
@@ -15,17 +15,17 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Deserialize;
 use serde_json::json;
 use turbodot::Waker;
 
-use crate::claude_code::{ProgramStart, as_on_disk, left_out_of, own_variables};
-use crate::live_program::LiveProgram;
+use crate::claude_code::as_on_disk;
+use crate::live_program::{LiveProgram, rinko_command};
 use crate::live_run::{BUILDS_THE_CRATES, Mistake, Panic, step_in_words};
-use crate::own_build::{at_low_priority, end_behind, path_with_rust};
+use crate::own_build::{at_low_priority, end_behind};
 use crate::rinko_talk::{Heard, Pipes, Talk};
 
 /// How many lines of what a failed test printed are kept, the last ones: a
@@ -311,14 +311,9 @@ impl LiveTests {
         }
         self.end();
         let folder: PathBuf = as_on_disk(&program.folder);
-        let args: Vec<String> = ["test", "--talk", &folder.display().to_string()].map(str::to_string).to_vec();
-        let mut command: Command = ProgramStart { program: rinko.to_path_buf(), args, folder, left_out: left_out_of(own_variables()) }.command();
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut command: Command = rinko_command(rinko, &["test", "--talk", &folder.display().to_string()], folder);
         // The program that runs comes first, a game above all.
         at_low_priority(&mut command);
-        if let Some(path) = path_with_rust() {
-            command.env("PATH", path);
-        }
         let version: u64 = self.known().version;
         self.talk = Talk::waiting(version, self.waker.clone());
         self.rinko = Some(RinkoProcess::start(command, self.talk.clone()));

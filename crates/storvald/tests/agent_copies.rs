@@ -1,9 +1,5 @@
 //! The skills an agent reads in this repository against the ones the
 //! program carries.
-//!
-//! Not in the crates.io package (`exclude` in Cargo.toml): it reads
-//! `.claude/skills` at the top of the repository, which a package does not
-//! carry.
 
 use std::path::PathBuf;
 

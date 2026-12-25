@@ -6,9 +6,7 @@
 # crates/turbodot/src/updates/check.rs, docs/todo-updates.md/UP2, UP9):
 # `latest.version.txt`, the newest numbers, and `latest.jsonl`, the signed
 # list of the zips, with the rules and skills. `CHANGELOG.md` goes in too,
-# and its section for this version is the release's text on GitHub. The
-# Rinkos of the release before, which scripts/publish-rinko.sh put there, come
-# along as they are.
+# and its section for this version is the release's text on GitHub.
 #
 # Run by .github/workflows/test.yml once every test passed. Needs `gh`,
 # `openssl` 3, `python3`, GH_TOKEN, and the signing key in STORVALD_UPDATE_KEY
@@ -27,7 +25,7 @@ build=$2
 run() {
     if ! output=$("$@" 2>&1); then
         printf '%s\n' "$output"
-        echo "::error::$1 $2 $3 failed: $(printf '%s' "$output" | tail -n 5 | tr '\n' ' ')"
+        echo "::error::$1 $2 ${3:-} failed: $(printf '%s' "$output" | tail -n 5 | tr '\n' ' ')"
         exit 1
     fi
     printf '%s\n' "$output"
@@ -39,7 +37,7 @@ if [ -z "${STORVALD_UPDATE_KEY:-}" ]; then
 fi
 
 # The release this one replaces: with none yet, both files are missing. Any
-# other reason stops here: a list made without the one before has no Rinko.
+# other reason stops here: this could be older than what is there.
 before=$(mktemp -d)
 if why=$(gh release view "$release" 2>&1); then
     run gh release download "$release" --pattern latest.version.txt --pattern latest.jsonl --dir "$before"
@@ -53,16 +51,12 @@ if [ -n "$published" ] && [ "$published" -ge "$build" ]; then
     exit 0
 fi
 
-run sh scripts/zip-programs.sh storvald storvald
+run sh scripts/zip-programs.sh
 if ! system_version=$(sh scripts/system-version.sh 2>&1); then
     echo "::error::$system_version"
     exit 1
 fi
 run python3 scripts/release-list.py program dist "$before/latest.jsonl" "$build" "$GITHUB_SHA" "$system_version"
-# Before the old release is deleted, with its zips in it.
-for zip in $(python3 scripts/release-list.py rinko-zips dist); do
-    run gh release download "$release" --pattern "$zip" --dir dist
-done
 run python3 scripts/release-list.py check dist
 run sh scripts/sign.sh dist/latest.jsonl
 run python3 scripts/release-list.py notes dist notes.md \

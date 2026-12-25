@@ -1,20 +1,21 @@
 [package]
 name = "storvald"
 description = "Storvald: an AI-first creative environment for unslop games and apps. In development: this version is the `storvald` command with one window: a Home menu, and a tab for each open project."
-keywords = ["gamedev", "ai", "agent", "ide", "tooling"]
-categories = ["development-tools", "game-development"]
-readme = "../../README.md"
-# These tests read `.claude/skills`, `docs/` and `templates/` at the top of the
-# repository, which a crates.io package does not carry, so they stay out
-# of the package (`scripts/test-packages.sh` checks that `cargo test`
-# passes on it).
-exclude = ["tests/agent_copies.rs", "tests/changelog.rs", "tests/error_catalog_copy.rs", "tests/gogo_docs_copy.rs", "tests/templates.rs"]
+# People get the program from GitHub's releases.
+publish = false
 version.workspace = true
 edition.workspace = true
 # The workspace's license, and the SIL Open Font License of Roboto Mono,
 # which this package carries (`assets/`, its `OFL.txt` beside it).
 license = "(MIT OR Apache-2.0) AND OFL-1.1"
 repository.workspace = true
+
+# Rinko, which runs a project live, is in the program: one file has all that
+# Storvald needs, and the two always fit each other. Its crates take minutes to
+# build, so a build for a test leaves it out: `--no-default-features`.
+[features]
+default = ["rinko"]
+rinko = ["dep:rinko"]
 
 [dependencies]
 # Reads what the program in a terminal writes into a grid of letters
@@ -33,6 +34,7 @@ log = "0.4.34"
 # Starts a program on a console of its own, for a terminal (`programs`):
 # ConPTY on Windows, a pseudo-terminal elsewhere.
 portable-pty = "0.9.0"
+rinko = { path = "../rinko", optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # Finds the lines two texts differ in: what was typed into an open file and
@@ -57,12 +59,6 @@ turbodot = { path = "../turbodot", version = "0.7.0", features = ["hot-reload", 
 [build-dependencies]
 turbodot = { path = "../turbodot", version = "0.7.0", default-features = false, features = ["import"] }
 
-# A release of a test's own, signed with a key of its own and zipped
-# (`tests/place/releases.rs`). Versions and features: TurboDot's.
-[dev-dependencies]
-aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
-flate2 = "1.1.11"
-
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of
 # the one before (`text_file`).
@@ -82,6 +78,8 @@ background = "#0A0D18"
 web = "../../website"
 
 # Storvald runs live too (`crates/rinko`): its own code changes while it runs,
-# and rustc builds the crates beside it, as it does for other projects.
+# and rustc builds the crates beside it, as it does for other projects. It has
+# no Rinko in it then, and uses the one that runs it.
 [package.metadata.rinko]
+default-features = false
 compiled = ["turbodot", "gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko-player"]

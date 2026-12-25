@@ -813,6 +813,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       (SHIPPED 2026-12-24), because `Game::new()` has run by then with its old
       values. The pane says "App restarted because your code changed since the
       last run."
+  27. LATER (found by w1, not tested): a link inside of a project, `src/shared`
+      that leads to a folder elsewhere. A save there is told of under the other
+      folder's name, which nobody watches on Windows and a Mac. A project that is
+      itself opened through a link works, and is tested.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -902,6 +906,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        "Do you trust the authors?" for the same reason.
        DECIDED 2026-12-24 (the user): "Build on open rule - sounds good."
     3. Only one project builds at a time, the one that shows first.
+    4. **Run live** ends a quiet build that goes on, its own or another
+       project's, and goes on from the crates that are done: one cargo waits for
+       the other, and at a low priority that can take minutes. Lost are the
+       crates in the making, as many as the PC has threads.
+    5. A quiet build that fails says nothing: nobody asked for it, and a press
+       on **Run live** says why.
+    6. A project builds once each time it is opened, not at each change of its
+       `Cargo.toml`: Claude adds crates in several steps, and its own builds
+       come first.
   - Of the tabs, only **Live** had no line, and a file outside the project (a
     crate's source, opened from a panic). Such a file gets one in "Files", under
     "Outside this project", while its tab is open.
@@ -953,7 +966,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     calls it for each crate. Cause: Windows needs them to end a program that has
     `opengl32.dll` loaded, which wgpu names. Loaded late, `storvald --version`
     takes 38 ms in place of 96, and so does each TurboDot program on Windows.
-    In work.
+    SHIPPED (2026-12-24, `turbodot::build`).
   - DECIDED 2026-12-24 (Claude), by numbers: a program started as `storvald
     rinko …` uses the allocator mimalloc, Storvald's own process the system's.
     Rinko's processor time on the app template, system's against mimalloc: first
@@ -963,13 +976,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     feature, and the download goes. Then `crates/rinko` joins the main workspace
     and its lock file goes. Then Storvald and Rinko share one definition of the
     news they send each other.
+    First part SHIPPED (2026-12-24): `storvald rinko …`, one file of 74 MB,
+    30 MB as a zip. The window opens as fast as before, `storvald --version`
+    takes 38 ms in place of 96. GitHub's tests build Storvald without Rinko, its
+    job `build` with it and tries it, and `rinko.yml` runs Rinko's own tests.
   - An idea of the user, 2026-12-24: extra packages for Storvald as Godot has
     its export templates, "with rinko potentially becoming one option". Claude's
     recommendation: Rinko stays inside unless the start time speaks against it,
     because **Run live** is for every project; packages for what is large and
     few need (Android, iOS). If Rinko becomes one: made in the same run as each
     Storvald, and Storvald takes only the one with its own build number, so the
-    two always fit. ASKED.
+    two always fit. DECIDED 2026-12-24 (the user): "single storvald.exe looks
+    good for now".
   - Rinko is also the wrapper cargo starts for each `rustc`: `main` has to ask
     for that before anything else.
   - Goes: the download (`kept_rinko.rs`), the part `rinko` of the releases'

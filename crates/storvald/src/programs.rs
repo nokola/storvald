@@ -15,7 +15,7 @@ use turbodot::recycle_bin::{self, NotPut};
 
 use crate::cannot::{cannot, name_at};
 use crate::claude_code::{LiveSession, ProgramStart, RunsIn, editor_named, find_claude, left_out_of, own_variables, parse_sessions};
-use crate::live_program::find_rinko;
+use crate::live_program::{RinkoPlaces, find_rinko};
 use crate::needed::{self, Needed};
 use crate::own_build;
 pub use crate::keeper::KeptRun;
@@ -83,10 +83,8 @@ pub trait Programs: Send + Sync {
     fn claude(&self) -> Option<PathBuf>;
 
     /// Where Rinko is, which runs a project live (`live_program::find_rinko`).
-    /// `own_sources`: the folder of Storvald's own sources, while they are open
-    /// as a project; `data`: Storvald's data folder. `None`: it is not on this
-    /// PC.
-    fn rinko(&self, own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf>;
+    /// `None`: it is not on this PC.
+    fn rinko(&self, places: RinkoPlaces<'_>) -> Option<PathBuf>;
 
     /// Whether `needed` is on this PC.
     ///
@@ -299,8 +297,8 @@ impl Programs for OsPrograms {
         Some(self.claude.get_or_init(|| found).clone())
     }
 
-    fn rinko(&self, own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
-        find_rinko(own_sources, data)
+    fn rinko(&self, places: RinkoPlaces<'_>) -> Option<PathBuf> {
+        find_rinko(places)
     }
 
     fn has(&self, needed: Needed) -> bool {

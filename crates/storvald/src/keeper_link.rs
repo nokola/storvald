@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::claude_code::{LiveSession, ProgramStart};
 use crate::keeper::{FILE_NAME, FromKeeper, KEEPER, KeeperFile, KeptRun, PROTOCOL, ToKeeper, read_frame, write_frame};
+use crate::live_program::RinkoPlaces;
 use crate::needed::Needed;
 use crate::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, HearProgram, OsPrograms, Programs};
 
@@ -378,8 +379,8 @@ impl Programs for KeptPrograms {
         self.os.claude()
     }
 
-    fn rinko(&self, own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
-        self.os.rinko(own_sources, data)
+    fn rinko(&self, places: RinkoPlaces<'_>) -> Option<PathBuf> {
+        self.os.rinko(places)
     }
 
     fn has(&self, needed: Needed) -> bool {

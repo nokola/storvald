@@ -249,6 +249,17 @@ const PROGRAM_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalon
 </assembly>
 "#;
 
+/// Has the linker leave `opengl32.dll` out of what Windows loads with the
+/// program: it is loaded when wgpu first draws with OpenGL.
+///
+/// Needed because a program on Direct3D 12 never does, and Windows takes 56 ms
+/// longer to end one that has the file loaded: each call of a command, and each
+/// start again after an update.
+///
+/// `/IGNORE:4199`: a program without wgpu takes nothing from the file, which the
+/// linker would warn of.
+const LOADS_OPENGL_LATER: [&str; 3] = ["/DELAYLOAD:opengl32.dll", "delayimp.lib", "/IGNORE:4199"];
+
 /// What `windows_program` puts into a Windows program beside its code.
 pub struct WindowsProgram {
     /// The program's name as people read it, e.g. "Storvald": Task Manager
@@ -326,6 +337,7 @@ fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     std::fs::write(&manifest, PROGRAM_MANIFEST).map_err(|e| format!("{}: {e}", manifest.display()))?;
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
+    LOADS_OPENGL_LATER.iter().for_each(|arg| println!("cargo:rustc-link-arg-bins={arg}"));
     Ok(())
 }
 

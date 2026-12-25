@@ -62,6 +62,23 @@ fn folder_address(folder: &str) -> String {
     format!("{start}{folder}")
 }
 
+/// What the package in `folder` wants of each call of cargo: that its default
+/// features are off, with this in its `Cargo.toml`.
+///
+/// ```toml
+/// [package.metadata.rinko]
+/// default-features = false
+/// ```
+///
+/// For a program that has something in it by default which it does without while
+/// it runs live, and which takes long to build.
+pub fn cargo_args_of(folder: &Path) -> Vec<String> {
+    let words: String = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
+    let of_rinko = words.lines().map(str::trim).skip_while(|line| *line != "[package.metadata.rinko]").skip(1).take_while(|line| !line.starts_with('['));
+    let is_off: bool = of_rinko.filter_map(|line| line.split_once('=')).any(|(name, value)| name.trim() == "default-features" && value.trim() == "false");
+    if is_off { vec!["--no-default-features".to_string()] } else { Vec::new() }
+}
+
 /// The `[patch]` tables of the workspace's `Cargo.toml`, with paths that still
 /// hold from another folder. Without one for `rinko-player`: the player has
 /// its own.
@@ -135,6 +152,20 @@ mod tests {
 
     fn named(source: &str, wanted: &str) -> Value {
         json!({ "name": "rinko-player", "source": source, "req": wanted, "optional": true })
+    }
+
+    #[test]
+    fn a_program_can_do_without_its_default_features() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let args_with = |text: &str| {
+            std::fs::write(folder.join("Cargo.toml"), text).unwrap();
+            cargo_args_of(&folder)
+        };
+        assert_eq!(args_with("[package]\nname = \"app\"\n[package.metadata.rinko]\ncompiled = []\ndefault-features = false\n"), ["--no-default-features"]);
+        assert!(args_with("[package.metadata.rinko]\ncompiled = []\n[lib]\ndefault-features = false\n").is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(cargo_args_of(&folder).is_empty());
     }
 
     #[test]

@@ -215,7 +215,7 @@ pub fn sessions_of(project: &Path) -> Vec<Session> {
 /// short, Claude Code asks `storvald` (at `storvald_program`) for the
 /// session's notes. The variable `STORVALD` of all that `claude` runs is that
 /// program: skills have Claude call it (`system/skills/see-pages`). `rinko`: the
-/// one Storvald uses, which that program then uses too (`storvald live`).
+/// one Storvald uses, when it is another program: `storvald live` uses it too.
 ///
 /// Needed in a file: a terminal's own rules for quotes would break them in
 /// the command.

@@ -27,13 +27,17 @@ jobs:
       # build reads ALSA's headers.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      # Without Rinko, which takes 10 to 20 minutes to build: `build` tries the
+      # one in Storvald, and rinko.yml tests it. So the default features of the
+      # other crates are named here.
+      #
       # The output is kept in target/ for the next step; pipefail keeps
       # cargo's exit code, not tee's.
       - shell: bash
         run: |
           set -o pipefail
           mkdir -p target
-          cargo test --workspace --no-fail-fast 2>&1 | tee target/test-output.txt
+          cargo test --workspace --no-default-features --features gogo-ui/default,turbodot/default --no-fail-fast 2>&1 | tee target/test-output.txt
       # Writes each failing test as an error note on the run. Needed
       # because only the repository's admins can read a run's log, while
       # anyone can read its notes.
@@ -79,8 +83,8 @@ jobs:
         shell: bash
         run: sh scripts/name-test-failures.sh target/package-output.txt
 
-  # The programs GitHub publishes, built beside the tests on each push to
-  # main: `publish` puts them on the releases page once every test passed,
+  # The programs GitHub publishes, built and tried beside the tests on each push
+  # to main: `publish` puts them on the releases page once every test passed,
   # and every Storvald looks there for its updates (docs/todo-updates.md/UP2).
   build:
     if: github.event_name == 'push'
@@ -102,9 +106,23 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      - run: rustup update stable --no-self-update
+      - id: rust
+        shell: bash
+        run: |
+          rustup update stable --no-self-update
+          echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      # The crates of other people, most of them Rinko's: they take 10 to 20
+      # minutes, and change with Cargo.lock alone.
+      - id: crates
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target
+          key: storvald-build-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       # The run's number goes into the program: a later one is an update for
       # it, and a program with none, built by a person, takes no update. So does
       # the version of the rules and skills it carries.
@@ -117,6 +135,24 @@ jobs:
           cargo build --release -p storvald
           mkdir -p dist
           cp "${{ matrix.built }}" "dist/${{ matrix.name }}"
+      - if: steps.crates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target
+          key: ${{ steps.crates.outputs.cache-primary-key }}
+      # The Rinko in it, as on a person's PC: a project in a folder of its own,
+      # and nothing of this repository.
+      - id: try
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/try-rinko.sh "dist/${{ matrix.name }}" 2>&1 | tee target/try.txt
+      - if: failure() && steps.try.outcome == 'failure'
+        shell: bash
+        run: sh scripts/note-end-of.sh target/try.txt
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -149,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # One at a time, with the workflows `stable`, `system` and `rinko`: each
+    # One at a time, with the workflows `stable` and `system`: each
     # writes a release, or makes it again. Each waits for its turn: without
     # `max`, GitHub cancels one that waits when the next comes.
     concurrency:

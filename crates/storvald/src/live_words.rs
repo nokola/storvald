@@ -4,7 +4,7 @@
 
 use turbodot::inside::GuestPlace;
 
-use crate::live_run::{BUILDS_THE_CRATES, GETS_RINKO, Said, Stage, step_in_words};
+use crate::live_run::{BUILDS_THE_CRATES, Said, Stage, step_in_words};
 
 /// What a run says now. "": nothing shows there.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -32,13 +32,7 @@ impl Words {
         match &said.stage {
             Stage::Prepares(_) if said.trouble.is_some() || (said.is_held && !said.mistakes.is_empty()) => Words::in_middle("App will start once you fix this", ""),
             Stage::Prepares(step) if step.is_empty() => Words::in_middle("Starting your app…", ""),
-            Stage::Prepares(step) => {
-                let note: &str = match step.starts_with(GETS_RINKO) {
-                    true => "Rinko runs your app and updates your app each time you save.",
-                    false => "First start can take a minute or more. Afterwards, hot reload is instant.",
-                };
-                Words { step: step_in_words(step), ..Words::in_middle("Starting your app…", note) }
-            }
+            Stage::Prepares(step) => Words { step: step_in_words(step), ..Words::in_middle("Starting your app…", "First start can take a minute or more. Afterwards, hot reload is instant.") },
             Stage::Runs => Words { waits: what_waits(said), aside: how_it_runs(said, place), ..Words::default() },
             Stage::Ended(code) => {
                 let title: String = match code {

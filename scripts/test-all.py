@@ -1,7 +1,7 @@
-"""Runs every test, several test programs at once.
+"""Runs every test but Rinko's own, several test programs at once.
 
-Needed because `cargo test --workspace` runs the test programs one after
-another: 168 s on a PC with 16 cores, for the same tests.
+Needed because `cargo test` runs the test programs one after another: 168 s on
+a PC with 16 cores, for the same tests.
 
     python3 scripts/test-all.py
 
@@ -11,7 +11,7 @@ still running after LIMIT_S is stopped, and counts as failed. Those that took
 longest in the run before start first, so none runs on alone at the end.
 
 GPU tests (`#[ignore]`) stay out: many devices at once have frozen a run.
-For those: `cargo test --workspace --no-fail-fast -- --include-ignored`.
+For those: `cargo test --no-fail-fast -- --include-ignored`.
 
 Writes what each program said to `target/test-all.log`. Exits with 1 when a
 test failed, a program was stopped, or nothing was built.
@@ -85,7 +85,7 @@ def main():
         # Many Direct3D 12 devices at once have frozen a test run.
         env.setdefault("WGPU_BACKEND", "vulkan")
     start = time.time()
-    built = subprocess.run(["cargo", "test", "--workspace", "--no-run", "--message-format=json-render-diagnostics"], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    built = subprocess.run(["cargo", "test", "--no-run", "--message-format=json-render-diagnostics"], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     programs = []
     for line in built.stdout.splitlines():
         row = json.loads(line) if line.startswith("{") else {}
@@ -103,7 +103,7 @@ def main():
     cargo = shutil.which("cargo")
     with open(LOG, "w", encoding="utf-8", newline="\n") as log:
         with ThreadPoolExecutor(1) as beside, ThreadPoolExecutor(AT_ONCE) as pool:
-            docs = beside.submit(run, "docs' examples", ["cargo", "test", "--workspace", "--doc", "--no-fail-fast"], ROOT, env, log)
+            docs = beside.submit(run, "docs' examples", ["cargo", "test", "--doc", "--no-fail-fast"], ROOT, env, log)
             # As cargo starts them: it names itself and the crate's folder.
             ran = list(pool.map(lambda program: run(program[0], [program[1], f"--test-threads={THREADS_EACH}"], program[2], dict(env, CARGO=cargo, CARGO_MANIFEST_DIR=program[2]), log), programs))
             ran.append(docs.result())

@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 
 use rinko_player::message::Panic;
 
+use crate::memory;
 use crate::project::{Mistake, MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
-use crate::session::{self, TIME_TO_REST};
+use crate::session::TIME_TO_REST;
 use crate::watch::{Gathered, Watch};
 use players::Place;
 use running::{Planned, ProgramRun, Running, USUAL_TEST};
@@ -259,7 +260,7 @@ impl<'a> Session<'a> {
                 Ok(event) => event,
                 Err(RecvTimeoutError::Timeout) => {
                     if self.running.is_none() {
-                        session::give_memory_back();
+                        memory::give_back();
                         self.is_at_rest = true;
                     }
                     continue;

@@ -210,6 +210,11 @@ fn is_player(said: &str, word: &str) -> io::Result<bool> {
     }
 }
 
+/// The environment variable with the file of the Rinko that runs a program, as
+/// `CARGO` has cargo's. It is called as `program::start` says, with `rinko` for
+/// its first word: the file may be another program with Rinko in it.
+pub const RINKO: &str = "RINKO";
+
 /// The player's command, in the project's folder: programs find their files
 /// from there with `cargo run`.
 pub fn command(program: &Path, folder: &Path, args: &[String]) -> Command {

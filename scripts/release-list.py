@@ -4,39 +4,32 @@ folder `<dist>` with the release's files:
 
     latest.version.txt    program: 428
                           system: 7
-                          rinko: 12
 
     latest.jsonl          {"version":"0.6.0","build":428,"commit":"...","changes":{...},"programs":{...}}
                           {"system":{"version":7,"rules":{...},"skills":{...}}}
-                          {"rinko":{"version":12,"programs":{...}}}
 
 The first line's `programs` says each system's zip, and `changes` the
-changelog and its section for this version. The lines below it are the
-release's parts, each with a version of its own: the count of its changes
-(scripts/count-changes.sh). `system` is Storvald's rules and skills
-(crates/storvald/system), `rinko` the program that runs a project live
-(crates/rinko), a zip a system. scripts/sign.sh adds the last line of
-`latest.jsonl`: its signature.
+changelog and its section for this version. Below it, `system` is Storvald's
+rules and skills (crates/storvald/system), with a version of its own: the count
+of their changes (scripts/count-changes.sh). scripts/sign.sh adds the last line
+of `latest.jsonl`: its signature.
 
 Fields and lines are only ever added: every Storvald out there reads these,
-and passes over what it does not know.
+and passes over what it does not know. WARNING: never add a line named `rinko`:
+older Storvalds download a program by it.
 
     python3 scripts/release-list.py program <dist> <before> <build> <commit> <system version>
     python3 scripts/release-list.py system <dist> <before> <system version>
-    python3 scripts/release-list.py rinko <dist> <before> <rinko version>
-    python3 scripts/release-list.py rinko-zips <dist>
     python3 scripts/release-list.py check <dist>
     python3 scripts/release-list.py notes <dist> <file> <first words>
 
 `<before>` is the `latest.jsonl` of the release this one replaces, which may
-be missing for `program`: its parts stay, but for rules and skills older than
-this commit's. `system` and `rinko` replace that part alone, and print `new`; or
-`kept`, and write nothing, when the release has it already. `rinko` adds a
-system that was missing to the version that is there.
+be missing for `program`: its rules and skills stay when they are newer than
+this commit's. `system` replaces those alone, and prints `new`; or `kept`, and
+writes nothing, when the release has them already.
 
-`rinko-zips` prints the names of Rinko's zips in the list, a line each. `check`
-stops when a file the list names is not there as it says. `notes` writes the
-release's text for GitHub's page: what changed, from the changelog.
+`check` stops when a file the list names is not there as it says. `notes` writes
+the release's text for GitHub's page: what changed, from the changelog.
 """
 
 import hashlib
@@ -74,11 +67,11 @@ def file_entry(file: pathlib.Path) -> dict:
     return {"name": file.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def zips_in(dist: pathlib.Path, start: str) -> dict:
-    """The entry of each zip whose name starts with `start`, by its system."""
-    zips = {file.stem.removeprefix(start): file_entry(file) for file in sorted(dist.glob(f"{start}*.zip"))}
+def zips_in(dist: pathlib.Path) -> dict:
+    """The entry of each system's zip."""
+    zips = {file.stem.removeprefix("storvald-"): file_entry(file) for file in sorted(dist.glob("storvald-*.zip"))}
     if not zips:
-        sys.exit(f"no {start}*.zip in {dist}")
+        sys.exit(f"no storvald-*.zip in {dist}")
     return zips
 
 
@@ -131,24 +124,9 @@ def has(system: dict | None, version: int) -> bool:
     return system is not None and version <= system["version"] < FIRST_TIME
 
 
-def with_new_rinko(published: dict | None, version: int, dist: pathlib.Path) -> dict | None:
-    """Rinko's part with the zips in `dist`, of `version`.
-
-    None when `published`, the part of the release, has all of them or is
-    newer. A zip that is there stays: Storvalds have its sum.
-    """
-    zips = zips_in(dist, f"rinko-{version}-")
-    if published and published["version"] == version:
-        zips |= published["programs"]
-    is_older = published is not None and version < published["version"]
-    part = {"version": version, "programs": zips}
-    return None if is_older or part == published else part
-
-
 def check(dist: pathlib.Path) -> None:
-    programs, parts = read_list(dist / "latest.jsonl")
-    entries = [programs["changes"], *programs["programs"].values(), *parts.get("rinko", {}).get("programs", {}).values()]
-    for entry in entries:
+    programs, _ = read_list(dist / "latest.jsonl")
+    for entry in [programs["changes"], *programs["programs"].values()]:
         file = dist / entry["name"]
         if not file.is_file():
             sys.exit(f"{entry['name']} is missing")
@@ -163,27 +141,18 @@ def main(what: str, dist: pathlib.Path, *rest: str) -> None:
         section_of(read(ROOT / CHANGELOG), version)
         shutil.copyfile(ROOT / CHANGELOG, dist / CHANGELOG)
         changes = {"section": version, **file_entry(dist / CHANGELOG)}
-        programs = {"version": version, "build": build, "commit": commit, "changes": changes, "programs": zips_in(dist, "storvald-")}
+        programs = {"version": version, "build": build, "commit": commit, "changes": changes, "programs": zips_in(dist)}
         _, parts = read_list(pathlib.Path(rest[0]))
-        if not has(parts.get("system"), set_version):
-            parts["system"] = carried_system(set_version)
-        write(dist, programs, parts)
-    elif what in ("system", "rinko"):
+        system = parts.get("system")
+        write(dist, programs, {"system": system if has(system, set_version) else carried_system(set_version)})
+    elif what == "system":
         programs, parts = read_list(pathlib.Path(rest[0]))
         version = int(rest[1])
-        if what == "system":
-            new = None if has(parts.get("system"), version) else carried_system(version)
-        else:
-            new = with_new_rinko(parts.get("rinko"), version, dist)
-        if programs is None or new is None:
+        if programs is None or has(parts.get("system"), version):
             print("kept")
             return
-        write(dist, programs, {**parts, what: new})
+        write(dist, programs, {**parts, "system": carried_system(version)})
         print("new")
-    elif what == "rinko-zips":
-        _, parts = read_list(dist / "latest.jsonl")
-        for zip in parts.get("rinko", {}).get("programs", {}).values():
-            print(zip["name"])
     elif what == "check":
         check(dist)
     elif what == "notes":

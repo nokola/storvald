@@ -1165,7 +1165,7 @@ mod tests {
             None
         }
 
-        fn rinko(&self, _own_sources: Option<&Path>, _data: Option<&Path>) -> Option<PathBuf> {
+        fn rinko(&self, _places: crate::live_program::RinkoPlaces<'_>) -> Option<PathBuf> {
             None
         }
 

@@ -39,7 +39,7 @@ impl Layouts {
     /// `rustc`: what `rustc -vV` says.
     pub fn new(folder: &Path, rustc: &str) -> Layouts {
         // The lock file: it has the version of rustc's own calculator.
-        let rinko = [include_str!("../Cargo.lock"), include_str!("layouts.rs"), include_str!("world/layout.rs"), include_str!("world/layout_plain.rs"), include_str!("world/layout_query.rs"), TYPES];
+        let rinko = [include_str!("../../../Cargo.lock"), include_str!("layouts.rs"), include_str!("world/layout.rs"), include_str!("world/layout_plain.rs"), include_str!("world/layout_query.rs"), TYPES];
         let rust: &str = rustc.lines().find_map(|line| line.strip_prefix("release: ")).unwrap_or("?");
         Layouts { folder: folder.to_owned(), made_of: number_of(&(rustc, rinko)), rust: rust.to_owned() }
     }

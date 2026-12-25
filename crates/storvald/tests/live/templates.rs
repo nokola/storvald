@@ -3,7 +3,7 @@
 //! to the picture.
 //!
 //! For a person who works on Rinko: it needs a GPU and a built Rinko
-//! (`cargo build --release` in `crates/rinko`, or `STORVALD_RINKO`), and the
+//! (`cargo build --release -p rinko`, or `STORVALD_RINKO`), and the
 //! first run builds the templates' crates, which takes minutes.
 //! `live_app_*.png`, `live_game.png` and `live_storvald*.png` in
 //! `target/pictures` are for the eye.
@@ -13,7 +13,7 @@ mod examples;
 
 use super::*;
 use storvald::keeper_link::{KeeperStart, KeptPrograms};
-use storvald::live_program::find_rinko;
+use storvald::live_program::{RINKO, RinkoPlaces, find_rinko};
 use storvald::live_run::StartedAgain;
 use storvald::programs::Programs;
 
@@ -43,7 +43,7 @@ impl LiveTemplate {
     fn run_in(folder: PathBuf, name: &'static str) -> LiveTemplate {
         let mut place: Place = Place::new(&format!("live_{name}"), &[]);
         place.folder = folder;
-        let rinko: PathBuf = find_rinko(Some(Path::new(REPOSITORY)), None).expect("build it first: cargo build --release in crates/rinko");
+        let rinko: PathBuf = find_rinko(RinkoPlaces { own_sources: Some(Path::new(REPOSITORY)), ..RinkoPlaces::default() }).expect("build it first: cargo build --release -p rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);
         let pressed: Instant = Instant::now();
         let mut live: LiveTemplate = LiveTemplate::start(place, name);
@@ -171,7 +171,7 @@ impl LiveTemplate {
     /// answer, as an error when not all of it was done.
     fn ask(&mut self, words: &str) -> Result<String, String> {
         let rinko: PathBuf = self.place.programs.rinko.lock().unwrap().clone().expect("the pane runs it");
-        let mut asks = Command::new(rinko).args(["ask", words]).current_dir(&self.folder).stdout(std::process::Stdio::piped()).spawn().expect("Rinko starts");
+        let mut asks = Command::new(rinko).args([RINKO, "ask", words]).current_dir(&self.folder).stdout(std::process::Stdio::piped()).spawn().expect("Rinko starts");
         // The program answers in its frames, and Storvald draws them.
         while asks.try_wait().expect("it can be asked").is_none() {
             self.wait(TIME_TO_CHANGE, |_| true);

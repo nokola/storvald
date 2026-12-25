@@ -1,5 +1,5 @@
 //! The templates a new project starts from (`templates/` at the repository's
-//! root). Not in the package, which has none of them (`exclude`).
+//! root).
 
 use std::path::PathBuf;
 

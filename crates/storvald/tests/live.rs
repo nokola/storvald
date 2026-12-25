@@ -15,11 +15,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use place::releases::RinkoReleases;
 use place::*;
-use storvald::kept_rinko::KeptRinko;
+use storvald::live_program::no_rinko;
 use storvald::needed::Needed;
-use storvald::update::Releases;
 use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use storvald::live_run::Stage;
 use storvald::pane_kind::LIVE_PATH;
@@ -50,7 +48,7 @@ impl FakeRinko {
         FakeRinko::for_project(place)
     }
 
-    /// Makes the project of `place` a Rust program. The person has no Rinko yet.
+    /// Makes the project of `place` a Rust program. Storvald has no Rinko.
     fn for_project(place: &Place) -> FakeRinko {
         make_rust_program(&place.folder);
         FakeRinko { says: place.folder.with_file_name("rinko-says.txt"), hears: place.folder.with_file_name("rinko-hears.txt") }
@@ -342,7 +340,7 @@ fn the_pane_follows_the_run_and_ends_it() {
 /// builds itself.
 #[test]
 fn a_storvald_that_runs_live_gets_no_updates() {
-    let start = |runs_live: bool| Start::on_this_pc(std::env::temp_dir().join("storvald_not_there"), runs_live);
+    let start = |runs_live: bool| Start::on_this_pc(std::env::temp_dir().join("storvald_not_there"), runs_live, None);
     let gets_updates = |start: Start| (start.own_program.is_some(), start.releases.is_some());
     assert_eq!([gets_updates(start(true)), gets_updates(start(false))], [(false, false), (true, true)]);
 }
@@ -375,20 +373,16 @@ fn what_is_typed_in_a_page_reaches_rinko() {
     assert_eq!(rinko.heard().len(), 6);
 }
 
-/// The first press on a PC with neither Rust nor Rinko asks for Rust, gets Rinko
-/// once that is there, and runs the program. The next run has it all.
+/// The first press on a PC without Rust asks for it, and runs the program once
+/// that is there.
 ///
-/// Red when the person has to press again after either came, a wait has no
-/// words, or Rinko is downloaded twice.
+/// Red when the person has to press again after it came, or the wait has no
+/// words.
 #[test]
-fn the_first_press_gets_what_is_missing() {
-    let (release, releases) = RinkoReleases::start();
-    release.publish(12, &std::fs::read(FakeRinko::program()).expect("the stand-in is there"));
-    release.hold_zip(true);
-    let mut place: Place = Place::new("live_first", &["notes.md"]);
-    place.releases = Some(releases);
+fn the_first_press_asks_for_rust() {
+    let place: Place = Place::new("live_first", &["notes.md"]);
     place.programs.missing.lock().unwrap().push(Needed::Rust);
-    let rinko: FakeRinko = FakeRinko::for_project(&place);
+    let rinko: FakeRinko = FakeRinko::on(&place);
     let mut program: Program<AppState> = place.start();
     program.app().look_for_needed(false);
     until(&mut program, |program| program.app().missing.rust);
@@ -404,79 +398,31 @@ fn the_first_press_gets_what_is_missing() {
     assert_eq!(opened.as_deref(), Some("https://rustup.rs"));
     press(&mut program, LIVE.needed.check);
     wait(&mut program, |program| says(program) == "Storvald still can't find Rust.");
-    assert!(release.asked().is_empty(), "one thing at a time");
+    assert!(rinko.heard().is_empty());
 
     place.programs.missing.lock().unwrap().clear();
     press(&mut program, LIVE.needed.check);
-    // How large the stand-in is depends on the system.
-    wait(&mut program, |program| now(program).starts_with("Downloading Rinko, ") && now(program).ends_with(" MB (one time)…"));
-    assert!(shows(&program, LIVE.message) && live(&program).text_of(LIVE.message_note).is_some_and(|note| note.starts_with("Rinko runs your app")), "what Rinko is");
-    assert!(!shows(&program, LIVE.needed.root) && KeptRinko::in_data(&place.data).newest().is_none());
-    release.hold_zip(false);
     wait(&mut program, |_| rinko.heard() == ["run --talk <folder> --bin moon"]);
+    assert!(!shows(&program, LIVE.needed.root));
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "App is running");
-    let zip: String = format!("pre-release/rinko-12-{}.zip", turbodot::updates::this_system());
-    assert_eq!(release.asked(), ["pre-release/latest.jsonl", &zip]);
-
-    // A newer one came while it ran: the next start has it, and the older one
-    // goes.
-    let kept = KeptRinko::in_data(&place.data);
-    let (_, of_12): (u64, PathBuf) = kept.newest().expect("it was downloaded");
-    let of_13: PathBuf = place.data.join("rinko").join("13").join(of_12.file_name().expect("its name"));
-    std::fs::create_dir_all(of_13.parent().expect("a folder")).and_then(|()| std::fs::copy(&of_12, &of_13).map(drop)).expect("the disk has room");
-    press(&mut program, LIVE.stop);
-    wait(&mut program, |program| program.app().live_run(&place.folder).is_some_and(|run| run.borrow().is_over()));
-    press(&mut program, LIVE.start_again);
-    wait(&mut program, |_| rinko.heard().iter().filter(|line| line.starts_with("run ")).count() == 2);
-    let of_run: Option<PathBuf> = program.app().live_run(&place.folder).and_then(|run| run.borrow().rinko.clone());
-    assert_eq!(of_run, Some(of_13));
-    assert!(release.asked().is_empty());
 }
 
-/// A Rinko that does not come, or comes changed, is not used: the pane says
-/// why, and "Start again" tries once more.
+/// Red when a press on "Run live" does nothing that shows in a Storvald built
+/// without Rinko, or "Start again" does not use one that was built since.
 #[test]
-fn a_rinko_that_does_not_come_is_asked_for_again() {
-    let (release, releases) = RinkoReleases::start();
-    let mut place: Place = Place::new("live_no_rinko", &["notes.md"]);
-    place.releases = Some(releases);
+fn a_storvald_without_rinko_says_so() {
+    let place: Place = Place::new("live_no_rinko", &["notes.md"]);
     let rinko: FakeRinko = FakeRinko::for_project(&place);
     let mut program: Program<AppState> = place.start();
-    let trouble = |program: &Program<AppState>| live(program).source_of(LIVE.trouble).unwrap_or_default().to_string();
     press_run_live(&mut program);
     wait(&mut program, |program| live_ui(program).is_some());
     wait_for_now(&mut program, "App couldn't start");
-    assert_eq!(trouble(&program), "Storvald couldn't download Rinko. Check your network, then press Start again.");
-    let printed = |program: &Program<AppState>| live(program).source_of(LIVE.printed).unwrap_or_default().to_string();
-    assert!(printed(&program).contains("latest.jsonl") && printed(&program).contains("404"), "{}", printed(&program));
+    assert_eq!(live(&program).source_of(LIVE.trouble), Some(no_rinko("run your app live").as_str()));
 
-    release.publish(12, &std::fs::read(FakeRinko::program()).expect("the stand-in is there"));
-    release.change_zip();
-    press(&mut program, LIVE.start_again);
-    wait(&mut program, |program| printed(program).ends_with("is not the one the list names"));
-    assert!(KeptRinko::in_data(&place.data).newest().is_none());
-
-    release.publish(12, &std::fs::read(FakeRinko::program()).expect("the stand-in is there"));
+    FakeRinko::on(&place);
     press(&mut program, LIVE.start_again);
     wait(&mut program, |_| rinko.heard().len() == 1);
-}
-
-/// Red when who takes over the download has a program run on every PC.
-#[test]
-fn a_rinko_signed_with_another_key_is_not_downloaded() {
-    let (release, releases) = RinkoReleases::start();
-    release.publish(12, b"another's program");
-    let mut place: Place = Place::new("live_forged", &["notes.md"]);
-    place.releases = Some(Releases { public_key: [7; 32], ..releases });
-    FakeRinko::for_project(&place);
-    let mut program: Program<AppState> = place.start();
-    press_run_live(&mut program);
-    wait(&mut program, |program| live_ui(program).is_some());
-    wait_for_now(&mut program, "App couldn't start");
-    assert_eq!(live(&program).source_of(LIVE.printed), Some("latest.jsonl is signed with another key"));
-    assert_eq!(release.asked(), ["pre-release/latest.jsonl"]);
-    assert!(KeptRinko::in_data(&place.data).newest().is_none());
 }
 
 /// The last lines printed are in view once nothing moves, also of a program
@@ -788,13 +734,11 @@ fn place_of(program: &Program<AppState>) -> Option<GuestPlace> {
 }
 
 /// What the pane says before there is a program in it, for a look by eye:
-/// `target/pictures/live_{needs_rust,gets_rinko,no_rinko,comes_back}.png`.
+/// `target/pictures/live_{needs_rust,no_rinko,comes_back}.png`.
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn pictures_of_a_first_run() {
-    let (release, releases) = RinkoReleases::start();
-    let mut place: Place = Place::new("live_first_pictures", &["notes.md"]);
-    place.releases = Some(releases);
+    let place: Place = Place::new("live_first_pictures", &["notes.md"]);
     place.programs.missing.lock().unwrap().push(Needed::Rust);
     FakeRinko::for_project(&place);
     let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
@@ -803,12 +747,7 @@ fn pictures_of_a_first_run() {
     press_run_live(&mut drawn.program);
     drawn.save("needs_rust", |program| live_ui(program).is_some_and(|_| now(program) == "Waiting for you to install Rust"));
     place.programs.missing.lock().unwrap().clear();
-    release.publish(12, &vec![7; 5_000]);
-    release.hold_zip(true);
     drawn.press(LIVE.needed.check);
-    drawn.save("gets_rinko", |program| now(program).starts_with("Downloading Rinko, "));
-    release.change_zip();
-    release.hold_zip(false);
     drawn.save("no_rinko", |program| now(program) == "App couldn't start");
     let Drawn { gpu, mut program } = drawn;
     program.focus_lost();

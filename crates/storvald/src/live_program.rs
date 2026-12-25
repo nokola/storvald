@@ -6,13 +6,29 @@ use std::process::{Command, Stdio};
 
 use toml::{Table, Value};
 
-use crate::kept_rinko::{KeptRinko, PROGRAM};
+use crate::cannot::cannot;
+use crate::claude_code::{ProgramStart, left_out_of, own_variables};
+use crate::own_build::{is_storvalds_sources, path_with_rust};
 use crate::programs::without_window;
-use crate::settings::data_folder;
+
+/// The first word of each call of Rinko (`rinko_command`).
+///
+/// Needed because it may be inside the program that is called, as it is in
+/// Storvald: `storvald rinko run`. A `rinko` of its own passes over the word.
+pub const RINKO: &str = "rinko";
+
+/// What a Storvald without Rinko says when it is to do `what`.
+pub fn no_rinko(what: &str) -> String {
+    cannot(what, "This Storvald was built without Rinko. Build it again with `cargo build --release -p storvald`.")
+}
 
 /// The environment variable with the file of a `rinko` to use before any
 /// other: for a person who works on Rinko.
 pub const RINKO_VARIABLE: &str = "STORVALD_RINKO";
+
+/// The environment variable with the file of the Rinko that runs this program
+/// live, for one that has none in it (`player::RINKO` of `crates/rinko`).
+const RUNS_THIS: &str = "RINKO";
 
 /// The program of a Rust project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,39 +173,74 @@ pub struct Answered {
 }
 
 /// Hands `words` to `rinko ask`, in the folder this command works in, or runs
-/// the tests there: `test`, or `test <part of a name>`.
+/// the tests there: `test`, or `test <part of a name>`. `own_rinko`: this
+/// program, when it has Rinko in it.
 ///
 /// Returns why Rinko could not be asked.
-pub fn ask_live(words: &[String]) -> Result<Answered, String> {
-    let rinko: PathBuf = find_rinko(None, Some(&data_folder())).ok_or("Rinko, which runs a program live, is not on this PC.")?;
-    let mut command: Command = Command::new(&rinko);
-    command.args(rinko_arguments(words)).stdin(Stdio::null());
+pub fn ask_live(words: &[String], own_rinko: Option<&Path>) -> Result<Answered, String> {
+    let rinko: PathBuf = find_rinko(RinkoPlaces { this_program: own_rinko, own_sources: None }).ok_or_else(|| no_rinko("ask your app"))?;
+    let words: Vec<String> = words_for_rinko(words);
+    let mut command: Command = rinko_command(&rinko, &words.iter().map(String::as_str).collect::<Vec<&str>>(), Path::new(".").to_path_buf());
+    command.stdin(Stdio::null());
     without_window(&mut command);
     let output = command.output().map_err(|why| format!("{}: {why}", rinko.display()))?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     Ok(Answered { said: text(&output.stdout), trouble: text(&output.stderr), is_done: output.status.success() })
 }
 
-fn rinko_arguments(words: &[String]) -> Vec<String> {
+fn words_for_rinko(words: &[String]) -> Vec<String> {
     let each_word: Vec<&str> = words.iter().flat_map(|part| part.split_whitespace()).collect();
-    let (first, rest): (&[&str], &[&str]) = match each_word.split_first() {
-        Some((&"test", part_of_name)) => (&["test", "--once"], part_of_name),
-        _ => return ["ask".to_string()].into_iter().chain(words.iter().cloned()).collect(),
-    };
-    first.iter().chain(rest).map(|word| word.to_string()).collect()
+    match each_word.split_first() {
+        Some((&"test", part_of_name)) => ["test", "--once"].iter().chain(part_of_name).map(ToString::to_string).collect(),
+        _ => std::iter::once("ask".to_string()).chain(words.iter().cloned()).collect(),
+    }
 }
 
-/// The file of Rinko on this PC: the one `RINKO_VARIABLE` names, the one built in
-/// Storvald's own sources (`own_sources`, or those this program was built in),
-/// the one beside this program, or the newest that Storvald got from GitHub
-/// (`kept_rinko`), in its data folder `data`. `None`: there is none yet.
-pub fn find_rinko(own_sources: Option<&Path>, data: Option<&Path>) -> Option<PathBuf> {
+/// The command that has Rinko do what `words` say (`["test", "--talk", …]`) in
+/// `folder`, with its input and what it says in this program's hands. The one
+/// place that starts Rinko.
+///
+/// `rinko`: the program it is in (`find_rinko`).
+pub fn rinko_command(rinko: &Path, words: &[&str], folder: PathBuf) -> Command {
+    let args: Vec<String> = [RINKO].iter().chain(words).map(ToString::to_string).collect();
+    let mut command: Command = ProgramStart { program: rinko.to_path_buf(), args, folder, left_out: left_out_of(own_variables()) }.command();
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(path) = path_with_rust() {
+        command.env("PATH", path);
+    }
+    command
+}
+
+/// Where a Rinko may be, beside the places that every Storvald knows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RinkoPlaces<'a> {
+    /// This program, when it has Rinko in it.
+    pub this_program: Option<&'a Path>,
+    /// The folder of Storvald's own sources, while they are open as a project.
+    pub own_sources: Option<&'a Path>,
+}
+
+/// The program that Rinko is in, by its file (`rinko_command`).
+///
+/// The first there is: the one `RINKO_VARIABLE` names, this program, the one that
+/// runs this program live, a `rinko` built in Storvald's own sources (those that
+/// are open, or those this program was built in), one beside this program.
+pub fn find_rinko(places: RinkoPlaces<'_>) -> Option<PathBuf> {
+    const PROGRAM: &str = if cfg!(windows) { "rinko.exe" } else { "rinko" };
+    let variable = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let this: PathBuf = std::env::current_exe().unwrap_or_default();
-    let rinko_sources: &Path = Path::new("crates/rinko");
-    let sources: Option<&Path> = own_sources.or_else(|| this.ancestors().find(|folder| folder.join(rinko_sources).is_dir()));
-    let built: Option<PathBuf> = sources.map(|sources| sources.join(rinko_sources).join("target").join("release").join(PROGRAM));
-    let named: Option<PathBuf> = std::env::var_os(RINKO_VARIABLE).map(PathBuf::from);
-    [named, built, Some(this.with_file_name(PROGRAM))].into_iter().flatten().find(|file| file.is_file()).or_else(|| Some(KeptRinko::in_data(data?).newest()?.1))
+    let sources: Option<&Path> = places.own_sources.or_else(|| this.ancestors().find(|folder| is_storvalds_sources(folder)));
+    let built: Option<PathBuf> = sources.map(|sources| sources.join("target").join("release").join(PROGRAM));
+    let all: [Option<PathBuf>; 5] = [variable(RINKO_VARIABLE), places.this_program.map(Path::to_path_buf), variable(RUNS_THIS), built, Some(this.with_file_name(PROGRAM))];
+    all.into_iter().flatten().find(|file| file.is_file())
+}
+
+/// Deletes the Rinkos that a Storvald before this one downloaded into its data
+/// folder `data`: `rinko/12/rinko.exe`.
+pub fn delete_downloaded(data: &Path) {
+    // An error: there are none, or an older Storvald runs one. The next start
+    // tries again.
+    let _ = std::fs::remove_dir_all(data.join("rinko"));
 }
 
 #[cfg(test)]
@@ -250,7 +301,7 @@ mod tests {
 
     #[test]
     fn tests_run_without_a_program_to_ask() {
-        let arguments = |words: &[&str]| rinko_arguments(&words.iter().map(|word| word.to_string()).collect::<Vec<String>>());
+        let arguments = |words: &[&str]| words_for_rinko(&words.iter().map(|word| word.to_string()).collect::<Vec<String>>());
         assert_eq!(arguments(&["test"]), ["test", "--once"]);
         assert_eq!(arguments(&["test save"]), ["test", "--once", "save"]);
         assert_eq!(arguments(&["test", "save"]), ["test", "--once", "save"]);

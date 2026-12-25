@@ -38,9 +38,10 @@ UI changes, quick, in-place update for code changes.
 
 ## Before you send a change
 
-- `cargo test --workspace` passes. It compiles the docs' examples too.
-- `cargo clippy --workspace --all-targets`: no new warning in files you
-  touched.
+- `cargo test` passes. It compiles the docs' examples too.
+- **If you changed `crates/rinko`**: `cargo test` passes in that folder too. It
+  takes most of an hour.
+- `cargo clippy --all-targets`: no new warning in files you touched.
 - **If people will notice**: add a line to [CHANGELOG.md](CHANGELOG.md),
   under this version. Each release shows it.
 - `cargo run -p storvald-perf -- write-expected`: if
@@ -123,7 +124,6 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
 - each program alone in a zip: `storvald.exe` in `storvald-windows-x64.zip`.
   The one for macOS is missing when GitHub has no Mac free, and `stable`
   refuses such a release;
-- Rinko, which runs a project live, as the release before had it;
 - `latest.jsonl`: each zip's SHA-256, Storvald's rules and skills, and a
   signature over all of it, made with the `STORVALD_UPDATE_KEY` secret (Settings,
   Secrets and variables, Actions, **Repository secrets**). With no such
@@ -133,11 +133,8 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
 - `CHANGELOG.md`, whose section for this version is the release's text.
 
 A push that changes only `crates/storvald/system/` updates its rules
-and skills by itself (`.github/workflows/system.yml`). One that changes
-`crates/rinko/` or `crates/rinko-player/` builds Rinko, tries it and puts it
-in for each system that passed (`.github/workflows/rinko.yml`); run that
-workflow again for one that was missing. The **stable** workflow copies
-`pre-release` to `stable` when you run it.
+and skills by itself (`.github/workflows/system.yml`). The **stable** workflow
+copies `pre-release` to `stable` when you run it.
 
 `bash scripts/test-publish.sh` tries all of this on your PC, and sends
 nothing.

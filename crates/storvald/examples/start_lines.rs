@@ -21,6 +21,11 @@ use storvald::programs::Programs;
 use storvald::{AppState, WindowHooks};
 use turbodot::{Program, StartOptions};
 
+/// As in `storvald.exe`.
+#[cfg(feature = "rinko")]
+#[global_allocator]
+static MEMORY: rinko::memory::Memory = rinko::memory::Memory;
+
 /// Prints TurboDot's own lines (`TURBODOT_…`) to stderr, drops the rest.
 struct StartLines;
 
@@ -43,6 +48,13 @@ fn main() {
     // First line of `main`: the script reads from it how long the
     // operating system took to load the program.
     eprintln!("START_LINES main");
+    // Rinko is in this one too, as in `storvald.exe`: a larger program may take
+    // longer to start.
+    #[cfg(feature = "rinko")]
+    if std::env::args().nth(1).is_some_and(|word| word == storvald::live_program::RINKO) {
+        let _ = rinko::program::start(&[]);
+        return;
+    }
     log::set_logger(&StartLines).expect("no logger set before this one");
     log::set_max_level(log::LevelFilter::Info);
     let args: Vec<String> = std::env::args().collect();

@@ -1,17 +1,18 @@
 #!/bin/bash
-# Runs the Rinko in the file `$1` as a person's PC does: on a project in a folder
-# of its own, with nothing of this repository in reach. Saves a change while the
+# Runs the Rinko in the Storvald `$1` as a person's PC does: on a project in a
+# folder of its own, with nothing of this repository in reach. Saves a change while the
 # project's program runs, and stops unless the program goes on with it. Then
 # starts it a second time, and stops unless it runs before anything is read.
 #
-#     bash scripts/try-rinko.sh crates/rinko/target/release/rinko
+#     bash scripts/try-rinko.sh target/release/storvald
 #
-# Run by .github/workflows/rinko.yml before it publishes a Rinko. Needs Rust.
+# Run by .github/workflows/test.yml before a Storvald is published. Needs Rust.
+# Takes a `rinko` program too.
 set -euo pipefail
 place=$(mktemp -d)
 trap 'end; rm -rf "$place"' EXIT
-cp "$1" "$place/rinko.exe"
-chmod +x "$place/rinko.exe"
+cp "$1" "$place/storvald.exe"
+chmod +x "$place/storvald.exe"
 
 # A crate of other people's, a derive, and a value that a change keeps.
 mkdir -p "$place/moon/src"
@@ -53,7 +54,7 @@ RUST
 start() {
     rm -f "$place/done"
     while [ ! -e "$place/done" ]; do sleep 0.2; done \
-        | "$place/rinko.exe" run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
+        | "$place/storvald.exe" rinko run --talk "$place/moon" > "$place/said.txt" 2> "$place/errors.txt" &
     rinko=$!
 }
 end() {

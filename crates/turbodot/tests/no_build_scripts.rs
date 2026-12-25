@@ -1,5 +1,5 @@
 //! No crate of Storvald's has a build script but the steering app
-//! (`crates/storvald`).
+//! (`crates/storvald`) and Rinko (`crates/rinko`), which is a part of it.
 //!
 //! Needed so building an app on TurboDot runs no code of Storvald's but
 //! what the app's own build script calls (`turbodot::build::pages`): a
@@ -8,14 +8,15 @@
 //! (`tests/loop_page/`) instead of built by a build script.
 //!
 //! The steering app is a program, not a library: its build script builds
-//! its own pages when it is installed.
+//! its own pages when it is installed. Rinko's reads its own source, and no app
+//! on TurboDot builds Rinko.
 //!
 //! Reads every crate's folder, so it stays out of the crate's package.
 
 use std::path::{Path, PathBuf};
 
-/// Crates allowed a build script: programs, never libraries.
-const PROGRAMS: [&str; 1] = ["storvald"];
+/// Crates allowed a build script: programs, never what an app is built with.
+const PROGRAMS: [&str; 2] = ["storvald", "rinko"];
 
 #[test]
 fn no_library_crate_has_a_build_script() {

@@ -1,5 +1,4 @@
-//! The changelog at the repository's root. Not in the package, which has no
-//! such file (`exclude`).
+//! The changelog at the repository's root.
 
 /// `CHANGELOG.md` says something under this version.
 ///
