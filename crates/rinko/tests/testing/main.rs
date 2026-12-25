@@ -536,6 +536,24 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
     project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
 }
 
+/// Windows takes the `a:` of `a::b` for a drive, and rust-analyzer panics at such
+/// a path. Red when that ends the tests, or a comment is enough for it.
+#[test]
+fn a_name_that_no_file_can_have_ends_no_session() {
+    let good: &str = "//! `#[path = \"a::b::c\"]`\n\n#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
+    let mut project = Tested::start("no_name", &[("Cargo.toml", &manifest("no_name", "")), ("src/lib.rs", good)], TIME_TO_RUN);
+    assert_eq!(project.round(TIME_TO_START).1.passed, 1);
+    let write = |text: &str| std::fs::write(project.folder.join("src/lib.rs"), text).unwrap();
+    write(&format!("{good}\n#[path = \"a::b::c\"]\nmod lost;\n"));
+    project.until(|news| match news {
+        News::Failed(why) => why.contains("a::b::c"),
+        News::Mistakes { mistakes, .. } => mistakes.iter().any(|one| one.text.contains("a::b::c")),
+        _ => false,
+    });
+    write(good);
+    project.until(|news| matches!(news, News::Ran(summary) if summary.passed + summary.left_alone == 1));
+}
+
 /// Red when a save is missed that comes after the project was read and before its
 /// files are watched. A macro of the project does the save: it runs in between.
 #[test]

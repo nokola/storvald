@@ -420,14 +420,16 @@ pub struct TakenIn {
     pub bytes: Vec<(u32, PathBuf)>,
 }
 
-/// The files `text` names in `include!`, `include_str!`, `#[path = …]` and
-/// `include_bytes!`.
+const CFG_ATTR: &str = "#[cfg_attr(";
+
+/// The files `text` names in `include!`, `include_str!`, `#[path = …]`,
+/// `#[cfg_attr(…, path = …)]` and `include_bytes!`.
 ///
 /// Needed because rust-analyzer takes the text of a file it was not given for
 /// empty, and says nothing.
 pub fn taken_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> TakenIn {
     let named = |starts: &[&str]| named_in(path, text, starts, env_of).into_iter().partition(|(_, named)| named.is_file());
-    let (there, no_text): (Vec<_>, Vec<_>) = named(&["include_str!", "include!", "#[path"]);
+    let (there, no_text): (Vec<_>, Vec<_>) = named(&["include_str!", "include!", "#[path", CFG_ATTR]);
     let (bytes, no_bytes): (Vec<_>, Vec<_>) = named(&["include_bytes!"]);
     let absent = no_text.into_iter().map(|one| (one, false)).chain(no_bytes.iter().cloned().map(|one| (one, true)));
     TakenIn {
@@ -438,9 +440,11 @@ pub fn taken_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> Take
 }
 
 /// The file that source in `file` calls `named`, without a `..` in its path: one
-/// name for each file.
-pub fn beside(file: &Path, named: &str) -> PathBuf {
-    absolute(file.parent().unwrap_or(file)).join(named).normalize().into()
+/// name for each file. `None`: there can be no such file. Windows takes the
+/// `a:` of `a::b` for a drive.
+fn beside(file: &Path, named: &str) -> Option<PathBuf> {
+    let path: PathBuf = file.parent().unwrap_or(file).join(named);
+    path.is_absolute().then(|| absolute(&path).normalize().into())
 }
 
 /// Each file named after one of `starts`, and where that is in `text`.
@@ -448,11 +452,18 @@ fn named_in(path: &Path, text: &str, starts: &[&str], env_of: &impl Fn(&Path) ->
     let mut found: Vec<(u32, PathBuf)> = Vec::new();
     for start in starts {
         for (at, _) in text.match_indices(*start) {
-            let rest: &str = text[at + start.len()..].trim_start_matches([' ', '(', '[', '{', '=', '\n']);
-            found.extend(path_in(rest, || env_of(path)).map(|it| (at as u32, beside(path, &it))));
+            let rest: &str = &text[at + start.len()..];
+            let rest: &str = if *start == CFG_ATTR { path_attribute(rest).unwrap_or_default() } else { rest };
+            let rest: &str = rest.trim_start_matches([' ', '(', '[', '{', '=', '\n']);
+            found.extend(path_in(rest, || env_of(path)).and_then(|it| Some((at as u32, beside(path, &it)?))));
         }
     }
     found
+}
+
+/// What follows `path` in `windows, path = "a.rs")]`.
+fn path_attribute(words: &str) -> Option<&str> {
+    words.split(']').next()?.split(',').find_map(|part| part.trim_start().strip_prefix("path"))
 }
 
 /// `"text"`, or `concat!(env!("NAME"), "text")`.
@@ -498,6 +509,18 @@ mod tests {
         assert_eq!(path_in("concat!(env!(\"OUT_DIR\"), \"/set.rs\"));\nlet x = \"no\";", env).as_deref(), Some("D:/out/set.rs"));
         assert_eq!(path_in("concat!(env!(\"NOT_SET\"), \"/set.rs\"))", env), None);
         assert_eq!(path_in("$path)", env), None);
+    }
+
+    #[test]
+    fn the_file_of_a_module_is_found_beside_the_one_that_names_it() {
+        let folder: PathBuf = std::env::current_dir().unwrap();
+        let named = |text: &str| -> Vec<PathBuf> { named_in(&folder.join("lib.rs"), text, &["#[path", CFG_ATTR], &|_| env()).into_iter().map(|(_, path)| path).collect() };
+        assert_eq!(named("#[path = \"a.rs\"]\nmod a;"), [folder.join("a.rs")]);
+        assert_eq!(named("#[cfg_attr(windows, path = \"a.rs\")]\nmod a;"), [folder.join("a.rs")]);
+        assert_eq!(named("#[cfg_attr(\n    all(windows, test),\n    path = \"a.rs\"\n)]\nmod a;"), [folder.join("a.rs")]);
+        assert!(named("#[cfg_attr(windows, inline)]\nfn a() { b(\"path\") }").is_empty());
+        // Red when Windows' own form of a path, a drive without a folder, ends Rinko.
+        assert_eq!(named("//! #[path = \"a::b::c\"]").is_empty(), cfg!(windows));
     }
 
     #[test]

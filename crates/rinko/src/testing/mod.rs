@@ -19,6 +19,7 @@ use rinko_talk::Panic;
 use crate::memory;
 use crate::player;
 use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::refusal::caught;
 use crate::session::TIME_TO_REST;
 use crate::watch::{Gathered, Watch};
 use players::Place;
@@ -74,7 +75,8 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     // An editor's texts, which the disk has not.
     let mut unsaved: Vec<(PathBuf, String)> = Vec::new();
     loop {
-        let project = match TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) }) {
+        let open = || TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) });
+        let project = match caught(|| Ok(open())).unwrap_or_else(|why| Err(why.to_string())) {
             Ok(project) => project,
             // It was open before: the next save can mend it.
             Err(why) if watch.is_some() => {
@@ -91,15 +93,18 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
             watch = Some(Watch::new(move |path| _ = events.send(Event::File(path)))?);
         }
         let mut session = Session::new(project, watch.take(), &settings, &events, &on_news);
-        let is_up_to_date: Result<(), String> = session.watch();
-        unsaved.drain(..).for_each(|(file, text)| session.project.set_text(&file, text));
-        let over: Over = match is_up_to_date {
-            Ok(()) => {
-                session.update();
-                session.serve(&waiting)
-            }
-            Err(why) => Over::OpenAgain(why),
+        let tests = || {
+            let is_up_to_date: Result<(), String> = session.watch();
+            unsaved.drain(..).for_each(|(file, text)| session.project.set_text(&file, text));
+            Ok(match is_up_to_date {
+                Ok(()) => {
+                    session.update();
+                    session.serve(&waiting)
+                }
+                Err(why) => Over::OpenAgain(why),
+            })
         };
+        let over: Over = caught(tests).unwrap_or_else(|why| Over::Broken(why.to_string()));
         match over {
             Over::Quit => {
                 let has_passed: bool = session.last.has_passed() && !session.is_wrong;
@@ -107,6 +112,15 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
                     mem::forget(session);
                 }
                 return Ok(has_passed);
+            }
+            Over::Broken(why) if settings.runs_once => return Err(why),
+            Over::Broken(why) => {
+                on_news(News::Failed(why));
+                session.cancel();
+                watch = session.watch.take();
+                if !hears_of_save(&waiting) {
+                    return Ok(false);
+                }
             }
             Over::OpenAgain(why) => {
                 on_news(News::Failed(why));
@@ -132,6 +146,8 @@ enum Over {
     Quit,
     /// Its `Cargo.toml` is another, or it has another program. For a person.
     OpenAgain(String),
+    /// A panic of Rinko's own: the next save can mend what it is about.
+    Broken(String),
 }
 
 struct Session<'a> {

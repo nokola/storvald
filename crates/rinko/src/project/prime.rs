@@ -5,6 +5,7 @@
 //! function's thread, one crate after the other: seconds in which the other
 //! cores wait.
 
+use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Condvar, Mutex};
 
@@ -29,6 +30,8 @@ struct Now {
     waits_for: FxHashMap<Crate, usize>,
     left: usize,
     is_stopped: bool,
+    /// Of a thread here, for the one that called.
+    panic: Option<Box<dyn Any + Send>>,
 }
 
 /// `crates`: with all they depend on. `is_quiet`: every other thread goes first.
@@ -44,7 +47,7 @@ pub fn prime(db: &RootDatabase, crates: &[Crate], is_quiet: bool) -> bool {
         dependencies.iter().for_each(|edge| users.entry(edge.crate_id).or_default().push(one));
     }
     let ready: Vec<Crate> = crates.iter().copied().filter(|one| waits_for[one] == 0).collect();
-    let work = Work { users, now: Mutex::new(Now { ready, waits_for, left: crates.len(), is_stopped: false }), changed: Condvar::new() };
+    let work = Work { users, now: Mutex::new(Now { ready, waits_for, left: crates.len(), is_stopped: false, panic: None }), changed: Condvar::new() };
     let count: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(1).max(1);
     std::thread::scope(|scope| {
         for _ in 0..count {
@@ -56,17 +59,17 @@ pub fn prime(db: &RootDatabase, crates: &[Crate], is_quiet: bool) -> bool {
                 }
                 while let Some(one) = work.next() {
                     if let Err(why) = panic::catch_unwind(AssertUnwindSafe(|| look_at(&db, one, work))) {
-                        // The others would wait for this one.
-                        work.stop();
-                        if !why.is::<Cancelled>() {
-                            panic::resume_unwind(why);
-                        }
+                        work.stop(why);
                     }
                 }
             });
         }
     });
-    !work.now.into_inner().unwrap().is_stopped
+    let now: Now = work.now.into_inner().unwrap();
+    if let Some(why) = now.panic {
+        panic::resume_unwind(why);
+    }
+    !now.is_stopped
 }
 
 fn look_at(db: &RootDatabase, krate: Crate, work: &Work) {
@@ -102,8 +105,13 @@ impl Work {
         self.changed.notify_all();
     }
 
-    fn stop(&self) {
-        self.now.lock().unwrap().is_stopped = true;
+    /// Ends the other threads too: they would wait for this one.
+    fn stop(&self, why: Box<dyn Any + Send>) {
+        let mut now = self.now.lock().unwrap();
+        now.is_stopped = true;
+        if !why.is::<Cancelled>() {
+            now.panic.get_or_insert(why);
+        }
         self.changed.notify_all();
     }
 }
