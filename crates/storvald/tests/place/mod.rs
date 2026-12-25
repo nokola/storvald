@@ -4,6 +4,7 @@
 //! recorded Claude Code did.
 #![allow(dead_code)]
 
+pub mod own_folder;
 pub mod releases;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ use storvald::{AppState, Start, WINDOW_SIZE_EPX};
 use turbodot::Program;
 use turbodot::gogo::{NodeId, NodeName, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
+
+use own_folder::own_folder;
 
 /// Nodes of the window's page.
 pub const SHELL: shell_page::Names = shell_page::NAMES;
@@ -470,8 +473,7 @@ impl Place {
         let test: String = std::thread::current().name().unwrap_or_default().to_string();
         let first: String = TESTS.lock().unwrap().entry(name.to_string()).or_insert_with(|| test.clone()).clone();
         assert_eq!(first, test, "two tests with the name `{name}` delete each other's folder");
-        let all: PathBuf = std::env::temp_dir().join(format!("storvald_work_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&all);
+        let all: PathBuf = own_folder(&format!("work_{name}"));
         let place = Place { folder: all.join("Moon Lander"), data: all.join("data"), claude: all.join("claude"), programs: Arc::new(StandIn { has_claude: true, ..StandIn::default() }), own_program: None, releases: None };
         for folder in [&place.folder.join(".git"), &place.data, &place.claude] {
             std::fs::create_dir_all(folder).expect("the folder can be made");

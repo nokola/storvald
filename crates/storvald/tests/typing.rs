@@ -390,12 +390,6 @@ impl Open {
     }
 }
 
-impl Drop for Open {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(self.place.folder.parent().expect("a folder of the test's own"));
-    }
-}
-
 /// What is typed comes to the disk at Ctrl+S, and by itself when the person
 /// leaves the text: for another file, for another tab by a key, for a list of
 /// the side pane, for another program, for another page of the window, and at

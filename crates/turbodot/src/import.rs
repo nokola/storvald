@@ -591,7 +591,7 @@ mod tests {
         }
         let assets: settings::AssetFolder = settings::AssetFolder::read(&root).expect("reads");
         let errors: Vec<Diagnostic> = asset_names(&assets).expect_err("one name for two files");
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(root.parent().expect("a folder of this test"));
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, "A0106");
         assert!(errors[0].message.contains("`icons/save.png` and `icons/save.svg` would both be `assets::icons::SAVE`"), "{}", errors[0].message);
@@ -620,7 +620,7 @@ mod tests {
         }
         let assets: settings::AssetFolder = settings::AssetFolder::read(&root).expect("reads");
         let code: String = picture_loads_code(&assets);
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(root.parent().expect("a folder of this test"));
         assert!(code.contains(r#"pictures: &[("res://assets/levels/cave/rock.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: Some(turbodot::LoadGroup::from_index(0)) }), ("res://assets/levels/forest/tree.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Eager, load_group: Some(turbodot::LoadGroup::from_index(1)) }), ("res://assets/sky.png", turbodot::PictureLoad { loading: turbodot::gogo::prop::Loading::Lazy, load_group: None }), ], groups: &["cave", "forest", ] }"#), "{code}");
         assert!(code.contains("pub const CAVE: turbodot::LoadGroup = turbodot::LoadGroup::from_index(0);") && code.contains("pub const FOREST: turbodot::LoadGroup = turbodot::LoadGroup::from_index(1);"), "{code}");
         assert!(!code.contains("wind") && !code.contains("icon.svg"), "a sound's settings are not used, and an eager picture in no group needs no line: {code}");

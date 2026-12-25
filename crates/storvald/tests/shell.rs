@@ -17,6 +17,8 @@ use turbodot::gogo::{Key, Kind, Mods, NodeId, Phase, PointEpx, RectEpx};
 use turbodot::prelude::{Epx, ItemKey, PageUi};
 use turbodot::{Gpu, Picture, PlatformAsk, Program, TitleBarPart};
 
+use crate::place::own_folder::own_folder;
+
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
 /// Nodes of the page that says why Storvald crashed.
@@ -48,10 +50,7 @@ fn shown() -> Program<AppState> {
 
 /// A folder of one test's own in the system's temporary folder, empty.
 fn test_folder(name: &str) -> PathBuf {
-    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_shell_{name}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
-    folder
+    own_folder(&format!("shell_{name}"))
 }
 
 /// A folder named `name` made inside `parent`: a project's.

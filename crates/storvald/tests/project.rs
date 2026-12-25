@@ -19,6 +19,8 @@ use turbodot::gogo::{Buttons, ClipText, Draw, Key, Kind, Mods, NodeId, NodeName,
 use turbodot::prelude::{Epx, Host, ItemKey, PageUi};
 use turbodot::{Buf_Straight_Srgb_4xU8_RGBA, FileOnlyPage, FilesAsk, FixedDeviceFacts, Gpu, Picture, PlatformAsk, Program};
 
+use crate::place::own_folder::own_folder;
+
 /// Nodes of the window's page.
 const SHELL: shell_page::Names = shell_page::NAMES;
 /// Nodes of Home.
@@ -53,8 +55,7 @@ fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
 /// project in it: folders `src` (one file), `docs` (two) and `.git`
 /// (one), and two files beside them.
 fn project(name: &str) -> PathBuf {
-    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_project_{name}_{}", std::process::id())).join("Moon Lander");
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder: PathBuf = own_folder(&format!("project_{name}")).join("Moon Lander");
     for (file, text) in [("src/main.rs", "fn main() {}"), ("docs/plan.md", "# Plan"), ("docs/Art.md", "# Art"), (".git/config", ""), ("readme.md", "# Moon Lander"), ("Cargo.toml", "[package]")] {
         let path: PathBuf = folder.join(file);
         std::fs::create_dir_all(path.parent().expect("a file lies in a folder")).expect("the folder can be made");

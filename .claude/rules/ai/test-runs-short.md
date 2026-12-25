@@ -13,3 +13,6 @@ own folder. Not ok with 45 min tests."
   every outside crate again. One break, that one test, two minutes at most.
   Then put the code back and look at `git diff`: the user builds from this
   folder.
+- A test that writes files deletes them when it passes. In Storvald it takes
+  its folder from `own_folder` (`crates/storvald/tests/place/own_folder.rs`).
+  Needed because the tests had left 32,000 folders on the user's PC.

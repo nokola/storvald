@@ -177,10 +177,7 @@ mod tests {
 
     /// A folder of this test's own in the system's temporary folder.
     fn test_folder(name: &str) -> PathBuf {
-        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_kept_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        folder
+        crate::own_folder::own_folder(&format!("kept_{name}"))
     }
 
     fn kept(project: &Path, path: &str, typed: &str) -> Kept {

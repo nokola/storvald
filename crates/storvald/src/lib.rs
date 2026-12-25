@@ -127,6 +127,9 @@ pub mod new_project_page;
 pub mod offer;
 pub mod open_tabs;
 pub mod own_build;
+#[cfg(test)]
+#[path = "../tests/place/own_folder.rs"]
+mod own_folder;
 pub mod file_icons;
 pub mod page_commands;
 pub mod pane_kind;

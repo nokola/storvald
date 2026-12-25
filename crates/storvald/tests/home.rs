@@ -13,6 +13,8 @@ use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA, NodeId, Phase, PointEpx, Rec
 use turbodot::prelude::ItemKey;
 use turbodot::{Gpu, Picture, PlatformAsk, Program, SoundAsk};
 
+use crate::place::own_folder::own_folder;
+
 /// Nodes of Home.
 const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of settings page.
@@ -46,10 +48,7 @@ fn shown_with(data_folder: Option<PathBuf>) -> Program<AppState> {
 
 /// A folder of one test's own in the system's temporary folder, empty.
 fn test_folder(name: &str) -> PathBuf {
-    let folder: PathBuf = std::env::temp_dir().join(format!("storvald_home_{name}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the temporary folder can be written");
-    folder
+    own_folder(&format!("home_{name}"))
 }
 
 /// A folder named `name` made inside `parent`: a project's.

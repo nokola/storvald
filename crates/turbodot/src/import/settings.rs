@@ -577,7 +577,23 @@ fn is_group_name(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn folder(files: &[(&str, &str)]) -> PathBuf {
+    /// An `assets` folder of one test, deleted at its end.
+    struct Root(PathBuf);
+
+    impl std::ops::Deref for Root {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().expect("a folder of this test"));
+        }
+    }
+
+    fn folder(files: &[(&str, &str)]) -> Root {
         let root: PathBuf = std::env::temp_dir().join(format!("turbodot_asset_settings_{}_{}", files.len(), std::process::id())).join("assets");
         let _ = std::fs::remove_dir_all(&root);
         for (name, text) in files {
@@ -585,12 +601,12 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("in a folder")).expect("made");
             std::fs::write(path, text).expect("written");
         }
-        root
+        Root(root)
     }
 
     #[test]
     fn a_setting_comes_from_the_nearest_place_that_writes_it() {
-        let root: PathBuf = folder(&[
+        let root: Root = folder(&[
             ("assets.toml", "loading = \"lazy\"\n\n[[rule]]\nfiles = \"icons/*.svg\"\nloading = \"eager\"\n"),
             ("icons/save.svg", "<svg/>"),
             ("icons/big/sky.svg", "<svg/>"),
@@ -623,7 +639,7 @@ mod tests {
     /// file is not in hides its picture.
     #[test]
     fn the_settings_of_one_file_are_those_of_its_folder() {
-        let root: PathBuf = folder(&[
+        let root: Root = folder(&[
             ("assets.toml", "loading = \"lazy\"\n\n[[rule]]\nfiles = \"levels/**\"\nsvg = \"picture\"\n"),
             ("icons/save.svg", ""),
             ("levels/assets.toml", "load_group = \"levels\"\n"),
@@ -653,7 +669,7 @@ mod tests {
     /// names its line.
     #[test]
     fn of_two_rules_that_match_a_file_the_later_one_wins() {
-        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n\n[[rule]]\nfiles = \"sky*\"\nloading = \"eager\"\n"), ("sky.png", ""), ("sea.png", "")]);
+        let root: Root = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n\n[[rule]]\nfiles = \"sky*\"\nloading = \"eager\"\n"), ("sky.png", ""), ("sea.png", "")]);
         let assets: AssetFolder = AssetFolder::read(&root).expect("reads");
         let top: PathBuf = root.join("assets.toml");
         assert_eq!(assets.settings_of("sky.png").loading, Setting { value: Loading::Eager, from: From::Line { file: top.clone(), line: 7 } }, "both match: the later");
@@ -662,11 +678,11 @@ mod tests {
 
     #[test]
     fn a_wrong_setting_is_an_error_with_its_line_and_a_rule_for_nothing_a_warning() {
-        let root: PathBuf = folder(&[("assets.toml", "loading = \"eager\"\nsvgg = \"picture\"\n\n[[rule]]\nfiles = \"*.png\"\nload_group = \"Forest\"\n")]);
+        let root: Root = folder(&[("assets.toml", "loading = \"eager\"\nsvgg = \"picture\"\n\n[[rule]]\nfiles = \"*.png\"\nload_group = \"Forest\"\n")]);
         let errors: Vec<Diagnostic> = AssetFolder::read(&root).expect_err("refused");
         let found: Vec<(&str, u32)> = errors.iter().map(|e| (e.code.as_str(), e.line)).collect();
         assert_eq!(found, [("A0102", 2), ("A0103", 6)], "{errors:?}");
-        let root: PathBuf = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n"), ("a.svg", "")]);
+        let root: Root = folder(&[("assets.toml", "[[rule]]\nfiles = \"*.png\"\nloading = \"lazy\"\n"), ("a.svg", "")]);
         let warnings: Vec<Diagnostic> = AssetFolder::read(&root).expect("reads").warnings();
         assert_eq!(warnings.iter().map(|w| (w.code.as_str(), w.line)).collect::<Vec<_>>(), [("A0105", 2)]);
     }

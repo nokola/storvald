@@ -14,12 +14,11 @@ use storvald::keeper::KeptRun;
 use storvald::keeper_link::{KeeperStart, KeptPrograms};
 use storvald::programs::{Console, ConsoleSize, FromConsole, FromProgram, HearConsole, Programs};
 
+use crate::place::own_folder::own_folder;
+
 /// A data folder of one test's own.
 fn data_for(name: &str) -> PathBuf {
-    let data: PathBuf = std::env::temp_dir().join(format!("storvald_keeper_{name}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&data);
-    std::fs::create_dir_all(&data).expect("a test folder can be made");
-    data
+    own_folder(&format!("keeper_{name}"))
 }
 
 /// Runs a keeper for the data folder `data` on a thread.
