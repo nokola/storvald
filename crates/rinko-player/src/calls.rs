@@ -30,6 +30,13 @@ impl Placed {
     pub fn code(&self) -> Range<usize> {
         self.start..self.start + self.code_bytes
     }
+
+    /// The same without its first byte. A thread returns into it behind that one,
+    /// and only who puts it in its place or calls it has the address of the first:
+    /// on a stack that says nothing of a thread that runs it.
+    pub fn code_begun(&self) -> Range<usize> {
+        self.start + 1..self.start + self.code_bytes
+    }
 }
 
 /// Every version of every live function that is still in memory, sorted by

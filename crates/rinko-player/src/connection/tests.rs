@@ -239,6 +239,17 @@ fn a_thread_that_stays_in_old_code_is_told_until_it_leaves() {
         thread::yield_now();
     }
     thread::sleep(Duration::from_millis(100));
+    // A thread that knows where `frame` is does not run it.
+    let of_frame: Vec<calls::Placed> = calls::placed_as(|name| name == crate::name::Name::of("frame"));
+    let (is_over, over) = channel::<()>();
+    let (knows, known) = channel();
+    let knowing: JoinHandle<()> = thread::spawn(move || {
+        let starts: [usize; 8] = std::hint::black_box(std::array::from_fn(|at| of_frame[at % of_frame.len()].start));
+        knows.send(()).unwrap();
+        _ = over.recv();
+        std::hint::black_box(&starts);
+    });
+    known.recv().unwrap();
     let once: Vec<Target> = ["main", "frame"].map(function).to_vec();
     rinko.says(ToPlayer::Change(Change { number: 2, once, ..change(vec![Asm::new().number(7).end("main"), Asm::new().number(2).end("frame")], vec![]) }));
     assert_eq!(rinko.hears(), applied(2));
@@ -256,6 +267,8 @@ fn a_thread_that_stays_in_old_code_is_told_until_it_leaves() {
     while !heard.contains(&FromPlayer::TooLate(Vec::new())) {
         heard.push(rinko.hears());
     }
+    drop(is_over);
+    knowing.join().unwrap();
 }
 
 /// `main` works before it opens its window, and a change goes in at once

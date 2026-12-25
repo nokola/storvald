@@ -87,7 +87,7 @@ impl Player {
             {
                 let _program = self.program();
                 let mut late = self.too_late();
-                let code: Vec<_> = late.old.iter().map(|one| one.placed.code()).collect();
+                let code: Vec<_> = late.old.iter().map(|one| one.placed.code_begun()).collect();
                 let mut are_found: Vec<bool> = vec![false; code.len()];
                 let has_seen_all: bool = threads::find_in(&code, &mut are_found);
                 late.old.iter_mut().zip(are_found).for_each(|(one, is_found)| one.has_thread = is_found || (one.has_thread && !has_seen_all));
