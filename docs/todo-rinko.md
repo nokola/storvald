@@ -1000,8 +1000,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       answer. Found by w2's made-up programs, mended in the group after `a251d7ad`.
   53. On Linux and macOS a window's program whose `main` holds a value of a type
       that changed goes on with a wrong value (item 29). GitHub is red for it since
-      `4db0f44f`, whose tests have such a program. Mend: `other_systems` (w4), alone
-      in the push after the next group.
+      `4db0f44f`, whose tests have such a program. Mend (w4, 2026-12-25): Linux and
+      macOS look at what other threads hold too (`threads/linux.rs`, `mac.rs`). It
+      type-checks here; GitHub is the first to run it.
   54. An app that prints while it saves at its end could lose what it saves: Rinko
       had closed its output, and `println!` panicked. MENDED 2026-12-25 (w5).
   55. An app stopped in the first seconds after its start took 14.6 s to come back:

@@ -1,7 +1,6 @@
 //! Changes that come while other code runs: on a thread of the program, or in a
 //! loop of `main`.
 
-#[cfg(all(windows, target_arch = "x86_64"))]
 use super::once::at_next_start;
 use super::*;
 
@@ -115,9 +114,7 @@ fn main() {
 }
 "#;
 
-/// The player looks where the threads are. It can't on other systems yet.
 #[test]
-#[cfg(all(windows, target_arch = "x86_64"))]
 fn a_thread_with_a_value_that_changed_starts_the_program_again() {
     let mut live = Live::start_in_window("live-threads", WORKERS);
     let starts_again = |live: &mut Live, edits: &[(&str, &str)], says: &str| {
@@ -139,7 +136,6 @@ fn a_thread_with_a_value_that_changed_starts_the_program_again() {
 }
 
 /// A thread's own loop runs once. The function it calls runs again and again.
-#[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn a_program_without_a_window_starts_again_for_the_loop_of_a_thread() {
     const FIGHT: &str = r#"
@@ -170,7 +166,6 @@ fn main() {
 
 /// The same in a program with a window, which goes on: the person hears of the
 /// thread until it leaves the old code.
-#[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn a_program_with_a_window_says_that_a_thread_goes_on_without_a_change() {
     const GAME: &str = r#"
@@ -208,7 +203,6 @@ fn main() {
 /// A function more in a trait: those behind it have other places in the table of
 /// a `dyn` value. The game's own shape is asked by new code only. The old loop of
 /// a thread would call the wrong one.
-#[cfg(all(windows, target_arch = "x86_64"))]
 #[test]
 fn a_trait_gets_a_function_while_a_thread_calls_another_one() {
     const SHAPES: &str = r#"

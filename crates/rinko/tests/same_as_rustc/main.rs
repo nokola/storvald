@@ -59,7 +59,7 @@ fn programs_do_the_same_as_with_rustc() {
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     let mut differ: Vec<&str> = Vec::new();
-    for edition in ["2024", "2021"] {
+    for edition in ["2024", "2021", "2018"] {
         let mut project: Option<Project> = None;
         for (program, expected) in programs.iter().zip(&expected).filter(|(program, _)| program.edition == edition) {
             let expected: &Outcome = expected.as_ref().unwrap_or_else(|why| panic!("{}: rustc: {why}", program.name));
@@ -93,7 +93,7 @@ fn programs() -> Vec<Program> {
         let name: String = path.file_stem().unwrap().to_string_lossy().into_owned();
         if path.extension().is_some_and(|it| it == "rs") && name.contains(&only) {
             let text: String = std::fs::read_to_string(&path).unwrap();
-            let edition: &str = if text.starts_with("//@ edition: 2021") { "2021" } else { "2024" };
+            let edition: &str = ["2018", "2021"].into_iter().find(|older| text.starts_with(&format!("//@ edition: {older}"))).unwrap_or("2024");
             found.push(Program { name, text, edition });
         }
     }

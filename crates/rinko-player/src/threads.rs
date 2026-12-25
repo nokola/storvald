@@ -3,12 +3,17 @@
 use std::ops::Range;
 
 #[cfg_attr(all(windows, target_arch = "x86_64"), path = "threads/windows.rs")]
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), path = "threads/none.rs")]
+#[cfg_attr(target_os = "linux", path = "threads/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "threads/mac.rs")]
+#[cfg_attr(not(any(all(windows, target_arch = "x86_64"), target_os = "linux", target_os = "macos")), path = "threads/none.rs")]
 mod system;
 
-/// Whether the player can look at other threads' stacks on this system. Where
-/// it can't, no code is ever freed, and `other_thread_in` finds nothing.
+/// Whether `mark_blocks_in_use` works on this system. Where it does not, no
+/// code is ever freed.
 pub const CAN_LOOK: bool = cfg!(all(windows, target_arch = "x86_64"));
+
+/// Whether `find_in` works on this system.
+pub const CAN_FIND: bool = cfg!(any(all(windows, target_arch = "x86_64"), target_os = "linux", target_os = "macos"));
 
 /// Marks each block that a thread is in, or will return into. The blocks lie
 /// side by side from `start` on. Returns whether it saw every thread: if not,
@@ -52,6 +57,8 @@ pub fn find_in(code: &[Range<usize>], is_found: &mut [bool]) -> bool {
 /// a system where nobody can look.
 pub fn other_thread_in(code: &[Range<usize>]) -> Option<usize> {
     let mut is_found: Vec<bool> = vec![false; code.len()];
-    find_in(code, &mut is_found);
-    is_found.iter().position(|is_found| *is_found)
+    let has_seen_all: bool = find_in(code, &mut is_found);
+    // On Linux nobody knows where a thread is that runs without a break: it can
+    // be in any of them.
+    is_found.iter().position(|is_found| *is_found).or_else(|| (cfg!(target_os = "linux") && !has_seen_all).then_some(0))
 }

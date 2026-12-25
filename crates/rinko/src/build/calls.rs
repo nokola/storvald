@@ -67,8 +67,7 @@ impl<'db> Builder<'db> {
                     CallableDefId::FunctionId(id) => {
                         let span: Span = self.span();
                         if returns.is_never()
-                            && args.is_empty()
-                            && let Some((panic, text)) = self.panic_of_assert(call)
+                            && let Some((panic, text)) = self.panic_with_text(call, args)
                         {
                             let what = Callee::Function { id: panic, args: GenericArgs::empty() };
                             self.call_expr(span, what, vec![Operand::Constant(Constant::Str(text.into()))], to, returns);

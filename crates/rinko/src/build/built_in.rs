@@ -8,10 +8,10 @@ use hir_def::hir::{ExprId, Literal};
 use hir_def::{FunctionId, HasModule, ModuleIdLt};
 use hir_expand::builtin::{BuiltinFnLikeExpander, EagerExpander};
 use hir_expand::name::Name;
-use hir_expand::tt::{Leaf, LitKind, TopSubtree, TtElement};
+use hir_expand::tt::{self, Leaf, LitKind, TopSubtree, TtElement};
 use hir_expand::{MacroCallId, MacroDefKind};
 use hir_ty::next_solver::Ty;
-use span::SyntaxContext;
+use span::{Edition, SyntaxContext};
 
 use super::Builder;
 use super::print_tokens::print_tokens;
@@ -80,24 +80,50 @@ impl<'db> Builder<'db> {
             }
             match leaf {
                 Leaf::Punct(sign) if sign.char == ',' => {}
-                Leaf::Literal(literal) => match literal.kind {
-                    LitKind::Str => syntax::unescape::unescape_str(literal.text(), |_, letter| text.extend(letter)),
-                    LitKind::Char => text.extend(syntax::unescape::unescape_char(literal.text())),
-                    _ => text.push_str(literal.text()),
-                },
+                Leaf::Literal(literal) => text.push_str(&text_of(&literal)),
                 Leaf::Punct(_) | Leaf::Ident(_) => text.push_str(&leaf.to_string()),
             }
         }
         has_stand_in.then_some(text)
     }
 
-    /// What a call is to be when it is the `panic!()` of an `assert!`: `core`'s
-    /// function for a panic with a text, and the text.
+    /// What a call is to be when it panics with a text as it stands: `core`'s
+    /// function for that, and the text.
     ///
-    /// Needed since Rust 1.101. Before, `panic!()` had its text in it.
-    pub fn panic_of_assert(&self, call: ExprId) -> Option<(FunctionId, String)> {
-        let text: String = self.failed_assert(self.spans.macro_call(call)?)?;
+    /// Needed for the `panic!()` of an `assert!`, since Rust 1.101 (before, it
+    /// had its text in it), and for a `panic!("{name}")` before edition 2021.
+    pub fn panic_with_text(&self, call: ExprId, args: &[ExprId]) -> Option<(FunctionId, String)> {
+        let by: MacroCallId = self.spans.macro_call(call)?;
+        let text: String = if args.is_empty() { self.failed_assert(by) } else { self.unformatted(by) }?;
         Some((self.types.interner().lang_items().Panic?, text))
+    }
+
+    /// The text of a `panic!("{name}")` before edition 2021: its braces are a
+    /// part of it. rust-analyzer goes by the edition of `std`, and formats it.
+    ///
+    /// `inner`: the macro that a `panic!` or an `assert!` hands its text to.
+    fn unformatted(&self, inner: MacroCallId) -> Option<String> {
+        let by: MacroCallId = maker(self.db, self.spans.context_of_macro(inner)?)?;
+        if !matches!(by.loc(self.db).def.kind, MacroDefKind::BuiltIn(_, BuiltinFnLikeExpander::StdPanic | BuiltinFnLikeExpander::CorePanic | BuiltinFnLikeExpander::Assert)) {
+            return None;
+        }
+        let mut written = self.written_in(inner).iter();
+        let Some(TtElement::Leaf(Leaf::Literal(literal))) = written.next() else { return None };
+        let is_alone: bool = written.all(|rest| matches!(rest, TtElement::Leaf(Leaf::Punct(sign)) if sign.char == ','));
+        let is_text: bool = matches!(literal.kind, LitKind::Str | LitKind::StrRaw(_));
+        (is_alone && is_text && self.edition_of_writer(by) < Edition::Edition2021).then(|| text_of(&literal))
+    }
+
+    /// The edition of the code that has the call of a macro of `std`, also when
+    /// other macros of `std` are in between: `debug_assert!` calls `assert!`.
+    fn edition_of_writer(&self, mut call: MacroCallId) -> Edition {
+        loop {
+            let Some(context) = self.spans.context_of_macro(call) else { return self.spans.edition };
+            match maker(self.db, context) {
+                Some(outer) if outer.loc(self.db).def.krate.data(self.db).origin.is_lang() => call = outer,
+                _ => return context.edition(self.db),
+            }
+        }
     }
 
     /// The message of an `assert!` without one of its own. rust-analyzer makes
@@ -135,6 +161,17 @@ impl<'db> Builder<'db> {
         names.reverse();
         names.join("::")
     }
+}
+
+/// What a literal says, without its quotes.
+fn text_of(literal: &tt::Literal) -> String {
+    let mut text = String::new();
+    match literal.kind {
+        LitKind::Str => syntax::unescape::unescape_str(literal.text(), |_, letter| text.extend(letter)),
+        LitKind::Char => text.extend(syntax::unescape::unescape_char(literal.text())),
+        _ => text.push_str(literal.text()),
+    }
+    text
 }
 
 /// The macro that wrote a token. `None`: a person did.

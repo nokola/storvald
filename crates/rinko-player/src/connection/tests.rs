@@ -192,7 +192,6 @@ fn values_are_converted_between_two_frames() {
 
 /// A thread is in `main`, which has a value of a type that changed.
 #[test]
-#[cfg(windows)]
 fn a_change_does_not_go_in_while_a_thread_has_an_old_value() {
     let (mut rinko, player) = Rinko::start();
     let main: JoinHandle<i32> = thread::spawn(move || player.serve());
@@ -221,7 +220,9 @@ fn a_change_does_not_go_in_while_a_thread_has_an_old_value() {
 }
 
 /// A thread is in `main`, which is another one now. Then it leaves.
-#[cfg(windows)]
+///
+/// Linux doesn't say where a thread is that runs without a break, as this one does.
+#[cfg(not(target_os = "linux"))]
 #[test]
 fn a_thread_that_stays_in_old_code_is_told_until_it_leaves() {
     let (mut rinko, player) = Rinko::start();

@@ -45,7 +45,7 @@ impl Player {
     pub(crate) fn note_too_late(&self, once: &[Target], before: Vec<Placed>, program: &Program) {
         let mut late = self.too_late();
         late.old.retain(|one| calls::is_there(&one.placed));
-        if threads::CAN_LOOK {
+        if threads::CAN_FIND {
             late.old.extend(before.into_iter().map(|placed| OldCode { placed, has_thread: false }));
             late.old.sort_by_key(|one| one.placed.start);
             late.old.dedup_by_key(|one| one.placed.start);
