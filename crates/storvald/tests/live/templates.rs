@@ -8,6 +8,8 @@
 //! `live_app_*.png`, `live_game.png` and `live_storvald*.png` in
 //! `target/pictures` are for the eye.
 
+#[path = "any_project.rs"]
+mod any_project;
 #[path = "examples.rs"]
 mod examples;
 
@@ -89,7 +91,9 @@ impl LiveTemplate {
         // has not started.
         unsafe {
             std::env::set_var(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_DATA_HOME" }, &kept);
-            std::env::set_var("RINKO_BUILD", builds_in);
+            if std::env::var_os("RINKO_BUILD").is_none() {
+                std::env::set_var("RINKO_BUILD", builds_in);
+            }
         }
         let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place };
         live.drawn.program.app_mut().set_hot_reload(&live.folder, has_hot_reload).expect("the settings can be written");
@@ -442,6 +446,43 @@ fn the_app_template_changes_while_it_runs() {
     app.drawn.program.key(Key::Down, Mods::NONE);
     app.wait(TIME_TO_CHANGE, |app| outline(&app.drawn.program, true).is_some_and(|rect| rect.y > forget));
     in_the_middle(&mut app);
+}
+
+/// An app can make the loop of its window itself, with a device and hooks of its
+/// own. Red when a save changes nothing in such a one, or a panic in it ends it.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn an_app_with_a_window_loop_of_its_own_changes_while_it_runs() {
+    let folder: PathBuf = template_folder("turbodot-app", "own_loop");
+    let edit = |file: &str, old: &str, new: &str| {
+        let text: String = std::fs::read_to_string(folder.join(file)).expect("the file is there");
+        assert_eq!(text.matches(old).count(), 1, "`{old}` in {file}");
+        std::fs::write(folder.join(file), text.replace(old, new)).expect("the file can be written");
+    };
+    edit("Cargo.toml", "log = \"0.4\"\n", "log = \"0.4\"\nwinit = \"0.30.13\"\n");
+    edit(
+        "src/main.rs",
+        "    turbodot::start(options, program)\n",
+        "    let device = std::sync::Arc::new(turbodot::device::DesktopDevice::new(turbodot::app_data_dir(my_project::TITLE)));
+    let event_loop = winit::event_loop::EventLoop::new().map_err(|why| why.to_string())?;
+    turbodot::Loop::new(device, options, program, turbodot::NoHooks).run(event_loop);
+    Ok(())\n",
+    );
+    let mut app: LiveTemplate = LiveTemplate::run_in(folder, "own_loop");
+    let start: Vec<[u8; 4]> = app.picture("start", &[]);
+    app.press_near_middle(0.0, 43.0);
+    app.move_mouse_away();
+    let pressed: Vec<[u8; 4]> = app.picture("pressed", &start);
+    app.change("src/home_page.rs", "\"Pressed once\"", "\"Pressed for the first time\"");
+    let changed: Vec<[u8; 4]> = app.picture("changed", &pressed);
+
+    app.change("src/home_page.rs", "            Handler::Pressed => {", "            Handler::Pressed => {\n                assert!(host.app.kept.presses < 1, \"too often\");");
+    app.press_near_middle(0.0, 43.0);
+    app.wait(TIME_TO_CHANGE, |live| live.said().contains("too often"));
+    let panicked: Vec<[u8; 4]> = app.picture("panic", &changed);
+    app.change("src/home_page.rs", "                assert!(host.app.kept.presses < 1, \"too often\");\n", "");
+    app.move_mouse_away();
+    assert!(app.picture("mended", &panicked) == changed, "as before the panic");
 }
 
 /// Red when live code computes, lays out or hands on anything else than what

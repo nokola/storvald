@@ -11,7 +11,8 @@ use crate::app::App;
 use crate::hooks::{GpuStartCx, GpuStartHooks, Hooks};
 use crate::screen::SizeEpx;
 use crate::start_options::StartOptions;
-use crate::{Loop, Program};
+use crate::Program;
+use crate::start::Loop;
 
 impl StartOptions {
     /// A window on a PC titled `title`, `w_epx` x `h_epx` epx when it

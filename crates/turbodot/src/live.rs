@@ -34,6 +34,7 @@ mod app;
 pub(crate) mod ask;
 mod code_state;
 mod hooks;
+mod own_loop;
 mod page_calls;
 pub(crate) mod panic_box;
 mod values;
@@ -55,6 +56,7 @@ pub(crate) use app::{CallIn, functions};
 pub use app::{AppFunctions, LiveApp};
 pub(crate) use code_state::{call_or, is_code_lost, is_code_stopped, note_not_loaded, take_not_loaded};
 pub use hooks::LiveHooks;
+pub use own_loop::Loop;
 pub(crate) use page_calls::{call_other_page, call_page_from_app, call_page_from_program, carry_out, drop_own_parts, live_program_mut, live_program_ref, program_on};
 pub use values::convert;
 pub(crate) use values::{HeldValue, Place};
@@ -131,18 +133,24 @@ pub fn start_with_hooks<A: App>(options: StartOptions, program: Program<A>, hook
 pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: fn() -> AppFunctions, hooks: Option<LiveHooks>) -> Result<(), String> {
     app::set_functions(Some(functions()));
     let _until_it_closes: InWindow = InWindow;
-    if let Some(player) = rinko_player::connect() {
-        let waker: Waker = program.waker();
-        code_state::let_code_run();
-        code_state::wake_with(waker.clone());
-        // The first frame looks too: a change may have come since `main` began.
-        HAS_NEWS.store(true, Ordering::Release);
-        player.on_waiting(move || {
-            HAS_NEWS.store(true, Ordering::Release);
-            waker.wake_to_look();
-        });
-    }
+    hear_rinko(&program.waker());
     crate::plain_start::run_in_window(options, program, hooks.unwrap_or_else(LiveHooks::none))
+}
+
+/// Has the loop that `waker` wakes take in what Rinko sends, where Rinko started
+/// this program. From here on a panic in the project's code stops that code, and
+/// not the program.
+fn hear_rinko(waker: &Waker) {
+    let Some(player) = rinko_player::connect() else { return };
+    let waker: Waker = waker.clone();
+    code_state::let_code_run();
+    code_state::wake_with(waker.clone());
+    // The first frame looks too: a change may have come since `main` began.
+    HAS_NEWS.store(true, Ordering::Release);
+    player.on_waiting(move || {
+        HAS_NEWS.store(true, Ordering::Release);
+        waker.wake_to_look();
+    });
 }
 
 /// A program is in its window for as long as this is there.

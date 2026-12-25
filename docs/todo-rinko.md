@@ -1092,7 +1092,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      - Once "Rinko itself panics: ModuleId not found in ModulesMap", in a save that did
        not compile: it read the project again and started the app again, values lost.
        In work (w1), and the words for it.
+       MENDED 2026-12-25: code that runs on and names what is gone no longer trips
+       it. A fault of Rinko's own is told in a person's words, and the inside words
+       go to the log and to `rinko ask status`. The first one over a save says
+       nothing: Rinko reads again by itself.
+     - Found with it (w1, read in the code): after the project is read anew the app
+       starts even while the source has a mistake, and the function with the mistake
+       is missing. In work: the app that runs stays until the source compiles.
      - `3_000_000_000_000` for a `u32` goes in with a wrong number. In work (w1).
+       MENDED 2026-12-25: "3000000000000 doesn't fit into `u32`", the change waits.
+       Not in a pattern (`match small { 300 => … }`), LATER.
      - A mistake told as Rinko's fault: one argument too many or too few says "Rinko
        can't run a call with 4 arguments of a function with 3"; so do a missing
        `#[derive(Debug)]` and a `?` in a function without `Result`. MENDED
@@ -1109,7 +1118,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        Now all of them hold the change back. Storvald's 14,626 pieces of code give no
        mistake that is none.
      - `default-features` in `[package.metadata.rinko]` is read only as **Run** starts.
-       LATER.
+       MENDED 2026-12-25 (w1): a change of it starts the app again and says so.
      - `rinko ask` says "Nothing runs live here" while a `Cargo.toml` is broken,
        where the build folder is not the project's `target`. MENDED (w1).
      - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app
@@ -1137,6 +1146,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        Only `turbodot::start` and `start_with_hooks` took changes in, so a save
        would have changed nothing. `turbodot::Loop` with the feature `live` hands
        all to the compiled loop now (`live/own_loop.rs`), in work.
+     - 2026-12-25: a copy of FanRust runs live in the pane, with its painting and its
+       tools; a changed line of its frame was in after 76 ms, with a dev build of
+       Rinko. In the way of the real one, and in work (w2):
+       - `vec![…]` with an element that a `#[cfg(…)]` leaves out counted it, "something
+         is missing here". The fault is in rust-analyzer's `hir-def`, 5 lines: it
+         becomes the eighth crate of the fork. With two more mends for code from
+         `itertools` that makes 0.373.1, which the user pushes and approves.
+         2026-12-25: its four commits are ready in a clone of Claude's. For the user:
+         publish `rinko-rust-analyzer-hir-def` once by hand, give it its trusted
+         publisher, push, approve the other seven. Then `target/w2/fork_0.373.1.patch`
+         goes in here.
+       - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
+         with half the lines of color.
      - Tried with folders of its own (`RINKO_BUILD`, `CARGO_TARGET_DIR`), so that the
        user's first start stays a first start. FanRust keeps the person's pictures in
        `%LOCALAPPDATA%\FanRust`: a try by a helper sets that variable elsewhere.
@@ -1184,8 +1206,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     them `roxmltree` (315), `num-integer` (262), `regex-syntax` (149), `heck`,
     `strsim`, `crossbeam-utils`, `-epoch` and `-deque`, `bytemuck`. The one:
     `f64::NAN` has a minus sign in Rinko, so `total_cmp` sorts it to the wrong end.
-    In work. Next: `serde_json`, `indexmap`, `memchr`, `itertools`, `hashbrown`,
-    `regex`, without those of their test files that need a crate this PC lacks.
+    MENDED the same day.
+    The next 19, without those of their test files that need a crate this PC lacks:
+    `serde_json`, `indexmap`, `memchr`, `hashbrown`, `uuid`, `smallvec`, `bitflags`
+    and nine more pass all (1,143 with `bytes`' 1,076). Found: a static of 16 MB
+    overflowed the stack (`bytes`), MENDED; `#[path = "a::b::c"]` in a comment of
+    `syn` ended `rinko test` without a word (`anyhow`), MENDED; `flatten_ok` and
+    `intersperse` of `itertools`, both in the fork's 0.373.1.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write

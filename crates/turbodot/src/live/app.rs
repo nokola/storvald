@@ -130,7 +130,7 @@ impl CallIn {
         if is_projects { CallIn::with(AppFunctions::of::<A>()) } else { CallIn { before: None } }
     }
 
-    fn with(functions: AppFunctions) -> CallIn {
+    pub(super) fn with(functions: AppFunctions) -> CallIn {
         CallIn { before: Some(FUNCTIONS.replace(Some(functions))) }
     }
 }

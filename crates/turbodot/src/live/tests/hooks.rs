@@ -4,7 +4,7 @@
 use gogo_ui::{Key, Mods};
 
 use super::*;
-use crate::Loop;
+use crate::start::Loop;
 use crate::hooks::{Cx, GpuStartCx, GpuStartHooks};
 use crate::live::hooks::{HooksAround, LiveGpuStart};
 use crate::start::tests::{gpu_parts, live_loop, parts_of, press_key};

@@ -15,7 +15,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live**, under **Working on** in a Rust project, opens a tab: press
   **Run**, and your program runs and changes while it runs. Save a file, and it
   goes on with the new code and the values it had. A `.gogo` page changes as you
-  type. A TurboDot app runs in a pane, any other program beside Storvald. A
+  type. A TurboDot app runs in a pane, one that starts with `turbodot::Loop` too,
+  and any other program beside Storvald. A
   mistake's file opens beside your app, and the pane says why the app had to
   start again. It has three seconds to save first. Change code that your app is
   past, or still in, such as a thread's own loop, and **Run again to see your

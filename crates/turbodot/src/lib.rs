@@ -474,7 +474,9 @@ pub use plain_start::{start, start_with_hooks, NoHooks};
 pub use plain_start::{app_data_dir, live_data_dir};
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use plain_start::start_on_android;
-#[cfg(feature = "window")]
+#[cfg(feature = "live")]
+pub use live::Loop;
+#[cfg(all(feature = "window", not(feature = "live")))]
 pub use start::Loop;
 #[cfg(feature = "window")]
 pub use start_options::{DrawWith, StartOptions};
