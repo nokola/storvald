@@ -1,7 +1,7 @@
-# `start_program` at commit e8ea7cc6eb43532113c97b8bf471abd23d356f87: instructions by function, 794991 in all.
+# `start_program` at commit f902effd7d3bb6d2bb6a02ab1f7a5601e7ab5f2e: instructions by function, 794800 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-90478 __memcpy_avx_unaligned_erms
+90294 __memcpy_avx_unaligned_erms
 28323 _int_malloc
 23082 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 22457 parley_engine::analysis::analyze_text
@@ -76,7 +76,7 @@
 1267 <harfrust::ot::lookup::context::ChainContext3>::new
 1195 turbodot::pictures::image_table
 1176 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
-1170 __memset_avx2_unaligned_erms
+1163 __memset_avx2_unaligned_erms
 1152 core::str::converts::from_utf8
 1080 <harfrust::ot::lookup::build::Source>::assemble
 1071 <alloc::vec::Vec<harfrust::ot::lookup::coverage::Coverage> as alloc::vec::spec_from_iter::SpecFromIter<harfrust::ot::lookup::coverage::Coverage, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <harfrust::ot::lookup::coverage::CoverageArray>::new::{closure#0}>>>::from_iter
