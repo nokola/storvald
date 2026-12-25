@@ -19,7 +19,7 @@ use super::files::{self, Known, LiveTexts};
 use super::kept::{self, Seen};
 use super::load::{self, Before};
 use super::metadata::{CompiledPackage, Options};
-use super::sources::{Sources, db_text};
+use super::sources::{Sources, db_text, wrong_in_syntax};
 use super::{OnStep, mistakes, prime};
 use crate::symbols::Compiled;
 use crate::tools;
@@ -155,6 +155,7 @@ impl Sources {
         let crates: Crates = self.answers.crates.only(places.as_deref()).into_owned();
         self.load_crates(known, &crates, true)?;
         prime::prime(&self.loaded.db, &all_crates(&self.loaded.db), false);
+        self.syntax = wrong_in_syntax(&self.loaded);
         self.set_places(places);
         self.digests.clear();
         self.searched = Default::default();

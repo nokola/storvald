@@ -4,10 +4,12 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use base_db::Crate;
+use base_db::{Crate, EditionedFileId};
+use hir_def::nameres::crate_def_map;
 use hir_def::{DefWithBodyId, Lookup};
 use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Database as _;
 use syntax::ast::AstNode;
@@ -110,6 +112,7 @@ impl Sources {
         });
         let (mut loaded, from_rustc): (Loaded, Option<String>) = (loaded?, from_rustc?);
         prime::prime(&loaded.db, &base_db::all_crates(&loaded.db), false);
+        let syntax = wrong_in_syntax(&loaded);
         // The syntax trees of all that was read. rust-analyzer makes one again
         // when it needs it, but drops none before something changes.
         if loaded.files.live().count() > FILES_OF_A_SMALL_PROJECT {
@@ -137,7 +140,7 @@ impl Sources {
             digests: FxHashMap::default(),
             searched: Searched::default(),
             has_other_tests: false,
-            syntax: FxHashMap::default(),
+            syntax,
             wrong: FxHashMap::default(),
             has_other_wrong: false,
             edits: Vec::new(),
@@ -395,6 +398,19 @@ pub fn db_text(db: &RootDatabase, id: FileId) -> &str {
 
 /// The function with `range` in its body: where rust-analyzer has it, and how
 /// far `range` is from its start.
+/// The mistakes that keep text from being read as Rust, in all of the project's
+/// modules.
+///
+/// Needed as the project is read: rust-analyzer reads on after such a mistake, so a
+/// line without its `;` would run, and cargo would not build it.
+pub(super) fn wrong_in_syntax(loaded: &Loaded) -> FxHashMap<FileId, Vec<(TextRange, Mistake)>> {
+    let Loaded { db, files, live, .. } = loaded;
+    let modules: FxHashSet<EditionedFileId> = live.iter().flat_map(|krate| crate_def_map(db, *krate).modules()).filter_map(|(_, module)| module.origin.file_id()).collect();
+    let is_wrong = |db: &mut RootDatabase, file: EditionedFileId| file.parse_errors(db).is_some().then(|| file.file_id(db));
+    let wrong: Vec<FileId> = modules.into_par_iter().map_with(db.clone(), is_wrong).flatten().collect();
+    wrong.into_iter().map(|id| (id, mistakes::in_syntax(db, files, id))).collect()
+}
+
 fn function_at(db: &RootDatabase, live: &[Crate], id: FileId, range: TextRange) -> Option<(Vec<ErasedAstId>, Span)> {
     let places = Places::of(db, live, id);
     let functions = Parts::of(&places.tree).functions;

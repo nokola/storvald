@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::{Edited, MistakeKind, Update, folder_with};
+use super::{Edited, MistakeKind, Options, Project, Update, folder_with};
 
 const PROGRAM: &str = "use std::collections::HashMap;
 mod home { pub struct Lamp { pub is_on: bool, watts: u32 } impl Lamp { pub fn new(watts: u32) -> Lamp { Lamp { is_on: false, watts } } fn turn(&mut self) { self.is_on = !self.is_on; } pub fn press(&mut self) { self.turn(); } pub fn watts(&self) -> u32 { self.watts } } }
@@ -138,4 +138,19 @@ fn a_change_with_a_mistake_waits_and_says_why() {
     }
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Red when only a file that was edited is looked at: rust-analyzer reads on after a
+/// missing `;`, and the program would run as if it were there.
+#[test]
+fn a_project_that_opens_with_a_mistake_tells_it() {
+    let folder: PathBuf = folder_with("reach-opens-mistaken", &PROGRAM.replace("let names = vec![made()];", "let names = vec![made()]").replace("row.wide, row.name", "row.high, row.name"));
+    let mut project = Project::open(&Options::of_test(&folder), None, &|_| {}).unwrap();
+    let update: Update = project.update();
+    let told: Vec<String> = update.mistakes.iter().map(|one| format!("{}:{} {}", one.line, one.column, one.text)).collect();
+    assert_eq!(told, ["14:53 no field `high` on type `&Row`", "20:46 expected `;`"]);
+    assert!(project.has_mistake() && !update.is_held, "what has no mistake runs");
+    project.sources.take_edit(super::source_of(&project).iter().find(|(path, _)| path.ends_with("main.rs")).unwrap().0.clone(), Some(PROGRAM.to_string()));
+    assert!(project.update().mistakes.is_empty() && !project.has_mistake());
+    std::fs::remove_dir_all(&folder).unwrap();
 }

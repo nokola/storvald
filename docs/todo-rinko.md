@@ -83,8 +83,8 @@ seven other builds running):
 | a function's body | 49 to 277 ms | 10 to 21 ms |
 | a line of a `.gogo` page, a new button in it | 214 to 331 ms (its build script runs) | - |
 | a new field, with the values kept | 390 ms | 13 to 191 ms |
-| a mistake, then its mend | the app runs on | - |
-| a panic, then its mend | the picture stays, with a box over it | - |
+| a mistake, then its fix | the app runs on | - |
+| a panic, then its fix | the picture stays, with a box over it | - |
 
 Storvald runs live in Storvald (2026-12-24, `storvald_itself_…` in the same
 file): a chat goes on while the code that sends its messages changes. On a full
@@ -133,7 +133,7 @@ names and trait implementations of 287 crates 12 s, machine code of 1,869
 functions 0.4 s. So machine code kept on disk (RK4) would save nothing; the
 names would. Since a panic drops what it passes (`143a1fd0`) a start makes
 12,923 pieces in place of 1,869. 11,135 of them hang on one line of TurboDot,
-which holds the whole `Program` while live code can panic: being mended. Before all cores did the names it took 40 to 62 s. A new
+which holds the whole `Program` while live code can panic: being fixed. Before all cores did the names it took 40 to 62 s. A new
 function in a file makes 607 functions anew in 50 to 100 ms.
 
 Rinko runs a project live on Linux and on a Mac too, and is in the
@@ -158,7 +158,7 @@ Written side by side, each in a copy of the repository under
 
 | Copy | Part | State |
 |---|---|---|
-| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two mends (`crates/rinko/vendor/README.md`); an edit makes again only what it reaches; next: the same for a page's text, a parameter, a `use` |
+| w1 | `crates/rinko/src/build`: a function's steps | joined, with `async`, the values a panic drops, a moved value that is used again, and rust-analyzer's `ra_ap_hir_ty` with two fixes (`crates/rinko/vendor/README.md`); an edit makes again only what it reaches; next: the same for a page's text, a parameter, a `use` |
 | w2 | `crates/rinko/src/code`: machine code; `rinko-check` runs rustc's own programs | joined, with the optimizer (`src/shorten`), held against rustc by random programs too (`tests/random`); a step takes 128 bytes in place of 256 and each body is built once; next: functions that call each other in a circle get the same code each time, then the last of the eight speed tests |
 | w3 | the player and its build | joined, with the check of memory layouts at each start, the start with the code of last time and one build folder for all projects; the folder clears itself of what nobody used for 30 days; a second start reads only the crates that matter; next: where the time of a first and a second start goes |
 | w4 | TurboDot's feature `live` | joined, with pages as you type, a page that keeps its texts and scroll places, new pictures and fonts, and the event loop's `Hooks` live (Storvald has its own); Storvald itself live in Storvald, with its chats and terminals; next: its first chat without a wait, **Start again** that keeps its programs |
@@ -207,7 +207,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK30: A first start that compiles nothing | P2 | <span style='color:orange'>LATER</span> | DESIGN | The first start on a PC takes 10 minutes and more, and needs a full Rust with its linker |
 | RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
 | RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
-| RK22: Easy to read for who comes new | P2 | <span style='color:red'>TODO</span> | CODE | - (each mend takes longer: the same step is written in several places) |
+| RK22: Easy to read for who comes new | P2 | <span style='color:red'>TODO</span> | CODE | - (each fix takes longer: the same step is written in several places) |
 
 ## P1 — the design
 
@@ -285,7 +285,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - DECIDED 2026-12-23 (the user): "start with your proposal". Way A.
   - Confirmed 2026-12-24 (the user: "sounds good"), after Rust 1.101 broke most
     programs: rust-analyzer stays, and a new Rust now and then takes a small
-    mend. rustc's own code would always match its `std`, and is far slower to
+    fix. rustc's own code would always match its `std`, and is far slower to
     redo one function.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK3: rust-analyzer reads the code.**
@@ -555,8 +555,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | Whether types lie in memory as THIS rustc lays them. Rinko carries the rules of rustc 1.100.1; an older copy had the bits of an empty `Option` wrong (a crash, found 2026-12-23) | the player's build writes size, places and bits of about 100 types, as rustc made them; Rinko works out the same and compares at each start | says "Rinko doesn't know this Rust yet", with the versions, and runs nothing |
   | What `std`'s generic code costs the first time | the 13 tests of RK1 prepared cold: rust-analyzer needed 4 to 140 ms each | make the common ones when Rinko is built |
   | Whether statics can be found by name in a Windows program | one static of `std`, one of TurboDot | the bridge gives their addresses, for the crates we own |
-  | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live/edits.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that mended (w1, being joined); until then Rinko empties that memory before each of its own questions |
-  | Each new Rust, every six weeks: `std` and rustc change what only they know of each other. 1.101 (2026-12-24) renamed `abort`, gave `#[derive(Debug)]` other helpers, moved `Rc` and `Arc`, and works out the number of a `&` type in another way: most programs did not run. All mended the same day | Rinko's tests with beta on GitHub. 1.102 lays out a type in another way: the check at the start says so (w3 looks which) | says that it doesn't know this Rust yet; **Run** goes on working |
+  | Whether rust-analyzer's answers stay right after an edit. FOUND 2026-12-23: not all. Its trait solver keeps answers for a whole thread, and a query that takes one of them does not know what it was made from. After `type Out = u8` became `[u64; 4]`, one function still gave one byte to another that writes 32 | `tests/live/edits.rs`, `every_function_knows_of_another_associated_type` | A copy of `ra_ap_hir_ty` in the repository with that fixed (w1, being joined); until then Rinko empties that memory before each of its own questions |
+  | Each new Rust, every six weeks: `std` and rustc change what only they know of each other. 1.101 (2026-12-24) renamed `abort`, gave `#[derive(Debug)]` other helpers, moved `Rc` and `Arc`, and works out the number of a `&` type in another way: most programs did not run. All fixed the same day | Rinko's tests with beta on GitHub. 1.102 lays out a type in another way: the check at the start says so (w3 looks which) | says that it doesn't know this Rust yet; **Run** goes on working |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
   | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
 
@@ -668,11 +668,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - DECIDED with that: **Stop** always stops the app (row 17). TODO.
   - Proposed: no window, because an app also stands still for a moment while it
     loads. The line that is there already, "App is not responding", gets a button
-    that ends the function that hangs, with its name, so that a mend goes in and
+    that ends the function that hangs, with its name, so that a fix goes in and
     the values stay.
   - DECIDED (the user, the same night): "stop alone is enough". So no button, and
     **Stop** no longer asks for the function first. Nothing is lost by it: a saved
-    mend ends a loop of the main thread by itself after 2 s (`stop::Why::
+    fix ends a loop of the main thread by itself after 2 s (`stop::Why::
     ChangeWaits`) and goes in with all values kept.
   - The shared build folder (row 20) is "good"; it takes 5.2 GB with Storvald, the
     templates and a test app, and what nobody used for 30 days is deleted.
@@ -699,7 +699,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 18 | The line about **Run live** in `CHANGELOG.md` waited until Storvald comes with Rinko, which it does since 2026-12-23 | People would have looked for a button they don't have | - |
   | 19 | A future that waits goes on with its old code to its end when an edit changed what it keeps; one that keeps a value of a changed struct starts the program again | Nobody can reach into it to convert the value | - |
   | 20 | One build folder for the crates of all projects on a PC, in the user's cache folder. Built 2026-12-24 | The first build takes 4 minutes; the second New App should not | `RINKO_BUILD` |
-  | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two mends of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |
+  | 21 | `crates/rinko/vendor/ra_ap_hir_ty`: rust-analyzer's crate for types with two fixes of ours, 2.6 MB of source (MIT or Apache-2.0) | Without the first an edit could leave a function with an old type, which overwrites memory. Without the second `iter().flatten().any(…)` did not run. Neither can be done from outside | drop the folder once rust-analyzer has both |
   | 22 | Each push that changes Rinko publishes it into the pre-release, for each system where it passed its trial (`rinko.yml`) | As Storvald itself; people with **Pre-release** picked try it first | the job `publish` in `rinko.yml` |
   | 23 | One way to make machine code, the best one, in place of a quick first one and a better one behind it | A round takes 0.1 ms a function longer, which nobody feels, and there is one thing to maintain | - |
   | 24 | Rinko puts its own `rinko-player` in the place of the project's. `rinko-player` has a version line of its own, `0.1`, that only ever adds functions (`tests/for_libraries.rs`). Built 2026-12-23 | Else each new TurboDot would lock older apps out of **Run live** | - |
@@ -833,7 +833,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       the older one was still read after the loop's next round. Checks:
       `same_as_rustc/programs/turn_before.rs`, and the random programs now carry
       values from one round to the next.
-      1,000 of those programs do as rustc's do; without the mend 212 of 500 did
+      1,000 of those programs do as rustc's do; without the fix 212 of 500 did
       not. No speed lost, and rustc's own programs pass as before.
       The older random programs never met it: they printed each value at the end,
       a second reader, and `merge` takes values with one. So all kinds of them
@@ -890,33 +890,33 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       with a window goes on, because it would lose what it holds, and the pane
       says "Your change in `main` shows once you press Start again." In work (w4).
   31. A save in the first seconds after a second start started the app again, and
-      its values were lost. Found by GitHub's try of the program. MENDED
+      its values were lost. Found by GitHub's try of the program. FIXED
       2026-12-24: only what had changed before the start does that.
   32. A crate of one's own that comes while Rinko is off (`units = { path =
       "units" }`): each call of it is a mistake at the next start, "a call of
-      something that is no function", until its file is saved. MENDED 2026-12-24
+      something that is no function", until its file is saved. FIXED 2026-12-24
       (`gone::a_crate_of_ones_own_comes_and_goes_between_two_starts`).
   33. `let all = Vec::new();`, whose type nobody wrote, gave "Rinko itself
-      panics" in place of "type annotations needed" with its line. MENDED
+      panics" in place of "type annotations needed" with its line. FIXED
       2026-12-24 (`a_type_that_is_not_known_is_a_mistake`).
   34. A wrong value, in every Rinko so far: `let count = big.count; let sum =
       change(big); println!("{count}")` prints what `change` wrote, when `big` is
       moved, has more than 16 bytes, and `change` writes over its parameter. Two
       rarer ones with a raw pointer: an `if` on a `bool` that was written by its
-      address, and a loop whose end is. MENDED 2026-12-24 (w2;
+      address, and a loop whose end is. FIXED 2026-12-24 (w2;
       `given_to_a_call.rs`, `answers_by_address.rs`), as fast as before.
   35. A trait that gets a function more while another thread's loop calls
       through a `&dyn` of it: the loop called the wrong function, and the app
-      ended some seconds later. MENDED 2026-12-24 (w4): the app starts again and
+      ended some seconds later. FIXED 2026-12-24 (w4): the app starts again and
       says why. With no such thread the values stay.
   36. A project whose own `build.rs` compiles C code (`cc`): the app panicked at
-      the first call of a C function. MENDED 2026-12-24 (w4): Rinko has
+      the first call of a C function. FIXED 2026-12-24 (w4): Rinko has
       the system's linker make a library of it, which the app loads. That a saved
       `.c` file shows in the running app comes with it, about 25 lines of 280. The
       user, 2026-12-24: "why C hot reload? was this a target?" Answered: no, the
       target is that such a project runs.
   37. A build folder with `..` in its path, on Linux and macOS: a page or picture
-      that came or went showed one save late. MENDED 2026-12-24 (w7).
+      that came or went showed one save late. FIXED 2026-12-24 (w7).
   38. Delete a `const` that other code still names: beside the right mistake the
       pane says "Rinko itself panics: Can't find ast id". TODO (w1), for every kind
       of item.
@@ -924,26 +924,26 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       only. Read in the code, not tried. TODO (w3).
   40. Two crates of a project give one dependency two names (`rand8 = { package =
       "rand" }`): cargo refuses the player, "depends on crate … multiple times with
-      different names", and nothing runs live. MENDED 2026-12-25 (w1).
+      different names", and nothing runs live. FIXED 2026-12-25 (w1).
       Storvald itself is not hit: it runs live without its own Rinko.
   41. A program that ends quickly, such as a command-line tool, and that was
       changed while Rinko was off, runs its old code at each `rinko run`: it ends
-      before the project is read, and Rinko with it. MENDED 2026-12-25 (w5): a
+      before the project is read, and Rinko with it. FIXED 2026-12-25 (w5): a
       program without a window waits for its new code, 5 to 10 s on a full PC; one
       that did not change starts in 0.1 s as before.
   42. One function that Rinko can't make (inline assembly) ends the whole program,
       even when nothing calls it: "App couldn't load your change: there is no live
-      function …". MENDED 2026-12-25 (w5): only calling it fails, with the reason.
+      function …". FIXED 2026-12-25 (w5): only calling it fails, with the reason.
   43. A project with a table of its own for one of its packages, such as
       `[profile.dev.package.sqlx-macros] opt-level = 3`: "multiple package
       overrides in profile `dev`", and nothing runs live. Storvald itself was hit
-      since `f902effd` (`[profile.dev.package.rinko]`). MENDED 2026-12-24 (w1,
+      since `f902effd` (`[profile.dev.package.rinko]`). FIXED 2026-12-24 (w1,
       `project/own_tables.rs`): Rinko's settings go into the person's own table.
   44. An app with a window: a change in a loop of a thread (music, network), or in
       what a `LazyLock` or `thread_local!` made its value from, doesn't show, and
       nothing says so. The button **Run again to see your change in …** fits
       (item 30). In work (w4).
-      MENDED 2026-12-25 (w4; `project/once.rs`, `rinko-player/src/too_late.rs`):
+      FIXED 2026-12-25 (w4; `project/once.rs`, `rinko-player/src/too_late.rs`):
       the button comes and goes with the old code. LATER, nothing is said yet: a
       thread's function called in a loop (`loop { serve(connect()) }`), thread
       pools (rayon, tokio), a `OnceLock` in a field, `once_cell`, `lazy_static`.
@@ -961,7 +961,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       prelude. In a small app all of it takes 70 to 110 ms of the processor.
   47. After a second start, a new `use …::*` of a crate that was left out: the
       pane said it reads more crates, and the change never came. Found by w3 before
-      it was pushed, and mended.
+      it was pushed, and fixed.
   48. One of GitHub's 200 random edits gives two functions other code than a new
       start does (`edits_of_random_programs_give_the_code_of_a_new_start`, on
       `a251d7ad`, all four systems). Found by w1 2026-12-25, the same with Rust
@@ -973,7 +973,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       Worse, found at the same edit: while the source does not compile, the change
       goes in, and the `==` of a type around it only panics, so the open app stops
       for a mistake in the source. For a mistake in a body Rinko waits; for a
-      function of a `#[derive]` that was copied in it did not. Both MENDED
+      function of a `#[derive]` that was copied in it did not. Both FIXED
       2026-12-25 (w1). From then on 50 random edits of each program here, 100 on
       GitHub (`RINKO_EDITS: 100` in `rinko.yml`, laid in with it).
       Claude first took an `impl Drop` and Rust 1.101 for the cause: the note on
@@ -989,43 +989,43 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       of open terminals only when its window loses the keyboard or closes, and
       Rinko ended the old program after 1 s, before that. **Restart** after an
       update waits for it, so it does not happen there; after a crash of Storvald
-      it can. Mend: Rinko waits 3.5 s, and Storvald writes the list as soon as a
-      terminal opens or ends. MENDED 2026-12-25 (w7).
+      it can. Fix: Rinko waits 3.5 s, and Storvald writes the list as soon as a
+      terminal opens or ends. FIXED 2026-12-25 (w7).
       With the release of 03:52 and three helpers at work, twelve runs of templates and
       Storvald: Rinko takes 6 to 19 ms for most changes of the app template, 10 to
       33 of the game's, 32 to 190 of Storvald's; 1 failed, because no star fell
-      during four changes (mended).
+      during four changes (fixed).
       Six runs of six pass with the release of 2026-12-25 02:55. There a change of
       Rust shows after 93 to 191 ms, a typed page after 51 to 62, an icon after 4 to
       6 s. The first change after a start waits 34 to 72 s, until all of Storvald's
       source is read (RK24.4).
   50. A program that ends by `std::process::exit(0)`, such as a tool's `--help`:
-      `rinko run` stays there in silence. Found by w5 by hand. P1. MENDED 2026-12-25
+      `rinko run` stays there in silence. Found by w5 by hand. P1. FIXED 2026-12-25
       (w5): `rinko run` ends with the program's own code. After a panic or `abort`
       it stays, and a save starts the program again.
   51. A question a number asks about itself (`if c < c { x / c }`, out of a macro):
       Rinko refused the whole function, "attempt to divide by zero". Never a wrong
-      answer. Found by w2's made-up programs, mended in the group after `a251d7ad`.
+      answer. Found by w2's made-up programs, fixed in the group after `a251d7ad`.
   53. On Linux and macOS a window's program whose `main` holds a value of a type
       that changed goes on with a wrong value (item 29). GitHub is red for it since
-      `4db0f44f`, whose tests have such a program. Mend (w4, 2026-12-25): Linux and
+      `4db0f44f`, whose tests have such a program. Fix (w4, 2026-12-25): Linux and
       macOS look at what other threads hold too (`threads/linux.rs`, `mac.rs`). It
       type-checks here; GitHub is the first to run it.
       On Linux `main` is found since `3ba4099b`, other threads were not: there is a
       page between two stacks that nobody can read, and the look gave up there
       (`linux_stacks`, w4). What can't be read now counts as held, and the app starts
       again. GitHub is green on Linux since `2a130820`, and
-      on the Mac but for a test that edited too soon (mended): the look at threads
+      on the Mac but for a test that edited too soon (fixed): the look at threads
       works on arm64 too.
   54. An app that prints while it saves at its end could lose what it saves: Rinko
-      had closed its output, and `println!` panicked. MENDED 2026-12-25 (w5).
+      had closed its output, and `println!` panicked. FIXED 2026-12-25 (w5).
   55. An app stopped in the first seconds after its start took 14.6 s to come back:
-      Rinko was killed before it had kept what it built. MENDED 2026-12-25 (w7):
+      Rinko was killed before it had kept what it built. FIXED 2026-12-25 (w7):
       0.4 s. LATER: a program that shows no picture inside Storvald (a console
       program, another engine) is still ended at **Stop** with no time to save.
   56. `panic!("{foo}")` with one text and nothing else must print the braces before
       edition 2021; Rinko puts the value in. Found with rustc's own programs.
-      MENDED 2026-12-25 (w2): 2,500 of them pass. LATER: `unreachable!("{foo}")`
+      FIXED 2026-12-25 (w2): 2,500 of them pass. LATER: `unreachable!("{foo}")`
       there; a `todo!("text")` whose panic holds a `String`, a `&str` with rustc.
   57. LATER, not laid in: the pointer of a `Vec` made once in front of a loop (w2,
       `loops30.patch`, 15 lines). 200 bodies by index take 0.68 to 0.91 of the
@@ -1033,7 +1033,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       because the user said "sounds good" to adding no more there (RK18).
   58. A function with a loop in a loop and a question at its end could not be made:
       "Rinko itself panics: called `Option::unwrap()` on a `None` value". One of
-      1,020 made-up programs (w2, 2026-12-25), never a wrong answer. Mended
+      1,020 made-up programs (w2, 2026-12-25), never a wrong answer. Fixed
       (`twoways`), in the push after `2a130820`.
   52. FOR THE USER, 2026-12-25: nothing says which Rust hot reload needs. The user:
       "does that set min rust version automatically if we want hot reload?" No:
@@ -1059,7 +1059,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   1. The group of 2026-12-25: old code never runs, one function Rinko can't make
      does not stop an app, a deleted item is named, Rust older than 1.100 is told.
      SHIPPED 2026-12-25: 3,849 tests pass, one failed that stopped its app before a
-     full PC had let it write (mended).
+     full PC had let it write (fixed).
   2. The next one: a mistake in a `#[derive]` does not stop the open app (RK23.48),
      **Stop** then **Run** in half a second with all saved, a program that ends
      by `exit` (RK23.50), a list of terminals that outlives a crash (RK23.49).
@@ -1069,7 +1069,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      by a guess and can run wrong code for some seconds. HELD by Claude
      2026-12-25: only right code runs, a longer first start is fine.
   3. A release build tried on the two templates and on Storvald itself: a change of
-     Rust, a page, a mistake and its mend, stop and run, tests, start again.
+     Rust, a page, a mistake and its fix, stop and run, tests, start again.
      DONE 2026-12-25 with the release of 04:27: Storvald live in Storvald, with a
      chat and a terminal, and both templates with and without hot reload.
   4. The user works in it for a day; what gets in the way comes here, before
@@ -1078,9 +1078,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      - Open Storvald's own project, **Run live**, **Run**. The first change waits
        about a minute, until all is read; the pane says so. Then a line in
        `home_page.rs`, a page as you type, a mistake (an argument too many) and its
-       mend, **Stop** and **Run** right after it.
+       fix, **Stop** and **Run** right after it.
      - A chat beside it: a small fix by Claude, seen in the running app.
-     - An app that hangs: **Stop** ends it. Or save the mend: the loop ends after two
+     - An app that hangs: **Stop** ends it. Or save the fix: the loop ends after two
        seconds and the app goes on.
      - A thread's own loop changed: **Run again to see your change in …**.
      - Remote Control: the five steps of CL75 in `todo-claude.md`.
@@ -1092,36 +1092,42 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      - Once "Rinko itself panics: ModuleId not found in ModulesMap", in a save that did
        not compile: it read the project again and started the app again, values lost.
        In work (w1), and the words for it.
-       MENDED 2026-12-25: code that runs on and names what is gone no longer trips
+       FIXED 2026-12-25: code that runs on and names what is gone no longer trips
        it. A fault of Rinko's own is told in a person's words, and the inside words
        go to the log and to `rinko ask status`. The first one over a save says
        nothing: Rinko reads again by itself.
      - Found with it: after a changed `default-features`, another Rust or a second
        fault of Rinko's the app started even while the source had a mistake, and the
-       function with the mistake was missing. MENDED 2026-12-25 (w1): the app runs on
+       function with the mistake was missing. FIXED 2026-12-25 (w1): the app runs on
        until the source compiles, then starts again and says why.
      - `3_000_000_000_000` for a `u32` goes in with a wrong number. In work (w1).
-       MENDED 2026-12-25: "3000000000000 doesn't fit into `u32`", the change waits.
+       FIXED 2026-12-25: "3000000000000 doesn't fit into `u32`", the change waits.
        Not in a pattern (`match small { 300 => … }`), LATER.
      - A mistake told as Rinko's fault: one argument too many or too few says "Rinko
        can't run a call with 4 arguments of a function with 3"; so do a missing
-       `#[derive(Debug)]` and a `?` in a function without `Result`. MENDED
+       `#[derive(Debug)]` and a `?` in a function without `Result`. FIXED
        2026-12-25 (w1, `build/mistaken.rs`): "this function takes 3 arguments, but 4
        were given", "`Moon` doesn't implement `Debug`". A new piece of code with a
        mistake now holds the whole change back; some went in before and panicked.
        The risk is a mistake that is none: 10,050 functions of Storvald and its
-       crates have no such one. Found by the tests and mended: `panic!("{}")` before
+       crates have no such one. Found by the tests and fixed: `panic!("{}")` before
        edition 2021.
-     - Wrong code, found on the way and mended the same night (w1): an `impl` whose
+     - Wrong code, found on the way and fixed the same night (w1): an `impl` whose
        function returns another type than its trait says went in, and the caller read
        a `u64` as a `u32`; `#[derive(Copy)]` on a type with a `String` went in, and
        its text could be freed twice. A line `prinln!("a");` alone was told by nobody.
        Now all of them hold the change back. Storvald's 14,626 pieces of code give no
        mistake that is none.
      - `default-features` in `[package.metadata.rinko]` is read only as **Run** starts.
-       MENDED 2026-12-25 (w1): a change of it starts the app again and says so.
+       FIXED 2026-12-25 (w1): a change of it starts the app again and says so.
+     - A missing `;` in a file nobody had edited was no mistake: at the start Rinko ran
+       what rust-analyzer made of the line. Found 2026-12-25 with FanRust, FIXED the
+       same day: all of the project's files are looked at as it is read, 33 ms for 265.
+     - **Tests** for Storvald's own project does not build since Rinko is a part of
+       Storvald: cargo refuses a player that names `rinko-player` twice. In work (w6),
+       with the question which tests of a workspace the pane should run.
      - `rinko ask` says "Nothing runs live here" while a `Cargo.toml` is broken,
-       where the build folder is not the project's `target`. MENDED (w1).
+       where the build folder is not the project's `target`. FIXED (w1).
      - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app
        again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
        run at full speed; 12 of the 40 commits touch them. Known, for the user.
@@ -1152,15 +1158,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        Rinko. In the way of the real one, and in work (w2):
        - `vec![…]` with an element that a `#[cfg(…)]` leaves out counted it, "something
          is missing here". The fault is in rust-analyzer's `hir-def`, 5 lines: it
-         becomes the eighth crate of the fork. With two more mends for code from
+         becomes the eighth crate of the fork. With two more fixes for code from
          `itertools` that makes 0.373.1, which the user pushes and approves.
-         2026-12-25: its commits are tried in a clone of Claude's; a fifth mend is
+         2026-12-25: its commits are tried in a clone of Claude's; a fifth fix is
          coming (`pin!`), then they are made anew. For the user, once:
          publish `rinko-rust-analyzer-hir-def` once by hand, give it its trusted
          publisher, push, approve the other seven. Then `target/w2/fork_0.373.1.patch`
          goes in here.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
-         with half the lines of color. MENDED 2026-12-25.
+         with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
          on a busy PC with its crates built, 1.1 s at the second start.
      - Tried with folders of its own (`RINKO_BUILD`, `CARGO_TARGET_DIR`), so that the
@@ -1210,23 +1216,23 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     them `roxmltree` (315), `num-integer` (262), `regex-syntax` (149), `heck`,
     `strsim`, `crossbeam-utils`, `-epoch` and `-deque`, `bytemuck`. The one:
     `f64::NAN` has a minus sign in Rinko, so `total_cmp` sorts it to the wrong end.
-    MENDED the same day.
+    FIXED the same day.
     The next 19, without those of their test files that need a crate this PC lacks:
     `serde_json`, `indexmap`, `memchr`, `hashbrown`, `uuid`, `smallvec`, `bitflags`
     and nine more pass all (1,143 with `bytes`' 1,076). Found: a static of 16 MB
-    overflowed the stack (`bytes`), MENDED; `#[path = "a::b::c"]` in a comment of
-    `syn` ended `rinko test` without a word (`anyhow`), MENDED; `flatten_ok` and
+    overflowed the stack (`bytes`), FIXED; `#[path = "a::b::c"]` in a comment of
+    `syn` ended `rinko test` without a word (`anyhow`), FIXED; `flatten_ok` and
     `intersperse` of `itertools`, both in the fork's 0.373.1.
     Rust's own tests, 2026-12-25 (w2, module by module): `HashMap` and `HashSet` 77 of
     77, `alloc` 1,084 passed and 19 failed, 16 of them `ThinBox`. `core` is running.
     They found four false "does not compile", each of which holds a person's change
     back, so they come first:
     - `Vec<char> == vec![]`: every crate was given `proc_macro`, which has a second
-      `PartialEq` for `char`. MENDED 2026-12-25.
-    - `let it: Pin<&mut dyn Future<…>> = pin!(…)`: a fifth mend for the fork.
+      `PartialEq` for `char`. FIXED 2026-12-25.
+    - `let it: Pin<&mut dyn Future<…>> = pin!(…)`: a fifth fix for the fork.
     - `#[path = "../shared/mod.rs"]` to a file outside of the crate that has a `mod`
-      itself. MENDED 2026-12-25.
-    - In a function's body, `impl Iterator for &mut Local`: a sixth mend for the fork.
+      itself. FIXED 2026-12-25.
+    - In a function's body, `impl Iterator for &mut Local`: a sixth fix for the fork.
       `impl From<Local> for String` there is only refused: the function can't run, and
       the change goes in.
     Known: a constant that Rinko can't work out (`f16::NAN`, unstable) refuses the whole
@@ -1605,7 +1611,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     install` says so and builds nothing. `new-crates.py` stops when `rinko-player`
     changed and kept a version that is out. Of `rinko`, `test-packages.sh` runs a
     project live instead of its tests, which take an hour. Left: version 0.7.2 for
-    all, with what is being mended now in it. Then the user, once `test` and `rinko`
+    all, with what is being fixed now in it. Then the user, once `test` and `rinko`
     are green, from a fresh clone: `cargo publish --locked -p rinko-player -p
     rinko-talk -p rinko`; the trusted publisher of `rinko` and `rinko-talk`; the
     workflow `publish` for the other six.
@@ -1636,7 +1642,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     `HashMap` stops at a call whose constant stands among its arguments
     (`rustc_legacy_const_generics`, NEON), and `llvm.aarch64.isb` is not
     known. Red with Rust 1.102, the beta: no type for `libc::pthread_t` of Linux.
-    MENDED 2026-12-24, both. 2,509 of rustc's 2,534 programs get all of their code
+    FIXED 2026-12-24, both. 2,509 of rustc's 2,534 programs get all of their code
     for a Mac; none of it ran on one yet. Linux on ARM: Rinko has no thread-locals
     there.
   - Checks: the list with the part, signed with another key, with a changed
@@ -1688,7 +1694,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     | Storvald | 51 to 76 s | 248 | 742 s | 475 |
 
     In gogo-ui the edit made all code again, for the sake of one much used
-    `const fn` that was copied into it: being mended (w1).
+    `const fn` that was copied into it: being fixed (w1).
   - SHIPPED (2026-12-24): each name once in what a player gets, code and
     constants not twice. Storvald's code is in its place after 193 ms in place
     of 471, and takes 67 MB in place of 138.
