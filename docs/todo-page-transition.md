@@ -1,0 +1,358 @@
+# Page transitions — a page turns in and out, item by item, as on Windows Phone (2026-12-24)
+
+This file exists because the user asked for turnstile page transitions in
+gogo on 2026-12-24 (their words are below). It needs new words in gogo and
+retires old ones, and the user agrees to a design before it is built. It
+serves the rule that a design point goes into a tracker the turn it is said.
+
+How it was produced: from a talk on 2026-12-24 and a read of the code (the
+anim grammar, the `swing` channel, the renderer's quad shader, TurboDot's
+page stack) and of a demo page the user gave, `turnstile-demo.html`, which
+is not in this repository. NOT done: nothing is built, nothing was run and
+nothing was measured. A row marked PROPOSED is Claude's: the user saw it and
+did not rule on it.
+
+Sources of truth it sums up: [gogo-spec.md](gogo-spec.md) (Animations),
+[COOKBOOK.md](COOKBOOK.md) ("How do I slide a page in and out?"),
+[program.rs](../crates/turbodot/src/program.rs) (`Way`, `start_leave`,
+`leave`), [pages.rs](../crates/turbodot/src/pages.rs) (`PagePose`,
+`drawn_pose`), [anim.rs](../crates/gogo-ui/src/anim.rs) (`Channel`,
+`Motion`), [draw.rs](../crates/gogo-ui/src/draw.rs) (`Draw::SwingPush`,
+`swing_focal`), [ui.wgsl](../crates/gogo-wgpu/src/ui.wgsl) (`vs_main`),
+[ui.rs](../crates/gogo-wgpu/src/ui.rs) (`Draw::GpuSurface`).
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## The user's words (2026-12-24)
+
+> goal is to support turnstile cool transitions in gogo. [...] Let's design
+> it and discuss options. goals: easy to use/read/write/maintain, rust-y
+> ergonomics, high performance
+
+> if anything goes, with design goals of easy to
+> use/read/write/understand/maintain/perfromant and rust-y ergonomics.
+> breaking changes even large ones OK.
+
+## Overview
+
+| id | What it is | Status |
+|---|---|---|
+| PT1 | A `page_transition <name> { }` block, picked by `page_transition=<name>` on a page's root | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT2 | Four slots: `forward_enter`, `forward_exit`, `back_enter`, `back_exit` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT3 | `wait_for_completion=true` on an `exit` slot: the other page's `enter` starts when this exit ends | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT4 | What moves: a bare step moves the whole page, `each page_item { }` the marked items | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> PROPOSED |
+| PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:red'>TODO</span> PROPOSED |
+| PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:red'>TODO</span> PROPOSED |
+| PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:orange'>LATER</span> PROPOSED |
+| PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
+| PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
+| PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
+
+## What exists today
+
+Line numbers are as read on 2026-12-24.
+
+- **Three hooks, two jobs.** `on:show` and `on:hide` on any node play when
+  that node is shown or hidden. On a page's root TurboDot also plays them
+  when the page opens (`Way::ComesIn`) or leaves on Back (`Way::Leaves`).
+  `on:uncover` is played only by the host, on every drawn node of the page
+  that comes back (`Way::ComesBack`, `play_uncovers`). `program.rs:84-118`.
+- **No anim for the page under.** When a page opens over another, the page
+  under plays nothing.
+- **Back plays both at once.** `start_leave` plays the leaving page's
+  `on:hide` and, in the same call, `play_uncovers` on the page under
+  (`program.rs:5125-5164`, `leave` at `program.rs:5255-5289`).
+- **The host moves a finished picture.** A root's `translate.x`,
+  `translate.y` and `opacity` are drawn as a `PagePose { offset_x,
+  offset_y, alpha }` over the page's kept draw list, so no node is drawn
+  again per frame. `PagePose` has no turn (`pages.rs:826-850`,
+  `pages.rs:1215-1249`).
+- **One 3D turn, `swing`.** Degrees about the node's own left edge, camera
+  on the node's own center, 57 degrees field of view (`anim.rs:235-364`,
+  `draw.rs:195-254`, `draw.rs:340-360`). `tap_pulse=true` uses it. The
+  renderer gives each quad two `vec4` for it and does the projection in
+  the vertex shader; of two nested swings only the inner one is kept
+  (`ui.wgsl:40-111`, `ui.rs:1880-1920`).
+- **A `draw=gpu` Surface cannot turn.** The app's own draw calls run in a
+  viewport, which is an upright rectangle; the renderer asserts on it
+  (`ui.rs:1737-1765`). A `draw=commands` Surface and a `draw=picture` are
+  quads and turn. A child page is drawn with an offset and an alpha only.
+- **No less-motion setting** in `turbodot` or `gogo-ui`, and nothing reads
+  the OS's own.
+- **The pattern in use** (FanRust's `sliding_page.gogo`): a style holds the
+  three hooks and three anims `pageIn`, `pageOut`, `pageBack`.
+
+## The design, as it reads
+
+```gogo
+page_transition slide {
+    forward_enter { translate.x from=60, to=0, duration=0.3, easing=cubic_out
+                    and opacity from=0, to=1, duration=0.24 }
+    back_exit     { translate.x to=60, duration=0.2, easing=cubic_in
+                    and opacity to=0, duration=0.2 }
+    back_enter    { translate.x from=-30, to=0, duration=0.2, easing=cubic_out
+                    and opacity from=0, to=1, duration=0.16 }
+}
+
+page_transition feather order=top_down, stagger_by=0.042, stagger_max=0.48, pivot=0x0.5, pivot_in=page {
+    forward_exit wait_for_completion=true {
+        each page_item { rotate.y to=80, duration=0.28, easing=expo_in
+                         and opacity to=0, duration=0.11, offset=0.17 }
+    }
+    forward_enter {
+        each page_item { rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+                         and opacity from=0, to=1, duration=0.1 }
+    }
+    back_exit wait_for_completion=true {
+        each page_item { rotate.y to=-48, duration=0.28, easing=expo_in
+                         and opacity to=0, duration=0.11, offset=0.17 }
+    }
+    back_enter {
+        each page_item { rotate.y from=80, to=0, duration=0.5, easing=expo_out
+                         and opacity from=0, to=1, duration=0.1 }
+    }
+}
+
+style Tile page_item=true
+
+View people page_transition=feather { }
+```
+
+The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
+`pageBack` today. The numbers of `feather` are the demo's.
+
+## The points
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT1: the
+  `page_transition` block.**
+  A transition is written once, apart from any page, and one word on a
+  page's root picks it. The word is legal on a root only; a style may carry
+  it. The header's words are shared by all four slots.
+  - Why a block and not hooks: its keyword announces it, the build can
+    check its slots, shared numbers are written once, and one word swaps
+    the transition of a page.
+  - `transition` alone is taken: it is the keyword for state timing
+    (`transition base -> expanded`).
+  - DECIDED 2026-12-24 (the user): the idea is theirs, "designing the
+    animations separately and then having something like Page
+    animPropNameHere=turnstile_burst etc? They can be modified from gogo";
+    to the block with these slots: "1. yes".
+  - <span style='color:gray'>CUT</span>: add `on:cover` to the three hooks
+    (the double job stays, four words that do not read as a set); four
+    root-only hooks with new names (four words on every root, no home for
+    the wait); one anim over both pages.
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT2: the four slots.**
+  They are keywords, legal only inside a `page_transition` block, each at
+  most once.
+
+  | Slot | This page |
+  |---|---|
+  | `forward_enter` | comes onto the screen because the person opened it |
+  | `forward_exit` | leaves the screen because another page opened over it |
+  | `back_exit` | leaves the screen because the person pressed Back on it |
+  | `back_enter` | comes back onto the screen because the page over it closed |
+
+  Each page plays slots from its own transition:
+
+  | Navigation | Page A (under) plays | Page B (over) plays |
+  |---|---|---|
+  | B opens over A | A's `forward_exit` | B's `forward_enter` |
+  | Back from B | A's `back_enter` | B's `back_exit` |
+
+  - DECIDED 2026-12-24 (the user): "maybe lets use forward_enter,
+    forward_exit etc."
+  - PROPOSED (Claude): a slot left out means the page does not move at that
+    moment.
+  - <span style='color:gray'>CUT</span>: `forward_in`, `forward_out`,
+    `back_in`, `back_out` (`in` and `out` already mean something else on
+    the same lines: `easing=expo_in`); `open`, `close`, `cover`, `uncover`
+    (`cover` does not say who covers whom); a `then` between two slots of
+    one block (the two are a pair only when both pages wear the same
+    transition, so the block does not own that order).
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT3:
+  `wait_for_completion=true`.**
+  Written on an `exit` slot. The other page is not drawn until this slot's
+  last step ends, then its `enter` starts. Without the word both pages
+  move at once, as on Back today.
+  - Why on the `exit` slot: the exit anim knows which it is. A page that
+    slides off uncovers what is under it; items that turn away must finish
+    first, or the new page draws over them. Written on the `enter` slot,
+    one mixed pair comes out wrong: a `feather` page that leaves over a
+    `slide` page.
+  - DECIDED 2026-12-24 (the user): "use wait_for_completion".
+  - <span style='color:gray'>CUT</span>: `other_page=waits` (the user:
+    "sounds like jargon"), `then_enter=true`, `delays_enter=true`,
+    `finishes_first=true`, `async=false` (written as a negative to turn
+    something on, and it does not say who waits), always exit then enter
+    with no word (a slide on Back becomes two steps).
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT4: what moves.**
+  - A bare step in a slot moves the whole page, as a bare step inside
+    `each .MenuButton { }` moves each button today.
+  - `each page_item { }` moves each node marked `page_item=true`. The mark
+    is one word for every transition; a style the page already has carries
+    it.
+  - A page that marks nothing is one item, its root. So every page works
+    with every transition. The user: "turn as one piece".
+  - One slot can do both, joined by `and` or `then`.
+  - The items are marked by hand, not found by the engine. The user:
+    "explicit sounds OK in general".
+  - <span style='color:gray'>CUT</span>: `page { }` as a second target
+    (`page` is already the keyword of a file's `page { backdrop }` block);
+    a mark style per effect (`.FeatherItem`); items found by the engine (a
+    title and a list's rows sit at different depths, so any rule turns
+    either a whole list as one piece or every Label alone).
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT5: no `page_item`
+  inside another.**
+  The renderer keeps only the inner of two nested turns, so the outer item
+  would turn wrong. The build refuses it. The user: "yes, if we take this
+  approach".
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT6: the old hooks.**
+  `on:uncover` is retired. `on:show` and `on:hide` keep one meaning, a node
+  shown or hidden, and TurboDot no longer plays them on a root when a page
+  opens or closes. This follows from PT1. FanRust's `sliding_page.gogo` and
+  `flip_in_page.gogo` are written anew as `page_transition` blocks.
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT7: effects are a
+  `.gogo` file.**
+  The language gets the pieces (PT8) and the effects are written with them
+  in a file that ships with gogo, so an app can read and change them. The
+  user: "for 2: A". File name PROPOSED: `turnstile.gogo`.
+
+  | When | Effects of the demo |
+  |---|---|
+  | first | `turnstile`, `feather`, `ripple`, `swivel`, `tiles`, `flap`, `domino`, `zipper` |
+  | after PT13 | `continuum` |
+  | after PT12 | `blinds`, `louvers` |
+  | not planned | `burst`, `revolve` |
+
+- <span style='color:red'>TODO</span> **PT8: the motion words.** PROPOSED
+  (Claude); the user saw them in the sketches and did not rule on them.
+  - `rotate.x` and `rotate.y`: a turn about a horizontal and a vertical
+    line. `swing` becomes `rotate.y` with `pivot=0x0.5`; `tap_pulse=true`
+    keeps its look.
+  - `pivot=` and `pivot_in=page` on an `each` line or the block's header:
+    the hinge is a point of the page, not of the item, and all items share
+    one camera at the page's center. It cannot sit on the item's style: a
+    tile still scales about its own center on a press.
+  - `order=`: `file` (today's), `top_down`, `bottom_up`, `left_right`,
+    `diagonal`, `from_tap`, `random`. Under an order by place, an item off
+    the screen takes no part.
+  - `stagger_max=`: the longest the whole stagger may take. The demo caps
+    it at 0.48 s.
+  - Renderer: both axes, the hinge and the camera fit the two `vec4` a
+    quad has today if sine and cosine move into the vertex shader.
+    `PagePose` gains a turn, so a whole page turns as one push and pop
+    around its kept draw list.
+  - Check: a frame of a turning page and a turning item, compared pixel by
+    pixel with a reference; frame time and allocations of a transition
+    measured on a phone before and after.
+
+- <span style='color:red'>TODO</span> **PT9: `enum PageTransition`.**
+  PROPOSED (Claude). The build generates it, as it does `enum Anim`, so
+  code can name a transition for one open.
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT10: less motion.**
+  A setting in TurboDot that the app's own Settings page can write.
+  ```rust
+  pub enum MotionSetting { On, Off, OsPreferred }
+  pub struct MotionSettings {
+      pub page_transitions: MotionSetting,
+      pub other_anims: MotionSetting,
+  }
+  ```
+  - `On` always plays, `Off` never does, `OsPreferred` follows the OS.
+    Reading the OS's setting is new code on each platform.
+  - A page transition that is off plays its `opacity` lanes alone. The
+    user: "cross-fade".
+  - DECIDED 2026-12-24 (the user): "I'd like this to be controlled from a
+    flag, which has settings like on/off/os_preferred or something like
+    taht. I like my turnstiles even if no other anims for example". The
+    names of the type and its fields are Claude's.
+  - Open: with `other_anims` off a spinner that stops looks broken, so an
+    anim needs a way to say it always plays.
+
+- <span style='color:red'>TODO</span> **PT11: a `draw=gpu` Surface or a
+  child page inside an item that turns.** PROPOSED (Claude).
+  - Child page: it turns once `PagePose` carries the turn (PT8).
+  - `draw=gpu` Surface, two ways: hand the app the turn so its own code
+    applies it, or show the Surface's last frame as a picture while the
+    transition plays (the texture step of PT12).
+  - USER SEES, if left: such a Surface stays upright while the item around
+    it turns.
+
+- <span style='color:orange'>LATER</span> **PT12: strips by texture.**
+  `blinds` and `louvers` cut the page into 5 to 14 slats, each on its own
+  axis. A row that crosses a slat's border belongs to two slats, and a
+  quad carries one turn. So each page is drawn once into a texture, then
+  one picture quad per slat a frame.
+  - Cost: one extra pass at the tap, about 10 MB per page for a window of
+    1080 by 2400 pixels, and the page is frozen while it plays (a caret
+    stops blinking).
+  - The user: "plan the texture way".
+  - <span style='color:gray'>CUT</span>: draw the page again per slat
+    (every quad on a border once per slat it touches, in one batch per
+    slat, for both pages, with a cut that is no screen rectangle once the
+    slat turns).
+
+- <span style='color:orange'>LATER</span> **PT13: a hero item.** PROPOSED
+  (Claude): `hero=<name>` on a node of each page; the item flies from its
+  place on one page to its place on the next. Needed by `continuum`.
+
+- <span style='color:deepskyblue'>DECIDED</span> **PT14: colors in the
+  editor.**
+  `page_transition` and the four slot words get the keyword color, where
+  `anim` is today. `page_item` after `each` gets the keyword color.
+  `page_item=true` on a node keeps the color every prop key has. The user:
+  "on node prop-key color". The file is `vscode/syntaxes/gogo.tmLanguage.json`.
+
+- <span style='color:red'>TODO</span> **PT15: not checked yet.**
+  - How a list's clip cuts a row that turns toward the viewer.
+  - Whether `each` reaches the rows of a `repeat`.
+  - The cost of a page's draw walk per frame while its items move, on a
+    phone.
+  - A new navigation while a transition plays: the demo runs the playing
+    one to its end at once.
+  - G0060 refuses an anim that moves nothing; what it says for a slot.
+
+- <span style='color:red'>TODO</span> **PT16: the order of the work.**
+  PROPOSED (Claude), each a unit that is checked by itself.
+  1. The block, the slots, the root's word, `wait_for_completion=true`,
+     bare steps, and TurboDot plays them (PT1, PT2, PT3, PT6, PT9, PT14).
+     FanRust's slide moves over. Check: every page slides as before, frame
+     by frame.
+  2. `page_item` and `each page_item` (PT4, PT5).
+  3. The motion words and the renderer (PT8).
+  4. The effects file, first row of PT7's table.
+  5. Less motion (PT10).
+  6. PT11, PT13, PT12.
+
+## From the demo
+
+- An effect names its units (items, the page, strips), an order, a stagger,
+  the two durations, and per unit a pivot, frames of turn, move, scale and
+  brightness, an opacity curve and an easing.
+- One camera at the stage's center, 1.6 times the stage's width away.
+- Only items on the stage move.
+- Back mirrors the angles of forward.
+- `feather`: exit turns 0 to 80 degrees in 0.28 s, `expo_in`, and fades in
+  the last 40 %; enter turns -48 to 0 in 0.5 s, `expo_out`; on Back the two
+  angles swap sides; 0.042 s between items; the hinge is the page's left
+  edge.
+- Not in the design above: depth (`tz`) and brightness per item.
