@@ -50,8 +50,8 @@ sub-line.
 | PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> PROPOSED |
-| PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:red'>TODO</span> PROPOSED |
+| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24 but for `pivot_in=page` and `stagger_max=`, which are open |
+| PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:red'>TODO</span> PROPOSED |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
@@ -176,6 +176,10 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     forward_exit etc."
   - PROPOSED (Claude): a slot left out means the page does not move at that
     moment.
+  - PROPOSED (Claude), 2026-12-24: a page that enters with no `enter` slot
+    is drawn at rest: what its exit turned, moved or faded is set back.
+    Without this rule a page whose `forward_exit` turned its items away
+    would come back on Back with them still turned away.
   - <span style='color:gray'>CUT</span>: `forward_in`, `forward_out`,
     `back_in`, `back_out` (`in` and `out` already mean something else on
     the same lines: `easing=expo_in`); `open`, `close`, `cover`, `uncover`
@@ -263,10 +267,21 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - Check: a frame of a turning page and a turning item, compared pixel by
     pixel with a reference; frame time and allocations of a transition
     measured on a phone before and after.
+  - 2026-12-24 (the user): "sound good except for pivot_in=page - I don't
+    understand what it means ans stagger_max - explain with examples". So
+    `rotate.x`, `rotate.y`, `order=` and `swing` becoming `rotate.y` are
+    agreed; `pivot_in=page` and `stagger_max=` are open.
+  - PROPOSED (Claude), 2026-12-24, in place of `pivot=` with
+    `pivot_in=page`: one word `page_pivot=0x0.5`, a point of the page's
+    box that every item turns about; `pivot=` stays a point of the item's
+    own box. Inside a `page_transition` the camera is always at the page's
+    center, whichever of the two is written.
 
-- <span style='color:red'>TODO</span> **PT9: `enum PageTransition`.**
+- <span style='color:deepskyblue'>DECIDED</span> **PT9: `enum
+  PageTransition`.**
   PROPOSED (Claude). The build generates it, as it does `enum Anim`, so
   code can name a transition for one open.
+  - DECIDED 2026-12-24 (the user): "pt9 - ok".
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT10: less motion.**
   A setting in TurboDot that the app's own Settings page can write.
