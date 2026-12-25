@@ -367,6 +367,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       setting.
     - Other names: `plays_always=true` (shorter; "always" is not exact),
       `essential=true` (says why, not what, and starts with no verb).
+  - 2026-12-25 (the user): "why not just stop the repeat=forever
+    animation at its current value? and no need for
+    plays_with_motion_off. thoughts?". Claude agrees: with `other_anims`
+    off a `repeat=forever` anim stops where it is, or does not start, and
+    no word is added. USER SEES: a spinner is a still wheel while work
+    goes on. The ways out that need no new word: a progress bar that
+    shows how far the work is, or a spinner the app's code turns, which
+    the setting does not cover. `plays_with_motion_off=true` is
+    <span style='color:orange'>LATER</span>, for when a still spinner is
+    seen to mislead.
+  - PROPOSED (Claude), 2026-12-25: both fields start as `OsPreferred`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
@@ -549,6 +560,15 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       completions for the node in focus (`activate_focused`,
       `crates/gogo-ui/src/input.rs`), so the node is known in both cases
       and one place can keep it for the open.
+  - DECIDED 2026-12-25 (the user), to the three proposals above:
+    - A list's clip: "go with your pick - third". Each item is cut where
+      it was cut at rest, turned with it.
+    - A new navigation while a transition plays: "yes". The playing one
+      goes to its end at once, then the new one starts.
+    - What a slot may hold: "ok". A bare step, `each page_item` and
+      `each page_shared_item` only.
+  - Still owed: the phone measurement of the draw walk, and a run that
+    shows an `each` of today does not reach a `repeat`'s rows.
 
 - <span style='color:red'>TODO</span> **PT16: the order of the work.**
   PROPOSED (Claude), each a unit that is checked by itself.
