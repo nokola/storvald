@@ -55,7 +55,7 @@ sub-line.
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
-| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> designed with the rest (the user, 2026-12-25); the design is PROPOSED |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> design agreed 2026-12-25: `page_shared_as=<label>`, `each page_shared_item { fly }` |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
@@ -126,9 +126,33 @@ page_transition feather order=top_down, stagger_by=0.042, stagger_max_total=0.48
     }
 }
 
+page_transition continuum order=top_down, stagger_by=0.036, stagger_max_total=0.48, pivot_page=0x0.5 {
+    forward_exit wait_for_completion=true {
+        each page_item { rotate.y to=80, duration=0.26, easing=expo_in
+                         and opacity to=0, duration=0.1, offset=0.16 }
+    }
+    forward_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+        and each page_item { rotate.y from=-48, to=0, duration=0.5, easing=expo_out
+                             and opacity from=0, to=1, duration=0.1 }
+    }
+    back_exit wait_for_completion=true {
+        each page_item { rotate.y to=-48, duration=0.26, easing=expo_in
+                         and opacity to=0, duration=0.1, offset=0.16 }
+    }
+    back_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+        and each page_item { rotate.y from=80, to=0, duration=0.5, easing=expo_out
+                             and opacity from=0, to=1, duration=0.1 }
+    }
+}
+
 style Tile page_item=true
 
 View people page_transition=feather { }
+
+Image thumb    page_shared_as=person_photo    // in a row of the people page
+Image portrait page_shared_as=person_photo    // on the person page
 ```
 
 The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
@@ -428,6 +452,13 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     box. The same name at two sizes and the same picture at two sizes then
     land exactly; a square picture and a wide one cross over at one
     height. Not planned: a stretch that is not even.
+  - DECIDED 2026-12-25 (the user): "page_shared_as with each
+    page_shared_item, three rules sound good". So the mark is
+    `page_shared_as=<label>`, the target is `each page_shared_item { }`
+    (where this entry writes `shared_item`, read those), and the matched
+    point follows the three rules above. The sketch under "The design, as
+    it reads" has the names as decided. `page_shared_item` after `each`
+    gets the keyword color, as `page_item` does (PT14).
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT14: colors in the
   editor.**
