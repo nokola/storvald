@@ -1,3 +1,6 @@
+---
+date: 2026-12-25
+---
 # Compiler? Interpreter? Let's have both! Rinko - the Rust Interpiler
 
 Rust is surprisingly hard to interpret language, in part because a line of Rust often doesn't say what it does. 
@@ -82,11 +85,11 @@ The idea: after a small change, almost everything in your program is still right
 
 ## **What you gain**
 
-| **For changed line in a PROJECT** | **cargo INCREMENTAL build** | **Rinko Hot Reload** |
-| --- | --- | --- |
-| New Rust app from Storvald's template | 4\.8 s | new code in about 5 ms, on screen in about 150 ms |
-| Storvald (large project) | about 8 s | new code in 20 to 40 ms, on screen in about 100 to 140 ms |
-| Where you are afterwards | app starts from the beginning | same page, same values |
+| **For changed line in a PROJECT**     | **cargo INCREMENTAL build**   | **Rinko Hot Reload**                                      |
+| ------------------------------------- | ----------------------------- | --------------------------------------------------------- |
+| New Rust app from Storvald's template | 4\.8 s                        | new code in about 5 ms, on screen in about 150 ms         |
+| Storvald (large project)              | about 8 s                     | new code in 20 to 40 ms, on screen in about 100 to 140 ms |
+| Where you are afterwards              | app starts from the beginning | same page, same values                                    |
 
 - **You stay where you were.** With cargo you also click your way to the UI you were working on. That often costs more than the build.
 - **A panic doesn't end Rinko-powered app.** Fix the crash, save, and it goes on.
