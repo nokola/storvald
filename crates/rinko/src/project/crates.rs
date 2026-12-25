@@ -6,6 +6,7 @@
 //! a `Cargo.toml` changes, what is known of Rust is taken from the last answer.
 
 use std::borrow::Cow;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -362,6 +363,11 @@ impl Choice<'_> {
             let (is_prelude, is_from_rust) = flags_of(edge);
             (edge.name.symbol().as_str().to_string(), edge.crate_id, is_prelude, is_from_rust)
         });
+        // rust-analyzer lets each crate name it, which brings what it implements:
+        // a second `PartialEq` for `char`, and no `vec![]` can be compared with a
+        // `Vec<char>`. rustc has it only where a crate asks for it.
+        let names_macros: bool = is_macro || fs::read_to_string(self.root_of(node.id)).is_ok_and(|text| text.contains("extern crate proc_macro"));
+        let all = all.filter(|(name, _, _, is_from_rust)| names_macros || !is_from_rust || name != "proc_macro");
         let folder: PathBuf = folder_of(self.graph, node.id);
         match self.metadata.uses.get(&folder).filter(|_| !is_macro) {
             None => all.filter(|(.., is_from_rust)| *is_from_rust || !is_macro).collect(),

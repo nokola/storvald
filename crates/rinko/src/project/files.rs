@@ -1,6 +1,7 @@
 //! The project's source files, and the numbers rust-analyzer knows them by.
 
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -306,10 +307,15 @@ pub fn read(folders: &[Folder], known: &Known<'_>, env_of: impl Fn(&Path) -> Env
     waiting.extend(known.library.iter().filter(is_in_one).map(|path| (PathBuf::from(path), false)));
     let read_text = |path: &Path| known.live.and_then(|known| known.get(path)).or_else(|| read_text(path));
     let mut found = Texts::default();
+    let mut is_listed: bool = true;
     while !waiting.is_empty() {
         waiting.retain(|(path, _)| seen.insert(key(path)));
         let read: Vec<(PathBuf, bool, String)> = waiting.par_drain(..).filter_map(|(path, is_live)| Some((read_text(&path)?, path, is_live))).map(|(text, path, is_live)| (path, is_live, text)).collect();
         let named: Vec<(bool, TakenIn)> = read.par_iter().map(|(path, is_live, text)| (*is_live, taken_in(path, text, &env_of))).collect();
+        // Those of a listed file are in the list.
+        if !mem::replace(&mut is_listed, false) {
+            waiting.extend(read.iter().flat_map(|(path, is_live, text)| files_of_modules(path, text).into_iter().map(|path| (path, *is_live))));
+        }
         for (is_live, TakenIn { there, absent, bytes }) in named {
             waiting.extend(there.into_iter().map(|path| (path, is_live)));
             if is_live {
@@ -439,6 +445,26 @@ pub fn taken_in(path: &Path, text: &str, env_of: &impl Fn(&Path) -> Env) -> Take
     }
 }
 
+/// The files of `mod name;` in `text`, wherever such a file may be: beside
+/// `path`, or in the folder with its name.
+///
+/// Needed because a file that `#[path = …]` names outside of its crate's folder
+/// has modules out there too.
+pub fn files_of_modules(path: &Path, text: &str) -> Vec<PathBuf> {
+    if !is_rust(path) {
+        return Vec::new();
+    }
+    let named = |at: usize| -> Option<&str> {
+        let name: &str = text[at..].split_once(';')?.0.trim();
+        let is_name: bool = !name.is_empty() && name.chars().all(|one| one.is_alphanumeric() || one == '_');
+        (is_name && !text[..at - "mod ".len()].ends_with(|one: char| one.is_alphanumeric() || one == '_')).then_some(name)
+    };
+    let folders: [PathBuf; 2] = [path.with_file_name(""), path.with_extension("")];
+    let names = text.match_indices("mod ").filter_map(|(at, word)| named(at + word.len()));
+    let places = names.flat_map(|name| folders.iter().flat_map(move |folder| [folder.join(format!("{name}.rs")), folder.join(name).join("mod.rs")]));
+    places.filter(|path| path.is_file()).collect()
+}
+
 /// The file that source in `file` calls `named`, without a `..` in its path: one
 /// name for each file. `None`: there can be no such file. Windows takes the
 /// `a:` of `a::b` for a drive.
@@ -521,6 +547,29 @@ mod tests {
         assert!(named("#[cfg_attr(windows, inline)]\nfn a() { b(\"path\") }").is_empty());
         // Red when Windows' own form of a path, a drive without a folder, ends Rinko.
         assert_eq!(named("//! #[path = \"a::b::c\"]").is_empty(), cfg!(windows));
+    }
+
+    /// Red when a module that is shared by two crates loses the modules in it.
+    #[test]
+    fn a_file_outside_of_the_folder_brings_its_modules() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-modules-{}", std::process::id()));
+        let write = |file: &str, text: &str| {
+            let path: PathBuf = folder.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("app/src/lib.rs", "#[path = \"../../shared/mod.rs\"]\nmod shared;\n");
+        write("shared/mod.rs", "pub mod one;\nmod two;\n/// `mod` of no file.\nfn a() {}\n");
+        write("shared/one.rs", "mod inner;\n");
+        write("shared/one/inner.rs", "");
+        write("shared/two/mod.rs", "");
+        write("shared/other.rs", "");
+        let app = Folder { path: folder.join("app/src"), is_live: true, has_any_text: false, is_fixed: false, is_known: false };
+        let found: Texts = read(&[app], &Known { live: None, has_new_live: false, library: &[], crates: None }, |_| env());
+        let mut read: Vec<String> = found.texts.iter().map(|(path, ..)| path.strip_prefix(&folder).unwrap().display().to_string().replace('\\', "/")).collect();
+        read.sort();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(read, ["app/src/lib.rs", "shared/mod.rs", "shared/one.rs", "shared/one/inner.rs", "shared/two/mod.rs"]);
     }
 
     #[test]

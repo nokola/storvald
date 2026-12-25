@@ -155,7 +155,7 @@ impl Sources {
                 self.searched.forget(id);
                 edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| digest_of(db, id)))));
                 let TakenIn { there, absent: missing, bytes } = files::taken_in(&path, &text, &env_of);
-                let new = there.into_iter().filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
+                let new = there.into_iter().chain(files::files_of_modules(&path, &text)).filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
                 let new: Vec<(PathBuf, Option<String>)> = new.map(|one| (files::read_text(&one), one)).map(|(text, one)| (one, text)).collect();
                 waiting.extend(new);
                 missing.iter().for_each(|one| files.add_awaited(one));

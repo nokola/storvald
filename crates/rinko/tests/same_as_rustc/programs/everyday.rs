@@ -272,6 +272,12 @@ fn shared() {
     println!("{:?} {}", weak.upgrade(), Rc::ptr_eq(&text, &text.clone()));
 }
 
+/// Only what `char` can be compared with says what is in the empty list.
+fn compared_with_nothing() {
+    let letters: Vec<char> = "ab".chars().skip(2).collect();
+    println!("{} {}", letters == vec![], letters.as_slice() == &[]);
+}
+
 fn errors() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::path::Path::new("folder/file.tar.gz");
     println!("{:?} {:?} {:?} {:?}", path.extension(), path.file_stem(), path.parent(), path.with_extension("zip"));
@@ -292,5 +298,6 @@ fn main() {
     text();
     numbers();
     shared();
+    compared_with_nothing();
     println!("{}", errors().unwrap_err());
 }

@@ -21,6 +21,8 @@ impl<'db> Maker<'_, 'db> {
                 self.bcx.ins().debugtrap();
             }
             "assume" | "cold_path" | "forget" | "const_deallocate" => {}
+            // Its own body gives no memory, and a constant would write there.
+            "const_allocate" => return Err(self.refuse("a constant that makes memory of its own")),
             "is_val_statically_known" | "ub_checks" => return self.give_bool(ask, false),
             "overflow_checks" => {
                 let checks: bool = self.world.has_debug_assertions(self.world.krate);
