@@ -7,6 +7,7 @@
 mod project;
 #[cfg(feature = "other-computers")]
 mod other_computers;
+mod parts;
 mod source;
 mod sweep;
 mod uses;
