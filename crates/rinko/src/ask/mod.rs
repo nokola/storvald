@@ -69,11 +69,24 @@ pub fn ask(folder: &Path, words: &[String]) -> Result<Answer, String> {
             return Ok(answer);
         }
     }
-    let answer: Option<Answer> = match target_folder(&folder) {
-        Some(target) => ask_in(&target.join(SESSIONS), &folder, is_status, &line)?,
-        None => None,
-    };
-    answer.ok_or_else(|| "Nothing runs live here. Start it with `rinko run`, or press Run in Storvald's \"Run live\" tab.".to_string())
+    let is_in_project: bool = folder.ancestors().any(|above| above.join("Cargo.toml").is_file());
+    let projects: Vec<PathBuf> = if is_in_project { vec![folder.clone()] } else { projects_below(&folder) };
+    let as_usual = projects.iter().filter(|_| !is_in_project).map(|project| project.join("target"));
+    for target in as_usual.chain(projects.iter().filter_map(|project| target_folder(project))) {
+        if let Some(answer) = ask_in(&target.join(SESSIONS), &folder, is_status, &line)? {
+            return Ok(answer);
+        }
+    }
+    Err("Nothing runs live here. Start it with `rinko run`, or press Run in Storvald's \"Run live\" tab.".to_string())
+}
+
+/// The projects one folder down: the Rust of an app can lie beside its other
+/// parts, and Storvald runs it from the folder above.
+fn projects_below(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut found: Vec<PathBuf> = entries.filter(|path| path.join("Cargo.toml").is_file()).collect();
+    found.sort();
+    found
 }
 
 /// From the disk's root, and the same for each way to write it: `d:\Games` and

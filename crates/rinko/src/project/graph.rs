@@ -77,6 +77,11 @@ impl<'a> Graph<'_, 'a> {
         found
     }
 
+    /// The roots and all they use, wherever it is from.
+    pub fn whole_program(&self) -> Vec<&'a str> {
+        self.with_all(self.roots.to_vec(), |_| true)
+    }
+
     /// What its build script uses.
     pub fn build_dependencies(&self, id: &str) -> Vec<&'a str> {
         self.uses(id).filter(|one| kinds_of(one).any(|kind| kind == "build")).filter_map(|one| one["pkg"].as_str()).collect()
@@ -90,11 +95,16 @@ impl<'a> Graph<'_, 'a> {
 
     /// `from`, and all they use from a folder of this computer.
     fn with_those_here(&self, from: Vec<&'a str>) -> Vec<&'a str> {
+        self.with_all(from, |id| self.packages.get(id).is_some_and(|package| package.value["source"].is_null()))
+    }
+
+    /// `from`, and all they use that `counts`.
+    fn with_all(&self, from: Vec<&'a str>, counts: impl Fn(&str) -> bool) -> Vec<&'a str> {
         let mut found: Vec<&str> = from;
         let mut next: usize = 0;
         while next < found.len() {
             for Dependency { id, .. } in self.dependencies(found[next]) {
-                if self.packages.get(id).is_some_and(|package| package.value["source"].is_null()) && !found.contains(&id) {
+                if counts(id) && !found.contains(&id) {
                     found.push(id);
                 }
             }

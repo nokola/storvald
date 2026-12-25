@@ -98,6 +98,8 @@ pub struct Metadata {
     pub uses: FxHashMap<PathBuf, Vec<Use>>,
     /// The packages as cargo described them, by folder.
     described: FxHashMap<PathBuf, Value>,
+    /// The folders of the program's packages, those of others too.
+    in_program: Vec<PathBuf>,
     /// Which features cargo turned on, by folder.
     pub features: FxHashMap<PathBuf, Vec<String>>,
 }
@@ -219,6 +221,7 @@ impl Metadata {
             features: packages.iter().map(|(id, package)| (package.folder.clone(), features_of(json, id))).collect(),
             target_dir: PathBuf::from(text(&json["target_directory"])),
             live_folders: live.iter().map(|id| folder_of(id)).collect(),
+            in_program: graph.whole_program().into_iter().map(folder_of).collect(),
             compiled: graph.used_by(&live).into_iter().map(|id| compiled_package(json, &packages, id)).collect(),
             extra_tables: manifest::extra_tables(&workspace_root)?,
             workspace_root,
@@ -286,9 +289,14 @@ impl Metadata {
     }
 
     /// Where the project's packages have the crate `rinko-player` from
-    /// (`patch_name`). An error: one needs a newer one than Rinko brings.
+    /// (`patch_name`). An error: the program needs a newer one than Rinko brings.
+    ///
+    /// What another package of the workspace needs is no error: Rinko's own is
+    /// beside Storvald, needs the newest one, and is not in the Storvald that runs
+    /// live.
     pub fn player_crate_places(&self) -> Result<Vec<String>, String> {
-        manifest::player_crate_places(&self.described)
+        manifest::check_player_crate(self.in_program.iter().filter_map(|folder| self.described.get(folder)))?;
+        Ok(manifest::player_crate_places(self.described.values()))
     }
 
     /// Folders of the packages that are neither from a registry nor from a
@@ -532,6 +540,26 @@ mod tests {
         assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": null })).unwrap_err(), "Run live needs TurboDot 0.7.1 or newer. This project uses 0.7.0.");
         assert_eq!(with(json!({ "name": "turbodot", "version": "0.7.0", "metadata": { "rinko": { "run": "live::run" } } })), Ok(()));
         assert_eq!(with(json!({ "name": "serde", "version": "1.0.0", "metadata": null })), Ok(()));
+    }
+
+    #[test]
+    fn only_the_program_itself_can_need_a_newer_rinko() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-newer-player-{}", std::process::id()));
+        let write = |name: &str, version: &str, more: &str| {
+            std::fs::create_dir_all(folder.join(name).join("src")).unwrap();
+            std::fs::write(folder.join(name).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\n[dependencies]\n{more}")).unwrap();
+            for file in ["lib.rs", "main.rs"] {
+                std::fs::write(folder.join(name).join("src").join(file), "fn main() {}\n").unwrap();
+            }
+        };
+        write("app", "1.0.0", "");
+        write("tool", "1.0.0", "rinko-player = { path = \"../rinko-player\", version = \"=99.0.0\" }\n");
+        write("rinko-player", "99.0.0", "");
+        std::fs::write(folder.join("Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"tool\", \"rinko-player\"]\n").unwrap();
+        let places = |name: &str| Metadata::read(&Options { folder: folder.join(name), ..Options::default() }).unwrap().player_crate_places();
+        assert_eq!(places("app").unwrap().len(), 1);
+        assert!(places("tool").unwrap_err().contains("newer Rinko"));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
 use semver::{Version, VersionReq};
 use serde_json::Value;
 
@@ -11,18 +10,26 @@ use super::graph::text;
 use super::metadata::CompiledPackage;
 use crate::player_source;
 
-/// Where these packages have the crate `rinko-player` from (`patch_name`). An
-/// error: one needs a newer one than Rinko brings.
+/// Where these packages have the crate `rinko-player` from (`patch_name`).
 ///
-/// `packages`: as cargo described them, by folder. One that uses the crate
-/// only with a feature that is off counts too.
-pub fn player_crate_places(packages: &FxHashMap<PathBuf, Value>) -> Result<Vec<String>, String> {
-    let named: Vec<&Value> = packages.values().flat_map(|about| about["dependencies"].as_array().into_iter().flatten()).filter(|one| one["name"] == "rinko-player").collect();
-    named.iter().try_for_each(|one| check_version(&text(&one["req"])))?;
-    let mut places: Vec<String> = named.iter().filter_map(|one| patch_name(one)).collect();
+/// `packages`: as cargo described them. One that uses the crate only with a
+/// feature that is off counts too.
+pub fn player_crate_places<'a>(packages: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
+    let mut places: Vec<String> = packages.into_iter().flat_map(player_crates).filter_map(patch_name).collect();
     places.sort();
     places.dedup();
-    Ok(places)
+    places
+}
+
+/// An error where one of these packages needs a newer `rinko-player` than Rinko
+/// brings.
+pub fn check_player_crate<'a>(packages: impl IntoIterator<Item = &'a Value>) -> Result<(), String> {
+    packages.into_iter().flat_map(player_crates).try_for_each(|one| check_version(&text(&one["req"])))
+}
+
+/// The lines for `rinko-player` in a package's `Cargo.toml`.
+fn player_crates(package: &Value) -> impl Iterator<Item = &Value> {
+    package["dependencies"].as_array().into_iter().flatten().filter(|one| one["name"] == "rinko-player")
 }
 
 /// Whether the `rinko-player` that Rinko brings will do where a package wants
@@ -32,7 +39,17 @@ fn check_version(wanted: &str) -> Result<(), String> {
     let will_do: bool = VersionReq::parse(wanted).is_ok_and(|wanted| Version::parse(own).is_ok_and(|own| wanted.matches(&own)));
     match will_do {
         true => Ok(()),
-        false => Err(format!("this project needs a newer Rinko: one with `rinko-player` {}, and this one has {own}", wanted.trim_start_matches('^'))),
+        false => Err(format!("This project needs a newer Rinko: it uses `rinko-player` {}, and this Rinko has {own}. {}", wanted.trim_start_matches(['^', '=']), how_to_update())),
+    }
+}
+
+/// What the person does about a Rinko that is too old: it may be inside another
+/// program, such as Storvald.
+fn how_to_update() -> String {
+    let program: PathBuf = std::env::current_exe().unwrap_or_default();
+    match program.file_stem().unwrap_or_default().to_string_lossy().as_ref() {
+        "rinko" => "Run `cargo install rinko`.".to_string(),
+        other => format!("Update `{other}`."),
     }
 }
 
@@ -144,10 +161,9 @@ mod tests {
     const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
     const GIT: &str = "git+https://example.com/engine?rev=5b4d556";
 
-    /// Of packages that name `rinko-player` like this.
-    fn places(dependencies: &[Value]) -> Result<Vec<String>, String> {
-        let packages = dependencies.iter().enumerate().map(|(at, one)| (PathBuf::from(at.to_string()), json!({ "name": "engine", "dependencies": [one] })));
-        player_crate_places(&packages.collect())
+    /// Packages that name `rinko-player` like this.
+    fn packages(dependencies: &[Value]) -> Vec<Value> {
+        dependencies.iter().map(|one| json!({ "name": "engine", "dependencies": [one] })).collect()
     }
 
     fn named(source: &str, wanted: &str) -> Value {
@@ -170,13 +186,15 @@ mod tests {
 
     #[test]
     fn there_is_one_rinko_player_wherever_packages_have_it_from() {
-        assert_eq!(places(&[json!({ "name": "log", "source": CRATES_IO, "req": "^0.4" })]), Ok(Vec::new()));
+        assert!(player_crate_places(&packages(&[json!({ "name": "log", "source": CRATES_IO, "req": "^0.4" })])).is_empty());
 
         let folder: Value = json!({ "name": "rinko-player", "source": null, "path": "/engine/rinko-player", "req": "*" });
         let everywhere = [named(CRATES_IO, "^0.1.0"), named(GIT, "*"), named(CRATES_IO, "^0.1.0"), folder];
-        assert_eq!(places(&everywhere).unwrap(), ["crates-io", "file:///engine/rinko-player", "https://example.com/engine"]);
+        assert_eq!(player_crate_places(&packages(&everywhere)), ["crates-io", "file:///engine/rinko-player", "https://example.com/engine"]);
+        assert_eq!(check_player_crate(&packages(&everywhere)), Ok(()));
 
-        assert!(places(&[named(CRATES_IO, "^99.1.0")]).unwrap_err().contains("newer Rinko"));
+        let why: String = check_player_crate(&packages(&[named(CRATES_IO, "=99.1.0")])).unwrap_err();
+        assert!(why.starts_with("This project needs a newer Rinko: it uses `rinko-player` 99.1.0, and this Rinko has "), "{why}");
     }
 
     #[test]

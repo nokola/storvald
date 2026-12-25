@@ -305,6 +305,28 @@ fn write_for_me(file: &Path, text: &str) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Red when a person who opened the folder over a project hears that nothing
+    /// runs there.
+    #[test]
+    fn a_project_is_asked_from_the_folder_over_it() {
+        let over: PathBuf = std::env::temp_dir().join(format!("rinko-over-{}", std::process::id()));
+        for (file, text) in [("app/Cargo.toml", "[package]\nname = \"app\"\n"), ("app/src/main.rs", "fn main() {}\n"), ("web/index.html", "")] {
+            fs::create_dir_all(over.join(file).parent().unwrap()).unwrap();
+            fs::write(over.join(file), text).unwrap();
+        }
+        let ask = |folder: &str| super::super::ask(&over.join(folder), &["wait".to_string(), "0".to_string()]);
+        let door: Door = Door::open(&over.join("app"), |_| {});
+        let started = std::time::Instant::now();
+        while ask("app").is_err() {
+            assert!(started.elapsed() < Duration::from_secs(60), "{:?}", ask("app"));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ask("").is_ok(), "{:?}", ask(""));
+        assert!(ask("web").is_err(), "that is another part of the app");
+        drop(door);
+        fs::remove_dir_all(&over).unwrap();
+    }
+
     /// What was done in the program is gone when it starts again: the next
     /// answer says so and why, and the one after it is short again.
     #[test]
