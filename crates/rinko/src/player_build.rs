@@ -53,6 +53,8 @@ pub struct PlayerPlan {
     /// Needed because a program can hold only one: with two, the code that asks
     /// for Rinko finds another connection than the player's own.
     pub player_crate_places: Vec<String>,
+    /// The features of `rinko-player` that the project's packages want.
+    pub player_crate_features: Vec<String>,
     /// Whether the program takes its memory from the project's own
     /// `#[global_allocator]`, when it has one.
     pub has_allocator: bool,
@@ -238,12 +240,12 @@ pub fn write_crate(plan: &PlayerPlan, player_crate: &Path) -> Result<(), String>
 
 /// `player_crate`: the folder of the `rinko-player` that Rinko brings.
 fn manifest(plan: &PlayerPlan, name: &str, player_crate: &Path) -> String {
-    let PlayerPlan { dependencies, extra_tables, player_crate_places, .. } = plan;
+    let PlayerPlan { dependencies, extra_tables, player_crate_places, player_crate_features, .. } = plan;
     let player_crate: String = format!("path = {:?}", player_crate.display().to_string().replace('\\', "/"));
     let dependencies: String = dependencies.iter().map(|line| format!("{line}\n")).collect();
     let patches: String = player_crate_places.iter().map(|place| format!("\n[patch.{place:?}.rinko-player]\n{player_crate}\n")).collect();
     format!(
-        "[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ {player_crate} }}\n{dependencies}\n{extra_tables}\n{patches}"
+        "[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nrinko-player = {{ {player_crate}, features = {player_crate_features:?} }}\n{dependencies}\n{extra_tables}\n{patches}"
     )
 }
 

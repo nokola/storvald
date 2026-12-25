@@ -24,7 +24,7 @@ use crash::Crash;
 use crew::{Crew, Over};
 
 /// How long a test runs that nobody has seen run, about.
-pub const USUAL_TEST: Duration = Duration::from_secs(1);
+const USUAL_TEST: Duration = Duration::from_secs(1);
 
 /// The tests of one program that run in a round.
 pub struct ProgramRun {
@@ -40,10 +40,29 @@ pub struct Planned {
     /// Its place in the project's list.
     pub at: usize,
     pub test: Test,
-    /// How long it ran the last time, or `USUAL_TEST`.
-    pub takes: Duration,
+    /// How long it ran the last time. `None`: nobody has seen it run.
+    pub took: Option<Duration>,
+    /// It failed the last time it ran, or is written in a file that was saved for
+    /// this round.
+    pub comes_first: bool,
     /// After this time it counts as failed.
     pub limit: Duration,
+}
+
+impl Planned {
+    /// How long it runs, about.
+    fn takes(&self) -> Duration {
+        self.took.unwrap_or(USUAL_TEST)
+    }
+
+    /// Those with the least begin first: the ones that failed or stand beside the
+    /// code that was saved, then the short ones.
+    ///
+    /// Needed because a person waits for the test they are fixing, or for the first
+    /// that fails, and most tests take a moment.
+    fn rank(&self) -> (bool, Duration) {
+        (!self.comes_first, self.took.unwrap_or_default())
+    }
 }
 
 /// A round of tests on its way.
@@ -167,11 +186,11 @@ impl Round<'_, '_> {
     }
 
     /// Starts a player for each program, as long as there is a core for each. The
-    /// one with the longest test comes first.
+    /// one whose next test has the least `rank` comes first.
     fn start_players(&mut self) {
         while self.crews.iter().filter(|crew| crew.player.is_some()).count() < self.at_once {
-            let longest = |crew: &Crew| crew.longest(&self.programs[crew.program]).filter(|_| crew.player.is_none());
-            let Some((at, _)) = self.crews.iter().enumerate().filter_map(|(at, crew)| Some((at, longest(crew)?))).max_by_key(|(_, longest)| *longest) else { return };
+            let rank = |crew: &Crew| crew.next_rank(&self.programs[crew.program]).filter(|_| crew.player.is_none());
+            let Some((at, _)) = self.crews.iter().enumerate().filter_map(|(at, crew)| Some((at, rank(crew)?))).min_by_key(|(_, rank)| *rank) else { return };
             self.start_player(at);
         }
     }
@@ -243,6 +262,15 @@ fn hear(crew: &mut Crew, program: &Program, said: Said) -> Vec<Over> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_person_waits_for_begins_then_the_short_ones() {
+        let test = Test { program: 0, name: String::new(), function: String::new(), place: None, ignored: None, should_panic: None };
+        let planned = |(at, (took, comes_first)): (usize, &(Option<u64>, bool))| Planned { at, test: test.clone(), took: took.map(Duration::from_millis), comes_first: *comes_first, limit: Duration::ZERO };
+        let mut tests: Vec<Planned> = [(Some(900), false), (Some(3), false), (None, false), (Some(700), true), (Some(3), false)].iter().enumerate().map(planned).collect();
+        tests.sort_by_key(Planned::rank);
+        assert_eq!(tests.iter().map(|one| one.at).collect::<Vec<usize>>(), [3, 2, 1, 4, 0]);
+    }
 
     #[test]
     fn the_program_with_the_longest_tests_gets_most_cores() {

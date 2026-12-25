@@ -108,6 +108,15 @@ fn a_constant_that_never_had_a_value_is_gone() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when a file is missed that only an example names, in a comment of any kind.
+#[test]
+fn a_file_in_a_comment_is_no_mistake() {
+    let folder: PathBuf = folder_with("reach-gone-example", "//! As `include!(\"a.rs\")`.\n\n/// As `include_str!(\"b.txt\")`.\nfn main() {\n    // include_bytes!(\"c.png\")\n}\n");
+    let mut project = Project::open(&Options::of_test(&folder), None, &|_| {}).unwrap();
+    assert_eq!(project.update().mistakes, []);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Red when Rinko panics over code from before that names what is gone, while it
 /// looks which crates the program needs.
 #[test]

@@ -635,7 +635,7 @@ fn the_first_press_asks_for_rust() {
     place.programs.missing.lock().unwrap().push(Needed::Rust);
     let rinko: FakeRinko = FakeRinko::on(&place);
     let mut program: Program<AppState> = place.start();
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     until(&mut program, |program| program.app().missing.rust);
 
     run_live(&mut program);
@@ -925,21 +925,34 @@ fn ended_and_run_again(name: &str, has_hot_reload: bool, run_again: impl Fn(&mut
     rinko.heard().into_iter().filter(|line| line != "end").collect()
 }
 
+const RUN: &str = "run --talk <folder> --bin moon";
+
+/// Told at once: Rinko keeps what it built while the app saves.
+const QUIT: &str = "\"quit\"";
+
+fn stop_and_run(program: &mut Program<AppState>) {
+    press_stop(program);
+    press(program, LIVE.run_or_stop);
+}
+
 /// Red when an app starts while the one of before still saves, because it reads
 /// what was there before and what the person did is lost. Red too when it waits
 /// longer than that for nothing: with hot reload nobody writes over the app's file.
 #[test]
 fn a_run_right_after_stop_waits_until_the_app_has_saved() {
-    let stop_and_run = |program: &mut Program<AppState>| {
-        press_stop(program);
-        press(program, LIVE.run_or_stop);
-    };
-    const RUN: &str = "run --talk <folder> --bin moon";
-    const WITHOUT: &str = "run --talk <folder> --bin moon --no-reload";
-    // Told at once: it keeps what it built while the app saves.
-    const QUIT: &str = "\"quit\"";
     assert_eq!(ended_and_run_again("live_saves", true, stop_and_run), [RUN, QUIT, "saved", RUN]);
+}
+
+/// Red when cargo is to write over the file of an app that still runs.
+#[test]
+fn a_run_without_hot_reload_waits_until_the_app_is_gone() {
+    const WITHOUT: &str = "run --talk <folder> --bin moon --no-reload";
     assert_eq!(ended_and_run_again("live_saves_built", false, stop_and_run), [WITHOUT, QUIT, "saved", "gone", WITHOUT]);
+}
+
+/// The same as after a stop.
+#[test]
+fn a_run_right_after_its_tab_closed_waits_until_the_app_has_saved() {
     let close_and_run = |program: &mut Program<AppState>| {
         close_live_pane(program);
         run_live(program);
@@ -1124,7 +1137,7 @@ fn pictures_of_a_first_run() {
     place.programs.missing.lock().unwrap().push(Needed::Rust);
     FakeRinko::for_project(&place);
     let mut drawn = Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() };
-    drawn.program.app().look_for_needed(false);
+    drawn.program.app_mut().look_for_needed(false);
     until(&mut drawn.program, |program| program.app().missing.rust);
     open_live(&mut drawn.program);
     drawn.save("opened", |program| live_ui(program).is_some());

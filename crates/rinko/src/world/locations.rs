@@ -133,7 +133,7 @@ impl<'db> World<'db> {
     /// Where the function starts, after its attributes.
     pub fn location_of_function(&self, id: FunctionId) -> Location {
         let source = id.lookup(self.db).source(self.db);
-        let own = source.value.syntax().children_with_tokens().find(|part| !matches!(part.kind(), SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::WHITESPACE));
+        let own = source.value.syntax().children_with_tokens().find(|part| !matches!(part.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT | SyntaxKind::COMMENT | SyntaxKind::WHITESPACE));
         let start: TextSize = own.map_or(source.value.syntax().text_range(), |part| part.text_range()).start();
         let place = InFile::new(source.file_id, TextRange::empty(start)).original_node_file_range_rooted(self.db);
         location_in(self.db, place.file_id.file_id(self.db), place.range.start().into())

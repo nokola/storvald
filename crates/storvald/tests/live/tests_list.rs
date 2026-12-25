@@ -97,7 +97,7 @@ fn run_with_tests(place: &Place) -> (FakeRinko, FakeRinko, Program<AppState>) {
     wait_for_now(&mut program, "App is running");
     assert!(list_ui(&program).is_none() && tests.heard().is_empty(), "nobody asked for them");
     press(&mut program, LIVE.tests);
-    wait(&mut program, |_| tests.heard() == ["test --talk <folder>"]);
+    wait(&mut program, |_| tests.heard() == ["test --talk <folder> --all-live"]);
     assert_eq!(standing(&program), "Starting tests…");
     tests.say(r#"{"step":"reading your app's source"}"#);
     wait(&mut program, |program| standing(program) == "Reading your app's source…");

@@ -289,7 +289,7 @@ struct LivePart {
 
 /// What cargo's answer depends on, but for the files in `sources`.
 fn made_of(metadata: &Metadata, options: &Options, build_folder: &BuildFolder<'_>) -> u64 {
-    let Options { purpose, folder, program: _, packages: _, features, cargo_args, builds_in: _ } = options;
+    let Options { purpose, folder, program: _, packages: _, tests_all_live: _, features, cargo_args, builds_in: _ } = options;
     written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.quick.for_saves, build_folder.path(), &metadata.rust, include_str!("scripts.rs")))
 }
 

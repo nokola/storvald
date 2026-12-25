@@ -592,6 +592,91 @@ fn one_package_of_a_workspace_has_its_own_features() {
     }
 }
 
+/// Red when cargo refuses the player, which names that crate too, or builds it
+/// without the feature.
+#[test]
+fn a_project_can_name_rinko_player() {
+    let dependencies: String = format!("rinko-player = {{ path = {:?}, features = [\"source\"] }}\n\n[package.metadata.rinko]\ncompiled = [\"rinko-player\"]\n", concat!(env!("CARGO_MANIFEST_DIR"), "/../rinko-player"));
+    let library: &str = "#[test]\nfn has_its_source() {\n    assert!(rinko_player::SOURCE.iter().any(|(path, _)| *path == \"src/lib.rs\"));\n}\n";
+    let mut project = Tested::start("names_player", &[("Cargo.toml", &manifest("names_player", &dependencies)), ("src/lib.rs", library)], TIME_TO_RUN);
+    let (ended, _) = project.round(TIME_TO_START);
+    assert_eq!(ended, BTreeMap::from([("has_its_source".to_string(), Outcome::Passed)]));
+}
+
+/// Red when a save in a crate that the program uses runs none of that crate's own
+/// tests, or `tool` is tested, which the program does not use.
+#[test]
+fn a_program_is_tested_with_the_crates_it_uses() {
+    let app: String = package("app") + "\n[dependencies]\nrules = { path = \"../rules\" }\n";
+    let files = [
+        ("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"rules\", \"tool\"]\n"),
+        ("app/Cargo.toml", app.as_str()),
+        ("app/src/lib.rs", "#[test]\nfn draws_a_square() {\n    assert_eq!(rules::sides(), 4);\n}\n"),
+        ("rules/Cargo.toml", &package("rules")),
+        ("rules/src/lib.rs", RULES),
+        ("tool/Cargo.toml", &package("tool")),
+        ("tool/src/lib.rs", "#[test]\nfn is_of_no_use() {}\n"),
+    ];
+    let mut project = Tested::start_with("used_packages", &files, Options { packages: vec!["app".to_string()], tests_all_live: true, ..Options::default() }, TIME_TO_RUN);
+    let (ended, _) = project.round(TIME_TO_START);
+    assert_eq!(ended, ["draws_a_square", "tests::counts", "tests::has_sides"].map(|name| (name.to_string(), Outcome::Passed)).into());
+
+    let rules: PathBuf = project.folder.join("rules/src/lib.rs");
+    write(&rules, &RULES.replace("4", "3"));
+    let (ended, _) = project.round(TIME_TO_RUN);
+    assert_eq!(ended.iter().map(|(name, outcome)| (name.as_str(), *outcome == Outcome::Passed)).collect::<Vec<_>>(), [("draws_a_square", false), ("tests::has_sides", true)]);
+
+    // `app` uses the crate without its tests, where `Numbers` is nothing.
+    write(&rules, &RULES.replace("(one)", "(noe)"));
+    let told = std::iter::from_fn(|| project.news.recv_timeout(TIME_TO_RUN).ok()).find_map(|news| if let News::Mistakes { mistakes, .. } = news { Some(mistakes) } else { None });
+    assert_eq!(told.unwrap().iter().map(|one| one.text.as_str()).collect::<Vec<_>>(), ["no such value in this scope: `noe`"]);
+}
+
+/// Red when only a new start of the tests takes `default-features`.
+#[test]
+fn default_features_change_while_the_tests_run() {
+    let manifest: String = manifest("other_features", "\n[features]\ndefault = [\"loud\"]\nloud = []\n");
+    let library: &str = "#[cfg(feature = \"loud\")]\n#[test]\nfn is_loud() {}\n\n#[cfg(not(feature = \"loud\"))]\n#[test]\nfn is_quiet() {}\n";
+    let mut project = Tested::start("other_features", &[("Cargo.toml", &manifest), ("src/lib.rs", library)], TIME_TO_RUN);
+    assert!(project.round(TIME_TO_START).0.keys().eq(["is_loud"]));
+    let without: String = manifest.clone() + "\n[package.metadata.rinko]\ndefault-features = false\n";
+    for (manifest, name) in [(&without, "is_quiet"), (&manifest, "is_loud")] {
+        write(&project.folder.join("Cargo.toml"), manifest);
+        assert!(project.round(TIME_TO_START).0.keys().eq([name]));
+    }
+}
+
+const RULES: &str = r#"
+pub fn sides() -> u32 {
+    4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Numbers(u32);
+
+    impl Numbers {
+        fn next(&self) -> u32 {
+            self.0 + 1
+        }
+    }
+
+    #[test]
+    fn has_sides() {
+        println!("{} sides", sides());
+        assert!(sides() > 2);
+    }
+
+    #[test]
+    fn counts() {
+        let one: u32 = 1;
+        assert_eq!(Numbers(one).next(), 2);
+    }
+}
+"#;
+
 const COUNTED: &str = r#"
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

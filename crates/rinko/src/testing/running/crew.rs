@@ -1,6 +1,5 @@
 //! Tests of one program that share a player.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 use std::mem;
 use std::time::{Duration, Instant};
@@ -67,7 +66,7 @@ struct Run {
 impl Crew {
     pub fn of_all(program: usize, tests: &[Planned], spare: Option<Taken>) -> Crew {
         let mut in_order: Vec<usize> = (0..tests.len()).collect();
-        in_order.sort_by_key(|at| Reverse(tests[*at].takes));
+        in_order.sort_by_key(|at| tests[*at].rank());
         Crew { spare, ..Crew::of(program, in_order.into()) }
     }
 
@@ -95,12 +94,12 @@ impl Crew {
 
     /// How long they take, about, one after the other.
     pub fn left_time(&self, program: &Program) -> Duration {
-        self.waiting.iter().copied().chain(self.running.keys().map(|number| *number as usize)).map(|test| program.tests[test].takes).sum()
+        self.waiting.iter().copied().chain(self.running.keys().map(|number| *number as usize)).map(|test| program.tests[test].takes()).sum()
     }
 
-    /// How long the longest takes that has not begun.
-    pub fn longest(&self, program: &Program) -> Option<Duration> {
-        self.waiting.front().map(|test| program.tests[*test].takes)
+    /// `Planned::rank` of the test that begins next.
+    pub fn next_rank(&self, program: &Program) -> Option<(bool, Duration)> {
+        self.waiting.front().map(|test| program.tests[*test].rank())
     }
 
     /// When the first of its tests has run too long.

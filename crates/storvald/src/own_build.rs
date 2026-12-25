@@ -49,6 +49,20 @@ const QUIET_WITH_CLAUDE: Duration = Duration::from_secs(30);
 /// work. Each starts a program (`Programs::sessions`).
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
+/// `QUIET` and `LOOK_EVERY`, or what a test has in their place
+/// (`OwnProgram::waits`).
+#[derive(Clone, Copy, Debug)]
+pub struct BuildWaits {
+    pub quiet: Duration,
+    pub look_every: Duration,
+}
+
+impl Default for BuildWaits {
+    fn default() -> BuildWaits {
+        BuildWaits { quiet: QUIET, look_every: LOOK_EVERY }
+    }
+}
+
 /// How often a running build is asked whether it ended, or is to end.
 const BUILD_STEP: Duration = Duration::from_millis(50);
 
@@ -387,11 +401,11 @@ fn claude_at_work(programs: Option<&dyn Programs>, sources: &Path) -> ClaudeAt {
 
 /// How much longer sources that are at rest for `rested` wait for their
 /// build; zero: it starts.
-fn wait_for_claude(claude: ClaudeAt, rested: Duration) -> Duration {
+fn wait_for_claude(claude: ClaudeAt, rested: Duration, look_every: Duration) -> Duration {
     match claude {
         ClaudeAt::Nowhere => Duration::ZERO,
-        ClaudeAt::AnotherProject => QUIET_WITH_CLAUDE.saturating_sub(rested).min(LOOK_EVERY),
-        ClaudeAt::TheSources => LOOK_EVERY,
+        ClaudeAt::AnotherProject => QUIET_WITH_CLAUDE.saturating_sub(rested).min(look_every),
+        ClaudeAt::TheSources => look_every,
     }
 }
 
@@ -524,7 +538,7 @@ impl OwnBuild {
         self.show(waker, |look| look.was_behind = Some(was_behind));
         let mut due: Due = Due::default();
         loop {
-            let wait: Option<Duration> = self.wait(&due, waker);
+            let wait: Option<Duration> = self.wait(&due, own.waits(), waker);
             let ask: Option<Ask> = match wait {
                 Some(Duration::ZERO) => None,
                 Some(wait) => match asks.recv_timeout(wait) {
@@ -546,7 +560,7 @@ impl OwnBuild {
 
     /// Shows what is due, and says how long it waits: `Some`, then look
     /// again; zero, build it now; `None`, until the next ask.
-    fn wait(&self, due: &Due, waker: &Waker) -> Option<Duration> {
+    fn wait(&self, due: &Due, BuildWaits { quiet, look_every }: BuildWaits, waker: &Waker) -> Option<Duration> {
         let rested: Duration = due.changed_at.map_or(Duration::MAX, |at| at.elapsed());
         let is_auto_due: bool = !due.is_nothing() && !due.has_failed && self.is_auto.load(Ordering::Acquire);
         let mut is_waiting_for_claude: bool = false;
@@ -554,12 +568,12 @@ impl OwnBuild {
             Some(Duration::ZERO)
         } else if !is_auto_due {
             None
-        } else if rested < QUIET {
+        } else if rested < quiet {
             // It goes on saying what it said: Claude, between two saves.
             is_waiting_for_claude = self.look_mut().is_waiting_for_claude;
-            Some(QUIET - rested)
+            Some(quiet - rested)
         } else {
-            let wait: Duration = wait_for_claude(claude_at_work(self.programs.as_deref(), &self.folder), rested);
+            let wait: Duration = wait_for_claude(claude_at_work(self.programs.as_deref(), &self.folder), rested, look_every);
             is_waiting_for_claude = !wait.is_zero();
             Some(wait)
         };
@@ -671,11 +685,11 @@ mod tests {
     #[test]
     fn a_build_waits_as_long_as_claude_may_change_the_sources() {
         let ms = Duration::from_millis;
-        assert_eq!(wait_for_claude(ClaudeAt::Nowhere, ms(2000)), Duration::ZERO);
-        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(2000)), LOOK_EVERY);
-        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(28_000)), ms(2000));
-        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(30_000)), Duration::ZERO);
-        assert_eq!(wait_for_claude(ClaudeAt::TheSources, Duration::from_secs(3600)), LOOK_EVERY);
+        assert_eq!(wait_for_claude(ClaudeAt::Nowhere, ms(2000), LOOK_EVERY), Duration::ZERO);
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(2000), LOOK_EVERY), LOOK_EVERY);
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(28_000), LOOK_EVERY), ms(2000));
+        assert_eq!(wait_for_claude(ClaudeAt::AnotherProject, ms(30_000), LOOK_EVERY), Duration::ZERO);
+        assert_eq!(wait_for_claude(ClaudeAt::TheSources, Duration::from_secs(3600), LOOK_EVERY), LOOK_EVERY);
         assert_eq!(claude_at_work(None, Path::new("/s")), ClaudeAt::Nowhere);
     }
 

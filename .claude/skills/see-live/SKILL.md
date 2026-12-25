@@ -56,6 +56,8 @@ and type over nothing of theirs, unless they asked for it.
 "$STORVALD" live test
 ```
 
+They are those of the app and of the workspace's packages that it uses, but for the
+`compiled` ones: for another package, call it in that one's folder.
 `live test parse` runs those with `parse` in their name. The app need not run for
 it. The first call builds what the project uses, the next ones build nothing. A
 test with much to work out is slower than with `cargo test`; one that runs longer

@@ -82,6 +82,8 @@ pub struct StandIn {
     pub no_template: Mutex<String>,
     /// The programs Storvald needs that the PC has not.
     pub missing: Mutex<Vec<Needed>>,
+    /// Has the next look for those wait until the other end is gone.
+    pub next_look_waits: Mutex<Option<Receiver<()>>>,
     /// The file of the person's own Rinko. `None`: they have none.
     pub rinko: Mutex<Option<PathBuf>>,
 }
@@ -319,6 +321,11 @@ impl Programs for StandIn {
             std::fs::write(file, text).map_err(|why| why.to_string())?;
         }
         Ok(())
+    }
+
+    fn follow_path_of_pc(&self) {
+        let waits: Option<Receiver<()>> = self.next_look_waits.lock().unwrap().take();
+        let _ = waits.map(|waits| waits.recv());
     }
 
     fn has(&self, needed: Needed) -> bool {

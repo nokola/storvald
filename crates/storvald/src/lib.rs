@@ -320,7 +320,8 @@ pub struct AppState {
     /// None is missing until the first look ended.
     pub missing: Missing,
     /// The same, found on a thread (`look_for_needed`), until the window's page
-    /// takes it (`follow_needed`).
+    /// takes it (`follow_needed`). Each look has one of its own: an earlier one
+    /// that ends later says nothing.
     found_missing: Arc<Mutex<Option<Missing>>>,
     /// The chats whose agents an earlier window left running in a keeper, by
     /// their project's folder and their session's: found on a thread
@@ -996,8 +997,9 @@ impl AppState {
     ///
     /// Needed off the window's thread: a folder of the `PATH` may lie on a
     /// drive that sleeps, or on another PC.
-    pub fn look_for_needed(&self, is_again: bool) {
+    pub fn look_for_needed(&mut self, is_again: bool) {
         let Some(programs) = self.programs.clone() else { return };
+        self.found_missing = Arc::default();
         let (found, waker): (Arc<Mutex<Option<Missing>>>, Waker) = (self.found_missing.clone(), self.waker.clone());
         // An error: the OS has no thread to give, and what is missing says so
         // where it is used.

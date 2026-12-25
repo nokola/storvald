@@ -18,12 +18,12 @@ use rinko_talk::Panic;
 
 use crate::memory;
 use crate::player;
-use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject};
+use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject, cargo_args_of};
 use crate::refusal::or_fault;
 use crate::session::{CANT_READ, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
 use players::Place;
-use running::{Planned, ProgramRun, Running, USUAL_TEST};
+use running::{Planned, ProgramRun, Running};
 use spare::Spare;
 
 pub use rinko_talk::test::{Ask, Failure, News, Outcome, ShownTest, Summary};
@@ -65,7 +65,7 @@ enum Event {
 
 /// Runs the tests until `asks` says `Quit`, or once. Returns whether all of
 /// them passed.
-pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Sync) -> Result<bool, String> {
+pub fn run(mut settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Sync) -> Result<bool, String> {
     let (events, waiting) = mpsc::channel();
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
@@ -74,7 +74,14 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let mut watch: Option<Watch> = None;
     // An editor's texts, which the disk has not.
     let mut unsaved: Vec<(PathBuf, String)> = Vec::new();
+    let mut cargo_args: Vec<String> = cargo_args_of(&settings.options.folder);
     loop {
+        // `default-features` may have changed.
+        let now: Vec<String> = cargo_args_of(&settings.options.folder);
+        if now != cargo_args {
+            settings.options.cargo_args.clone_from(&now);
+            cargo_args = now;
+        }
         let open = || TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) });
         let project = match or_fault(open, CANT_READ) {
             Ok(project) => project,
@@ -159,6 +166,8 @@ struct Session<'a> {
     on_news: &'a (dyn Fn(News) + Sync),
     /// Tests that have to run and have not, by place in the project's list.
     due: BTreeSet<usize>,
+    /// Files that changed since a round was over: the tests in them run first.
+    saved: BTreeSet<PathBuf>,
     /// How each test ended last, by its program and its name: its place is
     /// another when the list is.
     failed: BTreeMap<(usize, String), bool>,
@@ -186,7 +195,7 @@ struct Session<'a> {
 
 impl<'a> Session<'a> {
     fn new(project: TestedProject, watch: Option<Watch>, settings: &'a Settings, events: &'a Sender<Event>, on_news: &'a (dyn Fn(News) + Sync)) -> Session<'a> {
-        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, started: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
+        Session { project, watch, settings, events, on_news, due: BTreeSet::new(), saved: BTreeSet::new(), failed: BTreeMap::new(), took: BTreeMap::new(), spares: BTreeMap::new(), broken: 0, running: None, ran: Vec::new(), round: 0, started: Instant::now(), now: Summary::default(), last: Summary::default(), has_mistakes: false, is_wrong: false, is_at_rest: false, is_tidied: false }
     }
 
     /// Watches the project's files, and takes in what was saved while it was
@@ -236,12 +245,14 @@ impl<'a> Session<'a> {
                 }
                 next = edited.next(waiting);
             }
-            if let Err(why) = edited.take().unwrap_or_default().iter().try_for_each(|path| self.project.file_changed(path)) {
+            let files: Vec<PathBuf> = edited.take().unwrap_or_default();
+            if let Err(why) = files.iter().try_for_each(|path| self.project.file_changed(path)) {
                 return Over::OpenAgain(why);
             }
             // Not for a file that is no source: a test can write one, and its
             // round would never end.
             if self.project.has_edits() {
+                self.saved.extend(files);
                 self.update();
             }
         }
@@ -343,7 +354,9 @@ impl<'a> Session<'a> {
                 Some(took) if !self.failed.contains_key(&key) => limit.max(took * 4),
                 Some(_) => limit,
             };
-            Planned { at, test, takes: took.unwrap_or(USUAL_TEST), limit }
+            let is_in_saved_file = || test.place.as_ref().is_some_and(|(file, _)| self.saved.contains(file));
+            let comes_first: bool = self.failed.get(&key) == Some(&true) || is_in_saved_file();
+            Planned { at, test, took, comes_first, limit }
         };
         Ok(ProgramRun { place, code, tests: tests.into_iter().map(planned).collect(), keeps_prints: self.project.keeps_prints(), spare })
     }
@@ -403,6 +416,7 @@ impl<'a> Session<'a> {
         self.failed.retain(|test, has_failed| *has_failed && is_there(test));
         self.now.still_failing = self.failed.len().saturating_sub(self.now.failed);
         self.last = self.now;
+        self.saved.clear();
         (self.on_news)(News::Ran(self.now));
         self.project.ask_for([]);
         // Its players are ending: they hold the code no longer than that.

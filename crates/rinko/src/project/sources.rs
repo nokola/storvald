@@ -1,5 +1,6 @@
 //! A project's source as it is now, and what was built to run it.
 
+use std::collections::BTreeSet;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -430,9 +431,13 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         (true, [only]) => format!("{only}-tests"),
         (true, _) => "all-tests".to_string(),
     };
+    // The player names `rinko-player` itself, and cargo refuses a crate with two
+    // names.
+    let (of_player, others): (Vec<_>, Vec<_>) = metadata.compiled.iter().enumerate().partition(|(_, package)| package.package == "rinko-player");
+    let features: BTreeSet<String> = of_player.into_iter().flat_map(|(_, package)| package.features.iter().cloned()).collect();
     let run = || metadata.compiled.iter().enumerate().find_map(|(at, package)| Some(format!("d{at}::{}", package.run.as_ref()?)));
     Ok(PlayerPlan {
-        dependencies: metadata.compiled.iter().enumerate().map(|(at, package)| package.manifest_line(&format!("d{at}"))).collect(),
+        dependencies: others.into_iter().map(|(at, package)| package.manifest_line(&format!("d{at}"))).collect(),
         extra_tables: format!("{}\n{}", metadata.extra_tables, player_build::quick_settings(&metadata.quick.for_player)),
         lock: Some(metadata.workspace_root.join("Cargo.lock")).filter(|lock| lock.exists()),
         not_in_it: metadata.live_packages(),
@@ -440,31 +445,43 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         has_allocator: is_for_tests,
         name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(|| folder.clone(), |program| program.name.clone()),
         player_crate_places: metadata.player_crate_places()?,
+        player_crate_features: features.into_iter().collect(),
         folder: metadata.rinko_folder().join("player").join(folder),
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::super::crates::Crates;
     use super::super::manifest::cargo_args_of;
     use super::*;
     use crate::tools;
 
     /// Has cargo read the player's `Cargo.toml` of this project, and builds nothing.
-    fn check_player_of(options: &Options) {
+    /// Returns the features of `rinko-player` in it.
+    fn check_player_of(options: &Options) -> Value {
         let folder: PathBuf = std::env::temp_dir().join(format!("rinko-player-of-{}-{}", options.program.as_deref().unwrap_or_default(), std::process::id()));
         let plan = PlayerPlan { folder: folder.join("player"), ..plan_of(&Metadata::read(options).unwrap()).unwrap() };
         player_build::write_crate(&plan, &folder.join("rinko-player")).unwrap();
-        tools::output_of(tools::cargo("metadata", &plan.folder).args(["--format-version", "1"])).unwrap();
+        let said: String = tools::output_of(tools::cargo("metadata", &plan.folder).args(["--format-version", "1"])).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
+        let said: Value = serde_json::from_str(&said).unwrap();
+        let all = |list: &'static str| said.pointer(list).unwrap().as_array().unwrap().iter();
+        let named: Vec<&Value> = all("/packages").filter(|package| package["name"] == "rinko-player").map(|package| &package["id"]).collect();
+        assert_eq!(named.len(), 1, "{named:?}");
+        all("/resolve/nodes").find(|node| node["id"] == *named[0]).unwrap()["features"].clone()
     }
 
-    /// Red when Storvald can't run live because cargo refuses its player.
+    /// Red when Storvald can't run live, or its tests can't, because cargo refuses
+    /// the player. With Rinko in it, Storvald names `rinko-player` too.
     #[test]
     fn cargo_takes_the_player_of_storvald() {
         let storvald: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("storvald");
         check_player_of(&Options { program: Some("storvald".to_string()), cargo_args: cargo_args_of(&storvald), ..Options::of_test(&storvald) });
+        let features: Value = check_player_of(&Options { purpose: Purpose::Test, ..Options::of_test(&storvald) });
+        assert_eq!(features, json!(["source"]), "what Rinko wants of it");
     }
 
     /// Red when the player's `Cargo.toml` has a line for each name: cargo refuses

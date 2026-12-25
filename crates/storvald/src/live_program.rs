@@ -247,7 +247,9 @@ pub struct Answered {
 pub fn ask_live(words: &[String], own_rinko: Option<&Path>) -> Result<Answered, String> {
     let rinko: PathBuf = find_rinko(RinkoPlaces { this_program: own_rinko, own_sources: None }).ok_or_else(|| no_rinko("ask your app"))?;
     let words: Vec<String> = words_for_rinko(words);
-    let mut command: Command = rinko_command(&rinko, &words.iter().map(String::as_str).collect::<Vec<&str>>(), folder_to_ask(Path::new(".")));
+    let here: PathBuf = folder_to_ask(Path::new("."));
+    let folder: PathBuf = if words[0] == "test" { folder_to_test(here) } else { here };
+    let mut command: Command = rinko_command(&rinko, &words.iter().map(String::as_str).collect::<Vec<&str>>(), folder);
     command.stdin(Stdio::null());
     without_window(&mut command);
     let output = command.output().map_err(|why| format!("{}: {why}", rinko.display()))?;
@@ -265,10 +267,20 @@ fn folder_to_ask(here: &Path) -> PathBuf {
     }
 }
 
+/// Where the tests run for a call in `here`: in the package of the program that
+/// is run live, where `here` is in a workspace and in none of its packages.
+///
+/// Needed because Rinko tests all of a workspace there, as cargo does.
+fn folder_to_test(here: PathBuf) -> PathBuf {
+    let project: Option<PathBuf> = std::path::absolute(&here).ok().and_then(|here| here.ancestors().find(|above| above.join("Cargo.toml").is_file()).map(Path::to_path_buf));
+    let workspace: Option<PathBuf> = project.filter(|folder| manifest_in(folder).is_some_and(|manifest| !manifest.contains_key("package")));
+    workspace.and_then(|folder| LivePrograms::of(&folder).to_run(None).map(|program| program.folder.clone())).unwrap_or(here)
+}
+
 fn words_for_rinko(words: &[String]) -> Vec<String> {
     let each_word: Vec<&str> = words.iter().flat_map(|part| part.split_whitespace()).collect();
     match each_word.split_first() {
-        Some((&"test", part_of_name)) => ["test", "--once"].iter().chain(part_of_name).map(ToString::to_string).collect(),
+        Some((&"test", part_of_name)) => ["test", "--once", "--all-live"].iter().chain(part_of_name).map(ToString::to_string).collect(),
         _ => std::iter::once("ask".to_string()).chain(words.iter().cloned()).collect(),
     }
 }
@@ -432,10 +444,23 @@ mod tests {
     #[test]
     fn tests_run_without_a_program_to_ask() {
         let arguments = |words: &[&str]| words_for_rinko(&words.iter().map(|word| word.to_string()).collect::<Vec<String>>());
-        assert_eq!(arguments(&["test"]), ["test", "--once"]);
-        assert_eq!(arguments(&["test save"]), ["test", "--once", "save"]);
-        assert_eq!(arguments(&["test", "save"]), ["test", "--once", "save"]);
+        assert_eq!(arguments(&["test"]), ["test", "--once", "--all-live"]);
+        assert_eq!(arguments(&["test save"]), ["test", "--once", "--all-live", "save"]);
+        assert_eq!(arguments(&["test", "save"]), ["test", "--once", "--all-live", "save"]);
         assert_eq!(arguments(&["press test, page"]), ["ask", "press test, page"]);
+    }
+
+    /// Red when a call in the folder of a workspace runs the tests of all that is
+    /// in there.
+    #[test]
+    fn the_program_that_runs_live_is_tested() {
+        let folder: PathBuf = project("tested", &[("Cargo.toml", "[workspace]\nmembers = [\"app\", \"rules\"]\n"), ("app/Cargo.toml", GAME.1), ("app/src/main.rs", ""), ("rules/Cargo.toml", "[package]\nname = \"rules\"\n"), ("rules/src/lib.rs", ""), ("docs/a.md", "")]);
+        let tested = |here: &str| folder_to_test(folder.join(here));
+        assert_eq!(["", "docs", "app", "rules", "rules/src"].map(tested), ["app", "app", "app", "rules", "rules/src"].map(|of| folder.join(of)));
+        let _ = std::fs::remove_dir_all(&folder);
+        let library: PathBuf = project("tested_library", &[("Cargo.toml", "[workspace]\nmembers = [\"rules\"]\n"), ("rules/Cargo.toml", "[package]\nname = \"rules\"\n"), ("rules/src/lib.rs", "")]);
+        assert_eq!(folder_to_test(library.clone()), library, "no program runs live there");
+        let _ = std::fs::remove_dir_all(&library);
     }
 
     #[test]

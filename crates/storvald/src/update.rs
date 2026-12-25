@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use turbodot::updates::{ProgramFile, Release, ReleasePart, RunningProgram};
 
-use crate::own_build::{Built, CargoBuild};
+use crate::own_build::{BuildWaits, Built, CargoBuild};
 use crate::settings::UpdatesFrom;
 use crate::system_set::{self, Sets};
 
@@ -97,6 +97,11 @@ pub trait OwnProgram: ProgramFile {
 
     /// When the running program was built: the time its file was written.
     fn built_at(&self) -> Option<SystemTime>;
+
+    /// How long its build waits for what.
+    fn waits(&self) -> BuildWaits {
+        BuildWaits::default()
+    }
 }
 
 impl OwnProgram for RunningProgram {

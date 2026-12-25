@@ -130,8 +130,8 @@ pub fn maker_of(options: &Options) -> u64 {
 }
 
 fn asked(options: &Options) -> u64 {
-    let Options { purpose, folder, program, packages, features, cargo_args, builds_in: _ } = options;
-    number_of(&(purpose, std::path::absolute(folder).ok(), program, packages, features, cargo_args))
+    let Options { purpose, folder, program, packages, tests_all_live, features, cargo_args, builds_in: _ } = options;
+    number_of(&(purpose, std::path::absolute(folder).ok(), program, packages, tests_all_live, features, cargo_args))
 }
 
 /// Folders cargo can build this project in.

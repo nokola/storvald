@@ -89,7 +89,7 @@ pub use last::{Last, Start};
 pub use left_out::LeftOutWork;
 pub use made::HeldCode;
 pub use manifest::cargo_args_of;
-pub use metadata::{Options, Purpose};
+pub use metadata::{Options, Purpose, folder_of_package};
 pub use mistakes::{Mistake, MistakeKind, of_cargo as mistakes_of_cargo};
 pub use once::{MayBeLate, listed, why_again};
 pub use scripts::skip_checks;

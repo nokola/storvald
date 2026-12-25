@@ -42,7 +42,7 @@ When your program ends, `rinko run` ends too, with the same exit code.
   compiled = ["my-physics"]
   ```
 
-  `default-features = false` there leaves your program's default features out while it runs live.
+  `default-features = false` there leaves your program's default features out while it runs live, and in its tests.
 - **It takes 1 to 4 GB of memory** while your program runs.
 
 The other crates are built once for all your projects, in one folder: `rinko --help` says where it is and how large. Rinko deletes what no project used for 30 days, and you can delete the folder at any time. `RINKO_BUILD` names another one; on Windows, give it a short path.
@@ -53,7 +53,7 @@ Builds the crates your project uses ahead of the first start: it lets other prog
 
 ## `rinko test [folder] [part of a name]`
 
-Runs your tests, and after each save those that reach what changed. `-p my-crate` takes one package's. `--once` ends after the first round, with the exit code of `cargo test`. `--test-threads 1` runs one test at a time.
+Runs your tests, and after each save those that reach what changed. `-p my-crate` takes one package's. `--all-live` adds those of the workspace's packages that yours uses, but for the `compiled` ones. `--once` ends after the first round, with the exit code of `cargo test`. `--test-threads 1` runs one test at a time.
 
 - A test that runs longer than a minute counts as failed. In its first round it has three minutes, and a slow one that passed has four times as long as it took.
 - A test that reads a file doesn't run again when the file changes, but for `include_str!`.

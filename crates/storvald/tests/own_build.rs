@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use place::releases::serve;
 use place::{PROJECT, Place, SHELL, content, frame, is_shown, page, rect, tap_at, until};
 use storvald::home_page::HomePage;
-use storvald::own_build::Built;
+use storvald::own_build::{BuildWaits, Built};
 use storvald::settings::UpdatesFrom;
 use storvald::settings_page::SettingsPage;
 use storvald::ui::{file_page, settings_page, what_changed_page};
@@ -31,6 +31,12 @@ use turbodot::{FilesAsk, PlatformAsk, Program, TitleBarPart};
 const SETTINGS: settings_page::Names = settings_page::NAMES;
 const FILE: file_page::Names = file_page::NAMES;
 const CHANGED: what_changed_page::Names = what_changed_page::NAMES;
+
+/// A build waits for the same as Storvald's own, but shorter.
+const WAITS: BuildWaits = BuildWaits { quiet: Duration::from_millis(200), look_every: Duration::from_millis(100) };
+
+/// Longer than the sources stay as they are before a build.
+const LONGER_THAN_QUIET: Duration = Duration::from_millis(700);
 
 /// Storvald's build, as a test says it goes.
 #[derive(Default)]
@@ -80,6 +86,10 @@ impl OwnProgram for StandInBuild {
 
     fn built_at(&self) -> Option<SystemTime> {
         Some(SystemTime::now() - Duration::from_secs(60))
+    }
+
+    fn waits(&self) -> BuildWaits {
+        WAITS
     }
 }
 
@@ -190,8 +200,7 @@ fn a_change_to_storvalds_sources_is_built_and_waits_for_update() {
     // None of these is in the program, but for the page, which shows as it is
     // saved.
     program.files_changed(&["docs/notes.md", "crates/storvald/tests/home.rs", "crates/storvald/examples/a.rs", "crates/storvald/ui", "crates/storvald/ui/home_page.gogo"].map(|file| place.folder.join(file)));
-    // Longer than the sources stay as they are before a build.
-    std::thread::sleep(Duration::from_millis(2500));
+    std::thread::sleep(LONGER_THAN_QUIET);
     frame(&mut program);
     assert!(build.built.lock().unwrap().is_empty() && step(&program).is_empty(), "a change to the docs, a test or a page builds nothing");
     program.files_changed(&[place.folder.join("crates/storvald/src/lib.rs")]);
@@ -249,7 +258,7 @@ fn with_auto_build_off_a_press_builds() {
     until(&mut program, |program| step(program) == "Build 1 change");
     change(&mut program, &place, &["lib.rs", "call.rs"]);
     until(&mut program, |program| step(program) == "Build 2 changes");
-    std::thread::sleep(Duration::from_millis(2500));
+    std::thread::sleep(LONGER_THAN_QUIET);
     frame(&mut program);
     assert!(build.built.lock().unwrap().is_empty(), "it waits for the press");
     assert_eq!(step(&program), "Build 2 changes");

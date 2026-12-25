@@ -31,6 +31,9 @@ pub struct Options {
     /// Which packages of the workspace are tested. Empty: the one in `folder`,
     /// or where there is none, those the workspace has cargo take.
     pub packages: Vec<String>,
+    /// Whether the tests of the workspace's packages run too that those use and
+    /// that run live with them (`Graph::live_packages`).
+    pub tests_all_live: bool,
     /// Features to turn on, as with `cargo run --features`.
     pub features: Vec<String>,
     /// More arguments for cargo, such as `--config`.
@@ -155,10 +158,18 @@ impl CargoSaid {
         let as_before = before.map(|before| before.wanted_features.clone()).filter(|wanted| !wanted.is_empty()).and_then(|wanted| Some((ask_cargo(options, &wanted, on_news).ok()?, wanted)));
         let as_before = as_before.filter(|(json, wanted)| wanted_features(json, options).is_ok_and(|now| now == *wanted));
         let (json, wanted_features) = as_before.map_or_else(|| ask_twice(options, on_news), Ok)?;
-        let roots: Vec<String> = root_packages(&json, &packages_by_id(&json), options)?.into_iter().map(str::to_string).collect();
-        let mut narrow: Value = json.clone();
-        features::narrow(&mut narrow, &roots, options, &wanted_features)?;
-        Ok((CargoSaid { json: narrow.to_string(), wanted_features }, json))
+        let roots_in = |json: &Value, options: &Options| -> Result<Vec<String>, String> { Ok(root_packages(json, &packages_by_id(json), options)?.into_iter().map(str::to_string).collect()) };
+        let mut roots: Vec<String> = roots_in(&json, &Options { tests_all_live: false, ..options.clone() })?;
+        loop {
+            let mut narrow: Value = json.clone();
+            features::narrow(&mut narrow, &roots, options, &wanted_features)?;
+            // Which packages one uses is known only of those that are built.
+            let more: Vec<String> = roots_in(&narrow, options)?.into_iter().filter(|one| !roots.contains(one)).collect();
+            if more.is_empty() {
+                return Ok((CargoSaid { json: narrow.to_string(), wanted_features }, json));
+            }
+            roots.extend(more);
+        }
     }
 }
 
@@ -445,11 +456,21 @@ fn root_package<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>,
     found.map(|(id, _)| *id).ok_or_else(|| format!("{} holds a workspace and no program: open the folder of one of its packages", options.folder.display()))
 }
 
-/// The packages whose tests run: those `options` names, the one in its folder,
-/// or those the workspace has cargo take when nobody names any.
+/// The packages whose tests run: those that are named, and with
+/// `tests_all_live` those of the workspace that run live with them.
 fn tested_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a>>, options: &Options) -> Result<Vec<&'a str>, String> {
-    let ids = |list: &'a Value| -> Vec<&'a str> { list.as_array().into_iter().flatten().filter_map(Value::as_str).collect() };
     let members: Vec<&str> = ids(&json["workspace_members"]);
+    let named: Vec<&str> = named_packages(json, &members, packages, options)?;
+    if !options.tests_all_live {
+        return Ok(named);
+    }
+    let live: Vec<&str> = Graph { json, packages, roots: &named, purpose: Purpose::Run }.live_packages();
+    Ok(live.into_iter().filter(|id| members.contains(id)).collect())
+}
+
+/// Those `options` names, the one in its folder, or those the workspace has
+/// cargo take when nobody names any.
+fn named_packages<'a>(json: &'a Value, members: &[&'a str], packages: &FxHashMap<&'a str, Package<'a>>, options: &Options) -> Result<Vec<&'a str>, String> {
     if !options.packages.is_empty() {
         let find = |name: &String| members.iter().copied().find(|id| packages[id].value["name"] == name.as_str()).ok_or_else(|| format!("the workspace has no package `{name}`"));
         return options.packages.iter().map(find).collect();
@@ -458,6 +479,19 @@ fn tested_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a
         Ok(root) => Ok(vec![root]),
         Err(_) => Some(ids(&json["workspace_default_members"])).filter(|all| !all.is_empty()).ok_or_else(|| format!("{} has no package", options.folder.display())),
     }
+}
+
+fn ids(list: &Value) -> Vec<&str> {
+    list.as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// The folder of the package `name`, in the workspace that `folder` is in.
+/// `None`: there is none, or cargo can't say. It does when it is asked for the
+/// project.
+pub fn folder_of_package(folder: &Path, name: &str) -> Option<PathBuf> {
+    let said: Vec<u8> = output_of(tools::cargo("metadata", folder).args(["--no-deps", "--format-version", "1"])).ok()?;
+    let said: Value = serde_json::from_slice(&said).ok()?;
+    packages_by_id(&said).into_values().find(|package| package.value["name"] == name).map(|package| package.folder)
 }
 
 fn features_of(json: &Value, id: &str) -> Vec<String> {
@@ -559,6 +593,29 @@ mod tests {
         let places = |name: &str| Metadata::read(&Options { folder: folder.join(name), ..Options::default() }).unwrap().player_crate_places();
         assert_eq!(places("app").unwrap().len(), 1);
         assert!(places("tool").unwrap_err().contains("newer Rinko"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Red when no test runs of a crate that the program uses, or one does that it
+    /// is built without: `sounds` is on for `tool` alone.
+    #[test]
+    fn what_runs_live_is_tested() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-tests-live-{}", std::process::id()));
+        let write = |name: &str, more: &str| {
+            std::fs::create_dir_all(folder.join(name).join("src")).unwrap();
+            std::fs::write(folder.join(name).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n\n[dependencies]\n{more}")).unwrap();
+            std::fs::write(folder.join(name).join("src/lib.rs"), "").unwrap();
+        };
+        write("app", "rules = { path = \"../rules\" }\nengine = { path = \"../engine\" }\n\n[package.metadata.rinko]\ncompiled = [\"engine\"]\n");
+        write("rules", "words = { path = \"../words\" }\nsounds = { path = \"../sounds\", optional = true }\n");
+        write("tool", "rules = { path = \"../rules\", features = [\"sounds\"] }\n");
+        ["words", "sounds", "engine"].iter().for_each(|name| write(name, ""));
+        std::fs::write(folder.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"rules\", \"tool\", \"words\", \"sounds\", \"engine\"]\n").unwrap();
+
+        let tested = |tests_all_live: bool| Metadata::read(&Options { purpose: Purpose::Test, folder: folder.join("app"), tests_all_live, ..Options::default() }).unwrap().packages;
+        assert_eq!(tested(false), ["app"]);
+        assert_eq!(tested(true), ["app", "rules", "words"]);
+        assert_eq!(["rules", "gone"].map(|name| folder_of_package(&folder, name)), [Some(folder.join("rules")), None]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

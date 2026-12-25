@@ -3,6 +3,7 @@
 //! Follows `load-cargo` of rust-analyzer (MIT or Apache-2.0), but takes only
 //! the crates the programs are made of (`crates`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use base_db::{Crate, CrateBuilderId, CrateDisplayName, CrateGraphBuilder, CrateName, CrateOrigin, CrateWorkspaceData, DependencyBuilder, EditionedFileId, Env, ProcMacroLoadingError, SourceDatabase, TargetKind};
@@ -237,17 +238,19 @@ impl Source<'_> {
         let about = Arc::new(CrateWorkspaceData { target: self.crates.layout(), toolchain: Version::parse(&self.crates.rust).ok() });
         let mut graph = CrateGraphBuilder::default();
         let mut macros = Vec::new();
-        let mut ids: Vec<CrateBuilderId> = Vec::new();
-        for (one, &root) in self.crates.all.iter().zip(&self.roots) {
+        let mut ids: BTreeMap<usize, CrateBuilderId> = BTreeMap::new();
+        for at in self.with_tests_first() {
+            let (one, root): (&CrateFacts, FileId) = (&self.crates.all[at], self.roots[at]);
             let folder: PathBuf = one.folder();
             let cfg: CfgOptions = cfg_of(one, one.is_from_rust(), self.prepared.scripts.get(&folder).map_or(&[], |script| &script.cfgs));
             let id: CrateBuilderId = graph.add_crate_root(root, edition_of(one), one.display_name(), one.version.clone(), cfg, None, self.env_of(one), one.origin(), Vec::new(), one.target_kind(), macro_folder(one), about.clone());
-            ids.push(id);
+            ids.insert(at, id);
             if one.is_macros() {
                 let library = server.zip(self.prepared.macros.get(&folder)).ok_or(ProcMacroLoadingError::FailedToBuild);
                 macros.push((id, library.and_then(|(server, path)| load_cargo::load_proc_macro(server, &files::absolute(path), &[]))));
             }
         }
+        let ids: Vec<CrateBuilderId> = ids.into_values().collect();
         for (one, &from) in self.crates.all.iter().zip(&ids) {
             for used in &one.uses {
                 // Cargo has refused a circle already.
@@ -261,6 +264,34 @@ impl Source<'_> {
             self.use_programs(all_tests, &mut graph, &ids);
         }
         (graph, macros.into_iter().collect())
+    }
+
+    /// All crates, by their place, each after those it uses, and one with its
+    /// tests before the same one as others use it.
+    ///
+    /// Needed because rust-analyzer asks the first crate that a file is in for what
+    /// the file says, and the one that others use has no tests: a mistake in a test
+    /// would be told as another one.
+    ///
+    /// Gotcha: where a crate's tests use another crate that uses it in turn, the one
+    /// without tests stays first.
+    fn with_tests_first(&self) -> Vec<usize> {
+        let all: &[CrateFacts] = &self.crates.all;
+        let with_tests: FxHashMap<&str, usize> = all.iter().enumerate().filter(|(_, one)| one.is_test).map(|(at, one)| (one.root_file.as_str(), at)).collect();
+        let mut order: Vec<usize> = Vec::new();
+        let mut seen: FxHashSet<usize> = FxHashSet::default();
+        // Each with whether those before it are in `order` already.
+        let mut waiting: Vec<(usize, bool)> = (0..all.len()).rev().map(|at| (at, false)).collect();
+        while let Some((at, is_next)) = waiting.pop() {
+            if is_next {
+                order.push(at);
+            } else if seen.insert(at) {
+                waiting.push((at, true));
+                waiting.extend(all[at].uses.iter().rev().map(|used| (used.which as usize, false)));
+                waiting.extend(with_tests.get(all[at].root_file.as_str()).map(|at| (*at, false)));
+            }
+        }
+        order
     }
 
     /// Adds a crate of Rinko's own, which uses the standard library alone.

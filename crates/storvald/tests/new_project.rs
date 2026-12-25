@@ -213,7 +213,7 @@ fn the_page_says_what_is_missing() {
     let mut program: Program<AppState> = at_home(&place);
     press(&mut program, HOME.new_app);
     type_in(&mut program, "Notes");
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     wait(&mut program, |program| is_shown(program, NEW.needed.root));
     assert_eq!(words(&program, NEW.needed.says), "Sessions need Claude Code.");
     assert!(!can_create(&program));

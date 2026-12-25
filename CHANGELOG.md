@@ -2,6 +2,12 @@
 
 What changed in Storvald for the people who use it, newest first.
 
+## 0.7.2
+
+- **Tests** in the **Run live** tab also runs the tests of your workspace's
+  crates that the app uses. After a save, what failed last time comes first, then
+  the tests in the file you saved, then the short ones.
+
 ## 0.7.1
 
 - **New App**: say what it is and what matters most, pick what it is made with

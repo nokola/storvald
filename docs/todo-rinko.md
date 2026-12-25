@@ -1073,13 +1073,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      Rust, a page, a mistake and its fix, stop and run, tests, start again.
      DONE 2026-12-25 with the release of 04:27: Storvald live in Storvald, with a
      chat and a terminal, and both templates with and without hot reload.
-  4. The first `stable` release with Rinko in it. The user, 2026-12-25: "let's do
-     stable storvald now, with the random bug. It's only 2 users so far and folks can
-     benefit", and "don't need mac, windows only", "if mac builds, fine, but not a
-     target".
-     SHIPPED 2026-12-25: 0.7.1, build 574, for Windows and Linux. The three live tests
-     ran with the `storvald.exe` that people download. Known in it: wrong random
-     numbers from `rand` 0.8 (in the changelog), until the fork's 0.373.1.
+     - The first `stable` release with Rinko in it. The user, 2026-12-25: "let's do
+       stable storvald now, with the random bug. It's only 2 users so far and folks
+       can benefit", and "don't need mac, windows only", "if mac builds, fine, but
+       not a target". SHIPPED 2026-12-25: 0.7.1, build 574, for Windows and Linux.
+       The three live tests ran with the `storvald.exe` that people download. Known
+       in it: wrong random numbers from `rand` 0.8 (in the changelog), until the
+       fork's 0.373.1.
   4. The user works in it for a day; what gets in the way comes here, before
      anything else.
      To try by hand first:
@@ -1134,6 +1134,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      - **Tests** for Storvald's own project does not build since Rinko is a part of
        Storvald: cargo refuses a player that names `rinko-player` twice. In work (w6),
        with the question which tests of a workspace the pane should run.
+       FIXED 2026-12-25 (w6). It was so only for `rinko test -p storvald` from the
+       workspace's root; in the pane they did run, 520 of 523, and all 523 pass now:
+       - DECIDED by Claude: what runs live is tested. So the pane and
+         `storvald ask test` take the tests of the app and of the workspace's packages
+         that it uses (`--all-live`), but not of the `compiled` ones, whose code runs
+         as cargo builds it. For another package, call it in that one's folder.
+       - After a save the first results come in 0.4 to 0.7 s, all 270 that reach a
+         change in 10 to 15 s. DECIDED by Claude: what failed last time comes first,
+         then the tests in the saved file, then the short ones. A long test that
+         breaks elsewhere is told later for that: after 6 to 9 s, not 1.
+       - LATER: three tests of `sessions::` and `terminal::` take 4 s each, most likely
+         for the 2 s of `LOOK_EVERY` in `session_watch.rs`; the tests inside
+         `own_build.rs` wait the real 2 s.
      - `rinko ask` says "Nothing runs live here" while a `Cargo.toml` is broken,
        where the build folder is not the project's `target`. FIXED (w1).
      - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app

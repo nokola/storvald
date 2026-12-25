@@ -283,7 +283,22 @@ fn errors() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Where it was called.
+///
+/// By a pointer: where it stands itself, without what is written over it.
+#[track_caller]
+fn place() -> (u32, u32) {
+    let at = std::panic::Location::caller();
+    (at.line(), at.column())
+}
+
+fn places() {
+    let by_pointer: fn() -> (u32, u32) = std::hint::black_box(place);
+    println!("{:?} {:?}", place(), by_pointer());
+}
+
 fn main() {
+    places();
     iterators();
     stops_early();
     question_marks();

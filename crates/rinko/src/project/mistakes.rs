@@ -175,7 +175,8 @@ pub fn of_absent(db: &RootDatabase, files: &Files, file: FileId, absent: &Absent
     if is_there || !is_module {
         return None;
     }
-    let token = parsed(db, file).syntax().token_at_offset(absent.at.into()).right_biased().filter(|token| !matches!(token.kind(), SyntaxKind::COMMENT | SyntaxKind::STRING))?;
+    let is_code = |kind: SyntaxKind| !matches!(kind, SyntaxKind::COMMENT | SyntaxKind::INNER_DOC_COMMENT | SyntaxKind::OUTER_DOC_COMMENT | SyntaxKind::STRING);
+    let token = parsed(db, file).syntax().token_at_offset(absent.at.into()).right_biased().filter(|token| is_code(token.kind()))?;
     let is_optional = |node: SyntaxNode| node.children().filter(|child| child.kind() == SyntaxKind::ATTR).any(|attribute| attribute.to_string().contains("cfg"));
     if token.parent_ancestors().any(is_optional) {
         return None;

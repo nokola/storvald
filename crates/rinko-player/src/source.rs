@@ -5,8 +5,9 @@ macro_rules! files {
     ($($path:literal)*) => { [$(($path, include_str!(concat!("../", $path)))),*] };
 }
 
-/// This crate's files, by their path in it, `Cargo.toml` first. Without this
-/// one, tests, license texts and `README.md`.
+/// This crate's files, by their path in it, `Cargo.toml` first. Without tests,
+/// license texts and `README.md`. This file is one of them: a project may name
+/// this crate with `source`, as Rinko itself does.
 ///
 /// `Cargo.toml` is the one of the repository, or the one that cargo made of it
 /// for crates.io.
@@ -43,6 +44,7 @@ pub const SOURCE: &[(&str, &str)] = &files! {
     "src/part.rs"
     "src/regions.rs"
     "src/slots.rs"
+    "src/source.rs"
     "src/stop.rs"
     "src/threads.rs"
     "src/threads/linux.rs"
@@ -73,7 +75,7 @@ mod tests {
         let folder: &Path = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut on_disk: Vec<String> = files_in(&folder.join("src"), folder);
         on_disk.push("Cargo.toml".into());
-        on_disk.retain(|path| !path.ends_with("tests.rs") && !["src/source.rs", "src/test_code.rs"].contains(&path.as_str()));
+        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs");
         on_disk.sort();
         let carried: Vec<&str> = SOURCE.iter().map(|(path, _)| *path).collect();
         assert_eq!(on_disk, carried);

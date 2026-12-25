@@ -51,7 +51,7 @@ fn home_says_that_git_is_missing() {
     assert!(program.child_page::<HomePage>(SHELL.content).is_some());
     assert_eq!(said(&program, HOME.needed), None, "before the first look");
     let settings_button = rect(&program, HOME.settings);
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     until(&mut program, |program| said(program, HOME.needed).is_some());
     assert_eq!(said(&program, HOME.needed), missing("Storvald needs Git.", "Get Git"));
     assert_eq!(rect(&program, HOME.settings), settings_button, "no button moves as it comes");
@@ -64,6 +64,28 @@ fn home_says_that_git_is_missing() {
     until(&mut program, |program| said(program, HOME.needed).is_none());
 }
 
+/// Red when a look that began before the person asked and ends after takes back
+/// what they were told.
+#[test]
+fn the_last_look_counts() {
+    let place: Place = Place::new("needs_last_look", &["main.rs"]);
+    place.programs.missing.lock().unwrap().push(Needed::Git);
+    let mut program: Program<AppState> = place.start();
+    let (earlier, waits) = std::sync::mpsc::channel::<()>();
+    *place.programs.next_look_waits.lock().unwrap() = Some(waits);
+    program.app_mut().look_for_needed(false);
+    until(&mut program, |_| place.programs.next_look_waits.lock().unwrap().is_none());
+    program.app_mut().look_for_needed(true);
+    let still: Option<(String, String)> = missing("Storvald still can't find Git.", "Get Git");
+    until(&mut program, |program| said(program, PROJECT.needed) == still);
+    drop(earlier);
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        frame(&mut program);
+    }
+    assert_eq!(said(&program, PROJECT.needed), still);
+}
+
 /// A project says one thing at a time: Git, without which nothing works, then
 /// Claude Code. A page that did not show at the look says it when it shows.
 #[test]
@@ -71,14 +93,14 @@ fn a_project_says_what_its_sessions_need() {
     let place: Place = Place::new("needs_claude", &["main.rs"]);
     place.programs.missing.lock().unwrap().extend([Needed::ClaudeCode, Needed::Git, Needed::Rust]);
     let mut program: Program<AppState> = place.start();
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     until(&mut program, |program| said(program, PROJECT.needed).is_some());
     assert_eq!(said(&program, PROJECT.needed), missing("Storvald needs Git.", "Get Git"));
     place.programs.missing.lock().unwrap().retain(|needed| *needed != Needed::Git);
     // The answer comes while Home shows.
     let home: PointEpx = program.ui().layout().expect("laid out").rect(SHELL.home).center();
     tap_at(&mut program, home);
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     until(&mut program, |program| !program.app().missing.git);
     assert_eq!(said(&program, HOME.needed), None, "Home needs no more than Git");
     program.key(turbodot::gogo::Key::Tab, turbodot::gogo::Mods::CTRL);
@@ -96,7 +118,7 @@ fn settings_says_that_local_build_needs_rust() {
     program.app_mut().set_updates_from(UpdatesFrom::LocalBuild).expect("the settings can be written");
     assert!(program.with_child_page(SHELL.content, |_: &mut storvald::project_page::ProjectPage, host| host.nav.go(SettingsPage::default())));
     frame(&mut program);
-    program.app().look_for_needed(false);
+    program.app_mut().look_for_needed(false);
     until(&mut program, |program| said(program, SETTINGS.needed).is_some());
     assert_eq!(said(&program, SETTINGS.needed), missing("A local build of Storvald needs Rust.", "Get Rust"));
     while program.is_page_arriving_or_leaving() {

@@ -214,15 +214,16 @@ impl LiveTests {
         LiveTests { talk: Talk::waiting(0, waker.clone()), rinko: None, waker }
     }
 
-    /// Runs the tests of the package that `program` is of with the Rinko in the
-    /// file `rinko`, unless they run.
+    /// Runs the tests of the package that `program` is of, and of those that run
+    /// live with it (`--all-live`), with the Rinko in the file `rinko`, unless
+    /// they run.
     pub fn start_with(&mut self, rinko: &Path, program: &LiveProgram) {
         if self.rinko.is_some() && !self.known().is_over {
             return;
         }
         self.end();
         let folder: PathBuf = as_on_disk(&program.folder);
-        let mut command: Command = rinko_command(rinko, &["test", "--talk", &folder.display().to_string()], folder);
+        let mut command: Command = rinko_command(rinko, &["test", "--talk", &folder.display().to_string(), "--all-live"], folder);
         // The program that runs comes first, a game above all.
         at_low_priority(&mut command);
         let version: u64 = self.known().version;

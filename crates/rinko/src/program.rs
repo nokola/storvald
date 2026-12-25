@@ -17,7 +17,7 @@ use rinko_talk::{line_of, of_line};
 use crate::ask::{self, Answer};
 use crate::build_folder::BuildFolder;
 use crate::memory;
-use crate::project::cargo_args_of;
+use crate::project::{Options, cargo_args_of, folder_of_package};
 pub use crate::project::skip_checks;
 use crate::refusal::{or_fault, take_fault};
 use crate::session::{self, Ask, Settings};
@@ -27,13 +27,15 @@ const HELP: &str = "Runs a Rust project, or its tests, and takes in what you sav
 
     rinko run [folder] [--bin name] [--features a,b] [--no-reload] [--talk] [-- arguments for the program]
     rinko build [folder] [--bin name] [--features a,b] [--talk]
-    rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--test-threads n] [--talk]
+    rinko test [folder] [part of a name] [-p package] [--all-live] [--features a,b] [--once] [--test-threads n] [--talk]
 
 run     The running program goes on with the new code.
 build   Builds the crates that `run` needs, and ends. Other programs go first.
 test    After each save, the tests run that reach what changed.
 
 --no-reload  runs the program as `cargo run` does: a save changes nothing
+--all-live   the tests of the workspace's packages that yours uses run too, but
+             for those that are `compiled`
 --once       runs the tests once, and ends as `cargo test` does
 --talk       for a program that runs Rinko: says everything as JSON, one line
              each, and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}
@@ -232,6 +234,7 @@ fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "-p" => settings.options.packages.push(rest.next()?.clone()),
+            "--all-live" => settings.options.tests_all_live = true,
             "--features" => settings.options.features.extend(rest.next()?.split(',').map(str::to_string)),
             "--once" => settings.runs_once = true,
             "--test-threads" => settings.at_once = Some(count_of(rest.next()?)?),
@@ -241,7 +244,15 @@ fn test_settings_of(args: &[String]) -> Option<(testing::Settings, bool)> {
             _ => return None,
         }
     }
-    settings.options.cargo_args = cargo_args_of(&settings.options.folder);
+    let options: &mut Options = &mut settings.options;
+    // One package is tested as from its own folder: with what its `Cargo.toml`
+    // wants of Rinko.
+    if let [only] = options.packages.as_slice()
+        && let Some(folder) = folder_of_package(&options.folder, only)
+    {
+        (options.folder, options.packages) = (folder, Vec::new());
+    }
+    options.cargo_args = cargo_args_of(&options.folder);
     Some((settings, talks))
 }
 
