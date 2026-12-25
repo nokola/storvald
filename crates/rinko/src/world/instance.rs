@@ -279,7 +279,7 @@ impl<'db> World<'db> {
             Some((found, found_args)) => self.resolve_in_impl(found, found_args),
             None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
             None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
-            None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.shown_name(&Instance::new(What::Function(id), args))))),
+            None => Err(self.lacks_function(of, id, args)),
         }
     }
 

@@ -7,6 +7,7 @@
 
 mod edits;
 mod gone;
+mod mistaken;
 mod other_meaning;
 #[path = "../../../tests/random/mod.rs"]
 mod random;
@@ -487,7 +488,7 @@ fn another_derive_gives_the_code_of_a_new_start() {
     for shown in ["println!(\"{row:?}\");", "println!(\"{:?}\", *row);"] {
         for _ in 0..2 {
             let update: Update = edited.set(&[(path.clone(), program("Clone", "", shown))]);
-            assert!(update.mistakes.iter().any(|one| one.text.contains("Debug>::fmt`: no code")), "{shown}: {:#?}", update.mistakes);
+            assert!(update.mistakes.iter().any(|one| one.text == "`Row` doesn't implement `Debug`"), "{shown}: {:#?}", update.mistakes);
             let mended: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
             assert!(mended.mistakes.is_empty(), "{shown}: {:#?}", mended.mistakes);
             edited.compare(shown);

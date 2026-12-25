@@ -1,0 +1,143 @@
+//! What rust-analyzer finds wrong with the types in a body.
+//!
+//! Needed because steps can be made of many such bodies all the same, and the
+//! program would stop where it gets to one: a `{:?}` of a type without `Debug`. As
+//! a mistake the change waits until the source compiles.
+
+use hir_def::hir::{Array, Expr, ExprId, Statement};
+use hir_def::{ExpressionStoreOwnerId, HasModule};
+use hir_ide::display::{DisplayTarget, HirDisplay};
+use hir_ty::db::signature_anon_consts_and_diagnostics;
+use hir_ty::next_solver::{DbInterner, TraitPredicate, Ty};
+use hir_ty::solver_errors::{SolverDiagnostic, SolverDiagnosticKind};
+use hir_ty::{InferenceDiagnostic, PathLoweringDiagnostic, TyLoweringDiagnostic};
+
+use super::{Builder, Done};
+use crate::refusal::{Refusal, lacks_trait, other_argument_count};
+use crate::steps::Span;
+
+/// The module that Rinko writes itself, to carry the program's values over to
+/// changed types. It reads private fields too.
+pub const WRITTEN_MODULE: &str = "rinko_old";
+
+impl<'db> Builder<'db> {
+    /// A type error in someone else's crate is rust-analyzer's own: rustc has
+    /// compiled that crate. The steps are right all the same where every type
+    /// in them is known, and `finish` looks at that.
+    pub(super) fn refuse_errors(&mut self) -> Done<()> {
+        if self.infer.is_erroneous() {
+            return Err(self.mistake("no types can be worked out"));
+        }
+        if !self.is_local_crate {
+            return Ok(());
+        }
+        if let Some((at, what)) = self.wrong_text() {
+            return Err(Refusal::mistake(what, self.spans.of_expr(at)));
+        }
+        if let ExpressionStoreOwnerId::Body(of) = self.store_owner
+            && signature_anon_consts_and_diagnostics(self.db, of.generic_def(self.db)).iter().any(|(_, found)| found.iter().any(is_mistake_in_type))
+        {
+            return Err(Refusal::mistake("a type error in the first line of this function", Span::default()));
+        }
+        let infer = self.infer;
+        let is_written: bool = self.store_owner.module(self.db).name(self.db).is_some_and(|name| name.as_str() == WRITTEN_MODULE);
+        let all: Vec<(Option<Span>, String)> = infer.diagnostics().iter().filter(|one| is_mistake(one) && !(is_written && is_private(one))).filter_map(|one| self.told(one)).collect();
+        // The first in the source, and before those that have no place.
+        let first = all.into_iter().min_by_key(|(at, _)| at.map_or(u32::MAX, |at| at.start));
+        first.map_or(Ok(()), |(at, what)| Err(Refusal::mistake(what, at.unwrap_or_default())))
+    }
+
+    /// Where it is, and what. `project::mistakes` says it better, but for one in
+    /// code that a macro of `std` wrote. `None`: rustc finds nothing wrong with it.
+    fn told(&mut self, one: &'db InferenceDiagnostic) -> Option<(Option<Span>, String)> {
+        Some(match one {
+            InferenceDiagnostic::MismatchedArgCount { call_expr, expected, found, .. } => (Some(self.spans.of_expr(*call_expr)), other_argument_count(*expected, *found)),
+            InferenceDiagnostic::SolverDiagnostic(SolverDiagnostic { span, kind: SolverDiagnosticKind::TraitUnimplemented { trait_predicate, .. } }) => {
+                let at: Option<Span> = match span {
+                    hir_ty::Span::ExprId(id) => Some(self.spans.of_expr(*id)),
+                    hir_ty::Span::PatId(id) => Some(self.spans.of_pat(*id)),
+                    _ => None,
+                };
+                let wanted: TraitPredicate<'db> = trait_predicate.get(DbInterner::new_no_crate(self.db));
+                let wanted: String = wanted.display(self.db, self.display_target()).to_string();
+                // `show(0.5)` with `fn show(share: impl Into<f32>)`: rustc takes the
+                // number for an `f32`.
+                if wanted == "f32: From<f64>" {
+                    return None;
+                }
+                (at, lacks_trait(&wanted))
+            }
+            InferenceDiagnostic::TypeMismatch { node, .. } => (node.as_expr().map(|id| self.spans.of_expr(id)), "a type error".to_string()),
+            _ => (None, "a type error".to_string()),
+        })
+    }
+
+    /// A `format!` with another number of arguments than its text has `{}`: where,
+    /// and what is wrong.
+    ///
+    /// Needed because rust-analyzer finds nothing wrong with `format!("{}")`, and the
+    /// program would read an argument that is not there.
+    fn wrong_text(&self) -> Option<(ExprId, &'static str)> {
+        let mut lacks_argument: bool = false;
+        for (id, expr) in self.store.exprs() {
+            match expr {
+                // What it writes for an argument that is not there, before the
+                // expression that stands for the `format!`.
+                Expr::Field { name, .. } => lacks_argument |= name.as_tuple_index() == Some(usize::MAX),
+                Expr::Array(Array::ElementList { elements }) => lacks_argument |= elements.is_empty() && !self.spans.has_place(id),
+                Expr::Block { statements, .. } if self.spans.is_text(id) => {
+                    if std::mem::take(&mut lacks_argument) && !self.is_panic_with_text(id) {
+                        return Some((id, "a `{}` in this text has no argument"));
+                    }
+                    let unused = statements.iter().find_map(|one| if let Statement::Expr { expr, .. } = one { Some(*expr) } else { None });
+                    if let Some(unused) = unused {
+                        return Some((unused, "argument never used"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Whether `text` is that of a `panic!("{}")` before edition 2021, where the
+    /// braces are a part of it (`panic_with_text`).
+    fn is_panic_with_text(&self, text: ExprId) -> bool {
+        self.store.exprs().any(|(id, expr)| matches!(expr, Expr::Call { args, .. } if args.contains(&text) && self.panic_with_text(id, args).is_some()))
+    }
+
+    pub(super) fn shown_type(&self, ty: Ty<'db>) -> String {
+        ty.display(self.db, self.display_target()).to_string()
+    }
+
+    fn display_target(&self) -> DisplayTarget {
+        DisplayTarget::from_crate(self.db, self.store_owner.krate(self.db))
+    }
+}
+
+/// Whether what is wrong is that others can't use it here.
+fn is_private(one: &InferenceDiagnostic) -> bool {
+    matches!(one, InferenceDiagnostic::PrivateField { .. } | InferenceDiagnostic::NoSuchField { private: Some(_), .. })
+}
+
+fn is_mistake(one: &InferenceDiagnostic) -> bool {
+    match one {
+        // rust-analyzer finds this one in programs that compile: `Self` as a
+        // pattern.
+        InferenceDiagnostic::InvalidPatPathRes { .. } => false,
+        InferenceDiagnostic::TyDiagnostic { diag } => is_mistake_in_type(diag),
+        InferenceDiagnostic::PathDiagnostic { diag, .. } => is_mistake_in_path(diag),
+        _ => true,
+    }
+}
+
+fn is_mistake_in_type(one: &TyLoweringDiagnostic) -> bool {
+    match one {
+        TyLoweringDiagnostic::PathDiagnostic { diag, .. } => is_mistake_in_path(diag),
+        TyLoweringDiagnostic::InferVarsNotAllowed { .. } => true,
+    }
+}
+
+fn is_mistake_in_path(one: &PathLoweringDiagnostic) -> bool {
+    !matches!(one, PathLoweringDiagnostic::ElidedLifetimesInPath { hard_error: false, .. })
+}

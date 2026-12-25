@@ -129,7 +129,7 @@ impl<'db> Maker<'_, 'db> {
     /// The refusal with the place in the source it is about.
     pub fn at_span(&self, why: Refusal) -> Refusal {
         match why.span == Span::default() {
-            true => Refusal::new(why.what, self.span),
+            true => Refusal { span: self.span, ..why },
             false => why,
         }
     }

@@ -207,23 +207,30 @@ fn main() {
 #[test]
 fn a_program_that_starts_again_has_time_to_save() {
     const NOTES: &str = r#"
-struct Notes;
+struct Notes {
+    is_shown: bool,
+}
 
 impl window::App for Notes {
-    fn frame(&mut self) {}
+    fn frame(&mut self) {
+        if !std::mem::replace(&mut self.is_shown, true) {
+            println!("shown");
+        }
+    }
 }
 
 fn main() {
     println!("kept = {}", std::fs::read_to_string("kept.txt").unwrap_or_default());
     // What is there at the next start was written at the end of this one.
     let _ = std::fs::remove_file("kept.txt");
-    window::start(Notes);
+    window::start(Notes { is_shown: false });
     std::thread::sleep(std::time::Duration::from_millis(1500));
     std::fs::write("kept.txt", "a note").unwrap();
 }
 "#;
     let live = Live::start_in_window("live-saves-first", NOTES);
-    live.until_printed("kept =");
+    // Before its first frame a program ends at once: it has nothing to save.
+    live.until_printed("shown");
     live.asks.send(Ask::StartAgain).unwrap();
     live.until_printed("kept = a note");
 }

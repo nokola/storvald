@@ -28,6 +28,7 @@ pub mod library;
 mod lifetimes;
 mod literals;
 mod matches;
+mod mistaken;
 mod moves;
 mod named;
 mod names;
@@ -69,6 +70,7 @@ use scopes::Scopes;
 use spans::Spans;
 use types::Types;
 
+pub use mistaken::WRITTEN_MODULE;
 pub use show::{show, show_steps};
 pub use states::{FIRST_WAIT, state_type};
 
@@ -318,23 +320,6 @@ impl<'db> Builder<'db> {
         let known: Option<Box<str>> = self.gaps.iter().find(|(taker, _)| *taker == of).map(|(_, text)| text.clone());
         let why: Option<Box<str>> = known.or_else(|| (may_be_one && self.is_local_crate).then(|| "no code for this value yet".into()));
         self.end(End::Unreachable { why });
-    }
-
-    /// Steps of a body with a type error would do anything at all.
-    ///
-    /// A type error in someone else's crate is rust-analyzer's own: rustc has
-    /// compiled that crate. The steps are right all the same where every type
-    /// in them is known, and `finish` looks at that.
-    fn refuse_errors(&mut self) -> Done<()> {
-        if self.infer.is_erroneous() {
-            return Err(self.mistake("no types can be worked out"));
-        }
-        if !self.infer.has_type_mismatches() || !self.is_local_crate {
-            return Ok(());
-        }
-        let wrong = self.store.exprs().map(|(id, _)| id).filter(|&id| self.infer.expr_has_type_mismatch(id));
-        let first: Option<Span> = wrong.map(|id| self.spans.of_expr(id)).min_by_key(|span| span.start);
-        Err(Refusal::mistake("a type error", first.unwrap_or_default()))
     }
 
     /// Types that rust-analyzer could not work out have no size to make room

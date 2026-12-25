@@ -10,6 +10,7 @@ use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
 use super::places::Use;
 use super::{Adjusted, Builder, Done};
+use crate::refusal::no_operator;
 use crate::steps::*;
 
 /// Which arguments of a call are no arguments: the function has them as generic
@@ -111,7 +112,11 @@ impl<'db> Builder<'db> {
     /// `receiver.method(args)`, and an operator that has a function.
     pub fn call_method(&mut self, to: &Place<'db>, call: ExprId, args: &[ExprId]) -> Done<()> {
         let Some((id, generic_args)) = self.infer.method_resolution(call) else {
-            return Err(self.mistake("a method or an operator the type does not have"));
+            let what: String = match self.store[call] {
+                Expr::BinaryOp { op: Some(op), .. } => no_operator(op, &self.shown_type(self.infer.expr_ty(args[0]))),
+                _ => "a method or an operator the type does not have".to_string(),
+            };
+            return Err(self.mistake(what));
         };
         // A panic in `a.b().c()` names the place of `c`, not that of `a`.
         let span: Span = match self.store[call] {

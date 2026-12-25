@@ -17,7 +17,7 @@ use rustc_type_ir::inherent::{IntoKind, Term as _};
 use rustc_type_ir::{AliasTyKind, BoundVarIndexKind, DebruijnIndex, FallibleTypeFolder, TypeFoldable, TypeFolder, TypeFlags, TypeSuperFoldable, TypeVisitableExt as _};
 
 use super::specialized::assoc_type;
-use crate::refusal::Refusal;
+use crate::refusal::{Refusal, other_parameters};
 use crate::steps::Span;
 
 /// A type without any of these stays as it is. Most do: nearly all that a
@@ -113,7 +113,7 @@ impl<'db> TypeFiller<'_, 'db> {
             // rust-analyzer does not say it of `Box::new(double)` where a
             // `Box<dyn Fn(u32)>` is wanted, and `double` takes two numbers.
             let signature = FunctionSignature::of(self.infcx.interner.db, id);
-            return Refusal::mistake(format!("`{}` is used as a function with other parameters than it has", signature.name.symbol()), Span::default());
+            return Refusal::mistake(other_parameters(signature.name.symbol().as_str()), Span::default());
         }
         // By name: `{ty:?}` has numbers in it that are others at each start, and
         // the function that says why it can't run would be another one too.

@@ -8,6 +8,7 @@ use hir_expand::{FileRange, HirFileId, MacroCallId};
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
 use span::{Edition, SyntaxContext, TextRange, TextSize};
+use syntax::SyntaxKind;
 use syntax::ast::{self, AstNode};
 
 use crate::steps::Span;
@@ -45,6 +46,11 @@ impl<'db> Spans<'db> {
     /// such as the `match` of a `?`, can lack a place of its own.
     pub fn has_place(&self, expr: ExprId) -> bool {
         self.source_map.expr_syntax(expr).is_ok()
+    }
+
+    /// Whether it is what a `format_args!` stands for: also the one in a `println!`.
+    pub fn is_text(&self, expr: ExprId) -> bool {
+        self.source_map.expr_syntax(expr).is_ok_and(|it| it.value.kind() == SyntaxKind::FORMAT_ARGS_EXPR)
     }
 
     /// The macro whose result an expression is part of.

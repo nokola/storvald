@@ -19,7 +19,7 @@ use super::Edit;
 use super::changed::Changed;
 
 /// The module Rinko adds to a crate: the old types, and what converts them.
-pub const OLD_MODULE: &str = "rinko_old";
+pub const OLD_MODULE: &str = crate::build::WRITTEN_MODULE;
 
 /// The module that names what `OLD_MODULE` could not name otherwise.
 const NAMES_MODULE: &str = "rinko_names";

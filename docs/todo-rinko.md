@@ -1007,6 +1007,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       `4db0f44f`, whose tests have such a program. Mend (w4, 2026-12-25): Linux and
       macOS look at what other threads hold too (`threads/linux.rs`, `mac.rs`). It
       type-checks here; GitHub is the first to run it.
+      On Linux `main` is found since `3ba4099b`, other threads were not: there is a
+      page between two stacks that nobody can read, and the look gave up there
+      (`linux_stacks`, w4). What can't be read now counts as held, and the app starts
+      again. macOS: no machine was free on GitHub yet.
   54. An app that prints while it saves at its end could lose what it saves: Rinko
       had closed its output, and `println!` panicked. MENDED 2026-12-25 (w5).
   55. An app stopped in the first seconds after its start took 14.6 s to come back:
@@ -1063,7 +1067,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      mistake left after a commit, the chat answers each time. In the way:
      - A mistake told as Rinko's fault: one argument too many or too few says "Rinko
        can't run a call with 4 arguments of a function with 3"; so do a missing
-       `#[derive(Debug)]` and a `?` in a function without `Result`. In work (w1).
+       `#[derive(Debug)]` and a `?` in a function without `Result`. MENDED
+       2026-12-25 (w1, `build/mistaken.rs`): "this function takes 3 arguments, but 4
+       were given", "`Moon` doesn't implement `Debug`". A new piece of code with a
+       mistake now holds the whole change back; some went in before and panicked.
+       The risk is a mistake that is none: 10,050 functions of Storvald and its
+       crates have no such one. Found by the tests and mended: `panic!("{}")` before
+       edition 2021. Left: `panic!("{nothing}")` there, a name that nothing has.
+     - `rinko ask` says "Nothing runs live here" while a `Cargo.toml` is broken,
+       where the build folder is not the project's `target`. In work (w1).
      - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app
        again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
        run at full speed; 12 of the 40 commits touch them. Known, for the user.

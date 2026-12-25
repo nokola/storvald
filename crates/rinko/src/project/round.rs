@@ -319,7 +319,8 @@ impl Making<'_> {
         let old: Option<&Piece> = self.made.piece(id).filter(|_| self.source.keeps_old);
         let failed = |of: &Instance<'db>, why: Refusal| {
             let body = world.body_id(of.what);
-            let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
+            // What comes with a `#[derive]` has no body.
+            let is_live: bool = body.map_or_else(|| world.mentions(of).has_live, |body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
             Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some() || (self.source.keeps_old && self.made.is_copied(&kept(*of))), is_needed: false, id, read }
         };

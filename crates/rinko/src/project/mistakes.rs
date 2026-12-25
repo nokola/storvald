@@ -23,7 +23,7 @@ use super::failed::Failed;
 use super::files::{Absent, Files};
 use super::libraries::Lack;
 use super::sources::parsed;
-use crate::refusal::{self, Refusal, caught};
+use crate::refusal::{self, Refusal, caught, lacks_trait, other_argument_count};
 use crate::steps::Gap;
 use crate::world::{start_of, start_of_item};
 use names::{Lost, Names};
@@ -33,8 +33,10 @@ fn kind_of(why: &Refusal) -> MistakeKind {
     if why.is_mistake { MistakeKind::Waits } else { MistakeKind::Limit }
 }
 
-/// By their places, and none twice.
+/// By their places, none twice, and with types as rustc shows them: `Vec<Moon>`
+/// for `Vec<Moon, Global>`.
 pub fn in_order(mut mistakes: Vec<Mistake>) -> Vec<Mistake> {
+    mistakes.iter_mut().for_each(|one| one.text = one.text.replace(", RandomState", "").replace(", Global>", ">"));
     // Those of a function first: they say more than the same without it.
     mistakes.sort_by(|a, b| (a.place(), a.function.is_none()).cmp(&(b.place(), b.function.is_none())));
     mistakes.dedup_by(|a, b| a.place() == b.place());
@@ -51,8 +53,9 @@ pub fn in_syntax(db: &RootDatabase, files: &Files, file: FileId) -> Vec<(TextRan
 
 /// What rust-analyzer finds wrong in the code of a file.
 fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
-    // It compares types there, and panics when no database is attached.
-    hir::attach_db(db, || ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file))
+    // It compares types there, and panics when no database is attached. A debug
+    // build of it also does at a mistake in what a macro of `std` wrote.
+    caught(|| Ok(hir::attach_db(db, || ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file)))).unwrap_or_default()
 }
 
 /// What to tell about code that could not be made.
@@ -248,11 +251,52 @@ fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Opt
     Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: with_word(db, from), function: function.map(str::to_string), kind: MistakeKind::Waits }
 }
 
+/// What rust-analyzer says in other words than rustc. `None`: another mistake.
+fn in_our_words(from: &Diagnostic) -> Option<String> {
+    // "Syntax Error: expected SEMICOLON".
+    if let Some(sign) = from.message.strip_prefix("Syntax Error: expected ").and_then(sign_of) {
+        return Some(format!("expected `{sign}`"));
+    }
+    let mut numbers = from.message.split(|one: char| !one.is_ascii_digit()).filter_map(|number| number.parse::<usize>().ok());
+    match from.code.as_str() {
+        "E0057" | "E0061" => Some(other_argument_count(numbers.next()?, numbers.next()?)),
+        "E0277" => Some(lacks_trait(from.message.split('`').nth(1)?)),
+        "E0282" => Some(match from.message.split('`').nth(1) {
+            Some(ty) => format!("type annotations needed for `{}`", ty.replace("{unknown}", "_")),
+            None => "type annotations needed".to_string(),
+        }),
+        _ => None,
+    }
+}
+
+/// `;` of rust-analyzer's `SEMICOLON`.
+fn sign_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "SEMICOLON" => ";",
+        "COMMA" => ",",
+        "COLON" => ":",
+        "EQ" => "=",
+        "FAT_ARROW" => "=>",
+        "L_PAREN" => "(",
+        "R_PAREN" => ")",
+        "L_BRACK" => "[",
+        "R_BRACK" => "]",
+        "L_CURLY" => "{",
+        "R_CURLY" => "}",
+        "L_ANGLE" => "<",
+        "R_ANGLE" => ">",
+        _ => return None,
+    })
+}
+
 /// What is wrong, and about which word: "no such value in this scope" alone
 /// does not say.
 fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
     /// A longer piece of source says less than its place does.
     const LONGEST: usize = 40;
+    if let Some(text) = in_our_words(from) {
+        return text;
+    }
     let text: &str = db.file_text(from.range.file_id).text(db);
     if let Some((what, list)) = from.message.split_once('\n') {
         let list: Vec<&str> = list.lines().map(|line| line.trim_start_matches("- ")).filter(|line| !line.is_empty()).collect();

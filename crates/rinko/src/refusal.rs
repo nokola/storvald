@@ -44,6 +44,45 @@ pub fn no_file(path: &Path) -> String {
     format!("there is no file `{}`", path.display())
 }
 
+/// How many arguments a function takes, and how many it got.
+pub fn other_argument_count(takes: usize, given: usize) -> String {
+    let (many, were): (&str, &str) = (if takes == 1 { "" } else { "s" }, if given == 1 { "was" } else { "were" });
+    format!("this function takes {takes} argument{many}, but {given} {were} given")
+}
+
+/// `op`: `==`.
+pub fn no_operator(op: impl fmt::Display, ty: &str) -> String {
+    format!("`{op}` cannot be applied to type `{ty}`")
+}
+
+/// `name`: of a function given where one with other parameters is wanted.
+pub fn other_parameters(name: &str) -> String {
+    format!("`{name}` is used as a function with other parameters than it has")
+}
+
+/// `wanted`: `Moon: Debug`.
+pub fn lacks_trait(wanted: &str) -> String {
+    let (mut ty, of): (&str, &str) = wanted.split_once(": ").unwrap_or((wanted, "this trait"));
+    let is = |text: &str, name: &str| text.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('<'));
+    if is(of, "FromResidual") {
+        return match is(ty, "Result") || is(ty, "Option") {
+            true => format!("`?` gives something else here than this function returns: `{ty}`"),
+            false => "`?` works only in a function that returns `Result` or `Option`".to_string(),
+        };
+    }
+    // `fn area(&Row) -> u32`.
+    if ["Fn", "FnMut", "FnOnce"].iter().any(|name| is(of, name))
+        && let Some((name, _)) = ty.strip_prefix("fn ").and_then(|ty| ty.split_once(['(', '<']))
+    {
+        return other_parameters(name);
+    }
+    // A reference has these two when what it points at does.
+    while let Some(to) = ty.strip_prefix('&').filter(|_| matches!(of, "Debug" | "Display")) {
+        ty = to.strip_prefix("mut ").unwrap_or(to);
+    }
+    format!("`{ty}` doesn't implement `{of}`")
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.is_mistake {
@@ -80,4 +119,17 @@ pub fn caught<T>(work: impl FnOnce() -> Result<T, Refusal>) -> Result<T, Refusal
         let text: &str = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
         Err(Refusal::anywhere(format!("this: Rinko itself panics: {}", text.lines().next().unwrap_or_default())))
     })
+}
+
+#[test]
+fn what_is_wrong_is_said_as_rustc_does() {
+    assert_eq!(other_argument_count(3, 4), "this function takes 3 arguments, but 4 were given");
+    assert_eq!(other_argument_count(1, 0), "this function takes 1 argument, but 0 were given");
+    assert_eq!(other_argument_count(0, 1), "this function takes 0 arguments, but 1 was given");
+    assert_eq!(lacks_trait("Moon: Debug"), "`Moon` doesn't implement `Debug`");
+    assert_eq!(lacks_trait("&&mut Moon: Debug"), "`Moon` doesn't implement `Debug`");
+    assert_eq!(lacks_trait("&Moon: Iterator"), "`&Moon` doesn't implement `Iterator`");
+    assert_eq!(lacks_trait("fn area(&Row, u32) -> u32: Fn<(&Row,)>"), "`area` is used as a function with other parameters than it has");
+    assert_eq!(lacks_trait("u32: FromResidual<Result<!, ParseIntError>>"), "`?` works only in a function that returns `Result` or `Option`");
+    assert_eq!(lacks_trait("Result<u32, Lost>: FromResidual<Option<!>>"), "`?` gives something else here than this function returns: `Result<u32, Lost>`");
 }
