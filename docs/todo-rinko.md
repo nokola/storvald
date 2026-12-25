@@ -1144,12 +1144,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          change in 10 to 15 s. DECIDED by Claude: what failed last time comes first,
          then the tests in the saved file, then the short ones. A long test that
          breaks elsewhere is told later for that: after 6 to 9 s, not 1.
+       - Red on GitHub's Windows after that, `sources.rs:469`, "being used by another
+         process": two tests that run at once wrote into one folder. FIXED 2026-12-25:
+         a folder for each.
        - Once the fork's 0.373.1 is in (its patch touches the same files), by Claude:
-         1. Rinko's unit tests end with `remove_dir_all(…).unwrap()`, some 40 of them.
-            On GitHub's Windows one was red for it, `sources.rs:469`: another program
-            still had a file of the folder open. One function that tries for some
-            seconds and never fails a test, as `own_folder.rs` of Storvald's tests.
-         2. "mend" in comments and names of tests becomes "fix", the user's word.
+         "mend" in comments and names of tests becomes "fix", the user's word.
        - LATER: three tests of `sessions::` and `terminal::` take 4 s each, most likely
          for the 2 s of `LOOK_EVERY` in `session_watch.rs`; the tests inside
          `own_build.rs` wait the real 2 s.
@@ -1198,7 +1197,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          HANDED OVER 2026-12-25 13:07: the commits are in `target/w6/ra` (HEAD
          `d4c0bf9068`), tried with `--dry-run`. The user pushes and publishes. Then by
          Claude: lay `target/w2/fork_0.373.1.patch`, `cargo build` for `Cargo.lock`, all
-         tests, push, the two clean-ups below, a release for the user, 0.7.2.
+         tests, push, the clean-up below, a release for the user, 0.7.2.
          Until then a crate's code that rust-analyzer reads wrong is refused, not run
          with a wrong value (`Refusal::fault`). SHIPPED 2026-12-25.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG

@@ -461,8 +461,10 @@ mod tests {
 
     /// Has cargo read the player's `Cargo.toml` of this project, and builds nothing.
     /// Returns the features of `rinko-player` in it.
-    fn check_player_of(options: &Options) -> Value {
-        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-player-of-{}-{}", options.program.as_deref().unwrap_or_default(), std::process::id()));
+    ///
+    /// `name`: of a folder that no other call has, for tests run at once.
+    fn check_player_of(name: &str, options: &Options) -> Value {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-player-of-{name}-{}", std::process::id()));
         let plan = PlayerPlan { folder: folder.join("player"), ..plan_of(&Metadata::read(options).unwrap()).unwrap() };
         player_build::write_crate(&plan, &folder.join("rinko-player")).unwrap();
         let said: String = tools::output_of(tools::cargo("metadata", &plan.folder).args(["--format-version", "1"])).unwrap();
@@ -479,8 +481,8 @@ mod tests {
     #[test]
     fn cargo_takes_the_player_of_storvald() {
         let storvald: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("storvald");
-        check_player_of(&Options { program: Some("storvald".to_string()), cargo_args: cargo_args_of(&storvald), ..Options::of_test(&storvald) });
-        let features: Value = check_player_of(&Options { purpose: Purpose::Test, ..Options::of_test(&storvald) });
+        check_player_of("storvald", &Options { program: Some("storvald".to_string()), cargo_args: cargo_args_of(&storvald), ..Options::of_test(&storvald) });
+        let features: Value = check_player_of("storvald-tests", &Options { purpose: Purpose::Test, ..Options::of_test(&storvald) });
         assert_eq!(features, json!(["source"]), "what Rinko wants of it");
     }
 
@@ -496,7 +498,7 @@ mod tests {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, text).unwrap();
         }
-        check_player_of(&Options::of_test(&folder));
+        check_player_of("two-names", &Options::of_test(&folder));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
