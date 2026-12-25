@@ -653,10 +653,10 @@ impl OwnStorvald {
 fn storvald_itself_changes_while_it_runs() {
     let mut own: OwnStorvald = OwnStorvald::run();
     let live: &mut LiveTemplate = &mut own.live;
-    let (mark, game, app): (RectEpx, RectEpx, RectEpx) = (live.rect_of("mark"), live.rect_of("newGame"), live.rect_of("newApp"));
+    let (mark, open, app): (RectEpx, RectEpx, RectEpx) = (live.rect_of("mark"), live.rect_of("openExisting"), live.rect_of("newApp"));
     live.change_and_look(mark, "icon/storvald.svg", "\"#FFFFFF\" fill-rule", "\"#FF0000\" fill-rule");
-    live.change_and_look(game, "src/home_page.rs", "        HomePage::show_needed(host);\n    }\n\n    fn handle", "        HomePage::show_needed(host);\n        host.ui.set_text(NAMES.new_game, \"New Live Game\");\n    }\n\n    fn handle");
-    live.change_and_look(game, "src/home_page.rs", "\"New Live Game\"", "\"A Live Game\"");
+    live.change_and_look(open, "src/home_page.rs", "        HomePage::show_needed(host);\n    }\n\n    fn handle", "        HomePage::show_needed(host);\n        host.ui.set_text(NAMES.open_existing, \"Open Live\");\n    }\n\n    fn handle");
+    live.change_and_look(open, "src/home_page.rs", "\"Open Live\"", "\"Open Again\"");
     live.change_and_look(app, "ui/home_page.gogo", "text=\"New App\"", "text=\"New Live App\"");
     let page: String = std::fs::read_to_string(live.folder.join("ui/home_page.gogo")).expect("the file is there");
     let typed: Duration = live.time_to_picture(app, |live| live.type_in("ui/home_page.gogo", Some(&page.replace("New Live App", "Typed App"))));

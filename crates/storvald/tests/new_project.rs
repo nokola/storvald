@@ -59,6 +59,16 @@ fn type_in(program: &mut Program<AppState>, text: &str) {
     frame(program);
 }
 
+/// Opens the page of a new game.
+///
+/// Needed because Home does not offer games yet (`visibility=gone` in
+/// `home_page.gogo`), and their page has to work on the day it does.
+fn press_new_game(program: &mut Program<AppState>) {
+    assert!(program.with_child_page(SHELL.content, |_: &mut HomePage, host| host.ui.show(HOME.new_game, true)));
+    frame(program);
+    press(program, HOME.new_game);
+}
+
 /// Frames until `is_it`, whichever page shows.
 fn wait(program: &mut Program<AppState>, is_it: impl Fn(&Program<AppState>) -> bool) {
     let started: Instant = Instant::now();
@@ -93,7 +103,7 @@ fn create_makes_the_project_and_tells_claude_what_it_is() {
     let place: Place = Place::new("new_game", &["main.rs"]);
     let games: PathBuf = place.folder.parent().expect("a place").to_path_buf();
     let mut program: Program<AppState> = at_home(&place);
-    press(&mut program, HOME.new_game);
+    press_new_game(&mut program);
     assert!(program.child_page::<NewProjectPage>(SHELL.content).is_some());
     assert_eq!((words(&program, NEW.new_title), words(&program, NEW.folder)), ("New Game".to_string(), games.display().to_string()), "beside the last project");
     assert!(is_shown(&program, NEW.unreal) && !can_create(&program), "it has no name yet");
@@ -252,7 +262,7 @@ fn run_starts_what_the_project_says() {
 fn pictures_of_the_page() {
     let place: Place = Place::new("new_pictures", &["main.rs"]);
     let mut program: Program<AppState> = at_home(&place);
-    press(&mut program, HOME.new_game);
+    press_new_game(&mut program);
     type_in(&mut program, "Moon Lander");
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     let folder = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));

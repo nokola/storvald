@@ -18,8 +18,8 @@ const HOME: home_page::Names = home_page::NAMES;
 /// Nodes of settings page.
 const SETTINGS: settings_page::Names = settings_page::NAMES;
 
-/// The menu's four buttons, top to bottom.
-const BUTTONS: [NodeId; 4] = [HOME.new_game, HOME.new_app, HOME.open_existing, HOME.settings];
+/// The menu's buttons that show, top to bottom.
+const BUTTONS: [NodeId; 3] = [HOME.new_app, HOME.open_existing, HOME.settings];
 
 /// One frame at size window opens at, `dt` seconds after last.
 ///
@@ -141,7 +141,7 @@ fn looks_with_no_blend(program: &mut Program<AppState>, node: NodeId, away: Poin
     [lying, hovered, pressed]
 }
 
-/// The program opens on Home: its title, its four buttons one under the
+/// The program opens on Home: its title, its buttons one under the
 /// other at the left, the music off, and no recent project.
 #[test]
 fn the_program_opens_on_home_with_its_menu() {
@@ -200,16 +200,16 @@ fn the_mouse_is_over_a_menu_button_all_the_way_down_the_menu() {
     let mut program: Program<AppState> = shown();
     run(&mut program, 1.0);
     let plates: Vec<RectEpx> = BUTTONS.iter().map(|button| rect(&program, *button)).collect();
-    assert_eq!(plates.iter().map(|plate| (plate.x.0, plate.y.0, plate.w.0, plate.h.0)).collect::<Vec<_>>(), [(48.0, 142.0, 264.0, 52.0), (48.0, 208.0, 264.0, 52.0), (48.0, 274.0, 264.0, 52.0), (48.0, 340.0, 264.0, 52.0)], "the plates are where they are with no margin");
+    assert_eq!(plates.iter().map(|plate| (plate.x.0, plate.y.0, plate.w.0, plate.h.0)).collect::<Vec<_>>(), [(48.0, 160.0, 264.0, 52.0), (48.0, 226.0, 264.0, 52.0), (48.0, 292.0, 264.0, 52.0)], "the plates are where they are with no margin");
 
     let lying: Option<Color_Straight_Srgb_4xU8_RGBA> = background(&program, BUTTONS[0]);
     let x: turbodot::gogo::Epx = plates[0].x + plates[0].w * 0.5;
     let lit_at = |program: &mut Program<AppState>, y: f32| -> Vec<usize> {
         program.hover(PointEpx { x, y: turbodot::gogo::Epx(y) });
         run(program, 1.0 / 60.0);
-        (0..4).filter(|at| background(program, BUTTONS[*at]) != lying).collect()
+        (0..BUTTONS.len()).filter(|at| background(program, BUTTONS[*at]) != lying).collect()
     };
-    let (top, bottom): (f32, f32) = (plates[0].y.0 - 7.0, plates[3].y.0 + plates[3].h.0 + 7.0);
+    let (top, bottom): (f32, f32) = (plates[0].y.0 - 7.0, plates[2].y.0 + plates[2].h.0 + 7.0);
     let mut y: f32 = top + 0.5;
     while y < bottom {
         // The button whose plate ends nearest above or starts nearest
