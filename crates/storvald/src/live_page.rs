@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use rinko_talk::MistakeKind;
 use rinko_talk::run::Answer;
@@ -26,12 +27,13 @@ use crate::end_in_view::EndInView;
 use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
-use crate::live_words::Words;
+use crate::live_words::{Words, built_ahead};
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
 use crate::project_files::key_of;
 use crate::project_page::ProjectPage;
+use crate::quiet_build::QuietBuild;
 use crate::screen_size::{fit_in, picks_are_settings, screen_of};
 use crate::settings::{LiveLook, PreviewSize};
 use crate::ui::live_page::{Handler, NAMES, Orientation, PAGE, Size};
@@ -41,6 +43,10 @@ const OUTPUT_HEIGHT_EPX: u32 = 160;
 
 /// How thick the line around a screen picked is.
 const EDGE: Epx = Epx(1.0);
+
+/// How long after "Run" its button takes no press for "Stop": the second one of
+/// a double click.
+const STOPS_AFTER: Duration = Duration::from_millis(500);
 
 /// What to do about a program Storvald can't show. Storvald and TurboDot come
 /// out together, with one number.
@@ -61,8 +67,10 @@ struct Look {
     /// `Said::version`, without the answers.
     version: u64,
     is_running: bool,
-    /// The person has not started it since Storvald did (`LiveRun::is_asleep`).
+    /// Nobody has run it yet (`LiveRun::is_asleep`).
     is_asleep: bool,
+    /// How many of its crates are built meanwhile (`QuietBuild::progress`).
+    built_ahead: Option<Option<Built>>,
     place: Option<GuestPlace>,
     /// The program has no window: what it prints takes all the room.
     is_console: bool,
@@ -90,6 +98,8 @@ pub struct LivePage {
     waits_for_window: bool,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
+    /// When the person pressed "Run" last.
+    ran_at: Option<Instant>,
     pick: LivePick,
     /// Pick's cover lies over the program and takes the mouse.
     has_cover: bool,
@@ -110,12 +120,37 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
     }
 
-    /// Gives the program the keyboard: its pane was picked.
+    /// Gives the program the keyboard: its pane was picked. Where nothing of it
+    /// runs, "Run" has it, for Enter.
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
-        host.focus(NAMES.app);
+        let is_console: bool = self.look.is_some_and(|look| look.is_console);
+        host.focus(match self.run.borrow().can_run() {
+            false => NAMES.app.node(),
+            true if is_console => NAMES.run_or_stop,
+            true => NAMES.run,
+        });
+    }
+
+    fn run_or_stop(&mut self, host: &mut Host<AppState>) {
+        if self.run.borrow().can_run() {
+            self.run(host);
+        } else if self.ran_at.is_none_or(|at| at.elapsed() >= STOPS_AFTER) {
+            self.run.borrow_mut().stop(host.ui);
+        }
+    }
+
+    fn run(&mut self, host: &mut Host<AppState>) {
+        self.ran_at = Some(Instant::now());
+        let is_asleep: bool = self.run.borrow().is_asleep();
+        if is_asleep {
+            host.with_parent_page(|project: &mut ProjectPage, host| project.start_live(host));
+        } else {
+            self.run.borrow_mut().start_again();
+        }
+        self.take_keyboard(host);
     }
 
     /// Opens a file of the project beside the program. `path`: as the project's
@@ -149,7 +184,7 @@ impl LivePage {
         let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
         let is_console: bool = is_ready && has_output && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
-        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -310,16 +345,15 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     let Look { is_asleep, place, is_console, is_of_another_version, picks, .. } = *look;
     let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
     let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
-    let is_prepared: bool = matches!(said.stage, Stage::Prepares(_)) && !said.is_stopped && !is_asleep;
 
-    let words: Words = if is_asleep { Words::default() } else { Words::of(said, place) };
+    let words: Words = if is_asleep { Words::before_first_run() } else { Words::of(said, place) };
     show_words(host, &words, said, is_console);
-    host.ui.set_text(NAMES.start_again, if is_asleep { "Run live" } else { "Start again" });
+    let ahead: String = look.built_ahead.map(built_ahead).unwrap_or_default();
+    host.ui.set_text(NAMES.ahead, &ahead);
+    host.ui.set_visible(NAMES.ahead, !ahead.is_empty());
     host.ui.set_text(NAMES.own_window, if is_in_own_window { "Bring back" } else { "Own window" });
-    let off: [(NodeId, bool); 6] = [
+    let off: [(NodeId, bool); 4] = [
         (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
-        (NAMES.start_again, is_prepared),
-        (NAMES.stop, !runs && !is_prepared),
         // It shows whatever the button says.
         (NAMES.output, is_console || is_asleep),
         (NAMES.tests, is_asleep),
@@ -346,8 +380,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     // Its last picture, once it has ended: nothing in it answers.
     host.ui.runtime.set_prop(NAMES.app, prop::OPACITY, if runs { 1.0 } else { 0.4 });
     let note: &str = match &said.stage {
-        _ if !words.title.is_empty() => "",
-        _ if is_asleep => "Press Run live to run your app here. Each save updates your app.",
+        _ if words.can_run || !words.title.is_empty() => "",
         _ if is_in_own_window => "The app is in its own window.",
         Stage::Runs if is_of_another_version && runs => OF_ANOTHER_VERSION,
         _ => "",
@@ -369,14 +402,18 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
 /// Shows what the run says, and how far a start is, over what cargo writes
 /// meanwhile.
 fn show_words(host: &mut Host<AppState>, words: &Words, said: &Said, is_console: bool) {
-    let Words { title, note, step, waits, aside } = words;
+    let Words { title, can_run, note, step, waits, aside } = words;
     let line: String = if is_console { words.as_line() } else { String::new() };
     let in_places: [(NodeId, &str); 6] = [(NAMES.now, aside), (NAMES.message_title, title), (NAMES.message_note, note), (NAMES.step, step), (NAMES.waits, waits), (NAMES.output_message, &line)];
     for (node, words) in in_places {
         host.ui.set_text(node, words);
         host.ui.set_visible(node, !words.is_empty());
     }
-    host.ui.set_visible(NAMES.message, !title.is_empty());
+    host.ui.set_visible(NAMES.message, *can_run || !title.is_empty());
+    host.ui.set_visible(NAMES.run, *can_run);
+    host.ui.set_text(NAMES.run_or_stop_text, if *can_run { "Run" } else { "Stop" });
+    host.ui.set_visible(NAMES.run_sign, *can_run);
+    host.ui.set_visible(NAMES.stop_sign, !can_run);
     host.ui.set_visible(NAMES.build_log, !step.is_empty());
     host.ui.set_visible(NAMES.built_so_far, said.built.is_some() && !step.is_empty());
     if let Some(Built { done, of }) = said.built {
@@ -549,12 +586,8 @@ impl Page<AppState> for LivePage {
                 self.size_app(host);
             }
             Handler::WindowPressed => self.run.borrow_mut().change_window(),
-            Handler::StartPressed if self.run.borrow().is_asleep() => {
-                host.with_parent_page(|project: &mut ProjectPage, host| project.start_live(host));
-                self.take_keyboard(host);
-            }
-            Handler::StartPressed => self.run.borrow_mut().start_again(),
-            Handler::StopPressed => self.run.borrow_mut().stop(host.ui),
+            Handler::RunPressed => self.run(host),
+            Handler::RunOrStopPressed => self.run_or_stop(host),
             Handler::NeededGot => needed::get(host, &[Needed::Rust]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
             Handler::OutputToggled(is_on) => LivePage::keep_pick(host, |picks| picks.shows_output = is_on),

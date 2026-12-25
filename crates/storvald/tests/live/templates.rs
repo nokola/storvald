@@ -87,7 +87,7 @@ impl LiveTemplate {
             std::env::set_var("RINKO_BUILD", builds_in);
         }
         let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place };
-        press_run_live(&mut live.drawn.program);
+        run_live(&mut live.drawn.program);
         live.wait(TIME_TO_START, LiveTemplate::is_up_to_date);
         live
     }

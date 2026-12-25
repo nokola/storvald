@@ -168,7 +168,6 @@ use keeper_link::{KeeperStart, KeptPrograms};
 use kept_terminals::{KeptText, OpenTerminal};
 use kept_typing::KeptTyping;
 use known_models::{KnownModels, Picked};
-use live_line::LiveLine;
 use live_program::{LiveProgram, RinkoPlaces, no_rinko};
 use live_run::LiveRun;
 use needed::{Missing, Needed};
@@ -523,9 +522,9 @@ impl AppState {
         self.live_runs.iter().find(|run| run.borrow().project == folder).cloned()
     }
 
-    /// Has the project in `folder` a live run that is asleep: its pane was open
-    /// when Storvald was closed.
-    pub fn leave_live_run(&mut self, folder: &Path) {
+    /// Has the project in `folder` a live run, one that is asleep if it had none:
+    /// its pane is open.
+    pub fn open_live_run(&mut self, folder: &Path) {
         if self.live_run(folder).is_none() {
             self.live_runs.push(Rc::new(RefCell::new(LiveRun::new(None, folder, self.waker.clone()))));
         }
@@ -576,9 +575,9 @@ impl AppState {
         }
     }
 
-    /// What "Run live" of the project in `folder` says of its quiet build.
-    pub(crate) fn quiet_build_line(&self, folder: &Path) -> Option<LiveLine> {
-        self.quiet_build.as_ref().filter(|build| build.project == folder)?.line()
+    /// The quiet build of the project in `folder`.
+    pub(crate) fn quiet_build(&self, folder: &Path) -> Option<&QuietBuild> {
+        self.quiet_build.as_ref().filter(|build| build.project == folder)
     }
 
     /// Ends the quiet build of the project in `folder`, which is closed.

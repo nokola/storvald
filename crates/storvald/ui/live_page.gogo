@@ -11,11 +11,27 @@ text_theme MistakeText spacing=4 {
     link font_color=$accent
 }
 
+// What the person opened the pane for.
+style RunButton background=$accent, padding=10, padding_left=22, padding_right=26, corner_radius=6 {
+    when hovered background=#7AA2FF
+    when held background=$pick
+}
+
 View livePage background=$back {
     Column width=fill, height=fill {
         Row width=fill, background=$side {
             Toolbar tools width=fill, padding=4, padding_left=12, spacing=2, overflow=more {
                 template More .ToolPick, font_size=12, font_color=$ink
+                // The first, so that a narrow pane never moves it into the list.
+                // As wide for either word: the other tools stay where they are.
+                Button runOrStop .ToolPick, width=68, on:activate=RunOrStopPressed {
+                    Row spacing=5, halign=center, valign=center {
+                        Image runSign source="res://assets/icons/run.svg", width=12, height=12, valign=center
+                        Image stopSign source="res://assets/icons/stop.svg", width=12, height=12, valign=center, visibility=gone
+                        Label runOrStopText text="Run", valign=center, font_size=12, font_color=$ink
+                    }
+                }
+                Divider height=16, color=$rule
                 // How large the program is: as the pane, or as a screen
                 // (`src/screen_size.rs`), drawn smaller where the pane is.
                 choice size value=fill, on:change=SizePicked {
@@ -32,8 +48,6 @@ View livePage background=$back {
                 Divider height=16, color=$rule
                 // "Bring back" while the program is in a window of its own.
                 Button ownWindow .ToolPick, text="Own window", font_size=12, font_color=$ink, on:activate=WindowPressed
-                Button startAgain .ToolPick, text="Start again", font_size=12, font_color=$ink, on:activate=StartPressed
-                Button stop .ToolPick, text="Stop", font_size=12, font_color=$ink, on:activate=StopPressed
                 // On: the mouse points at the program's boxes and presses none;
                 // a click opens the line of a box (`src/live_pick.rs`). For a
                 // program with TurboDot.
@@ -79,12 +93,20 @@ View livePage background=$back {
             // While it starts: what cargo writes, dim, behind the message.
             Document buildLog width=fill, height=fill, padding=12, padding_left=16, padding_right=16, wrap=true,
                 font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$dim, opacity=0.5, visibility=gone
-            // Why there is no program: it starts, it ended, or it waits for the
-            // person.
+            // Where there is no program: nobody has run it, it starts, it ended, or
+            // it waits for the person.
             Column message width=fill, max_width=380, padding=20, spacing=10, halign=center, valign=center,
                 background=$side, border_color=$rule, border_thickness=1, corner_radius=8, visibility=gone {
                 Label messageTitle text="", width=fill, wrap=true, horizontal_alignment=center, font_size=18, font_color=$ink
+                Button run .RunButton, halign=center, visibility=gone, on:activate=RunPressed {
+                    Row spacing=8, valign=center {
+                        Image source="res://assets/icons/run.svg", width=16, height=16, valign=center
+                        Label text="Run", valign=center, font_size=15, font_color=$ink
+                    }
+                }
                 Label messageNote text="", width=fill, wrap=true, horizontal_alignment=center, font_size=13, font_color=$dim
+                // What the program needs is built before it is run.
+                Label ahead text="", width=fill, wrap=true, horizontal_alignment=center, font_size=12, font_color=$dim, visibility=gone
                 // Rust, with which Rinko builds the crates the project uses
                 // (`src/needed.rs`). The run goes on by itself once it is
                 // there.

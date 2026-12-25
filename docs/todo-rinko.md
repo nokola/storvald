@@ -1111,7 +1111,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Checks: a press on the line starts no Rinko; Enter in the opened tab does; the
     button in each state; a double click; a tab that comes back when Storvald opens
     again looks the same as one that was just opened.
-  - In work (w7), before RK28.
+  - SHIPPED 2026-12-24, all but decision 3's button **Run again to see your
+    changes**: that comes with RK28 and with the change of `main` (RK23, item 30),
+    which are what shows it.
 
 - P1 · <span style='color:red'>TODO</span> · **RK28: Start without hot reload.**
   The user, 2026-12-24: ""App couldn't start" -> technically "App couldn't start
@@ -1187,6 +1189,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     licence files first. Then the user pushes the branch and publishes the seven.
     DONE the same day: all seven are on crates.io in 0.373.0, made from
     `149d28090`, the top of the fork's branch `rinko-0.373`.
+    The fork is set up the same day by the user: `rinko-0.373` is its default
+    branch, the environment `crates-io` has a reviewer, and each of the seven has
+    its trusted publisher. Rinko's whole tests pass with the seven from crates.io.
   - In work (w6).
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**

@@ -2,7 +2,7 @@
 
 Save a Rust file, and the program that is running goes on with the new code: same window, same values, no build.
 
-In Storvald, press **Run live**. In a terminal, `storvald rinko run` does the same as `rinko run` below. For Rinko alone:
+In Storvald, open **Run live** and press **Run**. In a terminal, `storvald rinko run` does the same as `rinko run` below. For Rinko alone:
 
 ```
 cargo build --release -p rinko

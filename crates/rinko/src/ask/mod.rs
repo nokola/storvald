@@ -73,7 +73,7 @@ pub fn ask(folder: &Path, words: &[String]) -> Result<Answer, String> {
         Some(target) => ask_in(&target.join(SESSIONS), &folder, is_status, &line)?,
         None => None,
     };
-    answer.ok_or_else(|| "Nothing runs live here. Start it with `rinko run`, or with \"Run live\" in Storvald.".to_string())
+    answer.ok_or_else(|| "Nothing runs live here. Start it with `rinko run`, or press Run in Storvald's \"Run live\" tab.".to_string())
 }
 
 /// From the disk's root, and the same for each way to write it: `d:\Games` and

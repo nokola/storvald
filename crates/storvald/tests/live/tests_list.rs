@@ -92,7 +92,7 @@ fn press_run_of(program: &mut Program<AppState>, key: &str) {
 fn run_with_tests(place: &Place) -> (FakeRinko, FakeRinko, Program<AppState>) {
     let (rinko, tests): (FakeRinko, FakeRinko) = (FakeRinko::on(place), FakeRinko::of_tests(place));
     let mut program: Program<AppState> = place.start();
-    press_run_live(&mut program);
+    run_live(&mut program);
     rinko.say(r#"{"started":{"seconds":2.5}}"#);
     wait_for_now(&mut program, "App is running");
     assert!(list_ui(&program).is_none() && tests.heard().is_empty(), "nobody asked for them");
@@ -172,7 +172,7 @@ fn the_tests_end_with_their_tool_and_come_back_with_the_next_run() {
 
     close_live_pane(&mut program);
     assert!(program.app().live_run(&place.folder).is_none());
-    press_run_live(&mut program);
+    run_live(&mut program);
     wait(&mut program, |_| starts() == 3);
     assert!(has_tests(&program));
 }

@@ -168,7 +168,7 @@ impl Heard for Said {
                 self.answer = Some(answer);
                 self.answer_count += 1;
             }
-            News::LostConnection => self.trouble = Some("Rinko lost the connection to your app. Press Start again.".to_string()),
+            News::LostConnection => self.trouble = Some("Rinko lost the connection to your app. Press Stop, then Run.".to_string()),
         }
     }
 
@@ -256,8 +256,8 @@ pub struct LiveRun {
     pub on_disk: PathBuf,
     /// The Rinko that runs it. `None`: it waits for one (`waits`).
     pub rinko: Option<PathBuf>,
-    /// `None`: its pane was open in an earlier run of Storvald, and the person
-    /// has not started it since (`is_asleep`).
+    /// `None`: its pane is open, and the person has not run it since
+    /// (`is_asleep`).
     program: Option<LiveProgram>,
     waker: Waker,
     /// The program's box in the pane.
@@ -281,10 +281,16 @@ impl LiveRun {
         self.rinko.is_none() && !self.is_asleep() && !self.is_over()
     }
 
-    /// Whether it was open in an earlier run of Storvald, and nobody has started
-    /// it since. Nothing of it runs then, as of a terminal nobody has looked at.
+    /// Whether nobody has run it since its pane was opened, or came back with
+    /// Storvald. Nothing of it runs then.
     pub fn is_asleep(&self) -> bool {
         self.program.is_none()
+    }
+
+    /// Whether "Run" is what its button does: nothing of the program runs, or
+    /// gets ready to. "Stop" otherwise.
+    pub fn can_run(&self) -> bool {
+        self.is_asleep() || self.is_over() || matches!(self.said().stage, Stage::Ended(_))
     }
 
     /// Has one that is asleep wait for its Rinko, to run `program`.

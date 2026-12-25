@@ -12,11 +12,12 @@ What changed in Storvald for the people who use it, newest first.
 - **Run** beside a project's name starts it in a terminal, which stays open when
   the program ends. The command is one line of `.storvald/run.txt`: write it, or
   have Claude do it.
-- **Run live**, under **Working on** in a Rust project, runs its program, and
-  changes it while it runs: save a file, and it goes on with the new code and the
-  values it had. A `.gogo` page changes as you type. A TurboDot app runs in a
-  pane, any other program beside Storvald. A mistake's file opens beside your
-  app, and the pane says why the app had to start again. Add a case to an enum,
+- **Run live**, under **Working on** in a Rust project, opens a tab: press
+  **Run**, and your program runs and changes while it runs. Save a file, and it
+  goes on with the new code and the values it had. A `.gogo` page changes as you
+  type. A TurboDot app runs in a pane, any other program beside Storvald. A
+  mistake's file opens beside your app, and the pane says why the app had to
+  start again. Add a case to an enum,
   and your app runs on while the pane names the lines that still need code for
   that case. Go to another branch,
   or add a page or a crate to `Cargo.toml`, and it stays open until that is
@@ -24,8 +25,8 @@ What changed in Storvald for the people who use it, newest first.
   says how far a start is, and why the app stopped; the line under **Working
   on** says it in a word or two. A new app or game made with TurboDot runs live
   from the start, beside Claude's chat. After you open Storvald again the tab is
-  there: press **Run live** to start your app. What it needs is built from the
-  moment you open the project. **Tests**
+  there, with **Run** in it. What your app needs is built from the moment you
+  open the project. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
 - **Pick** in the **Run live** tab: click a box of your running app, and its

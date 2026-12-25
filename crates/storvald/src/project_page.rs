@@ -1126,7 +1126,7 @@ impl ProjectPage {
             return None;
         }
         let of_run: Option<LiveLine> = run.filter(|run| !run.borrow().is_asleep()).map(|run| LiveLine::of(&run.borrow()));
-        Some(of_run.or_else(|| host.app.quiet_build_line(&self.folder)).unwrap_or_default())
+        Some(of_run.or_else(|| host.app.quiet_build(&self.folder)?.line()).unwrap_or_default())
     }
 
     /// Has "Run live" say what the program does now.
@@ -1148,17 +1148,13 @@ impl ProjectPage {
         host.ui.set_item(NAMES.rows, &item_of(row, None, 0)).expect("a row as `show_rows` hands it");
     }
 
-    /// Runs the project's program live in a pane of its own. One that runs
-    /// goes on, and its pane is picked.
-    fn run_live(&mut self, host: &mut Host<AppState>) {
+    /// Picks the pane of the project's program that runs live, or opens it. "Run"
+    /// in there runs the program.
+    fn open_live(&mut self, host: &mut Host<AppState>) {
         if self.live_program.is_none() {
             return;
         }
-        match host.app.live_run(&self.folder) {
-            Some(run) if run.borrow().is_over() => run.borrow_mut().start_again(),
-            Some(run) if !run.borrow().is_asleep() => {}
-            _ => self.start_live(host),
-        }
+        host.app.open_live_run(&self.folder);
         self.open_file(host, LIVE_PATH.to_string());
         self.keep_file(host, LIVE_PATH);
         self.give_keyboard(host, LIVE_PATH);
@@ -2106,7 +2102,7 @@ impl Page<AppState> for ProjectPage {
             // Those that are gone close once the thread that reads the rows
             // says so (`close_gone`). Not a chat: its page would begin anew. Nor
             // a terminal, whose pane may have said why its program ended. What
-            // ran live ended with Storvald: its pane says how to start it.
+            // ran live ended with Storvald: its pane has "Run".
             let is_there = |path: &String| match PaneKind::of(path) {
                 PaneKind::Terminal(id) => self.terminals.iter().any(|terminal| terminal.id == id),
                 PaneKind::Chat(_) => self.can_open(path),
@@ -2115,7 +2111,7 @@ impl Page<AppState> for ProjectPage {
             };
             self.open_files = left.open_files.iter().filter(|path| is_there(path)).cloned().collect();
             if self.open_files.iter().any(|path| path == LIVE_PATH) {
-                host.app.leave_live_run(&self.folder);
+                host.app.open_live_run(&self.folder);
             }
             asked_about = self.open_files.iter().filter(|path| !is_carried(path) && PaneKind::of(path) == PaneKind::File).cloned().collect();
             // One that is gone too: what was typed in it is all there is.
@@ -2470,7 +2466,7 @@ impl Page<AppState> for ProjectPage {
                     Some(RowKey::NewSessionInTerminal) => drop(self.start_session(host, ShownIn::Terminal)),
                     Some(key @ (RowKey::Session(_) | RowKey::EarlierSession(_) | RowKey::Conversation(_))) => self.show_session(host, &key),
                     Some(RowKey::NewTerminal) => self.open_shell(host),
-                    Some(RowKey::LiveRun) => self.run_live(host),
+                    Some(RowKey::LiveRun) => self.open_live(host),
                     Some(RowKey::Terminal(id)) => self.show_terminal(host, id),
                     Some(key) => {
                         if let Some(path) = key.path().filter(|_| self.side_rows.iter().any(|row| row.is_leaf && row.key == key)) {

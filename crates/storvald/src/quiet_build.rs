@@ -90,8 +90,14 @@ impl QuietBuild {
 
     /// What "Run live" says of it. `None`: it builds nothing now.
     pub fn line(&self) -> Option<LiveLine> {
+        self.progress().map(LiveLine::of_build)
+    }
+
+    /// How many of the crates are built, where that is known. `None`: it builds
+    /// nothing now.
+    pub fn progress(&self) -> Option<Option<Built>> {
         let said = self.talk.said();
-        said.is_building.then(|| LiveLine::of_build(said.built))
+        said.is_building.then_some(said.built)
     }
 }
 

@@ -1,18 +1,20 @@
 //! What the pane of a program that runs live says of it, and where: what the
-//! person has to know in a box in the middle, or over the program's lower edge
-//! while it runs. The rest stands beside the tools.
+//! person has to know in a box in the middle, with the button that runs it, or
+//! over the program's lower edge while it runs. The rest stands beside the tools.
 
 use rinko_talk::BUILDS_THE_CRATES;
 use turbodot::inside::GuestPlace;
 
-use crate::live_run::{Said, Stage, step_in_words};
+use crate::live_run::{Built, Said, Stage, step_in_words};
 
 /// What a run says now. "": nothing shows there.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Words {
     /// The program is not there yet, or no more.
     pub title: String,
-    /// Under the title: why, or what helps.
+    /// Nothing of the program runs: "Run" stands under the title.
+    pub can_run: bool,
+    /// Under that: why, or what helps.
     pub note: &'static str,
     /// What Rinko is at while it gets the program ready.
     pub step: String,
@@ -23,9 +25,14 @@ pub struct Words {
 }
 
 impl Words {
+    /// Of a program that nobody has run yet.
+    pub fn before_first_run() -> Words {
+        Words::with_run("", "Each save updates your app.")
+    }
+
     pub fn of(said: &Said, place: Option<GuestPlace>) -> Words {
         if said.is_stopped {
-            return Words::in_middle("App stopped", "Press Start again to run your app.");
+            return Words::with_run("App stopped", "");
         }
         if said.needs_rust {
             return Words::in_middle("Waiting for you to install Rust", "");
@@ -41,11 +48,15 @@ impl Words {
                     Some(code) => format!("App ended with code {code}"),
                     None => "App crashed".to_string(),
                 };
-                Words::in_middle(title, "Save a change or press Start again.")
+                Words::with_run(title, "Saving a change runs your app too.")
             }
-            Stage::Over if said.has_run => Words::in_middle("App ended", "Press Start again to run your app."),
-            Stage::Over => Words::in_middle("App couldn't start", ""),
+            Stage::Over if said.has_run => Words::with_run("App ended", ""),
+            Stage::Over => Words::with_run("App couldn't start", ""),
         }
+    }
+
+    fn with_run(title: impl Into<String>, note: &'static str) -> Words {
+        Words { can_run: true, ..Words::in_middle(title, note) }
     }
 
     fn in_middle(title: impl Into<String>, note: &'static str) -> Words {
@@ -61,6 +72,13 @@ impl Words {
             (title, note) => format!("{title}. {note}"),
         }
     }
+}
+
+/// How far the crates of a program are that nobody has run yet
+/// (`quiet_build`). `built`: so many of them are there.
+pub fn built_ahead(built: Option<Built>) -> String {
+    const BUILDS: &str = "Building in the background";
+    built.map_or_else(|| BUILDS.to_string(), |Built { done, of }| format!("{BUILDS}: {done} of {of}"))
 }
 
 fn what_waits(said: &Said) -> String {
@@ -107,7 +125,12 @@ mod tests {
         assert_eq!(middle(Said { trouble: Some("no `Cargo.toml`".to_string()), ..at(Stage::Prepares("reading".to_string())) }), ["App will start once you fix this", ""]);
         assert_eq!(middle(Said { needs_rust: true, ..Said::default() }), ["Waiting for you to install Rust", ""]);
         assert_eq!(middle(Said { is_stopped: true, ..at(Stage::Runs) }), ["App stopped", ""]);
-        let titles = [Stage::Ended(Some(0)), Stage::Ended(Some(3)), Stage::Ended(None), Stage::Over].map(|stage| middle(at(stage))[0].clone());
+        assert!(!Words::of(&at(Stage::Prepares(String::new())), None).can_run);
+        let titles = [Stage::Ended(Some(0)), Stage::Ended(Some(3)), Stage::Ended(None), Stage::Over].map(|stage| {
+            let words = Words::of(&at(stage), None);
+            assert!(words.can_run, "{words:?}");
+            words.title
+        });
         assert_eq!(titles, ["App ended", "App ended with code 3", "App crashed", "App couldn't start"]);
     }
 
@@ -136,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_program_with_no_window_says_it_in_one_line() {
-        assert_eq!(Words::of(&at(Stage::Ended(Some(3))), None).as_line(), "App ended with code 3. Save a change or press Start again.");
+        assert_eq!(Words::of(&at(Stage::Ended(Some(3))), None).as_line(), "App ended with code 3. Saving a change runs your app too.");
         assert_eq!(Words::of(&at(Stage::Over), None).as_line(), "App couldn't start");
         assert_eq!(Words::of(&at(Stage::Runs), None).as_line(), "");
     }
