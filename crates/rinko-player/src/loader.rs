@@ -13,7 +13,7 @@ pub mod tests;
 use std::alloc::{self, GlobalAlloc, Layout};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{mem, ptr};
+use std::{mem, ptr, thread};
 
 use crate::compiled::Found;
 use crate::memory::Memory;
@@ -25,6 +25,15 @@ use crate::{allocator, calls, helpers, libraries, links, missing, panics};
 
 use choice::{Choice, ChosenData, Known, KnownFunction, can_stay, room_bytes};
 use code::{Code, PlacedFunction};
+
+/// A larger value is worked out on a thread of its own, whose stack fits it.
+///
+/// Needed because the `const fn` that makes an array has it on its stack, and
+/// so does each function that hands it on.
+const LARGE_VALUE_BYTES: usize = 256 << 10;
+
+/// How many times such a stack holds the value.
+const TIMES_ON_STACK: usize = 32;
 
 pub struct Program {
     memory: Memory,
@@ -314,11 +323,25 @@ fn run_init(init: usize, value: &mut [u8], align: usize) -> Result<(), Panic> {
             alloc::handle_alloc_error(layout);
         }
         ptr::copy_nonoverlapping(value.as_ptr(), place, value.len());
-        let ended: Result<(), Panic> = panics::caught_quietly(|| init(place));
+        let address: usize = place.expose_provenance();
+        let work = || panics::caught_quietly(|| init(ptr::with_exposed_provenance_mut(address)));
+        let ended: Result<(), Panic> = match value.len() > LARGE_VALUE_BYTES {
+            true => on_large_stack(value.len().saturating_mul(TIMES_ON_STACK), work),
+            false => work(),
+        };
         ptr::copy_nonoverlapping(place, value.as_mut_ptr(), value.len());
         alloc::dealloc(place, layout);
         ended
     }
+}
+
+/// An error too: the system has no room for such a stack.
+fn on_large_stack(stack_bytes: usize, work: impl FnOnce() -> Result<(), Panic> + Send) -> Result<(), Panic> {
+    let no_thread = |why: String| Panic { message: format!("no thread for it: {why}"), ..Panic::default() };
+    thread::scope(|scope| {
+        let thread = thread::Builder::new().stack_size(stack_bytes).spawn_scoped(scope, work).map_err(|why| no_thread(why.to_string()))?;
+        thread.join().unwrap_or_else(|_| Err(no_thread("it ended".into())))
+    })
 }
 
 /// Writes over data that other threads may be reading: each 8 bytes at once,

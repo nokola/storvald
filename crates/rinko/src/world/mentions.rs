@@ -12,7 +12,7 @@ use hir_ty::InferBodyId;
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::{DbInterner, GenericArgs, Ty, TyKind};
 use rustc_hash::FxHashSet;
-use rustc_type_ir::inherent::IntoKind;
+use rustc_type_ir::inherent::{BoundExistentialPredicates as _, IntoKind};
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 use smallvec::SmallVec;
 
@@ -133,7 +133,7 @@ impl<'db> World<'db> {
     pub fn names_live_type(&self, ty: Ty<'db>) -> bool {
         any_in(ty, &mut |part| match part.kind() {
             TyKind::Coroutine(..) => true,
-            TyKind::Dynamic(..) => self.principal(part).is_some_and(|of| self.is_live(of.def_id.0.krate(self.db))),
+            TyKind::Dynamic(bounds, _) => bounds.principal().is_some_and(|of| self.is_live(of.skip_binder().def_id.0.krate(self.db))),
             _ => self.is_live_adt(part),
         })
     }
