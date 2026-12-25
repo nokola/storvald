@@ -203,6 +203,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
 | RK24: The first start of a project takes minutes | P2 | <span style='color:red'>TODO</span> | DESIGN | "Starting…" for 10 minutes and more on a PC that has built nothing yet |
 | RK32: Storvald good enough to work in all day | P1 | <span style='color:red'>TODO</span> | DESIGN | The user works in VS Code |
+| RK33: The long checks run on GitHub once a week | P2 | <span style='color:red'>TODO</span> | DESIGN | A new Rust or a change of ours breaks other people's crates, and nobody looks |
 | RK31: More of other people's tests in Rinko, and quicker runs of ours | P2 | <span style='color:red'>TODO</span>, after RK32 | DESIGN | Code that Rinko runs wrong or not at all shows first in a person's app |
 | RK30: A first start that compiles nothing | P2 | <span style='color:orange'>LATER</span> | DESIGN | The first start on a PC takes 10 minutes and more, and needs a full Rust with its linker |
 | RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
@@ -1187,6 +1188,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   storvald with fixes and updates in its own UI quickly". So Storvald live in
   Storvald and its chat count most; CL75 (Remote Control) is the first thing found
   in the way.
+
+- P2 · <span style='color:red'>TODO</span> · **RK33: The long checks run on GitHub once a week.**
+  The user, 2026-12-25: "have GitHub run those once a week". Until now a person runs
+  them by hand: rustc's 2,537 programs, the crates' own tests, and Storvald's last 40
+  commits saved into a Storvald that runs live.
+  - One command each in the repository (w2 the first two, w1 the third), then one
+    workflow with a job each: once a week and by a button.
+  - What does not pass today is a list with reasons in the repository. A run is red
+    when something else fails, and when something of the list passes.
+  - The user's blog post on how Rinko is tested says that GitHub does this. Tell the
+    user when it is true.
 
 - P2 · <span style='color:red'>TODO</span> · **RK31: More of other people's tests in Rinko, and quicker runs of ours.**
   The user, 2026-12-25: "can we speed up the tests, so that we can iterate on
