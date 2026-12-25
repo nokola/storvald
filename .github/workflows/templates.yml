@@ -1,8 +1,8 @@
 # Builds and tests the TurboDot templates with the crates on crates.io, as each
 # new project does (templates/README.md).
 #
-# Needed at every push to them, and once a week: a crate they use may break them
-# with no change here.
+# Needed at every push to them, once our crates are published (publish.yml), and
+# once a week: a crate they use may break them with no change here.
 name: templates
 
 on:
@@ -11,6 +11,7 @@ on:
     paths: ["templates/**", "scripts/test-templates.sh", ".github/workflows/templates.yml"]
   schedule:
     - cron: "0 6 * * 1"
+  workflow_call:
   workflow_dispatch:
 
 jobs:

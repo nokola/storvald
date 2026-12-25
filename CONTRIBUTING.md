@@ -141,11 +141,11 @@ nothing.
 
 ### How do the crates get onto crates.io?
 
-Raise `version` in `Cargo.toml`, and where the crates name each other, and push
-to `main`. `.github/workflows/publish.yml` lists the crates whose version is new
-and waits for the tests. Then the reviewer of the environment `crates-io` presses
-**Review deployments** on the run's page. A version can't be changed or deleted
-once it is there.
+Run `python3 scripts/raise-version.py 0.7.2`, write what is new into
+`CHANGELOG.md`, and push to `main`. `.github/workflows/publish.yml` lists the
+crates whose version is new and waits for the tests. Then the reviewer of the
+environment `crates-io` presses **Review deployments** on the run's page. A
+version can't be changed or deleted once it is there.
 
 No key is kept: crates.io gives that one job a token for 30 minutes. For a new
 crate:

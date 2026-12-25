@@ -9,7 +9,7 @@
 # and runs on the PC of everyone who builds with it.
 #
 # No key is kept anywhere: crates.io gives a token for 30 minutes, to the job
-# `publish` of this file in this environment alone. So this file does nothing
+# `publish` of this file in this environment alone. So that job does nothing
 # else, and takes nothing from a cache.
 name: publish
 
@@ -86,3 +86,8 @@ jobs:
         env:
           CRATES: ${{ needs.look.outputs.crates }}
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
+
+  # A new project takes the crates from there at once.
+  templates:
+    needs: publish
+    uses: ./.github/workflows/templates.yml
