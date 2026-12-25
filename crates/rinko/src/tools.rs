@@ -1,13 +1,12 @@
 //! Runs cargo and rustc.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 
 use serde_json::Value;
 
@@ -139,17 +138,18 @@ pub fn run_telling(command: &mut Command, on_news: &dyn Fn(CargoNews<'_>)) -> Re
     command.env("CARGO_TERM_PROGRESS_WHEN", "always").env("CARGO_TERM_PROGRESS_WIDTH", "100");
     run_with(command, &|command| {
         let (mut child, polite) = Polite::start(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
-        let is_building: Cell<bool> = Cell::default();
-        let on_news = |news: CargoNews<'_>| {
-            is_building.set(is_building.get() || news.is_building());
-            // Not only once: on Linux what starts at that very moment can miss it.
-            if is_building.get() {
-                polite.iter().for_each(Polite::step_back);
-            }
-            on_news(news);
-        };
         let (mut stdout, mut stderr) = (child.stdout.take().expect("it is piped"), child.stderr.take().expect("it is piped"));
         std::thread::scope(|scope| {
+            let (builds, hears) = mpsc::channel::<()>();
+            if let Some(polite) = polite {
+                scope.spawn(move || polite.step_back_while(&hears));
+            }
+            let on_news = move |news: CargoNews<'_>| {
+                if news.is_building() {
+                    _ = builds.send(());
+                }
+                on_news(news);
+            };
             let printed = scope.spawn(move || {
                 let mut printed: Vec<u8> = Vec::new();
                 stdout.read_to_end(&mut printed).map(|_| printed)

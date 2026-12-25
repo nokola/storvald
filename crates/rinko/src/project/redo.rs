@@ -22,7 +22,8 @@ pub struct Redo {
     /// other way round: what calls one by this name.
     pub trait_names: FxHashSet<Symbol>,
     /// Functions that a new start makes in another way because of one that they
-    /// call (`callers`). Whoever has one of them copied in is one too.
+    /// call (`callers`), or because it is in another C library now. Whoever has
+    /// one of them copied in is one too.
     pub callers: FxHashSet<KeptInstance>,
 }
 

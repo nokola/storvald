@@ -17,15 +17,17 @@ Runs your project, and puts each save into it:
 - **Functions and types**: at once.
 - **A struct's fields**: each value keeps the fields whose names stay. New ones get `Default::default()`. Without that, or while a thread has such a value, the program starts again.
 - **A `.gogo` page of a TurboDot program**: what was typed, the scroll places and the rows stay in boxes that keep their names. In Storvald the page changes as you type.
-- **`main` before its loop, a `static`'s first value**: at the next start.
+- **A `static`'s first value**: at once, in place of the value it has.
+- **Code that ran once, such as `main` before its loop**: at the next start, and Rinko says so. A program without a window starts again by itself.
 - **`Cargo.toml`, a `build.rs`**: cargo runs while the program goes on. A package of your own joins it. For another version of a dependency, or other features, the program starts again.
+- **C code that your own `build.rs` compiles**: at once. Its `static` values start anew.
 - **An `async` function that waits**: goes on with the new code, or with its old code to its end when the change is in what it keeps.
 
 From its second start on, a program shows at once as it was, and what you changed since a few seconds later. The first mistake after that can take a few seconds to show, too.
 
 A save with a mistake waits, and the program runs on as it was. A `match` that leaves a case out runs until that case comes: Rinko names the case and the line. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
 
-Rinko runs code that rustc refuses for its borrows, so `cargo check` it. It can't run inline assembly, C code that your own `build.rs` links into the program (a DLL works), or on a phone.
+Rinko runs code that rustc refuses for its borrows, so `cargo check` it. It can't run inline assembly, or C code of your own package that calls a Rust function by its name: run such a program with `rinko run --no-reload`, or switch **Hot reload** off in Storvald. It runs nothing on a phone.
 
 Your own packages, those of the workspace and of `path` dependencies, take about twice as long as in a release, and up to ten times in a tight loop. One you rarely change can run at full speed:
 

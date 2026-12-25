@@ -48,7 +48,7 @@ impl LiveLine {
             (0, Stage::Ended(Some(0))) => says("ended"),
             (0, Stage::Ended(Some(code))) => warns(format!("ended with code {code}")),
             (0, Stage::Ended(None)) => warns("crashed"),
-            (0, Stage::Over) if said.has_run => says("ended"),
+            (0, Stage::Over) if said.has_run && said.trouble.is_none() => says("ended"),
             (0, Stage::Over) => warns("couldn't start"),
             (1, _) => warns("1 mistake"),
             (count, _) => warns(format!("{count} mistakes")),

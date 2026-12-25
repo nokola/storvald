@@ -15,10 +15,6 @@ default-members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui"
 [workspace.metadata.rinko]
 program = "storvald"
 
-# With changes of ours: crates/rinko/vendor/README.md.
-[patch.crates-io]
-ra_ap_hir_ty = { path = "crates/rinko/vendor/ra_ap_hir_ty" }
-
 [workspace.package]
 version = "0.7.1"
 edition = "2024"

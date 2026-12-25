@@ -78,6 +78,31 @@ impl LiveProgram {
     }
 }
 
+impl LiveProgram {
+    /// Whether a save of the file `key`, from the project's folder, shows only
+    /// after a build: it is source, or lies where source and what it takes in do.
+    ///
+    /// Needed because a program writes files beside its source too, and a save of
+    /// those is none of the person's.
+    pub fn is_made_of(&self, key: &str) -> bool {
+        let key: String = format!("/{key}");
+        if ["/target/", "/tests/", "/examples/", "/benches/", "/."].iter().any(|part| key.contains(part)) {
+            return false;
+        }
+        if key.ends_with(".gogo") {
+            return !self.shows_saved_pages();
+        }
+        key.ends_with(".rs") || key.ends_with("/Cargo.toml") || ["/src/", "/ui/", "/assets/"].iter().any(|part| key.contains(part))
+    }
+
+    /// Whether the program follows its pages' files itself, with TurboDot's feature
+    /// `hot-reload`.
+    fn shows_saved_pages(&self) -> bool {
+        let features = manifest_in(&self.folder).and_then(|manifest| manifest.get("dependencies")?.get("turbodot")?.get("features")?.as_array().cloned());
+        features.is_some_and(|features| features.iter().any(|feature| feature.as_str() == Some("hot-reload")))
+    }
+}
+
 /// A program cargo builds from a package, by its name and its first file.
 struct Built {
     name: String,
@@ -246,6 +271,21 @@ pub fn delete_downloaded(data: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Red when the pane asks for a press after a save that changes nothing in the
+    /// program, or after one of a build's own.
+    #[test]
+    fn a_program_is_made_of_its_source_and_what_lies_there() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("storvald_made_of_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = LiveProgram { folder: folder.clone(), name: "moon".to_string() };
+        let made_of = |keys: &[&str]| keys.iter().map(|key| program.is_made_of(key)).collect::<Vec<bool>>();
+        assert_eq!(made_of(&["src/main.rs", "crates/sky/src/lib.rs", "Cargo.toml", "assets/moon.png", "build.rs", "ui/menu.gogo"]), [true; 6]);
+        assert_eq!(made_of(&["README.md", "score.txt", "target/debug/build/moon/out/pages.rs", "tests/all.rs", ".storvald/run.txt", "Cargo.lock"]), [false; 6]);
+        std::fs::write(folder.join("Cargo.toml"), "[package]\nname = \"moon\"\n[dependencies]\nturbodot = { version = \"0.7\", features = [\"hot-reload\"] }\n").unwrap();
+        assert_eq!(made_of(&["ui/menu.gogo", "src/main.rs"]), [false, true], "it shows a saved page itself");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 
     /// A folder of its own for the test `name`, with `files`: a path and a text
     /// each.

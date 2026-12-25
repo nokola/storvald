@@ -40,11 +40,17 @@ impl Live {
 
     /// Starts it, and waits for nothing.
     pub fn begin(name: &str, source: &str, dependencies: &str) -> Live {
+        Live::begin_with(name, source, dependencies, |_| {})
+    }
+
+    /// `change`: what is other than `begin` has it.
+    pub fn begin_with(name: &str, source: &str, dependencies: &str, change: impl FnOnce(&mut Settings)) -> Live {
         let folder: PathBuf = folder_of(name);
         write_all(&folder, &[("Cargo.toml", &manifest(name, dependencies)), ("src/main.rs", source)]);
         let (asks, waiting) = mpsc::channel();
         let (to, news) = mpsc::channel();
-        let settings = Settings { options: options_of(&folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
+        let mut settings = Settings { options: options_of(&folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
+        change(&mut settings);
         let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
         Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
     }
@@ -91,6 +97,11 @@ impl Live {
         assert_eq!(self.source.matches(old).count(), 1, "`{old}`");
         self.source = self.source.replace(old, new);
         self.asks.send(Ask::SetText { file: self.folder.join("src/main.rs"), text: self.source.clone() }).unwrap();
+    }
+
+    /// What the session returns as it ends by itself.
+    pub fn code(&self) -> Result<i32, String> {
+        self.session.take().expect("it runs").join().expect("it does not panic")
     }
 
     pub fn until_changed(&self) {

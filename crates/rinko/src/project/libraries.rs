@@ -18,6 +18,7 @@ use rinko_player::libraries;
 use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 
+use super::c_code::{self, Parts};
 use super::metadata::Metadata;
 use super::mistakes::MistakeKind;
 use super::scripts::Script;
@@ -26,6 +27,8 @@ use crate::world::{Linked, LinkedAt, LinkedKind, World, linked_by, linked_in, st
 
 #[derive(Default)]
 pub struct Libraries {
+    /// Each crate with its package's folder.
+    packages: Vec<(Crate, PathBuf)>,
     /// What each crate's build script links it to.
     of_scripts: FxHashMap<Crate, Vec<Linked>>,
     /// Where the linker looks before it looks where the system has them.
@@ -34,10 +37,24 @@ pub struct Libraries {
     framework_folders: Vec<PathBuf>,
     /// Where else a program that `cargo run` starts finds its DLLs.
     program_folders: Vec<PathBuf>,
+    /// Where the libraries go that are made of C code.
+    made_folder: PathBuf,
     /// Those that were found. Not the others: a person can put a file there at
     /// any time.
     found: Mutex<FxHashMap<Linked, Arc<Library>>>,
     dlls: Mutex<FxHashMap<String, Name>>,
+    /// Those made of the C code in a package, by its folder.
+    made: Mutex<FxHashMap<PathBuf, MadeLibrary>>,
+}
+
+/// The library that is made of the C code in a package.
+#[derive(Clone, Default)]
+struct MadeLibrary {
+    /// With what is wrong: the last one that had nothing wrong.
+    file: Option<Name>,
+    wrong: Option<String>,
+    /// Whether a build script has run since.
+    is_old: bool,
 }
 
 /// What the linker finds for a name.
@@ -86,6 +103,7 @@ impl Libraries {
             if let Some(script) = scripts.get(&folder).filter(|script| !script.linked.is_empty()) {
                 libraries.of_scripts.insert(krate, script.linked.iter().map(|words| Linked::of_script(words)).collect());
             }
+            libraries.packages.push((krate, folder));
         }
         let named: BTreeSet<&String> = scripts.values().flat_map(|script| &script.link_folders).collect();
         for words in named {
@@ -101,7 +119,14 @@ impl Libraries {
         }
         let built: PathBuf = metadata.target_dir.join("debug");
         libraries.program_folders = vec![metadata.folder().to_path_buf(), built.join("deps"), built];
+        libraries.made_folder = metadata.rinko_folder().join("c");
         libraries
+    }
+
+    /// A build script ran: the files can be others now.
+    pub fn look_again(&mut self) {
+        self.found.get_mut().unwrap().clear();
+        self.made.get_mut().unwrap().values_mut().for_each(|made| made.is_old = true);
     }
 
     /// What code needs that calls these functions, or has the addresses of these
@@ -124,12 +149,18 @@ impl Libraries {
             for LinkedAt { linked, place } in linked {
                 let (text, kind): (String, MistakeKind) = match self.find(&linked, name) {
                     Found::Nothing => continue,
+                    Found::Code(_) if !world.is_live(krate) => continue,
                     Found::Load(files) => {
                         needed.files.extend(files);
                         continue;
                     }
                     Found::NoFile(file) => (no_library(&linked.name, &file), MistakeKind::Runs),
-                    Found::Code(file) => (in_static(name, &linked.name, &file), MistakeKind::Limit),
+                    Found::Code(file) => {
+                        let MadeLibrary { file: made, wrong, .. } = self.made_of(world, krate, &file);
+                        needed.files.extend(made);
+                        let Some(why) = wrong else { continue };
+                        (format!("`{name}`: its code in `{}` can't be loaded. {why}", file.display()), MistakeKind::Limit)
+                    }
                 };
                 if world.is_live(krate) {
                     needed.lacks.push(Lack { place, text, kind });
@@ -140,6 +171,47 @@ impl Libraries {
         needed.files.dedup();
         needed.lacks.dedup();
         needed
+    }
+
+    /// The library that is made of all C code a crate's package is linked to, for
+    /// its library and its programs: what one of them counts there the others can
+    /// read. `archive`: one that has to be in it.
+    fn made_of(&self, world: &World<'_>, krate: Crate, archive: &Path) -> MadeLibrary {
+        let is_of_windows = |file: &Path| folders_of_windows().iter().any(|folder| file.starts_with(folder));
+        if is_of_windows(archive) {
+            return MadeLibrary { wrong: Some("That file came with Microsoft's compiler".into()), ..MadeLibrary::default() };
+        }
+        let Some(package): Option<&PathBuf> = self.packages.iter().find(|(known, _)| *known == krate).map(|(_, folder)| folder) else { return MadeLibrary::default() };
+        // Held until the linker is done: the others need the same one.
+        let mut made = self.made.lock().unwrap();
+        let known: &mut MadeLibrary = made.entry(package.clone()).or_insert(MadeLibrary { is_old: true, ..MadeLibrary::default() });
+        if !known.is_old {
+            return known.clone();
+        }
+        let mut linked: Vec<&Linked> = Vec::new();
+        for (krate, _) in self.packages.iter().filter(|(_, folder)| folder == package) {
+            let all = linked_in(world.db, *krate).iter().map(|one| &one.linked).chain(self.of_scripts.get(krate).into_iter().flatten());
+            all.for_each(|one| if !linked.contains(&one) { linked.push(one) });
+        }
+        let with_file: Vec<(&Linked, Arc<Library>)> = linked.into_iter().filter_map(|linked| Some((linked, self.library(linked)?))).collect();
+        let (mut archives, mut others): (Vec<(&Path, &[u8])>, Vec<&Linked>) = (Vec::new(), Vec::new());
+        for (linked, library) in &with_file {
+            match &**library {
+                Library::Archive { file, bytes } if !is_of_windows(file) && !c_code::names_in(bytes).is_empty() => {
+                    if !archives.iter().any(|(known, _)| known == file) {
+                        archives.push((file, bytes));
+                    }
+                }
+                _ => others.push(linked),
+            }
+        }
+        let name = package.file_name().unwrap_or_default().to_string_lossy();
+        let parts = Parts { name: &name, archives, others, folders: &self.folders, framework_folders: &self.framework_folders };
+        *known = match parts.library_in(&self.made_folder) {
+            Ok(file) => MadeLibrary { file: Some(text_of(&file)), wrong: None, is_old: false },
+            Err(why) => MadeLibrary { file: known.file, wrong: Some(why), is_old: false },
+        };
+        known.clone()
     }
 
     fn find(&self, linked: &Linked, function: &str) -> Found {
@@ -250,12 +322,6 @@ fn no_library(name: &str, file: &str) -> String {
     format!("cannot find library `{name}`: there is no `{file}`. Your app panics when it calls a function of `{name}`")
 }
 
-/// Behind "Rinko can't run ".
-fn in_static(function: &str, library: &str, file: &Path) -> String {
-    let loaded: String = loaded_name(&Linked { name: library.to_string(), kind: LinkedKind::Any, is_file_name: false });
-    format!("`{function}`: its code is in `{}`. Rinko loads C code only from a library such as `{loaded}`", file.display())
-}
-
 /// What the file is called that a program loads.
 fn loaded_name(Linked { name, kind, is_file_name }: &Linked) -> String {
     match kind {
@@ -315,7 +381,9 @@ fn folders_of_windows() -> &'static [PathBuf] {
         #[cfg(not(windows))]
         let of_tool = None;
         // In Microsoft's own terminal they are set already.
-        of_tool.or_else(|| std::env::var_os("LIB")).iter().flat_map(std::env::split_paths).collect()
+        let folders = of_tool.or_else(|| std::env::var_os("LIB"));
+        // The list can end with a `;`.
+        folders.iter().flat_map(std::env::split_paths).filter(|folder| !folder.as_os_str().is_empty()).collect()
     })
 }
 
@@ -323,7 +391,10 @@ fn folders_of_windows() -> &'static [PathBuf] {
 fn folders_of_linux() -> impl Iterator<Item = PathBuf> {
     let triple: String = format!("{}-linux-gnu", std::env::consts::ARCH);
     let folders = [format!("/usr/local/lib/{triple}"), format!("/lib/{triple}"), format!("/usr/lib/{triple}")];
-    folders.into_iter().chain(["/usr/local/lib64", "/lib64", "/usr/lib64", "/usr/local/lib", "/lib", "/usr/lib"].map(String::from)).map(PathBuf::from)
+    let inside = |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.path());
+    // GCC's own, such as `libstdc++.so` for C++.
+    let of_gcc = inside("/usr/lib/gcc".into()).flat_map(inside);
+    folders.into_iter().chain(["/usr/local/lib64", "/lib64", "/usr/lib64", "/usr/local/lib", "/lib", "/usr/lib"].map(String::from)).map(PathBuf::from).chain(of_gcc)
 }
 
 /// The files, and `-lname`, in a text that stands in for a library on Linux:

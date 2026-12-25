@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use syntax::ast::{self, AstNode, HasArgList, HasAttrs, HasGenericParams, HasModuleItem, HasName};
+use syntax::ast::{self, AstNode, HasArgList, HasAttrs, HasGenericParams, HasModuleItem, HasName, HasVisibility};
 use syntax::{Edition, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 
 pub struct Edit {
@@ -49,7 +49,7 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("a module with another name", Work::another_name_of_a_module),
         ("no module", Work::no_module),
     ];
-    let kinds: [(&'static str, Kind<'_>); 23] = [
+    let kinds: [(&'static str, Kind<'_>); 26] = [
         ("a number", Work::another_number),
         ("a number", Work::another_number),
         ("a constant", Work::another_constant),
@@ -73,6 +73,9 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("an attribute", Work::another_attribute),
         ("a derive", Work::another_derive),
         ("no impl", Work::no_impl),
+        ("all names of a module", Work::all_names),
+        ("an alias", Work::another_alias),
+        ("a lifetime of a type", Work::another_lifetime),
     ];
     let chosen: usize = dice.below(kinds.len() + of_files.len());
     let (kind, (mut changes, files)): (&'static str, WithFiles) = match kinds.get(chosen) {
@@ -151,11 +154,60 @@ impl<'a> Work<'a> {
     }
 
     fn another_type(&self, dice: &mut Dice) -> Option<Vec<Change>> {
-        const WIDER: [(&str, &str); 8] = [("u8", "u16"), ("u16", "u32"), ("u32", "u64"), ("u64", "u8"), ("i32", "i64"), ("i64", "i16"), ("f32", "f64"), ("usize", "u32")];
         let fields = self.all::<ast::RecordField>().into_iter().filter_map(|(file, field)| Some((file, field.ty()?)));
-        let known: Vec<(usize, TextRange, &str)> = fields.filter_map(|(file, ty)| Some((file, ty.syntax().text_range(), WIDER.iter().find(|(old, _)| ty.syntax().text() == *old)?.1))).collect();
+        let known: Vec<(usize, TextRange, &str)> = fields.filter_map(|(file, ty)| Some((file, ty.syntax().text_range(), another_number_type(&ty)?))).collect();
         let (file, range, new) = *dice.pick(&known)?;
         Some(vec![(file, range, new.to_string())])
+    }
+
+    /// Another type behind a `type Number1 = u8;`, or a new one for the type of a
+    /// field.
+    fn another_alias(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let aliases = self.all::<ast::TypeAlias>().into_iter().filter_map(|(file, of)| Some((file, of.ty()?)));
+        let known: Vec<(usize, TextRange, &str)> = aliases.filter_map(|(file, ty)| Some((file, ty.syntax().text_range(), another_number_type(&ty)?))).collect();
+        if let Some((file, range, new)) = dice.pick(&known).copied()
+            && dice.below(3) > 0
+        {
+            return Some(vec![(file, range, new.to_string())]);
+        }
+        let is_at_the_top = |field: &ast::RecordField| !field.syntax().ancestors().any(|node| matches!(node.kind(), SyntaxKind::MODULE | SyntaxKind::FN));
+        let fields = self.all::<ast::RecordField>().into_iter().filter(|(_, field)| is_at_the_top(field)).filter_map(|(file, field)| Some((file, field.ty()?)));
+        let numbers: Vec<Of<ast::Type>> = fields.filter(|(_, ty)| another_number_type(ty).is_some()).collect();
+        let (file, ty) = dice.pick(&numbers)?;
+        let name: String = format!("Number{}", self.number);
+        let end = TextRange::empty(self.files[*file].syntax().text_range().end());
+        Some(vec![(*file, ty.syntax().text_range(), name.clone()), (*file, end, format!("\ntype {name} = {};\n", ty.syntax().text()))])
+    }
+
+    /// A type that has one now and is written without it elsewhere.
+    fn another_lifetime(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let structs = self.all::<ast::Struct>().into_iter().filter(|(_, one)| one.generic_param_list().is_none());
+        let structs: Vec<(usize, ast::Struct, ast::RecordFieldList)> = structs.filter_map(|(file, one)| Some((file, one.clone(), record_fields(&one)?))).collect();
+        let (file, of, list) = dice.pick(&structs)?;
+        let name: String = format!("added_{}", self.number);
+        let after_name = TextRange::empty(of.name()?.syntax().text_range().end());
+        let mut changes: Vec<Change> = vec![(*file, after_name, "<'a>".to_string()), (*file, before_any_field(list, dice), format!(" {name}: Option<&'a u8>,"))];
+        self.at_values_of(of, |file, at| changes.push((file, at, format!(" {name}: None,"))));
+        Some(changes)
+    }
+
+    /// `use sizes::*;` for `use sizes::{Pad, narrow};`, or one more.
+    fn all_names(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        if dice.below(3) == 0 {
+            let root: usize = self.root()?;
+            let modules: Vec<Of<ast::Module>> = self.all::<ast::Module>().into_iter().filter(|(file, module)| *file == root && module.syntax().parent().is_some_and(|around| around.kind() == SyntaxKind::SOURCE_FILE)).collect();
+            let name: String = dice.pick(&modules)?.1.name()?.text().to_string();
+            let start = TextRange::empty(self.files[root].items().next()?.syntax().text_range().start());
+            return Some(vec![(root, start, format!("use {name}::*; "))]);
+        }
+        let of_all = |tree: &ast::UseTree| {
+            let path: ast::Path = tree.path().filter(|_| tree.star_token().is_none())?;
+            let from: ast::Path = if tree.use_tree_list().is_some() { path } else { path.qualifier()? };
+            Some(format!("{}::*", from.syntax().text()))
+        };
+        let uses = self.all::<ast::Use>().into_iter().filter(|(_, of)| of.visibility().is_none()).filter_map(|(file, of)| Some((file, of.use_tree()?)));
+        let known: Vec<Change> = uses.filter_map(|(file, tree)| Some((file, tree.syntax().text_range(), of_all(&tree)?))).collect();
+        Some(vec![dice.pick(&known)?.clone()])
     }
 
     /// A new function, and a call of it. One with its name can have been there
@@ -340,20 +392,22 @@ impl<'a> Work<'a> {
         let structs: Vec<Of<ast::Struct>> = self.all::<ast::Struct>().into_iter().filter(|(_, one)| one.generic_param_list().is_none()).collect();
         let (file, of) = dice.pick(&structs)?;
         let name: String = of.name()?.text().to_string();
-        let text: String = match dice.below(3) {
+        let can_drop: bool = !of.attrs().any(|attr| attr.syntax().text().to_string().contains("Copy")) && !self.all::<ast::Impl>().iter().any(|(_, one)| one.syntax().text().to_string().starts_with(&format!("impl Drop for {name}")));
+        let text: String = match dice.below(if can_drop { 4 } else { 3 }) {
             0 => format!(" impl std::fmt::LowerHex for {name} {{ fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ f.write_str(\"hex\") }} }}"),
             1 => format!(" impl Iterator for {name} {{ type Item = u32; fn next(&mut self) -> Option<u32> {{ None }} }}"),
+            3 => format!(" impl Drop for {name} {{ fn drop(&mut self) {{ std::hint::black_box(3); }} }}"),
             _ => format!(" impl {name} {{ fn hit_{}(&self) -> u32 {{ 5 }} }}", self.number),
         };
         Some(vec![(*file, TextRange::empty(of.syntax().text_range().end()), text)])
     }
 
-    /// Without one that another edit added.
+    /// Without one that another edit added, or without the program's own `drop`.
     fn no_impl(&self, dice: &mut Dice) -> Option<Vec<Change>> {
-        let is_added = |of: &ast::Impl| ["LowerHex", "Iterator"].iter().any(|name| of.trait_().is_some_and(|given| given.syntax().text().to_string().ends_with(name)));
+        let is_added = |of: &ast::Impl| ["LowerHex", "Iterator", "Drop"].iter().any(|name| of.trait_().is_some_and(|given| given.syntax().text().to_string().ends_with(name)));
         let added: Vec<Of<ast::Impl>> = self.all::<ast::Impl>().into_iter().filter(|(_, of)| is_added(of)).collect();
         let (file, of) = dice.pick(&added)?;
-        Some(vec![(*file, of.syntax().text_range(), String::new())])
+        Some(vec![(*file, of.syntax().text_range(), its_lines(of.syntax()))])
     }
 
     /// A type has its own function where it had the trait's.
@@ -472,6 +526,11 @@ impl<'a> Work<'a> {
 }
 
 type Of<N> = (usize, N);
+
+fn another_number_type(ty: &ast::Type) -> Option<&'static str> {
+    const OTHER: [(&str, &str); 8] = [("u8", "u16"), ("u16", "u32"), ("u32", "u64"), ("u64", "u8"), ("i32", "i64"), ("i64", "i16"), ("f32", "f64"), ("usize", "u32")];
+    Some(OTHER.iter().find(|(old, _)| ty.syntax().text() == *old)?.1)
+}
 
 fn record_fields(of: &ast::Struct) -> Option<ast::RecordFieldList> {
     match of.field_list()? {

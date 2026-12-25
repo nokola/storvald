@@ -99,3 +99,51 @@ fn a_library_of_a_build_script_is_loaded_once_it_is_there() {
     assert_eq!(told(&project.live), []);
     project.live.until_printed("says = 7");
 }
+
+/// Compiles `src/counts.c`, and has the crate linked to it.
+const COMPILES_CODE: &str = "fn main() {\n    println!(\"cargo::rerun-if-changed=src/counts.c\");\n    cc::Build::new().file(\"src/counts.c\").compile(\"counts\");\n}\n";
+const CC: &str = "[build-dependencies]\ncc = \"1\"\n";
+
+/// Live code calls it through the crate, and by itself: also a function that no
+/// compiled code calls.
+#[test]
+fn live_code_calls_the_c_code_of_a_compiled_crate() {
+    const CODE: &str = "int counts_up(int from) {\n    return from + 1;\n}\n\nint counts_twice(int from) {\n    return from * 2;\n}\n";
+    const COUNTS: &str = "unsafe extern \"C\" {\n    safe fn counts_up(from: i32) -> i32;\n    pub safe fn counts_twice(from: i32) -> i32;\n}\n\npub fn up(from: i32) -> i32 {\n    counts_up(from)\n}\n";
+    let main: String = MAIN.replace("    0.0\n", "    f64::from(counts::up(1))\n");
+    let dependencies: &str = "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]\n";
+    let manifest: String = package("counts") + CC;
+    let project = Saved::start_with("live-c-code", &main, dependencies, &[("counts/Cargo.toml", &manifest), ("counts/build.rs", COMPILES_CODE), ("counts/src/counts.c", CODE), ("counts/src/lib.rs", COUNTS)]);
+    project.live.until_printed("says = 2");
+    project.replace("src/main.rs", "counts::up(1)", "counts::counts_twice(10)");
+    project.live.until_printed("says = 20");
+
+    project.replace("counts/src/counts.c", "from * 2", "from * 3");
+    let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. }));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
+    project.live.until_printed("says = 30");
+}
+
+/// Red when the program can't call it, when its library and its `main` count for
+/// themselves, or when it has to start again for a change of the C code.
+#[test]
+fn the_c_code_of_ones_own_package_changes_as_it_is_saved() {
+    const COUNTS: &str = "static int added;\n\nvoid counts_add(int more) {\n    added += more;\n}\n\nint counts_added(void) {\n    return added + 1;\n}\n";
+    const LIBRARY: &str = "unsafe extern \"C\" {\n    safe fn counts_add(more: i32);\n}\n\npub fn add() {\n    counts_add(1);\n}\n";
+    let main: String = MAIN.replace(NOTHING, "unsafe extern \"C\" {\n    safe fn counts_added() -> i32;\n}\n\nfn says() -> f64 {\n    if counts_added() < 5 {\n        live_own_c_code::add();\n    }\n    f64::from(counts_added())\n}");
+    let project = Saved::start_with("live-own-c-code", &main, &format!("\n{CC}"), &[("build.rs", COMPILES_CODE), ("src/counts.c", COUNTS), ("src/lib.rs", LIBRARY)]);
+    project.live.until_printed("says = 5");
+    project.replace("src/counts.c", "added + 1", "added + 20");
+    let news = project.live.until(TIME_TO_CHANGE, |news| matches!(news, News::Changed { .. } | News::StartsAgain { .. }));
+    assert!(matches!(news, News::Changed { .. }), "{news:?}");
+    project.live.until_printed("says = 20");
+
+    // The linker finds no function that is in the Rust code.
+    project.replace("src/counts.c", "int counts_added(void) {\n    return added", "int called_back(int);\n\nint counts_added(void) {\n    return called_back(added)");
+    let told: Vec<(u32, String, MistakeKind)> = told(&project.live);
+    let of_added = |(line, text, kind): &(u32, String, MistakeKind)| (*line, *kind) == (9, MistakeKind::Limit) && text.starts_with("`counts_added`: its code in `") && text.contains("called_back");
+    assert!(told.iter().any(of_added), "{told:?}");
+    // The program goes on with the code it had.
+    project.replace("src/main.rs", "f64::from(counts_added())", "f64::from(counts_added()) * 2.0");
+    project.live.until_printed("says = 40");
+}

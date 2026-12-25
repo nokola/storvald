@@ -15,7 +15,7 @@ use super::pass::{Pass, Passing};
 use super::pointer::Pointer;
 use super::spot::{Spot, SpotForm};
 use crate::refusal::Refusal;
-use crate::steps::{BlockId, DropWhat, End, FlagId, Operand, RETURNED, START, Step, StepKind, Value};
+use crate::steps::{BlockId, DropWhat, End, FlagId, Operand, RETURNED, START, Step, StepKind, Steps, Value};
 use crate::world::{Instance, TypeLayout, What};
 
 /// The ways through a function: in which order its blocks are made, and which
@@ -437,6 +437,21 @@ impl<'db> Maker<'_, 'db> {
         let is_live = |instance: &Instance<'db>| instance.what.body().is_some() && self.world.crate_of(instance).is_some_and(|krate| self.world.is_live(krate));
         is_live(&self.instance) || self.steps.scopes.iter().any(|scope| is_live(&scope.instance))
     }
+}
+
+/// Whether a way leads from the block back to it.
+pub fn is_in_loop(steps: &Steps<'_>, block: BlockId) -> bool {
+    let mut waiting: Vec<BlockId> = next_blocks(&steps.block(block).end);
+    let mut seen: Vec<bool> = vec![false; steps.blocks.len()];
+    while let Some(next) = waiting.pop() {
+        if next == block {
+            return true;
+        }
+        if !std::mem::replace(&mut seen[next.0 as usize], true) {
+            waiting.extend(next_blocks(&steps.block(next).end));
+        }
+    }
+    false
 }
 
 fn next_blocks(end: &End<'_>) -> Vec<BlockId> {

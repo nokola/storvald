@@ -219,8 +219,9 @@ fn main() {
 }
 "#;
 
-/// Red when a function is kept that another one's answer was good enough for
-/// (`vendor/README.md`): it goes on with the type from before the edit.
+/// Red with rust-analyzer's own crates in place of our fork's (`Cargo.toml`): a
+/// function is kept that another one's answer was good enough for, and goes on
+/// with the type from before the edit.
 #[test]
 fn every_function_knows_of_another_associated_type() {
     let mut live = Live::start("live-shapes", SHAPES);

@@ -71,6 +71,7 @@ mod gradient_repeat;
 mod handler_name;
 mod image_window;
 mod images_lint;
+mod imported_files;
 mod input_and_controls;
 mod input_editing;
 mod input_multiline;

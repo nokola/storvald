@@ -5,8 +5,8 @@ edition.workspace = true
 description = "Runs a Rust project as you save it: changed functions replace the old ones in the open program"
 license.workspace = true
 repository.workspace = true
-# It needs a changed crate (vendor/README.md), which a crate on crates.io cannot
-# bring.
+# Not yet: its package would miss files of the repository that it is built with,
+# such as the source of `rinko-player`.
 publish = false
 
 [dependencies]
@@ -14,18 +14,20 @@ rinko-player = { path = "../rinko-player" }
 rinko-talk = { path = "../rinko-talk", version = "0.7.1" }
 
 # rust-analyzer's crates: they read Rust and work out every type. They change
-# every week and promise nothing, so all of them stay at one version.
+# every week and promise nothing, so all of them stay at one version. Six are from
+# our fork of it: https://github.com/nokola/rust-analyzer/blob/rinko-0.373/RINKO.md
+# says what is different there, and how to take a newer rust-analyzer.
 base-db = { package = "ra_ap_base_db", version = "=0.0.373" }
 cfg = { package = "ra_ap_cfg", version = "=0.0.373" }
-hir = { package = "ra_ap_hir", version = "=0.0.373" }
+hir = { package = "rinko-rust-analyzer-hir", version = "=0.373.0" }
 hir-def = { package = "ra_ap_hir_def", version = "=0.0.373" }
 hir-expand = { package = "ra_ap_hir_expand", version = "=0.0.373" }
-hir-ide = { package = "ra_ap_hir-ide", version = "=0.0.373" }
-hir-ty = { package = "ra_ap_hir_ty", version = "=0.0.373" }
-ide-db = { package = "ra_ap_ide_db", version = "=0.0.373" }
-ide-diagnostics = { package = "ra_ap_ide_diagnostics", version = "=0.0.373" }
+hir-ide = { package = "rinko-rust-analyzer-hir-ide", version = "=0.373.0" }
+hir-ty = { package = "rinko-rust-analyzer-hir-ty", version = "=0.373.0" }
+ide-db = { package = "rinko-rust-analyzer-ide-db", version = "=0.373.0" }
+ide-diagnostics = { package = "rinko-rust-analyzer-ide-diagnostics", version = "=0.373.0" }
 intern = { package = "ra_ap_intern", version = "=0.0.373" }
-load-cargo = { package = "ra_ap_load-cargo", version = "=0.0.373" }
+load-cargo = { package = "rinko-rust-analyzer-load-cargo", version = "=0.373.0" }
 paths = { package = "ra_ap_paths", version = "=0.0.373" }
 proc-macro-api = { package = "ra_ap_proc_macro_api", version = "=0.0.373" }
 project-model = { package = "ra_ap_project_model", version = "=0.0.373" }
@@ -56,6 +58,7 @@ rustc-hash = "2"
 serde_json = "1"
 semver = "1.0.28"
 smallvec = "1"
+toml = "1.2.3"
 triomphe = "0.1.17"
 notify = "9.0.1"
 rustc_apfloat = "0.2.3"

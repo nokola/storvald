@@ -89,6 +89,7 @@ impl Sources {
             }
             said.push((file, Vec::new()));
             has_other_settings |= !script.has_same_settings(&before);
+            self.has_new_c_code |= !script.linked.is_empty();
             written.extend(script.new_texts());
             // The pictures of a page: the source that names them stays the same.
             self.new_bytes.extend(self.loaded.files.new_bytes(|file| files::is_in(file, &script.out_dir)));
@@ -97,6 +98,9 @@ impl Sources {
         }
         written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
         said.into_iter().for_each(|(file, mistakes)| self.take_wrong(&file, mistakes));
+        if self.has_new_c_code {
+            self.loaded.libraries.look_again();
+        }
         if has_other_settings { self.put_crates(&self.crates_read(), self.left_out.places()) } else { Ok(()) }
     }
 
@@ -169,6 +173,9 @@ impl Sources {
         if others.iter().any(|path| can_take_in(db, files, &self.prepared, path, &new)) {
             redo = Redo::everything();
         }
+        if std::mem::take(&mut self.has_new_c_code) {
+            redo.callers.extend(made.that_load());
+        }
         redo.add(self.reach_of(edited, deleted, &modules_before, made));
         redo
     }
@@ -219,7 +226,7 @@ impl Sources {
                 false => _ = self.syntax.insert(id, wrong),
             }
         }
-        if !is_known {
+        if !(is_known && found.add_users_of_aliases(db, live, files)) {
             return Redo::everything();
         }
         Reach { db, live, files, made, edited: edited_files, searched: &self.searched }.of(found)

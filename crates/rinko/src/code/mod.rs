@@ -45,8 +45,9 @@ use rinko_player::name::Name;
 
 use crate::refusal::Refusal;
 use crate::shorten::{self, Checks, MadeShort, Short, Shortener, Unrolled};
-use crate::steps::{Block, Built, End, Local, Span, Steps};
-use crate::world::{BodyKey, Instance, Reads, Signature, StartLine, TypeLayout, World};
+use crate::steps::{Block, BlockId, Built, Call, Callee, End, Local, Span, Steps};
+use crate::world::{BodyKey, Instance, Reads, Resolved, Signature, StartLine, TypeLayout, World};
+use body::is_in_loop;
 use lines::Lines;
 use maker::{Links, Maker};
 use pass::Passing;
@@ -101,6 +102,8 @@ pub struct Made<'db> {
     pub needs: Vec<Need<'db>>,
     pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
+    /// The functions it calls at one place alone, which is in no loop.
+    pub once: Vec<Instance<'db>>,
     /// The types of its values that name a type or a trait of the project.
     pub holds: Vec<Ty<'db>>,
     /// The functions whose code is in it too: an edit of one changes it.
@@ -253,5 +256,20 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
             holds.push(local.ty);
         }
     }
-    Ok(Made { function, data: links.data, needs: links.needs, foreign: links.foreign, boxed: links.boxed, holds, copied: Vec::new(), is_alone: false, starts })
+    let once: Vec<Instance<'db>> = called_once(steps, &links);
+    Ok(Made { function, data: links.data, needs: links.needs, foreign: links.foreign, boxed: links.boxed, once, holds, copied: Vec::new(), is_alone: false, starts })
+}
+
+fn called_once<'db>(steps: &Steps<'db>, links: &Links<'db>) -> Vec<Instance<'db>> {
+    let mut found: Vec<Instance<'db>> = Vec::new();
+    for (at, block) in steps.blocks.iter().enumerate() {
+        if let End::Call(Call { what: Callee::Known(resolved), .. }) = &block.end
+            && let Resolved::Made(instance) = &**resolved
+            && links.is_named_once(instance)
+            && !is_in_loop(steps, BlockId(at as u32))
+        {
+            found.push(*instance);
+        }
+    }
+    found
 }

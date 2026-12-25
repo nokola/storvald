@@ -7,7 +7,7 @@
 //! has to do with its type; another `#[derive]` reaches what calls its functions
 //! for the type; a static that starts with another value reaches what gets its
 //! own value from it; a new module reaches the code that names it (`reach`). Any
-//! other edit (a macro, another function of a trait) can reach anything.
+//! other edit, such as one of a macro, can reach anything.
 
 mod differences;
 mod hashes;
@@ -28,7 +28,7 @@ use syntax::ast::{self, AstNode, HasName, HasVisibility};
 use syntax::{NodeOrToken, SmolStr, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
 
 use hashes::{Declared, declared_in, hash_around, hash_of, hash_text, hash_token, hash_tokens};
-use imports::imported;
+use imports::{ALL, imported};
 use parts::{Part, derived, functions_of_derive, has_global_items, has_known_attributes, gives_more, is_in_trait, is_of_trait, is_only_named, is_plain_attribute, is_test, is_unknown_attribute, reaches_out, tokens_that_decide, unknown_attributes};
 
 pub use imports::{Taken, has_star, paths_with_star, taken};
@@ -52,7 +52,7 @@ pub struct Digest {
     blocks: Vec<BlockDigest>,
     /// All of these that can come and go.
     named: Vec<Named>,
-    /// What each name stands for that a plain `use` brings.
+    /// What each name stands for that a `use` brings.
     imports: FxHashSet<Import>,
     /// Every name outside of bodies and of those `use`s.
     names_outside: FxHashSet<String>,
@@ -64,6 +64,7 @@ pub struct Digest {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Import {
+    /// `ALL` of a `use …::*`.
     name: String,
     /// `std::fmt::Write`
     path: String,
@@ -178,6 +179,8 @@ struct TypeDigest {
     key: Key,
     /// All but the other parts.
     head: u64,
+    /// Whether its name is a value too: `struct Page;`, `struct Row(u32);`.
+    is_value: bool,
     visibility: u64,
     /// Of those that change nothing but the functions that the type has by a
     /// `#[derive]`, and what rust-analyzer calls them.
@@ -190,7 +193,7 @@ struct TypeDigest {
     is_in_macro: bool,
     /// Of an enum: their names.
     variants: BTreeSet<String>,
-    /// Of what is inside, and of a `#[repr]`.
+    /// Of what is inside, of a `#[repr]` and of its own parameters: `<T>`.
     all: u64,
 }
 
@@ -198,6 +201,8 @@ struct TypeDigest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AliasDigest {
     key: Key,
+    visibility: u64,
+    /// All but that.
     all: u64,
 }
 
@@ -227,6 +232,8 @@ pub struct These {
     /// Names that a `use` brings now and did not before, or the other way
     /// round: they stand for something else in this module.
     pub imports: BTreeSet<OtherImport>,
+    /// The same for a `use …::*`.
+    pub stars: BTreeSet<OtherStar>,
     /// Modules, types, aliases, traits and statics that are new or gone, or that
     /// others can take from here now and could not before.
     pub new_names: BTreeSet<String>,
@@ -246,8 +253,11 @@ pub struct These {
     pub types: Vec<usize>,
     /// The names of those types.
     pub type_names: BTreeSet<String>,
+    /// Each `type Rows = …;` that stands for another type.
+    pub aliases: BTreeSet<String>,
     pub derives: Vec<OtherDerives>,
-    /// New ones with an attribute that is a macro, or a word for a `#[derive]`.
+    /// New or different ones with an attribute that is a macro, or a word for a
+    /// `#[derive]`.
     pub types_to_ask_for: Vec<usize>,
     /// Variants that an enum has now and did not have before, or the other way
     /// round: the enum's name, and its own.
@@ -261,6 +271,17 @@ pub struct OtherImport {
     pub path: String,
     /// See `Import`. `new_names` has the name too then.
     pub is_given_on: bool,
+    /// See `Import`.
+    pub attributes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OtherStar {
+    /// `super::sizes`
+    pub path: String,
+    pub is_gone: bool,
+    /// See `Import`.
+    pub attributes: u64,
 }
 
 /// A type with another `#[derive]`, or with one at another place.
@@ -318,7 +339,9 @@ impl Digest {
                 let attributes: u64 = hash_of(|to| tokens_that_decide(of).for_each(|token| hash_token(&token, to)));
                 let is_given_on: bool = of.visibility().is_some();
                 let of_tree = |(name, path): (String, String)| Import { name, path, around, attributes, is_given_on };
-                digest.imports.extend(of.use_tree().into_iter().flat_map(|tree| imported(&tree, "")).map(of_tree));
+                let found: Vec<Import> = of.use_tree().into_iter().flat_map(|tree| imported(&tree, "")).map(of_tree).collect();
+                within.gives_more |= is_given_on && found.iter().any(|one| one.name == ALL);
+                digest.imports.extend(found);
                 walk.skip_subtree();
                 continue;
             }
@@ -347,7 +370,7 @@ impl Digest {
                     digest.functions.push(one);
                 }
                 Part::Type(ty) => digest.types.push(TypeDigest::of(&ty, key)),
-                Part::Alias(_) => digest.aliases.push(AliasDigest { all: hash_of(|to| hash_tokens(&node, None, to)), key }),
+                Part::Alias(of) => digest.aliases.push(AliasDigest::of(&of, key)),
                 Part::Block(_) | Part::Module(_) => {
                     let block: Option<Block> = if let Part::Block(block) = part { Some(block) } else { None };
                     around.push(Around { inside: hash_around(node.ancestors()), node, key, block, rest: FxHasher::default(), table: FxHasher::default(), reaches_out: false, gives_more: false });
@@ -490,6 +513,7 @@ impl TypeDigest {
         let [head, visibility, attributes, all] = &mut parts;
         for part in ty.syntax().children_with_tokens() {
             match part {
+                NodeOrToken::Token(token) if token.kind() == SyntaxKind::SEMICOLON => {}
                 NodeOrToken::Token(token) => hash_token(&token, head),
                 NodeOrToken::Node(node) => {
                     let attribute: Option<SmolStr> = ast::Attr::cast(node.clone()).and_then(|attr| attr.simple_name());
@@ -498,7 +522,7 @@ impl TypeDigest {
                         Some("repr") => &mut *all,
                         // `is_another` has the names of those that nobody knows.
                         Some(name) if is_plain_attribute(name) || is_unknown_attribute(name) => &mut *attributes,
-                        _ if inside.as_ref() == Some(&node) => &mut *all,
+                        _ if inside.as_ref() == Some(&node) || matches!(node.kind(), SyntaxKind::GENERIC_PARAM_LIST | SyntaxKind::WHERE_CLAUSE) => &mut *all,
                         _ if node.kind() == SyntaxKind::VISIBILITY => &mut *visibility,
                         // For a macro that reads it.
                         _ if node.kind() == SyntaxKind::DOC_COMMENT => &mut *attributes,
@@ -513,6 +537,7 @@ impl TypeDigest {
         TypeDigest {
             key,
             head,
+            is_value: matches!(ty, ast::Adt::Struct(_)) && inside.as_ref().is_none_or(|inside| inside.kind() == SyntaxKind::TUPLE_FIELD_LIST),
             visibility,
             attributes,
             derives: derived(ty.syntax()).collect(),
@@ -527,11 +552,19 @@ impl TypeDigest {
     fn is_another(&self, new: &TypeDigest) -> bool {
         // Nobody knows which functions a macro wrote that is not there any more.
         let has_lost_macro: bool = self.derives.difference(&new.derives).any(|name| functions_of_derive(name).is_none());
-        has_lost_macro || self.head != new.head || self.unknown != new.unknown || self.is_in_macro || new.is_in_macro
+        has_lost_macro || self.head != new.head || !self.unknown.is_subset(&new.unknown) || self.is_in_macro || new.is_in_macro
     }
 
     fn has_derive_macro(&self) -> bool {
         self.derives.iter().any(|name| functions_of_derive(name).is_none())
+    }
+}
+
+impl AliasDigest {
+    fn of(alias: &ast::TypeAlias, key: Key) -> AliasDigest {
+        let visibility: Option<SyntaxNode> = alias.visibility().map(|it| it.syntax().clone());
+        let all: u64 = hash_of(|to| hash_tokens(alias.syntax(), visibility.as_ref(), to));
+        AliasDigest { key, visibility: hash_of(|to| visibility.iter().for_each(|it| hash_tokens(it, None, to))), all }
     }
 }
 

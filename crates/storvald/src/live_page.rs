@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use crate::end_in_view::EndInView;
 use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_run::{Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
-use crate::live_words::{Words, built_ahead};
+use crate::live_words::{HotReload, Words, built_ahead, listed};
 use crate::needed::{self, Missing, Needed};
 use crate::pane_kind::LIVE_PATH;
 use crate::pick_tool::Picking;
@@ -77,6 +77,10 @@ struct Look {
     /// The program can't be shown here (`LiveRun::is_of_another_version`).
     is_of_another_version: bool,
     has_shown_itself: bool,
+    /// The side of its switch.
+    has_hot_reload: bool,
+    /// The program couldn't start with it, and may without.
+    may_start_without: bool,
     picks: LiveLook,
     missing: Missing,
 }
@@ -98,6 +102,8 @@ pub struct LivePage {
     waits_for_window: bool,
     /// It takes the keyboard once it is laid out.
     is_keyboard_due: bool,
+    /// `LiveRun::can_run` as of the last frame.
+    could_run: Option<bool>,
     /// When the person pressed "Run" last.
     ran_at: Option<Instant>,
     pick: LivePick,
@@ -112,7 +118,7 @@ pub struct LivePage {
 impl Look {
     /// The program is here and answers what is at a place of it.
     fn can_pick(&self) -> bool {
-        self.is_running && self.has_shown_itself && !self.is_of_another_version && self.place == Some(GuestPlace::Inside)
+        self.is_running && self.has_hot_reload && self.has_shown_itself && !self.is_of_another_version && self.place == Some(GuestPlace::Inside)
     }
 }
 
@@ -120,18 +126,23 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, could_run: None, ran_at: None, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
     }
 
     /// Gives the program the keyboard: its pane was picked. Where nothing of it
     /// runs, "Run" has it, for Enter.
     pub fn take_keyboard(&mut self, host: &mut Host<AppState>) {
-        let is_console: bool = self.look.is_some_and(|look| look.is_console);
-        host.focus(match self.run.borrow().can_run() {
-            false => NAMES.app.node(),
-            true if is_console => NAMES.run_or_stop,
-            true => NAMES.run,
-        });
+        host.focus(if self.run.borrow().can_run() { NAMES.run_or_stop } else { NAMES.app.node() });
+    }
+
+    /// Hands the keyboard from the program to "Run" as it ends, and back as it
+    /// starts. It stays where it is when the person writes elsewhere.
+    fn keyboard_follows(&mut self, host: &mut Host<AppState>) {
+        let can_run: bool = self.run.borrow().can_run();
+        let has_changed: bool = self.could_run.replace(can_run).is_some_and(|could| could != can_run);
+        if has_changed && (has_keyboard(host) || host.ui.input.focused() == Some(NAMES.run_or_stop)) {
+            self.take_keyboard(host);
+        }
     }
 
     fn run_or_stop(&mut self, host: &mut Host<AppState>) {
@@ -153,6 +164,17 @@ impl LivePage {
         self.take_keyboard(host);
     }
 
+    /// Runs the program without hot reload, now and from now on.
+    fn run_without_reload(&mut self, host: &mut Host<AppState>) {
+        self.set_hot_reload(host, false);
+        // One that got ready to run does so again by now.
+        if self.run.borrow().can_run() {
+            self.run(host);
+        } else {
+            self.take_keyboard(host);
+        }
+    }
+
     /// Opens a file of the project beside the program. `path`: as the project's
     /// page names it; `line`: 0 for the file alone.
     pub fn go_to(&mut self, host: &mut Host<AppState>, path: String, line: u32) {
@@ -169,10 +191,27 @@ impl LivePage {
         }
     }
 
+    /// The tests go with the program's hot reload: Rinko makes the code of both.
+    fn show_tests_if_picked(&self, host: &mut Host<AppState>) {
+        let has_hot_reload: bool = host.app.settings.has_hot_reload(&self.run.borrow().project);
+        self.show_tests(host, host.app.settings.live.shows_tests && has_hot_reload);
+    }
+
+    /// Has the program run with hot reload from now on, or without.
+    fn set_hot_reload(&mut self, host: &mut Host<AppState>, is_on: bool) {
+        let project: PathBuf = self.run.borrow().project.clone();
+        // One that can't be written is kept for this run of Storvald alone.
+        if let Err(why) = host.app.set_hot_reload(&project, is_on) {
+            log::warn!("STORVALD_SETTINGS not written: {why}");
+        }
+        self.show_tests_if_picked(host);
+    }
+
     /// Shows what is new in the run.
     fn follow(&mut self, host: &mut Host<AppState>) {
         let run = self.run.borrow();
         let may_show_itself: bool = run.may_show_itself();
+        let may_start_without: bool = run.may_start_without_reload();
         let said = run.said();
         // One that has just started again, or was stopped, is what it was
         // before.
@@ -182,9 +221,9 @@ impl LivePage {
         let is_of_another_version: bool = run.is_of_another_version();
         // One that never ran has nothing to show: `trouble` says why.
         let has_output: bool = said.has_run || said.trouble.is_none() || said.lines.iter().any(|line| !line.is_empty());
-        let is_console: bool = is_ready && has_output && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
+        let is_console: bool = is_ready && has_output && !may_start_without && !run.has_shown_itself() && !is_of_another_version && (was_console || !is_undecided);
         self.waits_for_window = may_show_itself && !is_console && !is_of_another_version;
-        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), picks: host.app.settings.live, missing: host.app.missing };
+        let look: Look = Look { version: said.version - said.answer_count, is_running: said.stage == Stage::Runs && !said.is_stopped, is_asleep: run.is_asleep(), built_ahead: if run.is_asleep() { host.app.quiet_build(&run.project).and_then(QuietBuild::progress) } else { None }, place: run.place(), is_console, is_of_another_version, has_shown_itself: run.has_shown_itself(), has_hot_reload: host.app.settings.has_hot_reload(&run.project), may_start_without, picks: host.app.settings.live, missing: host.app.missing };
         let is_news: bool = self.look != Some(look);
         if is_news {
             self.look = Some(look);
@@ -210,6 +249,9 @@ impl LivePage {
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
         self.log_end.keep_of_new_text(host.ui, NAMES.build_log, is_news);
+        drop(said);
+        drop(run);
+        self.keyboard_follows(host);
     }
 
     /// Whether the program can be picked in now.
@@ -346,7 +388,12 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     let is_in_own_window: bool = place == Some(GuestPlace::InOwnWindow);
     let runs: bool = said.stage == Stage::Runs && !said.is_stopped;
 
-    let words: Words = if is_asleep { Words::before_first_run() } else { Words::of(said, place) };
+    let hot_reload: HotReload = match (look.has_hot_reload, look.may_start_without) {
+        (false, _) => HotReload::Off,
+        (true, true) => HotReload::Fails,
+        (true, false) => HotReload::On,
+    };
+    let words: Words = if is_asleep { Words::before_first_run(hot_reload) } else { Words::of(said, place, hot_reload) };
     show_words(host, &words, said, is_console);
     let ahead: String = look.built_ahead.map(built_ahead).unwrap_or_default();
     host.ui.set_text(NAMES.ahead, &ahead);
@@ -356,7 +403,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
         (NAMES.own_window, !runs || !matches!(place, Some(GuestPlace::Inside | GuestPlace::InOwnWindow))),
         // It shows whatever the button says.
         (NAMES.output, is_console || is_asleep),
-        (NAMES.tests, is_asleep),
+        (NAMES.tests, is_asleep || !look.has_hot_reload),
         (NAMES.pick, !look.can_pick()),
     ];
     let of_screen = NAMES.orientation.radios().iter().map(|radio| (*radio, picks.size == PreviewSize::Fill));
@@ -366,6 +413,8 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.runtime.pick(NAMES.size, Size::from(picks.size));
     host.ui.runtime.pick(NAMES.orientation, Orientation::from(picks.orientation));
     host.ui.set_checked(NAMES.output, picks.shows_output);
+    host.ui.set_checked(NAMES.hot_reload.root, look.has_hot_reload);
+    host.ui.set_visible(NAMES.run_without, hot_reload == HotReload::Fails && !is_asleep);
     host.ui.set_visible(NAMES.pick, look.has_shown_itself && !is_of_another_version);
 
     let why_again: String = said.started_again.as_ref().filter(|_| runs).map(start_in_markdown).unwrap_or_default();
@@ -389,9 +438,11 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
     host.ui.set_visible(NAMES.note, !note.is_empty());
 
     show_lines(host, NAMES.printed, &said.lines);
-    let shows_printed: bool = (is_console || picks.shows_output) && !is_asleep;
-    let shows_tests: bool = picks.shows_tests && !is_asleep;
-    host.ui.set_checked(NAMES.tests, picks.shows_tests);
+    // Rinko's last words, where they are all there is to say why.
+    let says_why: bool = look.may_start_without && said.trouble.is_none() && said.mistakes.is_empty() && !said.lines.is_empty();
+    let shows_printed: bool = (is_console || says_why || picks.shows_output) && !is_asleep;
+    let shows_tests: bool = picks.shows_tests && look.has_hot_reload && !is_asleep;
+    host.ui.set_checked(NAMES.tests, picks.shows_tests && look.has_hot_reload);
     for (node, shows) in [(NAMES.printed, shows_printed), (NAMES.tests_edge, shows_printed && shows_tests), (NAMES.tests_page.node(), shows_tests), (NAMES.under, shows_printed || shows_tests)] {
         host.ui.set_visible(node, shows);
     }
@@ -402,7 +453,7 @@ fn show(host: &mut Host<AppState>, said: &Said, look: &Look) {
 /// Shows what the run says, and how far a start is, over what cargo writes
 /// meanwhile.
 fn show_words(host: &mut Host<AppState>, words: &Words, said: &Said, is_console: bool) {
-    let Words { title, can_run, note, step, waits, aside } = words;
+    let Words { title, can_run, note, step, waits, again, aside } = words;
     let line: String = if is_console { words.as_line() } else { String::new() };
     let in_places: [(NodeId, &str); 6] = [(NAMES.now, aside), (NAMES.message_title, title), (NAMES.message_note, note), (NAMES.step, step), (NAMES.waits, waits), (NAMES.output_message, &line)];
     for (node, words) in in_places {
@@ -410,7 +461,11 @@ fn show_words(host: &mut Host<AppState>, words: &Words, said: &Said, is_console:
         host.ui.set_visible(node, !words.is_empty());
     }
     host.ui.set_visible(NAMES.message, *can_run || !title.is_empty());
-    host.ui.set_visible(NAMES.run, *can_run);
+    host.ui.set_visible(NAMES.how_to_run, *can_run);
+    host.ui.set_text(NAMES.run_again_text, again);
+    host.ui.set_text(NAMES.output_run_again, again);
+    host.ui.set_visible(NAMES.run_again, !again.is_empty() && !is_console);
+    host.ui.set_visible(NAMES.output_again, !again.is_empty() && is_console);
     host.ui.set_text(NAMES.run_or_stop_text, if *can_run { "Run" } else { "Stop" });
     host.ui.set_visible(NAMES.run_sign, *can_run);
     host.ui.set_visible(NAMES.stop_sign, !can_run);
@@ -435,19 +490,12 @@ fn show_lines(host: &mut Host<AppState>, node: NodeId, lines: &VecDeque<String>)
 /// Why the program started again, for the person who wonders where what they
 /// did in it is.
 fn start_in_markdown(started_again: &StartedAgain) -> String {
-    /// A type that many others hold changes them all.
-    const NAMED: usize = 3;
     let StartedAgain { changed, why } = started_again;
-    let mut names: Vec<String> = changed.iter().take(NAMED).map(|name| format!("`{name}`")).collect();
-    if changed.len() > NAMED {
-        names.push(format!("{} more", changed.len() - NAMED));
+    let why: String = escaped(why.trim_end_matches('.'));
+    match listed(changed) {
+        None => format!("App restarted because {why}."),
+        Some(types) => format!("App restarted because {types} changed and Rinko couldn't keep the app's values: {why}."),
     }
-    let types: String = match names.split_last() {
-        None => return format!("App restarted because {}.", escaped(why.trim_end_matches('.'))),
-        Some((only, [])) => only.clone(),
-        Some((last, others)) => format!("{} and {last}", others.join(", ")),
-    };
-    format!("App restarted because {types} changed and Rinko couldn't keep the app's values: {}.", escaped(why.trim_end_matches('.')))
 }
 
 /// A file Rinko names, as the page of the project in the folder `project` names
@@ -520,9 +568,7 @@ impl Page<AppState> for LivePage {
         // As the title over them.
         host.ui.runtime.set_prop(NAMES.needed.says, prop::HORIZONTAL_ALIGNMENT, Halign::Center);
         host.ui.runtime.set_prop(NAMES.needed.buttons, prop::HALIGN, Halign::Center);
-        if host.app.settings.live.shows_tests {
-            self.show_tests(host, true);
-        }
+        self.show_tests_if_picked(host);
         self.follow(host);
     }
 
@@ -586,10 +632,12 @@ impl Page<AppState> for LivePage {
                 self.size_app(host);
             }
             Handler::WindowPressed => self.run.borrow_mut().change_window(),
-            Handler::RunPressed => self.run(host),
+            Handler::RunAgainPressed => self.run(host),
             Handler::RunOrStopPressed => self.run_or_stop(host),
             Handler::NeededGot => needed::get(host, &[Needed::Rust]),
             Handler::NeededLookedFor => host.app.look_for_needed(true),
+            Handler::HotReloadChanged(is_on) => self.set_hot_reload(host, is_on),
+            Handler::RunWithoutPressed => self.run_without_reload(host),
             Handler::OutputToggled(is_on) => LivePage::keep_pick(host, |picks| picks.shows_output = is_on),
             Handler::TestsToggled(is_on) => {
                 LivePage::keep_pick(host, |picks| picks.shows_tests = is_on);

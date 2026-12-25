@@ -97,8 +97,8 @@ fn a_lock_that_does_not_fit_stays_as_it_is() {
     assert!(files_in(&folder) == before);
 }
 
-/// Says how low the priority of a build script is, and then ten times a second
-/// that it runs, for two minutes.
+/// Says ten times a second that a build script runs, and how low its priority is,
+/// for two minutes.
 const SLOW_SCRIPT: &str = r#"
 #[cfg(windows)]
 fn priority() -> String {
@@ -116,9 +116,9 @@ fn priority() -> String {
 }
 
 fn main() {
-    std::fs::write(format!("{FILE}.priority"), priority()).unwrap();
     for beat in 0..BEATS {
         std::fs::write(FILE, beat.to_string()).unwrap();
+        std::fs::write(format!("{FILE}.priority"), priority()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
@@ -147,18 +147,19 @@ const LOW: &str = if cfg!(windows) { "16384" } else { "19" };
 #[test]
 fn nothing_goes_on_when_it_ends() {
     let folder: PathBuf = project_in("build-ends", &format!("slow = {{ path = \"slow\" }}\n{DEPENDENCIES}"), &[("build.rs", SCRIPT), ("src/main.rs", PROGRAM)]);
-    let beats: PathBuf = folder.join("target/beats.txt");
+    let [beats, priority]: [PathBuf; 2] = ["target/beats.txt", "target/beats.txt.priority"].map(|file| folder.join(file));
     std::fs::create_dir_all(folder.join("target")).unwrap();
     crate_in(&folder, "slow", &[("build.rs", &format!("const FILE: &str = {beats:?};\nconst BEATS: u32 = {BEATS};\n{SLOW_SCRIPT}")), ("src/lib.rs", "")]);
     for name in ["a word", "the end of its input", "killed"] {
         _ = std::fs::remove_file(&beats);
+        _ = std::fs::remove_file(&priority);
         let mut build: Child = rinko("build", &folder).stdout(Stdio::null()).spawn().unwrap();
-        // On a busy computer it can take many minutes to get that far.
-        while !beats.exists() {
-            assert!(build.try_wait().unwrap().is_none(), "{name}: the build script did not run");
+        // On a busy computer it can take many minutes to get that far. The script
+        // can start a moment before cargo lets others go first.
+        while !std::fs::read_to_string(&priority).is_ok_and(|now| now == LOW) {
+            assert!(build.try_wait().unwrap().is_none(), "{name}: the build script never let others go first, if it ran at all");
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(std::fs::read_to_string(folder.join("target/beats.txt.priority")).unwrap(), LOW);
         match name {
             "a word" => writeln!(build.stdin.as_mut().unwrap(), "\"quit\"").unwrap(),
             "killed" => build.kill().unwrap(),

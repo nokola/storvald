@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::features;
 use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id, text};
 use super::manifest;
+use super::own_tables::OwnTables;
 use super::quick::Quick;
 use super::targets::{self, RootCrate};
 use crate::build_folder::{BuildFolder, BuildNews};
@@ -87,6 +88,7 @@ pub struct Metadata {
     /// Every call of cargo gets them.
     pub wanted_features: Vec<String>,
     pub quick: Quick,
+    pub own_tables: OwnTables,
     /// Every package's folder, by cargo's id for it.
     pub folders: FxHashMap<String, PathBuf>,
     /// What each live package's code may name, by its folder: not what only
@@ -209,6 +211,7 @@ impl Metadata {
         let workspace_root: PathBuf = PathBuf::from(text(&json["workspace_root"]));
         let rust: String = tools::rustc_version(&options.folder)?;
         let folder_of = |id: &str| packages[id].folder.clone();
+        let own_tables = OwnTables::of(&workspace_root, &options.folder);
         let uses_of = |id: &str| graph.dependencies(id).into_iter().map(|one| Use { name: one.name, folder: folder_of(one.id), is_for_tests: one.is_for_tests }).collect();
         Ok(Metadata {
             purpose,
@@ -217,7 +220,8 @@ impl Metadata {
             packages: roots.iter().map(|root| text(&packages[root].value["name"])).collect(),
             programs,
             wanted_features,
-            quick: Quick::of(&graph, &live),
+            quick: Quick::of(&graph, &live, &own_tables),
+            own_tables,
             folders: packages.iter().map(|(id, package)| (id.to_string(), package.folder.clone())).collect(),
             uses: live.iter().map(|id| (folder_of(id), uses_of(id))).collect(),
             described: packages.values().map(|package| (package.folder.clone(), package.value.clone())).collect(),

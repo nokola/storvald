@@ -864,7 +864,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       ended some seconds later. MENDED 2026-12-24 (w4): the app starts again and
       says why. With no such thread the values stay.
   36. A project whose own `build.rs` compiles C code (`cc`): the app panicked at
-      the first call of a C function. Mended by w4, for the next group: Rinko has
+      the first call of a C function. MENDED 2026-12-24 (w4): Rinko has
       the system's linker make a library of it, which the app loads. That a saved
       `.c` file shows in the running app comes with it, about 25 lines of 280. The
       user, 2026-12-24: "why C hot reload? was this a target?" Answered: no, the
@@ -876,6 +876,40 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       of item.
   39. A picture saved while cargo runs the build scripts shows at the next save
       only. Read in the code, not tried. TODO (w3).
+  40. Two crates of a project give one dependency two names (`rand8 = { package =
+      "rand" }`): cargo refuses the player, "depends on crate … multiple times with
+      different names", and nothing runs live. Mended by w1, for the next group.
+      Storvald itself is not hit: it runs live without its own Rinko.
+  41. A program that ends quickly, such as a command-line tool, and that was
+      changed while Rinko was off, runs its old code at each `rinko run`: it ends
+      before the project is read, and Rinko with it. P1, in work (w5).
+  42. One function that Rinko can't make (inline assembly) ends the whole program,
+      even when nothing calls it: "App couldn't load your change: there is no live
+      function …". In work (w5).
+  43. A project with a table of its own for one of its packages, such as
+      `[profile.dev.package.sqlx-macros] opt-level = 3`: "multiple package
+      overrides in profile `dev`", and nothing runs live. Storvald itself was hit
+      since `f902effd` (`[profile.dev.package.rinko]`). MENDED 2026-12-24 (w1,
+      `project/own_tables.rs`): Rinko's settings go into the person's own table.
+  44. An app with a window: a change in a loop of a thread (music, network), or in
+      what a `LazyLock` or `thread_local!` made its value from, doesn't show, and
+      nothing says so. The button **Run again to see your change in …** fits
+      (item 30). In work (w4).
+  45. DECIDED by Claude 2026-12-24, for review: another first value of a `static`
+      shows at once, in place of the value it has. A changed C file gives the C
+      code's own `static` values their first values again. LATER: a DLL that is
+      built again is loaded only at the next start; `-L` and `-l` from `RUSTFLAGS`
+      are not read.
+  46. Edits in a person's own app that still make every function again: 13 of 45
+      kinds tried (w1, 2026-12-24). In work, the frequent ones: `#![allow(…)]` at
+      the top of a file, one more in a list `static NAMES: [&str; 2]`, a constant
+      that is a length in a type, a `#[serde(…)]` or a derive taken away. Left as
+      they are: a second `impl` before the first one, a new `macro_rules!` or
+      `thread_local!`, a trait that asks for another one, `pub use shapes::*` in a
+      prelude. In a small app all of it takes 70 to 110 ms of the processor.
+  47. After a second start, a new `use …::*` of a crate that was left out: the
+      pane said it reads more crates, and the change never came. Found by w3 before
+      it was pushed, and mended.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -931,7 +965,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      out itself: 33 of the 51 s of a new project go into the names of 287
      crates. About 74 -> 40 s to the first picture on a full PC. A wrong guess
      costs time and makes no mistake: Rinko finds what a crate left out is
-     needed for. In work (w3).
+     needed for. Ready (w3), in the group after the next: 22 to 24 s of the
+     processor in place of 40 for the template, 1.5 GB in place of 3.1. Claude's
+     decision, for review: in return an edit in the first seconds of a new
+     project waits once while the crates left out are read, 5.7 s for the
+     template; the pane says so, and later edits take 9 to 11 ms.
   9. For 6, Rinko's half: a command that builds the crates and the player, with
      a low priority, and stops there. SHIPPED (2026-12-24): `rinko build`. All
      built already: 0.3 s of the processor, and no word. It ends with who
@@ -1111,6 +1149,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Checks: a press on the line starts no Rinko; Enter in the opened tab does; the
     button in each state; a double click; a tab that comes back when Storvald opens
     again looks the same as one that was just opened.
+  - The user, 2026-12-24, after trying it: "Run/stop feel right and tests feel ok.
+    Change the run icon to be green, like the Run live and stop to be red hollow
+    square (no need for big red rect.  App stopped > Run -> instead of having the
+    button, say Select >Run to start, so that users learn to use the top-left
+    button".
+    - So the middle has no **Run** any more, in none of its states: "Select ▶ Run
+      to start", with the green sign in the text. After an end it stands under the
+      title: "App stopped", "App ended with code 3". Enter still starts: the
+      keyboard is on the tools' button.
+    - Claude's decision, for review: two buttons outside the tools stay, because
+      the tools have none that does the same: **Run without hot reload** after a
+      start that failed, and **Run again to see your changes** while the app runs.
+    - Built 2026-12-24 (w7), with RK28.
   - SHIPPED 2026-12-24, all but decision 3's button **Run again to see your
     changes**: that comes with RK28 and with the change of `main` (RK23, item 30),
     which are what shows it.
@@ -1135,7 +1186,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     project's name stays what it is: the person's own command in a terminal.
   - Checks: a project with TurboDot 0.7.0, code Rinko can't run, and a project
     with a mistake; the switch after Storvald was opened again.
-  - In work (w7).
+  - Built 2026-12-24 (w7), in the group after the one under test. Tried with the
+    app template and with an app of TurboDot 0.7.0: it runs, and "Run again" keeps
+    what the app itself saves.
+  - More decisions, for review:
+    1. The switch starts nothing where nothing runs: it counts at the next **Run**.
+       While an app runs it starts the app again at once.
+    2. Beside the tools stands "Hot reload is off".
+    3. The keyboard goes from the app to **Run** as the app ends, and back as it
+       starts. It stays where it is when the person writes elsewhere. So an Enter
+       held down as the app ends can start it again.
+    4. With a mistake in the Rust and hot reload off: "App couldn't start", "Fix the
+       mistakes first."
+  - Known: an app without a window, or of a TurboDot before 0.7.1, ends without
+    time to save. **Stop**, a change, and **Run** within the 3 s that an app may
+    take to save: Windows can refuse cargo the program's file; **Run** once more
+    helps. Read in the code, not seen.
 
 - P2 · <span style='color:red'>TODO</span> · **RK27: `rinko` is on crates.io, for others to use.**
   The user, 2026-12-24: "Lets have rinko crate published, option 2. And use our
@@ -1192,6 +1258,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     The fork is set up the same day by the user: `rinko-0.373` is its default
     branch, the environment `crates-io` has a reviewer, and each of the seven has
     its trusted publisher. Rinko's whole tests pass with the seven from crates.io.
+  - 2026-12-24 (w6): the package of `rinko` is ready
+    (`target/w6/send/rk27_package*.patch`), not laid in. `cargo install` of it runs
+    a project live with nothing of this repository in reach; `rinko-player` 0.1.3
+    hands out its own source. Then, with the next version: the user publishes
+    `rinko-player`, `rinko-talk` and `rinko` once by hand from a fresh clone, adds
+    the two trusted publishers, and starts the workflow `publish` for the rest.
   - In work (w6).
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
@@ -1368,6 +1440,20 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     longest functions after 23 are one plain `match` each.
   - Check: all tests of `crates/rinko`, and `rinko-check` over rustc's own
     programs: each program ends as it did before.
+  - 2026-12-24 (w5), in the group after the next: items 2, 3 and 7, and the
+    `Scope` half of 13 (a copied function is `Copied`). The machine code of 95
+    programs is the same before and after. Item 27 is a script that moves
+    functions out of `session/mod.rs`, run once w4, w6 and w7 are in.
+  - Found on the way (w5): the same live code runs 1.2 to 1.7 times faster when
+    the other half of its core sleeps. Where code lies makes no difference (16
+    alignments, near and far). Compare speed tables only from the same moment, or
+    on a resting PC. Live to release there: `game` 1.0, `bodies` 1.6, `words` and
+    `sorting` 1.9; best of many for the others: `text` 1.2, `shapes` 1.3, `grid`
+    2.6, `chain` 0.2. TODO: `tests/speed` times both in turn and says how busy the
+    PC was.
+  - A gain that is left (w2): a check of an index that has passed already on the
+    same way is made again: of the 67 instructions in the inner loop of `bodies`
+    about 20 do nothing new.
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust

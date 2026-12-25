@@ -118,12 +118,20 @@ impl Link {
         self.news.lock().unwrap()
     }
 
+    /// Has the program inside end as `end` does. The guest goes on, and another
+    /// program of it can come inside.
+    ///
+    /// Returns whether one was there to hear it.
+    pub(super) fn end_program(&self) -> bool {
+        self.connection.lock().unwrap().as_ref().is_some_and(|connection| connection.shutdown(Shutdown::Write).is_ok())
+    }
+
     /// Ends the guest: the program inside hears the end of the connection as the
     /// end of this program, and has its time to save. Then its process is
     /// killed, if it goes on.
     pub(super) fn end(self: &Arc<Link>) {
         self.is_dropped.store(true, Ordering::Relaxed);
-        let is_told: bool = self.connection.lock().unwrap().as_ref().is_some_and(|connection| connection.shutdown(Shutdown::Write).is_ok());
+        let is_told: bool = self.end_program();
         if !is_told {
             self.process.lock().unwrap().kill();
         }

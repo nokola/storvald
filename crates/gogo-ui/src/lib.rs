@@ -19,6 +19,7 @@ pub mod anim;
 pub mod ast;
 pub mod atlas;
 pub mod blocks;
+mod build_files;
 pub(crate) mod document;
 pub mod syntax;
 pub mod choice;
@@ -112,8 +113,11 @@ pub use written::{ColorNames, LeadsTo, NameInText, WrittenNames, name_in_line};
 pub use gogo_edit::find_any_case;
 pub use widget::{Rows, Signals, Widget, WidgetCx, WidgetEvent, WidgetSet, WidgetShape};
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use build_files::{Fences, ImportedFiles, Texts, plain_path};
+pub use build_files::write_if_other;
 use kept_numbers::{Kept, KeptPage, numbers_text};
 
 /// Compiles one `.gogo` file; `uses` paths resolve relative to it.
@@ -134,8 +138,9 @@ pub fn compile_file(path: &Path) -> Result<Compiled, String> {
 /// the case worth a shout (a dead file, or a new page whose root line
 /// is wrong — the build would otherwise drop that page with a green
 /// result).
-fn used_files(dir: &Path) -> Vec<PathBuf> {
-    let mut used = Vec::new();
+fn used_files(dir: &Path, texts: &Texts) -> Vec<PathBuf> {
+    // Most pages use the same few.
+    let mut used: BTreeSet<PathBuf> = BTreeSet::new();
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(d) = dirs.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
@@ -144,16 +149,13 @@ fn used_files(dir: &Path) -> Vec<PathBuf> {
             if p.is_dir() {
                 dirs.push(p);
             } else if p.extension().is_some_and(|x| x == "gogo") {
-                let Ok(text) = std::fs::read_to_string(&p) else { continue };
-                for line in text.lines() {
-                    if let Some(rel) = line.trim().strip_prefix("uses ").and_then(|r| r.trim().strip_prefix('"')).and_then(|r| r.split('"').next()) && let Ok(c) = d.join(rel).canonicalize() {
-                        used.push(c);
-                    }
-                }
+                let Ok(text) = texts.of(&p) else { continue };
+                let names = text.lines().filter_map(|line| line.trim().strip_prefix("uses ")?.trim().strip_prefix('"')?.split('"').next());
+                used.extend(names.map(|rel| d.join(rel)));
             }
         }
     }
-    used
+    used.iter().filter_map(|path| path.canonicalize().ok()).collect()
 }
 
 /// How an error about the asset `key` starts: the line of the first of `files`
@@ -223,6 +225,15 @@ pub struct BuildOptions<'a> {
     /// Needed because the import is the host's (TurboDot's, with its
     /// `import` feature): gogo draws outlines, and reads no SVG.
     pub import: Option<&'a PictureImport<'a>>,
+    /// A number that is another one once `import` would make something else of
+    /// the same file: of its settings, and of its own code. With it a build
+    /// imports only the SVGs that changed since the last one. Default `None`:
+    /// all of them, each time.
+    ///
+    /// Needed because the imports of a program's icons can take longer than all
+    /// its pages, and a save of a page while the program runs live waits for
+    /// both.
+    pub import_version: Option<u64>,
     /// Assets the program's code names by Rust names: each `(name,
     /// asset)`, `name` a path of modules and a constant
     /// (`icons::FOLDER_OPEN`). A picture joins the picture table as
@@ -260,7 +271,7 @@ impl<'a> BuildOptions<'a> {
     /// The defaults with `res_root` set: `.ignore` fence, no default
     /// font, no host options, files named by their full paths.
     pub fn new(res_root: &'a Path) -> Self {
-        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute, import: None, asset_names: &[], numbers: None }
+        BuildOptions { res_root, default_font: None, ignore_marker: Some(".ignore"), compile: CompileOptions::default(), runtime_keys: &[], code_images: &[], gogo_path: "::gogo_ui", embed_paths: EmbedPaths::Absolute, import: None, import_version: None, asset_names: &[], numbers: None }
     }
 }
 
@@ -296,46 +307,6 @@ fn emit_asset_names(named: &[(&str, &str, String)]) -> String {
     }
     out.push_str("}\n\n");
     out
-}
-
-/// The file the build embeds for picture `key` when the import turns it
-/// into something else (`BuildOptions::import`): written beside `out`,
-/// named as `include_bytes!` takes it. `None`: the picture's own file
-/// is embedded.
-///
-/// Returns the import's error as a line of the build's errors, in the
-/// shape `assets/x.svg:12: error A0002: …`.
-fn imported_file(key: &str, out: &Path, options: &BuildOptions<'_>) -> Result<Option<String>, String> {
-    let rel: &str = key.strip_prefix("res://").unwrap_or(key);
-    let file: PathBuf = options.res_root.join(rel);
-    let is_svg: bool = rel.to_ascii_lowercase().ends_with(".svg");
-    let Some(import) = options.import else {
-        return match is_svg {
-            true => Err(format!("{rel}: an SVG is carried as outlines, which the build makes with an import — with TurboDot, add `features = [\"import\"]` to its line under `[build-dependencies]`\n")),
-            false => Ok(None),
-        };
-    };
-    let bytes: Vec<u8> = match import(&file) {
-        None if is_svg => return Err(format!("{rel}: the import carries no SVG\n")),
-        None => return Ok(None),
-        Some(Ok(bytes)) => bytes,
-        Some(Err(d)) => return Err(format!("{}\n", Diagnostic { file: rel.to_string(), ..d }.to_text(rel))),
-    };
-    if options.embed_paths == EmbedPaths::FromCrate {
-        return Err(format!("{rel}: a built file that is checked in carries files as they are, and this one needs an import — build its pages with a build script\n"));
-    }
-    // The import reads the file: a change to it builds the program again.
-    println!("cargo:rerun-if-changed={}", file.display());
-    let folder: PathBuf = out.with_file_name("gogo_imported");
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}\n", folder.display()))?;
-    let name: String = rel.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
-    let written: PathBuf = folder.join(format!("{name}.imported"));
-    // Written only when it changed: an equal file keeps its time, and
-    // cargo builds nothing again for it.
-    if std::fs::read(&written).ok().as_deref() != Some(bytes.as_slice()) {
-        std::fs::write(&written, &bytes).map_err(|e| format!("{}: {e}\n", written.display()))?;
-    }
-    Ok(Some(format!("{:?}", written.canonicalize().unwrap_or(written).display().to_string().trim_start_matches("\\\\?\\"))))
 }
 
 /// How a built file names the files it embeds (`BuildOptions::embed_paths`):
@@ -376,6 +347,13 @@ pub const EDIT_BAR_GOGO: &str = include_str!("edit_bar.gogo");
 pub const EDIT_BAR_MODULE: &str = "gogo_edit_bar";
 
 pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<(), String> {
+    let source: String = pages_source(dir, out, options)?;
+    std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// `build_pages` for a host that adds to the file: returns its text, and does
+/// not write it. `out`: where the text goes, for the files beside it.
+pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<String, String> {
     let res_root: &Path = options.res_root;
     // Beside the pages: long documents take as long as they do.
     #[cfg(feature = "markdown")]
@@ -400,16 +378,18 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // What an `atlas` line reads (its picture's header, a packer's JSON):
     // a `res://` file under the resource root, refused under an `.ignore`
     // fence like every embedded asset.
+    let fences: Fences<'_> = Fences::new(res_root, options.ignore_marker);
     let read_asset = |key: &str| -> Result<Vec<u8>, String> {
         let rel = key.strip_prefix("res://").ok_or_else(|| format!("`{key}` is not a `res://` path"))?;
         let file = res_root.join(rel);
-        if let Some(marker) = options.ignore_marker && let Some(ignore) = ignore_file_above(&file, res_root, marker) {
+        if let Some(ignore) = file.canonicalize().ok().and_then(|full| fences.above(&full)) {
             return Err(format!("it sits under {} — delete the marker to ship that folder", ignore.display()));
         }
         std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
     };
     let compile_options: CompileOptions<'_> = CompileOptions { assets: options.compile.assets.or(Some(&read_asset)), ..options.compile };
-    let used: Vec<PathBuf> = used_files(dir);
+    let texts = Texts::default();
+    let used: Vec<PathBuf> = used_files(dir, &texts);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().map(|x| x == "gogo").unwrap_or(false)).collect();
     entries.sort();
     let mut source = String::from("// Generated by gogo_ui::build_pages — do not edit.\n");
@@ -432,7 +412,7 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     let mut built: Vec<emit::BuiltPageRow> = Vec::new();
     for path in &entries {
         let module = path.file_stem().and_then(|s| s.to_str()).unwrap_or("page").replace('-', "_");
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text: std::rc::Rc<str> = texts.of(path)?;
         if !is_page(&text) {
             // A widget/style library (something `uses` it): compiled
             // into its users, no standalone page to emit — quiet.
@@ -442,13 +422,14 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             }
             continue;
         }
-        let compiled = compile_file_with(path, compile_options)?;
+        let file: String = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let text_of = |used: &str| texts.of(&dir.join(used)).ok();
+        let compiled = compile_with(&text, &|used: &str| Some(text_of(used)?.to_string()), CompileOptions { source_name: &file, ..compile_options });
         {
             let mut stamp = reload::TextStamp::of(&text);
             for used in &compiled.uses {
-                stamp.used(used, std::fs::read_to_string(dir.join(used)).ok().as_deref());
+                stamp.used(used, text_of(used).as_deref());
             }
-            let file: String = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             built.push(emit::BuiltPageRow { module: module.clone(), file, uses: compiled.uses.clone(), text: stamp.finish() });
         }
         // Fonts: every `res://` string naming one (G0071 makes the scheme
@@ -512,17 +493,17 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // Every page's code, now that every widget's code and signals are known.
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
     let code: emit::WidgetCode<'_> = emit::WidgetCode { widgets: &widgets };
-    let mut kept_pages: Vec<(String, KeptPage)> = Vec::new();
-    for (module, page) in &compiled_pages {
-        if options.numbers.is_some() {
-            kept_pages.push((module.clone(), kept.numbers_of(module, page)));
-        }
-        let numbers: Option<&KeptPage> = kept_pages.last().map(|(_, numbers)| numbers).filter(|numbers| !numbers.is_in_file_order());
+    let mut kept_pages: Vec<(String, KeptPage)> = match options.numbers {
+        Some(_) => compiled_pages.iter().map(|(module, page)| (module.clone(), kept.numbers_of(module, page))).collect(),
+        None => Vec::new(),
+    };
+    let emitted: Vec<Result<String, String>> = emit_side_by_side(&mut compiled_pages, &mut kept_pages, &code, &page_signals);
+    for ((module, _), emitted) in compiled_pages.iter().zip(emitted) {
         let shown: String = match to_emit.iter().find(|(m, _)| m == module) {
             Some((_, path)) => path.display().to_string(),
             None => "edit_bar.gogo (built-in)".to_string(),
         };
-        match emit::emit_rust_numbered(page, numbers, module, &code, &page_signals) {
+        match emitted {
             Ok(text) => source.push_str(&text),
             Err(e) => errors.push_str(&format!("{shown}: {e}")),
         }
@@ -575,15 +556,16 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
             println!("cargo:rerun-if-changed={}", file.display());
             return Err(format!("{}asset `{key}` not found: there is no file at {}\n", place(key), file.display()));
         }
+        let full: PathBuf = file.canonicalize().unwrap_or(file);
         // The fence (`BuildOptions::ignore_marker`): only named assets
         // embed anyway, so a fenced asset is an ERROR on the page that
         // names it — the marker says "not yet"; a silent embed would ship
         // art nobody decided on.
-        if let Some(marker) = options.ignore_marker && let Some(ignore) = ignore_file_above(&file, res_root, marker) {
+        if let Some(ignore) = fences.above(&full) {
             return Err(format!("{}asset `{key}` sits under {} — delete the marker to ship that folder\n", place(key), ignore.display()));
         }
         Ok(match options.embed_paths {
-            EmbedPaths::Absolute => format!("{:?}", file.canonicalize().unwrap_or(file).display().to_string().trim_start_matches("\\\\?\\")),
+            EmbedPaths::Absolute => format!("{:?}", plain_path(&full)),
             EmbedPaths::FromCrate => format!("concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})", format!("/{rel}")),
         })
     };
@@ -645,17 +627,19 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
     // the host shows at runtime (`preview://brush`).
     {
         let images = options.compile.images.expect("set above").borrow();
+        let mut imported: ImportedFiles<'_> = ImportedFiles::beside(out, &options);
         source.push_str("/// (path, encoded bytes) for every image a page names, by `ImageKey`; `None` = the host shows it. A `static`: the program holds each picture's bytes once, however many crates name this.\npub static IMAGES: &[(&str, Option<&[u8]>)] = &[\n");
         for (index, key) in images.names.iter().enumerate() {
             if !key.starts_with("res://") || images.is_gone(ImageKey::from_index(index)) {
                 source.push_str(&format!("    ({key:?}, None),\n"));
                 continue;
             }
-            match asset_file(key).and_then(|path| imported_file(key, out, &options).map(|imported| imported.unwrap_or(path))) {
+            match asset_file(key).and_then(|path| Ok(imported.of(key)?.unwrap_or(path))) {
                 Ok(path) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({path}))),\n")),
                 Err(e) => errors.push_str(&e),
             }
         }
+        imported.finish()?;
         source.push_str("];\n\n");
         // `code_image(path)`: the key for a `gogo_image!` site — a match
         // over exactly the scanned literals, so an unscanned path is a
@@ -705,7 +689,25 @@ pub fn build_pages(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result<
         let text: String = numbers_text(&options.compile.keys.expect("set above").borrow(), &options.compile.images.expect("set above").borrow(), &kept_pages);
         std::fs::write(numbers.path, text).map_err(|e| format!("{}: {e}", numbers.path.display()))?;
     }
-    std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
+    Ok(source)
+}
+
+/// Each page's module as Rust code, in the order of the pages.
+/// `kept_numbers`: empty, or one for each page.
+///
+/// Needed because it takes longer than all else of a build, and no page waits
+/// for another one.
+fn emit_side_by_side(pages: &mut [(String, Page)], kept_numbers: &mut [(String, KeptPage)], code: &emit::WidgetCode<'_>, page_signals: &[(String, Vec<compile::SignalDecl>)]) -> Vec<Result<String, String>> {
+    let mut numbers = kept_numbers.iter_mut().map(|(_, numbers)| numbers);
+    std::thread::scope(|scope| {
+        let mut begun = Vec::with_capacity(pages.len());
+        // `&mut`: a page has cells in it, so two threads can't both read one.
+        for (module, page) in pages.iter_mut() {
+            let numbers: Option<&mut KeptPage> = numbers.next();
+            begun.push(scope.spawn(move || emit::emit_rust_numbered(page, numbers.as_deref().filter(|numbers| !numbers.is_in_file_order()), module, code, page_signals)));
+        }
+        begun.into_iter().map(|one| one.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    })
 }
 
 /// Every `res://` picture a Markdown file (`.md`) under `root` names
@@ -757,23 +759,4 @@ fn markdown_pictures(root: &Path, marker: Option<&str>) -> Vec<(String, PathBuf)
     }
     found.sort();
     found
-}
-
-/// The nearest `marker` file in `file`'s folder or its parents, stopping
-/// at `root` (`None` = not fenced).
-fn ignore_file_above(file: &Path, root: &Path, marker: &str) -> Option<PathBuf> {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let mut dir = file.canonicalize().ok()?;
-    dir.pop();
-    loop {
-        let candidate = dir.join(marker);
-        if candidate.is_file() {
-            // Without the `\\?\` verbatim prefix canonicalize adds on Windows.
-            let shown = candidate.display().to_string();
-            return Some(PathBuf::from(shown.trim_start_matches("\\\\?\\")));
-        }
-        if dir == root || !dir.pop() {
-            return None;
-        }
-    }
 }

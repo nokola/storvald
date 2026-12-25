@@ -9,11 +9,15 @@
 use std::io;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 /// Ends this process and all that it has started since `hold`.
 pub use system::end_all;
 /// From now on what this process starts ends with it, whatever ends it.
 pub use system::hold;
+/// A program, with all that it starts.
+pub use system::Family;
 /// What was started goes on after all.
 ///
 /// Needed on Windows: Microsoft's linker leaves a process running that other
@@ -34,6 +38,8 @@ pub fn let_others_go_first() {
 /// A cargo that lets others go first once it builds.
 pub struct Polite(system::Family);
 
+const TIME_BETWEEN_STEPS: Duration = Duration::from_secs(1);
+
 impl Polite {
     /// Starts the cargo. `None`: nobody asked for a polite one.
     pub fn start(cargo: &mut Command) -> io::Result<(Child, Option<Polite>)> {
@@ -44,10 +50,23 @@ impl Polite {
         Ok((child, Some(Polite(family))))
     }
 
-    /// Has the cargo, and all that it starts from now on, let others go first.
-    /// Where the system says no, they run like all others.
-    pub fn step_back(&self) {
-        self.0.lower();
+    /// Has the cargo, and all that it starts, let others go first once `builds` says
+    /// so for the first time. Returns when nobody can say so any more. Where the
+    /// system says no, they run like all others.
+    ///
+    /// Again each second, and each time that `builds` says so. Needed on Linux and
+    /// macOS: what the cargo starts at that very moment can miss it, and a build
+    /// script can run for minutes before cargo has another word to say.
+    pub fn step_back_while(&self, builds: &Receiver<()>) {
+        if builds.recv().is_err() {
+            return;
+        }
+        loop {
+            self.0.lower();
+            if builds.recv_timeout(TIME_BETWEEN_STEPS) == Err(RecvTimeoutError::Disconnected) {
+                return;
+            }
+        }
     }
 }
 
@@ -90,6 +109,7 @@ mod system {
         fn SetInformationJobObject(job: isize, kind: i32, information: *const c_void, bytes: u32) -> i32;
         fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
         fn GetCurrentProcess() -> isize;
+        fn TerminateJobObject(job: isize, code: u32) -> i32;
         fn CloseHandle(handle: isize) -> i32;
     }
 
@@ -165,6 +185,12 @@ mod system {
 
         pub fn lower(&self) {
             self.0.limit(JOB_OBJECT_LIMIT_PRIORITY_CLASS);
+        }
+
+        /// Ends all of it at once. End its `Child` too.
+        pub fn end(&self) {
+            // SAFETY: the job is this one's own.
+            unsafe { TerminateJobObject(self.0.0, 1) };
         }
     }
 }
@@ -262,5 +288,9 @@ mod system {
             // SAFETY: it changes only how those processes are chosen.
             unsafe { setpriority(self.which, self.who, NICEST) };
         }
+
+        /// See Windows. Here a cargo that runs a program becomes that program, so
+        /// its `Child` is all there is to end.
+        pub fn end(&self) {}
     }
 }

@@ -72,6 +72,9 @@ pub struct Sources {
     /// Files of `include_bytes!`, by `files::key`, that are others now than when
     /// code was made of them.
     pub(super) new_bytes: Vec<String>,
+    /// Whether a build script can have compiled other C code since the last
+    /// `take_edits_in`.
+    pub(super) has_new_c_code: bool,
     /// The crates changed, on which all code can depend.
     pub(super) reaches_all: bool,
 }
@@ -138,6 +141,7 @@ impl Sources {
             has_other_wrong: false,
             edits: Vec::new(),
             new_bytes: Vec::new(),
+            has_new_c_code: false,
             reaches_all: false,
         })
     }
@@ -251,7 +255,7 @@ impl Sources {
 
     /// Whether there is something for `take_edits_in` to take in.
     pub fn has_edits(&self) -> bool {
-        !self.edits.is_empty() || !self.new_bytes.is_empty() || self.reaches_all || self.has_other_wrong
+        !self.edits.is_empty() || !self.new_bytes.is_empty() || self.has_new_c_code || self.reaches_all || self.has_other_wrong
     }
 
     /// Whether an edit is of Rust that a person wrote. What a build script writes
@@ -333,6 +337,12 @@ impl Sources {
         let broken = broken.iter().map(|(place, (why, _))| (*place, why.clone())).collect();
         let source = Source { root: self.loaded.root, live: &self.loaded.live, compiled: &self.compiled, target: &self.target, libraries: &self.loaded.libraries, broken, keeps_old, known_use: self.left_out.known_use() };
         made.round(&self.loaded.db, &source, roots, redo)
+    }
+
+    /// Whether a crate runs the program frame by frame, and holds its values
+    /// meanwhile.
+    pub fn has_window(&self) -> bool {
+        !self.loaded.takers.is_empty()
     }
 
     /// These, and what the code lacks that runs now: values, and C libraries.

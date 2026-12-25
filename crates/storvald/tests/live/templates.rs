@@ -41,12 +41,8 @@ impl LiveTemplate {
 
     /// Runs the project in this folder in the pane.
     fn run_in(folder: PathBuf, name: &'static str) -> LiveTemplate {
-        let mut place: Place = Place::new(&format!("live_{name}"), &[]);
-        place.folder = folder;
-        let rinko: PathBuf = find_rinko(RinkoPlaces { own_sources: Some(Path::new(REPOSITORY)), ..RinkoPlaces::default() }).expect("build it first: cargo build --release -p rinko");
-        *place.programs.rinko.lock().unwrap() = Some(rinko);
         let pressed: Instant = Instant::now();
-        let mut live: LiveTemplate = LiveTemplate::start(place, name);
+        let mut live: LiveTemplate = LiveTemplate::start(LiveTemplate::with_rinko(folder, name), name, true);
         // "App is running" shows for a moment before Rinko says that it has not read the
         // source yet.
         while !live.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
@@ -54,6 +50,15 @@ impl LiveTemplate {
         }
         println!("{name}: takes changes after {:.1} s", pressed.elapsed().as_secs_f32());
         live
+    }
+
+    /// The project in `folder`, on a PC with the real Rinko.
+    fn with_rinko(folder: PathBuf, name: &str) -> Place {
+        let mut place: Place = Place::new(&format!("live_{name}"), &[]);
+        place.folder = folder;
+        let rinko: PathBuf = find_rinko(RinkoPlaces { own_sources: Some(Path::new(REPOSITORY)), ..RinkoPlaces::default() }).expect("build it first: cargo build --release -p rinko");
+        *place.programs.rinko.lock().unwrap() = Some(rinko);
+        place
     }
 
     /// The same, built by cargo: how it has to look when it runs live.
@@ -70,10 +75,10 @@ impl LiveTemplate {
         let rinko: FakeRinko = FakeRinko::on(&place);
         rinko.say(&format!("!runs {}", program.with_extension(std::env::consts::EXE_EXTENSION).display()));
         rinko.say(r#"{"started":{"seconds":2.5}}"#);
-        LiveTemplate::start(place, name)
+        LiveTemplate::start(place, name, true)
     }
 
-    fn start(place: Place, name: &'static str) -> LiveTemplate {
+    fn start(place: Place, name: &'static str, has_hot_reload: bool) -> LiveTemplate {
         // What the program keeps between two runs is this test's.
         let kept: PathBuf = place.data.with_file_name("kept");
         std::fs::create_dir_all(&kept).expect("the folder can be made");
@@ -87,6 +92,7 @@ impl LiveTemplate {
             std::env::set_var("RINKO_BUILD", builds_in);
         }
         let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place };
+        live.drawn.program.app_mut().set_hot_reload(&live.folder, has_hot_reload).expect("the settings can be written");
         run_live(&mut live.drawn.program);
         live.wait(TIME_TO_START, LiveTemplate::is_up_to_date);
         live
@@ -97,7 +103,7 @@ impl LiveTemplate {
     /// a change.
     pub fn is_up_to_date(&self) -> bool {
         let now: String = now(&self.drawn.program);
-        now == "App is running" || now.starts_with("App updated in") || now.starts_with("App restarted")
+        now.starts_with("App is running") || now.starts_with("App updated in") || now.starts_with("App restarted") || now == "Hot reload is off"
     }
 
     /// Frames until `is_it`. What was said tells why not.
@@ -454,6 +460,51 @@ fn the_app_template_looks_live_as_it_does_built() {
     let live = pictures(LiveTemplate::run("turbodot-app", "app"));
     for (index, name) in ["pressed twice", "pressed once", "at the start"].iter().enumerate() {
         assert!(built[index] == live[index], "{name}: {} pixels differ", built[index].iter().zip(&live[index]).filter(|(a, b)| a != b).count());
+    }
+}
+
+/// Red when an app that cargo built is not in the pane, when "Run again" leaves
+/// the old code there or loses what the app keeps, or when an app outlives Stop.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn the_app_template_runs_without_hot_reload() {
+    const OLD: &str = "format!(\"Pressed {presses} times\")";
+    const NEW: &str = "format!(\"You pressed {presses} times\")";
+    let name: &str = "app_without";
+    let mut app: LiveTemplate = LiveTemplate::start(LiveTemplate::with_rinko(template_folder("turbodot-app", name), name), name, false);
+    let start: Vec<[u8; 4]> = app.picture("start", &[]);
+    app.press_near_middle(0.0, 43.0);
+    app.press_near_middle(0.0, 43.0);
+    app.move_mouse_away();
+    let pressed: Vec<[u8; 4]> = app.picture("pressed", &start);
+    let save_and_run_again = |app: &mut LiveTemplate, old: &str, new: &str| {
+        app.edit("src/home_page.rs", old, new);
+        app.drawn.program.files_changed(&[app.folder.join("src/home_page.rs")]);
+        app.wait(TIME_TO_CHANGE, |app| shows(&app.drawn.program, LIVE.run_again));
+        app.picture("outdated", &start);
+        let begun: Instant = Instant::now();
+        press(&mut app.drawn.program, LIVE.run_again);
+        assert_eq!(now(&app.drawn.program), "Starting your app…");
+        println!("the pane says so after {:.0} ms", begun.elapsed().as_secs_f64() * 1000.0);
+        app.wait(TIME_TO_START, |app| app.is_up_to_date() && place_of(&app.drawn.program) == Some(GuestPlace::Inside));
+        println!("it runs again after {:.1} s", begun.elapsed().as_secs_f32());
+    };
+    save_and_run_again(&mut app, OLD, NEW);
+    app.move_mouse_away();
+    app.picture("changed", &pressed);
+    save_and_run_again(&mut app, NEW, OLD);
+    app.move_mouse_away();
+    app.wait(TIME_TO_CHANGE, |app| is_at_rest(&app.drawn.program));
+    assert!(app.picture("back", &start) == pressed, "with its two presses");
+
+    press_stop(&mut app.drawn.program);
+    app.wait(TIME_TO_CHANGE, |app| now(&app.drawn.program) == "App stopped");
+    let built: PathBuf = app.folder.join("target/debug/my-project").with_extension(std::env::consts::EXE_EXTENSION);
+    let stopped: Instant = Instant::now();
+    // Windows deletes no program that runs.
+    while std::fs::remove_file(&built).is_err() {
+        assert!(stopped.elapsed() < TIME_TO_CHANGE, "it still runs");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

@@ -1,9 +1,11 @@
 //! What a client's `build.rs` calls.
 
 use std::fmt::Write as _;
+#[cfg(feature = "import")]
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use gogo_ui::{BuildOptions, EmbedPaths, NumbersFile};
+use gogo_ui::{BuildOptions, EmbedPaths, NumbersFile, write_if_other};
 
 /// File `pages` writes into build's output folder. `built_pages!` includes
 /// it, and it includes a file for each page, in the folder `turbodot_pages`.
@@ -59,14 +61,19 @@ pub fn pages(folder: &str) {
 ///
 /// Returns gogo's errors, or that a file could not be read or written.
 pub fn pages_to_check_in(crate_dir: &Path, folder: &str, out: &Path) -> Result<(), String> {
-    write_built(crate_dir, folder, out, EmbedPaths::FromCrate, None)
+    write_built(crate_dir, folder, out, None)
 }
 
 /// `pages_to_check_in`, with the file its numbers are kept in: for TurboDot's
 /// own tests of a program whose pages are built again while it runs.
 #[doc(hidden)]
 pub fn numbered_pages_to_check_in(crate_dir: &Path, folder: &str, out: &Path, numbers: NumbersFile<'_>) -> Result<(), String> {
-    write_built(crate_dir, folder, out, EmbedPaths::FromCrate, Some(numbers))
+    write_built(crate_dir, folder, out, Some(numbers))
+}
+
+fn write_built(crate_dir: &Path, folder: &str, out: &Path, numbers: Option<NumbersFile<'_>>) -> Result<(), String> {
+    let source: String = built_source(crate_dir, folder, out, EmbedPaths::FromCrate, numbers)?;
+    std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
 }
 
 /// Writes built pages for a build script, then `BUILT`.
@@ -81,29 +88,24 @@ fn write_pages(folder: &str) -> Result<(), String> {
     let numbers: PathBuf = out_dir.join(NUMBERS_FILE);
     let numbers = NumbersFile { path: &numbers, is_program_running: std::env::var_os(IS_PROGRAM_RUNNING).is_some() };
     let out: PathBuf = out_dir.join(BUILT_PAGES_FILE);
-    write_built(&crate_dir, folder, &out, EmbedPaths::Absolute, Some(numbers))?;
-    split_built(&out).map_err(|why| format!("{}: {why}", out.display()))
+    let source: String = built_source(&crate_dir, folder, &out, EmbedPaths::Absolute, Some(numbers))?;
+    write_split(&source, &out).map_err(|why| format!("{}: {why}", out.display()))
 }
 
-/// Moves each module of the built pages in `out` into a file of its own,
-/// which `out` includes. Deletes the file of a page that is gone.
+/// Writes built pages into `out`, and each module of them into a file of its
+/// own, which `out` includes. Deletes the file of a page that is gone.
 ///
 /// Needed for a save of a page while its program runs live: Rinko reads each
 /// file that changed again as a whole, and the pages of one program can be
 /// megabytes.
-fn split_built(out: &Path) -> std::io::Result<()> {
+fn write_split(source: &str, out: &Path) -> std::io::Result<()> {
     let folder: PathBuf = out.with_extension("");
-    let whole: String = std::fs::read_to_string(out)?;
-    let (rest, files) = split_modules(&whole, &folder.file_name().unwrap_or_default().to_string_lossy());
+    let (rest, files) = split_modules(source, &folder.file_name().unwrap_or_default().to_string_lossy());
     std::fs::create_dir_all(&folder)?;
     for (name, text) in &files {
-        let file: PathBuf = folder.join(name);
-        // One that stays the same keeps its time: nobody reads it again.
-        if std::fs::read_to_string(&file).ok().as_deref() != Some(*text) {
-            std::fs::write(&file, text)?;
-        }
+        write_if_other(&folder.join(name), text.as_bytes())?;
     }
-    std::fs::write(out, rest)?;
+    write_if_other(out, rest.as_bytes())?;
     for entry in std::fs::read_dir(&folder)? {
         let entry = entry?;
         if !files.iter().any(|(name, _)| entry.file_name().to_str() == Some(name)) {
@@ -137,12 +139,13 @@ fn split_modules<'a>(whole: &'a str, folder: &str) -> (String, Vec<(String, &'a 
     (rest, files)
 }
 
-/// Writes built pages into `out`, then `BUILT`, which a `Program` starts
-/// from. `embed_paths` names files the same way in both: each font and
-/// picture, and `BUILT`'s page folder. `numbers`: `BuildOptions::numbers`.
+/// The text of built pages, then `BUILT`, which a `Program` starts from. `out`:
+/// where it goes, for the files beside it. `embed_paths` names files the same
+/// way in both: each font and picture, and `BUILT`'s page folder. `numbers`:
+/// `BuildOptions::numbers`.
 ///
 /// Returns gogo's errors, or that a file could not be read or written.
-fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPaths, numbers: Option<NumbersFile<'_>>) -> Result<(), String> {
+fn built_source(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPaths, numbers: Option<NumbersFile<'_>>) -> Result<String, String> {
     let dir: PathBuf = crate_dir.join(folder);
     #[cfg(feature = "import")]
     let assets: Option<crate::import::settings::AssetFolder> = read_assets(crate_dir)?;
@@ -159,11 +162,10 @@ fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPat
         crate::import::import_picture(file, settings.as_ref())
     };
     #[cfg(feature = "import")]
-    let import: Option<&gogo_ui::PictureImport<'_>> = Some(&import_with_settings);
+    let (import, import_version): (Option<&gogo_ui::PictureImport<'_>>, Option<u64>) = (Some(&import_with_settings), import_version(assets.as_ref()));
     #[cfg(not(feature = "import"))]
-    let import: Option<&gogo_ui::PictureImport<'_>> = None;
-    gogo_ui::build_pages(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, import, asset_names: &asset_names, numbers, ..BuildOptions::new(crate_dir) })?;
-    let mut source: String = std::fs::read_to_string(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let (import, import_version): (Option<&gogo_ui::PictureImport<'_>>, Option<u64>) = (None, None);
+    let mut source: String = gogo_ui::pages_source(&dir, out, BuildOptions { gogo_path: "turbodot::gogo", embed_paths, import, import_version, asset_names: &asset_names, numbers, ..BuildOptions::new(crate_dir) })?;
     #[cfg(feature = "import")]
     let loads: Option<String> = assets.as_ref().map(crate::import::picture_loads_code);
     #[cfg(not(feature = "import"))]
@@ -175,7 +177,17 @@ fn write_built(crate_dir: &Path, folder: &str, out: &Path, embed_paths: EmbedPat
         EmbedPaths::FromCrate => format!("concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})", format!("/{}", folder.replace('\\', "/"))),
     };
     let _ = write!(source, "/// What `turbodot::Program` starts from: this build's fonts and tables, the folder its pages came from, and gogo's edit bar as this build compiled it.\npub static BUILT: turbodot::Built = turbodot::Built {{ fonts: FONTS, tables: &BUILD, release_unused: RELEASE_UNUSED, loads: PICTURE_LOADS, folder: {folder_as_code}, has_depth_surface: HAS_DEPTH_SURFACE, edit_bar: turbodot::EditBarPage {{ page: &{bar}::PAGE, bar: {bar}::NAMES.bar, cut: {bar}::NAMES.cut, copy: {bar}::NAMES.copy, paste: {bar}::NAMES.paste, all: {bar}::NAMES.all }} }};\n");
-    std::fs::write(out, source).map_err(|e| format!("{}: {e}", out.display()))
+    Ok(source)
+}
+
+/// `BuildOptions::import_version`: another number for another `assets.toml`, and
+/// for another build of this code.
+#[cfg(feature = "import")]
+fn import_version(assets: Option<&crate::import::settings::AssetFolder>) -> Option<u64> {
+    let own: std::fs::Metadata = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let mut version = DefaultHasher::new();
+    (own.len(), own.modified().ok()?, assets.map(|assets| assets.settings_text())).hash(&mut version);
+    Some(version.finish())
 }
 
 /// The program's `assets/` folder, when an `assets.toml` at its top
@@ -331,10 +343,10 @@ fn write_windows_program(program: &WindowsProgram) -> Result<(), String> {
     if let Some(warning) = missing_sizes_warning(program.icon, &sizes) {
         println!("cargo:warning={warning}");
     }
-    std::fs::write(&out, resources).map_err(|e| format!("{}: {e}", out.display()))?;
+    write_if_other(&out, &resources).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("cargo:rustc-link-arg-bins={}", out.display());
     let manifest: PathBuf = out_dir.join(PROGRAM_MANIFEST_FILE);
-    std::fs::write(&manifest, PROGRAM_MANIFEST).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    write_if_other(&manifest, PROGRAM_MANIFEST.as_bytes()).map_err(|e| format!("{}: {e}", manifest.display()))?;
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
     LOADS_OPENGL_LATER.iter().for_each(|arg| println!("cargo:rustc-link-arg-bins={arg}"));
@@ -585,11 +597,9 @@ mod tests {
             names.sort();
             names
         };
-        std::fs::write(&out, BUILT).unwrap();
-        split_built(&out).unwrap();
+        write_split(BUILT, &out).unwrap();
         assert_eq!(files(), ["_Menu.rs", "menu.rs"]);
-        std::fs::write(&out, "pub mod score {\n    pub static PAGE: u32 = 1;\n}\n").unwrap();
-        split_built(&out).unwrap();
+        write_split("pub mod score {\n    pub static PAGE: u32 = 1;\n}\n", &out).unwrap();
         assert_eq!(files(), ["score.rs"]);
         std::fs::remove_dir_all(&folder).unwrap();
     }

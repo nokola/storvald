@@ -504,6 +504,15 @@ impl Guest {
         self.send(ToGuest::AskToClose);
     }
 
+    /// Has the program inside save what its user made and end, with no question
+    /// asked. For a command that starts it again (`Guest::start`): the next one
+    /// comes inside too.
+    ///
+    /// Returns whether a program is there to hear it.
+    pub fn end_program(&mut self) -> bool {
+        self.link.end_program()
+    }
+
     /// Moves the guest into a window of its own. It goes on as it is.
     pub fn detach(&mut self) {
         self.let_guest_come_to_front();

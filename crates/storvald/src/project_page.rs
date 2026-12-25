@@ -2291,6 +2291,7 @@ impl Page<AppState> for ProjectPage {
             if LiveProgram::is_told_by(&key) {
                 self.live_program = LiveProgram::of(&self.folder);
             }
+            host.app.note_saved(&self.folder, &key);
             let folder: &str = folder_of(&key);
             let is_looked_into: bool = self.todo_files.as_ref().is_some_and(|todo_files| todo_files.folders.contains(folder));
             let is_shown: bool = folder.is_empty() || ProjectPage::is_open(host, &RowKey::File(folder.to_string()));

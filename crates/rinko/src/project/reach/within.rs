@@ -94,7 +94,7 @@ pub(super) fn names_in_trait(db: &RootDatabase, live: &[Crate], file: FileId, pa
 }
 
 /// `path`: as the source has it, without spaces: `::super::sizes::Pad`.
-fn path_of(path: &str) -> ModPath {
+pub(super) fn path_of(path: &str) -> ModPath {
     let mut kind = PathKind::Plain;
     let mut names: Vec<Name> = Vec::new();
     for part in path.split("::").map(str::trim).filter(|part| !part.is_empty()) {

@@ -243,6 +243,11 @@ impl AssetFolder {
         &self.root
     }
 
+    /// Another text once any `assets.toml` in it says something else.
+    pub(crate) fn settings_text(&self) -> String {
+        format!("{:?}", self.settings)
+    }
+
     /// Every picture and sound in the folder, by its path from it
     /// (`icons/folder.svg`), in order.
     pub fn files(&self) -> &[String] {

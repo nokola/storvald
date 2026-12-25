@@ -3,6 +3,7 @@
 use rustc_hash::FxHashSet;
 
 use super::graph::{Graph, name_and_version};
+use super::own_tables::OwnTables;
 
 /// Packages whose build needs no `opt-level`, as `serde_derive@1.0.228`: they
 /// are done sooner without, and are not in the program.
@@ -23,7 +24,8 @@ pub struct Quick {
 }
 
 impl Quick {
-    pub fn of(graph: &Graph<'_, '_>, live: &[&str]) -> Quick {
+    /// Not those that a person has a table for: there they say how.
+    pub fn of(graph: &Graph<'_, '_>, live: &[&str], own: &OwnTables) -> Quick {
         let packages = graph.packages;
         let has = |id: &str, kind: &str| packages.get(id).is_some_and(|package| package.value["targets"].as_array().into_iter().flatten().any(|target| target["kind"][0] == kind));
         // All that `from` uses, with itself.
@@ -46,7 +48,7 @@ impl Quick {
             &|id| [runs_with(id), is_built_with(id)].concat(),
         );
         let named = |is_quick: &dyn Fn(&str) -> bool| {
-            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| name_and_version(package.value)).collect();
+            let mut names: Vec<String> = packages.iter().filter(|(id, _)| is_quick(id)).map(|(_, package)| name_and_version(package.value)).filter(|name| own.name_of(name).is_none()).collect();
             names.sort();
             names
         };
@@ -83,7 +85,7 @@ mod tests {
         let painter = json["packages"].as_array_mut().unwrap().last_mut().unwrap();
         painter["metadata"] = json!({ "rinko": { "optimize_in_build_scripts": true } });
         let versions = |names: &[&str]| names.iter().map(|name| format!("{name}@1.0.0")).collect::<Vec<_>>();
-        let quick: Quick = Quick::of(&Graph { json: &json, packages: &packages_by_id(&json), roots: &["app"], purpose: Purpose::Run }, &["app"]);
+        let quick: Quick = Quick::of(&Graph { json: &json, packages: &packages_by_id(&json), roots: &["app"], purpose: Purpose::Run }, &["app"], &OwnTables::default());
         assert_eq!(quick.for_player, versions(&["cc", "derive", "syn"]));
         assert_eq!(quick.for_scripts, versions(&["cc", "derive", "plain", "syn"]));
         assert_eq!(quick.for_saves, versions(&["painter"]));

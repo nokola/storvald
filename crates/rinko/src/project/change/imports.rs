@@ -1,20 +1,23 @@
 //! What a file takes out of modules, by `use` or by a path.
 
 use rustc_hash::FxHashSet;
-use syntax::SourceFile;
+use syntax::{SourceFile, SyntaxNode};
 use syntax::ast::{self, AstNode, HasName};
 
 use super::parts::plain;
 
-/// Whether a `use` in the file takes in all names of something.
-pub fn has_star(file: &SourceFile) -> bool {
-    file.syntax().descendants().filter_map(ast::UseTree::cast).any(|tree| tree.star_token().is_some())
+/// What `imported` calls the names of a `use …::*`.
+pub(super) const ALL: &str = "*";
+
+/// Whether a `use` in it takes in all names of something.
+pub fn has_star(of: &SyntaxNode) -> bool {
+    of.descendants().filter_map(ast::UseTree::cast).any(|tree| tree.star_token().is_some())
 }
 
 /// Of each `use` that takes in all names of something: `::super::sizes`.
 pub fn paths_with_star(file: &SourceFile) -> Vec<String> {
     let trees = file.syntax().descendants().filter_map(ast::Use::cast).filter_map(|of| of.use_tree());
-    trees.flat_map(|tree| imported(&tree, "")).filter(|(name, _)| name == "*").map(|(_, path)| path).collect()
+    trees.flat_map(|tree| imported(&tree, "")).filter(|(name, _)| name == ALL).map(|(_, path)| path).collect()
 }
 
 /// What a file takes out of another module.
@@ -38,7 +41,7 @@ pub fn taken(file: &SourceFile, from: &[String]) -> Taken {
     };
     for node in file.syntax().descendants() {
         if let Some(tree) = ast::Use::cast(node.clone()).and_then(|of| of.use_tree()) {
-            imported(&tree, "").iter().for_each(|(name, path)| add(path, name == "*"));
+            imported(&tree, "").iter().for_each(|(name, path)| add(path, name == ALL));
         } else if let Some(path) = ast::Path::cast(node).filter(|path| path.qualifier().is_some()) {
             add(&path.syntax().text().to_string(), false);
         }
@@ -52,7 +55,7 @@ pub(super) fn imported(tree: &ast::UseTree, before: &str) -> Vec<(String, String
     let own: String = tree.path().map(|path| path.syntax().text().to_string()).unwrap_or_default();
     let path: String = if own == "self" || own.is_empty() { before.to_string() } else { format!("{before}::{own}") };
     if tree.star_token().is_some() {
-        return vec![("*".to_string(), path)];
+        return vec![(ALL.to_string(), path)];
     }
     if let Some(list) = tree.use_tree_list() {
         return list.use_trees().flat_map(|tree| imported(&tree, &path)).collect();

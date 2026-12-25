@@ -29,6 +29,11 @@ What changed in Storvald for the people who use it, newest first.
   open the project. **Tests**
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
+- **Hot reload**, a switch in the **Run live** tab: off, your app is built and
+  run as `cargo run` does it, for code that Rinko can't run and for an app made
+  with an older TurboDot. After a save, **Run again to see your changes** stands
+  over the app. Where hot reload stops an app from starting, the tab says why,
+  and **Run without hot reload** is under it.
 - **Pick** in the **Run live** tab: click a box of your running app, and its
   line in the `.gogo` file opens beside the app. Or hold Ctrl and click, unless
   you clicked in the app last: then Ctrl is the app's own key. The other way too:

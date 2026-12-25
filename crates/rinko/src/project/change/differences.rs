@@ -6,8 +6,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use span::ErasedFileAstId;
 use syntax::SyntaxKind;
 
+use super::hashes::hash_around;
+use super::imports::ALL;
 use super::parts::{functions_of_derive, plain};
-use super::{BlockDigest, Digest, Import, Key, ModuleDigest, OtherDerives, OtherImport, Seen, These};
+use super::{BlockDigest, Digest, Import, Key, ModuleDigest, OtherDerives, OtherImport, OtherStar, Seen, These};
 
 /// Traits that change what code does which has no name of theirs in it.
 const TRAITS_WITHOUT_A_NAME: [&str; 7] = ["Drop", "Copy", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"];
@@ -24,7 +26,7 @@ impl Digest {
         let mut these = These::default();
         let modules: OtherModules = these.add_modules(self, new)?;
         let without_users: FxHashSet<u64> = these.add_items(self, new, &modules)?;
-        these.add_imports(self, new, &modules);
+        these.add_imports(self, new, &modules)?;
         these.add_functions(self, new, &without_users);
         these.add_constants(self, new, &without_users);
         these.add_types(self, new);
@@ -86,7 +88,7 @@ impl These {
         let blocks = Difference::of(&old.blocks, &new.blocks, |one| &one.key);
         let aliases = Difference::of(&old.aliases, &new.aliases, |one| &one.key);
         let has_other_head: bool = types.same.iter().any(|(_, old, new)| old != new && old.is_another(new)) || statics.same.iter().any(|(_, old, new)| old.head != new.head);
-        if has_other_head || aliases.same.iter().any(|(_, old, new)| old.all != new.all) || blocks.same.iter().any(|(_, old, new)| old.rest != new.rest) || types.other().any(|one| one.is_in_macro) || types.gone.iter().any(|one| !one.unknown.is_empty()) {
+        if has_other_head || blocks.same.iter().any(|(_, old, new)| old.rest != new.rest) || types.other().any(|one| one.is_in_macro) || types.gone.iter().any(|one| !one.unknown.is_empty()) {
             return None;
         }
         self.tables = blocks.same.iter().filter(|(_, old, new)| old.table != new.table).map(|(at, ..)| *at).collect();
@@ -103,8 +105,11 @@ impl These {
             }
             let Some(given) = &one.given else { continue };
             let given_name: &str = name_in_path(given);
-            if TRAITS_WITHOUT_A_NAME.contains(&given_name) {
-                return None;
+            if is_without_a_name(given) {
+                // It reaches what has to do with the type, as a `#[derive(Copy)]` does.
+                let at: usize = new.types.iter().position(|ty| (&ty.key.name, ty.key.around) == (&one.of, one.key.around))?;
+                self.derives.push(OtherDerives { at, functions: BTreeSet::new(), has_other_marker: true, has_macro: false });
+                continue;
             }
             match blocks.new.iter().find(|(_, new)| new.key == one.key) {
                 Some((at, _)) => self.impls.push(*at),
@@ -116,24 +121,37 @@ impl These {
         Some(without_users)
     }
 
-    fn add_imports(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) {
+    fn add_imports(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) -> Option<()> {
         // What has the name now alone, or had it, changed with it.
         let is_named = |name: &&String| old.names_outside.contains(*name) && new.names_outside.contains(*name);
         self.heads = self.new_names.iter().filter(is_named).cloned().collect();
         for import in old.imports.symmetric_difference(&new.imports).filter(|import| !modules.new.contains(&import.around)) {
-            let Import { name, path, is_given_on, .. } = import;
+            let Import { name, path, around, attributes, is_given_on } = import;
+            if name == ALL {
+                if modules.all.contains(around) {
+                    continue;
+                }
+                // rust-analyzer finds a module by its file alone.
+                let is_of_file: bool = *around == hash_around(std::iter::empty());
+                if *is_given_on || !is_of_file {
+                    return None;
+                }
+                self.stars.insert(OtherStar { path: path.clone(), is_gone: old.imports.contains(import), attributes: *attributes });
+                continue;
+            }
             if *is_given_on {
                 self.new_names.insert(name.clone());
             }
-            if !modules.all.contains(&import.around) {
+            if !modules.all.contains(around) {
                 // Only `pub` came or went: here it stands for what it stood for.
                 let other = Import { is_given_on: !is_given_on, ..import.clone() };
                 if !(old.imports.contains(&other) || new.imports.contains(&other)) && is_named(&name) {
                     self.heads.insert(name.clone());
                 }
-                self.imports.insert(OtherImport { name: name.clone(), path: path.clone(), is_given_on: *is_given_on });
+                self.imports.insert(OtherImport { name: name.clone(), path: path.clone(), is_given_on: *is_given_on, attributes: *attributes });
             }
         }
+        Some(())
     }
 
     fn add_functions(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) {
@@ -188,6 +206,9 @@ impl These {
         let types = Difference::of(&old.types, &new.types, |one| &one.key);
         for (at, old, new) in types.same.into_iter().filter(|(_, old, new)| old != new) {
             let name: &String = &new.key.name;
+            if !new.unknown.is_empty() {
+                self.types_to_ask_for.push(at);
+            }
             if old.visibility != new.visibility {
                 self.new_names.insert(name.clone());
             }
@@ -199,13 +220,29 @@ impl These {
                     self.derives.push(OtherDerives { at, functions, has_other_marker, has_macro });
                 }
             }
+            if old.is_value != new.is_value {
+                self.function_names.insert(name.clone());
+            }
             if old.all != new.all {
                 self.types.push(at);
                 self.type_names.insert(name.clone());
                 self.variants.extend(old.variants.symmetric_difference(&new.variants).map(|variant| (name.clone(), variant.clone())));
             }
         }
+        for (_, old, new) in Difference::of(&old.aliases, &new.aliases, |one| &one.key).same {
+            if old.visibility != new.visibility {
+                self.new_names.insert(new.key.name.clone());
+            }
+            if old.all != new.all {
+                self.aliases.insert(new.key.name.clone());
+            }
+        }
     }
+}
+
+/// See `TRAITS_WITHOUT_A_NAME`. `given`: `std::marker::Copy`.
+pub(super) fn is_without_a_name(given: &str) -> bool {
+    TRAITS_WITHOUT_A_NAME.contains(&name_in_path(given))
 }
 
 /// `Write` for `std::fmt::Write`, `From` for `From<Row>`.

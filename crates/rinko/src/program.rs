@@ -24,7 +24,7 @@ use crate::{children, testing};
 
 const HELP: &str = "Runs a Rust project, or its tests, and takes in what you save.
 
-    rinko run [folder] [--bin name] [--features a,b] [--talk] [-- arguments for the program]
+    rinko run [folder] [--bin name] [--features a,b] [--no-reload] [--talk] [-- arguments for the program]
     rinko build [folder] [--bin name] [--features a,b] [--talk]
     rinko test [folder] [part of a name] [-p package] [--features a,b] [--once] [--test-threads n] [--talk]
 
@@ -32,9 +32,10 @@ run     The running program goes on with the new code.
 build   Builds the crates that `run` needs, and ends. Other programs go first.
 test    After each save, the tests run that reach what changed.
 
---once  runs the tests once, and ends as `cargo test` does
---talk  for a program that runs Rinko: says everything as JSON, one line each,
-        and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}
+--no-reload  runs the program as `cargo run` does: a save changes nothing
+--once       runs the tests once, and ends as `cargo test` does
+--talk       for a program that runs Rinko: says everything as JSON, one line
+             each, and takes lines such as {\"set_text\":{\"file\":\"src/main.rs\",\"text\":\"…\"}}
 
     rinko ask <words>
 
@@ -68,7 +69,7 @@ pub fn start(args: &[String]) -> ExitCode {
     let args: &[String] = if args.first().is_some_and(|word| word == "rinko") { &args[1..] } else { args };
     let ended: Option<ExitCode> = match args.split_first().map(|(command, args)| (command.as_str(), args)) {
         Some(("run", args)) => settings_of(args).map(run),
-        Some(("build", args)) => settings_of(args).map(|settings| build(&settings)),
+        Some(("build", args)) => settings_of(args).filter(|settings| !settings.runs_as_built).map(|settings| build(&settings)),
         Some(("test", args)) => test_settings_of(args).map(|(settings, talks)| test(settings, talks)),
         Some(("ask", words)) if !words.is_empty() => Some(tell_answer(ask::ask(Path::new("."), words))),
         _ => None,
@@ -82,6 +83,10 @@ pub fn start(args: &[String]) -> ExitCode {
 fn run(settings: Settings) -> ExitCode {
     // For a program that runs Rinko.
     let talks: bool = settings.reads_output;
+    if talks && settings.runs_as_built {
+        // Else its cargo goes on when who runs Rinko ends it.
+        children::hold();
+    }
     let ended: Result<i32, String> = match talks {
         true => session::run(settings, Some(asks(|line| of_line::<run::Ask>(line).map(Ask::from), Ask::Quit)), |news| say(line_of(&news))),
         false => session::run(settings, None, session::show),
@@ -186,6 +191,7 @@ fn settings_of(args: &[String]) -> Option<Settings> {
         match arg.as_str() {
             "--bin" => settings.options.program = Some(rest.next()?.clone()),
             "--features" => settings.options.features.extend(rest.next()?.split(',').map(str::to_string)),
+            "--no-reload" => settings.runs_as_built = true,
             "--talk" => (settings.reads_output, settings.outlives_program) = (true, true),
             folder if !folder.starts_with('-') => settings.options.folder = folder.into(),
             _ => return None,

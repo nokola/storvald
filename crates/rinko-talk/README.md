@@ -26,5 +26,5 @@ fn main() -> std::io::Result<()> {
 
 - `run` has the lines of `rinko run --talk` and `rinko build --talk`, `test` those of `rinko test --talk`.
 - Close Rinko's standard input, and it ends itself and what it runs.
-- In another language, read and write the lines themselves: `{"changed":{"functions":1,"milliseconds":3.2}}` comes out, `{"set_text":{"file":"src/main.rs","text":"…"}}` or `"quit"` goes in.
+- In another language, read and write the lines themselves: `{"changed":{"functions":1,"milliseconds":3.2,"shows_at_next_start":[]}}` comes out, `{"set_text":{"file":"src/main.rs","text":"…"}}` or `"quit"` goes in.
 - **Take the version your Rinko has.** The lines of 0.8 can be others than those of 0.7. One that this crate doesn't know is `None`: pass over it.

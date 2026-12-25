@@ -360,6 +360,7 @@ impl Making<'_> {
             meaning: made::digest_of_function(&function, &made::hash_without_line),
             origin,
             needs: self.ids(made.needs.iter().map(|Need::Code(instance)| kept(*instance))).into_boxed_slice(),
+            once: self.ids(made.once.into_iter().map(kept)).into_boxed_slice(),
             newest: function.clone(),
             function,
             starts: made.starts.into_boxed_slice(),

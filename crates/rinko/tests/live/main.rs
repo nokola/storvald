@@ -4,6 +4,7 @@
 #[path = "../project/mod.rs"]
 mod project;
 
+mod as_built;
 mod build_ahead;
 mod copied;
 mod crates;
@@ -14,6 +15,7 @@ mod left_out;
 mod libraries;
 mod many;
 mod memory;
+mod once;
 mod stands_still;
 mod start;
 mod starts_itself;

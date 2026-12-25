@@ -136,6 +136,36 @@ fn a_thread_with_a_value_that_changed_starts_the_program_again() {
     assert!(number_in(&live.until_printed("points =")) > 50);
 }
 
+/// A thread's own loop runs once. The function it calls runs again and again.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn a_program_without_a_window_starts_again_for_the_loop_of_a_thread() {
+    const FIGHT: &str = r#"
+fn hit(count: u32) {
+    println!("hits = {count}");
+}
+
+fn fight() {
+    for count in 1.. {
+        hit(count);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn main() {
+    std::thread::spawn(fight).join().unwrap();
+}
+"#;
+    let mut live = Live::start("live-thread-once", FIGHT);
+    let before: u32 = number_in(&live.until_printed("hits ="));
+    live.edit("\"hits = ", "\"blows = ");
+    assert!(number_in(&live.until_printed("blows =")) > before);
+    live.edit("hit(count)", "hit(count * 1000)");
+    let news = live.until(TIME_TO_CHANGE, |news| matches!(news, News::StartsAgain { .. }));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "a thread went on without your change in `fight`"), "{news:?}");
+    live.until_printed("blows = 1000");
+}
+
 /// A function more in a trait: those behind it have other places in the table of
 /// a `dyn` value. The game's own shape is asked by new code only. The old loop of
 /// a thread would call the wrong one.

@@ -368,7 +368,10 @@ fn settings_of(metadata: &Metadata) -> String {
     let mut lines: BTreeMap<String, String> = BTreeMap::new();
     for_scripts.iter().for_each(|package| *lines.entry(package.clone()).or_default() += "opt-level = 0\n");
     for_saves.iter().for_each(|package| *lines.entry(package.clone()).or_default() += "opt-level = 1\n");
-    metadata.workspace_packages().into_iter().for_each(|package| *lines.entry(package).or_default() += &format!("codegen-units = {units}\n"));
+    for package in metadata.workspace_packages() {
+        let name: String = metadata.own_tables.name_of(&package).map_or(package.clone(), str::to_string);
+        *lines.entry(name).or_default() += &format!("codegen-units = {units}\n");
+    }
     lines.iter().map(|(package, lines)| format!("[profile.dev.package.\"{package}\"]\n{lines}")).collect()
 }
 
@@ -518,6 +521,7 @@ fn is_check(arg: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::manifest::cargo_args_of;
     use super::*;
 
     #[test]
@@ -616,6 +620,32 @@ mod tests {
         let (first, second): (Prepared, Prepared) = (one.prepare(), two.prepare());
         assert_eq!((written(&first).as_str(), written(&second).as_str()), ("one", "two"));
         assert_ne!(first.macros, second.macros);
+    }
+
+    /// Red when cargo refuses Rinko's settings: they and the person's can be for one
+    /// package. Here for the program, its macro, a crate, and a crate that only its
+    /// build script is made with.
+    #[test]
+    fn a_project_can_have_settings_for_single_packages() {
+        let fixture = Fixture::new("settings");
+        let file: PathBuf = fixture.folder.join("app/Cargo.toml");
+        let manifest: String = fs::read_to_string(&file).unwrap() + "rustc-hash = \"2\"\n";
+        let tables: String = ["*", "app", "shout", "engine@0.1", "rustc-hash"].map(|name| format!("[profile.dev.package.{name:?}]\nopt-level = 1\n")).concat();
+        fs::write(&file, manifest + "[profile.dev.build-override]\nopt-level = 1\n" + &tables).unwrap();
+        assert_eq!(written(&fixture.prepare()), "one");
+    }
+
+    /// The same for Storvald. Asks for an example that is not there: cargo looks at
+    /// the settings first, and then builds nothing.
+    #[test]
+    fn cargo_takes_the_settings_for_storvald() {
+        let storvald: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("storvald");
+        let options = Options { program: Some("storvald".to_string()), cargo_args: cargo_args_of(&storvald), ..Options::of_test(&storvald) };
+        let settings: PathBuf = std::env::temp_dir().join(format!("rinko-settings-{}.toml", std::process::id()));
+        let mut command: Command = cargo_check(&Metadata::read(&options).unwrap(), &options, None, &options.build_folder(&|_| ()).unwrap(), &settings).unwrap();
+        let why: String = tools::output_of(command.args(["--example", "none"])).unwrap_err();
+        fs::remove_file(&settings).unwrap();
+        assert!(why.contains("no example target named `none`"), "{why}");
     }
 
     #[test]

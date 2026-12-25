@@ -6,6 +6,7 @@ use syntax::ast::{self, AstNode, HasAttrs, HasName, HasVisibility};
 use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, WalkEvent};
 
 use super::hashes::{Declared, declared_in, tokens_of};
+use super::imports::has_star;
 
 /// What an edit can change alone.
 pub(super) enum Part {
@@ -15,7 +16,6 @@ pub(super) enum Part {
     Static(ast::Static),
     Type(ast::Adt),
     Alias(ast::TypeAlias),
-    /// One that says which names it brings.
     Use(ast::Use),
     Block(Block),
     /// Here or in a file of its own.
@@ -34,7 +34,7 @@ impl Part {
             ast::Item::Fn(function) => (function.body().is_some() || is_in_trait(function.syntax())).then_some(Part::Function(function)),
             ast::Item::Const(constant) => is_plain_constant(&constant).then_some(Part::Constant(constant)),
             ast::Item::Static(of) => is_plain_static(&of).then_some(Part::Static(of)),
-            ast::Item::Use(of) => is_plain_use(&of).then_some(Part::Use(of)),
+            ast::Item::Use(of) => has_told_attributes(&of).then_some(Part::Use(of)),
             ast::Item::Impl(of) => has_told_attributes(&of).then_some(Part::Block(Block::Impl(of))),
             ast::Item::Trait(of) => has_told_attributes(&of).then_some(Part::Block(Block::Trait(of))),
             ast::Item::Module(of) => (of.name().is_some() && has_told_attributes(&of)).then_some(Part::Module(of)),
@@ -121,8 +121,8 @@ impl Parts {
 }
 
 /// Every name that stands for something in a file, outside of the bodies of
-/// functions, of what gives constants and statics their value, and of plain
-/// `use`s.
+/// functions, of what gives constants and statics their value, and of `use`s but
+/// for a `use …::*`: that brings other names when its path means something else.
 pub fn names_outside(file: &SourceFile) -> FxHashSet<String> {
     tokens_outside(file).map(|token| plain(token.text()).to_string()).collect()
 }
@@ -141,8 +141,8 @@ pub(super) fn tokens_outside(file: &SourceFile) -> impl Iterator<Item = SyntaxTo
                     Some(Part::Function(function)) => inside = function.body().map(|body| body.syntax().clone()),
                     Some(Part::Constant(constant)) => inside = constant.body().map(|value| value.syntax().clone()),
                     Some(Part::Static(of)) => inside = of.body().map(|value| value.syntax().clone()),
-                    Some(Part::Use(_)) => walk.skip_subtree(),
-                    Some(Part::Type(_) | Part::Alias(_) | Part::Block(_) | Part::Module(_)) | None => {}
+                    Some(Part::Use(_)) if !has_star(&node) => walk.skip_subtree(),
+                    Some(Part::Type(_) | Part::Alias(_) | Part::Block(_) | Part::Module(_) | Part::Use(_)) | None => {}
                 }
             }
             _ => {}
@@ -218,10 +218,6 @@ pub(super) fn is_test(function: &ast::Fn) -> bool {
 /// Also one of a trait, or of an `impl` for one: whatever uses it names it.
 pub(super) fn is_plain_constant(constant: &ast::Const) -> bool {
     constant.name().is_some() && has_told_attributes(constant) && !has_global_items(constant.body().as_ref().map(AstNode::syntax))
-}
-
-fn is_plain_use(of: &ast::Use) -> bool {
-    has_told_attributes(of) && !of.syntax().descendants().filter_map(ast::UseTree::cast).any(|tree| tree.star_token().is_some())
 }
 
 pub(super) fn is_plain_static(of: &ast::Static) -> bool {

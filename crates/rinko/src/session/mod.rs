@@ -8,11 +8,12 @@
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`rinko_talk`).
 
+mod as_built;
 mod build;
 mod left_out;
 mod show;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ use rinko_talk::Panic;
 use crate::ask::Door;
 use crate::memory;
 use crate::player::{self, Player, Said};
-use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values};
+use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values, why_again};
 use crate::refusal::caught;
 use crate::watch::{Gathered, Watch};
 
@@ -100,6 +101,9 @@ pub struct Settings {
     /// Whether the session goes on when the program has ended well: an editor
     /// starts it again.
     pub outlives_program: bool,
+    /// Whether the program runs as cargo builds it, and no save changes it
+    /// (`as_built`).
+    pub runs_as_built: bool,
 }
 
 /// How long the program may take to save what its user made and end, at the end
@@ -145,6 +149,9 @@ enum Event {
 /// Runs the project until its program ends, or `asks` says `Quit`. Returns
 /// the program's exit code.
 pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(News) + Send + Sync + Clone + 'static) -> Result<i32, String> {
+    if settings.runs_as_built {
+        return as_built::run(&settings, asks, on_news);
+    }
     let started: Instant = Instant::now();
     let (events, waiting) = mpsc::channel();
     let to_session: Sender<Event> = events.clone();
@@ -154,7 +161,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, shows_at_next_start: BTreeSet::new(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -233,6 +240,8 @@ struct Session<N> {
     is_heard: Arc<AtomicBool>,
     player_count: u32,
     untaken: Option<Untaken>,
+    /// See `News::Changed`.
+    shows_at_next_start: BTreeSet<String>,
     has_mistakes: bool,
     after_panic: AfterPanic,
     /// An editor's texts of files the program reads itself, by their whole
@@ -362,6 +371,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         };
         self.player_count += 1;
         self.after_panic = AfterPanic::NoPanic;
+        self.shows_at_next_start.clear();
         let (number, events) = (self.player_count, self.events.clone());
         let mut command = player::command(start.player(), &self.settings.options.folder, &self.settings.program_args);
         command.envs(self.settings.skipper.iter().map(|rinko| (player::RINKO, rinko)));
@@ -371,8 +381,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let mut player = Player::start(command, move |said| _ = events.send(Event::Player(number, said))).map_err(|why| why.to_string())?;
         let (out, errors) = player.take_output();
         self.is_heard = Arc::new(AtomicBool::new(true));
-        self.read_lines(out, false);
-        self.read_lines(errors, true);
+        read_lines(out, false, self.is_heard.clone(), self.on_news.clone());
+        read_lines(errors, true, self.is_heard.clone(), self.on_news.clone());
         let mut sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
         for (file, text) in &self.program_texts {
             sent = sent.and_then(|()| player.send(&text_of(file, Some(text.clone()))));
@@ -439,19 +449,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         if let Err(why) = self.start() {
             (self.on_news)(News::Failed(why));
         }
-    }
-
-    fn read_lines(&self, from: Option<impl Read + Send + 'static>, is_error: bool) {
-        let Some(from) = from else { return };
-        let (on_news, is_heard): (N, Arc<AtomicBool>) = (self.on_news.clone(), self.is_heard.clone());
-        std::thread::spawn(move || {
-            let mut from = BufReader::new(from);
-            let mut line: Vec<u8> = Vec::new();
-            while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) && is_heard.load(Ordering::Relaxed) {
-                on_news(News::Printed { line: String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string(), is_error });
-                line.clear();
-            }
-        });
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
@@ -702,9 +699,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         self.starts_over &= !is_all_in;
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
+        let has_window: bool = self.project.as_ref().is_some_and(|opened| opened.project.has_window());
         let values: Values = match update.values {
             lost @ Values::Lost { .. } => lost,
             _ if starts_over => Values::Lost { changed: Vec::new(), why: "your code changed since the last run".into() },
+            _ if !has_window && !update.shows_at_next_start.is_empty() => Values::Lost { changed: Vec::new(), why: why_again(&update.shows_at_next_start) },
             values => values,
         };
         match (&mut self.player, values) {
@@ -717,6 +716,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
             }
             (Some(_), _) => {
+                self.shows_at_next_start.extend(update.shows_at_next_start);
                 self.send_change(change);
                 if self.after_panic == AfterPanic::Waits {
                     self.after_panic = AfterPanic::HasChange;
@@ -724,7 +724,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
             (None, _) => self.start()?,
         }
-        (self.on_news)(News::Changed { functions, milliseconds: update.took.as_secs_f32() * 1000.0 });
+        (self.on_news)(News::Changed { functions, milliseconds: update.took.as_secs_f32() * 1000.0, shows_at_next_start: self.shows_at_next_start.iter().cloned().collect() });
         Ok(())
     }
 
@@ -805,6 +805,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         None
     }
+}
+
+/// Tells each line of `from`, on a thread, for as long as it `is_heard`.
+fn read_lines(from: Option<impl Read + Send + 'static>, is_error: bool, is_heard: Arc<AtomicBool>, on_news: impl Fn(News) + Send + 'static) {
+    let Some(from) = from else { return };
+    std::thread::spawn(move || {
+        let mut from = BufReader::new(from);
+        let mut line: Vec<u8> = Vec::new();
+        while from.read_until(b'\n', &mut line).is_ok_and(|count| count > 0) && is_heard.load(Ordering::Relaxed) {
+            on_news(News::Printed { line: String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string(), is_error });
+            line.clear();
+        }
+    });
 }
 
 fn text_of(file: &Path, text: Option<String>) -> ToPlayer {

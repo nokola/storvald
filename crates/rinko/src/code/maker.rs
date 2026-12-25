@@ -6,7 +6,7 @@ use hir_def::ItemContainerId;
 use hir_ty::next_solver::Ty;
 use rinko_player::message::{self, Data};
 use rinko_player::name::{Name, NameSet};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use super::cleanup::Cleanups;
 use super::lines::Lines;
@@ -72,16 +72,24 @@ pub(crate) struct Links<'db> {
     pub needs: Vec<Need<'db>>,
     pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
-    needed: FxHashSet<Instance<'db>>,
+    /// With the number of places that name it.
+    needed: FxHashMap<Instance<'db>, u32>,
     functions: FxHashMap<UserExternalNameRef, FuncRef>,
     addresses: FxHashMap<UserExternalNameRef, GlobalValue>,
 }
 
 impl<'db> Links<'db> {
     pub fn need(&mut self, instance: Instance<'db>) {
-        if self.needed.insert(instance) {
+        let places: &mut u32 = self.needed.entry(instance).or_default();
+        *places += 1;
+        if *places == 1 {
             self.needs.push(Need::Code(instance));
         }
+    }
+
+    /// Whether the code names it at one place alone.
+    pub fn is_named_once(&self, instance: &Instance<'db>) -> bool {
+        self.needed.get(instance) == Some(&1)
     }
 
     /// Notes something of a C library that `declared` is in, if that is an

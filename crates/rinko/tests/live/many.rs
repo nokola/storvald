@@ -244,7 +244,7 @@ fn many_edits_in_a_row_leave_a_program_that_runs_on() {
         let news: News = live.until_news();
         let line: String = match (news, source.has_mistake) {
             (News::Mistakes { .. }, true) => live.until_printed("version = "),
-            (News::Changed { milliseconds, functions }, false) => {
+            (News::Changed { milliseconds, functions, .. }, false) => {
                 took.push((milliseconds, what));
                 slowest.push((milliseconds, functions, format!("{}, after {before}", place())));
                 live.until_printed(&format!("version = {} ", source.version))

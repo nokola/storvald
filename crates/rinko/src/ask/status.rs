@@ -9,7 +9,7 @@ use std::time::Instant;
 use rinko_talk::Panic;
 
 use super::from_folder;
-use crate::project::{Mistake, MistakeKind};
+use crate::project::{Mistake, MistakeKind, listed};
 use crate::session::News;
 
 /// Why the program started again, with what it held forgotten.
@@ -49,10 +49,14 @@ pub struct Status {
     /// The project is read. What waits after that waits for its crates.
     pub is_read: bool,
     pub runs: bool,
+    /// The program runs as cargo builds it: no save changes it.
+    pub runs_as_built: bool,
     /// The last program ended, with this code.
     pub ended: Option<Option<i32>>,
     /// How many functions the last change had, and when it came.
     pub changed: Option<(usize, Instant)>,
+    /// See `News::Changed`.
+    pub shows_at_next_start: Vec<String>,
     /// The program started again for the last change.
     pub started_again: Option<StartedAgain>,
     pub mistakes: Vec<Mistake>,
@@ -74,7 +78,8 @@ impl Status {
                 self.changes_wait = step.clone();
             }
             News::IsBehind(is_behind) => self.is_behind = *is_behind,
-            News::Changed { functions, .. } => {
+            News::Changed { functions, shows_at_next_start, .. } => {
+                self.shows_at_next_start.clone_from(shows_at_next_start);
                 (self.changed, self.panic, self.failed) = (Some((*functions, Instant::now())), None, None);
                 if !self.started_again.as_mut().is_some_and(|again| mem::take(&mut again.is_change_due)) {
                     self.started_again = None;
@@ -97,6 +102,14 @@ impl Status {
 
     /// In a few lines, for who works in `folder`.
     pub fn told(&mut self, folder: &Path) -> String {
+        if self.runs_as_built {
+            return match (&self.step, self.ended.filter(|_| !self.runs)) {
+                (Some(_), _) => "Cargo builds the program. It runs without hot reload.".to_string(),
+                (None, None) => "The program runs without hot reload. Ask `start again` after a change.".to_string(),
+                (None, Some(Some(code))) => format!("The program ended with {code}. Ask `start again`."),
+                (None, Some(None)) => "The program crashed. Ask `start again`.".to_string(),
+            };
+        }
         let mut out: String = match (self.runs, self.ended) {
             (true, _) => "The program runs".to_string(),
             (false, Some(Some(code))) => format!("The program ended with {code}. Save a change or ask `start again`"),
@@ -108,6 +121,9 @@ impl Status {
         }
         if let Some(again) = &mut self.started_again {
             _ = writeln!(out, "{}", again.told());
+        }
+        if !self.shows_at_next_start.is_empty() {
+            _ = writeln!(out, "Your change in {} shows once you ask `start again`: that code ran once.", listed(&self.shows_at_next_start));
         }
         if let Some(step) = &self.changes_wait {
             _ = match self.is_read {
@@ -170,6 +186,17 @@ mod tests {
         assert_eq!(status.told(Path::new("")), "The program runs. No change since the start.\nNo mistakes.");
         status.hear(&News::ChangesWait(Some("checking which crates your app uses".into())));
         assert!(status.told(Path::new("")).contains("Rinko is checking which crates your app uses. A change that needs that is not in the program yet."));
+    }
+
+    /// Red when a program is said to run that cargo still builds.
+    #[test]
+    fn a_program_that_cargo_builds_does_not_run_yet() {
+        let mut status = Status { runs_as_built: true, ended: Some(Some(3)), ..Status::default() };
+        status.hear(&News::Step("building the crates your app uses".to_string()));
+        assert_eq!(status.told(Path::new("")), "Cargo builds the program. It runs without hot reload.");
+        status.hear(&News::Started { seconds: 1.0 });
+        status.runs = true;
+        assert_eq!(status.told(Path::new("")), "The program runs without hot reload. Ask `start again` after a change.");
     }
 
     /// The code that calls a C library is new, also when the library is missing.

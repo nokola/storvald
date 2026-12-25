@@ -81,6 +81,11 @@ impl Door {
         }
     }
 
+    /// The program runs as cargo builds it: no save changes it.
+    pub fn runs_as_built(&self) {
+        self.shared.state().status.runs_as_built = true;
+    }
+
     /// The answer to an ask the session was told (`Ask::ToProgram`,
     /// `Ask::Echo`).
     pub fn answered(&self, number: u32, text: String, is_done: bool) {
@@ -103,6 +108,7 @@ impl Door {
         state.status.runs = is_new_one_there;
         if is_new_one_there {
             (state.status.panic, state.status.ended) = (None, None);
+            state.status.shows_at_next_start.clear();
         }
         let text: &str = if is_new_one_there { "The program started again before it answered." } else { "The program ended before it answered." };
         for number in std::mem::take(&mut state.at_program) {
@@ -316,7 +322,7 @@ mod tests {
         });
         let ask = || door.shared.carry_out(&["press save".to_string()], Path::new("")).text;
         let hear = door.listening(|_| {});
-        let change = || News::Changed { functions: 1, milliseconds: 3.0 };
+        let change = || News::Changed { functions: 1, milliseconds: 3.0, shows_at_next_start: Vec::new() };
         let starts_again = |changed: &[&str], why: &str| News::StartsAgain { changed: changed.iter().map(ToString::to_string).collect(), why: why.to_string() };
 
         hear(starts_again(&["app::Game"], "`Instant` has no `Default`"));

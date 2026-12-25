@@ -1,6 +1,7 @@
 //! What a session says to a person in a terminal.
 
 use super::{News, READS_LEFT_OUT};
+use crate::project::listed;
 use crate::shown;
 
 /// Prints the news.
@@ -13,7 +14,12 @@ pub fn show(news: News) {
         News::ChangesWait(None) => eprintln!("rinko has read your app: every change shows from now on"),
         News::IsBehind(true) => eprintln!("rinko: your app is not responding. Changes will show once your app responds"),
         News::IsBehind(false) => eprintln!("rinko: your app responds again and has your changes"),
-        News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),
+        News::Changed { functions, milliseconds, shows_at_next_start } => {
+            eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms");
+            if !shows_at_next_start.is_empty() {
+                eprintln!("rinko: your change in {} shows once you start your app again", listed(&shows_at_next_start));
+            }
+        }
         News::StartsAgain { changed, why } => {
             let changed: String = if changed.is_empty() { String::new() } else { format!("{} changed, and ", changed.join(", ")) };
             eprintln!("rinko starts your app again: {changed}{why}");

@@ -19,7 +19,7 @@ use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rinko_talk::run::{Answer, Ask, News, Question};
-use rinko_talk::{Mistake, Panic, of_line};
+use rinko_talk::{Mistake, MistakeKind, Panic, of_line};
 use turbodot::inside::{Guest, GuestBox, GuestPlace};
 use turbodot::prelude::*;
 use turbodot::{PageGpu, Waker};
@@ -37,6 +37,10 @@ const LINES_KEPT: usize = 1000;
 /// How long a program that runs may take to show itself. One that has not by
 /// then has no window.
 const SHOWS_ITSELF_WITHIN: Duration = Duration::from_millis(500);
+
+/// The same for one that cargo has just built: the system looks through each new
+/// program before its first start.
+const NEW_ONE_SHOWS_ITSELF_WITHIN: Duration = Duration::from_secs(2);
 
 /// A program that leaves what it was sent unanswered for so long hangs.
 const HANGS_AFTER: Duration = Duration::from_millis(500);
@@ -101,10 +105,16 @@ pub struct Said {
     /// The program got a change a while ago, and has not put it in: it stands
     /// still.
     pub is_behind: bool,
+    /// Something was saved since the last build began. For a program without hot
+    /// reload: it shows once the program starts again.
+    pub is_outdated: bool,
     /// How long Rinko took to make the last change that is in the program.
     pub change_ms: Option<f32>,
     /// The program started again for the last change. `None`: it ran on.
     pub started_again: Option<StartedAgain>,
+    /// The functions whose changes since the program started show only at the
+    /// next start, because they ran already: `main`.
+    pub shows_at_next_start: Vec<String>,
     /// Every mistake there is now.
     pub mistakes: Vec<Mistake>,
     /// The program runs on as it was until they are gone.
@@ -125,7 +135,7 @@ pub struct Said {
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, change_ms: None, started_again: None, mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), answer: None, version: 0, answer_count: 0 }
+        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, is_outdated: false, change_ms: None, started_again: None, shows_at_next_start: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), answer: None, version: 0, answer_count: 0 }
     }
 }
 
@@ -137,7 +147,7 @@ impl Heard for Said {
     fn take(&mut self, line: &str) {
         let Some(news) = of_line(line) else { return };
         match news {
-            News::Step(step) => (self.stage, self.built) = (Stage::Prepares(step), None),
+            News::Step(step) => (self.stage, self.built, self.is_outdated) = (Stage::Prepares(step), None, false),
             News::CargoSays(line) => keep_line(&mut self.build_log, line),
             News::Builds { done, of } => self.built = Some(Built { done, of }),
             News::Started { .. } => self.program_starts(),
@@ -145,7 +155,7 @@ impl Heard for Said {
                 self.program_starts();
                 self.started_again = Some(StartedAgain { changed, why });
             }
-            News::Changed { milliseconds, .. } => {
+            News::Changed { milliseconds, shows_at_next_start, .. } => {
                 // Rinko tells of the change right after the start it is the
                 // reason for. When the program lost its values as the change
                 // went in, it told of it before.
@@ -155,6 +165,7 @@ impl Heard for Said {
                 }
                 self.program_starts();
                 self.change_ms = Some(milliseconds);
+                self.shows_at_next_start = shows_at_next_start;
             }
             News::ChangesWait(step) => self.changes_wait = step,
             News::IsBehind(is_behind) => self.is_behind = is_behind,
@@ -191,6 +202,16 @@ impl Heard for Said {
 }
 
 impl Said {
+    /// See `LiveRun::may_start_without_reload`.
+    fn may_start_without_reload(&self) -> bool {
+        let could_not: bool = match self.stage {
+            Stage::Prepares(_) => self.trouble.is_some() || self.is_held && !self.mistakes.is_empty(),
+            Stage::Over => !self.has_run,
+            Stage::Runs | Stage::Ended(_) => false,
+        };
+        could_not && !self.is_stopped && (self.mistakes.is_empty() || self.mistakes.iter().any(|mistake| mistake.kind != MistakeKind::Waits))
+    }
+
     /// The program runs with new code, or from its start: what went wrong in
     /// the one before is over.
     fn program_starts(&mut self) {
@@ -201,6 +222,7 @@ impl Said {
         self.built = None;
         self.build_log.clear();
         self.change_ms = None;
+        self.shows_at_next_start.clear();
         self.panic = None;
         self.trouble = None;
     }
@@ -256,6 +278,9 @@ pub struct LiveRun {
     pub on_disk: PathBuf,
     /// The Rinko that runs it. `None`: it waits for one (`waits`).
     pub rinko: Option<PathBuf>,
+    /// Whether a save changes the program while it runs. Else cargo built it, as
+    /// `cargo run` does (`rinko run --no-reload`). As it was started last.
+    pub has_hot_reload: bool,
     /// `None`: its pane is open, and the person has not run it since
     /// (`is_asleep`).
     program: Option<LiveProgram>,
@@ -273,7 +298,7 @@ impl LiveRun {
     /// or for the person when there is none. `waker` wakes the window when there
     /// is something new to show.
     pub fn new(program: Option<LiveProgram>, project: &Path, waker: Waker) -> LiveRun {
-        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default(), tests: None }
+        LiveRun { project: project.to_path_buf(), on_disk: as_on_disk(project), rinko: None, has_hot_reload: true, program, talk: Talk::waiting(0, waker.clone()), waker, app: GuestBox::new(NAMES.app), answers: Answers::default(), tests: None }
     }
 
     /// Whether it starts once it is given a Rinko (`start_with`).
@@ -309,13 +334,14 @@ impl LiveRun {
 
     /// Runs the program with the Rinko in the file `rinko`. One that does not
     /// start says why.
-    pub fn start_with(&mut self, rinko: PathBuf) {
+    pub fn start_with(&mut self, rinko: PathBuf, has_hot_reload: bool) {
+        self.has_hot_reload = has_hot_reload;
         let version: u64 = self.said().version;
         let Some(program) = &self.program else { return };
         if let Some(tests) = &mut self.tests {
             tests.start_with(&rinko, program);
         }
-        match start_rinko(&mut self.app, &rinko, program, version, &self.waker) {
+        match start_rinko(&mut self.app, &rinko, program, has_hot_reload, version, &self.waker) {
             Ok(talk) => (self.talk, self.rinko) = (talk, Some(rinko)),
             Err(why) => self.fail(&why),
         }
@@ -360,17 +386,62 @@ impl LiveRun {
 
     /// Whether the program has just begun to run, and may still show itself.
     pub fn may_show_itself(&self) -> bool {
-        !self.has_shown_itself() && self.said().runs_since.is_some_and(|since| since.elapsed() < SHOWS_ITSELF_WITHIN)
+        let longest: Duration = if self.has_hot_reload { SHOWS_ITSELF_WITHIN } else { NEW_ONE_SHOWS_ITSELF_WITHIN };
+        !self.has_shown_itself() && self.said().runs_since.is_some_and(|since| since.elapsed() < longest)
+    }
+
+    /// Whether the program couldn't start with hot reload, and might without. Not
+    /// where all that is wrong is in the project's Rust: cargo stops at that too.
+    pub fn may_start_without_reload(&self) -> bool {
+        self.has_hot_reload && self.rinko.is_some() && self.said().may_start_without_reload()
+    }
+
+    /// The file `key` of the project was saved, by whomever.
+    pub fn note_saved(&self, key: &str) {
+        let is_news: bool = !self.has_hot_reload && self.rinko.is_some() && !self.said().is_outdated;
+        if is_news && self.program.as_ref().is_some_and(|program| program.is_made_of(key)) {
+            self.talk.tell(|said| said.is_outdated = true);
+        }
+    }
+
+    /// Has the program run the other way, with hot reload or without: at once
+    /// when it runs or gets ready to, else at the next "Run".
+    pub fn change_way(&mut self) {
+        if self.is_asleep() || self.is_over() {
+            return;
+        }
+        // The Rinko there now ends with its program.
+        self.talk.close();
+        if self.can_run() {
+            self.talk.tell(|said| said.stage = Stage::Over);
+        } else {
+            self.wait_for_rinko();
+        }
+    }
+
+    fn wait_for_rinko(&mut self) {
+        self.answers = Answers::default();
+        let version: u64 = self.said().version;
+        (self.talk, self.rinko) = (Talk::waiting(version, self.waker.clone()), None);
+        self.waker.wake();
     }
 
     /// Starts the program from its beginning, with everything it holds
     /// forgotten. After its end it waits for a Rinko: a newer one may have come.
     pub fn start_again(&mut self) {
-        self.answers = Answers::default();
         if self.is_over() {
-            let version: u64 = self.said().version;
-            (self.talk, self.rinko) = (Talk::waiting(version, self.waker.clone()), None);
-            self.waker.wake();
+            return self.wait_for_rinko();
+        }
+        self.answers = Answers::default();
+        if !self.has_hot_reload {
+            // It says at once that it starts, though the old one may take a moment
+            // to save.
+            self.talk.tell(|said| *said = Said { version: said.version, answer_count: said.answer_count, ..Said::default() });
+            self.talk.ask(&Ask::StartAgain);
+            // Rinko waits for its end, and has no way to ask for it.
+            if !self.app.guest_mut().is_some_and(Guest::end_program) {
+                self.talk.ask(&Ask::Stop);
+            }
             return;
         }
         self.talk.tell(|said| {
@@ -385,7 +456,7 @@ impl LiveRun {
     /// it does not hang, or did not go on after that, ends the program. `ui`:
     /// that of the run's pane.
     pub fn stop(&mut self, ui: &mut PageUi) {
-        if self.answers.takes_stop(Instant::now()) {
+        if self.has_hot_reload && self.answers.takes_stop(Instant::now()) {
             self.talk.ask(&Ask::Stop);
             return;
         }
@@ -450,9 +521,11 @@ impl LiveRun {
 
 /// Starts Rinko on `program`, in the box `app`. `version`: of what the run said
 /// before.
-fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version: u64, waker: &Waker) -> Result<Arc<Talk<Said>>, String> {
+fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, has_hot_reload: bool, version: u64, waker: &Waker) -> Result<Arc<Talk<Said>>, String> {
     let folder: PathBuf = as_on_disk(&program.folder);
-    let words: [&str; 5] = ["run", "--talk", &folder.display().to_string(), "--bin", &program.name];
+    let path: String = folder.display().to_string();
+    let mut words: Vec<&str> = vec!["run", "--talk", &path, "--bin", &program.name];
+    words.extend((!has_hot_reload).then_some("--no-reload"));
     app.start(rinko_command(rinko, &words, folder), waker.clone())?;
     let guest: &mut Guest = app.guest_mut().ok_or("the program was not started")?;
     let pipes = Pipes { stdin: guest.take_stdin(), stdout: guest.take_stdout(), stderr: guest.take_stderr() };
@@ -461,8 +534,6 @@ fn start_rinko(app: &mut GuestBox, rinko: &Path, program: &LiveProgram, version:
 
 #[cfg(test)]
 mod tests {
-    use rinko_talk::MistakeKind;
-
     use super::*;
 
     fn said(lines: &[&str]) -> Said {
@@ -493,15 +564,39 @@ mod tests {
         assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
         let answered: Said = said(&[r#"{"answered":{"is_done":true,"number":7,"text":"ui/a.gogo:1 View"}}"#]);
         assert_eq!((answered.answer, answered.answer_count), (Some(Answer { number: 7, text: "ui/a.gogo:1 View".to_string(), is_done: true }), 1));
-        assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);
+        assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2,"shows_at_next_start":[]}}"#, r#"{"is_behind":true}"#]).is_behind);
         assert_eq!(said(&["Compiling moon", r#"{"new_news":1}"#]).stage, Stage::Prepares(String::new()), "passed over");
+    }
+
+    /// Red when the pane offers a start without hot reload where cargo stops too,
+    /// or does not where only Rinko does.
+    #[test]
+    fn a_start_without_hot_reload_is_offered_where_it_may_help() {
+        const MISTAKE: &str = r#"{"mistakes":{"is_held":true,"all":[{"file":"src/main.rs","line":2,"column":5,"text":"x","function":null,"kind":"waits"}]}}"#;
+        const FAILED: &str = r#"{"failed":"Rinko 0.7 doesn't support Rust 1.101 yet"}"#;
+        const STEP: &str = r#"{"step":"reading your app's source"}"#;
+        let offers = |lines: &[&str]| said(lines).may_start_without_reload();
+        assert_eq!([offers(&[STEP]), offers(&[STEP, MISTAKE]), offers(&[STEP, FAILED])], [false, false, true]);
+        assert!(offers(&[STEP, &MISTAKE.replace("waits", "limit")]));
+        assert!(!offers(&[STEP, r#"{"started":{"seconds":1.0}}"#, FAILED]), "it runs");
+    }
+
+    /// Red when a save during a build is not told of, or one before it still is.
+    #[test]
+    fn a_save_counts_until_the_next_build() {
+        let mut said: Said = said(&[r#"{"step":"building the crates your app uses"}"#]);
+        said.is_outdated = true;
+        said.take(r#"{"started":{"seconds":2.0}}"#);
+        assert!(said.is_outdated);
+        said.take(r#"{"step":"building the crates your app uses"}"#);
+        assert!(!said.is_outdated);
     }
 
     /// Red when a panic or a failure of the code before a change is still said
     /// after it.
     #[test]
     fn a_change_ends_what_went_wrong_before() {
-        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"changed":{"functions":4,"milliseconds":80.5}}"#]);
+        let changed: Said = said(&[r#"{"panicked":{"message":"no star","file":"src/sky.rs","line":9,"calls":[]}}"#, r#"{"failed":"no"}"#, r#"{"changed":{"functions":4,"milliseconds":80.5,"shows_at_next_start":[]}}"#]);
         assert_eq!((changed.panic, changed.trouble, changed.change_ms), (None, None, Some(80.5)));
         // A page put back as it was changes nothing in the program.
         assert_eq!(said(&[r#"{"failed":"no"}"#, r#"{"mistakes":{"is_held":false,"all":[]}}"#]).trouble, None);
@@ -511,8 +606,8 @@ mod tests {
     /// is still said after the next one, which the program ran on with.
     #[test]
     fn a_start_has_its_reason_until_the_next_change() {
-        const CHANGED: &str = r#"{"changed":{"functions":4,"milliseconds":80.5}}"#;
-        const NEXT: &str = r#"{"changed":{"functions":1,"milliseconds":3.0}}"#;
+        const CHANGED: &str = r#"{"changed":{"functions":4,"milliseconds":80.5,"shows_at_next_start":[]}}"#;
+        const NEXT: &str = r#"{"changed":{"functions":1,"milliseconds":3.0,"shows_at_next_start":[]}}"#;
         let reason = |said: &Said| said.started_again.as_ref().map(|again| (again.changed.join(" "), again.why.clone()));
         // Known before the change goes in: told of the start, then the change.
         let mut before: Said = said(&[CHANGED, r#"{"starts_again":{"changed":["app::Game"],"why":"`Instant` has no `Default`"}}"#]);
@@ -530,6 +625,18 @@ mod tests {
             assert_eq!((reason(&after), after.change_ms), (Some((String::new(), "no frames".to_string())), None));
             after.take(NEXT);
             assert_eq!((reason(&after), after.change_ms), (None, Some(3.0)));
+        }
+    }
+
+    /// Red when it is still said once the program has started again.
+    #[test]
+    fn a_change_of_main_is_said_until_the_next_start() {
+        const OF_MAIN: &str = r#"{"changed":{"functions":1,"milliseconds":3.0,"shows_at_next_start":["main"]}}"#;
+        for start in [r#"{"started":{"seconds":0.1}}"#, r#"{"starts_again":{"changed":[],"why":"no frames"}}"#] {
+            let mut said: Said = said(&[OF_MAIN]);
+            assert_eq!(said.shows_at_next_start, ["main"]);
+            said.take(start);
+            assert_eq!(said.shows_at_next_start, [""; 0]);
         }
     }
 

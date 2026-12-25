@@ -14,6 +14,7 @@ mod again;
 mod answers;
 mod behind;
 mod bodies;
+mod c_code;
 mod callers;
 mod change;
 mod convert;
@@ -36,6 +37,8 @@ mod manifest;
 mod metadata;
 mod mistakes;
 mod needed;
+mod once;
+mod own_tables;
 mod prime;
 mod quick;
 mod reach;
@@ -66,6 +69,7 @@ use crate::written::Stamp;
 use behind::{Ahead, Behind};
 use convert::Paths;
 use made::Made;
+use once::{AtStart, Other};
 use redo::Redo;
 use round::Round;
 use sources::Sources;
@@ -82,7 +86,8 @@ pub use left_out::LeftOutWork;
 pub use made::HeldCode;
 pub use manifest::cargo_args_of;
 pub use metadata::{Options, Purpose};
-pub use mistakes::{Mistake, MistakeKind};
+pub use mistakes::{Mistake, MistakeKind, of_cargo as mistakes_of_cargo};
+pub use once::{listed, why_again};
 pub use scripts::skip_checks;
 pub use tested::{TestCode, TestUpdate, TestedProject};
 pub use values::Values;
@@ -122,6 +127,9 @@ pub struct Update {
     pub has_new_code: bool,
     /// What becomes of the values a running program has.
     pub values: Values,
+    /// The names of what changed in code that ran once (`once`): only the next
+    /// start shows it.
+    pub shows_at_next_start: Vec<String>,
     /// Crates were left out, and one may have to do with the edits: they have to
     /// join first (`left_out_work`), and then comes `update` again. Nothing else here
     /// counts.
@@ -279,11 +287,13 @@ impl Project {
             }
             self.sources.take_used(mem::take(&mut round.used));
             update.has_new_code = self.made.is_changed_by(&round);
+            let others: Vec<Other> = if self.is_started { self.made.others(&round, &redo) } else { Vec::new() };
             update.change = self.change_of(round);
             if let Some(planned) = planned {
                 update.values = self.convert_values(planned, update.change.get_or_insert_default());
             }
             self.catch_up(&mut update);
+            self.note_code_of_start(&others, &mut update);
             if redo.is_everything || redo.reads.iter().any(|read| matches!(read, Read::Type(_))) {
                 self.note_held();
             }
@@ -301,6 +311,20 @@ impl Project {
         }
         update.took = started.elapsed();
         update
+    }
+
+    fn note_code_of_start(&self, others: &[Other], update: &mut Update) {
+        let AtStart { names, in_threads } = self.at_start(others);
+        update.shows_at_next_start = names;
+        if let Some(change) = update.change.as_mut().filter(|_| !self.has_window()) {
+            change.held.extend(in_threads);
+        }
+    }
+
+    /// Whether the program runs frame by frame, and not one time from its start to
+    /// its end.
+    pub fn has_window(&self) -> bool {
+        self.sources.has_window()
     }
 
     /// The program that runs is from last time, and started with `last`. What it
@@ -342,7 +366,9 @@ impl Project {
 
     /// See `Update::needs_all`.
     fn wait_for_all(&mut self, redo: Redo, started: Instant) -> Update {
-        self.owed = redo;
+        // What a new `use` reaches was found out by the names that are there. It can
+        // bring more with the other crates.
+        self.owed = if self.sources.has_new_import() { Redo::everything() } else { redo };
         self.sources.forget_unused(&self.made);
         Update { needs_all: true, took: started.elapsed(), ..Update::default() }
     }

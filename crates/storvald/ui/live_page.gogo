@@ -11,8 +11,8 @@ text_theme MistakeText spacing=4 {
     link font_color=$accent
 }
 
-// What the person opened the pane for.
-style RunButton background=$accent, padding=10, padding_left=22, padding_right=26, corner_radius=6 {
+// What the app waits for the person to do.
+style AgainButton background=$accent, padding=8, padding_left=14, padding_right=16, corner_radius=6 {
     when hovered background=#7AA2FF
     when held background=$pick
 }
@@ -58,6 +58,12 @@ View livePage background=$back {
                 // On: the project's tests run too, at each save, and show under
                 // the program. Kept between runs.
                 Button tests .ToolPick, text="Tests", font_size=12, font_color=$ink, toggle=true, on:change=TestsToggled
+                // Off: cargo builds the program, and a save changes it only when it
+                // is run again. Kept for each project.
+                Row hotReloadRow spacing=6, padding_left=8, valign=center {
+                    Label text="Hot reload:", font_size=12, font_color=$ink, valign=center
+                    OnOffSwitch hotReload value=1, valign=center, accessibility_name="Hot reload", on:changed=HotReloadChanged
+                }
             }
             // How the program runs. What the person has to know stands in the
             // pane instead (`src/live_words.rs`).
@@ -77,6 +83,9 @@ View livePage background=$back {
             font_size=12, font_color=$dim, text_theme=MistakeText, visibility=gone
         // The same words for a program with no window: its output has the room.
         Label outputMessage text="", width=fill, wrap=true, padding=8, padding_left=16, padding_right=16, font_size=12, font_color=$ink, visibility=gone
+        Row outputAgain padding=8, padding_left=16, visibility=gone {
+            Button outputRunAgain .QuietButton, text="", on:activate=RunAgainPressed
+        }
         Layers room width=fill, height=fill {
             // Around a screen picked: the program's background may be the
             // pane's own. The code writes its size.
@@ -98,13 +107,15 @@ View livePage background=$back {
             Column message width=fill, max_width=380, padding=20, spacing=10, halign=center, valign=center,
                 background=$side, border_color=$rule, border_thickness=1, corner_radius=8, visibility=gone {
                 Label messageTitle text="", width=fill, wrap=true, horizontal_alignment=center, font_size=18, font_color=$ink
-                Button run .RunButton, halign=center, visibility=gone, on:activate=RunPressed {
-                    Row spacing=8, valign=center {
-                        Image source="res://assets/icons/run.svg", width=16, height=16, valign=center
-                        Label text="Run", valign=center, font_size=15, font_color=$ink
-                    }
+                // Points to the button in the tools, for the person to find it there
+                // next time too.
+                Label howToRun text=rich"Select {signOfRun} Run to start", width=fill, wrap=true, horizontal_alignment=center,
+                    font_size=15, font_color=$ink, accessibility_name="Select Run to start", visibility=gone {
+                    Image signOfRun source="res://assets/icons/run.svg", width=14, height=14, margin_right=2, valign=center
                 }
                 Label messageNote text="", width=fill, wrap=true, horizontal_alignment=center, font_size=13, font_color=$dim
+                // Where hot reload is what stops the program.
+                Button runWithout .QuietButton, text="Run without hot reload", halign=center, visibility=gone, on:activate=RunWithoutPressed
                 // What the program needs is built before it is run.
                 Label ahead text="", width=fill, wrap=true, horizontal_alignment=center, font_size=12, font_color=$dim, visibility=gone
                 // Rust, with which Rinko builds the crates the project uses
@@ -121,6 +132,13 @@ View livePage background=$back {
             Label waits text="", max_width=360, wrap=true, horizontal_alignment=center, halign=center, valign=bottom, margin_bottom=16,
                 padding=6, padding_left=12, padding_right=12, background=$side, border_color=$rule, border_thickness=1, corner_radius=8,
                 font_size=12, font_color=$ink, visibility=gone
+            // The program runs without the last change: what a press here shows.
+            Button runAgain .AgainButton, halign=center, valign=bottom, margin_bottom=16, visibility=gone, on:activate=RunAgainPressed {
+                Row spacing=8, valign=center {
+                    Image source="res://assets/icons/run-again.svg", width=12, height=12, valign=center
+                    Label runAgainText text="", max_width=300, wrap=true, valign=center, font_size=13, font_color=$ink
+                }
+            }
             // Why there is no program to see here.
             Label note text="", max_width=360, wrap=true, horizontal_alignment=center, halign=center, valign=center,
                 font_size=13, font_color=$dim, visibility=gone

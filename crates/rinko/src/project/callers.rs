@@ -33,8 +33,8 @@ impl Made {
         self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
     }
 
-    /// Those that call a function which a type has by a `#[derive]`. `is_any`: all
-    /// that have to do with the type.
+    /// Those that call a function which a type has by a `#[derive]`, or have its
+    /// address. `is_any`: all that have to do with the type.
     ///
     /// Needed because no name in the source says so: `Vec::clone` calls the
     /// `clone` of what is in it, and is a faster one if that is `Copy`.
@@ -46,7 +46,14 @@ impl Made {
             Instance { what: What::Derived { id, .. }, .. } => is_it(id.loc(db).adt),
             of => is_any && of.names_type(&mut is_it),
         };
-        let users = hir::attach_db(db, || self.open_shorts().filter(|(of, kept)| names_it(of) || kept.links.uses.iter().any(&mut names_it)).map(|(of, _)| *of).collect());
+        let users = hir::attach_db(db, || {
+            let mut users: FxHashSet<KeptInstance> = self.open_shorts().filter(|(of, kept)| names_it(of) || kept.links.uses.iter().any(&mut names_it)).map(|(of, _)| *of).collect();
+            // An address is only looked up for the code.
+            let instances = self.instances.lock().unwrap();
+            let open = self.all().filter(|(_, piece)| !piece.origin.is_settled);
+            users.extend(open.filter(|(_, piece)| piece.needs.iter().any(|need| names_it(&instances.get(*need)))).map(|(id, _)| instances.get(id)));
+            users
+        });
         self.with_users(users)
     }
 

@@ -20,8 +20,9 @@ const OS_OR_GPU: &[&str] = &["wgpu", "winit", "android", "jni", "image", "egui",
 
 /// Source files that read the disk on purpose: `lib.rs` holds the
 /// compiler's front door (`compile_file`, `build_pages`), which a host's
-/// build script calls at BUILD time. A running app never calls it.
-const FS_ALLOWED: &[&str] = &["lib.rs"];
+/// build script calls at BUILD time, and `build_files.rs` the files of that
+/// build. A running app never calls them.
+const FS_ALLOWED: &[&str] = &["build_files.rs", "lib.rs"];
 
 /// Source files whose disk reads sit behind a cargo feature, each with
 /// the lines that open the feature's module: `reload.rs` reads a host's

@@ -5,7 +5,9 @@
 //! it. A field changes the functions that read it, with the closures in them,
 //! and those of them that return an `impl Trait` change all that call them.
 
+mod aliases;
 mod places;
+mod stars;
 #[cfg(test)]
 mod tests;
 mod within;
@@ -52,6 +54,9 @@ pub struct Edited {
     pub statics: Vec<StaticPlace>,
     /// Of types with something else inside.
     pub type_names: Vec<String>,
+    /// Each `type Rows = …;` that stands for another type, until
+    /// `add_users_of_aliases`.
+    aliases: Vec<String>,
     pub derives: Vec<(ErasedAstId, OtherDerives)>,
     /// Variants that are new or gone, each after the name of its enum.
     pub variants: Vec<(String, String)>,
@@ -78,6 +83,7 @@ impl Edited {
         if !places.is_code() || these.types_to_ask_for.iter().any(|at| places.has_macro(&parts.types[*at])) {
             return false;
         }
+        let Some(these) = these.with_names_of_stars(db, live, id, &places.tree) else { return false };
         let of_heads: Option<These> = if these.heads.is_empty() { Some(These::default()) } else { These::of_heads(&these.heads, &parts, &places.tree) };
         of_heads.is_some_and(|of_heads| [of_heads, these].into_iter().all(|these| self.add_parts(db, live, id, &places, &parts, these)))
     }
@@ -174,6 +180,7 @@ impl Edited {
         self.function_names.extend(these.function_names);
         self.value_names.extend(these.value_names);
         self.type_names.extend(these.type_names);
+        self.aliases.extend(these.aliases);
         self.variants.extend(these.variants);
         self.imports.extend(these.imports.into_iter().map(|one| (id, one)));
     }
@@ -216,7 +223,7 @@ pub struct Reach<'a> {
 impl Reach<'_> {
     /// All that has to be made again.
     pub fn of(self, edited: Edited) -> Redo {
-        let Edited { reads, names, function_names, called, value_names, statics, type_names, derives, variants, imports, new_names, trait_names, method_names } = edited;
+        let Edited { reads, names, function_names, called, value_names, statics, type_names, derives, variants, imports, new_names, trait_names, method_names, aliases: _ } = edited;
         let reaches_others: bool = [&names, &function_names, &value_names, &type_names, &trait_names].iter().any(|names| !names.is_empty()) || !called.is_empty() || !new_names.is_empty() || !derives.is_empty();
         let trait_names: FxHashSet<Symbol> = trait_names.iter().map(|name| Symbol::intern(name)).collect();
         let mut search = Search { reach: self, redo: Redo { reads, reaches_others, trait_names, ..Redo::default() }, open: Vec::new(), meanings: FxHashSet::default(), values: FxHashSet::default(), called: FxHashSet::default(), types: FxHashSet::default() };
@@ -372,7 +379,7 @@ impl Search<'_> {
             let of_file: Vec<OtherImport> = left.extract_if(.., |(of, _)| *of == file).map(|(_, one)| one).collect();
             let Some(mut within) = Within::of(db, self.reach.live, file, &of_file) else { return false };
             if of_file.iter().any(|one| one.is_given_on) && (within.is_every_body || within.is_every_function) {
-                let takes_all = self.reach.files_with("*").filter(|(id, _)| change::has_star(&parsed(db, *id)));
+                let takes_all = self.reach.files_with("*").filter(|(id, _)| change::has_star(parsed(db, *id).syntax()));
                 within.files.extend(takes_all.map(|(id, _)| id));
             }
             let names: FxHashSet<Symbol> = of_file.iter().map(|one| Symbol::intern(&one.name)).collect();
@@ -398,7 +405,7 @@ impl Search<'_> {
             }
             for (id, _) in self.reach.files.live().filter(|(id, path)| *id != file && files::is_rust(path) && db_text(db, *id).contains(&name)) {
                 let tree: SourceFile = parsed(db, id);
-                if change::has_star(&tree) && change::names_outside(&tree).contains(&name) {
+                if change::has_star(tree.syntax()) && change::names_outside(&tree).contains(&name) {
                     return false;
                 }
             }
@@ -425,7 +432,7 @@ impl Search<'_> {
     /// `use Kind::*;` gives a new variant its name in place of something else.
     fn variants(&mut self, variants: Vec<(String, String)>) {
         for (name, variant) in variants {
-            if self.reach.files_with(&name).any(|(file, _)| change::has_star(&parsed(self.reach.db, file))) {
+            if self.reach.files_with(&name).any(|(file, _)| change::has_star(parsed(self.reach.db, file).syntax())) {
                 self.meanings.insert(Symbol::intern(&variant));
             }
         }

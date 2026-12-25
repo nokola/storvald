@@ -103,6 +103,8 @@ pub struct Piece {
     /// line more above it changes nothing that it does.
     pub meaning: u64,
     pub needs: Box<[PieceId]>,
+    /// Those of `needs` that it calls at one place alone, which is in no loop.
+    pub once: Box<[PieceId]>,
     pub boxed: Vec<Boxed<'static>>,
     /// See `code::Made`.
     pub holds: Box<[Ty<'static>]>,
@@ -303,6 +305,14 @@ impl Made {
         of.into_iter().map(|instance| instances.id(instance)).collect()
     }
 
+    pub fn id(&self, of: Instance<'_>) -> PieceId {
+        self.instances.lock().unwrap().id(kept(of))
+    }
+
+    pub fn instance<'db>(&self, id: PieceId) -> Instance<'db> {
+        in_round(self.instances.lock().unwrap().get(id))
+    }
+
     fn instances_of(&self, ids: impl IntoIterator<Item = PieceId>) -> FxHashSet<KeptInstance> {
         let instances = self.instances.lock().unwrap();
         ids.into_iter().map(|id| instances.get(id)).collect()
@@ -365,7 +375,7 @@ impl Made {
         round.pieces.iter().any(|(id, piece)| self.does_other(*id, piece)) || round.data.iter().any(|data| self.data.contains_key(&data.name))
     }
 
-    fn does_other(&self, id: PieceId, now: &Piece) -> bool {
+    pub(super) fn does_other(&self, id: PieceId, now: &Piece) -> bool {
         self.piece(id).is_none_or(|old| (old.meaning, old.is_refused) != (now.meaning, now.is_refused))
     }
 
@@ -384,6 +394,11 @@ impl Made {
     pub fn that_call(&self, name: &str, symbol: Option<&str>) -> FxHashSet<KeptInstance> {
         let is_it = |link: &Link| matches!(&link.to, message::Target::Compiled(to) if Some(to.as_str()) == symbol);
         self.instances_of(self.all().filter(|(_, piece)| piece.function.name == name || piece.function.links.iter().any(is_it)).map(|(id, _)| id))
+    }
+
+    /// The pieces that call C libraries which the program has to load.
+    pub fn that_load(&self) -> FxHashSet<KeptInstance> {
+        self.instances_of(self.all().filter(|(_, piece)| !piece.function.libraries.is_empty()).map(|(id, _)| id))
     }
 
     /// The functions that only say why their source does not compile.

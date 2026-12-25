@@ -6,9 +6,9 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-/// Its own source, that of its half in the player, the versions of the crates it
-/// uses, and what is changed in one of them.
-const MADE_OF: [&str; 4] = ["src", "../rinko-player/src", "../../Cargo.lock", "vendor/ra_ap_hir_ty.patch"];
+/// Its own source, that of its half in the player, and the versions of the crates
+/// it uses.
+const MADE_OF: [&str; 3] = ["src", "../rinko-player/src", "../../Cargo.lock"];
 
 fn main() {
     let mut number = DefaultHasher::new();

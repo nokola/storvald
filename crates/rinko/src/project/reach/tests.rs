@@ -6,6 +6,7 @@
 //! old code that reads a field where it was before the edit does anything.
 
 mod edits;
+mod other_meaning;
 #[path = "../../../tests/random/mod.rs"]
 mod random;
 
@@ -409,9 +410,17 @@ use a::Row;
 struct Page {{ row: Row, wide: u32 }}
 fn wide_of(page: &Page) -> u32 {{ page.wide }}
 fn sum_of(row: &Row) -> u32 {{ row.sum() }}
+trait Room {{
+    fn room(&self) -> u32;
+    fn twice(&self) -> u32 {{ self.room() * 2 }}
+}}
+impl Room for Row {{ fn room(&self) -> u32 {{ self.sum() + size_of::<Row>() as u32 }} }}
+impl Row {{ fn more(&self) -> u32 {{ self.sum() + 3 }} }}
+#[inline(never)]
+fn room_of(of: &dyn Room) -> u32 {{ of.twice() }}
 fn main() {{
     let page = std::hint::black_box(Page {{ row: c::made(), wide: 3 }});
-    println!(\"{{}} {{:?}}\", {calls}wide_of(&page) + sum_of(&page.row), page.row);
+    println!(\"{{}} {{:?}}\", {calls}wide_of(&page) + sum_of(&page.row) + room_of(&page.row) + page.row.more(), page.row);
 }}
 "
     );
@@ -468,13 +477,16 @@ fn another_derive_gives_the_code_of_a_new_start() {
         assert!(update.made_count < 40, "{derives}: {} made", update.made_count);
         edited.compare(derives);
     }
-    // Something that is gone and is still needed is a mistake, until it is back.
+    // Something that is gone and is still needed is a mistake, until it is back:
+    // where the code that needs it was edited too, and where it was not.
     for shown in ["println!(\"{row:?}\");", "println!(\"{:?}\", *row);"] {
-        let update: Update = edited.set(&[(path.clone(), program("Clone", "", shown))]);
-        assert!(update.mistakes.iter().any(|one| one.text.contains("Debug>::fmt`: no code")), "{shown}: {:#?}", update.mistakes);
-        let mended: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
-        assert!(mended.mistakes.is_empty(), "{shown}: {:#?}", mended.mistakes);
-        edited.compare(shown);
+        for _ in 0..2 {
+            let update: Update = edited.set(&[(path.clone(), program("Clone", "", shown))]);
+            assert!(update.mistakes.iter().any(|one| one.text.contains("Debug>::fmt`: no code")), "{shown}: {:#?}", update.mistakes);
+            let mended: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
+            assert!(mended.mistakes.is_empty(), "{shown}: {:#?}", mended.mistakes);
+            edited.compare(shown);
+        }
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }

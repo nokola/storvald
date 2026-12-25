@@ -561,7 +561,9 @@ impl AppState {
     /// calls it at each frame.
     pub(crate) fn build_quietly(&mut self, folder: &Path, program: &LiveProgram) {
         self.quiet_build.take_if(|build| build.is_over());
-        if self.built_ahead.iter().any(|built| built == folder) || !self.settings.projects_run_live.iter().any(|known| known == folder) {
+        // Without hot reload cargo builds something else, in the project's own
+        // folder: only at a press.
+        if self.built_ahead.iter().any(|built| built == folder) || !self.settings.projects_run_live.iter().any(|known| known == folder) || !self.settings.has_hot_reload(folder) {
             return;
         }
         if self.quiet_build.is_some() || self.missing.rust || self.live_runs.iter().any(|run| run.borrow().prepares()) {
@@ -604,7 +606,8 @@ impl AppState {
         let typed: Texts = self.typed_gogo.texts();
         for run in &waiting {
             let mut run = run.borrow_mut();
-            run.start_with(rinko.clone());
+            let has_hot_reload: bool = self.settings.has_hot_reload(&run.project);
+            run.start_with(rinko.clone(), has_hot_reload);
             typed.iter().for_each(|(file, text)| run.tell_text(file, Some(text)));
         }
     }
@@ -620,6 +623,29 @@ impl AppState {
         }
         if self.typed_gogo.changes() != before {
             self.live_runs.iter().for_each(|run| run.borrow().tell_text(file, text));
+        }
+    }
+
+    /// Has the program of the project in `folder` run with hot reload from now on,
+    /// or without. One that runs does so at once.
+    ///
+    /// Returns why the settings could not be written.
+    pub fn set_hot_reload(&mut self, folder: &Path, is_on: bool) -> Result<(), String> {
+        self.settings.set_hot_reload(folder, is_on);
+        if !is_on {
+            self.forget_quiet_build(folder);
+        }
+        if let Some(run) = self.live_run(folder) {
+            run.borrow_mut().change_way();
+        }
+        self.follow_live_runs();
+        self.write_settings()
+    }
+
+    /// The file `key` of the project in `folder` was saved, by whomever.
+    pub(crate) fn note_saved(&self, folder: &Path, key: &str) {
+        if let Some(run) = self.live_run(folder) {
+            run.borrow().note_saved(key);
         }
     }
 
