@@ -85,8 +85,8 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
-            crates/rinko/target
-          key: rinko-tests-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('crates/rinko/Cargo.lock', 'crates/rinko/Cargo.toml') }}
+            target
+          key: rinko-tests-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'crates/rinko/Cargo.toml') }}
       - run: cargo test --locked --features "$FEATURES" --no-run
       # Before the tests, so that failed ones cost no second build, and without
       # what they build.
@@ -96,14 +96,14 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
-            crates/rinko/target
+            target
           key: ${{ steps.crates.outputs.cache-primary-key }}
       - id: tests
         run: |
           set -o pipefail
-          cargo test --locked --features "$FEATURES" --no-fail-fast 2>&1 | tee target/tests.txt
+          cargo test --locked --features "$FEATURES" --no-fail-fast 2>&1 | tee ../../target/tests.txt
       # Which tests failed, and the first lines of what each of them said.
       - if: failure() && steps.tests.outcome == 'failure'
         run: |
-          awk '/^---- .* stdout ----$/ { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' target/tests.txt | split -l 45 - target/failed-
-          sh ../../scripts/note-end-of.sh target/failed-*
+          awk '/^---- .* stdout ----$/ { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' ../../target/tests.txt | split -l 45 - ../../target/failed-
+          sh ../../scripts/note-end-of.sh ../../target/failed-*

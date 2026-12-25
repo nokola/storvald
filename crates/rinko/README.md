@@ -5,7 +5,7 @@ Save a Rust file, and the program that is running goes on with the new code: sam
 In Storvald, press **Run live**. In a terminal, `storvald rinko run` does the same as `rinko run` below. For Rinko alone:
 
 ```
-cargo build --release --manifest-path crates/rinko/Cargo.toml
+cargo build --release -p rinko
 ```
 
 It needs Rust. It is in development: whole projects have run live on Windows so far, on Linux and macOS small programs without a window.

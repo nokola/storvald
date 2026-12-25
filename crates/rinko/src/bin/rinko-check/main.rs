@@ -108,8 +108,8 @@ fn args_of(words: Vec<String>) -> Option<Args> {
 
 /// Whether every program did what it should.
 fn check(args: &Args) -> Result<bool, String> {
-    let own: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/check");
-    let own: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).map_or(own, |target| target.join("check"));
+    let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"), PathBuf::from);
+    let own: PathBuf = std::path::absolute(target.join("rinko-check")).map_err(|why| why.to_string())?;
     let folder: PathBuf = std::path::absolute(&args.folder).map_err(|why| why.to_string())?;
     let programs: Vec<Program> = programs::find(&folder, &args.words, args.target.as_ref().unwrap_or(&Triple::host()))?;
     let (left_out, programs): (Vec<Program>, Vec<Program>) = programs.into_iter().partition(|program| program.left_out.is_some());

@@ -1,14 +1,12 @@
-# A workspace of its own: rust-analyzer's and Cranelift's crates take minutes
-# to build, and nothing else in this repository needs them.
-[workspace]
-
 [package]
 name = "rinko"
-version = "0.7.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 description = "Runs a Rust project as you save it: changed functions replace the old ones in the open program"
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/nokola/storvald"
+license.workspace = true
+repository.workspace = true
+# It needs a changed crate (vendor/README.md), which a crate on crates.io cannot
+# bring.
 publish = false
 
 [dependencies]
@@ -71,21 +69,8 @@ mimalloc = "3.7.3"
 # here use already.
 find-msvc-tools = "0.1.18"
 
-# With three changes of ours: vendor/README.md.
-[patch.crates-io]
-ra_ap_hir_ty = { path = "vendor/ra_ap_hir_ty" }
-
 [features]
 # Code for a computer that is not this one: `rinko-check --target`, and the test
 # `other_computers`. Not by default, because Cranelift then takes minutes longer
 # to build.
 other-computers = ["cranelift-codegen/arm64"]
-
-[profile.dev.package."*"]
-opt-level = 3
-debug = false
-
-# The trials take thousands of small programs: a debug Rinko is ten times
-# slower than this one.
-[profile.dev]
-opt-level = 1

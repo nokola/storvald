@@ -37,7 +37,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target
-          cargo test --workspace --no-default-features --features gogo-ui/default,turbodot/default --no-fail-fast 2>&1 | tee target/test-output.txt
+          cargo test --workspace --exclude rinko --no-default-features --features gogo-ui/default,turbodot/default --no-fail-fast 2>&1 | tee target/test-output.txt
       # Writes each failing test as an error note on the run. Needed
       # because only the repository's admins can read a run's log, while
       # anyone can read its notes.

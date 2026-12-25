@@ -1001,6 +1001,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     30 MB as a zip. The window opens as fast as before, `storvald --version`
     takes 38 ms in place of 96. GitHub's tests build Storvald without Rinko, its
     job `build` with it and tries it, and `rinko.yml` runs Rinko's own tests.
+    Second part SHIPPED (2026-12-24): `crates/rinko` is in the workspace, with
+    one `Cargo.lock`. `cargo test` without `-p` leaves its tests out. Run them in
+    `crates/rinko`: its `.cargo/config.toml` keeps what they build out of the
+    person's own folder.
   - An idea of the user, 2026-12-24: extra packages for Storvald as Godot has
     its export templates, "with rinko potentially becoming one option". Claude's
     recommendation: Rinko stays inside unless the start time speaks against it,
@@ -1046,16 +1050,28 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        `ra_ap_*` crates stay rust-analyzer's own.
     2. Versions say what they are made of: `0.373.0` is `ra_ap_* 0.0.373`, and
        the last number counts our own changes on it.
-    3. Not a fork of rust-analyzer's repository, as wgpu has: one script takes
-       the seven from crates.io, puts our changes in and writes them into this
-       repository. A new rust-analyzer is one command, and they are published
-       with the other crates (UP18). Each of our changes is a file of its own, so
-       it can be offered to rust-analyzer later.
-       The user asked: "Why no fork? Pros/cons? If there are changes that
-       intermix with our fix isn't this a problem?" The script joins three ways,
-       as a fork's merge does, stops at a clash and writes nothing. A fork needs
-       the same mending by hand there, and a script on top: rust-analyzer's
-       repository has other names than its crates.
+    3. A fork of rust-analyzer, github.com/nokola/rust-analyzer, as there is one
+       of wgpu. Claude's pick was a script that copies the seven into this
+       repository. DECIDED 2026-12-24 (the user): "I'd rather have the fork -
+       easier to contribute and for open source community shows better
+       housekeeping. Otherwise reputation as "vibe coded" and "copying vendor"
+       might unnecessarily cause trouble wjth trust or adoption".
+       - It stands on the tag 2026-12-21 (`93f48034d`), from which `ra_ap_*
+         0.0.373` was made. Each of our three changes is one commit with a test
+         in rust-analyzer's style. The names for publishing sit on top.
+       - The fork publishes the seven with a workflow of its own, and a person
+         approves, as rust-analyzer does it.
+       - `crates/rinko/vendor` and `[patch.crates-io]` go once they are
+         published.
+       - The user forks, pushes and merges; Claude prepares the commits.
+       - To offer a change to rust-analyzer, by its AI policy: a team member has to
+         agree to review it before the pull request is opened, its text is the
+         person's own words, it says that AI wrote code, and it cites the code
+         of rustc that it follows. No agent opens a pull request or an issue.
+       - DECIDED 2026-12-24 (the user): "keep names as you suggest for
+         rust-analyzer repo and crates. no contribution back yet. just having the
+         option ready is good". So the repository is `rust-analyzer`, its branch
+         `rinko-0.373`.
     4. `rinko-player` hands out its own source, because a package has no folder
        beside it.
   - Known: crates.io takes a new crate from a person alone, and after the first

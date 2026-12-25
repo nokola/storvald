@@ -1,6 +1,6 @@
 # Rust
 /target/
-# Rinko is a workspace of its own, and its tests build players there.
+# Rinko was built there before it joined the workspace: delete the folder.
 /crates/rinko/target/
 # A template is built elsewhere (scripts/test-templates.sh).
 /templates/*/target/

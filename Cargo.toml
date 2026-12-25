@@ -1,12 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui", "crates/gogo-text", "crates/gogo-wgpu", "crates/rinko-player", "crates/storvald", "crates/turbodot", "examples/ads", "examples/backdrop", "examples/inside", "examples/notes", "examples/tour", "examples/widgets", "examples/window", "examples/world", "perf"]
+members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui", "crates/gogo-text", "crates/gogo-wgpu", "crates/rinko", "crates/rinko-player", "crates/storvald", "crates/turbodot", "examples/ads", "examples/backdrop", "examples/inside", "examples/notes", "examples/tour", "examples/widgets", "examples/window", "examples/world", "perf"]
 # `scripts/test-packages.sh` unpacks the crates.io packages under target/ and
 # runs their tests there; without this line cargo would take them for
 # members that the list above forgot. A template is a project of its own
 # (`templates/README.md`).
-# Rinko is one too (`crates/rinko/Cargo.toml` says why).
-exclude = ["target", "templates", "crates/rinko"]
+exclude = ["target", "templates"]
+# What `cargo build` and `cargo test` take without `-p`: everything but Rinko's own
+# tests, which take most of an hour.
+default-members = ["crates/cargo-turbodot", "crates/gogo-edit", "crates/gogo-ui", "crates/gogo-text", "crates/gogo-wgpu", "crates/rinko-player", "crates/storvald", "crates/turbodot", "examples/ads", "examples/backdrop", "examples/inside", "examples/notes", "examples/tour", "examples/widgets", "examples/window", "examples/world", "perf"]
 
 # Of the programs here, the one Storvald runs live when this repository is
 # open in it as a project (`crates/storvald/src/live_program.rs`).
