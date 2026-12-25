@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit f902effd7d3bb6d2bb6a02ab1f7a5601e7ab5f2e: instructions by function, 61468 in all.
+# `slider_drag_step` at commit 8171febe7ac387ec80cd8e43e01ab2583aa1ec61: instructions by function, 61444 in all.
 # A function's own code only: what it calls is counted at the called function.
 14130 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -8,10 +8,10 @@
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3351 __memcpy_avx_unaligned_erms
 2425 gogo_ui::runtime::resolve_into
-1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1100 <gogo_ui::layout::LookCopy>::diff
-920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
-738 <gogo_ui::draw::DrawCache>::patch
+1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1102 <gogo_ui::layout::LookCopy>::diff
+906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+741 <gogo_ui::draw::DrawCache>::patch
 730 gogo_ui::input::event_action
 719 gogo_ui::draw::walk
 466 gogo_ui::runtime::settle_seats
@@ -21,7 +21,7 @@
 312 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 307 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-281 __memcmp_avx2_movbe
+274 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 232 <gogo_ui::runtime::Runtime>::frame_retained
 211 <gogo_ui::input::Input>::tick
@@ -43,7 +43,7 @@
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
-128 gogo_ui::layout::mark_differing
+126 gogo_ui::layout::mark_differing
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
 113 <gogo_ui::runtime::Runtime>::resolve_retained
