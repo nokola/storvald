@@ -42,7 +42,7 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
             BinaryOp::Div => one_float / other_float,
             _ => return None,
         };
-        return Some(if kind == FloatTy::F32 { u128::from((value as f32).to_bits()) } else { u128::from(value.to_bits()) });
+        return bits_of_float(value, kind);
     }
     if let BinaryOp::Shl | BinaryOp::Shr = op {
         let by: u32 = u32::try_from(other).ok().filter(|by| u64::from(*by) < size * 8)?;
@@ -106,6 +106,20 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
     Some(low_bytes(value, size))
 }
 
+/// The bits of a float that was worked out here. `None`: of a kind that never
+/// is.
+///
+/// Needed because `f64::NAN` is `0.0 / 0.0`: the processor gives that a minus
+/// sign, and rustc does not.
+fn bits_of_float(value: f64, kind: FloatTy) -> Option<u128> {
+    let value: f64 = if value.is_nan() { f64::NAN } else { value };
+    match kind {
+        FloatTy::F32 => Some(u128::from((value as f32).to_bits())),
+        FloatTy::F64 => Some(u128::from(value.to_bits())),
+        _ => None,
+    }
+}
+
 /// The low bytes of a number that has `size` of them.
 pub(crate) fn low_bytes(bits: u128, size: u64) -> u128 {
     if size >= 16 { bits } else { bits & ((1 << (size * 8)) - 1) }
@@ -123,8 +137,8 @@ pub(crate) fn cast_number(bits: u128, from: Ty<'_>, to: Ty<'_>, size: u64) -> Op
     let is_whole = |ty: Ty<'_>| matches!(ty.kind(), TyKind::Int(_) | TyKind::Uint(_) | TyKind::Bool | TyKind::Char);
     match (from.kind(), to.kind()) {
         _ if is_whole(from) && is_whole(to) => Some(low_bytes(with_sign(bits, from_size) as u128, size)),
-        (TyKind::Float(FloatTy::F32), TyKind::Float(FloatTy::F64)) => Some(u128::from(f64::from(f32::from_bits(bits as u32)).to_bits())),
-        (TyKind::Float(FloatTy::F64), TyKind::Float(FloatTy::F32)) => Some(u128::from((f64::from_bits(bits as u64) as f32).to_bits())),
+        (TyKind::Float(FloatTy::F32), TyKind::Float(kind @ FloatTy::F64)) => bits_of_float(f64::from(f32::from_bits(bits as u32)), kind),
+        (TyKind::Float(FloatTy::F64), TyKind::Float(kind @ FloatTy::F32)) => bits_of_float(f64::from_bits(bits as u64), kind),
         (_, TyKind::Float(kind)) if is_whole(from) => {
             let is_signed: bool = matches!(from.kind(), TyKind::Int(_));
             let value: i128 = with_sign(bits, from_size);
