@@ -176,6 +176,11 @@ What does not pass today is in `crates/rinko/tests/rustc_not_passing.txt` and
 `crates_not_passing.txt`. A run is red when such a list is not true any more: fix
 the fault, or change the list with `--write`.
 
+A third one saves Storvald's last 20 commits, file by file, into a Storvald that runs
+live. It takes an hour or more, so GitHub runs it once a week too:
+
+`REPLAY_COMMITS=20 cargo test -p storvald --no-default-features --test live -- replay --include-ignored --nocapture`
+
 ### What may I change in `rinko-player`?
 
 Everything but what a library calls, which `tests/for_libraries.rs` lists: add

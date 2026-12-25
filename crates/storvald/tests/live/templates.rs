@@ -12,6 +12,8 @@
 mod any_project;
 #[path = "examples.rs"]
 mod examples;
+#[path = "replay.rs"]
+mod replay;
 
 use super::*;
 use storvald::keeper_link::{KeeperStart, KeptPrograms};
@@ -21,8 +23,8 @@ use storvald::programs::Programs;
 
 pub const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// The first run builds hundreds of crates.
-pub const TIME_TO_START: Duration = Duration::from_secs(1500);
+/// The first run builds hundreds of crates, on GitHub's computers with four cores.
+pub const TIME_TO_START: Duration = Duration::from_secs(3600);
 pub const TIME_TO_CHANGE: Duration = Duration::from_secs(30);
 
 /// A copy of a template, or of Storvald, that uses the TurboDot of this
@@ -55,6 +57,8 @@ impl LiveTemplate {
         // source yet.
         while !self.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
             assert!(pressed.elapsed() < TIME_TO_START, "{}", self.said());
+            // A software adapter draws with the cores that Rinko reads the source with.
+            std::thread::sleep(Duration::from_millis(100));
         }
         println!("{}: takes changes after {:.1} s", self.name, pressed.elapsed().as_secs_f32());
     }
@@ -122,12 +126,19 @@ impl LiveTemplate {
         let started: Instant = Instant::now();
         loop {
             frame(&mut self.drawn.program);
-            let picture: Picture = self.drawn.gpu.draw_program(&mut self.drawn.program).expect("the window is drawn");
-            if live_ui(&self.drawn.program).is_some() && is_it(self) {
-                return picture;
+            let is_it: bool = live_ui(&self.drawn.program).is_some() && is_it(self);
+            let stage: Option<Stage> = self.drawn.program.app().live_run(&self.folder).map(|run| run.borrow().said().stage.clone());
+            // Not while cargo builds the program: a software adapter draws with the
+            // cores that cargo needs.
+            if is_it || stage == Some(Stage::Runs) {
+                match self.drawn.gpu.draw_program(&mut self.drawn.program) {
+                    Ok(picture) if is_it => return picture,
+                    Ok(_) => {}
+                    // A software adapter that cargo leaves no core is too late. The next may not be.
+                    Err(why) => println!("{}: {why}", self.name),
+                }
             }
-            let is_over: bool = self.drawn.program.app().live_run(&self.folder).is_some_and(|run| run.borrow().said().stage == Stage::Over);
-            assert!(!is_over && started.elapsed() < limit, "it never came: {}", self.said());
+            assert!(stage != Some(Stage::Over) && started.elapsed() < limit, "it never came: {}", self.said());
             std::thread::sleep(Duration::from_millis(4));
         }
     }
@@ -404,20 +415,20 @@ fn the_app_template_changes_while_it_runs() {
     app.change("src/home_page.rs", "format!(\"You pressed {presses} times\")", "format!(\"You pressed {presses} times and forgot {} times\", host.app.kept.forgotten)");
     let field: Vec<[u8; 4]> = app.picture("field", &button);
 
-    // A mistake leaves the app as it is, and its mend goes on.
+    // A mistake leaves the app as it is, and its fix goes on.
     app.edit("src/home_page.rs", "host.app.kept.presses = 0;", "host.app.kept.presses = zero;");
     app.wait(TIME_TO_CHANGE, |live| shows(&live.drawn.program, LIVE.mistakes));
     app.change("src/home_page.rs", "host.app.kept.presses = zero;", "host.app.kept.presses = 0;\n                host.app.kept.forgotten += 1;");
     app.wait(TIME_TO_CHANGE, |live| !shows(&live.drawn.program, LIVE.mistakes));
 
-    // A panic leaves the picture, and its mend goes on.
+    // A panic leaves the picture, and its fix goes on.
     app.change("src/home_page.rs", "            Handler::Pressed => {", "            Handler::Pressed => {\n                assert!(host.app.kept.presses < 2, \"too often\");");
     app.press_near_middle(0.0, 68.0);
     app.wait(TIME_TO_CHANGE, |live| live.said().contains("too often"));
     let panicked: Vec<[u8; 4]> = app.picture("panic", &field);
     app.change("src/home_page.rs", "                assert!(host.app.kept.presses < 2, \"too often\");\n", "");
     app.move_mouse_away();
-    assert!(app.picture("mended", &panicked) == field, "as before the panic, with its two presses");
+    assert!(app.picture("fixed", &panicked) == field, "as before the panic, with its two presses");
 
     // The new button does what its code says.
     app.press_near_middle(0.0, 18.0);
@@ -488,7 +499,7 @@ fn an_app_with_a_window_loop_of_its_own_changes_while_it_runs() {
     let panicked: Vec<[u8; 4]> = app.picture("panic", &changed);
     app.change("src/home_page.rs", "                assert!(host.app.kept.presses < 1, \"too often\");\n", "");
     app.move_mouse_away();
-    assert!(app.picture("mended", &panicked) == changed, "as before the panic");
+    assert!(app.picture("fixed", &panicked) == changed, "as before the panic");
 }
 
 /// Red when live code computes, lays out or hands on anything else than what
@@ -611,7 +622,11 @@ struct OwnStorvald {
 
 impl OwnStorvald {
     fn run() -> OwnStorvald {
-        let folder: PathBuf = storvald_folder();
+        OwnStorvald::run_in(storvald_folder())
+    }
+
+    /// Runs the Storvald whose crate is in this folder.
+    fn run_in(folder: PathBuf) -> OwnStorvald {
         let place: PathBuf = std::path::absolute(Path::new(env!("CARGO_TARGET_TMPDIR")).join("live_storvald")).expect("it is a path");
         // As cargo, which its Rinko asks for the place.
         let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from);

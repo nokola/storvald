@@ -1,0 +1,46 @@
+# Saves Storvald's last 20 commits, file by file, into a Storvald that runs live, and
+# looks whether it goes on, has the new code and still answers.
+#
+# Needed because the tests of Rinko make the edits that somebody thought of, and these
+# are the ones that people and Claude make in a week. Apart from `weekly`: it takes
+# some hours, on Windows, where people run apps with a window live so far.
+name: replay
+
+on:
+  schedule:
+    # Sunday morning, on the newest commit of main.
+    - cron: '0 8 * * 0'
+  # A change of the test is tried at once.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/replay.yml
+      - crates/storvald/tests/live/replay.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    env:
+      CARGO_INCREMENTAL: 0
+      REPLAY_COMMITS: 20
+    steps:
+      # With all commits and what was in them.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: rustup update stable --no-self-update
+      - id: replay
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target
+          cargo test --locked -p storvald --no-default-features --test live -- replay --include-ignored --nocapture 2>&1 | tee target/replay.txt
+      # As an error note: anyone can read a run's notes, only admins its log.
+      - if: failure() && steps.replay.outcome == 'failure'
+        shell: bash
+        run: sh scripts/note-end-of.sh target/replay.txt
