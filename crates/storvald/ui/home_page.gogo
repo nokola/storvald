@@ -29,10 +29,13 @@ View homePage background=$space { // , on:show=play(menuIn), on:uncover=play(men
             Column menu width=360, height=fill, padding=48, spacing=14 {
                 Row spacing=14 {
                     Image mark source="res://icon/storvald.svg", width=44, height=44, valign=center
-                    Label title text="Storvald", font_size=40, font_color=$ink, valign=center
+                    Column {
+                        Label title text="Storvald", font_size=40, font_color=$ink, valign=center
+                        Label text="Early Alpha Build", padding_left=90, font_color=yellow
+                    }
                 }
                 gap 18
-                Button newGame .MenuButton text="New Game"
+                Button newGame .MenuButton text="New Game", visibility=gone
                 Button newApp .MenuButton text="New App"
                 Button openExisting .MenuButton text="Open Existing"
                 Button settings .MenuButton text="Settings"
