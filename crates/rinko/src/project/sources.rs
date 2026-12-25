@@ -254,6 +254,13 @@ impl Sources {
         !self.edits.is_empty() || !self.new_bytes.is_empty() || self.reaches_all || self.has_other_wrong
     }
 
+    /// Whether an edit is of Rust that a person wrote. What a build script writes
+    /// comes from something else: a page.
+    pub fn has_edited_rust(&self) -> bool {
+        let is_written = |path: &Path| self.prepared.scripts.values().any(|script| files::is_in(path, &script.out_dir));
+        self.edits.iter().any(|(path, _)| path.extension().is_some_and(|it| it == "rs") && !is_written(path))
+    }
+
     /// Functions whose body can't be read as Rust, and the mistakes outside
     /// of any function's body.
     pub fn broken_functions(&self) -> (Broken, Vec<Mistake>) {

@@ -179,7 +179,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, began_with_last: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -224,8 +224,12 @@ struct Session<N> {
     /// read.
     last: Option<Start>,
     /// Whether the program that runs began with the code of its last run, and
-    /// what changed since is not in it yet.
-    began_with_last: bool,
+    /// somebody changed the project's Rust since. It starts again once that is
+    /// in.
+    ///
+    /// Needed because code that runs once has run by then: `main`, and what
+    /// makes the program's first values.
+    starts_over: bool,
     /// Whether that was so when reading the project began: `ChangesWait` tells
     /// about it, and not `Step`.
     is_read_behind: bool,
@@ -282,7 +286,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.last = None;
             return None;
         }
-        self.began_with_last = true;
         (self.on_news)(News::Started { seconds: self.started.elapsed().as_secs_f32() });
         Some(texts)
     }
@@ -318,6 +321,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;
         // From here on `watch` tells what changes.
         let changed: Vec<PathBuf> = project.look_again();
+        // Before what an editor has: that was typed with the program in view.
+        self.starts_over = lacks.is_some() && project.has_edited_rust();
         let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
         unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
         let is_newer: bool = project.has_edits() || !changed.is_empty();
@@ -351,11 +356,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         if is_newer && self.note_files(&changed) {
             self.show()?;
-        } else {
-            self.began_with_last = false;
-            if is_newer {
-                self.tell_mistakes(&update);
-            }
+        } else if is_newer {
+            self.tell_mistakes(&update);
         }
         // `show` starts it only when there is other code.
         if has_to_start && self.player.is_none() { self.start() } else { Ok(()) }
@@ -381,10 +383,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     fn start(&mut self) -> Result<(), String> {
         self.end_program();
         let start: Start = match (&mut self.project, &self.last) {
-            (Some(Opened { project, .. }), _) => {
-                self.began_with_last = false;
-                project.start()?
-            }
+            (Some(Opened { project, .. }), _) => project.start()?,
             (None, Some(last)) => last.clone(),
             // It starts when the project is read.
             (None, None) => return Ok(()),
@@ -723,15 +722,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn tell(&mut self, update: Update) -> Result<(), String> {
         self.tell_mistakes(&update);
+        let starts_over: bool = self.starts_over && update.has_new_code;
         // A change that waits for a mistake to be fixed comes later.
-        let began_with_last: bool = self.began_with_last;
-        self.began_with_last &= update.is_held;
+        self.starts_over &= update.is_held;
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
         let values: Values = match update.values {
             lost @ Values::Lost { .. } => lost,
-            // It runs once, and has begun: what is new in it would never show.
-            _ if began_with_last && update.has_new_main => Values::Lost { changed: Vec::new(), why: "`main` changed since the last run".into() },
+            _ if starts_over => Values::Lost { changed: Vec::new(), why: "your code changed since the last run".into() },
             values => values,
         };
         match (&mut self.player, values) {

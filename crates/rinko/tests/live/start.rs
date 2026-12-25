@@ -70,14 +70,13 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     assert!(number_in(&live.until_printed("steps = ")) > 1, "it did not start again");
     drop(live);
 
-    // What was not saved is not kept. What changed while no Rinko ran comes
-    // into the program that runs.
+    // What was not saved is not kept. What changed while no Rinko ran starts the
+    // program again.
     let changed: String = now.replace("counted on", "changed");
     let live = Live::begin("live-again", &changed, "");
     assert!(runs_at_once(&live));
     live.until_printed("counted on = 1 by 1");
-    live.until_read();
-    assert!(number_in(&live.until_printed("changed = ")) > 1, "it did not start again");
+    live.until_printed("changed = 1 by 1");
     drop(live);
 
     // A mistake in it is told of, and the program runs on.
@@ -88,34 +87,64 @@ fn the_program_from_last_time_runs_at_once_and_takes_what_changed_meanwhile() {
     live.until_printed("changed = ");
 }
 
-/// `main` runs once: what changed in it while no Rinko ran would never show in
-/// the program from last time.
+/// Code that runs once has run by the time the change is in: `main` itself, and
+/// what makes its first values.
 #[test]
-fn a_main_that_changed_meanwhile_runs_from_its_first_line() {
-    let project = "live-other-main";
-    let from = |first: u32| COUNTER.replace("Counter { at: 0 }", &format!("Counter {{ at: {first} }}"));
-    // Whatever ran last here, this one does then.
-    for first in [0, 1000] {
-        drop(Live::start(project, &from(first)));
-        let live = Live::begin(project, &from(first), "");
-        assert!(runs_at_once(&live));
-        live.until_printed(&format!("counted = {}", first + 1));
-    }
+fn what_ran_already_runs_again_when_it_changed_meanwhile() {
+    let project = "live-other-start";
+    let from = |first: u32, step: u32| {
+        let counter: String = COUNTER.replace("Counter { at: 0 }", "Counter::new()").replace("counter.at += 1", &format!("counter.at += {step}"));
+        format!("{counter}\nimpl Counter {{\n    #[inline(never)]\n    fn new() -> Counter {{\n        Counter {{ at: {first} }}\n    }}\n}}\n")
+    };
+    // Whatever ran here last.
+    drop(Live::start(project, &from(0, 1)));
 
-    // More lines above it change nothing that it does.
-    let live = Live::begin(project, &format!("// The program.\n{}", from(1000)), "");
+    let starts_again = |source: String, line: &str| {
+        let live = Live::begin(project, &source, "");
+        assert!(runs_at_once(&live));
+        let News::StartsAgain { changed, why } = live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. })) else { unreachable!() };
+        assert_eq!((changed.len(), why.as_str()), (0, "your code changed since the last run"));
+        live.until_printed(line);
+    };
+    // `Counter::new`, then `main`.
+    starts_again(from(5000, 1), "counted = 5001");
+    starts_again(from(5000, 100), "counted = 5100");
+
+    // More lines above change nothing that the program does.
+    let live = Live::begin(project, &format!("// The program.\n{}", from(5000, 100)), "");
     assert!(runs_at_once(&live));
+    until_read_without_a_start(&live);
+}
+
+/// A page: a build script makes Rust of it.
+#[test]
+fn a_page_that_changed_meanwhile_comes_into_the_program_that_runs() {
+    const SCRIPT: &str = r#"fn main() {
+    println!("cargo::rerun-if-changed=data/title.txt");
+    let title = std::fs::read_to_string("data/title.txt").unwrap();
+    let page = std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("page.rs");
+    std::fs::write(page, format!("fn title() -> &'static str {{ {title:?} }}")).unwrap();
+}
+"#;
+    let source: String = COUNTER.replace("counted = {}\", counter.at", "{} = {}\", title(), counter.at") + "\ninclude!(concat!(env!(\"OUT_DIR\"), \"/page.rs\"));\n";
+    let write_title = |title: &str| write_all(&folder_of("live-other-page"), &[("build.rs", SCRIPT), ("data/title.txt", title)]);
+    write_title("first");
+    let live = Live::start("live-other-page", &source);
+    live.until_printed("first = ");
+    drop(live);
+
+    write_title("second");
+    let live = Live::begin("live-other-page", &source, "");
+    assert!(runs_at_once(&live));
+    until_read_without_a_start(&live);
+    assert!(number_in(&live.until_printed("second = ")) > 1);
+}
+
+fn until_read_without_a_start(live: &Live) {
     live.until(TIME_TO_START, |news| {
         assert!(!matches!(news, News::StartsAgain { .. }), "{news:?}");
         matches!(news, News::ChangesWait(None))
     });
-    drop(live);
-
-    let live = Live::begin(project, &from(5000), "");
-    assert!(runs_at_once(&live));
-    let News::StartsAgain { why, .. } = live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. })) else { unreachable!() };
-    assert_eq!(why, "`main` changed since the last run");
-    live.until_printed("counted = 5001");
 }
 
 /// Red when Rinko takes what it writes itself for an edit: it would keep the

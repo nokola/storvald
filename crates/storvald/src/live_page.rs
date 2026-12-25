@@ -390,11 +390,11 @@ fn start_in_markdown(started_again: &StartedAgain) -> String {
         names.push(format!("{} more", changed.len() - NAMED));
     }
     let types: String = match names.split_last() {
-        None => String::new(),
-        Some((only, [])) => format!("{only} changed and "),
-        Some((last, others)) => format!("{} and {last} changed and ", others.join(", ")),
+        None => return format!("App restarted because {}.", escaped(why.trim_end_matches('.'))),
+        Some((only, [])) => only.clone(),
+        Some((last, others)) => format!("{} and {last}", others.join(", ")),
     };
-    format!("App restarted because {types}Rinko couldn't keep the app's values: {}.", escaped(why.trim_end_matches('.')))
+    format!("App restarted because {types} changed and Rinko couldn't keep the app's values: {}.", escaped(why.trim_end_matches('.')))
 }
 
 /// A file Rinko names, as the page of the project in the folder `project` names
@@ -599,6 +599,6 @@ mod tests {
         );
         assert_eq!(told(&["A", "B"], "a *mut u8"), r"App restarted because `A` and `B` changed and Rinko couldn't keep the app's values: a \*mut u8.");
         assert_eq!(told(&["A", "B", "C", "D", "E"], "no."), "App restarted because `A`, `B`, `C` and 2 more changed and Rinko couldn't keep the app's values: no.");
-        assert_eq!(told(&[], "a change came while the program had no frames"), "App restarted because Rinko couldn't keep the app's values: a change came while the program had no frames.");
+        assert_eq!(told(&[], "a change came while the program had no frames"), "App restarted because a change came while the program had no frames.");
     }
 }

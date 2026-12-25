@@ -57,7 +57,7 @@ use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
 use crate::refusal::caught;
-use crate::world::{Instance, Read, What};
+use crate::world::{Instance, Read};
 use crate::written::Stamp;
 use convert::Paths;
 use made::Made;
@@ -107,8 +107,9 @@ pub struct Update {
     /// Nothing of the edits is in `change`: they fit together or not at all,
     /// and a mistake keeps them from it.
     pub is_held: bool,
-    /// Whether `main` itself does something else now.
-    pub has_new_main: bool,
+    /// Whether the program does something else with `change`. Not when lines
+    /// alone moved.
+    pub has_new_code: bool,
     /// What becomes of the values a running program has.
     pub values: Values,
     /// Crates were left out, and one may have to do with the edits: they have to
@@ -184,6 +185,11 @@ impl Project {
     /// Whether there is something for `update` to take in.
     pub fn has_edits(&self) -> bool {
         self.sources.has_edits()
+    }
+
+    /// See `Sources::has_edited_rust`.
+    pub fn has_edited_rust(&self) -> bool {
+        self.sources.has_edited_rust()
     }
 
     /// See `Sources::look_again`.
@@ -262,7 +268,7 @@ impl Project {
                 return self.wait_for_all(redo, started);
             }
             self.sources.take_used(mem::take(&mut round.used));
-            update.has_new_main = self.is_main_new(&round);
+            update.has_new_code = self.made.is_changed_by(&round);
             update.change = self.change_of(round);
             if let Some(planned) = planned {
                 update.values = self.convert_values(planned, update.change.get_or_insert_default());
@@ -284,17 +290,6 @@ impl Project {
         }
         update.took = started.elapsed();
         update
-    }
-
-    /// See `Update::has_new_main`.
-    fn is_main_new(&self, round: &Round) -> bool {
-        // Around `main` is a function of Rinko's (`What::Main`), often with a copy
-        // of it.
-        let both = self.roots().into_iter().flat_map(|root| match root.what {
-            What::Main(id) => vec![root, Instance { what: What::Function(id), args: root.args }],
-            _ => vec![root],
-        });
-        self.made.is_any_new(round, both.map(made::kept))
     }
 
     /// See `Update::needs_all`.

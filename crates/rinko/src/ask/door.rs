@@ -317,16 +317,16 @@ mod tests {
         let ask = || door.shared.carry_out(&["press save".to_string()], Path::new("")).text;
         let hear = door.listening(|_| {});
         let change = || News::Changed { functions: 1, milliseconds: 3.0 };
-        let starts_again = |changed: &[&str]| News::StartsAgain { changed: changed.iter().map(ToString::to_string).collect(), why: "`Instant` has no `Default`".to_string() };
+        let starts_again = |changed: &[&str], why: &str| News::StartsAgain { changed: changed.iter().map(ToString::to_string).collect(), why: why.to_string() };
 
-        hear(starts_again(&["app::Game"]));
+        hear(starts_again(&["app::Game"], "`Instant` has no `Default`"));
         hear(change());
         assert_eq!([ask(), ask()], ["Pressed.\nThe program started again, because `app::Game` changed and Rinko couldn't keep the program's values: `Instant` has no `Default`.", "Pressed."]);
         // The values were lost after the change was told of.
         hear(change());
-        hear(starts_again(&[]));
+        hear(starts_again(&[], "your code changed since the last run"));
         let told = || door.shared.state().status.told(Path::new(""));
-        assert!(told().contains("\nThe program started again, because Rinko couldn't keep the program's values: "), "{}", told());
+        assert!(told().contains("\nThe program started again, because your code changed since the last run."), "{}", told());
         assert_eq!(ask(), "Pressed.", "told already");
         hear(change());
         assert!(!told().contains("started again"), "{}", told());

@@ -29,8 +29,10 @@ impl StartedAgain {
     pub fn told(&mut self) -> String {
         self.is_told = true;
         let names: Vec<String> = self.changed.iter().map(|name| format!("`{name}`")).collect();
-        let types: String = if names.is_empty() { String::new() } else { format!("{} changed and ", names.join(", ")) };
-        format!("The program started again, because {types}Rinko couldn't keep the program's values: {}.", self.why)
+        match names.as_slice() {
+            [] => format!("The program started again, because {}.", self.why),
+            names => format!("The program started again, because {} changed and Rinko couldn't keep the program's values: {}.", names.join(", "), self.why),
+        }
     }
 }
 

@@ -809,8 +809,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       system's libraries". In work (w4).
   26. `main` changed while no Rinko ran: the next start shows the program of last
       time, and the new `main` never comes in. SHIPPED (2026-12-24): the app
-      starts again with it. In work (w4): the same for any function that changed
-      meanwhile, because `Game::new()` has run by then with its old values.
+      starts again with it. The same for any Rust that changed meanwhile
+      (SHIPPED 2026-12-24), because `Game::new()` has run by then with its old
+      values. The pane says "App restarted because your code changed since the
+      last run."
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really

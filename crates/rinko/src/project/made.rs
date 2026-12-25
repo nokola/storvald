@@ -326,11 +326,10 @@ impl Made {
         self.instances_of(found)
     }
 
-    /// Whether one of these is made anew, and does something else than before. As
-    /// `changed`, but for the data that they read.
-    pub fn is_any_new(&self, round: &Round, of: impl Iterator<Item = KeptInstance>) -> bool {
-        let wanted: Vec<PieceId> = self.ids(of);
-        round.pieces.iter().any(|(id, piece)| wanted.contains(id) && self.does_other(*id, piece))
+    /// Whether the program does something else with this round's code than before.
+    /// Ask before `keep`.
+    pub fn is_changed_by(&self, round: &Round) -> bool {
+        round.pieces.iter().any(|(id, piece)| self.does_other(*id, piece)) || round.data.iter().any(|data| self.data.contains_key(&data.name))
     }
 
     fn does_other(&self, id: PieceId, now: &Piece) -> bool {
