@@ -101,6 +101,11 @@ impl Answers {
         self.programs.iter().all(|(folder, programs)| programs_in(Path::new(folder)) == *programs)
     }
 
+    /// The files that decide which crates there are.
+    pub fn decided_by(&self) -> impl Iterator<Item = PathBuf> {
+        self.deciders.iter().map(|(file, _)| file.into())
+    }
+
     /// A file for which cargo has to be asked again.
     pub fn changed(&self) -> Option<&str> {
         kept::changed(&self.deciders)

@@ -102,8 +102,6 @@ pub struct Metadata {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledPackage {
-    /// The name live code uses it by.
-    pub name: String,
     pub package: String,
     pub version: String,
     pub path: Option<PathBuf>,
@@ -199,15 +197,6 @@ impl Metadata {
             Purpose::Run => vec![targets::program_to_run(packages[roots[0]].value, &features_of(json, roots[0]), options)?],
             Purpose::Test => roots.iter().flat_map(|id| targets::programs_with_tests(packages[id].value, &features_of(json, id))).collect(),
         };
-        let mut compiled: Vec<CompiledPackage> = Vec::new();
-        for id in &live {
-            for Dependency { name, id: dependency, .. } in graph.dependencies(id) {
-                let found: CompiledPackage = compiled_package(json, &packages, name, dependency);
-                if !live.contains(&dependency) && !compiled.contains(&found) {
-                    compiled.push(found);
-                }
-            }
-        }
         let workspace_root: PathBuf = PathBuf::from(text(&json["workspace_root"]));
         let rust: String = tools::rustc_version(&options.folder)?;
         let folder_of = |id: &str| packages[id].folder.clone();
@@ -228,7 +217,7 @@ impl Metadata {
             features: packages.iter().map(|(id, package)| (package.folder.clone(), features_of(json, id))).collect(),
             target_dir: PathBuf::from(text(&json["target_directory"])),
             live_folders: live.iter().map(|id| folder_of(id)).collect(),
-            compiled,
+            compiled: graph.used_by(&live).into_iter().map(|id| compiled_package(json, &packages, id)).collect(),
             extra_tables: manifest::extra_tables(&workspace_root)?,
             workspace_root,
         })
@@ -467,10 +456,9 @@ fn features_of(json: &Value, id: &str) -> Vec<String> {
     node.and_then(|node| node["features"].as_array()).into_iter().flatten().map(text).collect()
 }
 
-fn compiled_package(json: &Value, packages: &FxHashMap<&str, Package<'_>>, name: String, id: &str) -> CompiledPackage {
+fn compiled_package(json: &Value, packages: &FxHashMap<&str, Package<'_>>, id: &str) -> CompiledPackage {
     let package = &packages[id];
     CompiledPackage {
-        name,
         package: text(&package.value["name"]),
         version: text(&package.value["version"]),
         path: package.value["source"].is_null().then(|| package.folder.clone()),

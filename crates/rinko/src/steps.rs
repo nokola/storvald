@@ -9,7 +9,9 @@
 //! with: a type in them can still name the function's own parameters (`T`).
 //! `World::fill` puts the real types in.
 
+pub mod jumps;
 mod path;
+pub mod visit;
 
 use hir_def::{AdtId, EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
@@ -36,21 +38,21 @@ pub struct Steps<'db> {
     pub closures: Vec<BodyKey<'db>>,
     /// What steps and calls name as `at_panic`.
     pub cleanups: Vec<Cleanup<'db>>,
-    /// The functions whose steps `shorten` copied in (`ScopeId`).
-    pub scopes: Vec<Scope<'db>>,
+    /// The functions whose steps `shorten` copied in (`CopiedId`).
+    pub copied: Vec<Copied<'db>>,
 }
 
 /// Which function a step was written in: 0 for the one that has it, `n` for
-/// the one that `Steps::scopes` has at `n - 1`.
+/// the one that `Steps::copied` has at `n - 1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ScopeId(pub u32);
+pub struct CopiedId(pub u32);
 
 /// A function whose steps are a part of another one's.
 ///
 /// Needed so that a panic still says where it is, and a `#[track_caller]`
 /// function who called it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Scope<'db> {
+pub struct Copied<'db> {
     pub instance: Instance<'db>,
     pub called_at: Span,
 }
@@ -147,13 +149,13 @@ impl<'db> Cleanup<'db> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Span {
     pub start: u32,
-    pub scope: ScopeId,
+    pub within: CopiedId,
 }
 
 impl Span {
     /// In the function itself.
     pub fn at(start: u32) -> Span {
-        Span { start, scope: ScopeId::default() }
+        Span { start, within: CopiedId::default() }
     }
 }
 
@@ -508,6 +510,12 @@ impl<'db> Steps<'db> {
 
     pub fn block(&self, id: BlockId) -> &Block<'db> {
         &self.blocks[id.0 as usize]
+    }
+
+    /// The function that came with the step at `span`. `None`: the step is this
+    /// function's own.
+    pub fn copied_at(&self, span: Span) -> Option<&Copied<'db>> {
+        Some(&self.copied[span.within.0.checked_sub(1)? as usize])
     }
 }
 

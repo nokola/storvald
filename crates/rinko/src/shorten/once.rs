@@ -12,7 +12,7 @@ use rustc_type_ir::inherent::{IntoKind, Ty as _};
 use super::locals::About;
 use super::paths::simplify;
 use super::types::{is_number, type_of_path, type_of_place};
-use super::visit::{self, Access};
+use crate::steps::visit::Access;
 use crate::steps::*;
 use crate::world::{Resolved, World};
 
@@ -111,7 +111,7 @@ impl<'db> Looker<'_, 'db> {
     }
 
     fn note(&mut self, to: &Place<'db>, meaning: Option<Means<'db>>) {
-        if to.path.is_empty() && self.about[to.local.0 as usize].has_one_value() && to.local != RETURNED {
+        if to.path.is_empty() && self.about[to.local.0 as usize].has_one_value() {
             self.means[to.local.0 as usize] = meaning;
         }
     }

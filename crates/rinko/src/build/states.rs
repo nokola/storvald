@@ -15,8 +15,8 @@ use rustc_type_ir::inherent::Ty as _;
 use super::closures::Captures;
 use super::coroutines::{CONTEXT, ITSELF};
 use super::kept::{KeptLocals, find_kept};
-use super::visit::{places_of_cleanup, places_of_end, places_of_step};
 use super::{Builder, Done, Made, OpenBlock, drops};
+use crate::steps::visit::{places_of_cleanup, places_of_end, places_of_step};
 use crate::steps::*;
 
 /// Nobody has polled it yet: it holds what it captured, and nothing else.

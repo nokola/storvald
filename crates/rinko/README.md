@@ -8,7 +8,7 @@ In Storvald, open **Run live** and press **Run**. In a terminal, `storvald rinko
 cargo build --release -p rinko
 ```
 
-It needs Rust. It is in development: whole projects have run live on Windows so far, on Linux and macOS small programs without a window.
+It needs Rust 1.100 or newer. It is in development: whole projects have run live on Windows so far, on Linux and macOS small programs without a window.
 
 ## `rinko run [folder]`
 
@@ -23,7 +23,7 @@ Runs your project, and puts each save into it:
 - **C code that your own `build.rs` compiles**: at once. Its `static` values start anew.
 - **An `async` function that waits**: goes on with the new code, or with its old code to its end when the change is in what it keeps.
 
-From its second start on, a program shows at once as it was, and what you changed since a few seconds later. The first mistake after that can take a few seconds to show, too.
+From its second start on, a program shows at once as it was, and what you changed since a few seconds later. One without a window that you changed starts when its new code is ready, and never runs the old one. The first mistake after that can take a few seconds to show, too.
 
 A save with a mistake waits, and the program runs on as it was. A `match` that leaves a case out runs until that case comes: Rinko names the case and the line. A TurboDot program also outlives a panic and an endless loop: fix it, save, and it goes on.
 

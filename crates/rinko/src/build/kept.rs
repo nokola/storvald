@@ -8,9 +8,8 @@ use rustc_index::bit_set::DenseBitSet;
 
 use super::Made;
 use super::coroutines::Wait;
-use super::moves::for_each_target;
 use super::scopes::ScopeId;
-use super::visit::{Access, places_of_cleanup, places_of_end, places_of_step};
+use crate::steps::visit::{Access, for_each_target, places_of_cleanup, places_of_end, places_of_step};
 use crate::steps::*;
 
 /// The locals that are kept, and where. Numbers are indexes into `locals`.
@@ -107,7 +106,9 @@ impl Touched {
     fn add_cleanups(&mut self, all: &mut [Cleanup<'_>], mut next: Option<CleanupId>, flags: &[LocalId]) {
         while let Some(id) = next {
             let cleanup: &mut Cleanup<'_> = &mut all[id.0 as usize];
-            places_of_cleanup(cleanup, &mut |place, _| self.reads.push(place.local));
+            // Its parts are written into it right before it is dropped.
+            let has_parts: bool = !cleanup.parts.is_empty();
+            places_of_cleanup(cleanup, &mut |place, access| if !(has_parts && access == Access::AtPanic) { self.reads.push(place.local) });
             self.reads.extend(cleanup.flag.map(|flag| flags[flag.0 as usize]));
             next = cleanup.then;
         }

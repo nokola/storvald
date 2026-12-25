@@ -12,9 +12,8 @@ use rustc_type_ir::inherent::IntoKind;
 use super::Checks;
 use super::jumps::Before;
 use super::locals::About;
-use super::types::low_bytes;
 use super::unused::only_answers;
-use super::visit;
+use crate::code::low_bytes;
 use crate::steps::*;
 use crate::world::{Instance, World};
 
@@ -56,7 +55,7 @@ pub(super) fn reuse<'db>(world: &World<'db>, steps: &mut Steps<'db>, checks: &Ch
         for step in &mut block.steps {
             let is_checked: bool = checks.are_for_overflow(step.span);
             if let StepKind::Set { value, .. } = &mut step.kind {
-                has_changed |= is_checked && find.shorten(value);
+                has_changed |= find.shorten(value);
             }
             has_changed |= find.reuse(BlockId(index as u32), &mut step.kind, locals, is_checked);
         }
@@ -76,7 +75,7 @@ impl<'db> Finder<'_, 'db> {
             *step = StepKind::Set { to, value: Value::Use(Operand::Copy(Place::of(known.local))) };
             return true;
         }
-        if to.path.is_empty() && to.local != RETURNED && self.about[to.local.0 as usize].keeps_its_value() {
+        if to.path.is_empty() && self.about[to.local.0 as usize].keeps_its_value() {
             answers.push(Answer { local: to.local, block, is_checked });
             if let (true, StepKind::Set { value: Value::Binary { op: op @ (BinaryOp::Add | BinaryOp::Sub), left, right }, .. }) = (is_checked, &*step)
                 && let (Some(from), Some(number)) = (self.lasting(left), self.whole_number(right))

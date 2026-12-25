@@ -7,9 +7,9 @@ use hir_ty::next_solver::{ConstKind, GenericArgs, Ty, TyKind};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
-use super::types::{is_number, low_bytes, type_of_operand, type_of_place};
+use super::types::{is_number, type_of_operand, type_of_place};
 use super::{Shortener, visit};
-use crate::code::{calculated, cast_number};
+use crate::code::{calculated, cast_number, low_bytes};
 use crate::refusal::Refusal;
 use crate::steps::*;
 use crate::world::{Instance, Resolved, What, World};
@@ -76,7 +76,7 @@ pub(super) fn filled<'db>(shorten: &Shortener<'_, 'db>, instance: Instance<'db>,
         blocks[id.0 as usize] = block;
     }
     let Filler { locals, cleanups, .. } = fill;
-    Ok(Steps { locals, param_count: from.param_count, blocks, flag_count: from.flag_count, closures: Vec::new(), cleanups, scopes: Vec::new() })
+    Ok(Steps { locals, param_count: from.param_count, blocks, flag_count: from.flag_count, closures: Vec::new(), cleanups, copied: Vec::new() })
 }
 
 fn set_once(steps: &Steps<'_>) -> Vec<bool> {

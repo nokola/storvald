@@ -111,6 +111,29 @@ fn mapped_twice(big: [u64; 6]) -> (u64, u64, u64) {
     (first, second, big[0])
 }
 
+/// Each turn gets the list as it was.
+#[inline(never)]
+fn taken_from_behind(from: &[u64; 6]) -> u64 {
+    let list: [u64; 6] = std::convert::identity(*from);
+    let mut sum: u64 = 0;
+    for _ in 0..3 {
+        sum += spoil_list(list);
+    }
+    sum
+}
+
+struct Pair(u32, u32);
+
+/// Reads the value and leaves it where it is.
+#[inline(never)]
+fn read_and_set(pair: Pair, other: Pair) -> (u32, u32) {
+    let mut pair: Pair = black_box(pair);
+    let at: *mut Pair = black_box(&raw mut pair);
+    let old: Pair = unsafe { ptr::read(&pair) };
+    unsafe { ptr::write(at, other) };
+    (old.0, unsafe { ptr::read(at) }.0)
+}
+
 fn main() {
     let new = || Big { numbers: [1, 2, 3, 4, 5], count: 6 };
     println!("{:?}", field_before(new()));
@@ -124,4 +147,6 @@ fn main() {
     println!("{:?}", read_part((new(), 7)));
     println!("{:?}", mapped([1, 2, 3, 4, 5, 6]));
     println!("{:?}", mapped_twice([1, 2, 3, 4, 5, 6]));
+    println!("{}", taken_from_behind(&[1, 2, 3, 4, 5, 6]));
+    println!("{:?}", read_and_set(Pair(1, 2), Pair(3, 4)));
 }

@@ -4,8 +4,9 @@
 use hir_ty::next_solver::Ty;
 
 use super::super::ranges::Range;
-use super::super::types::{low_bytes, type_of_place};
+use super::super::types::type_of_place;
 use super::sums::Sum;
+use crate::code::low_bytes;
 use crate::steps::*;
 use crate::world::World;
 

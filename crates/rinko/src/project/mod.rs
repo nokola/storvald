@@ -21,6 +21,7 @@ mod convert;
 mod crates;
 mod crates_built;
 mod edits;
+mod failed;
 mod features;
 mod files;
 mod find_tests;
@@ -68,6 +69,7 @@ use crate::world::{Instance, Read};
 use crate::written::Stamp;
 use behind::{Ahead, Behind};
 use convert::Paths;
+use kept::Times;
 use made::Made;
 use once::{AtStart, Other};
 use redo::Redo;
@@ -104,6 +106,8 @@ pub struct Project {
     owed: Redo,
     last_change: u64,
     is_started: bool,
+    /// Whether rustc would not compile the source as it is.
+    has_mistake: bool,
     /// The program that runs is of another player, for this reason, and can't
     /// take what the new crates change.
     new_player: Option<String>,
@@ -172,7 +176,7 @@ impl Project {
     /// to come after the first `update`.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
-        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, new_player: None, behind: None, sources })
+        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, has_mistake: false, new_player: None, behind: None, sources })
     }
 
     /// The program live code runs in.
@@ -309,6 +313,7 @@ impl Project {
             }
             update.mistakes = self.sources.with_gaps(mem::take(&mut update.mistakes), &self.made);
         }
+        self.has_mistake = update.mistakes.iter().any(|one| one.kind == MistakeKind::Waits);
         update.took = started.elapsed();
         update
     }
@@ -431,14 +436,21 @@ impl Project {
     /// something that is not saved, or a mistake keeps an edit from it. Then
     /// the one that was kept before stays.
     ///
+    /// Nor when it has a mistake and no window: it could end again before anybody
+    /// says so.
+    ///
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
         self.sources.keep_answers()?;
         if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() || self.is_behind() {
             return Err("an edit waits for a mistake to be fixed".into());
         }
+        let beside: Option<Times> = (!self.has_window()).then(|| self.sources.times_beside_source());
+        if self.has_mistake && beside.is_some() {
+            return Err("the source has a mistake".into());
+        }
         let texts: Vec<(String, String)> = self.sources.saved_texts()?;
-        Last::keep(&self.sources.metadata.rinko_folder(), &self.sources.options, self.start_of(self.all_code())?, texts)?;
+        Last::keep(&self.sources.metadata.rinko_folder(), &self.sources.options, self.start_of(self.all_code())?, texts, beside)?;
         self.sources.note_needed()
     }
 

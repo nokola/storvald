@@ -119,7 +119,7 @@ fn crates_and_source_that_changed_while_no_rinko_ran_come_together() {
     let write = |function: &str| {
         let main: String = MAIN.replace("println!(\"at = {at}\")", &format!("println!(\"at = {{at}} {{}}\", units::{function}())"));
         write_all(&folder_of(name), &[("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &format!("pub fn {function}() -> &'static str {{\n    \"{function}\"\n}}\n"))]);
-        Live::begin(name, &main, "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n")
+        Live::begin(name, &main, &(with_window() + "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n"))
     };
     let live = write("before");
     live.until_ready();

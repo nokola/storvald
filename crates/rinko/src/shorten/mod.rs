@@ -35,7 +35,6 @@ mod separate;
 mod split;
 mod types;
 mod unused;
-mod visit;
 mod waits;
 mod ways;
 
@@ -133,7 +132,7 @@ impl<'db> Short<'db> {
         if self.can_be_copied || !self.is_whole {
             return None;
         }
-        let steps = Steps { locals: Vec::new(), param_count: 0, blocks: Vec::new(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), scopes: Vec::new() };
+        let steps = Steps { locals: Vec::new(), param_count: 0, blocks: Vec::new(), flag_count: 0, closures: Vec::new(), cleanups: Vec::new(), copied: Vec::new() };
         Some(Short { steps, copied: Vec::new(), uses: Box::default(), passed_over: Box::default(), is_whole: false, ..*self })
     }
 
@@ -145,31 +144,31 @@ impl<'db> Short<'db> {
     }
 }
 
-/// What machine code adds to the steps of each scope.
+/// What machine code adds to the steps, by the function they were written in.
 pub(crate) struct Checks {
-    /// By `ScopeId`.
-    scopes: Vec<ScopeChecks>,
+    /// By `CopiedId`.
+    functions: Vec<FunctionChecks>,
 }
 
 #[derive(Clone, Copy)]
-struct ScopeChecks {
+struct FunctionChecks {
     is_for_overflow: bool,
     /// Its steps are Rinko's own (`written`): an index in them is never wrong.
     is_written: bool,
 }
 
 impl Checks {
-    pub fn of<'db>(world: &World<'db>, instance: &Instance<'db>, scopes: &[Scope<'db>]) -> Checks {
-        let of = |instance: &Instance<'db>| ScopeChecks { is_for_overflow: world.checks_overflow(instance), is_written: instance.what.body().is_none() };
-        Checks { scopes: std::iter::once(instance).chain(scopes.iter().map(|scope| &scope.instance)).map(of).collect() }
+    pub fn of<'db>(world: &World<'db>, instance: &Instance<'db>, copied: &[Copied<'db>]) -> Checks {
+        let of = |instance: &Instance<'db>| FunctionChecks { is_for_overflow: world.checks_overflow(instance), is_written: instance.what.body().is_none() };
+        Checks { functions: std::iter::once(instance).chain(copied.iter().map(|copied| &copied.instance)).map(of).collect() }
     }
 
     pub fn are_for_overflow(&self, span: Span) -> bool {
-        self.scopes[span.scope.0 as usize].is_for_overflow
+        self.functions[span.within.0 as usize].is_for_overflow
     }
 
     pub fn is_written(&self, span: Span) -> bool {
-        self.scopes[span.scope.0 as usize].is_written
+        self.functions[span.within.0 as usize].is_written
     }
 }
 
@@ -239,7 +238,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
     }
 
     fn settle(&self, steps: &mut Steps<'db>, instance: &Instance<'db>) {
-        let checks = Checks::of(self.world, instance, &steps.scopes);
+        let checks = Checks::of(self.world, instance, &steps.copied);
         let room: Cell<usize> = Cell::new(COPIED_STEPS_AT_MOST);
         // Each returns whether anything is different now.
         let jobs: [Job<'_, 'db>; 7] = [
@@ -247,7 +246,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
             &|steps, about, _| once::look_through(self.world, steps, about),
             &|steps, about, _| unused::leave_out_unused(self.world, steps, &checks, about),
             &|steps, about, before| same::reuse(self.world, steps, &checks, about, before),
-            &|steps, about, _| merge::merge(self.world, steps, about),
+            &|steps, about, _| merge::merge(steps, about),
             &|steps, about, _| split::split(self.world, steps, about, &self.has_parts),
             &|steps, about, _| ways::follow(self.world, steps, about, &room),
         ];

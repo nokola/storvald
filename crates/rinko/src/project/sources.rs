@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use base_db::Crate;
-use hir_def::Lookup;
+use hir_def::{DefWithBodyId, Lookup};
 use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -19,8 +19,9 @@ use super::again::CratesState;
 use super::answers::Answers;
 use super::change::{Digest, Parts};
 use super::crates_built::CratesBuilt;
+use super::failed::Failed;
 use super::files::{self, Files, Known, LiveTexts};
-use super::kept;
+use super::kept::{self, Times};
 use super::load::{self, Before, Loaded};
 use super::made::Made;
 use super::metadata::{Metadata, Options, Purpose};
@@ -29,7 +30,7 @@ use super::left_out::LeftOut;
 use super::prime;
 use super::reach::{Places, Searched};
 use super::redo::Redo;
-use super::round::{Failed, Round, Source};
+use super::round::{Round, Source};
 use super::scripts::{self, Prepared};
 use super::targets::{Kind, RootCrate};
 use crate::code::{self, Target};
@@ -165,6 +166,17 @@ impl Sources {
             false => Err(format!("{} is not saved", path.display())),
         })
         .collect()
+    }
+
+    /// What the program is made of beside the project's own source: files whose
+    /// bytes it takes in, what its build scripts read, what says which crates
+    /// there are, and the source of those that Rinko makes no code of.
+    pub fn times_beside_source(&self) -> Times {
+        let live = &self.metadata.live_folders;
+        let scripts = live.iter().map(|folder| folder.join("build.rs"));
+        let read_by_scripts = live.iter().filter_map(|folder| self.prepared.scripts.get(folder)).flat_map(|script| script.watched.iter().cloned());
+        let named = self.loaded.files.without_text().map(Path::to_path_buf);
+        kept::times_of(scripts.chain(read_by_scripts).chain(named).chain(self.answers.decided_by()).chain(self.crates.named()))
     }
 
     /// Tells the build folder what the project uses there. Returns the rest, for
@@ -340,9 +352,9 @@ impl Sources {
     }
 
     /// Whether a crate runs the program frame by frame, and holds its values
-    /// meanwhile.
+    /// meanwhile. Also when that crate was left out.
     pub fn has_window(&self) -> bool {
-        !self.loaded.takers.is_empty()
+        self.answers.crates.all.iter().any(|one| self.metadata.convert_of(&one.folder()).is_some())
     }
 
     /// These, and what the code lacks that runs now: values, and C libraries.
@@ -356,18 +368,21 @@ impl Sources {
     /// `broken_functions`. `failed`: what could not be made.
     pub fn mistakes_of(&self, outside: Vec<Mistake>, broken: &Broken, failed: &[&Failed]) -> Vec<Mistake> {
         let db = &self.loaded.db;
-        let place = |failed: &Failed| failed.function.map(|id| id.lookup(db).id.map(|id| id.erase()));
+        let place = |failed: &Failed| match failed.place {
+            Some(DefWithBodyId::FunctionId(id)) if failed.is_live => Some(id.lookup(db).id.map(|id| id.erase())),
+            _ => None,
+        };
         let (of_broken, failed): (Vec<&Failed>, Vec<&Failed>) = failed.iter().partition(|failed| place(failed).is_some_and(|place| broken.contains_key(&place)));
         let mut mistakes: Vec<Mistake> = outside;
-        mistakes.extend(self.mistakes_beside(failed.iter().any(|failed| failed.is_live && failed.why.is_mistake)));
+        mistakes.extend(self.mistakes_beside(!failed.is_empty()));
         for (at, (_, mistake)) in broken {
             let function: Option<String> = of_broken.iter().find(|failed| place(failed) == Some(*at)).map(|failed| failed.name.clone());
             mistakes.push(Mistake { function, ..mistake.clone() });
         }
-        // A `static` with the bytes of a file that is not there: told already, with
-        // its line.
-        let is_told = |one: &Mistake| one.file.as_os_str().is_empty() && mistakes.iter().any(|told| told.text == one.text);
-        let of_failed: Vec<Mistake> = mistakes::of_failed(db, &self.loaded.files, &failed).into_iter().filter(|one| !is_told(one)).collect();
+        // A `static` with the bytes of a file that is not there: told already, at the
+        // name of the file.
+        let is_told = |one: &Mistake| mistakes.iter().any(|told| told.text == one.text);
+        let of_failed: Vec<Mistake> = mistakes::of_failed(db, &self.loaded.files, &self.loaded.live, &failed).into_iter().filter(|one| !is_told(one)).collect();
         mistakes.extend(of_failed);
         mistakes::in_order(mistakes)
     }
@@ -416,7 +431,41 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
 #[cfg(test)]
 mod tests {
     use super::super::crates::Crates;
+    use super::super::manifest::cargo_args_of;
     use super::*;
+    use crate::tools;
+
+    /// Has cargo read the player's `Cargo.toml` of this project, and builds nothing.
+    fn check_player_of(options: &Options) {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-player-of-{}-{}", options.program.as_deref().unwrap_or_default(), std::process::id()));
+        let plan = PlayerPlan { folder: folder.join("player"), ..plan_of(&Metadata::read(options).unwrap()).unwrap() };
+        player_build::write_crate(&plan, &folder.join("rinko-player")).unwrap();
+        tools::output_of(tools::cargo("metadata", &plan.folder).args(["--format-version", "1"])).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Red when Storvald can't run live because cargo refuses its player.
+    #[test]
+    fn cargo_takes_the_player_of_storvald() {
+        let storvald: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("storvald");
+        check_player_of(&Options { program: Some("storvald".to_string()), cargo_args: cargo_args_of(&storvald), ..Options::of_test(&storvald) });
+    }
+
+    /// Red when the player's `Cargo.toml` has a line for each name: cargo refuses
+    /// that.
+    #[test]
+    fn two_crates_of_a_project_call_a_dependency_by_two_names() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-two-names-{}", std::process::id()));
+        let package = |name: &str, more: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{more}\n");
+        let files = [("Cargo.toml", "[workspace]\n".to_string() + &package("app", "rules = { path = \"rules\" }\nrustc-hash = \"2\"")), ("src/main.rs", "fn main() {}\n".to_string()), ("rules/Cargo.toml", package("rules", "hash = { package = \"rustc-hash\", version = \"2\" }")), ("rules/src/lib.rs", String::new())];
+        for (file, text) in files {
+            let file: PathBuf = folder.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        check_player_of(&Options::of_test(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     /// With this rustc, and with one that puts some things elsewhere.
     #[test]

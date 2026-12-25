@@ -78,6 +78,11 @@ impl CratesState {
         let others = built.metadata.other_folders().filter(|folder| named.iter().any(|file| files::is_in(file, folder)));
         CratesState { others: others.cloned().collect(), named: named.iter().map(|file| files::key(file)).collect(), player: Stamp::of(&built.player.program), ..CratesState::default() }
     }
+
+    /// The files whose times the notes of the last answer hold.
+    pub fn named(&self) -> impl Iterator<Item = PathBuf> {
+        self.named.iter().map(PathBuf::from)
+    }
 }
 
 impl Sources {
@@ -238,7 +243,7 @@ mod tests {
 
     #[test]
     fn a_new_program_has_its_reason() {
-        let package = |package: &str, version: &str, features: &[&str]| CompiledPackage { name: package.into(), package: package.into(), version: version.into(), path: None, git: None, features: features.iter().map(ToString::to_string).collect(), run: None };
+        let package = |package: &str, version: &str, features: &[&str]| CompiledPackage { package: package.into(), version: version.into(), path: None, git: None, features: features.iter().map(ToString::to_string).collect(), run: None };
         let old = [package("log", "0.4.29", &[]), package("rand", "0.9.2", &["std"]), package("serde", "1.0.230", &[])];
         let why = |new: &[CompiledPackage]| why_new(&old, new);
         let with = |at: usize, one: CompiledPackage| old.iter().enumerate().map(|(index, old)| if index == at { one.clone() } else { old.clone() }).collect::<Vec<_>>();

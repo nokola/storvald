@@ -11,7 +11,8 @@ use rinko_player::encode::{Encoded, bytes_from_message, message_from_bytes};
 
 use super::files;
 use super::metadata::Options;
-use crate::written::number_of;
+use super::scripts::newest_in;
+use crate::written::{self, number_of};
 
 /// What was kept as `kind` for these options. Looked for without asking cargo,
 /// which takes a second.
@@ -48,6 +49,23 @@ pub fn see(files: impl IntoIterator<Item = PathBuf>) -> Seen {
 /// The first file that is not as it was.
 pub fn changed(seen: &Seen) -> Option<&str> {
     seen.par_iter().find_first(|(file, number)| number_in(Path::new(file)) != *number).map(|(file, _)| file.as_str())
+}
+
+/// Files and folders, each with when it was written, or the newest thing in it:
+/// in nanoseconds since 1970. `None`: it was not there.
+pub type Times = Vec<(String, Option<u64>)>;
+
+pub fn times_of(paths: impl IntoIterator<Item = PathBuf>) -> Times {
+    paths.into_iter().map(|path| (text(&path), time_of(&path))).collect()
+}
+
+/// Whether nothing there was written since.
+pub fn have_same_times(times: &Times) -> bool {
+    times.par_iter().all(|(path, time)| time_of(Path::new(path)) == *time)
+}
+
+fn time_of(path: &Path) -> Option<u64> {
+    newest_in(path).map(|time| written::nanoseconds(time) as u64)
 }
 
 /// A number for what is in a file now.

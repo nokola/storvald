@@ -46,7 +46,6 @@ mod tidy;
 mod types;
 mod uses;
 mod values;
-mod visit;
 mod write;
 
 use std::mem;
@@ -451,7 +450,7 @@ impl<'db> Builder<'db> {
     fn finished(&mut self, made: Made<'db>, flag_count: usize) -> Done<Steps<'db>> {
         let Made { locals, param_count, blocks, closures, cleanups, .. } = made;
         let blocks: Vec<Block<'db>> = tidy::tidy(blocks, !cleanups.is_empty()).map_err(|what| self.refuse(what))?;
-        let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups, scopes: Vec::new() };
+        let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups, copied: Vec::new() };
         steps.closures.dedup();
         include::fill_lengths(self.types.interner(), &mut steps, &self.included_lengths);
         self.refuse_unknown_types(&steps)?;

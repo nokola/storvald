@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
+use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -58,6 +59,34 @@ pub fn forget_rustc() {
 /// What `rustc -vV` says in this folder.
 pub fn rustc_version(folder: &Path) -> Result<String, String> {
     rustc_says("-vV", folder)
+}
+
+/// The oldest Rust that Rinko's tests run with, `1.100`: on GitHub too
+/// (`rinko.yml`).
+const OLDEST_RUST: (u32, u32) = (1, 100);
+
+/// An error where the Rust of this folder is too old for hot reload. `version`:
+/// from `rustc_version`.
+///
+/// Needed because an older Rust can give a type another `TypeId` than Rinko does,
+/// which no other check finds: a `downcast_ref` in the app would find nothing, and
+/// nobody would say why.
+pub fn check_rust(version: &str, folder: &Path) -> Result<(), String> {
+    let Some(release) = version.lines().find_map(|line| line.strip_prefix("release: ")) else { return Ok(()) };
+    let mut numbers = release.split('.').map_while(|number| number.parse::<u32>().ok());
+    let (Some(major), Some(minor)) = (numbers.next(), numbers.next()) else { return Ok(()) };
+    if (major, minor) >= OLDEST_RUST {
+        return Ok(());
+    }
+    // `rustup update` changes nothing where a file asks for this very version.
+    let asks_for_it = |file: &PathBuf| fs::read_to_string(file).is_ok_and(|text| text.contains(&format!("{major}.{minor}")));
+    let folder: PathBuf = std::path::absolute(folder).unwrap_or_default();
+    let mut files = folder.ancestors().flat_map(|folder| ["rust-toolchain.toml", "rust-toolchain"].map(|name| folder.join(name)));
+    let what_to_do: String = match files.find(|file| file.exists()).filter(asks_for_it) {
+        Some(file) => format!("Ask for one in `{}`", file.display()),
+        None => "Run `rustup update`".to_string(),
+    };
+    Err(format!("Hot reload needs Rust {}.{} or newer. {what_to_do}", OLDEST_RUST.0, OLDEST_RUST.1))
 }
 
 /// What `rustc --print=cfg` says in this folder: what `#[cfg(…)]` finds true.
@@ -281,6 +310,24 @@ mod tests {
     fn a_failure_names_cargo_and_not_its_place() {
         let said: String = output_of(Command::new(env!("CARGO")).arg("no-such-command")).unwrap_err();
         assert!(said.starts_with("`cargo` failed:\nerror: no such command"), "{said}");
+    }
+
+    #[test]
+    fn a_rust_that_is_too_old_is_told_with_what_to_do() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-old-rust-{}", std::process::id()));
+        fs::create_dir_all(folder.join("app")).unwrap();
+        let check = |release: &str| check_rust(&format!("rustc {release} (abc 2026-10-14)\nbinary: rustc\nrelease: {release}\nhost: x\n"), &folder.join("app"));
+        for new in ["1.100.0", "1.101.0", "1.102.0-beta.3", "1.103.0-nightly", "2.0.0"] {
+            assert_eq!(check(new), Ok(()), "{new}");
+        }
+        assert_eq!(check("1.99.1").unwrap_err(), "Hot reload needs Rust 1.100 or newer. Run `rustup update`");
+
+        let file: PathBuf = folder.join("rust-toolchain.toml");
+        fs::write(&file, "[toolchain]\nchannel = \"stable\"\n").unwrap();
+        assert_eq!(check("1.99.1").unwrap_err(), "Hot reload needs Rust 1.100 or newer. Run `rustup update`");
+        fs::write(&file, "[toolchain]\nchannel = \"1.99.1\"\n").unwrap();
+        assert_eq!(check("1.99.1").unwrap_err(), format!("Hot reload needs Rust 1.100 or newer. Ask for one in `{}`", file.display()));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Red when the bar that cargo draws ends up in what it says is wrong.

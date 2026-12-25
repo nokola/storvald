@@ -4,6 +4,7 @@
 #![allow(dead_code, reason = "no test program uses all of it")]
 
 pub mod live;
+pub mod window;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;

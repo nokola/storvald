@@ -17,9 +17,9 @@ use smallvec::SmallVec;
 use super::bits::Bits;
 use super::check::{is_part_of, locals_of, overlap};
 use super::drops::reachable_blocks;
-use super::moves::{for_each_operand, for_each_target};
 use super::{Builder, Done, Made, OpenBlock};
 use crate::refusal::Refusal;
+use crate::steps::visit::{for_each_operand, for_each_target};
 use crate::steps::*;
 
 /// A place that holds nothing at some point: something moved out of it, or it

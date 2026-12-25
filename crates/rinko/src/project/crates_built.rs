@@ -93,6 +93,7 @@ impl<P> CratesBuilt<P> {
         on_step(Opening::Step(CHECKS_THE_CRATES));
         let started: SystemTime = SystemTime::now();
         let rust: String = tools::rustc_version(&options.folder)?;
+        tools::check_rust(&rust, &options.folder)?;
         let last: Option<Answers> = Answers::last(options, &rust);
         let are_answers_new: bool = !last.as_ref().is_some_and(Answers::is_up_to_date);
         let (metadata, mut answers, said, before) = match last {

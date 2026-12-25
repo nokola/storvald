@@ -231,6 +231,11 @@ impl LiveTexts {
         self.0.get(&key(path)).map(|(_, text)| text.clone())
     }
 
+    /// Whether every one of them is on disk as it is here.
+    pub fn are_on_disk(&self) -> bool {
+        self.0.values().all(|(path, text)| read_text(path).as_ref() == Some(text))
+    }
+
     /// Whether some of the Rust here is something else on disk now, or gone.
     pub fn is_other_rust_on_disk(&self) -> bool {
         self.0.values().any(|(path, text)| is_rust(path) && read_text(path).as_ref() != Some(text))

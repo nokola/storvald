@@ -18,12 +18,13 @@ use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
+use super::failed::Failed;
 use super::made::{HeldCode, KeptInstance, Made, in_round, kept};
 use super::metadata::{Options, Purpose};
 use super::find_tests::Test;
 use super::mistakes::Mistake;
 use super::redo::Redo;
-use super::round::{Failed, Round};
+use super::round::Round;
 use super::sources::{Broken, Sources};
 use super::targets::RootCrate;
 use super::{OnStep, main_of};

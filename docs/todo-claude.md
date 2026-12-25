@@ -127,6 +127,7 @@ sub-line.
 | CL72 | NEW That line is a toolbar: the model and the effort open a list, "Context" opens "Compact", "Agents" opens what they do | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. The user, 2026-12-22: "Make the status line a toolbar clicking "Opus 5.6 Extra High" opens model/effort dropdown, clicking Context opens a small dropdown with one "Compact" button, "Agents: 0" opens more info" |
 | CL73 | NEW "Stop" beside each agent and command that "Agents" lists | <span style='color:lightgreen'>DONE</span> 2026-12-22, tried by the user ("tried 1-6, all look good"); built 2026-12-22. Proposed 2026-12-22 (Claude); the user the same day: "Yes add stop button" |
 | CL74 | NEW A message sent while Claude works says "Queued", with a button that takes it back. The user, 2026-12-22: "for queued messages say "queued" and have a remove button" | <span style='color:orange'>PENDING</span> - the user's hands on it; built 2026-12-22: over the box a row each, "Queued", the words in one line, "Remove"; pictures go with their message. Check `a_message_waits_for_the_turn_to_end`; picture `chat_queued.png` |
+| CL75 | A chat with Remote Control on shows "disconnected" on the phone once Storvald is closed, and stays so after it opens again | <span style='color:red'>TODO</span> PROPOSED 2026-12-25 (Claude), found by the user |
 
 ## How Storvald runs Claude Code
 
@@ -1819,6 +1820,18 @@ user's PC:
     says "Couldn't stop it" and why. A task from a Storvald before the tasks' ids
     has no button. Not built: "Stop all", and stopping what an agent runs itself.
     Check: `an_agent_in_the_background_is_stopped`.
+- <span style='color:red'>TODO</span> **CL75: Remote Control stays as the
+  person left it.**
+  The user, 2026-12-25: "for some reason I have 2 sessions on my phone that I
+  think I started in storvald that show "disconnected"". Both are Storvald's,
+  of December 22 and 23, with Remote Control turned on in the chat.
+  - Why: the chat's program runs on the PC and ends when Storvald is closed.
+    Storvald then forgets that Remote Control was on (`State::let_go`), so the
+    next start of that chat does not connect again.
+  - Proposed: the chat keeps "on" in its note. As Storvald opens, a chat that had
+    it on starts its program and connects again; the switch shows it. Not known:
+    whether claude.ai shows it as the same session or a second one.
+  - DECIDED 2026-12-25 (the user): "sounds good, build it, I'll check manually".
 
 ## Questions for the user
 

@@ -202,6 +202,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
 | RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
 | RK24: The first start of a project takes minutes | P2 | <span style='color:red'>TODO</span> | DESIGN | "Starting…" for 10 minutes and more on a PC that has built nothing yet |
+| RK32: Storvald good enough to work in all day | P1 | <span style='color:red'>TODO</span> | DESIGN | The user works in VS Code |
+| RK31: More of other people's tests in Rinko, and quicker runs of ours | P2 | <span style='color:red'>TODO</span>, after RK32 | DESIGN | Code that Rinko runs wrong or not at all shows first in a person's app |
+| RK30: A first start that compiles nothing | P2 | <span style='color:orange'>LATER</span> | DESIGN | The first start on a PC takes 10 minutes and more, and needs a full Rust with its linker |
 | RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
 | RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
 | RK22: Easy to read for who comes new | P2 | <span style='color:red'>TODO</span> | CODE | - (each mend takes longer: the same step is written in several places) |
@@ -635,10 +638,29 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Rinko. To always stay under 50 ms in a program as large as Storvald, Rinko
     must remember more between two changes and make less again: more memory, and
     more rules about what a change reaches. A rule that misses something leaves
-    old code running without a word (RK23.48). One last measurement on a quiet
-    PC stays to do.
+    old code running without a word. One last measurement on a quiet PC stays to
+    do.
+  - The user, 2026-12-25: "are there some things we could simplify for minor
+    regression in speed potentially?" Claude's guess from the code, nothing timed:
+    three parts are there for speed alone, 5,700 of 51,600 lines. Loops written
+    out and known ranges of numbers (`shorten/loops`, `shorten/ranges`, 1,650):
+    without them code that goes by index takes about 4 times a release in place
+    of 2.6. Crates left out (`left_out`, `needed`, `behind`, `imports`, 840):
+    without them 2.5 GB in place of 1.0 for an app that only runs. What a rare
+    edit reaches (`change`, `reach`, 3,240): without the rare rules such an edit
+    makes everything again, 0.1 s in a small app and many seconds in Storvald.
+    Proposed: take nothing out, and add no more of the first and the third.
+    DECIDED (the user, the same day): "sounds good".
 
 - P1 · <span style='color:red'>TODO</span> · **RK19: Decisions made while the user was away.**
+
+  Shown to the user 2026-12-25 before the night, 23 of them that a person
+  notices, to change by number; the rest count as fine if nothing comes back.
+  Named first, as the closest calls: another first value of a `static` replaces
+  the one it has (RK23.45), an edit of `main` offers **Run again** (RK23.30), a
+  test of more than a minute has failed (row 37). Out of date in the table: row
+  11 and 22 (Rinko is in `storvald.exe`, RK25), row 21 (the crates are published
+  from the fork, RK27).
 
   | # | Decision | Why | Undo by |
   |---|---|---|---|
@@ -887,14 +909,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       only. Read in the code, not tried. TODO (w3).
   40. Two crates of a project give one dependency two names (`rand8 = { package =
       "rand" }`): cargo refuses the player, "depends on crate … multiple times with
-      different names", and nothing runs live. Mended by w1, for the next group.
+      different names", and nothing runs live. MENDED 2026-12-25 (w1).
       Storvald itself is not hit: it runs live without its own Rinko.
   41. A program that ends quickly, such as a command-line tool, and that was
       changed while Rinko was off, runs its old code at each `rinko run`: it ends
-      before the project is read, and Rinko with it. P1, in work (w5).
+      before the project is read, and Rinko with it. MENDED 2026-12-25 (w5): a
+      program without a window waits for its new code, 5 to 10 s on a full PC; one
+      that did not change starts in 0.1 s as before.
   42. One function that Rinko can't make (inline assembly) ends the whole program,
       even when nothing calls it: "App couldn't load your change: there is no live
-      function …". In work (w5).
+      function …". MENDED 2026-12-25 (w5): only calling it fails, with the reason.
   43. A project with a table of its own for one of its packages, such as
       `[profile.dev.package.sqlx-macros] opt-level = 3`: "multiple package
       overrides in profile `dev`", and nothing runs live. Storvald itself was hit
@@ -919,22 +943,123 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   47. After a second start, a new `use …::*` of a crate that was left out: the
       pane said it reads more crates, and the change never came. Found by w3 before
       it was pushed, and mended.
-  48. With Rust 1.101 and up, a type's first `impl Drop`: some code that goes by it
-      stays as it was. Found by GitHub's random edits on `a251d7ad`; with 1.100
-      they pass. P1, in work (w1).
-      Corrected 2026-12-25: that it takes Rust 1.101 was a guess. The tests make
-      50 edits of a program on GitHub and 30 spread over all of them here, so the
-      edit that failed never ran on the user's PC. Being checked with 1.100.1.
+  48. One of GitHub's 200 random edits gives two functions other code than a new
+      start does (`edits_of_random_programs_give_the_code_of_a_new_start`, on
+      `a251d7ad`, all four systems). Found by w1 2026-12-25, the same with Rust
+      1.100.1 and 1.101.0: `PartialEq` is taken out of an enum's `#[derive]`, which
+      is a mistake while somebody compares two of them, and put back. After that
+      the two functions call the enum's `eq` where a new start copies it in:
+      slower, never wrong, until that function changes or the app starts again.
+      Cause: Rinko kept the short form of an `eq` that could not be made.
+      Worse, found at the same edit: while the source does not compile, the change
+      goes in, and the `==` of a type around it only panics, so the open app stops
+      for a mistake in the source. For a mistake in a body Rinko waits; for a
+      function of a `#[derive]` that was copied in it did not. Both mended by w1,
+      being tested. From then on 50 random edits of each program here, 100 on
+      GitHub (`RINKO_EDITS: 100` in `rinko.yml`, laid in with it).
+      Claude first took an `impl Drop` and Rust 1.101 for the cause: the note on
+      the run's page ended after 12 lines. It now says what the test stopped with.
+      Here the tests make 30 edits, so nobody saw it before.
   49. Storvald live in Storvald, one time of three on a full PC: after "start
       again" its terminal session stood under "Earlier", as if it had ended; the
       chat went on. TODO (w7): `templates::storvald_itself_runs_a_chat_and_a_terminal`.
       That test and the one beside it take all crates beside Storvald's own as
       folders now (2026-12-25): a function of Storvald's shows after 54 to 142 ms, a
       typed page after 80 ms.
+      Read from the code 2026-12-25 (w7), not seen again: Storvald writes its list
+      of open terminals only when its window loses the keyboard or closes, and
+      Rinko ended the old program after 1 s, before that. **Restart** after an
+      update waits for it, so it does not happen there; after a crash of Storvald
+      it can. Mend: Rinko waits 3.5 s, and Storvald writes the list as soon as a
+      terminal opens or ends. Written, not tested.
+  50. A program that ends by `std::process::exit(0)`, such as a tool's `--help`:
+      `rinko run` stays there in silence. Found by w5 by hand. P1. Written, its tests run
+      (w5): `rinko run` ends with the program's own code. After a panic or `abort`
+      it stays, and a save starts the program again.
+  51. A question a number asks about itself (`if c < c { x / c }`, out of a macro):
+      Rinko refused the whole function, "attempt to divide by zero". Never a wrong
+      answer. Found by w2's made-up programs, mended in the group after `a251d7ad`.
+  52. FOR THE USER, 2026-12-25: nothing says which Rust hot reload needs. The user:
+      "does that set min rust version automatically if we want hot reload?" No:
+      no `Cargo.toml` has a `rust-version`. Rinko is tested with 1.100 to 1.102;
+      at a start it compares how about 190 types lie in memory, and stops when one
+      differs, but a `TypeId` of an older Rust can differ without that. Proposed:
+      Rinko says "Hot reload needs Rust 1.100 or newer. Run `rustup update`", and
+      **Run without hot reload** stays there. No `rust-version` in the project,
+      because the app itself builds with an older Rust.
+      The user: "add message for 1.100 rust". Built 2026-12-25: `tools::check_rust`,
+      asked before cargo is. Where a `rust-toolchain.toml` asks for the old version
+      by its number, `rustup update` would not help, so it says "Ask for one in
+      `…\rust-toolchain.toml`". GitHub runs Rinko's tests with 1.100.0 too.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
   sleeps is not tried.
+
+- P1 · <span style='color:red'>TODO</span> · **RK32: Storvald good enough to work in all day.**
+  The user, 2026-12-25: "let's finish rinko to a stage where it's useful in
+  storvald.exe so I can start developing with storvald full time (I'm in VS code
+  now)". What has to be in before that:
+  1. The group of 2026-12-25: old code never runs, one function Rinko can't make
+     does not stop an app, a deleted item is named, Rust older than 1.100 is told.
+     SHIPPED 2026-12-25: 3,849 tests pass, one failed that stopped its app before a
+     full PC had let it write (mended).
+  2. The next one: a mistake in a `#[derive]` does not stop the open app (RK23.48),
+     **Stop** then **Run** in half a second with all saved, a program that ends
+     by `exit` (RK23.50), a list of terminals that outlives a crash (RK23.49).
+     Not in it: new projects that start sooner (RK24.8). One with a window starts
+     by a guess and can run wrong code for some seconds. HELD by Claude
+     2026-12-25: only right code runs, a longer first start is fine.
+  3. A release build tried on the two templates and on Storvald itself: a change of
+     Rust, a page, a mistake and its mend, stop and run, tests, start again.
+  4. The user works in it for a day; what gets in the way comes here, before
+     anything else.
+  The user, 2026-12-25, on what they use in VS Code every day: "the AI window,
+  mostly. and the live reload will be super helpful. I'm not starting some VS code
+  projects waiting for running app and fast dev cycle. I'd like to iterate on
+  storvald with fixes and updates in its own UI quickly". So Storvald live in
+  Storvald and its chat count most; CL75 (Remote Control) is the first thing found
+  in the way.
+
+- P2 · <span style='color:red'>TODO</span> · **RK31: More of other people's tests in Rinko, and quicker runs of ours.**
+  The user, 2026-12-25: "can we speed up the tests, so that we can iterate on
+  rinko/storvald faster? e.g. by running subsets or running less often" and "does
+  Rust lang have tests for the language we can use to test Rinko?". Proposed, for
+  the user:
+  1. A full run on a PC with six helpers: 10 minutes to build, 2 for Storvald's
+     tests, 4 to 5 for Rinko's. So most of it is building beside others: two or
+     three helpers at once from now on, not six.
+  2. A script that runs the tests of what changed (`shorten` and `code`: the
+     programs held against rustc; `project` and `session`: the live ones), all of
+     them once before a push of a group. GitHub runs all of them after each push.
+  3. rustc's own programs run already: 2,499 of 2,537. Not yet: the tests of
+     Rust's own library (numbers, text, `Vec`, `HashMap`, iterators) and those of
+     crates that many apps use (`serde`, `regex`, `itertools`). A test that passes
+     with `cargo test` and not with `rinko test` is a fault of Rinko's. The
+     crates first: they are nearest to people's apps.
+  - DECIDED 2026-12-25 (the user): "add both to tracker, let's finish rinko to a
+    stage where it's useful in storvald.exe so I can start developing with
+    storvald full time (I'm in VS code now), and then continue". So RK32 first,
+    and 1 at once, because it makes RK32 quicker; 2 and 3 after RK32.
+
+- P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
+  The user, 2026-12-25, in a talk about interpreters: "what if we don't write
+  machine code at all but have a state machine of sorts? slower but we can
+  potentially run an app without compiling at all?"
+  - Steps run one by one in place of machine code: possible, and 7 to 20 times
+    slower (RK1). It would not shorten a first start: of the 2,424 s of the
+    processor for the app template about 2 are Rinko's own code, the rest is
+    rustc building TurboDot, wgpu, `std`'s users and C libraries. Those would be
+    too slow run that way (text, layout, drawing), and C and assembly can't be.
+    Worth it where new machine code is not allowed: iPhone, browser (RK12).
+  - Proposed instead: a player that is built already, made by GitHub for each
+    TurboDot version and system, with the crates most apps use. Storvald gets it
+    as it gets its own updates. The app's code and small crates of its own run
+    from their source, as today. Not tried. To find out first: how the features
+    of the crates and the version of Rust have to fit, how large the download is,
+    whether macros (`serde`) can be in it, and what an app with other large
+    crates does (builds as today).
+  - DECIDED 2026-12-25 (the user): "leave it for later".
 
 - P2 · <span style='color:red'>TODO</span> · **RK24: The first start of a project takes minutes.**
   Measured 2026-12-24 on a full PC, up to the first picture. In brackets the

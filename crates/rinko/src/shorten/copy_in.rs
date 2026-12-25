@@ -6,7 +6,6 @@ use rustc_type_ir::inherent::IntoKind;
 use super::Short;
 use super::locals::About;
 use super::types::type_of_operand;
-use super::visit;
 use crate::steps::*;
 use crate::world::{Instance, What, World};
 
@@ -17,7 +16,7 @@ struct Numbers {
     first_block: u32,
     first_flag: u32,
     first_cleanup: u32,
-    first_scope: u32,
+    first_copied: u32,
 }
 
 /// `at`: the block that ends with the call. `about`: of `into`, before anything
@@ -36,12 +35,13 @@ pub(super) fn copy_in<'db>(world: &World<'db>, into: &mut Steps<'db>, about: &[A
 
     let mut locals: Vec<LocalId> = Vec::with_capacity(from.locals.len());
     // A place that only this call writes to is where the function writes to.
+    // Not the own result: that one is never split into its fields.
     let returned: Ty<'db> = from.local(RETURNED).ty;
     let is_own: bool = to.path.is_empty() && to.local != RETURNED && about[to.local.0 as usize].writes == 1 && into.local(to.local).ty == returned;
     locals.push(if is_own { to.local } else { new_local(into, returned) });
     for (index, arg) in args.into_iter().enumerate() {
         let ty: Ty<'db> = from.locals[index + 1].ty;
-        match own_local(world, into, about, &arg, ty) {
+        match own_local(into, about, &arg, ty) {
             Some(own) => locals.push(own),
             None => {
                 let param: LocalId = new_local(into, ty);
@@ -51,7 +51,7 @@ pub(super) fn copy_in<'db>(world: &World<'db>, into: &mut Steps<'db>, about: &[A
         }
     }
     locals.extend(from.locals[from.param_count + 1..].iter().map(|local| new_local(into, local.ty)));
-    let numbers = Numbers { locals, first_block: into.blocks.len() as u32, first_flag: into.flag_count as u32, first_cleanup: into.cleanups.len() as u32, first_scope: into.scopes.len() as u32 + 1 };
+    let numbers = Numbers { locals, first_block: into.blocks.len() as u32, first_flag: into.flag_count as u32, first_cleanup: into.cleanups.len() as u32, first_copied: into.copied.len() as u32 + 1 };
     // Each call starts with all flags false.
     (0..from.flag_count as u32).for_each(|flag| push(StepKind::SetFlag { flag: FlagId(numbers.first_flag + flag), to: false }));
     let after: BlockId = match is_own || world.layout(returned).is_ok_and(|of| of.has_no_bytes()) {
@@ -60,8 +60,8 @@ pub(super) fn copy_in<'db>(world: &World<'db>, into: &mut Steps<'db>, about: &[A
     };
 
     into.flag_count += from.flag_count;
-    into.scopes.push(Scope { instance, called_at: span });
-    into.scopes.extend(from.scopes.iter().map(|scope| Scope { called_at: numbers.span(scope.called_at), ..*scope }));
+    into.copied.push(Copied { instance, called_at: span });
+    into.copied.extend(from.copied.iter().map(|copied| Copied { called_at: numbers.span(copied.called_at), ..*copied }));
     into.cleanups.extend(from.cleanups.iter().map(|cleanup| {
         let mut cleanup: Cleanup<'db> = cleanup.clone();
         visit::places_of_cleanup(&mut cleanup, &mut |place, _| numbers.place(place));
@@ -106,17 +106,17 @@ fn args_one_by_one<'db>(world: &World<'db>, steps: &Steps<'db>, instance: Instan
 }
 
 /// The local that only this call reads: the function can have it as its
-/// parameter.
-fn own_local<'db>(world: &World<'db>, steps: &Steps<'db>, about: &[About], arg: &Operand<'db>, ty: Ty<'db>) -> Option<LocalId> {
+/// parameter. A reference to it is over: its value is moved.
+fn own_local<'db>(steps: &Steps<'db>, about: &[About], arg: &Operand<'db>, ty: Ty<'db>) -> Option<LocalId> {
     let Operand::Move(place) = arg else { return None };
     let about: &About = &about[place.local.0 as usize];
-    let is_it: bool = place.path.is_empty() && about.reads == 1 && !about.is_dropped_at_panic && steps.local(place.local).ty == ty && (!about.is_borrowed || !world.is_copy(ty));
+    let is_it: bool = place.path.is_empty() && about.reads == 1 && steps.local(place.local).ty == ty;
     is_it.then_some(place.local)
 }
 
 impl Numbers {
     fn span(&self, span: Span) -> Span {
-        Span { scope: ScopeId(self.first_scope + span.scope.0), ..span }
+        Span { within: CopiedId(self.first_copied + span.within.0), ..span }
     }
 
     /// `after`: what the call's own place drops at a panic.

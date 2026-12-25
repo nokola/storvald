@@ -17,9 +17,10 @@ use rustc_layout::BackendRepr;
 use rustc_type_ir::inherent::{GenericArgs as _, IntoKind};
 
 use super::locals::About;
-use super::types::{low_bytes, type_of_operand, type_of_place};
-use super::visit::{self, Access};
+use super::types::{type_of_operand, type_of_place};
+use crate::code::low_bytes;
 use crate::refusal::Refusal;
+use crate::steps::visit::Access;
 use crate::steps::*;
 use crate::world::{TypeLayout, World};
 

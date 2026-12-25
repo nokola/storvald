@@ -7,7 +7,7 @@ use hir_def::signatures::FunctionSignature;
 use hir_def::{EnumVariantId, FunctionId, ItemContainerId, Lookup, VariantId};
 use hir_ty::db::HirDatabase;
 
-use super::moves::for_each_operand;
+use crate::steps::visit::for_each_operand;
 use crate::steps::*;
 use crate::world::{Resolved, What};
 

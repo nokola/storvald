@@ -106,8 +106,9 @@ pub(crate) fn calculated(op: BinaryOp, one: u128, other: u128, size: u64, ty: Ty
     Some(low_bytes(value, size))
 }
 
-fn low_bytes(value: u128, size: u64) -> u128 {
-    if size >= 16 { value } else { value & ((1 << (size * 8)) - 1) }
+/// The low bytes of a number that has `size` of them.
+pub(crate) fn low_bytes(bits: u128, size: u64) -> u128 {
+    if size >= 16 { bits } else { bits & ((1 << (size * 8)) - 1) }
 }
 
 /// `as` from a number of one type to another of `size` bytes.

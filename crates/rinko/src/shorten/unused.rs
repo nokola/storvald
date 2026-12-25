@@ -7,7 +7,6 @@ use rustc_type_ir::inherent::IntoKind;
 use super::locals::{About, count_again, forget};
 use super::merge::is_onto_itself;
 use super::types::type_of_operand;
-use super::visit;
 use super::Checks;
 use crate::steps::*;
 use crate::world::{Instance, Resolved, World};

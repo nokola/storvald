@@ -121,12 +121,9 @@ impl<'db> Maker<'_, 'db> {
         self.world.layout(ty).map_err(|why| self.at_span(why))
     }
 
-    /// The function that the step whose code is made now was written in.
-    pub fn scope(&self) -> &Instance<'db> {
-        match self.span.scope.0 {
-            0 => &self.instance,
-            number => &self.steps.scopes[number as usize - 1].instance,
-        }
+    /// The function that has the source at `span`: this one, or one copied in.
+    pub fn written_in(&self, span: Span) -> &Instance<'db> {
+        self.steps.copied_at(span).map_or(&self.instance, |copied| &copied.instance)
     }
 
     /// The refusal with the place in the source it is about.

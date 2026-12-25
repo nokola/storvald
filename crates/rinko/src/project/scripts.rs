@@ -466,7 +466,7 @@ fn watched_by(out_dir: &Path, folder: &Path) -> Vec<PathBuf> {
 }
 
 /// When the file was written, or the newest one in the folder.
-fn newest_in(path: &Path) -> Option<SystemTime> {
+pub fn newest_in(path: &Path) -> Option<SystemTime> {
     let about = fs::metadata(path).ok()?;
     let own: Option<SystemTime> = about.modified().ok();
     if !about.is_dir() {

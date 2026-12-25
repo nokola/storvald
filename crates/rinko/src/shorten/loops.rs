@@ -22,8 +22,8 @@ use super::locals::{About, about_locals};
 use super::ranges::Range;
 use super::types::type_of_operand;
 use super::unused::can_panic;
-use super::visit::{self, Access};
 use super::Checks;
+use crate::steps::visit::Access;
 use crate::steps::*;
 use crate::world::World;
 
@@ -426,17 +426,17 @@ fn turns_question<'db>(test: &Test, asked: &[(Sum<'db>, Sum<'db>)], any: Range, 
         },
         _ => return None,
     };
-    if !low.is_known_at_start() || !high.is_known_at_start() {
-        return None;
-    }
     Some(Question { ty, any, low: Side::Sum(low.clone()), high: Side::Sum(high.clone()), way, moves, knows_order })
 }
 
 /// Which side moves towards the other from turn to turn, and how far it gets.
+/// Both are known before the first turn then: what a turn sets is another value
+/// in the next one, and has no distance from it.
 fn closing(low: &[&Sum<'_>], high: &[&Sum<'_>], any: Range) -> Option<(Moves, u64)> {
     let ways = |side: &[&Sum<'_>]| side.iter().map(|sum| Some(any.nearest(sum.distance_from(side[0])?))).collect::<Option<SmallVec<[i64; TURNS]>>>();
     let (low, high): (SmallVec<[i64; TURNS]>, SmallVec<[i64; TURNS]>) = (ways(low)?, ways(high)?);
     let (moves, ways) = if high.iter().all(|way| *way == 0) { (Moves::Low, low) } else if low.iter().all(|way| *way == 0) { (Moves::High, high.iter().map(|way| -way).collect()) } else { return None };
     let way: u64 = (*ways.last()?).try_into().ok()?;
+    // Not in order: `at.wrapping_add(156)` of a `u8` passes the end on its way.
     (ways.is_sorted_by(|one, next| one < next) && way < APART_AT_MOST).then_some((moves, way))
 }

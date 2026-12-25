@@ -15,8 +15,8 @@ use self::range::{sum, without};
 use super::Checks;
 use super::jumps::{Before, before_each};
 use super::locals::About;
-use super::types::{low_bytes, type_of_operand, type_of_place};
-use super::visit;
+use super::types::{type_of_operand, type_of_place};
+use crate::code::low_bytes;
 use crate::steps::*;
 use crate::world::{Resolved, World};
 
@@ -129,7 +129,10 @@ impl<'db> Finder<'_, 'db> {
     }
 
     fn decided(&self, value: &Value<'db>, known: &Known) -> Option<bool> {
-        let Value::Binary { op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge), left, right } = value else { return None };
+        let Value::Binary { op, left, right } = value else { return None };
+        if !op.is_comparison() {
+            return None;
+        }
         let (one, other): (Range, Range) = (self.range(left, known)?, self.range(right, known)?);
         let (is_below, is_not_above): (bool, bool) = (one.high < other.low, one.high <= other.low);
         let (is_above, is_not_below): (bool, bool) = (one.low > other.high, one.low >= other.high);
@@ -507,7 +510,8 @@ fn note_question<'db>(kind: &StepKind<'db>, questions: &mut Vec<Question<'db>>) 
     };
     let changed = |operand: &Operand<'db>| whole_local(operand) == Some(to.local);
     questions.retain(|question| question.answer != to.local && !changed(&question.left) && !changed(&question.right));
-    if let StepKind::Set { value: Value::Binary { op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge), left, right }, .. } = kind
+    if let StepKind::Set { value: Value::Binary { op, left, right }, .. } = kind
+        && op.is_comparison()
         && to.path.is_empty()
         && !changed(left)
         && !changed(right)

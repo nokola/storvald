@@ -1,9 +1,14 @@
 //! What a project lacks at its next start: files were deleted while no Rinko
-//! ran. The program from last time is there first and has their content. It must
-//! not hear that they are gone before it has the code that goes without them.
+//! ran. The program from last time is there first and has their content: all of
+//! these have a window. It must not hear that they are gone before it has the code
+//! that goes without them.
 
 use super::files::Saved;
 use super::*;
+
+fn start(name: &str, main: &str, files: &[(&str, &str)]) -> Saved {
+    Saved::start_with(name, main, &with_window(), files)
+}
 
 /// The project once more, after `change` in its folder: the program from last
 /// time runs, and Rinko reads the project behind it.
@@ -13,7 +18,7 @@ fn start_again(project: Saved, dependencies: &str, change: impl FnOnce(&Path)) -
     change(&folder);
     let name: String = folder.file_name().unwrap().to_string_lossy().into_owned();
     let main: String = std::fs::read_to_string(folder.join("src/main.rs")).unwrap();
-    let again = Saved { live: Live::begin(&name, &main, dependencies) };
+    let again = Saved { live: Live::begin(&name, &main, &(with_window() + dependencies)) };
     let first: News = again.live.until(TIME_TO_START, |_| true);
     assert!(matches!(first, News::Started { .. }), "{first:?}");
     again
@@ -67,7 +72,7 @@ const TAKEN_IN: [(&str, &str); 4] = [("data/logo.bin", "A"), ("data/tone.bin", "
 
 #[test]
 fn files_that_code_takes_in_have_another_name_at_the_next_start() {
-    let project = Saved::start("live-gone-renamed", TAKES_IN, &TAKEN_IN);
+    let project = start("live-gone-renamed", TAKES_IN, &TAKEN_IN);
     project.until_shown("[65] [66] [67] sea");
     let project = start_again(project, "", |folder| {
         for (file, text) in TAKEN_IN {
@@ -83,7 +88,7 @@ fn files_that_code_takes_in_have_another_name_at_the_next_start() {
 /// It runs on as it was, and somebody tells what is missing.
 #[test]
 fn files_that_code_takes_in_are_gone_at_the_next_start() {
-    let project = Saved::start("live-gone", TAKES_IN, &TAKEN_IN);
+    let project = start("live-gone", TAKES_IN, &TAKEN_IN);
     project.until_shown("[65] [66] [67] sea");
     let project = start_again(project, "", |folder| TAKEN_IN.iter().for_each(|(file, _)| std::fs::remove_file(folder.join(file)).unwrap()));
     let mistakes = project.mistakes();
@@ -119,7 +124,7 @@ fn say(at: u32) {
     println!("at = {at} shape {}", 1);
 }
 "#;
-    let project = Saved::start("live-new-content", MAIN, &[("data/shape.bin", "1"), ("data/sides.bin", "1")]);
+    let project = start("live-new-content", MAIN, &[("data/shape.bin", "1"), ("data/sides.bin", "1")]);
     project.until_shown("shape 1");
     let project = start_again(project, "", |folder| {
         write_all(folder, &[("data/shape.bin", "2"), ("data/sides.bin", "2")]);
@@ -148,7 +153,7 @@ fn say(at: u32) {
     println!("at = {at} {} {}", sea::name(), sky::name());
 }
 "#;
-    let project = Saved::start("live-gone-module", MAIN, &[("src/sea.rs", "pub fn name() -> &'static str {\n    \"sea\"\n}\n"), ("src/sky.rs", "pub fn name() -> &'static str {\n    \"sky\"\n}\n")]);
+    let project = start("live-gone-module", MAIN, &[("src/sea.rs", "pub fn name() -> &'static str {\n    \"sea\"\n}\n"), ("src/sky.rs", "pub fn name() -> &'static str {\n    \"sky\"\n}\n")]);
     project.until_shown("sea sky");
     // One with the code that names it, and one that got another name.
     let project = start_again(project, "", |folder| {
@@ -206,7 +211,7 @@ fn main() {
 }
 "##;
     _ = std::fs::remove_dir_all(folder_of("live-gone-picture/pictures"));
-    let project = Saved::start("live-gone-picture", MAIN, &[("build.rs", SCRIPT), ("pictures/bear.bin", "B"), ("pictures/moon.bin", "M"), ("pictures/star.bin", "S")]);
+    let project = start("live-gone-picture", MAIN, &[("build.rs", SCRIPT), ("pictures/bear.bin", "B"), ("pictures/moon.bin", "M"), ("pictures/star.bin", "S")]);
     project.until_shown("[77] [66] 3");
     // One that only the list has, and one that the code names too.
     let project = start_again(project, "", |folder| {
@@ -251,7 +256,7 @@ fn say(at: u32) {
             _ => false,
         });
     };
-    let project = Saved::start("live-gone-crate", MAIN, &[]);
+    let project = start("live-gone-crate", MAIN, &[]);
     until_shown(&project, "no unit");
     let project = start_again(project, UNITS, |folder| {
         write_all(&folder.join("units"), &[("Cargo.toml", &package("units")), ("src/lib.rs", "pub fn name() -> &'static str {\n    \"meter\"\n}\n")]);

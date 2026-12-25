@@ -13,7 +13,6 @@ use super::super::locals::About;
 use super::super::ranges::Range;
 use super::super::types::type_of_operand;
 use super::super::unused::can_panic;
-use super::super::visit;
 use super::Finder;
 use crate::steps::*;
 

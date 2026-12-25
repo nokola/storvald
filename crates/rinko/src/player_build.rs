@@ -128,12 +128,7 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     }
     // A build that ends halfway must not be taken for this one.
     _ = fs::remove_file(&built.note);
-    write(&file("Cargo.toml"), manifest.as_bytes())?;
-    write(&file("src/main.rs"), source.as_bytes())?;
-    player_source::write(&player_crate).map_err(|why| format!("can't write `rinko-player`: {why}"))?;
-    if let Some(lock) = &plan.lock {
-        write(&file("Cargo.lock"), lock_for_player(lock)?.as_bytes())?;
-    }
+    write_crate(plan, &player_crate)?;
 
     let started: SystemTime = SystemTime::now();
     let mut time = |step: &'static str, step_started: Instant| built.steps.push((step, step_started.elapsed()));
@@ -189,6 +184,17 @@ pub fn write_tests(file: &Path, changes: Vec<Change>, tests: Vec<NamedTest>) -> 
 }
 
 // ---- the player's source
+
+/// Writes what cargo makes the player of.
+pub fn write_crate(plan: &PlayerPlan, player_crate: &Path) -> Result<(), String> {
+    write(&plan.folder.join("Cargo.toml"), manifest(plan, player_crate).as_bytes())?;
+    write(&plan.folder.join("src/main.rs"), source(plan).as_bytes())?;
+    player_source::write(player_crate).map_err(|why| format!("can't write `rinko-player`: {why}"))?;
+    match &plan.lock {
+        Some(lock) => write(&plan.folder.join("Cargo.lock"), lock_for_player(lock)?.as_bytes()),
+        None => Ok(()),
+    }
+}
 
 /// `player_crate`: the folder of the `rinko-player` that Rinko brings.
 fn manifest(plan: &PlayerPlan, player_crate: &Path) -> String {

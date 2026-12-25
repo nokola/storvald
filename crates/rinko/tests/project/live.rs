@@ -85,6 +85,18 @@ impl Live {
         panic!("it never came. Before that: {:#?}", seen.iter().rev().take(20).rev().collect::<Vec<_>>());
     }
 
+    /// All it still says, for one that ends by itself.
+    pub fn until_over(&self) -> Vec<News> {
+        let mut all: Vec<News> = Vec::new();
+        loop {
+            match self.news.recv_timeout(TIME_TO_START) {
+                Ok(one) => all.push(one),
+                Err(RecvTimeoutError::Disconnected) => return all,
+                Err(RecvTimeoutError::Timeout) => panic!("it goes on. Before that: {all:#?}"),
+            }
+        }
+    }
+
     pub fn until_printed(&self, words: &str) -> String {
         match self.until(TIME_TO_CHANGE, |news| matches!(news, News::Printed { line, .. } if line.contains(words))) {
             News::Printed { line, .. } => line,

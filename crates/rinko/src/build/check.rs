@@ -16,8 +16,8 @@ use hir_ty::next_solver::{DbInterner, Ty, TyKind, TypingMode};
 use rustc_type_ir::inherent::IntoKind;
 
 use super::cleanups;
-use super::moves::{for_each_operand, for_each_target};
 use super::types::Types;
+use crate::steps::visit::{for_each_operand, for_each_target};
 use crate::steps::*;
 
 /// Everything wrong with a body's steps, each in one line. Empty: nothing.

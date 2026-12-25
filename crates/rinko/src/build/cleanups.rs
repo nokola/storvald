@@ -15,7 +15,7 @@ use smallvec::SmallVec;
 
 use super::drops::{PartToDrop, Settler, Whole};
 use super::moves::{Change, Flow, PathId, State};
-use super::visit::{places_of_end, places_of_step};
+use crate::steps::visit::{places_of_end, places_of_step};
 use crate::steps::*;
 
 /// Whether machine code adds a check to a step that panics.

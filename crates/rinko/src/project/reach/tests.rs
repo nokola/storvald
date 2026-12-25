@@ -6,6 +6,7 @@
 //! old code that reads a field where it was before the edit does anything.
 
 mod edits;
+mod gone;
 mod other_meaning;
 #[path = "../../../tests/random/mod.rs"]
 mod random;

@@ -359,3 +359,30 @@ fn a_match_that_leaves_a_case_out_runs_and_is_told() {
     live.until(TIME_TO_CHANGE, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
     while !live.until_printed("at =").ends_with(" 2") {}
 }
+
+/// Red when a function that Rinko has no code for keeps the program from starting
+/// although nothing calls it: here one that starts a thread.
+#[test]
+fn a_function_without_code_stops_only_who_calls_it() {
+    const MAIN: &str = r#"
+fn wait() {
+    std::thread::spawn(|| unsafe { std::arch::asm!("nop") }).join().unwrap();
+}
+
+fn main() {
+    println!("starts");
+    loop {
+        if std::path::Path::new("call.txt").exists() {
+            wait();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+"#;
+    _ = std::fs::remove_file(folder_of("live-no-code").join("call.txt"));
+    let live = Live::start("live-no-code", MAIN);
+    live.until_printed("starts");
+    write(&live.folder.join("call.txt"), "now");
+    let News::Panicked(panic) = live.until(TIME_TO_CHANGE, |news| matches!(news, News::Panicked(_))) else { unreachable!() };
+    assert!(panic.message.contains("inline assembly") && panic.message.contains("wait"), "{panic:?}");
+}

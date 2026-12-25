@@ -14,7 +14,7 @@ use hir_ty::next_solver::{Ty, TyKind};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::IntoKind;
 
-use super::moves::{Change, Flow, MovePath, MovePaths, PathId, State, for_each_target};
+use super::moves::{Change, Flow, MovePath, MovePaths, PathId, State};
 use super::types::Types;
 use super::{Made, OpenBlock, coroutines};
 use crate::steps::*;
@@ -447,35 +447,12 @@ fn flag_steps<'db>(
 /// The blocks a way leads to, each before those after it where there is no
 /// loop.
 pub fn reachable_blocks(blocks: &[OpenBlock<'_>]) -> Vec<BlockId> {
-    let mut is_seen: Vec<bool> = vec![false; blocks.len()];
-    is_seen[START.0 as usize] = true;
-    let mut order: Vec<BlockId> = Vec::with_capacity(blocks.len());
-    // A block, and those after it that are still to be looked at.
-    let mut open: Vec<(BlockId, Vec<BlockId>)> = vec![(START, targets_of(&blocks[START.0 as usize]))];
-    while let Some((block, targets)) = open.last_mut() {
-        match targets.pop() {
-            Some(next) => {
-                if !std::mem::replace(&mut is_seen[next.0 as usize], true) {
-                    let targets: Vec<BlockId> = targets_of(&blocks[next.0 as usize]);
-                    open.push((next, targets));
-                }
-            }
-            None => {
-                order.push(*block);
-                open.pop();
-            }
-        }
-    }
-    order.reverse();
-    order
+    jumps::in_order(blocks.len(), |id| next_of(&blocks[id.0 as usize]))
 }
 
-fn targets_of(block: &OpenBlock<'_>) -> Vec<BlockId> {
-    let mut targets: Vec<BlockId> = Vec::new();
-    if let Some(end) = &block.end {
-        for_each_target(end, |to| targets.push(to));
-    }
-    targets
+/// The blocks that `block` leads to: none while it is open.
+fn next_of(block: &OpenBlock<'_>) -> Vec<BlockId> {
+    block.end.as_ref().map(jumps::next_of).unwrap_or_default()
 }
 
 /// By block, whether it may run more than once. Also says yes to some blocks
@@ -487,7 +464,7 @@ fn blocks_in_loops(blocks: &[OpenBlock<'_>], order: &[BlockId]) -> Vec<bool> {
     }
     let mut is_in_loop: Vec<bool> = vec![false; blocks.len()];
     for (index, block) in order.iter().enumerate() {
-        for to in targets_of(&blocks[block.0 as usize]) {
+        for to in next_of(&blocks[block.0 as usize]) {
             let first: usize = rank[to.0 as usize];
             if first <= index {
                 order[first..=index].iter().for_each(|inside| is_in_loop[inside.0 as usize] = true);

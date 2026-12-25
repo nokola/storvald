@@ -74,10 +74,13 @@ fn write_crate(folder: &Path, (name, dependencies, source): (&str, &str, &str)) 
     write_all(&folder.join(name), &[("Cargo.toml", &about), ("src/lib.rs", &source)]);
 }
 
+fn kept(folder: &Path) -> Last {
+    Last::find(&options_of(folder)).expect("the program was kept")
+}
+
 /// As the next start reads it, and whether the program comes out as it was.
-fn open_again(folder: &Path) -> (Project, bool) {
+fn open_again(folder: &Path, last: &Last) -> (Project, bool) {
     let options = options_of(folder);
-    let last: Last = Last::find(&options).expect("the program was kept");
     let mut project: Project = Project::open_as_it_was(&options, Some(env!("CARGO_BIN_EXE_rinko").as_ref()), Some(&last.texts), &|_| {}).unwrap();
     project.update();
     let is_same: bool = project.is_same_as(&last.start).unwrap();
@@ -116,7 +119,7 @@ fn crates_the_program_does_not_go_by_are_read_when_they_matter() {
     // A comment of its own: this first start is one that reads the project.
     let first: String = format!("// {:?}\n{PROGRAM}", std::time::SystemTime::now());
     drop(begin(&first));
-    let (project, is_same) = open_again(&folder);
+    let (project, is_same) = open_again(&folder, &kept(&folder));
     assert_eq!((project.left_out_count(), is_same), (4, true), "`words`, `marks`, `tones` and `hush`");
 
     let mut live = begin(&first);
@@ -147,14 +150,15 @@ fn crates_the_program_does_not_go_by_are_read_when_they_matter() {
     let now: String = live.source.clone();
     std::fs::write(folder.join("src/main.rs"), &now).unwrap();
     drop(live);
-    let (project, is_same) = open_again(&folder);
+    let (project, is_same) = open_again(&folder, &kept(&folder));
     assert_eq!((project.left_out_count(), is_same), (2, true), "`words` and `marks`");
     drop(project);
 
     // Nobody knows what the program goes by with other crates.
+    let last: Last = kept(&folder);
     let manifest: PathBuf = folder.join("Cargo.toml");
     std::fs::write(&manifest, std::fs::read_to_string(&manifest).unwrap().replace("[dependencies]\n", "[dependencies]\nmarks = { path = \"marks\" }\n")).unwrap();
-    assert_eq!(open_again(&folder).0.left_out_count(), 0);
+    assert_eq!(open_again(&folder, &last).0.left_out_count(), 0);
 }
 
 /// A project in the folder `name` that was started once, as the next start reads
@@ -166,7 +170,7 @@ fn part_of(name: &str) -> (Project, PathBuf, String) {
     let live = Live::begin(name, &source, DEPENDENCIES);
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     drop(live);
-    let (project, _) = open_again(&folder);
+    let (project, _) = open_again(&folder, &kept(&folder));
     assert_eq!(project.left_out_count(), 4);
     (project, folder, source)
 }

@@ -1,29 +1,32 @@
 //! What does not compile, and where: as rust-analyzer says it in an editor.
 
+mod names;
+
 use std::path::{Path, PathBuf};
 
 use base_db::{Crate, SourceDatabase};
 use hir_def::nameres::crate_def_map;
 use hir_def::nameres::diagnostics::DefDiagnosticKind;
 use hir_def::src::HasSource;
-use hir_def::{FunctionId, Lookup};
-use hir_expand::ErasedAstId;
+use hir_def::{DefWithBodyId, Lookup};
+use hir_expand::{ErasedAstId, InFile};
 use ide_db::RootDatabase;
 use ide_db::assists::AssistResolveStrategy;
 use ide_db::Severity;
 use ide_diagnostics::{Diagnostic, DiagnosticsConfig};
 pub use rinko_talk::{Mistake, MistakeKind};
 use rustc_hash::FxHashSet;
-use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange};
+use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange, TextSize};
 use vfs::FileId;
 
+use super::failed::Failed;
 use super::files::{Absent, Files};
 use super::libraries::Lack;
-use super::round::Failed;
 use super::sources::parsed;
 use crate::refusal::{self, Refusal, caught};
 use crate::steps::Gap;
-use crate::world::start_of_item;
+use crate::world::{start_of, start_of_item};
+use names::{Lost, Names};
 
 /// Of the first thing that stopped Rinko.
 fn kind_of(why: &Refusal) -> MistakeKind {
@@ -52,37 +55,54 @@ fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
     hir::attach_db(db, || ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file))
 }
 
-/// What to tell about functions that could not be made.
+/// What to tell about code that could not be made.
 ///
-/// Each function gets what rust-analyzer finds wrong in it. `why` alone, which
-/// names the first thing that stopped Rinko, where it finds nothing.
-pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mistake> {
+/// Each body gets what rust-analyzer finds wrong in it, and the names in it that
+/// stand for nothing. Where that explains nothing also those in what the body goes
+/// by. `why` alone, which names the first thing that stopped Rinko, where there is
+/// no such name either.
+pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Failed]) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = Vec::new();
     let mut of_file: Option<(FileId, Vec<Diagnostic>)> = None;
-    // With a function that goes on as it was, others do that only it needs, and
-    // the source may have their types no more.
-    let has_live: bool = failed.iter().any(|one| one.is_live);
-    for one in failed.iter().filter(|one| one.is_live || !one.has_old || !has_live) {
-        let Some((file, range)) = one.function.and_then(|id| place_of(db, id)) else {
-            mistakes.push(Mistake { file: PathBuf::new(), line: 0, column: 0, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
+    let mut names = Names::new(db, live);
+    for one in failed {
+        let Some((place, (file, range))) = one.place.and_then(|place| Some((place, place_of(db, place)?))) else {
+            if one.is_needed {
+                mistakes.push(Mistake { file: PathBuf::new(), line: 0, column: 0, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
+            }
             continue;
         };
+        let mut found: Vec<&Diagnostic> = Vec::new();
         if one.is_live && one.why.is_mistake {
             if of_file.as_ref().is_none_or(|(known, _)| *known != file) {
                 of_file = Some((file, in_code(db, file)));
             }
             let all = of_file.iter().flat_map(|(_, found)| found);
-            let here: Vec<Mistake> = all.filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)).map(|it| mistake_of(db, files, it, Some(&one.name))).collect();
-            if !here.is_empty() {
-                mistakes.extend(here);
-                continue;
-            }
+            found.extend(all.filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)));
         }
-        let at: u32 = u32::from(range.start()).wrapping_add(one.why.span.start);
-        let (line, column) = line_and_column(db, file, at);
-        mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
+        let has_cause: bool = found.iter().any(|it| !is_unknown_type(it));
+        // It panics about an item that is gone.
+        let lost: Vec<Lost> = caught(|| Ok(names.lost_in(place, !has_cause))).unwrap_or_default();
+        if has_cause || !lost.is_empty() {
+            found.retain(|it| !is_unknown_type(it));
+        }
+        if lost.is_empty() && found.is_empty() && one.is_needed {
+            let at: u32 = u32::from(range.start()).wrapping_add(one.why.span.start);
+            let (line, column) = line_and_column(db, file, at);
+            mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
+        }
+        mistakes.extend(found.into_iter().map(|it| mistake_of(db, files, it, Some(&one.name))));
+        mistakes.extend(lost.into_iter().filter(|it| !it.is_of_use).map(|it| {
+            let (line, column) = line_and_column(db, it.file, it.range.start().into());
+            Mistake { line, column, function: it.is_own.then(|| one.name.clone()), ..Mistake::of_file(&files.get(it.file).path, it.text) }
+        }));
     }
     mistakes
+}
+
+/// "type annotations needed": also what a name that stands for nothing leads to.
+fn is_unknown_type(found: &Diagnostic) -> bool {
+    found.code.as_str() == "E0282"
 }
 
 /// What to tell about code that runs and lacks something (`Made::gaps`).
@@ -124,7 +144,7 @@ pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: 
     }
     for file in lost.into_iter().filter(|_| has_failed) {
         let found: Vec<Diagnostic> = in_code(db, file);
-        let is_name = |one: &&Diagnostic| matches!(one.code.as_str(), "unresolved-import" | "unresolved-extern-crate") && one.range.file_id == file;
+        let is_name = |one: &&Diagnostic| matches!(one.code.as_str(), "E0432" | "unresolved-extern-crate") && one.range.file_id == file;
         mistakes.extend(found.iter().filter(is_name).map(|one| mistake_of(db, files, one, None)));
     }
     mistakes
@@ -209,11 +229,18 @@ fn one_of_cargo(said: &str, folder: &Path, manifest: &Path) -> Mistake {
     Mistake { line, column, ..Mistake::of_file(&file, text) }
 }
 
-/// The file a function is written in, and from where to where. `None`: a
-/// macro wrote it.
-fn place_of(db: &RootDatabase, id: FunctionId) -> Option<(FileId, TextRange)> {
-    let file: FileId = id.lookup(db).id.file_id.file_id()?.file_id(db);
-    Some((file, id.lookup(db).source(db).value.syntax().text_range()))
+/// The file that a body is written in, and from where to where its item goes. For
+/// one that a macro wrote: where that is called. `None`: the item is gone.
+fn place_of(db: &RootDatabase, body: DefWithBodyId) -> Option<(FileId, TextRange)> {
+    let (file, start) = caught(|| Ok(start_of(db, body.into()))).ok()?;
+    let node: InFile<SyntaxNode> = match body {
+        DefWithBodyId::FunctionId(id) => id.lookup(db).source(db).map(|it| it.syntax().clone()),
+        DefWithBodyId::ConstId(id) => id.lookup(db).source(db).map(|it| it.syntax().clone()),
+        DefWithBodyId::StaticId(id) => id.lookup(db).source(db).map(|it| it.syntax().clone()),
+        DefWithBodyId::VariantId(id) => id.lookup(db).source(db).map(|it| it.syntax().clone()),
+    };
+    let length: TextSize = if node.file_id.file_id().is_some() { node.value.text_range().len() } else { TextSize::new(0) };
+    Some((file, TextRange::at(start.into(), length)))
 }
 
 fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Option<&str>) -> Mistake {

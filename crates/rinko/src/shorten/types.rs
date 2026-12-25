@@ -55,8 +55,3 @@ pub(super) fn type_of_operand<'db>(world: &World<'db>, locals: &[Local<'db>], op
 pub(super) fn is_number(ty: Ty<'_>) -> bool {
     matches!(ty.kind(), TyKind::Bool | TyKind::Char | TyKind::Int(_) | TyKind::Uint(_) | TyKind::Float(_))
 }
-
-/// The low bytes of a number that has `size_bytes`.
-pub(super) fn low_bytes(bits: u128, size_bytes: u64) -> u128 {
-    if size_bytes >= 16 { bits } else { bits & ((1 << (size_bytes * 8)) - 1) }
-}

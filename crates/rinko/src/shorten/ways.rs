@@ -14,7 +14,6 @@ use super::fill::{known_way, worked_out};
 use super::locals::About;
 use super::once::index_by_number;
 use super::types::is_number;
-use super::visit;
 use crate::steps::*;
 use crate::world::{Resolved, World};
 
@@ -127,8 +126,7 @@ impl<'db> Follower<'_, 'db> {
                 }
             });
         }
-        // A way leads to the function's start from outside too.
-        together.filter(|_| block != START).unwrap_or_default()
+        together.unwrap_or_default()
     }
 
     /// What the way from `end` to `to` says about the number it asked for.

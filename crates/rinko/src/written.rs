@@ -79,7 +79,8 @@ fn time_of(file: &Path) -> Option<u128> {
     fs::metadata(file).and_then(|about| about.modified()).ok().map(nanoseconds)
 }
 
-fn nanoseconds(time: SystemTime) -> u128 {
+/// Since 1970.
+pub fn nanoseconds(time: SystemTime) -> u128 {
     time.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos())
 }
 

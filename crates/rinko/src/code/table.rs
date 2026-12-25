@@ -107,7 +107,7 @@ impl<'db> Maker<'_, 'db> {
         let (ty, to): (Ty<'db>, Ty<'db>) = self.different_ends(from, to)?;
         if matches!(to.kind(), TyKind::Dynamic(..)) {
             let of = self.world.principal(to).map(|of| (of.def_id.0.krate(self.world.db), self.world.trait_name(of.def_id.0)));
-            let boxed = Boxed { ty, of, by: self.world.crate_of(self.scope()) };
+            let boxed = Boxed { ty, of, by: self.world.crate_of(self.written_in(self.span)) };
             if !self.links.boxed.contains(&boxed) {
                 self.links.boxed.push(boxed);
             }

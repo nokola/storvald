@@ -33,7 +33,8 @@ What changed in Storvald for the people who use it, newest first.
   run as `cargo run` does it, for code that Rinko can't run and for an app made
   with an older TurboDot. After a save, **Run again to see your changes** stands
   over the app. Where hot reload stops an app from starting, the tab says why,
-  and **Run without hot reload** is under it.
+  and **Run without hot reload** is under it. Hot reload needs Rust 1.100 or
+  newer.
 - **Pick** in the **Run live** tab: click a box of your running app, and its
   line in the `.gogo` file opens beside the app. Or hold Ctrl and click, unless
   you clicked in the app last: then Ctrl is the app's own key. The other way too:

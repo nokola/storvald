@@ -12,6 +12,7 @@ use smallvec::SmallVec;
 use super::bits::Bits;
 use super::types::Types;
 use super::{Made, OpenBlock};
+use crate::steps::visit::{for_each_operand, for_each_target};
 use crate::steps::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -409,32 +410,4 @@ fn tested_variants<'db>(
         }
     }
     (!numbers.is_empty()).then_some(numbers)
-}
-
-pub fn for_each_target(end: &End<'_>, mut each: impl FnMut(BlockId)) {
-    match end {
-        End::Goto(to) | End::Drop { then: to, .. } => each(*to),
-        End::Switch { targets, otherwise, .. } => {
-            targets.iter().for_each(|&(_, to)| each(to));
-            each(*otherwise);
-        }
-        End::Call(call) => call.then.into_iter().for_each(each),
-        End::Return | End::Unreachable { .. } | End::Refused(_) => {}
-    }
-}
-
-pub fn for_each_operand<'a, 'db>(value: &'a Value<'db>, each: &mut impl FnMut(&'a Operand<'db>)) {
-    match value {
-        Value::Use(operand)
-        | Value::Repeat { item: operand, .. }
-        | Value::Cast { from: operand, .. }
-        | Value::Not(operand)
-        | Value::Negate(operand) => each(operand),
-        Value::Binary { left, right, .. } => {
-            each(left);
-            each(right);
-        }
-        Value::Aggregate { fields, .. } => fields.iter().for_each(each),
-        Value::Address(_) | Value::Len(_) | Value::Discriminant(_) => {}
-    }
 }

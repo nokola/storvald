@@ -36,6 +36,7 @@ use std::io::Write;
 fn main() {
     let folder = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let mut beats = std::fs::File::create(std::path::Path::new(&folder).join("beats.txt")).unwrap();
+    beats.write_all(b".").unwrap();
     println!("first {:?}", std::env::args().nth(1));
     loop {
         // SAFETY: it does nothing.

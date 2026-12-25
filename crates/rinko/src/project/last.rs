@@ -13,7 +13,7 @@ use rinko_player::message::Change;
 use rustc_hash::FxHashMap;
 
 use super::files::LiveTexts;
-use super::kept;
+use super::kept::{self, Times};
 use super::metadata::Options;
 use crate::written::Stamp;
 
@@ -72,25 +72,34 @@ struct OnDisk {
     maker: u64,
     start: Start,
     texts: Vec<(String, String)>,
+    /// `Sources::times_beside_source`. `None`: it has a window.
+    beside: Option<Times>,
 }
 
 encoded_structs! {
-    OnDisk { maker, start, texts }
+    OnDisk { maker, start, texts, beside }
     Start { player, built, main, code }
 }
 
 impl Last {
     /// `None`: nothing was kept for these options, or another Rinko kept it, or
     /// the program it runs in was built again since.
+    ///
+    /// Also when something it is made of changed since and it has no window. Such
+    /// a program does its work once and ends, often before the project is read:
+    /// the person would see what the old code does, and it would be done.
     pub fn find(options: &Options) -> Option<Last> {
-        let OnDisk { maker, start, texts } = kept::read(options, KIND)?;
+        let OnDisk { maker, start, texts, beside } = kept::read(options, KIND)?;
         let still_runs: bool = maker == kept::maker_of(options) && Stamp::of(start.player()) == Some(start.built);
-        still_runs.then(|| Last { start, texts: texts.into_iter().map(|(path, text)| (path.into(), text)).collect() })
+        let texts: LiveTexts = texts.into_iter().map(|(path, text)| (path.into(), text)).collect();
+        let can_start: bool = still_runs && beside.is_none_or(|beside| texts.are_on_disk() && kept::have_same_times(&beside));
+        can_start.then_some(Last { start, texts })
     }
 
     /// Keeps it for the next start. `rinko_folder`: `Metadata::rinko_folder`.
-    pub(super) fn keep(rinko_folder: &Path, options: &Options, start: Start, texts: Vec<(String, String)>) -> Result<(), String> {
-        kept::write(rinko_folder, options, KIND, &OnDisk { maker: kept::maker_of(options), start, texts }).map_err(|why| why.to_string())
+    /// `beside`: see `OnDisk`.
+    pub(super) fn keep(rinko_folder: &Path, options: &Options, start: Start, texts: Vec<(String, String)>, beside: Option<Times>) -> Result<(), String> {
+        kept::write(rinko_folder, options, KIND, &OnDisk { maker: kept::maker_of(options), start, texts, beside }).map_err(|why| why.to_string())
     }
 }
 

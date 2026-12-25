@@ -1,135 +1,14 @@
-//! The ways between blocks: leaves out blocks that no way leads to, makes one
-//! of two that always follow each other, and puts what is left in order.
+//! The ways between blocks: puts them in order, and says which come before
+//! others and which run again.
 
-use super::visit;
 use crate::steps::*;
 
 /// Whether anything is different now.
 pub(super) fn tidy(steps: &mut Steps<'_>) -> bool {
-    let has_skipped: bool = skip_empty(steps);
-    let has_joined: bool = join(steps);
-    put_in_order(steps) || has_skipped || has_joined
-}
-
-/// By `BlockId`: how many ways lead there. The function's start has one more.
-pub(super) fn ways_to(steps: &mut Steps<'_>) -> Vec<u32> {
-    let mut ways: Vec<u32> = vec![0; steps.blocks.len()];
-    ways[START.0 as usize] = 1;
-    let mut left: Vec<BlockId> = vec![START];
-    let mut is_seen: Vec<bool> = vec![false; steps.blocks.len()];
-    is_seen[START.0 as usize] = true;
-    while let Some(id) = left.pop() {
-        visit::targets(&mut steps.blocks[id.0 as usize].end, |to| {
-            ways[to.0 as usize] += 1;
-            if !std::mem::replace(&mut is_seen[to.0 as usize], true) {
-                left.push(*to);
-            }
-        });
-    }
-    ways
-}
-
-/// Leads each way past the blocks that do nothing.
-fn skip_empty(steps: &mut Steps<'_>) -> bool {
-    let next: Vec<Option<BlockId>> = steps
-        .blocks
-        .iter()
-        .map(|block| match block.end {
-            // With something to drop it is the place where a loop is stopped.
-            End::Goto(to) if block.steps.is_empty() && block.end_at_panic.is_none() => Some(to),
-            _ => None,
-        })
-        .collect();
-    let mut has_changed: bool = false;
-    let end_of = |from: BlockId| {
-        let mut at: BlockId = from;
-        // `loop {}` leads to itself.
-        for _ in 0..next.len() {
-            match next[at.0 as usize] {
-                Some(to) => at = to,
-                None => return at,
-            }
-        }
-        from
-    };
-    for block in &mut steps.blocks {
-        visit::targets(&mut block.end, |to| {
-            let end: BlockId = end_of(*to);
-            has_changed |= end != *to;
-            *to = end;
-        });
-        if let End::Switch { targets, otherwise, .. } = &block.end
-            && targets.iter().all(|(_, to)| to == otherwise)
-        {
-            block.end = End::Goto(*otherwise);
-            has_changed = true;
-        }
-    }
-    has_changed
-}
-
-fn join(steps: &mut Steps<'_>) -> bool {
-    let mut has_changed: bool = false;
-    let ways: Vec<u32> = ways_to(steps);
-    for index in 0..steps.blocks.len() {
-        if ways[index] == 0 {
-            continue;
-        }
-        while let End::Goto(next) = steps.blocks[index].end
-            && next.0 as usize != index
-            && next != START
-            && ways[next.0 as usize] == 1
-        {
-            let block = &mut steps.blocks[next.0 as usize];
-            let taken = Block { steps: std::mem::take(&mut block.steps), end: std::mem::replace(&mut block.end, End::Unreachable { why: None }), ..*block };
-            let into = &mut steps.blocks[index];
-            into.steps.extend(taken.steps);
-            (into.end, into.end_span, into.end_at_panic) = (taken.end, taken.end_span, taken.end_at_panic);
-            has_changed = true;
-        }
-    }
-    has_changed
-}
-
-/// Puts the blocks into an order where each comes after all that every way to
-/// it leads through.
-fn put_in_order(steps: &mut Steps<'_>) -> bool {
-    let order: Vec<BlockId> = in_order(steps);
-    let mut numbers: Vec<Option<BlockId>> = vec![None; steps.blocks.len()];
-    for (new, old) in (0..).zip(&order) {
-        numbers[old.0 as usize] = Some(BlockId(new));
-    }
-    if order.len() == steps.blocks.len() && order.iter().zip(0..).all(|(old, new)| old.0 == new) {
-        return false;
-    }
-    let mut old: Vec<Option<Block<'_>>> = std::mem::take(&mut steps.blocks).into_iter().map(Some).collect();
-    steps.blocks = order.iter().filter_map(|id| old[id.0 as usize].take()).collect();
-    for block in &mut steps.blocks {
-        visit::targets(&mut block.end, |to| *to = numbers[to.0 as usize].unwrap_or(START));
-    }
-    true
-}
-
-/// The blocks that a way leads to, each one done before all that it leads to,
-/// but for ways back.
-fn in_order(steps: &mut Steps<'_>) -> Vec<BlockId> {
-    let mut is_seen: Vec<bool> = vec![false; steps.blocks.len()];
-    is_seen[START.0 as usize] = true;
-    let mut order: Vec<BlockId> = Vec::with_capacity(steps.blocks.len());
-    let mut way: Vec<(BlockId, Vec<BlockId>)> = vec![(START, next_of(steps, START))];
-    while let Some((block, left)) = way.last_mut() {
-        let block: BlockId = *block;
-        match left.pop() {
-            None => {
-                order.push(block);
-                way.pop();
-            }
-            Some(to) if !std::mem::replace(&mut is_seen[to.0 as usize], true) => way.push((to, next_of(steps, to))),
-            Some(_) => {}
-        }
-    }
-    order.reverse();
-    order
+    // With something to drop an empty one is the place where a loop is stopped.
+    let has_skipped: bool = jumps::skip_empty(&mut steps.blocks, |_, block| block.end_at_panic.is_some());
+    let has_joined: bool = jumps::join(&mut steps.blocks);
+    jumps::put_in_order(&mut steps.blocks).is_some() || has_skipped || has_joined
 }
 
 /// Which blocks every way to a block leads through.
@@ -192,12 +71,6 @@ pub(super) fn in_loops(steps: &mut Steps<'_>) -> Vec<bool> {
         is_in_loop[first..=from].fill(true);
     }
     is_in_loop
-}
-
-fn next_of(steps: &mut Steps<'_>, id: BlockId) -> Vec<BlockId> {
-    let mut next: Vec<BlockId> = Vec::new();
-    visit::targets(&mut steps.blocks[id.0 as usize].end, |to| next.push(*to));
-    next
 }
 
 /// Leaves out the locals that nothing names any more.

@@ -1,7 +1,7 @@
 //! What is known about each local: how often it is set, and whether something
 //! else can reach it.
 
-use super::visit::{self, Access};
+use crate::steps::visit::Access;
 use crate::steps::*;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -14,8 +14,6 @@ pub(super) struct About {
     /// Something has its address: it can change, and be read, without a step
     /// that names it.
     pub is_borrowed: bool,
-    /// A panic drops it: it has to stay where it is.
-    pub is_dropped_at_panic: bool,
     /// A call gets its own memory, and may write over it.
     pub is_given_away: bool,
     /// It may be read before anything has set it, for all that `separate`
@@ -61,14 +59,12 @@ pub(super) fn about_locals(steps: &mut Steps<'_>) -> Vec<About> {
         let local: &mut About = &mut about[place.local.0 as usize];
         if !visit::is_in_local(place) {
             local.reads += 1;
-            local.is_dropped_at_panic |= access == Access::AtPanic;
             return;
         }
         match access {
             Access::Write => local.writes += 1,
             Access::Read | Access::Ask => local.reads += 1,
-            Access::Address | Access::Drop => local.is_borrowed = true,
-            Access::AtPanic => (local.is_borrowed, local.is_dropped_at_panic) = (true, true),
+            Access::Address | Access::Drop | Access::AtPanic => local.is_borrowed = true,
         }
     });
     for block in &steps.blocks {

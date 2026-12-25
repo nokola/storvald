@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use project::live::{Live, TIME_TO_START};
+use project::window::with_window;
 use project::{folder_of, manifest, package, write, write_all};
 use rinko::ask::Answer;
 use rinko::session::{Ask, News};
@@ -161,7 +162,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
 }
 "#;
     write_all(&folder_of("asked-of-words"), &[("build.rs", BUILD), ("words.txt", "good")]);
-    let live = Live::begin("asked-of-words", COUNTS, "");
+    let live = Live::begin("asked-of-words", COUNTS, &with_window());
     live.until_ready();
     let write = |words: &str| std::fs::write(live.folder.join("words.txt"), words).unwrap();
     let refused: &str = "\nwords.txt:1:1: bad words\nThe program runs on with its old code.";
@@ -180,7 +181,7 @@ fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
     // Refused while no Rinko runs: the program starts as it was.
     drop(live);
     write_all(&folder_of("asked-of-words"), &[("words.txt", "bad")]);
-    let live = Live::begin("asked-of-words", COUNTS, "");
+    let live = Live::begin("asked-of-words", COUNTS, &with_window());
     live.until(TIME_TO_START, |news| matches!(news, News::Started { .. }));
     live.until(TIME_TO_START, |news| matches!(news, News::ChangesWait(None)));
     let told: String = ask(&live, &["status"]).text;

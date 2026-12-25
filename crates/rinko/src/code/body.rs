@@ -435,7 +435,7 @@ impl<'db> Maker<'_, 'db> {
     /// Whether any of its steps is of one of the project's own crates.
     fn has_live_steps(&self) -> bool {
         let is_live = |instance: &Instance<'db>| instance.what.body().is_some() && self.world.crate_of(instance).is_some_and(|krate| self.world.is_live(krate));
-        is_live(&self.instance) || self.steps.scopes.iter().any(|scope| is_live(&scope.instance))
+        is_live(&self.instance) || self.steps.copied.iter().any(|copied| is_live(&copied.instance))
     }
 }
 

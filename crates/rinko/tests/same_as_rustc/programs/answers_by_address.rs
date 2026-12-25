@@ -74,6 +74,20 @@ fn turned_alone(mut is: bool, turns: u32) -> u8 {
     n
 }
 
+/// The answer takes the place of what was asked about.
+#[inline(never)]
+fn asked_again(mut is: bool, other: bool, turns: u32) -> u8 {
+    let mut n: u8 = 0;
+    for _ in 0..turns {
+        is = is == other;
+        if !is {
+            let a: u8 = if other { 1 } else { 200 };
+            n ^= a + 100;
+        }
+    }
+    n
+}
+
 /// The loop ends when `list` says so.
 #[inline(never)]
 fn ends_early(list: &[bool; 20], until: usize) -> usize {
@@ -128,6 +142,8 @@ fn main() {
         for x in [false, true] {
             show(|| turned(x, turns));
             show(|| turned_alone(x, turns));
+            show(|| asked_again(x, true, turns));
+            show(|| asked_again(x, false, turns));
         }
     }
     for early in [3, 4, 5, 6, 7, 19] {

@@ -12,10 +12,11 @@ use rinko_player::message::Change;
 use rinko_player::name::Name;
 use rustc_hash::FxHashMap;
 
+use super::failed::Failed;
 use super::libraries::Libraries;
 use super::made::{KeptInstance, Made, in_round, kept};
 use super::redo::Redo;
-use super::round::{Failed, Round, Source};
+use super::round::{Round, Source};
 use crate::build;
 use crate::code::Target;
 use crate::refusal::caught;

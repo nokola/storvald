@@ -3,7 +3,8 @@
 //!
 //! Where the last session kept the program (`Last`), it runs within a moment,
 //! as it was then, and the project is read behind it. What changed since, and
-//! what changes meanwhile, shows after that.
+//! what changes meanwhile, shows after that. A program without a window that is
+//! another one now starts when the project is read.
 //!
 //! `rinko run` prints what it says for a person (`show`), or as JSON lines for a
 //! program that runs Rinko, such as an editor (`rinko_talk`).
@@ -161,7 +162,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, is_heard: Arc::default(), player_count: 0, untaken: None, shows_at_next_start: BTreeSet::new(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, ended_with: None, is_heard: Arc::default(), player_count: 0, untaken: None, shows_at_next_start: BTreeSet::new(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -236,6 +237,8 @@ struct Session<N> {
     /// Whether this session has looked after the build folder.
     is_tidied: bool,
     player: Option<Player>,
+    /// The program ended well with this code, and no other has started since.
+    ended_with: Option<i32>,
     /// Whether what it prints is told: until another takes its place.
     is_heard: Arc<AtomicBool>,
     player_count: u32,
@@ -370,6 +373,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             (None, None) => return Ok(()),
         };
         self.player_count += 1;
+        self.ended_with = None;
         self.after_panic = AfterPanic::NoPanic;
         self.shows_at_next_start.clear();
         let (number, events) = (self.player_count, self.events.clone());
@@ -465,7 +469,20 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             if let Some(files) = edited.take() {
                 self.take_files(&files)?;
             }
+            if let Some(code) = self.code_at_end() {
+                return Ok(code);
+            }
         }
+    }
+
+    /// The program's exit code, when it has ended well and nothing is to follow.
+    ///
+    /// One that began with old code may have ended before the project was read:
+    /// then the new code is still to come.
+    fn code_at_end(&self) -> Option<i32> {
+        let is_unread: bool = self.project.is_none() || self.is_asking || self.waits_for_left_out || self.why_anew.is_some();
+        let has_more: bool = self.settings.outlives_program || self.starts_over && (is_unread || self.has_mistakes);
+        self.ended_with.filter(|_| !has_more)
     }
 
     /// Does what there is to do for the event. What was edited is noted in
@@ -515,7 +532,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     return Ok(Some(0));
                 }
             }
-            Event::Player(number, said) => return Ok(self.take(number, said)),
+            Event::Player(number, said) => self.take(number, said),
         }
         Ok(None)
     }
@@ -697,6 +714,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let is_all_in: bool = !update.is_held && !self.project.as_ref().is_some_and(|opened| opened.project.is_behind());
         let starts_over: bool = self.starts_over && is_all_in && update.has_new_code;
         self.starts_over &= !is_all_in;
+        // It ran with old code, up to its end.
+        let has_ended: bool = self.ended_with.is_some() && !self.settings.outlives_program;
+        if has_ended && !update.has_new_code {
+            return Ok(());
+        }
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
         let has_window: bool = self.project.as_ref().is_some_and(|opened| opened.project.has_window());
@@ -707,7 +729,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             values => values,
         };
         match (&mut self.player, values) {
-            (Some(_), Values::Lost { changed, why }) => {
+            (player, Values::Lost { changed, why }) if player.is_some() || has_ended => {
                 let is_other_program: bool = changed.is_empty();
                 (self.on_news)(News::StartsAgain { changed, why });
                 self.start()?;
@@ -739,10 +761,9 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
     }
 
-    /// Returns the exit code when everything is over.
-    fn take(&mut self, number: u32, said: Said) -> Option<i32> {
+    fn take(&mut self, number: u32, said: Said) {
         if number != self.player_count {
-            return None;
+            return;
         }
         match said {
             // The kept code does not fit into it: it starts when the project
@@ -780,10 +801,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.player_count += 1;
                 self.program_changed(false);
                 (self.on_news)(News::Ended { code: Some(code) });
-                if panicked && self.after_panic == AfterPanic::HasChange {
-                    self.start_again();
+                match panicked {
+                    true if self.after_panic == AfterPanic::HasChange => self.start_again(),
+                    true => {}
+                    false => self.ended_with = Some(code),
                 }
-                return (!panicked && !self.settings.outlives_program).then_some(code);
             }
             Said::Cut => {
                 self.drop_questions();
@@ -803,7 +825,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             Said::Message(FromPlayer::Answer { number, text, is_done }) => self.door.answered(number, text, is_done),
             Said::Message(_) => {}
         }
-        None
     }
 }
 

@@ -45,15 +45,15 @@ use rinko_player::name::Name;
 
 use crate::refusal::Refusal;
 use crate::shorten::{self, Checks, MadeShort, Short, Shortener, Unrolled};
-use crate::steps::{Block, BlockId, Built, Call, Callee, End, Local, Span, Steps};
-use crate::world::{BodyKey, Instance, Reads, Resolved, Signature, StartLine, TypeLayout, World};
+use crate::steps::{Block, BlockId, Built, Call, Callee, End, Span, Steps};
+use crate::world::{BodyKey, Convention, Instance, Reads, Resolved, Signature, StartLine, TypeLayout, World};
 use body::is_in_loop;
 use lines::Lines;
 use maker::{Links, Maker};
 use pass::Passing;
 use shape::Shape;
 
-pub(crate) use fold::{calculated, cast_number};
+pub(crate) use fold::{calculated, cast_number, low_bytes};
 pub use panic::is_location;
 pub use target::{Options, Target};
 
@@ -152,23 +152,27 @@ pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, 
     }
 }
 
-/// Makes a function that says why the real one can't run. It has the same
-/// type, so its callers need not know.
+/// Makes a function that says why the real one can't run. Its callers need not
+/// know.
+///
+/// It takes no parameters, whatever the caller passes, and never returns. Needed
+/// because Rinko may lack code for the type of one of them: without this function
+/// the program would not start, although nobody calls it.
 pub fn make_refused<'db>(world: &World<'db>, target: &Target, instance: Instance<'db>, why: &Refusal) -> Result<Made<'db>, Refusal> {
     let place: String = world.location(&instance, why.span).map(|at| format!(" ({}:{}:{})", at.file, at.line, at.column)).unwrap_or_default();
     let text: String = format!("`{}`: {why}{place}", world.shown_name(&instance));
-    let signature: Signature<'db> = world.signature(&instance)?;
-    let types = std::iter::once(signature.returns).chain(signature.params.iter().copied());
+    let returns: Ty<'db> = world.interner().default_types().types.unit;
+    let signature = Signature { params: Vec::new(), returns, convention: Convention::Rust, takes_location: false, is_variadic: false };
     let steps = Steps {
-        locals: types.map(|ty| Local { ty, name: None }).collect(),
-        param_count: signature.params.len(),
+        locals: Vec::new(),
+        param_count: 0,
         blocks: vec![Block { steps: Vec::new(), end: End::Unreachable { why: Some(text.into()) }, end_span: Span::default(), end_at_panic: None }],
         flag_count: 0,
         closures: Vec::new(),
         cleanups: Vec::new(),
-        scopes: Vec::new(),
+        copied: Vec::new(),
     };
-    make_steps(world, target, &NoBodies, instance, &steps)
+    make_with(world, target, &NoBodies, instance, &signature, &steps)
 }
 
 /// The bits of a constant that is a number. `None`: it takes code to know.
@@ -213,9 +217,12 @@ impl<'db> Bodies<'db> for NoBodies {
 }
 
 fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, steps: &Steps<'db>) -> Result<Made<'db>, Refusal> {
-    let signature: Signature<'db> = world.signature(&instance)?;
-    let passing: Passing<'db> = Passing::new(world, target, &signature, &[])?;
-    let checks = Checks::of(world, &instance, &steps.scopes);
+    make_with(world, target, bodies, instance, &world.signature(&instance)?, steps)
+}
+
+fn make_with<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>, signature: &Signature<'db>, steps: &Steps<'db>) -> Result<Made<'db>, Refusal> {
+    let passing: Passing<'db> = Passing::new(world, target, signature, &[])?;
+    let checks = Checks::of(world, &instance, &steps.copied);
     let unrolled: Option<Unrolled<'db>> = shorten::unrolled(world, &checks, steps);
     let (steps, first_rare): (&Steps<'db>, usize) = unrolled.as_ref().map_or((steps, steps.blocks.len()), |unrolled| (&unrolled.steps, unrolled.first_rare));
     let mut context = Context::new();

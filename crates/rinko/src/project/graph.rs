@@ -66,6 +66,17 @@ impl<'a> Graph<'_, 'a> {
         found
     }
 
+    /// What these use and is none of them: each once, whatever they call it.
+    pub fn used_by(&self, packages: &[&'a str]) -> Vec<&'a str> {
+        let mut found: Vec<&str> = Vec::new();
+        for Dependency { id, .. } in packages.iter().flat_map(|id| self.dependencies(id)) {
+            if !packages.contains(&id) && !found.contains(&id) {
+                found.push(id);
+            }
+        }
+        found
+    }
+
     /// What its build script uses.
     pub fn build_dependencies(&self, id: &str) -> Vec<&'a str> {
         self.uses(id).filter(|one| kinds_of(one).any(|kind| kind == "build")).filter_map(|one| one["pkg"].as_str()).collect()
@@ -159,6 +170,17 @@ pub mod tests {
     }
 
     /// Compiled code can't call live code.
+    /// Red when it is there twice: cargo builds no player then.
+    #[test]
+    fn a_package_with_two_names_is_used_once() {
+        let used = |name: &str| json!({ "name": name, "pkg": "far", "dep_kinds": [{ "kind": null }] });
+        let mut answer: Value = answer(package("app", &["lib"]));
+        let nodes = answer["resolve"]["nodes"].as_array_mut().unwrap();
+        nodes.iter_mut().filter(|node| node["id"] == "app").for_each(|node| node["deps"].as_array_mut().unwrap().push(used("far_by_another_name")));
+        let graph = Graph { json: &answer, packages: &packages_by_id(&answer), roots: &["app"], purpose: Purpose::Run };
+        assert_eq!(graph.used_by(&graph.live_packages()), ["far"]);
+    }
+
     #[test]
     fn what_a_compiled_package_uses_is_compiled_but_never_the_program() {
         let mut app: Value = package("app", &["lib"]);

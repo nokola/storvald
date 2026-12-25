@@ -9,7 +9,7 @@ use std::mem;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::Scope;
 
-use hir_def::{FunctionId, Lookup};
+use hir_def::Lookup;
 use hir_expand::ErasedAstId;
 use hir_ty::next_solver::StoredTy;
 use ide_db::RootDatabase;
@@ -18,6 +18,7 @@ use rinko_player::name::{Name, NameMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
+use super::failed::{self, Failed};
 use super::libraries::{Libraries, Needed};
 use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
 use super::redo::{Origin, Redo};
@@ -72,19 +73,6 @@ pub struct Round {
     pub made_count: usize,
 }
 
-pub struct Failed {
-    pub name: String,
-    pub why: Refusal,
-    /// The function in the source, where there is one.
-    pub function: Option<FunctionId>,
-    pub is_live: bool,
-    /// Whether the player goes on with an older version.
-    pub has_old: bool,
-    pub(super) id: PieceId,
-    /// The body it is of, if that is the project's.
-    pub(super) read: Option<Read>,
-}
-
 impl Made {
     /// Makes what `roots` need and is not there, or is out of date. The code
     /// so far stays as it is until `keep`.
@@ -122,6 +110,12 @@ impl Made {
         round.run(db);
         let used: Used = source.known_use.map(|known| round.used(db, known)).unwrap_or_default();
         let mut found: Round = round.work.into_inner().unwrap().round;
+        if !found.failed.is_empty() {
+            hir::attach_db(db, || {
+                let world: World<'_> = World::new(db, source.root, source.live.iter().copied(), source.compiled);
+                failed::note_who_needs(&mut found.failed, &world, self, &found.pieces, &roots);
+            });
+        }
         found.used = used;
         for (read, names, gaps) in round.bodies.names(db, source.live) {
             // A file can be in two crates, with other macros in each.
@@ -316,7 +310,7 @@ impl Making<'_> {
     fn kept_old(&self, id: PieceId, why: Refusal) -> Outcome {
         match self.made.piece(id).filter(|_| self.source.keeps_old) {
             Some(old) => Outcome { piece: None, failed: None, old_needs: old.needs.to_vec() },
-            None => Outcome { piece: None, failed: Some(Failed { name: "a function".to_string(), why, function: None, is_live: true, has_old: false, id, read: None }), old_needs: Vec::new() },
+            None => Outcome { piece: None, failed: Some(Failed { name: "a function".to_string(), why, place: None, is_live: true, has_old: false, is_needed: false, id, read: None }), old_needs: Vec::new() },
         }
     }
 
@@ -327,7 +321,7 @@ impl Making<'_> {
             let body = world.body_id(of.what);
             let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
-            Failed { name: world.shown_name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
+            Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some(), is_needed: false, id, read }
         };
         let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));

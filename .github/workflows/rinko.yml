@@ -58,6 +58,9 @@ jobs:
         include:
           - os: ubuntu-latest
             rust: beta
+          # The oldest Rust that hot reload says it works with (`OLDEST_RUST`).
+          - os: ubuntu-latest
+            rust: 1.100.0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -106,5 +109,5 @@ jobs:
       # it stopped with: a long test says a lot before that.
       - if: failure() && steps.tests.outcome == 'failure'
         run: |
-          awk '/^---- .* stdout ----$/ || / panicked at / { left = 12 } left-- > 0 || /^test .* FAILED$|^test result|^error/' ../../target/tests.txt | split -l 45 - ../../target/failed-
+          awk '/^---- .* stdout ----$/ { left = 12 } / panicked at / { left = 30 } left-- > 0 || /^test .* FAILED$|^test result|^error/' ../../target/tests.txt | split -l 45 - ../../target/failed-
           sh ../../scripts/note-end-of.sh ../../target/failed-*

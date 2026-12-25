@@ -13,9 +13,10 @@ use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::bodies::{BodyNames, SharedBodies, Shorts};
+use super::failed::Failed;
 use super::libraries::Lack;
 use super::redo::{Origin, Redo};
-use super::round::{Failed, Round};
+use super::round::Round;
 use crate::code::{self, Boxed};
 use crate::steps::Gap;
 use crate::world::{Instance, LiveType, Read, StartLine, TableShape, What};
