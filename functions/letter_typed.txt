@@ -1,6 +1,6 @@
-# `letter_typed` at commit 89a1596a2f7e0b1eb6e7a46096587fd8fb51851f: instructions by function, 650693 in all.
+# `letter_typed` at commit 0af2fd4f26ccca66f3d75db3e0d3bdad7cd0466d: instructions by function, 650681 in all.
 # A function's own code only: what it calls is counted at the called function.
-59730 __memcpy_avx_unaligned_erms
+59718 __memcpy_avx_unaligned_erms
 35817 parley_engine::analysis::analyze_text
 25308 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 24472 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
