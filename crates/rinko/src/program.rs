@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 
-use rinko_talk::{line_of, of_line, run};
+use rinko_talk::{line_of, of_line};
 
 use crate::ask::{self, Answer};
 use crate::build_folder::BuildFolder;
@@ -88,7 +88,7 @@ fn run(settings: Settings) -> ExitCode {
         children::hold();
     }
     let ended: Result<i32, String> = match talks {
-        true => session::run(settings, Some(asks(|line| of_line::<run::Ask>(line).map(Ask::from), Ask::Quit)), |news| say(line_of(&news))),
+        true => session::run(settings, Some(asks(of_line, Ask::Quit)), |news| say(line_of(&news))),
         false => session::run(settings, None, session::show),
     };
     match ended {
@@ -111,8 +111,8 @@ fn build(settings: &Settings) -> ExitCode {
     let talks: bool = settings.reads_output;
     if talks {
         children::hold();
-        let asks: Receiver<run::Ask> = asks(of_line, run::Ask::Quit);
-        std::thread::spawn(move || if asks.into_iter().any(|ask| ask == run::Ask::Quit) { children::end_all() });
+        let asks: Receiver<Ask> = asks(of_line, Ask::Quit);
+        std::thread::spawn(move || if asks.into_iter().any(|ask| ask == Ask::Quit) { children::end_all() });
     }
     let built: Result<(), String> = match talks {
         true => session::build(settings, |news| say(line_of(&news))),

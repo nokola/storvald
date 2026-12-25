@@ -31,7 +31,7 @@ pub use show::show;
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub options: Options,
-    /// A program that starts with `project::skip_checks`: `rinko` itself.
+    /// See `session::Settings`.
     pub skipper: Option<PathBuf>,
     /// See `session::Settings`.
     pub ends_process: bool,

@@ -160,6 +160,7 @@ Everything but what a library calls, which `tests/for_libraries.rs` lists: add
 to that, and never change it. An app keeps its TurboDot for years, and Rinko
 builds it with the newest `rinko-player`.
 
-When TurboDot needs something new of it, raise `version` in
-`crates/rinko-player/Cargo.toml` (`0.1.0` to `0.1.1`) and where
-`crates/turbodot/Cargo.toml` names it.
+A new Rinko goes to crates.io with exactly one version of it. So after any
+change of its code, raise `version` in `crates/rinko-player/Cargo.toml` (`0.1.1`
+to `0.1.2`) and where `crates/rinko/Cargo.toml` names it. Where
+`crates/turbodot/Cargo.toml` names it, only when TurboDot needs what is new.

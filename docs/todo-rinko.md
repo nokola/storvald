@@ -1116,6 +1116,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
        run at full speed; 12 of the 40 commits touch them. Known, for the user.
      - While the source does not compile, a save takes 2 to 9 s there. LATER.
+  6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
+     Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
+     is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,
+     `bench`) and names none, and then Storvald shows no **Run live** and does not
+     say why (`live_program.rs`). Proposed, waits for the user's go:
+     - Storvald finds a Rust project one folder down.
+     - With several programs it shows **Run live** all the same, and the person picks
+       one.
+     - `FanRust/Cargo.toml` names `fanrust-desktop`. Then FanRust is tried live, which
+       nobody has done yet: its own window loop, its GPU brushes, its speed.
   The user, 2026-12-25, on what they use in VS Code every day: "the AI window,
   mostly. and the live reload will be super helpful. I'm not starting some VS code
   projects waiting for running app and fast dev cycle. I'd like to iterate on
@@ -1149,6 +1159,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     program for most of them, as gogo-ui has; `scripts/test-changed.py` for 2; and
     Rinko's random edits, 9 of the 10 minutes of its `--lib`, 10 there and 100 on
     GitHub.
+  - Item 3, first 21 crates, 2026-12-25 (w2): of 1,393 tests that pass with
+    `cargo test`, 1,392 pass with `rinko test`; none refused, none crashed. Among
+    them `roxmltree` (315), `num-integer` (262), `regex-syntax` (149), `heck`,
+    `strsim`, `crossbeam-utils`, `-epoch` and `-deque`, `bytemuck`. The one:
+    `f64::NAN` has a minus sign in Rinko, so `total_cmp` sorts it to the wrong end.
+    In work. Next: `serde_json`, `indexmap`, `memchr`, `itertools`, `hashbrown`,
+    `regex`, without those of their test files that need a crate this PC lacks.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write
@@ -1518,7 +1535,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     hands out its own source. Then, with the next version: the user publishes
     `rinko-player`, `rinko-talk` and `rinko` once by hand from a fresh clone, adds
     the two trusted publishers, and starts the workflow `publish` for the rest.
-  - In work (w6).
+  - 2026-12-25: the package is laid in. With an older Rust than 1.100 `cargo
+    install` says so and builds nothing. `new-crates.py` stops when `rinko-player`
+    changed and kept a version that is out. Of `rinko`, `test-packages.sh` runs a
+    project live instead of its tests, which take an hour. Left: version 0.7.2 for
+    all, with what is being mended now in it. Then the user, once `test` and `rinko`
+    are green, from a fresh clone: `cargo publish --locked -p rinko-player -p
+    rinko-talk -p rinko`; the trusted publisher of `rinko` and `rinko-talk`; the
+    workflow `publish` for the other six.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.

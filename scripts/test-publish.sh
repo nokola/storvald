@@ -187,18 +187,31 @@ grep -q "storvald-linux-x64.zip is not the one the list names" "$place/said.txt"
 
 echo "a crate is published when its version is new"
 index=$place/index
+packages=$place/packages
 on_crates_io() {
     mkdir -p "$index/${1:0:2}/${1:2:2}"
     echo "{\"name\":\"$1\",\"vers\":\"$2\"}" >> "$index/${1:0:2}/${1:2:2}/$1"
 }
 new_crates() {
-    (cd "$root" && python3 scripts/new-crates.py "$index")
+    (cd "$root" && python3 scripts/new-crates.py "$index" "$packages")
 }
+version_of() {
+    (cd "$root" && cargo pkgid -p "$1" | sed 's/.*[#@]//')
+}
+# It has a version of its own.
+player=rinko-player-$(version_of rinko-player)
+mkdir -p "$packages/rinko-player" "$place/$player"
+cp -r "$root/crates/rinko-player/src" "$place/$player/src"
+cp "$root/crates/rinko-player/Cargo.toml" "$place/$player/Cargo.toml.orig"
+pack_player() {
+    tar -czf "$packages/rinko-player/$player.crate" -C "$place" "$player"
+}
+pack_player
 for dir in "$root"/crates/*/; do
     if ! grep -q '^publish = false' "$dir/Cargo.toml"; then
         name=$(basename "$dir")
         on_crates_io "$name" 0.0.1
-        on_crates_io "$name" "$(cd "$root" && cargo pkgid -p "$name" | sed 's/.*[#@]//')"
+        on_crates_io "$name" "$(version_of "$name")"
     fi
 done
 is "$(new_crates)" ""
@@ -209,9 +222,17 @@ is "$(new_crates)" "-p gogo-ui -p turbodot"
 rm "$index/go/go/gogo-ui"
 if new_crates > /dev/null 2> "$place/said.txt"; then fail "turbodot goes out without a crate it needs"; fi
 grep -q 'cargo publish -p gogo-ui' "$place/said.txt" || fail "it does not say what to do"
-on_crates_io turbodot "$(cd "$root" && cargo pkgid -p turbodot | sed 's/.*[#@]//')"
+on_crates_io turbodot "$(version_of turbodot)"
 is "$(new_crates 2> "$place/said.txt")" ""
 grep -q 'cargo publish -p gogo-ui' "$place/said.txt" || fail "it says nothing of a crate that is not there"
+
+echo "and never with an older one of a crate that has a version of its own"
+on_crates_io gogo-ui 0.0.1
+is "$(new_crates)" "-p gogo-ui"
+echo "// Other code." >> "$place/$player/src/lib.rs"
+pack_player
+if new_crates > /dev/null 2> "$place/said.txt"; then fail "it goes out with an old rinko-player"; fi
+grep -q 'Raise `version`' "$place/said.txt" || fail "it does not say what to do"
 
 echo "and only when the tests passed"
 cat > "$place/bin/gh" <<'GH'

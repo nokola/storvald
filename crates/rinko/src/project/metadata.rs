@@ -21,6 +21,8 @@ use crate::written::number_of;
 /// How a project is loaded.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+    /// `testing` sets it itself.
+    #[doc(hidden)]
     pub purpose: Purpose,
     /// The folder with the project's `Cargo.toml`.
     pub folder: PathBuf,

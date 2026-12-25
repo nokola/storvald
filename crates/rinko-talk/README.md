@@ -1,6 +1,6 @@
 # rinko-talk
 
-What [Rinko](https://github.com/nokola/storvald/tree/main/crates/rinko) and a program that runs it say to each other. Rinko runs a Rust project and puts each save into the running program. With `--talk` it says what happens as JSON, one value a line, and can be told things the same way. An editor can show it like that, as Storvald does.
+What [Rinko](https://github.com/nokola/storvald/tree/main/crates/rinko) and a program that runs it say to each other. Rinko runs a Rust project and puts each save into the running program. With `--talk` it says what happens as JSON, one value a line, and can be told things the same way. An editor can show it like that, as [Storvald](https://github.com/nokola/storvald) does.
 
 ```rust,no_run
 use std::io::{BufRead, BufReader, Write};
@@ -15,6 +15,7 @@ fn main() -> std::io::Result<()> {
     for line in BufReader::new(rinko.stdout.take().unwrap()).lines() {
         match of_line(&line?) {
             Some(News::Changed { milliseconds, .. }) => println!("Your change runs after {milliseconds} ms"),
+            Some(News::ShowsAtNextStart(names)) if !names.is_empty() => println!("Start again to see your change in {}", names.join(", ")),
             Some(News::Mistakes { mistakes, .. }) => mistakes.iter().for_each(|it| println!("{}:{} {}", it.file.display(), it.line, it.text)),
             Some(News::Ended { .. }) => writeln!(to_rinko, "{}", line_of(&Ask::Quit))?,
             _ => {}

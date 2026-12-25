@@ -59,6 +59,8 @@ mod panics;
 pub mod part;
 mod regions;
 mod slots;
+#[cfg(any(feature = "source", test))]
+mod source;
 mod stop;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod test_code;
@@ -71,3 +73,5 @@ pub use alone::run_alone;
 pub use connection::{Applied, Player, connect};
 pub use message::{Asked, FileText, Panic};
 pub use panics::last_panic;
+#[cfg(feature = "source")]
+pub use source::SOURCE;

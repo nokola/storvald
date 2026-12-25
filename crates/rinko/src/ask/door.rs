@@ -20,7 +20,7 @@ use super::words::commands_in;
 use super::{Answer, SESSIONS, TIME_TO_HEAR, read_line, target_folder, whole_path, write_line};
 use crate::player::secret_word;
 use crate::project::MistakeKind;
-use crate::session::{Ask, News};
+use crate::session::{AnyAsk, News};
 
 /// The program gets this long for one command. What it does in answer to one
 /// takes a few frames.
@@ -40,7 +40,7 @@ pub struct Door {
 struct Shared {
     state: Mutex<State>,
     /// Hands the session something to do.
-    tell: Box<dyn Fn(Ask) + Send + Sync>,
+    tell: Box<dyn Fn(AnyAsk) + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -61,7 +61,7 @@ impl Door {
     /// something to do.
     ///
     /// Nobody can ask when it can't be opened; the program runs all the same.
-    pub fn open(folder: &Path, tell: impl Fn(Ask) + Send + Sync + 'static) -> Door {
+    pub fn open(folder: &Path, tell: impl Fn(AnyAsk) + Send + Sync + 'static) -> Door {
         let shared: Arc<Shared> = Arc::new(Shared { state: Mutex::new(State::default()), tell: Box::new(tell) });
         let (opener, folder): (Arc<Shared>, PathBuf) = (shared.clone(), whole_path(folder));
         thread::spawn(move || {
@@ -86,8 +86,8 @@ impl Door {
         self.shared.state().status.runs_as_built = true;
     }
 
-    /// The answer to an ask the session was told (`Ask::ToProgram`,
-    /// `Ask::Echo`).
+    /// The answer to an ask the session was told (`AnyAsk::ToProgram`,
+    /// `AnyAsk::Echo`).
     pub fn answered(&self, number: u32, text: String, is_done: bool) {
         let mut state = self.shared.state();
         state.at_program.retain(|one| *one != number);
@@ -211,13 +211,13 @@ impl Shared {
                 done(self.state().status.told(folder))
             }
             ["start", "again"] => {
-                (self.tell)(Ask::StartAgain);
+                (self.tell)(AnyAsk::StartAgain);
                 self.wait_for_session();
                 self.state().status.started_again = None;
                 done("Started again.".to_string())
             }
             ["stop"] => {
-                (self.tell)(Ask::Stop);
+                (self.tell)(AnyAsk::Stop);
                 self.wait_for_session();
                 done("Asked the function that runs to stop.".to_string())
             }
@@ -234,7 +234,7 @@ impl Shared {
 
     fn ask_program(&self, words: Vec<String>, folder: &Path) -> Answer {
         let panics_before: usize = self.state().status.panic_count;
-        let answer: Answer = self.round_trip(TIME_TO_ANSWER, |number| Ask::ToProgram(Asked { number, words, folder: folder.display().to_string() }));
+        let answer: Answer = self.round_trip(TIME_TO_ANSWER, |number| AnyAsk::ToProgram(Asked { number, words, folder: folder.display().to_string() }));
         let status = &mut self.state().status;
         let mut text: String = answer.text;
         let has_panicked: bool = status.panic_count != panics_before;
@@ -262,11 +262,11 @@ impl Shared {
     /// was saved.
     fn wait_for_session(&self) {
         // A change that reaches far takes the session seconds.
-        self.round_trip(Duration::from_secs(60), Ask::Echo);
+        self.round_trip(Duration::from_secs(60), AnyAsk::Echo);
     }
 
     /// Tells the session `ask` of the number it gets, and waits for its answer.
-    fn round_trip(&self, longest: Duration, ask: impl FnOnce(u32) -> Ask) -> Answer {
+    fn round_trip(&self, longest: Duration, ask: impl FnOnce(u32) -> AnyAsk) -> Answer {
         let (to, from) = mpsc::channel();
         let number: u32 = {
             let mut state = self.state();
@@ -314,7 +314,7 @@ mod tests {
         let program: Arc<Door> = door.clone();
         thread::spawn(move || {
             for ask in asks {
-                if let Ask::ToProgram(Asked { number, .. }) = ask {
+                if let AnyAsk::ToProgram(Asked { number, .. }) = ask {
                     program.answered(number, "Pressed.".to_string(), true);
                 }
             }

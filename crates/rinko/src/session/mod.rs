@@ -24,7 +24,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use rinko_player::message::{Asked, Change, FileText, FromPlayer, ToPlayer};
-use rinko_talk::run::{self, Answer, Question};
 use rinko_talk::Panic;
 
 use crate::ask::Door;
@@ -37,7 +36,7 @@ use crate::watch::{Gathered, Watch};
 use not_shown::NotShown;
 
 pub use build::build;
-pub use rinko_talk::run::News;
+pub use rinko_talk::run::{Answer, Ask, News, Question};
 pub use show::show;
 
 use printed::Printed;
@@ -52,14 +51,12 @@ fn news_of(opening: Opening<'_>, runs: bool) -> News {
     }
 }
 
-/// What a session can be told.
+/// What a session can be told: an `Ask`, and more by the door.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ask {
-    /// An editor's text of a file, saved or not.
+pub(crate) enum AnyAsk {
     SetText { file: PathBuf, text: String },
-    /// Starts the program anew, with everything it holds forgotten.
+    ForgetText { file: PathBuf },
     StartAgain,
-    /// Ends a function that runs too long.
     Stop,
     /// Words for the program (`ask`). The door hears the answer.
     ToProgram(Asked),
@@ -68,22 +65,18 @@ pub enum Ask {
     Question(Asked),
     /// The door hears of this number when everything before it is done.
     Echo(u32),
-    /// Ends the program and the session.
     Quit,
-    /// A file says what is on the disk again: the text of `SetText` was saved, or
-    /// given up.
-    ForgetText { file: PathBuf },
 }
 
-impl From<run::Ask> for Ask {
-    fn from(ask: run::Ask) -> Ask {
+impl From<Ask> for AnyAsk {
+    fn from(ask: Ask) -> AnyAsk {
         match ask {
-            run::Ask::SetText { file, text } => Ask::SetText { file, text },
-            run::Ask::ForgetText { file } => Ask::ForgetText { file },
-            run::Ask::StartAgain => Ask::StartAgain,
-            run::Ask::Question(Question { number, words, folder }) => Ask::Question(Asked { number, words, folder }),
-            run::Ask::Stop => Ask::Stop,
-            run::Ask::Quit => Ask::Quit,
+            Ask::SetText { file, text } => AnyAsk::SetText { file, text },
+            Ask::ForgetText { file } => AnyAsk::ForgetText { file },
+            Ask::StartAgain => AnyAsk::StartAgain,
+            Ask::Question(Question { number, words, folder }) => AnyAsk::Question(Asked { number, words, folder }),
+            Ask::Stop => AnyAsk::Stop,
+            Ask::Quit => AnyAsk::Quit,
         }
     }
 }
@@ -92,8 +85,10 @@ impl From<run::Ask> for Ask {
 pub struct Settings {
     pub options: Options,
     pub program_args: Vec<String>,
-    /// A program that starts with `project::skip_checks`: `rinko` itself. The
-    /// project's program finds it in `player::RINKO`.
+    /// A program whose `main` starts with `program::skip_checks`: `rinko`, or
+    /// your own. With it cargo builds only what the project's build scripts and
+    /// macros need, and checks nothing. The project's program finds it in the
+    /// environment variable `RINKO`.
     pub skipper: Option<PathBuf>,
     /// The process ends with the session: what Rinko knows about the project,
     /// a few GB, is left to the system. To free it piece by piece takes many
@@ -139,7 +134,7 @@ struct Untaken {
 
 enum Event {
     File(PathBuf),
-    Ask(Ask),
+    Ask(AnyAsk),
     /// The project is read, and its code made. Or why not.
     Read(Result<Box<(Project, Update)>, String>),
     /// What cargo says about the project's crates now.
@@ -164,7 +159,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     let on_news = door.listening(on_news);
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
-        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
+        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask.into())).is_ok()));
     }
     let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, ended_with: None, printed: Printed::default(), player_count: 0, untaken: None, not_shown: NotShown::default(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
@@ -177,7 +172,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     code
 }
 
-/// In the number of an ask the program gets: it is a question (`Ask::Question`),
+/// In the number of an ask the program gets: it is a question (`AnyAsk::Question`),
 /// and none of the door's, which counts from 1.
 const IS_QUESTION: u32 = 1 << 31;
 
@@ -228,9 +223,9 @@ struct Session<N> {
     is_reading_left_out: bool,
     /// Whether an edit can't show before that is done.
     waits_for_left_out: bool,
-    /// The numbers of `Ask::Echo` that wait with it.
+    /// The numbers of `AnyAsk::Echo` that wait with it.
     echoes: Vec<u32>,
-    /// The numbers of `Ask::Question` the program has not answered yet.
+    /// The numbers of `AnyAsk::Question` the program has not answered yet.
     questions: Vec<u32>,
     /// How many times in a row a change made Rinko panic.
     panics: u32,
@@ -534,7 +529,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
             Event::Crates(crates) => self.take_crates(crates)?,
             Event::LeftOut(is_done) => self.take_left_out(is_done)?,
-            Event::Ask(Ask::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
+            Event::Ask(AnyAsk::SetText { file, text }) => match (self.is_source(&file), &mut self.project) {
                 (false, _) => self.tell_text(&file, Some(text)),
                 (true, Some(Opened { project, .. })) => {
                     project.set_text(&file, text);
@@ -542,7 +537,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 }
                 (true, None) => self.texts.push((file, text)),
             },
-            Event::Ask(Ask::ForgetText { file }) => match self.is_source(&file) {
+            Event::Ask(AnyAsk::ForgetText { file }) => match self.is_source(&file) {
                 false => self.tell_text(&file, None),
                 // As if it was saved: what is on the disk is read.
                 true => {
@@ -550,7 +545,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                     edited.add_file(file);
                 }
             },
-            Event::Ask(Ask::Question(asked)) => self.ask_program(asked),
+            Event::Ask(AnyAsk::Question(asked)) => self.ask_program(asked),
             Event::Ask(ask) => {
                 // Whoever saves and then asks means the saved code.
                 if let Some(files) = edited.take() {
@@ -592,21 +587,21 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     /// Returns whether everything is over.
-    fn answer(&mut self, ask: Ask) -> Result<bool, String> {
+    fn answer(&mut self, ask: AnyAsk) -> Result<bool, String> {
         match ask {
-            Ask::SetText { .. } | Ask::ForgetText { .. } | Ask::Question(_) => {}
-            Ask::StartAgain => self.start()?,
-            Ask::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
-            Ask::ToProgram(asked) => match &mut self.player {
+            AnyAsk::SetText { .. } | AnyAsk::ForgetText { .. } | AnyAsk::Question(_) => {}
+            AnyAsk::StartAgain => self.start()?,
+            AnyAsk::Stop => _ = self.player.as_mut().map(|player| player.send(&ToPlayer::Stop)),
+            AnyAsk::ToProgram(asked) => match &mut self.player {
                 Some(player) => {
                     self.door.is_at_program(asked.number);
                     _ = player.send(&ToPlayer::Ask(asked));
                 }
                 None => self.door.answered(asked.number, "The program does not run: see `status`.".to_string(), false),
             },
-            Ask::Echo(number) if self.waits_for_left_out => self.echoes.push(number),
-            Ask::Echo(number) => self.door.answered(number, String::new(), true),
-            Ask::Quit => {
+            AnyAsk::Echo(number) if self.waits_for_left_out => self.echoes.push(number),
+            AnyAsk::Echo(number) => self.door.answered(number, String::new(), true),
+            AnyAsk::Quit => {
                 // While the program still saves: the next session may start by now.
                 self.keep();
                 if let Some(player) = self.player.take() {

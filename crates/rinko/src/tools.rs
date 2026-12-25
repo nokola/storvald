@@ -313,6 +313,11 @@ mod tests {
     }
 
     #[test]
+    fn cargo_install_asks_for_the_same_rust() {
+        assert_eq!(env!("CARGO_PKG_RUST_VERSION"), format!("{}.{}", OLDEST_RUST.0, OLDEST_RUST.1));
+    }
+
+    #[test]
     fn a_rust_that_is_too_old_is_told_with_what_to_do() {
         let folder: PathBuf = std::env::temp_dir().join(format!("rinko-old-rust-{}", std::process::id()));
         fs::create_dir_all(folder.join("app")).unwrap();

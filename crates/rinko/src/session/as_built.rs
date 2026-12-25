@@ -17,7 +17,7 @@ use rinko_talk::{BUILDS_THE_CRATES, Mistake};
 use serde_json::Value;
 
 use super::printed::Printed;
-use super::{Ask, News, Settings, TIME_TO_SAVE, news_of};
+use super::{AnyAsk, Ask, News, Settings, TIME_TO_SAVE, news_of};
 use crate::ask::Door;
 use crate::children::{self, Family};
 use crate::player;
@@ -32,7 +32,7 @@ const NOT_BUILT: i32 = 101;
 const ANSWERS_NOTHING: &str = "The program runs without hot reload, and answers nothing.";
 
 enum Event {
-    Ask(Ask),
+    Ask(AnyAsk),
     /// The build is over, with these mistakes. An error: cargo did not start.
     Built(Result<Vec<Mistake>, String>),
     /// The program with this number is over. `None`: nobody knows how.
@@ -61,7 +61,7 @@ pub(super) fn run(settings: &Settings, asks: Option<Receiver<Ask>>, on_news: imp
     let on_news = door.listening(on_news);
     if let Some(asks) = asks {
         let events: Sender<Event> = events.clone();
-        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask)).is_ok()));
+        std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask.into())).is_ok()));
     }
     let mut run = Run { settings, events, on_news, door, program: None, count: 0, ends_until: None, build_began: None, is_outdated: false };
     run.build();
@@ -158,7 +158,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
             Event::Ended(..) => {}
             // It ends first, because Windows lets nobody write over a program that
             // runs. Who shows it told it to, and it saves what its user made.
-            Event::Ask(Ask::StartAgain) => match (&self.program, self.build_began) {
+            Event::Ask(AnyAsk::StartAgain) => match (&self.program, self.build_began) {
                 (Some(program), _) => {
                     program.printed.stop();
                     self.ends_until = Some(Instant::now() + TIME_TO_SAVE);
@@ -166,21 +166,21 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
                 (None, Some(_)) => self.is_outdated = true,
                 (None, None) => self.build(),
             },
-            Event::Ask(Ask::Stop) => {
+            Event::Ask(AnyAsk::Stop) => {
                 if let Some(program) = &self.program {
                     program.kill();
                 }
             }
-            Event::Ask(Ask::Quit) => {
+            Event::Ask(AnyAsk::Quit) => {
                 if let Some(program) = self.program.take() {
                     program.end_within(TIME_TO_SAVE);
                 }
                 return Ok(Some(0));
             }
-            Event::Ask(Ask::Question(asked)) => (self.on_news)(News::Answered(Answer { number: asked.number, text: ANSWERS_NOTHING.to_string(), is_done: false })),
-            Event::Ask(Ask::ToProgram(asked)) => self.door.answered(asked.number, ANSWERS_NOTHING.to_string(), false),
-            Event::Ask(Ask::Echo(number)) => self.door.answered(number, String::new(), true),
-            Event::Ask(Ask::SetText { .. } | Ask::ForgetText { .. }) => {}
+            Event::Ask(AnyAsk::Question(asked)) => (self.on_news)(News::Answered(Answer { number: asked.number, text: ANSWERS_NOTHING.to_string(), is_done: false })),
+            Event::Ask(AnyAsk::ToProgram(asked)) => self.door.answered(asked.number, ANSWERS_NOTHING.to_string(), false),
+            Event::Ask(AnyAsk::Echo(number)) => self.door.answered(number, String::new(), true),
+            Event::Ask(AnyAsk::SetText { .. } | AnyAsk::ForgetText { .. }) => {}
         }
         Ok(None)
     }

@@ -7,6 +7,9 @@
 # repository and fails for whoever downloads the crate, and nothing else
 # notices: `cargo publish` builds the library and runs no test.
 #
+# `rinko` is installed from its package and runs a project live instead: its own
+# tests take an hour, and are not in the package.
+#
 # Usage, from anywhere:  sh scripts/test-packages.sh   (needs `tar`)
 #
 # The packages are made from the files as they are now, committed or not.
@@ -56,7 +59,14 @@ CARGO_TARGET_DIR="$(pwd)/target/package-tests-build"
 export CARGO_TARGET_DIR
 for name in $names; do
     version=$(version_of "$name")
+    if [ "$name" = rinko ]; then
+        echo "=== the package of rinko $version runs a project live"
+        (cd "$out" && cargo install --path "$name-$version" --root installed)
+        # Rinko goes by CARGO_TARGET_DIR too: the project would be built in there.
+        env -u CARGO_TARGET_DIR bash scripts/try-rinko.sh "$out/installed/bin/rinko"
+        continue
+    fi
     echo "=== cargo test on the package of $name $version"
     (cd "$out/$name-$version" && cargo test)
 done
-echo "=== the package of every crate passes its own tests: $(echo $names)"
+echo "=== the package of every crate works: $(echo $names)"

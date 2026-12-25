@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 use crate::tools;
 
-pub use door::Door;
+pub(crate) use door::Door;
 
 /// The files of the sessions, in cargo's target folder: `<port>.json`.
 ///

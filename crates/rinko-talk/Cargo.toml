@@ -4,9 +4,6 @@ description = "What Rinko, which changes a Rust program while it runs, and a pro
 keywords = ["hot-reload", "live", "editor", "json"]
 categories = ["development-tools"]
 readme = "README.md"
-# Until `rinko` is on crates.io too: a new crate that a person has to publish
-# stops the workflow `publish` for all others.
-publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true

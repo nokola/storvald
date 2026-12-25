@@ -4,59 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use rinko_player::SOURCE;
+
 use crate::written::number_of;
-
-macro_rules! files {
-    ($($path:literal)*) => { [$(($path, include_str!(concat!("../../rinko-player/", $path)))),*] };
-}
-
-/// Each file, by its path in the crate. Without its tests, license texts and README.
-const FILES: [(&str, &str); 44] = files! {
-    "Cargo.toml"
-    "src/allocator.rs"
-    "src/alone.rs"
-    "src/calls.rs"
-    "src/calls/none.rs"
-    "src/calls/unix.rs"
-    "src/calls/windows.rs"
-    "src/chosen.rs"
-    "src/cleanup.rs"
-    "src/compiled.rs"
-    "src/connection.rs"
-    "src/connection/test_runs.rs"
-    "src/encode.rs"
-    "src/handles.rs"
-    "src/helpers.rs"
-    "src/lib.rs"
-    "src/libraries.rs"
-    "src/links.rs"
-    "src/loader.rs"
-    "src/loader/choice.rs"
-    "src/loader/code.rs"
-    "src/memory.rs"
-    "src/memory/unix.rs"
-    "src/memory/windows.rs"
-    "src/message.rs"
-    "src/missing.rs"
-    "src/name.rs"
-    "src/own_start.rs"
-    "src/panics.rs"
-    "src/part.rs"
-    "src/regions.rs"
-    "src/slots.rs"
-    "src/stop.rs"
-    "src/threads.rs"
-    "src/threads/linux.rs"
-    "src/threads/mac.rs"
-    "src/threads/none.rs"
-    "src/threads/windows.rs"
-    "src/too_late.rs"
-    "src/turn.rs"
-    "src/unwind.rs"
-    "src/unwind/none.rs"
-    "src/unwind/unix.rs"
-    "src/unwind/windows.rs"
-};
 
 /// The crate's folder where cargo works for players: another one for each
 /// source.
@@ -65,8 +15,12 @@ const FILES: [(&str, &str); 44] = files! {
 /// inside of each player's own folder for the same crate, and builds it anew for
 /// each: while one player's build reads it, the next one's writes over it.
 pub fn folder_in(target_dir: &Path) -> PathBuf {
-    let files: Vec<(&str, String)> = files_of_crate().collect();
-    target_dir.join("rinko-player").join(format!("{:016x}", number_of(&files)))
+    target_dir.join("rinko-player").join(format!("{:016x}", number()))
+}
+
+/// Another one for each source.
+pub fn number() -> u64 {
+    number_of(&files_of_crate().collect::<Vec<_>>())
 }
 
 /// Writes the crate into this folder. A file that is there stays, so that cargo
@@ -94,23 +48,31 @@ pub fn write(folder: &Path) -> io::Result<()> {
 }
 
 fn files_of_crate() -> impl Iterator<Item = (&'static str, String)> {
-    FILES.into_iter().map(|(path, text)| (path, if path == "Cargo.toml" { manifest_alone(text) } else { text.to_owned() }))
+    SOURCE.iter().map(|(path, text)| (*path, if *path == "Cargo.toml" { manifest_alone(text) } else { text.to_string() }))
 }
 
 /// The crate's own version.
 pub fn version() -> &'static str {
-    let manifest: &str = FILES[0].1;
+    let (_, manifest) = SOURCE[0];
     manifest.lines().find_map(|line| line.strip_prefix("version = ")).unwrap_or_default().trim_matches('"')
 }
 
-/// The crate's `Cargo.toml` without what it takes from the repository's.
+/// The crate's `Cargo.toml` without what it takes from the repository's, and
+/// without the tests that cargo lists in the one for crates.io.
 fn manifest_alone(text: &str) -> String {
-    let lines = text.lines().filter_map(|line| match line.split_once(".workspace") {
-        None => Some(line.to_owned()),
-        Some(("edition", _)) => Some("edition = \"2024\"".to_owned()),
-        Some(_) => None,
+    let mut is_test: bool = false;
+    let lines = text.lines().filter_map(|line| {
+        if line.starts_with('[') {
+            is_test = line == "[[test]]";
+        }
+        match line.split_once(".workspace") {
+            _ if is_test => None,
+            None => Some(line),
+            Some(("edition", _)) => Some("edition = \"2024\""),
+            Some(_) => None,
+        }
     });
-    lines.map(|line| line + "\n").collect()
+    lines.map(|line| format!("{line}\n")).collect()
 }
 
 #[cfg(test)]
@@ -125,16 +87,6 @@ mod tests {
     }
 
     #[test]
-    fn no_file_of_the_crate_is_missing() {
-        let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rinko-player");
-        let mut on_disk: Vec<String> = files_in(&folder, &folder);
-        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs" && !path.starts_with("tests/") && !path.starts_with("LICENSE") && path != "README.md");
-        on_disk.sort();
-        let carried: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
-        assert_eq!(on_disk, carried);
-    }
-
-    #[test]
     fn many_write_the_crate_at_once() {
         let target_dir: PathBuf = std::env::temp_dir().join(format!("rinko-source-{}", std::process::id()));
         let folder: PathBuf = folder_in(&target_dir);
@@ -142,14 +94,17 @@ mod tests {
         assert!(written.iter().all(Result::is_ok), "{written:?}");
         let mut on_disk: Vec<String> = files_in(&folder, &folder);
         on_disk.sort();
-        assert_eq!(on_disk, FILES.map(|(path, _)| path));
+        assert!(on_disk.iter().eq(SOURCE.iter().map(|(path, _)| path)), "{on_disk:?}");
         fs::remove_dir_all(&target_dir).unwrap();
     }
 
     #[test]
-    fn the_crate_needs_no_repository_around_it() {
+    fn the_crate_needs_nothing_around_it() {
         let (_, manifest) = files_of_crate().next().unwrap();
         assert!(!manifest.contains(".workspace"), "{manifest}");
         assert!(semver::Version::parse(version()).is_ok(), "{manifest}");
+        // As cargo writes it for crates.io.
+        let of_package: &str = "[package]\nedition = \"2024\"\nversion = \"0.1.1\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[[test]]\nname = \"for_libraries\"\npath = \"tests/for_libraries.rs\"\n\n[dependencies]\n";
+        assert_eq!(manifest_alone(of_package), "[package]\nedition = \"2024\"\nversion = \"0.1.1\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\n");
     }
 }

@@ -1,4 +1,15 @@
-//! Runs a Rust project as you save it.
+#![doc = include_str!("../README.md")]
+//!
+//! # The library
+//!
+//! - `session` runs a project live, `testing` its tests. Each says what happens,
+//!   and can be told things meanwhile, such as an editor's text of a file.
+//! - `ask` asks the program that runs live in a folder.
+//! - `program` is `rinko` itself, with its command line.
+//!
+//! What this page doesn't list is for Rinko's own tests, and changes at any time.
+//!
+//! # Inside
 //!
 //! The way of an edit, from the file to the running program:
 //!
@@ -22,28 +33,41 @@
 
 pub mod ask;
 mod at_work;
+#[doc(hidden)]
 pub mod build;
+#[doc(hidden)]
 pub mod build_folder;
 mod cargo_settings;
-pub mod children;
+mod children;
+#[doc(hidden)]
 pub mod code;
 mod layouts;
 pub mod memory;
+#[doc(hidden)]
 pub mod player;
+#[doc(hidden)]
 pub mod player_build;
 mod player_source;
 pub mod program;
+#[doc(hidden)]
 pub mod project;
 mod quiet;
+#[doc(hidden)]
 pub mod refusal;
 pub mod session;
+#[doc(hidden)]
 pub mod shorten;
 mod shown;
+#[doc(hidden)]
 pub mod steps;
+#[doc(hidden)]
 pub mod symbols;
 pub mod testing;
 mod thread_addresses;
 mod tools;
 mod watch;
+#[doc(hidden)]
 pub mod world;
 mod written;
+
+pub use project::Options;

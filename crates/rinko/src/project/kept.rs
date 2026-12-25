@@ -15,6 +15,7 @@ use super::files;
 use super::metadata::Options;
 use super::scripts::newest_in;
 use crate::cargo_settings;
+use crate::player_source;
 use crate::written::{self, number_of};
 
 /// What was kept as `kind` for these options. Looked for without asking cargo,
@@ -125,7 +126,7 @@ pub fn text(path: &Path) -> String {
 /// Not the time of its program file: Storvald, which has Rinko in it, is built
 /// anew many times a day.
 pub fn maker_of(options: &Options) -> u64 {
-    number_of(&(env!("RINKO_MADE_OF"), asked(options), cargo_settings::environment()))
+    number_of(&(env!("RINKO_MADE_OF"), player_source::number(), asked(options), cargo_settings::environment()))
 }
 
 fn asked(options: &Options) -> u64 {
