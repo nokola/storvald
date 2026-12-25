@@ -14,23 +14,23 @@ mod build;
 mod left_out;
 mod not_shown;
 mod printed;
+mod program;
+mod reading;
 mod show;
 
 use std::collections::BTreeMap;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdout, Stdio};
+use std::process::{ChildStderr, ChildStdout};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use rinko_player::message::{Asked, Change, FileText, FromPlayer, ToPlayer};
-use rinko_talk::Panic;
+use rinko_player::message::{Asked, ToPlayer};
 
 use crate::ask::Door;
 use crate::memory;
-use crate::player::{self, Player, Said};
-use crate::project::{CRATES_REBUILT, CargoNews, Last, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values, why_again};
-use crate::refusal::caught;
+use crate::player::{Player, Said};
+use crate::project::{CargoNews, LiveTexts, NewCrates, Opening, Options, Project, Start, Update, Values, why_again};
 use crate::watch::{Gathered, Watch};
 
 use not_shown::NotShown;
@@ -172,10 +172,6 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
     code
 }
 
-/// In the number of an ask the program gets: it is a question (`AnyAsk::Question`),
-/// and none of the door's, which counts from 1.
-const IS_QUESTION: u32 = 1 << 31;
-
 /// A panic is on its way to ending the program for a moment, and that moment
 /// is long enough for a change to come in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,91 +255,6 @@ struct Opened {
 }
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
-    /// Starts the program as the last session kept it. Returns the source it
-    /// was made of.
-    fn start_last(&mut self) -> Option<LiveTexts> {
-        let Last { start, texts } = Last::find(&self.settings.options)?;
-        self.last = Some(start);
-        if self.start_and_say().is_err() {
-            self.last = None;
-            return None;
-        }
-        self.starts_over = texts.is_other_rust_on_disk();
-        Some(texts)
-    }
-
-    /// Reads the project on another thread, up to `Event::Read`. `texts`: the
-    /// source of the program that runs, if one does.
-    fn read_project(&mut self, texts: Option<LiveTexts>) {
-        let (settings, events, on_news) = (self.settings.clone(), self.events.clone(), self.on_news.clone());
-        let (runs, last): (bool, Option<Start>) = (self.player.is_some(), self.last.clone());
-        self.is_read_behind = runs;
-        std::thread::spawn(move || {
-            let on_step = |opening: Opening<'_>| on_news(news_of(opening, runs));
-            let read = || {
-                let mut project = Project::open_as_it_was(&settings.options, settings.skipper.as_deref(), texts.as_ref(), &on_step)?;
-                let mut update: Update = project.update();
-                if let Some(last) = &last {
-                    update = project.check_left_out(last, update)?;
-                }
-                Ok(Box::new((project, update)))
-            };
-            // After a panic the session would wait for the project for ever.
-            _ = events.send(Event::Read(caught(|| Ok(read())).unwrap_or_else(|why| Err(why.to_string()))));
-        });
-    }
-
-    /// The project is read: from now on changes show.
-    fn take_project(&mut self, (mut project, update): (Project, Update)) -> Result<(), String> {
-        let events: Sender<Event> = self.events.clone();
-        let mut watch = Watch::new(move |path| _ = events.send(Event::File(path)))?;
-        watch.follow(project.watched());
-        let last: Option<Start> = self.last.take();
-        // `Some(false)`: the program that runs is of another player.
-        let goes_on: Option<bool> = last.map(|last| project.goes_on_from(last)).transpose()?;
-        // From here on `watch` tells what changes.
-        let changed: Vec<PathBuf> = project.look_again();
-        // It may be as it was again. Before what an editor has: that was typed with
-        // the program in view.
-        self.starts_over &= goes_on.is_some() && project.has_edited_rust();
-        let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
-        unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
-        let is_newer: bool = project.has_edits() || !changed.is_empty();
-        let is_behind: bool = project.is_behind();
-        self.project = Some(Opened { project, watch });
-        self.is_kept = goes_on == Some(true) && !is_behind;
-        // Those of the old source can be mended since.
-        if !is_newer {
-            self.tell_mistakes(&update);
-        }
-        let mut has_to_start: bool = false;
-        match (goes_on, &mut self.player) {
-            (None, _) if self.why_anew.is_some() => {
-                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: self.why_anew.take().unwrap_or_default() });
-                self.start()?;
-            }
-            (None, _) => self.start_and_say()?,
-            // It ended before.
-            (Some(_), None) => {}
-            (Some(true), Some(_)) => {}
-            (Some(false), Some(_)) => {
-                (self.on_news)(News::StartsAgain { changed: Vec::new(), why: CRATES_REBUILT.into() });
-                // It starts with what changed since: the old source may call
-                // what the new crates no longer have.
-                self.end_program();
-                has_to_start = true;
-            }
-        }
-        let has_edits: bool = is_newer && self.note_files(&changed);
-        if has_edits || (is_behind && self.player.is_some() && !self.is_asking && self.why_anew.is_none()) {
-            self.show()?;
-        } else if is_newer {
-            self.tell_mistakes(&update);
-        }
-        // `show` starts it only when there is other code.
-        if has_to_start && self.player.is_none() { self.start() } else { Ok(()) }
-    }
-
     /// Keeps the program as it is for the next start.
     fn keep(&mut self) {
         if let Some(Opened { project, .. }) = self.project.as_mut().filter(|_| !self.is_kept) {
@@ -357,89 +268,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         if let Some(Opened { project, .. }) = self.project.as_ref().filter(|_| !self.is_tidied) {
             std::thread::spawn(project.tidy());
             self.is_tidied = true;
-        }
-    }
-
-    /// Starts the program, in place of the one that runs.
-    fn start(&mut self) -> Result<(), String> {
-        let output: Output = self.start_unheard()?;
-        self.hear_output(output);
-        Ok(())
-    }
-
-    /// The same, and says so before anything that the program prints.
-    fn start_and_say(&mut self) -> Result<(), String> {
-        let output: Output = self.start_unheard()?;
-        (self.on_news)(News::Started { seconds: self.started.elapsed().as_secs_f32() });
-        self.hear_output(output);
-        Ok(())
-    }
-
-    fn start_unheard(&mut self) -> Result<Output, String> {
-        self.end_program();
-        let start: Start = match (&mut self.project, &self.last) {
-            (Some(Opened { project, .. }), _) => project.start()?,
-            (None, Some(last)) => last.clone(),
-            // It starts when the project is read.
-            (None, None) => return Ok((None, None)),
-        };
-        self.player_count += 1;
-        self.ended_with = None;
-        self.after_panic = AfterPanic::NoPanic;
-        self.not_shown.clear();
-        self.tell_not_shown();
-        let (number, events) = (self.player_count, self.events.clone());
-        let mut command = player::command(start.player(), &self.settings.options.folder, &self.settings.program_args);
-        command.envs(self.settings.skipper.iter().map(|rinko| (player::RINKO, rinko)));
-        if self.settings.reads_output {
-            command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        }
-        let mut player = Player::start(command, move |said| _ = events.send(Event::Player(number, said))).map_err(|why| why.to_string())?;
-        let output: Output = player.take_output();
-        let mut sent = player.change(start.code).and_then(|()| player.send(&ToPlayer::Run { name: start.main }));
-        for (file, text) in &self.program_texts {
-            sent = sent.and_then(|()| player.send(&text_of(file, Some(text.clone()))));
-        }
-        if let Err(why) = sent {
-            // It ended, and may have printed why.
-            self.hear_output(output);
-            self.printed.wait_for_rest();
-            return Err(why.to_string());
-        }
-        self.player = Some(player);
-        self.program_changed(true);
-        Ok(output)
-    }
-
-    fn hear_output(&mut self, (out, errors): Output) {
-        self.printed = Printed::new();
-        self.printed.read(out, false, self.on_news.clone());
-        self.printed.read(errors, true, self.on_news.clone());
-    }
-
-    fn end_program(&mut self) {
-        // It takes in no change, and would not hear that it is to save.
-        let stands_still: bool = self.untaken.as_ref().is_some_and(|untaken| untaken.is_told);
-        self.forget_untaken();
-        if let Some(old) = self.player.take() {
-            // It still says that it was stopped, which nobody has to know.
-            self.printed.stop();
-            if stands_still { old.end() } else { old.end_within(TIME_TO_SAVE) }
-        }
-    }
-
-    fn send_change(&mut self, change: Change) {
-        let Some(player) = &mut self.player else { return };
-        let Untaken { since, is_told, .. } = self.untaken.take().unwrap_or(Untaken { number: 0, since: Instant::now(), is_told: false });
-        self.untaken = Some(Untaken { number: change.number, since, is_told });
-        // An error: it is gone, and `Said::Ended` is on its way.
-        _ = player.change(change);
-    }
-
-    /// The program has all that was sent to it, or is over.
-    fn forget_untaken(&mut self) {
-        if self.untaken.take().is_some_and(|untaken| untaken.is_told) {
-            (self.on_news)(News::IsBehind(false));
         }
     }
 
@@ -468,13 +296,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
         }
         Ok(None)
-    }
-
-    /// For the change that came while the program ended.
-    fn start_again(&mut self) {
-        if let Err(why) = self.start() {
-            (self.on_news)(News::Failed(why));
-        }
     }
 
     fn serve(&mut self, waiting: &Receiver<Event>) -> Result<i32, String> {
@@ -560,32 +381,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         Ok(None)
     }
 
-    /// Hands the program a question whose answer is news.
-    fn ask_program(&mut self, asked: Asked) {
-        let number: u32 = asked.number;
-        match &mut self.player {
-            Some(player) => {
-                self.questions.push(number);
-                _ = player.send(&ToPlayer::Ask(Asked { number: number | IS_QUESTION, ..asked }));
-            }
-            None => (self.on_news)(News::Answered(Answer { number, text: String::new(), is_done: false })),
-        }
-    }
-
-    /// The program is gone, with what it was asked. `is_new_one_there`: another
-    /// one runs in its place.
-    fn program_changed(&mut self, is_new_one_there: bool) {
-        self.door.program_changed(is_new_one_there);
-        self.drop_questions();
-    }
-
-    /// Whoever asked hears that no answer comes.
-    fn drop_questions(&mut self) {
-        for number in mem::take(&mut self.questions) {
-            (self.on_news)(News::Answered(Answer { number, text: String::new(), is_done: false }));
-        }
-    }
-
     /// Returns whether everything is over.
     fn answer(&mut self, ask: AnyAsk) -> Result<bool, String> {
         match ask {
@@ -623,20 +418,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
     }
 
-    /// Hands the program what `file` says, a file it reads itself: a page changes
-    /// as it is typed. No build script runs before the save.
-    fn tell_text(&mut self, file: &Path, text: Option<String>) {
-        let file: PathBuf = self.settings.options.folder.join(file);
-        let file: PathBuf = std::path::absolute(&file).unwrap_or(file);
-        match &text {
-            Some(text) => _ = self.program_texts.insert(file.clone(), text.clone()),
-            None => _ = self.program_texts.remove(&file),
-        }
-        if let Some(player) = &mut self.player {
-            _ = player.send(&text_of(&file, text));
-        }
-    }
-
     fn take_files(&mut self, paths: &[PathBuf]) -> Result<(), String> {
         if self.note_files(paths) { self.show() } else { Ok(()) }
     }
@@ -655,49 +436,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.ask_cargo();
         }
         has_edits
-    }
-
-    /// Asks cargo about the crates on another thread, up to `Event::Crates`.
-    fn ask_cargo(&mut self) {
-        let Some(Opened { project, .. }) = &mut self.project else { return };
-        self.asks_again = self.is_asking;
-        if mem::replace(&mut self.is_asking, true) {
-            return;
-        }
-        let question = project.question(self.settings.skipper.as_deref());
-        let (events, on_news) = (self.events.clone(), self.on_news.clone());
-        std::thread::spawn(move || {
-            let ask = || question.ask(&|opening| on_news(news_of(opening, true))).map(Box::new);
-            _ = events.send(Event::Crates(caught(|| Ok(ask())).unwrap_or_else(|why| Err(why.to_string()))));
-        });
-    }
-
-    fn take_crates(&mut self, crates: Result<Box<NewCrates>, String>) -> Result<(), String> {
-        self.is_asking = false;
-        let Some(Opened { project, .. }) = &mut self.project else { return Ok(()) };
-        let taken: Result<(), String> = caught(|| Ok(project.take_crates(crates.map(|crates| *crates)))).unwrap_or_else(|why| Err(why.to_string()));
-        if let Err(why) = taken {
-            self.read_anew(why);
-            return Ok(());
-        }
-        if mem::take(&mut self.asks_again) && project.has_other_crates_after() {
-            self.ask_cargo();
-            return Ok(());
-        }
-        self.show()?;
-        if !self.waits_for_left_out {
-            (self.on_news)(News::ChangesWait(None));
-        }
-        Ok(())
-    }
-
-    /// Reads the project once more, for this reason. The program starts again
-    /// with it.
-    fn read_anew(&mut self, why: String) {
-        if self.why_anew.is_none() {
-            self.read_project(None);
-            self.why_anew = Some(why);
-        }
     }
 
     /// Sends the program what changed, and tells what is wrong.
@@ -795,90 +533,4 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             (self.on_news)(News::Mistakes { mistakes: update.mistakes.clone(), is_held: update.is_held });
         }
     }
-
-    /// The program is over. `code`: `None` after a panic or a crash. Then the
-    /// session waits for the change that mends it.
-    fn program_ended(&mut self, code: Option<i32>) {
-        self.forget_untaken();
-        self.player = None;
-        self.program_changed(false);
-        self.printed.wait_for_rest();
-        (self.on_news)(News::Ended { code });
-        self.ended_with = code;
-        if code.is_none() && self.after_panic == AfterPanic::HasChange {
-            self.start_again();
-        }
-    }
-
-    fn take(&mut self, number: u32, said: Said) {
-        if number != self.player_count {
-            return;
-        }
-        match said {
-            // The kept code does not fit into it: it starts when the project
-            // is read.
-            Said::Message(FromPlayer::Applied { why_not: Some(_), .. }) if self.last.take().is_some() => {
-                self.player.take().into_iter().for_each(Player::end);
-                self.player_count += 1;
-                self.program_changed(false);
-                (self.on_news)(News::Step("reading your app's source".into()));
-            }
-            Said::Message(FromPlayer::Applied { change, why_not }) => {
-                if self.untaken.as_ref().is_some_and(|untaken| untaken.number <= change) {
-                    self.forget_untaken();
-                }
-                if let Some(why) = why_not {
-                    (self.on_news)(News::Failed(format!("App couldn't load your change: {why}")));
-                }
-                // Not before the program has the change: it may start again for it.
-                self.tell_not_shown();
-            }
-            Said::Message(FromPlayer::ValuesLost { why, .. }) => {
-                (self.on_news)(News::StartsAgain { changed: Vec::new(), why });
-                self.start_again();
-            }
-            Said::Message(FromPlayer::TooLate(late)) => {
-                self.not_shown.hear_late(late);
-                if self.has_window() {
-                    self.tell_not_shown();
-                } else {
-                    (self.on_news)(News::StartsAgain { changed: Vec::new(), why: why_again(&self.not_shown.names()) });
-                    self.start_again();
-                }
-            }
-            Said::Message(FromPlayer::Panicked(panic)) => {
-                let mut panic: Panic = player::panic_of(panic);
-                self.after_panic = AfterPanic::Waits;
-                self.project.iter().for_each(|Opened { project, .. }| project.move_to_lines_now(&mut panic));
-                player::drop_marks(&mut panic);
-                (self.on_news)(News::Panicked(panic));
-            }
-            Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
-                if let Some(player) = self.player.take() {
-                    player.end();
-                }
-                self.player_count += 1;
-                self.program_ended((!panicked).then_some(code));
-            }
-            Said::Cut => {
-                // Rinko ends it: the code that `Ended` brings is not the program's own.
-                self.player_count += 1;
-                (self.on_news)(News::LostConnection);
-                self.program_ended(None);
-            }
-            // It called `std::process::exit`, or crashed.
-            Said::Ended(status) => self.program_ended(player::code_of(status)),
-            Said::Message(FromPlayer::Answer { number, text, is_done }) if number & IS_QUESTION != 0 => {
-                let number: u32 = number & !IS_QUESTION;
-                self.questions.retain(|open| *open != number);
-                (self.on_news)(News::Answered(Answer { number, text, is_done }));
-            }
-            Said::Message(FromPlayer::Answer { number, text, is_done }) => self.door.answered(number, text, is_done),
-            Said::Message(_) => {}
-        }
-    }
-}
-
-fn text_of(file: &Path, text: Option<String>) -> ToPlayer {
-    ToPlayer::FileText(FileText { path: file.display().to_string(), text })
 }
