@@ -50,7 +50,7 @@ sub-line.
 | PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` (2026-12-25); the name of `stagger_max=` is open |
+| PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:red'>TODO</span> agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
@@ -107,7 +107,7 @@ page_transition slide {
                     and opacity from=0, to=1, duration=0.16 }
 }
 
-page_transition feather order=top_down, stagger_by=0.042, stagger_max=0.48, pivot_page=0x0.5 {
+page_transition feather order=top_down, stagger_by=0.042, stagger_max_total=0.48, pivot_page=0x0.5 {
     forward_exit wait_for_completion=true {
         each page_item { rotate.y to=80, duration=0.28, easing=expo_in
                          and opacity to=0, duration=0.11, offset=0.17 }
@@ -291,6 +291,8 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     held to 0.48 s. The user: "maybe stagger_max_total_time? a bit lengthy
     but descriptive. other options?". Claude's options:
     `stagger_max_total=`, `stagger_within=`, `stagger_total_max=`.
+  - DECIDED 2026-12-25 (the user): "keep stagger_max_total". The word is
+    `stagger_max_total=`.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT9: `enum
   PageTransition`.**
@@ -395,6 +397,37 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - Open: which point of the two boxes is matched (a corner or the
     center), where the boxes do not have the same shape; whether TurboDot
     knows, at the open, which node was pressed or chosen.
+  - 2026-12-25 (the user): "rules sound good"; to `each shared_item { fly
+    }`: "sounds good". So the rules above and the way the flight is
+    written are agreed. The name of the mark is open.
+  - The name, 2026-12-25 (the user): "maybe shared_page_item? or
+    page_item_shared?", and on `Image avatar shared_item=avatar`: "it kind
+    of feels like "the shared item is "avatar" somewhere else, not this
+    image". options? or keep it". PROPOSED (Claude): the mark is
+    `page_shared_as=<label>` and the target `each page_shared_item { }`.
+    `as` says the value is a label this node goes by, not another node;
+    the word sorts with `page_item=` and `page_transition=`; a search for
+    `page_shared` finds the mark and the target. Examples give the node
+    and the label different names: `Image thumb
+    page_shared_as=person_photo`.
+  - What the pressed or chosen node is for: which row's node flies when
+    every row carries the label; `order=from_tap` (PT8), which starts at
+    the place of the press; the flight back into the same row on Back; a
+    row chosen with Enter, whose center stands in for the press. A page
+    opened with no press (from code, a link, a share from another app)
+    has no such node: no flight, and `order=from_tap` falls back to
+    `top_down`.
+  - Read 2026-12-25: gogo's input keeps the node and the row's key of the
+    last tap (`LastTap` in `crates/gogo-ui/src/input.rs`, for a double
+    tap). A row chosen with a key is not checked.
+  - Which point is matched, PROPOSED (Claude), 2026-12-25: nothing to
+    write. The box of a node is the box of what it draws (a Label's lines
+    of text, an Image's picture, else the node's box), so a title that
+    fills the page's width counts as wide as its letters. The two centers
+    are matched, and each node is scaled evenly to fit inside the other's
+    box. The same name at two sizes and the same picture at two sizes then
+    land exactly; a square picture and a wide one cross over at one
+    height. Not planned: a stretch that is not even.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT14: colors in the
   editor.**
