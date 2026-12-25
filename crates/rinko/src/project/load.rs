@@ -73,10 +73,13 @@ pub struct Before {
 /// beside the project's.
 pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Prepared, layout_types: Option<&Path>, known: &Known<'_>) -> Result<Loaded, String> {
     let Before { mut db, mut files, macros } = before;
-    let roots: Vec<FileId> = crates.all.iter().map(|one| files.add(Path::new(&one.root_file), false)).collect();
+    let is_live: Vec<bool> = crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect();
+    // As live ones where they are: `known` has no text for the root of a crate
+    // that is new since, and `Sources::look_again` reads only live files.
+    let roots: Vec<FileId> = crates.all.iter().zip(&is_live).map(|(one, is_live)| files.add(Path::new(&one.root_file), *is_live)).collect();
     // Not as a live one: those are read again from the disk, where it is not.
     let all_tests: Option<FileId> = (metadata.purpose == Purpose::Test).then(|| files.add(&metadata.rinko_folder().join("all_tests.rs"), false));
-    let source = Source { crates, roots, is_live: crates.all.iter().map(|one| metadata.uses.contains_key(&one.folder())).collect(), metadata, prepared, all_tests };
+    let source = Source { crates, roots, is_live, metadata, prepared, all_tests };
     let folders: Vec<Folder> = source.folders(known.crates);
     // A build script writes source that is not in its crate's folder.
     let env_by_folder: FxHashMap<PathBuf, Env> = crates.all.iter().flat_map(|one| {

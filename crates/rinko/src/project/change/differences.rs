@@ -6,7 +6,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use span::ErasedFileAstId;
 use syntax::SyntaxKind;
 
-use super::{BlockDigest, Digest, Key, ModuleDigest, Seen, These};
+use super::parts::{functions_of_derive, plain};
+use super::{BlockDigest, Digest, Import, Key, ModuleDigest, OtherDerives, OtherImport, Seen, These};
 
 /// Traits that change what code does which has no name of theirs in it.
 const TRAITS_WITHOUT_A_NAME: [&str; 7] = ["Drop", "Copy", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"];
@@ -23,8 +24,8 @@ impl Digest {
         let mut these = These::default();
         let modules: OtherModules = these.add_modules(self, new)?;
         let without_users: FxHashSet<u64> = these.add_items(self, new, &modules)?;
-        these.add_imports(self, new, &modules)?;
-        these.add_functions(self, new, &without_users)?;
+        these.add_imports(self, new, &modules);
+        these.add_functions(self, new, &without_users);
         these.add_constants(self, new, &without_users);
         these.add_types(self, new);
         Some(these)
@@ -83,13 +84,17 @@ impl These {
         let types = Difference::of(&old.types, &new.types, |one| &one.key);
         let statics = Difference::of(&old.statics, &new.statics, |one| &one.key);
         let blocks = Difference::of(&old.blocks, &new.blocks, |one| &one.key);
-        let has_other_head: bool = types.same.iter().any(|(_, old, new)| old.head != new.head) || statics.same.iter().any(|(_, old, new)| old.head != new.head);
-        if has_other_head || blocks.same.iter().any(|(_, old, new)| old.rest != new.rest) || types.other().any(|one| one.has_macro) {
+        let aliases = Difference::of(&old.aliases, &new.aliases, |one| &one.key);
+        let has_other_head: bool = types.same.iter().any(|(_, old, new)| old != new && old.is_another(new)) || statics.same.iter().any(|(_, old, new)| old.head != new.head);
+        if has_other_head || aliases.same.iter().any(|(_, old, new)| old.all != new.all) || blocks.same.iter().any(|(_, old, new)| old.rest != new.rest) || types.other().any(|one| one.is_in_macro) || types.gone.iter().any(|one| !one.unknown.is_empty()) {
             return None;
         }
+        self.tables = blocks.same.iter().filter(|(_, old, new)| old.table != new.table).map(|(at, ..)| *at).collect();
+        self.types_to_ask_for = types.new.iter().filter(|(_, one)| !one.unknown.is_empty()).map(|(at, _)| *at).collect();
         let traits = blocks.other().filter(|one| one.key.kind == SyntaxKind::TRAIT).map(|one| &one.key);
         let new_types: Vec<&Key> = types.other().map(|one| &one.key).chain(statics.other().map(|one| &one.key)).chain(traits).collect();
-        self.new_names.extend(new_types.iter().filter(|key| !modules.new.contains(&key.around)).map(|key| key.name.clone()));
+        let named = new_types.iter().copied().chain(aliases.other().map(|one| &one.key)).filter(|key| !modules.new.contains(&key.around));
+        self.new_names.extend(named.map(|key| key.name.clone()));
         let (together, others): (Vec<&BlockDigest>, Vec<&BlockDigest>) = blocks.other().partition(|one| new_types.iter().any(|key| key.name == one.of));
         let without_users: FxHashSet<u64> = modules.new.iter().copied().chain(together.into_iter().map(|one| one.inside)).collect();
         for one in others.into_iter().filter(|one| !without_users.contains(&one.inside)) {
@@ -97,25 +102,41 @@ impl These {
                 return None;
             }
             let Some(given) = &one.given else { continue };
-            // One that is gone has no place in the new source.
-            let at: usize = blocks.new.iter().find(|(_, new)| new.key == one.key)?.0;
-            if TRAITS_WITHOUT_A_NAME.contains(&given.as_str()) {
+            let given_name: &str = name_in_path(given);
+            if TRAITS_WITHOUT_A_NAME.contains(&given_name) {
                 return None;
             }
-            self.impls.push(at);
+            match blocks.new.iter().find(|(_, new)| new.key == one.key) {
+                Some((at, _)) => self.impls.push(*at),
+                // Whoever called one of its functions was edited too.
+                None if blocks.gone.iter().any(|of| of.key.kind == SyntaxKind::TRAIT && of.of == given_name) => {}
+                None => _ = self.lost_traits.insert(given.clone()),
+            }
         }
         Some(without_users)
     }
 
-    fn add_imports(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) -> Option<()> {
-        let imports = old.imports.symmetric_difference(&new.imports).filter(|import| !modules.all.contains(&import.around));
-        self.imports = imports.map(|import| (import.name.clone(), import.path.clone())).collect();
-        // Something else has the name that did not change with it.
-        let is_named = |name: &String| old.names_outside.contains(name) && new.names_outside.contains(name);
-        (!self.imports.iter().map(|(name, _)| name).chain(&self.new_names).any(is_named)).then_some(())
+    fn add_imports(&mut self, old: &Digest, new: &Digest, modules: &OtherModules) {
+        // What has the name now alone, or had it, changed with it.
+        let is_named = |name: &&String| old.names_outside.contains(*name) && new.names_outside.contains(*name);
+        self.heads = self.new_names.iter().filter(is_named).cloned().collect();
+        for import in old.imports.symmetric_difference(&new.imports).filter(|import| !modules.new.contains(&import.around)) {
+            let Import { name, path, is_given_on, .. } = import;
+            if *is_given_on {
+                self.new_names.insert(name.clone());
+            }
+            if !modules.all.contains(&import.around) {
+                // Only `pub` came or went: here it stands for what it stood for.
+                let other = Import { is_given_on: !is_given_on, ..import.clone() };
+                if !(old.imports.contains(&other) || new.imports.contains(&other)) && is_named(&name) {
+                    self.heads.insert(name.clone());
+                }
+                self.imports.insert(OtherImport { name: name.clone(), path: path.clone(), is_given_on: *is_given_on });
+            }
+        }
     }
 
-    fn add_functions(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) -> Option<()> {
+    fn add_functions(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) {
         let functions = Difference::of(&old.functions, &new.functions, |one| &one.key);
         for one in functions.other().filter(|one| !without_users.contains(&one.key.around)) {
             let names: &mut BTreeSet<String> = match one.seen {
@@ -124,15 +145,18 @@ impl These {
                 Seen::Nothing | Seen::Type => &mut self.function_names,
             };
             names.insert(one.key.name.clone());
+            if one.is_in_trait {
+                self.method_names.insert(one.key.name.clone());
+            }
         }
         self.functions = functions.new.iter().map(|(at, _)| *at).collect();
         for (at, old, new) in functions.same.into_iter().filter(|(_, old, new)| old != new) {
             let (has_other_head, has_other_body): (bool, bool) = (new.head != old.head, new.body != old.body);
-            if has_other_head && new.is_for_trait {
-                return None;
-            }
             let name: String = new.key.name.clone();
-            if has_other_head && (new.seen == Seen::Value || old.seen == Seen::Value) || (new.seen == Seen::Type && new.is_for_trait && has_other_body) {
+            if has_other_head && new.is_for_trait {
+                self.trait_names.insert(name.clone());
+                self.method_names.insert(name);
+            } else if has_other_head && (new.seen == Seen::Value || old.seen == Seen::Value) || (new.seen == Seen::Type && new.is_for_trait && has_other_body) {
                 self.names.insert(name);
             } else if new.found_by != old.found_by {
                 self.function_names.insert(name);
@@ -144,7 +168,6 @@ impl These {
             self.functions.push(at);
         }
         self.functions.sort_unstable();
-        Some(())
     }
 
     fn add_constants(&mut self, old: &Digest, new: &Digest, without_users: &FxHashSet<u64>) {
@@ -164,11 +187,31 @@ impl These {
     fn add_types(&mut self, old: &Digest, new: &Digest) {
         let types = Difference::of(&old.types, &new.types, |one| &one.key);
         for (at, old, new) in types.same.into_iter().filter(|(_, old, new)| old != new) {
-            self.types.push(at);
-            self.type_names.insert(new.key.name.clone());
-            self.variants.extend(old.variants.symmetric_difference(&new.variants).map(|name| (new.key.name.clone(), name.clone())));
+            let name: &String = &new.key.name;
+            if old.visibility != new.visibility {
+                self.new_names.insert(name.clone());
+            }
+            if old.attributes != new.attributes {
+                let has_other_marker: bool = old.derives.symmetric_difference(&new.derives).any(|name| functions_of_derive(name).is_some_and(<[_]>::is_empty));
+                let functions: BTreeSet<&str> = old.derives.union(&new.derives).filter_map(|name| functions_of_derive(name)).flatten().copied().collect();
+                let has_macro: bool = old.has_derive_macro() || new.has_derive_macro();
+                if has_other_marker || has_macro || !functions.is_empty() {
+                    self.derives.push(OtherDerives { at, functions, has_other_marker, has_macro });
+                }
+            }
+            if old.all != new.all {
+                self.types.push(at);
+                self.type_names.insert(name.clone());
+                self.variants.extend(old.variants.symmetric_difference(&new.variants).map(|variant| (name.clone(), variant.clone())));
+            }
         }
     }
+}
+
+/// `Write` for `std::fmt::Write`, `From` for `From<Row>`.
+fn name_in_path(path: &str) -> &str {
+    let before_arguments: &str = path.split('<').next().unwrap_or_default();
+    plain(before_arguments.rsplit("::").next().unwrap_or_default().trim())
 }
 
 /// Two lists side by side, in whatever order each is.

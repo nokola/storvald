@@ -39,6 +39,7 @@ impl PageUi {
         numbers.follow_in(&mut self.child_classes, |(node, _)| node);
         numbers.follow_in(&mut self.heard, |node| node);
         numbers.follow_in(&mut self.marks, |(node, _)| node);
+        numbers.follow_in(&mut self.marks_in, |(node, ..)| node);
         self.size_story = None;
         freed.0.extend(self.code_pictures.iter_mut().filter_map(|picture| picture.key.take()));
         freed.1.extend(self.picture_textures.iter_mut().filter_map(|picture| picture.key.take()));

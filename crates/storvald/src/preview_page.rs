@@ -377,7 +377,7 @@ impl PreviewPage {
     fn marks(&self) -> Vec<(NodeId, MarkLook)> {
         let mut marks: Vec<(NodeId, MarkLook)> = self.input_boxes.iter().map(|&(node, scrolls)| (node, if scrolls { SCROLLS } else { TAKES_PRESS })).collect();
         if !self.has_mistake {
-            let of_line = self.line_shown.filter(|_| self.reveals_line).into_iter().flat_map(|line| self.lines.boxes_of(line));
+            let of_line = self.line_shown.filter(|_| self.reveals_line).into_iter().flat_map(|line| self.lines.boxes_of(None, line));
             let under_mouse = self.hovered.into_iter().map(|node| (node, UNDER_MOUSE));
             let first: usize = marks.len();
             for (node, look) in of_line.chain(self.picked).map(|node| (node, PICKED)).chain(under_mouse) {

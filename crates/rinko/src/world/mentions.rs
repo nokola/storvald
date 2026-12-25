@@ -29,7 +29,8 @@ pub enum Read {
     Head(ErasedAstId),
     /// What gives a constant, a static or a variant its value.
     Value(ErasedAstId),
-    /// What a struct, a union or an enum has inside.
+    /// What a struct, a union or an enum has inside, or which functions the tables
+    /// of a trait have.
     Type(ErasedAstId),
 }
 
@@ -98,8 +99,20 @@ pub struct Mentions {
     pub has_live: bool,
 }
 
-/// Whether `is_it` says yes to the type or to any it names.
-pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool {
+impl<'db> Instance<'db> {
+    /// Whether `is_it` says yes to a struct or the like that its types name.
+    pub fn names_type(&self, is_it: &mut dyn FnMut(AdtId) -> bool) -> bool {
+        let mut is_one = |ty: Ty<'db>| matches!(ty.kind(), TyKind::Adt(of, _) if is_it(of.def_id()));
+        let is_own: bool = match self.what {
+            What::CallThroughPointer(ty) | What::Drop(ty) | What::DropParts(ty) | What::PutInPlace(ty) | What::Clone(ty) => any_in(ty, &mut is_one),
+            _ => false,
+        };
+        is_own || any_in(self.args, &mut is_one)
+    }
+}
+
+/// Whether `is_it` says yes to a type or to any it names.
+pub fn any_in<'db>(of: impl TypeVisitable<DbInterner<'db>>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool {
     struct Walk<'a, 'db>(&'a mut dyn FnMut(Ty<'db>) -> bool);
     impl<'db> TypeVisitor<DbInterner<'db>> for Walk<'_, 'db> {
         type Result = ControlFlow<()>;
@@ -111,10 +124,16 @@ pub fn any_in<'db>(ty: Ty<'db>, is_it: &mut dyn FnMut(Ty<'db>) -> bool) -> bool 
             }
         }
     }
-    ty.visit_with(&mut Walk(is_it)).is_break()
+    of.visit_with(&mut Walk(is_it)).is_break()
 }
 
 impl<'db> World<'db> {
+    /// Whether the type names one of the project's own, or a future: that can
+    /// have any inside.
+    pub fn names_live_type(&self, ty: Ty<'db>) -> bool {
+        any_in(ty, &mut |part| self.is_live_adt(part) || matches!(part.kind(), TyKind::Coroutine(..)))
+    }
+
     pub fn mentions(&self, instance: &Instance<'db>) -> Mentions {
         let mut walk = Walk { world: self, found: Mentions::default(), futures: FxHashSet::default() };
         let _ = instance.args.visit_with(&mut walk);

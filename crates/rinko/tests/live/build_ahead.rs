@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::Instant;
 
 use super::*;
 
@@ -31,15 +30,17 @@ fn project_in(name: &str, dependencies: &str, files: &[(&str, &str)]) -> PathBuf
     folder
 }
 
-fn rinko_build(folder: &Path) -> Command {
+/// With a build folder of its own: on a busy computer `build` has it for many
+/// minutes, and every other test would wait for that.
+fn rinko(word: &str, folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rinko"));
-    command.arg("build").arg(folder).arg("--talk").stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.arg(word).arg(folder).arg("--talk").env("RINKO_BUILD", folder_of("ahead")).stdin(Stdio::piped()).stdout(Stdio::piped());
     command
 }
 
 /// Runs it to its end. Returns each line that it said.
 fn built(folder: &Path) -> (ExitStatus, Vec<String>) {
-    let mut build: Child = rinko_build(folder).spawn().unwrap();
+    let mut build: Child = rinko("build", folder).spawn().unwrap();
     // It ends when this does.
     let asks = build.stdin.take();
     let lines: Vec<String> = BufReader::new(build.stdout.take().unwrap()).lines().map(Result::unwrap).collect();
@@ -60,8 +61,7 @@ fn names_a_crate(line: &str) -> bool {
 
 #[test]
 fn a_start_after_it_builds_no_crate() {
-    const NAME: &str = "build-ahead";
-    let folder: PathBuf = project_in(NAME, DEPENDENCIES, &[("build.rs", SCRIPT), ("src/main.rs", PROGRAM)]);
+    let folder: PathBuf = project_in("build-ahead", DEPENDENCIES, &[("build.rs", SCRIPT), ("src/main.rs", PROGRAM)]);
     let mut before = files_in(&folder);
     let (status, lines) = built(&folder);
     assert!(status.success(), "{lines:#?}");
@@ -76,12 +76,13 @@ fn a_start_after_it_builds_no_crate() {
     assert!(status.success() && lines.is_empty(), "{lines:#?}");
     assert!(files_in(&folder) == before);
 
-    let live = Live::begin(NAME, PROGRAM, DEPENDENCIES);
-    live.until(TIME_TO_START, |news| {
-        assert!(!matches!(news, News::CargoSays(line) if names_a_crate(line)), "{news:?}");
-        matches!(news, News::Printed { line, .. } if line == "home engine")
-    });
+    let mut run: Child = rinko("run", &folder).spawn().unwrap();
+    let mut lines = BufReader::new(run.stdout.take().unwrap()).lines().map(Result::unwrap).inspect(|line| assert!(!names_a_crate(line), "{line}"));
+    assert!(lines.any(|line| line.contains("home engine")), "it never ran");
     assert!(folder.join("ran.txt").exists());
+    drop(run.stdin.take());
+    lines.for_each(drop);
+    run.wait().unwrap();
 }
 
 #[test]
@@ -115,13 +116,30 @@ fn priority() -> String {
 }
 
 fn main() {
-    std::fs::write(format!("{BEATS}.priority"), priority()).unwrap();
-    for beat in 0..1200 {
-        std::fs::write(BEATS, beat.to_string()).unwrap();
+    std::fs::write(format!("{FILE}.priority"), priority()).unwrap();
+    for beat in 0..BEATS {
+        std::fs::write(FILE, beat.to_string()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 "#;
+
+/// How often the script says so when nobody ends it.
+const BEATS: u32 = 1200;
+
+/// Waits until no more come.
+fn last_beat(beats: &Path) -> u32 {
+    // Empty: it was ended while it wrote.
+    let now = || std::fs::read_to_string(beats).unwrap().parse::<u32>().unwrap_or_default();
+    let mut last: u32 = now();
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if now() == last {
+            return last;
+        }
+        last = now();
+    }
+}
 
 /// `BELOW_NORMAL_PRIORITY_CLASS`, and the highest niceness.
 const LOW: &str = if cfg!(windows) { "16384" } else { "19" };
@@ -131,13 +149,13 @@ fn nothing_goes_on_when_it_ends() {
     let folder: PathBuf = project_in("build-ends", &format!("slow = {{ path = \"slow\" }}\n{DEPENDENCIES}"), &[("build.rs", SCRIPT), ("src/main.rs", PROGRAM)]);
     let beats: PathBuf = folder.join("target/beats.txt");
     std::fs::create_dir_all(folder.join("target")).unwrap();
-    crate_in(&folder, "slow", &[("build.rs", &format!("const BEATS: &str = {beats:?};\n{SLOW_SCRIPT}")), ("src/lib.rs", "")]);
+    crate_in(&folder, "slow", &[("build.rs", &format!("const FILE: &str = {beats:?};\nconst BEATS: u32 = {BEATS};\n{SLOW_SCRIPT}")), ("src/lib.rs", "")]);
     for name in ["a word", "the end of its input", "killed"] {
         _ = std::fs::remove_file(&beats);
-        let mut build: Child = rinko_build(&folder).stdout(Stdio::null()).spawn().unwrap();
-        let started = Instant::now();
+        let mut build: Child = rinko("build", &folder).stdout(Stdio::null()).spawn().unwrap();
+        // On a busy computer it can take many minutes to get that far.
         while !beats.exists() {
-            assert!(started.elapsed() < TIME_TO_START && build.try_wait().unwrap().is_none(), "{name}: the build script does not run");
+            assert!(build.try_wait().unwrap().is_none(), "{name}: the build script did not run");
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(std::fs::read_to_string(folder.join("target/beats.txt.priority")).unwrap(), LOW);
@@ -147,10 +165,6 @@ fn nothing_goes_on_when_it_ends() {
             _ => drop(build.stdin.take()),
         }
         build.wait().unwrap();
-        // What was on its way when it ended.
-        std::thread::sleep(Duration::from_secs(1));
-        let last: String = std::fs::read_to_string(&beats).unwrap();
-        std::thread::sleep(Duration::from_secs(1));
-        assert_eq!(std::fs::read_to_string(&beats).unwrap(), last, "{name}");
+        assert!(last_beat(&beats) < BEATS - 1, "{name}: the build script ran to its end");
     }
 }

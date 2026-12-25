@@ -190,6 +190,36 @@ fn values_are_converted_between_two_frames() {
     assert_eq!(window.frame().0, Some(6));
 }
 
+/// A thread is in `main`, which has a value of a type that changed.
+#[test]
+#[cfg(windows)]
+fn a_change_does_not_go_in_while_a_thread_has_an_old_value() {
+    let (mut rinko, player) = Rinko::start();
+    let main: JoinHandle<i32> = thread::spawn(move || player.serve());
+    rinko.sends(1, vec![Asm::new().loop_until_stopped().end("main"), Asm::new().number(1).end("frame")]);
+    rinko.says(run("main"));
+    assert_eq!(rinko.hears(), applied(1));
+    let with_held = |number: u64, function: &str| ToPlayer::Change(Change { number, functions: vec![Asm::new().number(2).end("frame")], held: vec![crate::message::HeldValue { function: function.into(), why: "`main` runs".into() }], ..Change::default() });
+    // It can take a moment until `main` runs, so asked for until it does.
+    let mut number: u64 = 2;
+    let last: FromPlayer = loop {
+        rinko.says(with_held(number, "main"));
+        match rinko.hears() {
+            heard if heard == applied(number) && number < 1000 => number += 1,
+            heard => break heard,
+        }
+    };
+    assert_eq!(last, FromPlayer::ValuesLost { change: number, why: "`main` runs".into() });
+    rinko.says(with_held(1001, "frame"));
+    assert_eq!(rinko.hears(), applied(1001));
+
+    rinko.says(ToPlayer::Stop);
+    assert!(matches!(rinko.hears(), FromPlayer::Panicked(_)));
+    assert_eq!(rinko.hears(), FromPlayer::Finished { name: "main".into(), code: 101, panicked: true });
+    rinko.says(ToPlayer::Quit);
+    assert_eq!(main.join().unwrap(), 101);
+}
+
 /// `main` works before it opens its window, and a change goes in at once
 /// meanwhile: the first look between two frames says so. The change that was
 /// there before `main` ran is no news.

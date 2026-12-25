@@ -7,6 +7,7 @@ mod tests;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpStream};
+use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -16,9 +17,10 @@ use crate::encode::{read_frame, write_frame};
 use crate::handles::keep_own_pipes;
 use crate::loader::Program;
 use crate::message::{Asked, Change, FileText, FromPlayer, Panic, ToPlayer, WHERE, greeting};
+use crate::name::Name;
 use crate::stop::{PATIENCE, Why};
 use crate::turn;
-use crate::{panics, stop};
+use crate::{calls, panics, stop, threads};
 use test_runs::TestRuns;
 
 /// What rustc's own `main` ends with after a panic.
@@ -335,9 +337,17 @@ impl Player {
     fn apply(&self, mut change: Change) -> bool {
         let number: u64 = change.number;
         let convert: Vec<String> = mem::take(&mut change.convert);
+        let held_in: Vec<(Range<usize>, Name)> = calls::places_of(&mem::take(&mut change.held));
+        let is_free = || threads::other_thread_in(&held_in).map_or(Ok(()), |why| Err(why.to_string()));
+        if let Err(why) = is_free() {
+            self.tell(FromPlayer::ValuesLost { change: number, why });
+            return false;
+        }
         let why_not: Option<String> = self.program().apply(change).err();
         let is_in: bool = why_not.is_none();
-        self.tell(match self.convert(if is_in { &convert } else { &[] }) {
+        // A thread can have come there meanwhile.
+        let kept: Result<(), String> = if is_in { is_free().and_then(|()| self.convert(&convert)) } else { Ok(()) };
+        self.tell(match kept {
             Ok(()) => FromPlayer::Applied { change: number, why_not },
             Err(why) => FromPlayer::ValuesLost { change: number, why },
         });

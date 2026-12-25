@@ -120,7 +120,7 @@ impl Project {
         let new: Types<'static> = self.types();
         let statics: Vec<StaticId> = self.declared(|item| if let ModuleDef::Static(id) = item { Some(id.into()) } else { None });
         let plan = self.in_world(|world| {
-            let edit = Edit { world, before: &old, now: &new, live: &self.loaded.live, takers: &self.loaded.takers, held_before: &held_before, statics: &statics, boxed: &[], paths: &self.paths };
+            let edit = Edit { world, before: &old, now: &new, live: &self.loaded.live, takers: &self.loaded.takers, held_before: &held_before, statics: &statics, boxed: &[], holds: &[], paths: &self.paths };
             Plan::make(&edit)
         });
         let plan: Option<Plan> = plan.map_err(|why| why.to_string())?;
@@ -455,7 +455,7 @@ fn a_value_behind_a_dyn_is_a_reason_but_for_what_the_taker_holds() {
     let says = |of: Option<(Crate, String)>, by: Crate, name: &str| {
         project.in_world(|world| {
             let boxed = Boxed { ty: old[name].definition.ty, of, by: Some(by) };
-            let edit = Edit { world, before: &old, now: &new, live: &project.loaded.live, takers: &project.loaded.takers, held_before: &FxHashSet::default(), statics: &[], boxed: &[&boxed], paths: &project.paths };
+            let edit = Edit { world, before: &old, now: &new, live: &project.loaded.live, takers: &project.loaded.takers, held_before: &FxHashSet::default(), statics: &[], boxed: &[&boxed], holds: &[], paths: &project.paths };
             Plan::make(&edit).err().map(|why| why.to_string())
         })
     };

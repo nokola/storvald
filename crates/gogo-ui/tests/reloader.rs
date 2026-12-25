@@ -456,9 +456,11 @@ fn a_box_is_found_where_it_was_written() {
     let words: Vec<_> = page.node_ids().filter(|node| page.str(page.nodes[node.index()].name).ends_with("/word")).map(place).collect();
     // The template's, and one a row.
     assert_eq!(words, vec![Some((None, 8)); 4]);
+    let shown = page.node_ids().filter(|node| page.str(page.nodes[node.index()].name).ends_with("/word") && !page.is_in_template(*node));
+    assert_eq!(shown.count(), 3);
 
     // The page shows the last good text, and the file has other lines.
-    assert!(reload.is_written_so(&page, &written));
+    assert!(reload.is_written_so(&page, &written) && reload.shows_its_files(&page));
     kit.edit("page.gogo", "    Column col {", "\n\n    Colum col {");
-    assert!(reload.written(&page).is_none());
+    assert!(reload.written(&page).is_none() && !reload.shows_its_files(&page));
 }

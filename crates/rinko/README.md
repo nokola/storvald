@@ -15,7 +15,7 @@ It needs Rust. It is in development: whole projects have run live on Windows so 
 Runs your project, and puts each save into it:
 
 - **Functions and types**: at once.
-- **A struct's fields**: each value keeps the fields whose names stay. New ones get `Default::default()`. Without that, the program starts again.
+- **A struct's fields**: each value keeps the fields whose names stay. New ones get `Default::default()`. Without that, or while a thread has such a value, the program starts again.
 - **A `.gogo` page of a TurboDot program**: what was typed, the scroll places and the rows stay in boxes that keep their names. In Storvald the page changes as you type.
 - **`main` before its loop, a `static`'s first value**: at the next start.
 - **`Cargo.toml`, a `build.rs`**: cargo runs while the program goes on. A package of your own joins it. For another version of a dependency, or other features, the program starts again.

@@ -29,7 +29,10 @@ What changed in Storvald for the people who use it, newest first.
   in the pane runs the project's tests too, and after each save those that
   reach what changed.
 - **Pick** in the **Run live** tab: click a box of your running app, and its
-  line in the `.gogo` file opens beside the app. Or hold Ctrl and click.
+  line in the `.gogo` file opens beside the app. Or hold Ctrl and click, unless
+  you clicked in the app last: then Ctrl is the app's own key. The other way too:
+  put the caret on a line of a `.gogo` file, and its boxes are outlined in your
+  running app.
 - **Claude can use your running app**: it reads the open page, presses, types
   and takes a picture, without a build.
 - **Copy** beside a project's folder puts its path on the clipboard.

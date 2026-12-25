@@ -7,7 +7,7 @@
 use std::io::{Error, ErrorKind, Read, Write};
 use std::sync::Arc;
 
-use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, LineAt, Link, LinkKind, NamedTest, Panic, Target, TestRun, ToPlayer, Unwind};
+use crate::message::{Asked, AtPanic, Change, Copied, Data, DataKind, DropAtPanic, FileText, FromPlayer, Function, HeldValue, LineAt, Link, LinkKind, NamedTest, Panic, Target, TestRun, ToPlayer, Unwind};
 use crate::name::{Name, NameMap};
 use crate::part::Part;
 
@@ -282,7 +282,8 @@ macro_rules! encoded_structs {
 }
 
 encoded_structs! {
-    Change { number, functions, data, convert, allocator }
+    Change { number, functions, data, convert, held, allocator }
+    HeldValue { function, why }
     Function { name, code, links, libraries, unwind, at_panic, file, lines, copied }
     LineAt { from, within, line }
     Copied { name, file, called_at }
@@ -348,6 +349,7 @@ mod tests {
             ],
             data: vec![Data { name: "TITLE".into(), kind: DataKind::Static, bytes: vec![0; 16].into(), align: 8, links: vec![Link { kind: LinkKind::Absolute64, add: i64::MIN, ..link }], init: Some("init of TITLE".into()) }],
             convert: vec!["run app::convert".into()],
+            held: vec![HeldValue { function: "app::work".into(), why: "a thread is in it".into() }],
             allocator: Some("allocator COUNTING".into()),
         })
     }

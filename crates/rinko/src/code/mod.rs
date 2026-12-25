@@ -101,8 +101,12 @@ pub struct Made<'db> {
     pub needs: Vec<Need<'db>>,
     pub foreign: Vec<Foreign>,
     pub boxed: Vec<Boxed<'db>>,
+    /// The types of its values that name a type of the project.
+    pub holds: Vec<Ty<'db>>,
     /// The functions whose code is in it too: an edit of one changes it.
     pub copied: Vec<Instance<'db>>,
+    /// None is in it, because there is no code for something in one of them.
+    pub is_alone: bool,
     /// See `Lines::starts`.
     pub starts: Vec<Option<StartLine>>,
 }
@@ -140,7 +144,7 @@ pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, 
     match make_steps(world, target, bodies, instance, &short.steps) {
         // Something in a function that was copied in. Alone it is only refused
         // when it is called.
-        Err(_) if !short.copied.is_empty() => alone(),
+        Err(_) if !short.copied.is_empty() => Ok(Made { is_alone: true, ..alone()? }),
         made => Ok(Made { copied: short.copied.clone(), ..made? }),
     }
 }
@@ -149,7 +153,7 @@ pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, 
 /// type, so its callers need not know.
 pub fn make_refused<'db>(world: &World<'db>, target: &Target, instance: Instance<'db>, why: &Refusal) -> Result<Made<'db>, Refusal> {
     let place: String = world.location(&instance, why.span).map(|at| format!(" ({}:{}:{})", at.file, at.line, at.column)).unwrap_or_default();
-    let text: String = format!("`{}`: {why}{place}", world.name(&instance));
+    let text: String = format!("`{}`: {why}{place}", world.shown_name(&instance));
     let signature: Signature<'db> = world.signature(&instance)?;
     let types = std::iter::once(signature.returns).chain(signature.params.iter().copied());
     let steps = Steps {
@@ -243,5 +247,11 @@ fn make_steps<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>
     let starts: Vec<Option<StartLine>> = std::mem::take(&mut lines.starts);
     bcx.finalize(target.config);
     let function: Function = finish::finish(target, &mut context, world.name(&instance), cleanups.drops, lines)?;
-    Ok(Made { function, data: links.data, needs: links.needs, foreign: links.foreign, boxed: links.boxed, copied: Vec::new(), starts })
+    let mut holds: Vec<Ty<'db>> = Vec::new();
+    for local in &steps.locals {
+        if !holds.contains(&local.ty) && world.names_live_type(local.ty) {
+            holds.push(local.ty);
+        }
+    }
+    Ok(Made { function, data: links.data, needs: links.needs, foreign: links.foreign, boxed: links.boxed, holds, copied: Vec::new(), is_alone: false, starts })
 }

@@ -6,8 +6,8 @@ use hir_def::nameres::crate_def_map;
 use hir_expand::{ErasedAstId, HirFileId, InFile};
 use ide_db::RootDatabase;
 use span::{AstIdMap, AstIdNode, ErasedFileAstId};
-use syntax::ast::{self, AstNode};
-use syntax::{SourceFile, SyntaxNode};
+use syntax::ast::{self, AstNode, HasAttrs, HasName};
+use syntax::{SourceFile, SyntaxKind, SyntaxNode};
 use vfs::FileId;
 
 use super::super::change::{self, Block};
@@ -69,11 +69,32 @@ impl<'db> Places<'db> {
     pub(super) fn names_in_trait(&self, of: &Block) -> Option<Vec<String>> {
         let Block::Impl(of) = of else { return None };
         let of: hir::Trait = self.semantics.to_impl_def(of)?.trait_(self.semantics.db)?;
-        let functions = of.items(self.semantics.db).into_iter().filter_map(|item| if let hir::AssocItem::Function(one) = item { Some(one) } else { None });
-        Some(functions.map(|one| one.name(self.semantics.db).as_str().to_string()).collect())
+        Some(functions_of(self.semantics.db, of))
     }
 
-    /// Whether an attribute of the type is a macro.
+    /// All functions of the traits that a type has by macros in its `#[derive]`s.
+    /// `None`: they give it more than traits.
+    ///
+    /// The code itself has to do with the type (`written_for`).
+    pub(super) fn names_by_macros(&self, ty: &ast::Adt) -> Option<Vec<String>> {
+        let mut names: Vec<String> = Vec::new();
+        let metas = ty.attrs().filter(|attr| attr.simple_name().is_some_and(|name| name == "derive")).filter_map(|attr| attr.meta());
+        for written in metas.filter_map(|meta| self.semantics.expand_derive_macro(&meta)).flatten().flatten() {
+            let is_part_of_other = |item: &ast::Item| item.syntax().ancestors().skip(1).any(|around| matches!(around.kind(), SyntaxKind::FN | SyntaxKind::IMPL));
+            for item in written.value.descendants().filter_map(ast::Item::cast).filter(|item| !is_part_of_other(item)) {
+                match item {
+                    ast::Item::Impl(of) if of.trait_().is_some() => names.extend(self.names_in_trait(&Block::Impl(of))?),
+                    // `const _: () = { impl … }`
+                    ast::Item::Const(of) if of.name().is_none() => {}
+                    ast::Item::Use(_) | ast::Item::ExternCrate(_) => {}
+                    _ => return None,
+                }
+            }
+        }
+        Some(names)
+    }
+
+    /// Whether an attribute of the type is a macro, and none of a `#[derive]`.
     pub(super) fn has_macro(&self, ty: &ast::Adt) -> bool {
         self.files.iter().any(|file| match file {
             HirFileId::FileId(_) => self.semantics.expand_attr_macro(&ast::Item::from(ty.clone())).is_some(),
@@ -81,4 +102,10 @@ impl<'db> Places<'db> {
             HirFileId::MacroFile(_) => change::has_macro(ty.syntax()),
         })
     }
+}
+
+/// The names of all functions of a trait.
+pub(super) fn functions_of(db: &RootDatabase, of: hir::Trait) -> Vec<String> {
+    let functions = of.items(db).into_iter().filter_map(|item| if let hir::AssocItem::Function(one) = item { Some(one) } else { None });
+    functions.map(|one| one.name(db).as_str().to_string()).collect()
 }

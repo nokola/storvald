@@ -1,15 +1,17 @@
-//! What of the project's types the code depends on that is made now.
+//! What of the project's types and traits the code depends on that is made now.
 //!
 //! Code reads a field at its offset, makes room for a value, drops what is in
 //! it: another field changes all of that. So whatever `World` answers about
-//! the insides of a type, it notes the type.
+//! the insides of a type, it notes the type. The same for a trait, and where its
+//! functions are in the table of a `dyn` value.
 
 use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::sync::Arc;
 
-use hir_def::{AdtId, HasModule, Lookup};
+use hir_def::{AdtId, HasModule, Lookup, TraitId};
 use hir_expand::{ErasedAstId, HirFileId, MacroCallKind};
+use hir_ty::all_super_traits;
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashSet;
 
@@ -22,6 +24,7 @@ pub type Inside = Arc<[AdtId]>;
 #[derive(Default)]
 pub struct Noted {
     types: RefCell<FxHashSet<AdtId>>,
+    traits: RefCell<FxHashSet<TraitId>>,
     /// The last list that was noted. Most are asked for many times in a row.
     last: Cell<Option<*const [AdtId]>>,
 }
@@ -33,6 +36,12 @@ impl World<'_> {
         }
     }
 
+    /// The trait, and all whose functions are in its table too.
+    pub(super) fn note_table(&self, of: TraitId) {
+        let traits = all_super_traits(self.db, of).iter().copied().filter(|id| self.is_live(id.krate(self.db)));
+        self.noted.traits.borrow_mut().extend(traits);
+    }
+
     pub(super) fn note_all(&self, inside: &Inside) {
         let list: *const [AdtId] = Arc::as_ptr(inside);
         if !inside.is_empty() && !self.noted.last.replace(Some(list)).is_some_and(|last| ptr::eq(last, list)) {
@@ -40,15 +49,16 @@ impl World<'_> {
         }
     }
 
-    /// Runs `work`. Also returns where the types are written that it asked
-    /// about: those of `work` inside of another `work` are not among them.
+    /// Runs `work`. Also returns where the types and traits are written that it
+    /// asked about: those of `work` inside of another `work` are not among them.
     pub fn noting<T>(&self, work: impl FnOnce() -> T) -> (T, FxHashSet<ErasedAstId>) {
-        let before: FxHashSet<AdtId> = self.noted.types.take();
+        let before: (FxHashSet<AdtId>, FxHashSet<TraitId>) = (self.noted.types.take(), self.noted.traits.take());
         self.noted.last.take();
         let done: T = work();
-        let types: FxHashSet<AdtId> = self.noted.types.replace(before);
+        let types: FxHashSet<AdtId> = self.noted.types.replace(before.0);
+        let traits: FxHashSet<TraitId> = self.noted.traits.replace(before.1);
         self.noted.last.take();
-        let sources = types.into_iter().map(|id| source_of(self.db, id));
+        let sources = types.into_iter().map(|id| source_of(self.db, id)).chain(traits.into_iter().map(|id| id.lookup(self.db).id.map(|id| id.erase())));
         (done, sources.flat_map(|source| written_for(self.db, source.file_id).chain([source])).collect())
     }
 }

@@ -1033,6 +1033,13 @@ impl Reloader {
         self.live.as_ref()?.written(page)
     }
 
+    /// Whether the page's files say what it shows. Not while one of them has a
+    /// mistake: the page keeps their last good text, whose lines are others.
+    #[cfg(feature = "hot-reload")]
+    pub fn shows_its_files(&self, page: &Page) -> bool {
+        self.live.as_ref().is_some_and(|live| live.shows_its_files(page))
+    }
+
     /// Whether `written` is what this page shows now.
     #[cfg(feature = "hot-reload")]
     pub fn is_written_so(&self, page: &Page, written: &WrittenPage) -> bool {
@@ -1416,11 +1423,15 @@ mod live {
             page.follows = Follows { file: at as u32 + 1, text: stamp, seen: self.count(), ..Follows::default() };
         }
 
+        pub(super) fn shows_its_files(&self, page: &Page) -> bool {
+            (page.follows.file as usize).checked_sub(1).is_some_and(|at| self.stamp_now(at) == Some(page.follows.text))
+        }
+
         pub(super) fn written(&self, page: &Page) -> Option<WrittenPage> {
-            let at: usize = (page.follows.file as usize).checked_sub(1)?;
-            if self.stamp_now(at) != Some(page.follows.text) {
+            if !self.shows_its_files(page) {
                 return None;
             }
+            let at: usize = (page.follows.file as usize).checked_sub(1)?;
             let file: &File = &self.files[at];
             let text: String = self.sources.read(&file.name)?;
             let loader = |rel: &str| self.sources.read(rel);

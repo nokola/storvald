@@ -262,6 +262,20 @@ fn edits_of_random_programs_give_the_code_of_a_new_start() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when rust-analyzer panics in its search for the mistake.
+#[test]
+fn a_type_that_is_not_known_is_a_mistake() {
+    let program = |ty: &str| format!("fn main() {{\n    let all = Vec{ty}::new();\n    println!(\"{{}}\", all.first().map_or(0, |one| one.len()));\n}}\n");
+    let folder: PathBuf = folder_with("reach-unknown", &program("::<String>"));
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    let update: Update = edited.set(&[(path.clone(), program(""))]);
+    assert!(update.mistakes.iter().any(|one| one.line == 3 && one.text.starts_with("type annotations needed")), "{:#?}", update.mistakes);
+    assert!(edited.set(&[(path, program("::<&str>"))]).mistakes.is_empty());
+    edited.compare("the type is known again");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// rust-analyzer finds nothing wrong with it, and no code calls `double` by its
 /// name.
 #[test]
@@ -306,6 +320,199 @@ fn what_came_back_as_something_else_is_made_again() {
         let mended: Update = edited.set_files(&[file("rows.rs", Some(text)), file("main.rs", Some(program.replace("= 3", &format!("= {}", number + 4))))]);
         assert!(mended.mistakes.is_empty(), "{number}: {:#?}", mended.mistakes);
         edited.compare(&format!("mistake {number} is mended"));
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Functions that no edit has to do with, and the start of a sum with a call of
+/// each.
+fn forty_functions() -> (String, String) {
+    let one = |number: u32| (format!("#[inline(never)]\nfn other_{number}(x: u32) -> u32 {{\n    std::hint::black_box(x) + {number}\n}}\n"), format!("other_{number}(1) + "));
+    (0..40).map(one).unzip()
+}
+
+/// Red when another function in a trait has all made again, or when code calls
+/// what was at a place in the trait's table before.
+#[test]
+fn another_function_in_a_trait_gives_the_code_of_a_new_start() {
+    let (count, calls): (String, String) = forty_functions();
+    let program: String = format!(
+        "{count}
+trait Named {{
+    // first
+
+    fn name(&self) -> String;
+}}
+trait Shape: std::fmt::Debug + Named {{
+    fn area(&self) -> u32;
+    // more
+
+    fn twice(&self) -> u32 {{
+        self.area() * 2
+    }}
+}}
+#[derive(Debug)]
+struct Row(u32);
+impl Named for Row {{ fn name(&self) -> String {{ \"row\".to_string() }} }}
+impl Shape for Row {{ fn area(&self) -> u32 {{ self.0 }} }}
+#[inline(never)]
+fn through(shape: &dyn Shape) -> u32 {{ shape.twice() + shape.area() }}
+#[inline(never)]
+fn named(of: &dyn Named) -> String {{ of.name() }}
+fn plain(shape: &impl Shape) -> u32 {{ shape.twice() }}
+fn main() {{
+    let row = std::hint::black_box(Row(3));
+    println!(\"{{}} {{row:?}} {{}}\", named(&row as &dyn Shape), {calls}through(&row) + plain(&row));
+}}
+"
+    );
+    let folder: PathBuf = folder_with("reach-trait", &program);
+    let mut edited = Edited::open(&folder);
+    let edits: [(&str, &str); 7] = [
+        ("// first", "fn first(&self) -> u32 { 1 }"),
+        ("// more", "fn more(&self, by: u32) -> u32 { by + 1 }"),
+        ("shape.twice() + ", "shape.twice() + shape.more(2) + "),
+        ("area(", "area_by(3, "),
+        ("fn area_by(3, &self", "fn area_by(&self, by: u32"),
+        ("fn first(&self) -> u32 { 1 }", "// first"),
+        ("-> u32 { self.0 }", "-> u32 { self.0 + by } fn twice(&self) -> u32 { 7 }"),
+    ];
+    for (old, new) in edits {
+        let (path, text): (PathBuf, String) = edited.texts.iter().find(|(path, _)| path.ends_with("main.rs")).unwrap().clone();
+        let update: Update = edited.set(&[(path, text.replace(old, new))]);
+        // Between two of them the program does not compile.
+        if new != "area_by(3, " {
+            assert!(update.mistakes.is_empty(), "{new}: {:#?}", update.mistakes);
+            edited.compare(new);
+        }
+        assert!(update.made_count < 40, "{new}: {} made", update.made_count);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when code goes on with a type that a `use` does not bring any more, or
+/// when another one has all made again.
+#[test]
+fn a_type_from_another_module_gives_the_code_of_a_new_start() {
+    let (count, calls): (String, String) = forty_functions();
+    // In a file of their own: where a type of `a` is gone, all bodies are made
+    // again of a file that had it from there.
+    let (others, calls): (String, String) = (count.replace("fn other_", "pub fn other_"), calls.replace("other_", "others::other_"));
+    let program: String = format!(
+        "mod a;
+mod b;
+mod others;
+mod c {{
+    pub fn made() -> super::Row {{ Default::default() }}
+}}
+use a::Row;
+struct Page {{ row: Row, wide: u32 }}
+fn wide_of(page: &Page) -> u32 {{ page.wide }}
+fn sum_of(row: &Row) -> u32 {{ row.sum() }}
+fn main() {{
+    let page = std::hint::black_box(Page {{ row: c::made(), wide: 3 }});
+    println!(\"{{}} {{:?}}\", {calls}wide_of(&page) + sum_of(&page.row), page.row);
+}}
+"
+    );
+    let first: &str = "#[derive(Debug, Default)]\npub struct Row {\n    pub one: u8,\n}\n\nimpl Row {\n    pub fn sum(&self) -> u32 {\n        u32::from(self.one)\n    }\n}\n";
+    let second: &str = "#[derive(Debug, Default)]\npub struct Row {\n    pub two: u64,\n    pub one: u32,\n}\n\nimpl Row {\n    pub fn sum(&self) -> u32 {\n        self.one + 1\n    }\n}\n";
+    let folder: PathBuf = folder_with("reach-moved", &program);
+    std::fs::write(folder.join("src/others.rs"), others).unwrap();
+    std::fs::write(folder.join("src/a.rs"), first).unwrap();
+    std::fs::write(folder.join("src/b.rs"), second).unwrap();
+    let mut edited = Edited::open(&folder);
+    let from_b: String = program.replace("use a::Row", "use b::Row");
+    let edits: [(&str, [(&str, &str); 3]); 3] = [
+        ("another", [("main.rs", &from_b), ("a.rs", first), ("b.rs", second)]),
+        ("the first again", [("main.rs", &program), ("a.rs", first), ("b.rs", second)]),
+        ("one that moved", [("main.rs", &from_b), ("a.rs", ""), ("b.rs", first)]),
+    ];
+    for (what, files) in edits {
+        let path = |name: &str| edited.texts.iter().find(|(path, _)| path.ends_with(name)).unwrap().0.clone();
+        let files: Vec<(PathBuf, String)> = files.iter().map(|(name, text)| (path(name), text.to_string())).collect();
+        let update: Update = edited.set(&files);
+        assert!(update.mistakes.is_empty(), "{what}: {:#?}", update.mistakes);
+        assert!(update.made_count < 40, "{what}: {} made", update.made_count);
+        edited.compare(what);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when code calls what a type had by a `#[derive]` and has no more, or when
+/// one more has all made again.
+#[test]
+fn another_derive_gives_the_code_of_a_new_start() {
+    let program = |derives: &str, more: &str, body: &str| {
+        let (count, calls): (String, String) = forty_functions();
+        // What is below an edit has another line in it for a new start.
+        format!("{count}\nfn rows() -> Vec<Row> {{\n    vec![Row {{ a: 1 }}, Row {{ a: 2 }}]\n}}\n\nfn main() {{\n    let rows = rows();\n    let row = &rows[0];\n    {body}\n    println!(\"{{}}\", {calls}rows.len() as u32 + row.a);\n}}\n\n#[derive({derives})]\nstruct Row {{\n    a: u32,\n}}\n{more}")
+    };
+    let folder: PathBuf = folder_with("reach-derive", &program("Clone", "", "std::hint::black_box(rows.clone());"));
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    let by_hand: &str = "impl std::fmt::Debug for Row {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.write_str(\"row\")\n    }\n}\n";
+    let (copied, shown, compared) = ("std::hint::black_box(rows.clone());", "println!(\"{rows:?} {:?}\", Some(&row));", "std::hint::black_box((rows.clone() == rows, std::rc::Rc::new(*row) == std::rc::Rc::new(*row)));");
+    let edits: [(&str, &str, &str); 7] = [
+        ("Clone, Debug", "", copied),
+        ("Clone, Copy, Debug", "", copied),
+        ("Clone, Copy, Debug", "", shown),
+        ("PartialEq, Clone, Copy, Debug", "", compared),
+        ("PartialEq, Eq, Clone, Copy, Debug", "", compared),
+        ("Clone, Debug", "", shown),
+        ("Clone", by_hand, shown),
+    ];
+    for (derives, more, body) in edits {
+        let update: Update = edited.set(&[(path.clone(), program(derives, more, body))]);
+        assert!(update.mistakes.is_empty(), "{derives}: {:#?}", update.mistakes);
+        assert!(update.made_count < 40, "{derives}: {} made", update.made_count);
+        edited.compare(derives);
+    }
+    // Something that is gone and is still needed is a mistake, until it is back.
+    for shown in ["println!(\"{row:?}\");", "println!(\"{:?}\", *row);"] {
+        let update: Update = edited.set(&[(path.clone(), program("Clone", "", shown))]);
+        assert!(update.mistakes.iter().any(|one| one.text.contains("Debug>::fmt`: no code")), "{shown}: {:#?}", update.mistakes);
+        let mended: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
+        assert!(mended.mistakes.is_empty(), "{shown}: {:#?}", mended.mistakes);
+        edited.compare(shown);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when a function that a macro wrote for a type keeps the fields that the type
+/// had, or when an edit of such a type has all made again.
+#[test]
+fn what_a_derive_wrote_follows_its_type() {
+    let program = |before: &str, fields: &str, more: &str| {
+        let others: String = (0..40).map(|number| format!("#[inline(never)]\nfn other_{number}(x: u32) -> u32 {{\n    std::hint::black_box(x) + {number}\n}}\n")).collect();
+        let calls: String = (0..40).map(|number| format!("other_{number}(1) + ")).collect();
+        format!("use names::Names;\n\npub trait Named {{\n    fn place(name: &str) -> usize;\n    fn twice(name: &str) -> usize {{\n        Self::place(name) * 2\n    }}\n}}\n\npub trait Find {{\n    type Found;\n    fn find(&self, name: &str) -> Self::Found;\n}}\n\n#[inline(never)]\npub fn found<F: Find>(by: F, name: &str) -> F::Found {{\n    by.find(name)\n}}\n\n{others}\nfn main() {{\n    let name = std::env::args().next().unwrap();\n    println!(\"{{}}\", {calls}1 + (Row::place(&name) + Row::twice(&name)) as u32);\n}}\n\n{before}\nstruct Row {{\n    {fields}\n}}\n{more}")
+    };
+    let folder: PathBuf = folder_with("reach-names", &program("#[derive(Names)]", "a: u32,", ""));
+    std::fs::create_dir_all(folder.join("names/src")).unwrap();
+    std::fs::write(folder.join("names/Cargo.toml"), "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n").unwrap();
+    std::fs::write(folder.join("names/src/lib.rs"), include_str!("tests/names.rs")).unwrap();
+    std::fs::write(folder.join("Cargo.toml"), std::fs::read_to_string(folder.join("Cargo.toml")).unwrap() + "[dependencies]\nnames = { path = \"names\" }\n").unwrap();
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts.iter().find(|(path, _)| path.ends_with("src/main.rs")).unwrap().0.clone();
+    let by_hand: &str = "impl Named for Row {\n    fn place(name: &str) -> usize {\n        name.len()\n    }\n}\n";
+    let edits: [(&str, &str, &str); 8] = [
+        ("#[derive(Names)]", "a: u32, b: u32,", ""),
+        ("#[derive(Names)]", "c: String, b: u32,", ""),
+        ("#[derive(Debug, Names)]", "c: String, b: u32,", ""),
+        ("#[derive(Debug, Names)]\n#[names(some)]", "c: String,", ""),
+        ("#[derive(Debug, Names)]\n#[names(others)]", "c: String,", "#[derive(Names)]\n#[names(some)]\nstruct Another {\n    d: u8,\n}\n"),
+        ("#[derive(Debug, Names)]\n#[names(others)]", "c: String,", "#[derive(Names)]\n#[names(some)]\nstruct Another {\n    d: u8, e: u8\n}\n"),
+        ("#[derive(Debug, Names)]\n#[names(others)]", "c: String,", ""),
+        ("", "a: u32,", by_hand),
+    ];
+    for (number, (before, fields, more)) in edits.into_iter().enumerate() {
+        let update: Update = edited.set(&[(path.clone(), program(before, fields, more))]);
+        assert!(update.mistakes.is_empty(), "edit {number}: {:#?}", update.mistakes);
+        println!("edit {number}: {} made", update.made_count);
+        edited.compare(&format!("edit {number}"));
+        // A word more or less before the type, or none at all, can make it anything.
+        assert!(update.made_count < 40 || matches!(number, 3 | 6 | 7), "edit {number}: {} made", update.made_count);
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }

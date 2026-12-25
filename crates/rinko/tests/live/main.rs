@@ -9,6 +9,7 @@ mod copied;
 mod crates;
 mod edits;
 mod files;
+mod gone;
 mod left_out;
 mod libraries;
 mod many;
@@ -18,6 +19,7 @@ mod start;
 mod starts_itself;
 mod statics;
 mod texts;
+mod threads;
 mod values;
 
 use std::path::{Path, PathBuf};

@@ -171,7 +171,7 @@ const NEW_CODE: Applied = Applied { has_new_code: true, shall_quit: false };
 
 /// `values::take_change`, for a program without hooks.
 fn take_change(program: &mut Program<LiveApp>, apply: impl FnOnce() -> Applied) -> bool {
-    super::values::take_change(program, &mut LiveHooks::none(), apply)
+    super::values::take_change(program, &mut LiveHooks::none(), apply).shall_quit
 }
 
 /// While a change goes in: the pages of type `Old` have the code of `New` from

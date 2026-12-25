@@ -42,6 +42,26 @@ fn main() {
     says("divide", |n| println!("{}", 1 / (n - 5)));
     says("shift", |n| println!("{}", 1u32 << (n * 8)));
     says("negate", |n| println!("{}", -(i32::MIN + n as i32 - 5)));
+    says("a sum put into a local", |n| {
+        let mut left = n;
+        left = left - 6;
+        println!("{left}");
+    });
+    says("a product put into a field", |n| {
+        let mut both = (n, n);
+        both.1 = both.0 * u32::MAX;
+        println!("{both:?}");
+    });
+    says("a division put into an item", |n| {
+        let mut list = [1, 2];
+        list[n as usize - 5] = 3 / (n - 5);
+        println!("{list:?}");
+    });
+    says("a negated number put into a local", |n| {
+        let mut number = i32::MIN + n as i32;
+        number = -(number - 5);
+        println!("{number}");
+    });
     says("slice", |n| println!("{:?}", &[1, 2, 3][n as usize..]));
     says("slice of text", |n| println!("{}", &"añb"[n as usize - 3..]));
     says("slice in a macro", |n| println!("{}", first_of!([1, 2, 3], n as usize)));

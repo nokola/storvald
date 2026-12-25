@@ -411,13 +411,31 @@ fn the_app_template_changes_while_it_runs() {
     // it ran.
     press(&mut app.drawn.program, LIVE.pick);
     app.point_near_middle(0.0, 18.0);
-    app.wait(TIME_TO_CHANGE, |app| (Epx(20.0)..Epx(120.0)).contains(&live_rect(&app.drawn.program, LIVE.under_mouse).w));
+    let as_a_button = |rect: &RectEpx| (Epx(20.0)..Epx(120.0)).contains(&rect.w);
+    app.wait(TIME_TO_CHANGE, |app| outline(&app.drawn.program, false).as_ref().is_some_and(as_a_button));
     app.picture("pick", &forgotten);
     app.press_near_middle(0.0, 18.0);
     let page: String = std::fs::read_to_string(app.folder.join("ui/home_page.gogo")).expect("the file is there");
     let line: usize = page.find("Button forget").expect("it was saved");
     app.wait(TIME_TO_CHANGE, |live| caret_in(&live.drawn.program, "ui/home_page.gogo") == Some(SourceByte(line)));
+
+    // The file made the program's pane narrower, and the outline went with the
+    // button to its new middle.
+    let in_the_middle = |app: &mut LiveTemplate| {
+        app.wait(TIME_TO_CHANGE, |app| {
+            let width: Epx = live_rect(&app.drawn.program, LIVE.app).w;
+            let is_there = |rect: &RectEpx| as_a_button(rect) && (rect.center().x - width / 2.0).abs() < Epx(2.0);
+            width < Epx(500.0) && outline(&app.drawn.program, true).as_ref().is_some_and(is_there)
+        });
+        outline(&app.drawn.program, true).expect("waited for").y
+    };
+    let forget: Epx = in_the_middle(&mut app);
     app.picture("picked", &forgotten);
+
+    // The caret in the next line outlines the button of that one.
+    app.drawn.program.key(Key::Down, Mods::NONE);
+    app.wait(TIME_TO_CHANGE, |app| outline(&app.drawn.program, true).is_some_and(|rect| rect.y > forget));
+    in_the_middle(&mut app);
 }
 
 /// Red when live code computes, lays out or hands on anything else than what

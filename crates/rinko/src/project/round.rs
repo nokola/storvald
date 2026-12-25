@@ -323,7 +323,7 @@ impl Making<'_> {
             let body = world.body_id(of.what);
             let is_live: bool = body.is_some_and(|body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
-            Failed { name: world.name(of).to_string(), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
+            Failed { name: world.shown_name(of), why, function: body.and_then(|body| world.function_of(body)), is_live, has_old: old.is_some(), id, read }
         };
         let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
         let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));
@@ -360,10 +360,12 @@ impl Making<'_> {
             function,
             starts: made.starts.into_boxed_slice(),
             boxed: made.boxed.into_iter().map(made::kept_boxed).collect(),
+            holds: made::kept_types(made.holds),
             lacks: lacks.into(),
             data,
             is_old: false,
             is_refused: failed.is_some(),
+            is_alone: made.is_alone,
             has_mistake: failed.is_some_and(|failed| failed.why.is_mistake),
         };
         let same: Option<&Piece> = self.made.piece(id).filter(|old| old.digest == piece.digest);

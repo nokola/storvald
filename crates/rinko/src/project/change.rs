@@ -4,13 +4,14 @@
 //! and nothing else, as no other function's code depends on it. A function
 //! that is new, gone, or called in another way, and a constant with another
 //! value, reach the code that names them; another field reaches the code that
-//! has to do with its type; a static that starts with another value reaches
-//! what gets its own value from it; a new module reaches the code that names it
-//! (`reach`). Any other edit (a macro, another function of a trait) can reach
-//! anything.
+//! has to do with its type; another `#[derive]` reaches what calls its functions
+//! for the type; a static that starts with another value reaches what gets its
+//! own value from it; a new module reaches the code that names it (`reach`). Any
+//! other edit (a macro, another function of a trait) can reach anything.
 
 mod differences;
 mod hashes;
+mod heads;
 mod imports;
 mod outside;
 mod parts;
@@ -23,14 +24,14 @@ use std::hash::{Hash, Hasher};
 
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use span::{AstIdMap, Edition, ErasedFileAstId};
-use syntax::ast::{self, AstNode, HasName};
-use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
+use syntax::ast::{self, AstNode, HasName, HasVisibility};
+use syntax::{NodeOrToken, SmolStr, SourceFile, SyntaxKind, SyntaxNode, WalkEvent};
 
 use hashes::{Declared, declared_in, hash_around, hash_of, hash_text, hash_token, hash_tokens};
 use imports::imported;
-use parts::{Part, has_global_items, has_known_attributes, gives_more, is_in_impl_of_trait, is_only_named, is_test, reaches_out, tokens_that_decide};
+use parts::{Part, derived, functions_of_derive, has_global_items, has_known_attributes, gives_more, is_in_trait, is_of_trait, is_only_named, is_plain_attribute, is_test, is_unknown_attribute, reaches_out, tokens_that_decide, unknown_attributes};
 
-pub use imports::{Taken, has_star, taken};
+pub use imports::{Taken, has_star, paths_with_star, taken};
 pub use outside::{NamesFromOutside, SearchFor};
 pub use parts::{Block, Parts, has_macro, names_outside, plain};
 pub use users::{User, aliases_of, users_of, users_of_static, users_of_type};
@@ -57,6 +58,7 @@ pub struct Digest {
     names_outside: FxHashSet<String>,
     /// By place in `Parts::types`.
     types: Vec<TypeDigest>,
+    aliases: Vec<AliasDigest>,
     pub has_tests: bool,
 }
 
@@ -69,6 +71,9 @@ struct Import {
     around: u64,
     /// Of a `#[cfg]`.
     attributes: u64,
+    /// `pub use`, or one that a part of the program sees: others can take the name
+    /// from this module.
+    is_given_on: bool,
 }
 
 /// A module, without what of it is told apart.
@@ -110,14 +115,17 @@ struct Named {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FunctionDigest {
     key: Key,
-    /// `None`: it is a part of what is around the function.
+    /// All before the body, but for the names of its parameters, and whether there
+    /// is one. `None`: it is a part of what is around the function.
     head: Option<u64>,
     /// All of the head that decides which calls find it: not its other
     /// parameters, and not what it returns.
     found_by: u64,
-    /// An `impl` has it for a trait: nobody calls it by its place, but whatever
-    /// calls the trait's gets it.
+    /// A trait has it, or an `impl` for one: whatever calls the trait's function
+    /// can get it, and names no place.
     is_for_trait: bool,
+    /// The trait itself has it.
+    is_in_trait: bool,
     body: Option<u64>,
     /// Where in the function its body starts: a comment before it moves that,
     /// and with it the places that panics name.
@@ -154,22 +162,42 @@ struct BlockDigest {
     inside: u64,
     /// The type's name. Of a `trait`: its own.
     of: String,
-    /// The trait that the type gets. `None`: a `trait`, or an `impl` without.
+    /// The trait that the type gets, with its path. `None`: a `trait`, or an `impl`
+    /// without.
     given: Option<String>,
     /// Of an `impl`: whether a macro can make functions in it that have no name
     /// here.
     reaches_out: bool,
+    /// Of a `trait`: which functions a `dyn` value of it can be asked for, in
+    /// their order.
+    table: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TypeDigest {
     key: Key,
-    /// All but what is inside.
+    /// All but the other parts.
     head: u64,
-    /// Whether an attribute of it may be a macro, other than a `#[derive]`.
-    has_macro: bool,
+    visibility: u64,
+    /// Of those that change nothing but the functions that the type has by a
+    /// `#[derive]`, and what rust-analyzer calls them.
+    attributes: u64,
+    /// The names in each `#[derive]`.
+    derives: BTreeSet<String>,
+    /// See `unknown_attributes`.
+    unknown: BTreeSet<String>,
+    /// Whether something that it is in has such an attribute.
+    is_in_macro: bool,
     /// Of an enum: their names.
     variants: BTreeSet<String>,
+    /// Of what is inside, and of a `#[repr]`.
+    all: u64,
+}
+
+/// `type Rows = Vec<Row>;`
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AliasDigest {
+    key: Key,
     all: u64,
 }
 
@@ -184,6 +212,8 @@ pub struct These {
     pub statics: Vec<usize>,
     /// New `impl`s of a trait for a type that was there before.
     pub impls: Vec<usize>,
+    /// The traits, each with its path, that a type does not have any more.
+    pub lost_traits: BTreeSet<String>,
     /// What these names stand for: an edit of a function's body alone changes
     /// none.
     pub names: BTreeSet<String>,
@@ -195,22 +225,58 @@ pub struct These {
     /// Constants with another value, and `const fn`s that can return another.
     pub value_names: BTreeSet<String>,
     /// Names that a `use` brings now and did not before, or the other way
-    /// round: they stand for something else in this module alone. With the path
-    /// of each: `std::fmt::Write`.
-    pub imports: BTreeSet<(String, String)>,
-    /// Modules, types, traits and statics that are new or gone. Nothing outside of
-    /// a body has the name of one in this file, but what came or went with it.
+    /// round: they stand for something else in this module.
+    pub imports: BTreeSet<OtherImport>,
+    /// Modules, types, aliases, traits and statics that are new or gone, or that
+    /// others can take from here now and could not before.
     pub new_names: BTreeSet<String>,
+    /// Those of the names in `imports` and `new_names` that this file has outside of
+    /// bodies, and had before: see `These::of_heads`.
+    pub heads: BTreeSet<String>,
     /// Functions that a type has for a trait now and did not before, or the other
-    /// way round.
+    /// way round, or that have another head.
     pub trait_names: BTreeSet<String>,
+    /// Those of them that no type had at all, or that have another head: a call by
+    /// this name in a body can be one of them.
+    pub method_names: BTreeSet<String>,
+    /// Traits, by place in `Parts::blocks`, with something else in the tables of
+    /// their `dyn` values.
+    pub tables: Vec<usize>,
     /// These types have something else inside.
     pub types: Vec<usize>,
     /// The names of those types.
     pub type_names: BTreeSet<String>,
+    pub derives: Vec<OtherDerives>,
+    /// New ones with an attribute that is a macro, or a word for a `#[derive]`.
+    pub types_to_ask_for: Vec<usize>,
     /// Variants that an enum has now and did not have before, or the other way
     /// round: the enum's name, and its own.
     pub variants: BTreeSet<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OtherImport {
+    pub name: String,
+    /// `std::fmt::Write`
+    pub path: String,
+    /// See `Import`. `new_names` has the name too then.
+    pub is_given_on: bool,
+}
+
+/// A type with another `#[derive]`, or with one at another place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherDerives {
+    /// Its place in `Parts::types`.
+    pub at: usize,
+    /// The names of all functions that the type has by a `#[derive]` of rustc's, now
+    /// or before: rust-analyzer calls each of them something else now.
+    pub functions: BTreeSet<&'static str>,
+    /// Whether it is `Copy` or `Eq` now and was not before, or the other way
+    /// round. These have no function: any code that has to do with the type can
+    /// depend on them.
+    pub has_other_marker: bool,
+    /// It has a `#[derive]` that is a macro.
+    pub has_macro: bool,
 }
 
 impl Digest {
@@ -240,7 +306,9 @@ impl Digest {
             // That of a `use` is counted, and stands for nothing that code has.
             let id: Option<ErasedFileAstId> = ast::Item::cast(node.clone()).filter(|item| !matches!(item, ast::Item::Use(_))).map(|item| ids.ast_id(&item).erase());
             let Some(part) = Part::of(&node) else {
-                (node.kind(), id).hash(&mut within.rest);
+                if node.kind() != SyntaxKind::DOC_COMMENT {
+                    (node.kind(), id).hash(&mut within.rest);
+                }
                 within.reaches_out |= reaches_out(&node);
                 within.gives_more |= gives_more(&node);
                 continue;
@@ -248,7 +316,8 @@ impl Digest {
             if let Part::Use(of) = &part {
                 let around: u64 = hash_around(node.ancestors().skip(1));
                 let attributes: u64 = hash_of(|to| tokens_that_decide(of).for_each(|token| hash_token(&token, to)));
-                let of_tree = |(name, path): (String, String)| Import { name, path, around, attributes };
+                let is_given_on: bool = of.visibility().is_some();
+                let of_tree = |(name, path): (String, String)| Import { name, path, around, attributes, is_given_on };
                 digest.imports.extend(of.use_tree().into_iter().flat_map(|tree| imported(&tree, "")).map(of_tree));
                 walk.skip_subtree();
                 continue;
@@ -272,12 +341,16 @@ impl Digest {
                     digest.has_tests |= is_test(&function);
                     let one = FunctionDigest::of(&function, key, &mut within.rest);
                     within.reaches_out |= one.head.is_none();
+                    if one.is_in_trait {
+                        hash_table_part(&function, &mut within.table);
+                    }
                     digest.functions.push(one);
                 }
                 Part::Type(ty) => digest.types.push(TypeDigest::of(&ty, key)),
+                Part::Alias(_) => digest.aliases.push(AliasDigest { all: hash_of(|to| hash_tokens(&node, None, to)), key }),
                 Part::Block(_) | Part::Module(_) => {
                     let block: Option<Block> = if let Part::Block(block) = part { Some(block) } else { None };
-                    around.push(Around { inside: hash_around(node.ancestors()), node, key, block, rest: FxHasher::default(), reaches_out: false, gives_more: false });
+                    around.push(Around { inside: hash_around(node.ancestors()), node, key, block, rest: FxHasher::default(), table: FxHasher::default(), reaches_out: false, gives_more: false });
                     continue;
                 }
                 Part::Use(_) => {}
@@ -298,6 +371,8 @@ struct Around {
     /// See `ModuleDigest`.
     inside: u64,
     rest: FxHasher,
+    /// See `BlockDigest`.
+    table: FxHasher,
     reaches_out: bool,
     gives_more: bool,
 }
@@ -305,13 +380,13 @@ struct Around {
 impl Around {
     fn file(file: &SourceFile) -> Around {
         let key = Key { kind: SyntaxKind::SOURCE_FILE, name: String::new(), around: 0, nth: 0 };
-        Around { node: file.syntax().clone(), key, block: None, inside: hash_around(std::iter::empty()), rest: FxHasher::default(), reaches_out: false, gives_more: false }
+        Around { node: file.syntax().clone(), key, block: None, inside: hash_around(std::iter::empty()), rest: FxHasher::default(), table: FxHasher::default(), reaches_out: false, gives_more: false }
     }
 
     fn end(self, digest: &mut Digest) {
-        let Around { key, block, inside, rest, reaches_out, gives_more, .. } = self;
+        let Around { key, block, inside, rest, table, reaches_out, gives_more, .. } = self;
         match block {
-            Some(block) => digest.blocks.push(BlockDigest { key, rest: rest.finish(), inside, of: block.of(), given: block.given(), reaches_out }),
+            Some(block) => digest.blocks.push(BlockDigest { key, rest: rest.finish(), inside, of: block.of(), given: block.given(), reaches_out, table: table.finish() }),
             None => digest.modules.push(ModuleDigest { key, inside, rest: rest.finish(), reaches_out, gives_more }),
         }
     }
@@ -341,15 +416,16 @@ impl FunctionDigest {
         let body_at: u32 = body.as_ref().map_or(0, |body| start_of(body.syntax()) - start_of(function.syntax()));
         if !has_known_attributes(function.syntax()) {
             hash_tokens(function.syntax(), None, around);
-            return FunctionDigest { key, head: None, found_by: 0, is_for_trait: false, body: None, body_at, seen: Seen::Nothing };
+            return FunctionDigest { key, head: None, found_by: 0, is_for_trait: false, is_in_trait: false, body: None, body_at, seen: Seen::Nothing };
         }
-        let hash_head = |to: &mut FxHasher| hash_tokens(function.syntax(), body.as_ref().map(AstNode::syntax), to);
+        let params = || function.param_list().into_iter().flat_map(|list| list.params());
         let mut hash = FxHasher::default();
+        params().filter_map(|param| param.pat()).for_each(|pat| hash_tokens(pat.syntax(), None, &mut hash));
         body.iter().for_each(|body| hash_text(body.syntax(), &mut hash));
-        let is_for_trait: bool = is_in_impl_of_trait(function.syntax());
-        let mut digest = FunctionDigest { key, head: None, found_by: 0, is_for_trait, body: Some(hash.finish()), body_at, seen: seen_of(function) };
+        let (is_for_trait, is_in_trait): (bool, bool) = (is_of_trait(function.syntax()), is_in_trait(function.syntax()));
+        let mut digest = FunctionDigest { key, head: None, found_by: 0, is_for_trait, is_in_trait, body: Some(hash.finish()), body_at, seen: seen_of(function) };
         if is_only_named(function) {
-            digest.head = Some(hash_of(hash_head));
+            digest.head = Some(hash_of(|to| hash_head(function, to)));
             digest.found_by = hash_of(|to| {
                 let parts = function.syntax().children().filter(|part| matches!(part.kind(), SyntaxKind::VISIBILITY | SyntaxKind::GENERIC_PARAM_LIST | SyntaxKind::WHERE_CLAUSE));
                 let itself: Option<SyntaxNode> = function.param_list().and_then(|list| list.self_param()).map(|one| one.syntax().clone());
@@ -358,11 +434,44 @@ impl FunctionDigest {
             });
             return digest;
         }
-        hash_head(around);
+        hash_tokens(function.syntax(), body.as_ref().map(AstNode::syntax), around);
         if digest.seen != Seen::Nothing || has_global_items(body.as_ref().map(AstNode::syntax)) {
             digest.body.take().hash(around);
         }
         digest
+    }
+}
+
+/// Of what decides whether a `dyn` value can be asked for a trait's function: only
+/// one that takes a `self`, and no types.
+fn hash_table_part(function: &ast::Fn, to: &mut FxHasher) {
+    if function.param_list().is_none_or(|list| list.self_param().is_none()) {
+        return;
+    }
+    let decides = |part: &SyntaxNode| matches!(part.kind(), SyntaxKind::NAME | SyntaxKind::GENERIC_PARAM_LIST | SyntaxKind::WHERE_CLAUSE);
+    function.syntax().children().filter(decides).for_each(|part| hash_tokens(&part, None, to));
+    tokens_that_decide(function).for_each(|token| hash_token(&token, to));
+}
+
+/// Of all but its body and the patterns of its parameters: nobody else has to do
+/// with those.
+fn hash_head(function: &ast::Fn, to: &mut FxHasher) {
+    function.body().is_some().hash(to);
+    for part in function.syntax().children_with_tokens() {
+        match part {
+            NodeOrToken::Token(token) => hash_token(&token, to),
+            NodeOrToken::Node(part) => match part.kind() {
+                SyntaxKind::BLOCK_EXPR | SyntaxKind::DOC_COMMENT => {}
+                SyntaxKind::PARAM_LIST => {
+                    for param in part.children() {
+                        let ty: Option<ast::Type> = ast::Param::cast(param.clone()).and_then(|param| param.ty());
+                        hash_tokens(ty.as_ref().map_or(&param, AstNode::syntax), None, to);
+                        param.kind().hash(to);
+                    }
+                }
+                _ => hash_tokens(&part, None, to),
+            },
+        }
     }
 }
 
@@ -377,15 +486,52 @@ impl ConstantDigest {
 impl TypeDigest {
     fn of(ty: &ast::Adt, key: Key) -> TypeDigest {
         let inside: Option<SyntaxNode> = inside_of(ty);
-        let head: u64 = hash_of(|to| hash_tokens(ty.syntax(), inside.as_ref(), to));
+        let mut parts: [FxHasher; 4] = std::array::from_fn(|_| FxHasher::default());
+        let [head, visibility, attributes, all] = &mut parts;
+        for part in ty.syntax().children_with_tokens() {
+            match part {
+                NodeOrToken::Token(token) => hash_token(&token, head),
+                NodeOrToken::Node(node) => {
+                    let attribute: Option<SmolStr> = ast::Attr::cast(node.clone()).and_then(|attr| attr.simple_name());
+                    let to: &mut FxHasher = match attribute.as_deref() {
+                        Some("derive") => &mut *attributes,
+                        Some("repr") => &mut *all,
+                        // `is_another` has the names of those that nobody knows.
+                        Some(name) if is_plain_attribute(name) || is_unknown_attribute(name) => &mut *attributes,
+                        _ if inside.as_ref() == Some(&node) => &mut *all,
+                        _ if node.kind() == SyntaxKind::VISIBILITY => &mut *visibility,
+                        // For a macro that reads it.
+                        _ if node.kind() == SyntaxKind::DOC_COMMENT => &mut *attributes,
+                        _ => &mut *head,
+                    };
+                    hash_tokens(&node, None, to);
+                }
+            }
+        }
+        let [head, visibility, attributes, all] = parts.map(|part| part.finish());
         let names = inside.iter().flat_map(|inside| inside.children()).filter_map(ast::Variant::cast).filter_map(|one| Some(plain(one.name()?.text()).to_string()));
         TypeDigest {
             key,
             head,
-            has_macro: !has_known_attributes(ty.syntax()),
+            visibility,
+            attributes,
+            derives: derived(ty.syntax()).collect(),
+            unknown: unknown_attributes(ty.syntax()).collect(),
+            is_in_macro: ty.syntax().parent().is_some_and(|around| !has_known_attributes(&around)),
             variants: names.collect(),
-            all: hash_of(|to| inside.iter().for_each(|inside| hash_tokens(inside, None, to))),
+            all,
         }
+    }
+
+    /// Whether `new` is so different that the type can be anything now.
+    fn is_another(&self, new: &TypeDigest) -> bool {
+        // Nobody knows which functions a macro wrote that is not there any more.
+        let has_lost_macro: bool = self.derives.difference(&new.derives).any(|name| functions_of_derive(name).is_none());
+        has_lost_macro || self.head != new.head || self.unknown != new.unknown || self.is_in_macro || new.is_in_macro
+    }
+
+    fn has_derive_macro(&self) -> bool {
+        self.derives.iter().any(|name| functions_of_derive(name).is_none())
     }
 }
 

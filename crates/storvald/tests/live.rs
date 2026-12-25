@@ -897,21 +897,88 @@ fn caret_in(program: &Program<AppState>, path: &str) -> Option<SourceByte> {
     program.child_page_ui_in(&[SHELL.content, PROJECT.open_files.at(pane).content])?.runtime.selection_start(file_page::NAMES.code)
 }
 
-/// The number of the newest question about a place, and the place.
-fn last_place_asked(rinko: &FakeRinko) -> Option<(u32, String)> {
+/// The number of the newest question about a place or a line, and what it is.
+fn last_asked(rinko: &FakeRinko) -> Option<(u32, String)> {
     let asked: serde_json::Value = rinko.heard().iter().rev().find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()?.get("ask").cloned())?;
     assert_eq!((asked["words"][0].as_str(), asked["words"][2].as_str()), (Some("at"), Some("px")));
     Some((asked["number"].as_u64()? as u32, asked["words"][1].as_str()?.to_string()))
 }
 
+/// A program that runs in the pane, with a box in it, for what is outlined over
+/// it.
+struct Outlined {
+    rinko: FakeRinko,
+    drawn: Drawn,
+    /// The question answered last.
+    answered: u32,
+    /// How wide the program says its box is.
+    width: u32,
+}
+
+impl Outlined {
+    /// Frames until `is_it`. Answers each question, as the program would.
+    fn once(&mut self, is_it: impl Fn(&Program<AppState>) -> bool) {
+        let started: Instant = Instant::now();
+        while !is_it(&self.drawn.program) {
+            assert!(started.elapsed() < Duration::from_secs(30), "it never came: {:?}, {:?}", self.outline(true), last_asked(&self.rinko));
+            if let Some((number, asked)) = last_asked(&self.rinko).filter(|(number, _)| *number > self.answered) {
+                self.answered = number;
+                let width: u32 = self.width;
+                let text: String = if asked.contains(".gogo:") { format!("{asked} Button play 40,60 {width}x50 px") } else { format!("menu.gogo:5 Button play 40,60 {width}x50 px\nlook.gogo:2 Row body 40,60 {width}x50 px") };
+                self.rinko.say(&serde_json::json!({ "answered": { "number": number, "text": text, "is_done": true } }).to_string());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            frame(&mut self.drawn.program);
+            self.drawn.gpu.draw_program(&mut self.drawn.program).expect("the window is drawn");
+        }
+    }
+
+    /// Lets half a second pass.
+    fn wait(&mut self) {
+        let started: Instant = Instant::now();
+        self.once(|_| started.elapsed() > Duration::from_millis(500));
+    }
+
+    fn outline(&self, is_picked: bool) -> Option<RectEpx> {
+        outline(&self.drawn.program, is_picked)
+    }
+
+    /// A place in the program, from its top left corner.
+    fn spot(&self, x: f32, y: f32) -> PointEpx {
+        let app: RectEpx = live_rect(&self.drawn.program, LIVE.app);
+        PointEpx { x: app.x + Epx(x), y: app.y + Epx(y) }
+    }
+
+    fn move_mouse(&mut self, x: f32, y: f32) {
+        let at: PointEpx = self.spot(x, y);
+        self.drawn.program.mouse_moved(at, program_clock(), Mods::NONE);
+    }
+
+    fn click_with_ctrl(&mut self, x: f32, y: f32) {
+        let (at, t): (PointEpx, f64) = (self.spot(x, y), program_clock());
+        self.drawn.program.mouse_button(Buttons::PRIMARY, true, at, t, Mods::CTRL);
+        self.drawn.program.mouse_button(Buttons::PRIMARY, false, at, t + 0.05, Mods::CTRL);
+    }
+}
+
+/// The outline of the box picked, or of one of the caret's line (`is_picked`),
+/// and that of the box under the mouse: in the program's box.
+fn outline(program: &Program<AppState>, is_picked: bool) -> Option<RectEpx> {
+    live(program).marks_in(LIVE.app).find(|(_, look)| (look.thickness == Epx(3.0)) == is_picked).map(|(rect, _)| rect)
+}
+
+fn has_outline(program: &Program<AppState>) -> bool {
+    live(program).marks_in(LIVE.app).next().is_some()
+}
+
 /// Pick as in a page's preview: an outline under the mouse, a click that opens
 /// the box's line, a click again for the box under it, and Ctrl in place of the
-/// button. The program hears nothing of the mouse meanwhile.
+/// button. The program hears nothing of the mouse meanwhile. The caret's line has
+/// its boxes outlined, also as the program changes its size.
 #[test]
 #[ignore = "needs a GPU adapter, and the notes example built: run with --include-ignored on a machine that has both"]
 fn pick_opens_the_line_of_a_box() {
     const MENU: &str = "uses \"look.gogo\"\n\nView menu {\n    Column {\n        Button play\n    }\n}\n";
-    const THERE: &str = "menu.gogo:5 Button play 40,60 120x50 px\nlook.gogo:2 Row body 40,60 120x50 px";
     let place: Place = Place::new("live_pick", &["menu.gogo", "look.gogo"]);
     std::fs::write(place.folder.join("menu.gogo"), MENU).expect("the file can be written");
     std::fs::write(place.folder.join("look.gogo"), "widget Play {\n    Row body {\n    }\n}\n").expect("the file can be written");
@@ -924,71 +991,90 @@ fn pick_opens_the_line_of_a_box() {
     rinko.say(&format!("!runs {}", notes_program().display()));
     drawn.once(|program| is_at_rest(program) && shows(program, LIVE.pick));
 
-    let app: RectEpx = live_rect(&drawn.program, LIVE.app);
-    let spot = |x: f32, y: f32| PointEpx { x: app.x + Epx(x), y: app.y + Epx(y) };
-    // Answers each question, as the program would, until `is_it`.
-    let mut answered: u32 = 0;
-    let mut answer_until = |drawn: &mut Drawn, is_it: &dyn Fn(&Program<AppState>) -> bool| {
-        let started: Instant = Instant::now();
-        while !is_it(&drawn.program) {
-            assert!(started.elapsed() < Duration::from_secs(30), "it never came: {:?}, {:?}", live(&drawn.program).marks(), last_place_asked(&rinko));
-            if let Some((number, _)) = last_place_asked(&rinko).filter(|(number, _)| *number > answered) {
-                answered = number;
-                rinko.say(&serde_json::json!({ "answered": { "number": number, "text": THERE, "is_done": true } }).to_string());
-            }
-            std::thread::sleep(Duration::from_millis(5));
-            frame(&mut drawn.program);
-            drawn.gpu.draw_program(&mut drawn.program).expect("the window is drawn");
-        }
-    };
-    let outline = |program: &Program<AppState>, node: NodeId| -> Option<RectEpx> {
-        let is_marked: bool = live(program).marks().iter().any(|(marked, _)| *marked == node);
-        is_marked.then(|| live_rect(program, node))
-    };
-    let move_mouse = |drawn: &mut Drawn, x: f32, y: f32| drawn.program.mouse_moved(spot(x, y), program_clock(), Mods::NONE);
-    drawn.press(LIVE.pick);
-    move_mouse(&mut drawn, 50.0, 70.0);
-    let button: RectEpx = RectEpx { x: app.x + Epx(40.0), y: app.y + Epx(60.0), w: Epx(120.0), h: Epx(50.0) };
-    answer_until(&mut drawn, &|program| outline(program, LIVE.under_mouse) == Some(button));
-    assert_eq!(outline(&drawn.program, LIVE.picked), None);
-    assert_eq!(last_place_asked(&rinko).map(|(_, place)| place).as_deref(), Some("50,70"), "in the program's own pixels");
+    let mut app = Outlined { rinko, drawn, answered: 0, width: 120 };
+    app.drawn.press(LIVE.pick);
+    app.move_mouse(50.0, 70.0);
+    let button: Option<RectEpx> = Some(RectEpx { x: Epx(40.0), y: Epx(60.0), w: Epx(120.0), h: Epx(50.0) });
+    app.once(|program| outline(program, false) == button);
+    assert_eq!(app.outline(true), None);
+    assert!(app.rinko.heard().iter().any(|line| line.contains(r#""50,70""#)), "in the program's own pixels");
 
     // The last picture of a program that crashed has nothing to pick, and once
     // one runs again it has: Pick stayed on, and the mouse lies still.
-    rinko.say(r#"{"ended":{"code":null}}"#);
-    answer_until(&mut drawn, &|program| shows(program, LIVE.message) && live(program).marks().is_empty() && !shows(program, LIVE.picker));
-    rinko.say(r#"{"started":{"seconds":0.1}}"#);
-    answer_until(&mut drawn, &|program| outline(program, LIVE.under_mouse) == Some(button));
+    app.rinko.say(r#"{"ended":{"code":null}}"#);
+    app.once(|program| shows(program, LIVE.message) && !has_outline(program) && !shows(program, LIVE.picker));
+    app.rinko.say(r#"{"started":{"seconds":0.1}}"#);
+    app.once(|program| outline(program, false) == button);
 
     // Off, nothing is outlined and nothing is asked.
-    drawn.press(LIVE.pick);
-    answer_until(&mut drawn, &|program| live(program).marks().is_empty() && !shows(program, LIVE.picker));
-    let asked: Option<(u32, String)> = last_place_asked(&rinko);
-    move_mouse(&mut drawn, 60.0, 70.0);
-    drawn.once(is_at_rest);
-    assert_eq!(last_place_asked(&rinko), asked);
+    app.drawn.press(LIVE.pick);
+    app.once(|program| !has_outline(program) && !shows(program, LIVE.picker));
+    app.wait();
+    let asked: Option<(u32, String)> = last_asked(&app.rinko);
+    app.move_mouse(60.0, 70.0);
+    app.wait();
+    assert_eq!(last_asked(&app.rinko), asked);
 
-    // Ctrl has it on. A click opens the line beside the program, and one again
-    // that of the next box there.
+    // The program has the keyboard after a press in it: Ctrl is its own key.
+    let at: PointEpx = app.spot(200.0, 250.0);
+    tap_at(&mut app.drawn.program, at);
+    assert_eq!(live(&app.drawn.program).input.focused(), Some(LIVE.app.node()));
+    app.drawn.program.set_mods(Mods::CTRL);
+    app.wait();
+    assert!(!shows(&app.drawn.program, LIVE.picker));
+    app.drawn.program.set_mods(Mods::NONE);
+
+    // Any other time Ctrl has Pick on. A click opens the line beside the program.
     let of_menu: Option<SourceByte> = MENU.find("Button").map(SourceByte);
-    drawn.program.set_mods(Mods::CTRL);
-    answer_until(&mut drawn, &|program| outline(program, LIVE.under_mouse) == Some(button));
-    let click = |drawn: &mut Drawn| {
-        let t: f64 = program_clock();
-        drawn.program.mouse_button(Buttons::PRIMARY, true, spot(60.0, 70.0), t, Mods::CTRL);
-        drawn.program.mouse_button(Buttons::PRIMARY, false, spot(60.0, 70.0), t + 0.05, Mods::CTRL);
-    };
-    click(&mut drawn);
-    answer_until(&mut drawn, &|program| caret_in(program, "menu.gogo") == of_menu && outline(program, LIVE.picked).is_some());
+    app.drawn.press(LIVE.fill);
+    app.move_mouse(60.0, 70.0);
+    app.drawn.program.set_mods(Mods::CTRL);
+    app.once(|program| shows(program, LIVE.picker) && outline(program, false) == button);
+    app.click_with_ctrl(60.0, 70.0);
+    app.once(|program| caret_in(program, "menu.gogo") == of_menu && outline(program, true) == button);
     // A message over the lower edge takes nothing from it.
-    rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
-    answer_until(&mut drawn, &|program| shows(program, LIVE.waits) && outline(program, LIVE.picked).is_some());
-    drawn.save("picked", is_at_rest);
-    rinko.say(r#"{"changes_wait":null}"#);
-    click(&mut drawn);
-    answer_until(&mut drawn, &|program| caret_in(program, "look.gogo").is_some());
-    drawn.program.set_mods(Mods::NONE);
-    answer_until(&mut drawn, &|program| live(program).marks().is_empty() && !shows(program, LIVE.picker));
+    app.rinko.say(r#"{"changes_wait":"reading your app's source"}"#);
+    app.once(|program| shows(program, LIVE.waits) && outline(program, true).is_some());
+    app.drawn.save("picked", is_at_rest);
+    app.rinko.say(r#"{"changes_wait":null}"#);
+    app.drawn.program.set_mods(Mods::NONE);
+    app.once(|program| !has_outline(program) && !shows(program, LIVE.picker));
+
+    // The boxes of the caret's line are outlined, in the program's new size too.
+    app.drawn.program.key(Key::Down, Mods::NONE);
+    app.once(|program| outline(program, true) == button);
+    app.width = 90;
+    app.drawn.press(LIVE.phone);
+    app.once(|program| outline(program, true).is_some_and(|rect| (rect.w / rect.h - 90.0 / 50.0).abs() < 0.01));
+    app.width = 120;
+    app.drawn.press(LIVE.fill);
+    app.once(|program| outline(program, true) == button);
+    // It draws on for a moment in its new size. Then nothing is asked.
+    let mut is_asked = || {
+        let before: Option<(u32, String)> = last_asked(&app.rinko);
+        app.wait();
+        last_asked(&app.rinko) != before
+    };
+    assert!((0..20).any(|_| !is_asked()), "a program at rest is asked for ever");
+    assert_eq!(last_asked(&app.rinko).map(|(_, asked)| asked).as_deref(), Some("menu.gogo:6"));
+
+    // Two clicks at one place: the box there, and the one under it.
+    app.move_mouse(60.0, 70.0);
+    app.drawn.program.set_mods(Mods::CTRL);
+    app.once(|program| shows(program, LIVE.picker));
+    app.click_with_ctrl(60.0, 70.0);
+    app.once(|program| caret_in(program, "menu.gogo") == of_menu);
+    app.click_with_ctrl(60.0, 70.0);
+    app.once(|program| caret_in(program, "look.gogo") == Some(SourceByte("widget Play {\n    ".len())));
+    app.drawn.program.set_mods(Mods::NONE);
+    app.once(|program| !has_outline(program) && !shows(program, LIVE.picker));
+
+    // Who uses the program sees no outline.
+    app.drawn.program.key(Key::Down, Mods::NONE);
+    app.once(|program| outline(program, true).is_some());
+    let at: PointEpx = app.spot(200.0, 250.0);
+    tap_at(&mut app.drawn.program, at);
+    app.once(|program| !has_outline(program));
 }
 
 /// The pane of a program with no window, and of one that cannot start, for a

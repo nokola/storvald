@@ -7,12 +7,13 @@
 //! and no other, it is the right one.
 
 use base_db::Crate;
-use hir_def::{AssocItemId, FunctionId, ImplId, TraitId};
+use hir_def::{AssocItemId, FunctionId, HasModule, ImplId, TraitId};
 use hir_ty::method_resolution::TraitImpls;
 use hir_ty::next_solver::infer::traits::ObligationCause;
-use hir_ty::next_solver::{GenericArgs, TraitRef};
+use hir_ty::next_solver::{GenericArgs, TraitRef, Ty, TyKind};
 use hir_ty::Span;
 use rustc_type_ir::TypeVisitableExt as _;
+use rustc_type_ir::inherent::{IntoKind, Ty as _};
 
 use super::World;
 
@@ -50,11 +51,20 @@ impl<'db> World<'db> {
         }
     }
 
+    fn is_type_of_project(&self, ty: Ty<'db>) -> bool {
+        matches!(ty.kind(), TyKind::Adt(of, _) if self.is_live(of.def_id().krate(self.db)))
+    }
+
     /// What the `impl`'s parameters are when its trait and type are `wanted`.
     fn args_that_fit(&self, id: ImplId, wanted: TraitRef<'db>) -> Option<GenericArgs<'db>> {
         self.infcx.probe(|_| {
             let args: GenericArgs<'db> = self.infcx.fresh_args_for_item(Span::Dummy, id.into());
             let header: TraitRef<'db> = self.db.impl_trait(id)?.instantiate(self.interner(), args).skip_norm_wip();
+            // `impl<F: FnPtr> Debug for F` would fit each type that a person has
+            // given no `Debug` yet.
+            if header.self_ty().is_ty_var() && self.is_type_of_project(wanted.self_ty()) {
+                return None;
+            }
             // What it asks for besides is not looked at.
             let _ = self.infcx.at(&ObligationCause::dummy(), self.env.param_env).eq(wanted, header).ok()?;
             Some(self.infcx.resolve_vars_if_possible(args))

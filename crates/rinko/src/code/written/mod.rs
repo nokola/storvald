@@ -36,7 +36,7 @@ pub(crate) fn steps<'db>(world: &World<'db>, instance: &Instance<'db>) -> Result
         What::Main(id) => write.main(id, instance.args)?,
         What::Allocator(id) => write.allocator(id)?,
         What::Function(_) | What::Closure(_) | What::Poll(_) | What::Const(_) | What::Static(_) | What::Promoted { .. } => {
-            return Err(Refusal::anywhere(format!("`{}`: a function without its steps", world.name(instance))));
+            return Err(Refusal::anywhere(format!("`{}`: a function without its steps", world.shown_name(instance))));
         }
     }
     Ok(write.finish())

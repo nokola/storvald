@@ -8,11 +8,16 @@
 use std::hash::Hash;
 use std::mem;
 
+use hir_def::AdtId;
+use hir_expand::ErasedAstId;
+use ide_db::RootDatabase;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::KeptShort;
-use super::made::{KeptInstance, Made};
+use super::made::{KeptInstance, Made, in_round};
 use super::round::Round;
+use crate::refusal::caught;
+use crate::world::{Instance, What, source_of};
 
 impl Made {
     /// Those that the round has to make too. Ask before `keep`.
@@ -26,6 +31,23 @@ impl Made {
     /// The short steps that an edit can change.
     fn open_shorts(&self) -> impl Iterator<Item = (&KeptInstance, &KeptShort)> {
         self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
+    }
+
+    /// Those that call a function which a type has by a `#[derive]`. `is_any`: all
+    /// that have to do with the type.
+    ///
+    /// Needed because no name in the source says so: `Vec::clone` calls the
+    /// `clone` of what is in it, and is a faster one if that is `Copy`.
+    pub fn users_of_type(&self, db: &RootDatabase, ty: ErasedAstId, is_any: bool) -> FxHashSet<KeptInstance> {
+        let mut known: FxHashMap<AdtId, bool> = FxHashMap::default();
+        // rust-analyzer panics about a type that no source has any more.
+        let mut is_it = |id: AdtId| *known.entry(id).or_insert_with(|| caught(|| Ok(source_of(db, id) == ty)).unwrap_or(false));
+        let mut names_it = |of: &KeptInstance| match in_round(*of) {
+            Instance { what: What::Derived { id, .. }, .. } => is_it(id.loc(db).adt),
+            of => is_any && of.names_type(&mut is_it),
+        };
+        let users = hir::attach_db(db, || self.open_shorts().filter(|(of, kept)| names_it(of) || kept.links.uses.iter().any(&mut names_it)).map(|(of, _)| *of).collect());
+        self.with_users(users)
     }
 
     /// Of functions that may take long now and did not before, or the other way

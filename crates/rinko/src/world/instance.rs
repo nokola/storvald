@@ -208,6 +208,12 @@ impl<'db> World<'db> {
     /// Which code a call of `id` runs. `args`: with every type known.
     pub fn resolve(&self, id: FunctionId, args: GenericArgs<'db>) -> Result<Resolved<'db>, Refusal> {
         if let Some(known) = self.resolved.borrow().get(&(id, args)) {
+            // The code that asks now depends on the table too.
+            if let Resolved::ThroughTable { .. } = known
+                && let Some(of) = args.as_slice().first().and_then(|arg| self.principal(arg.ty()?))
+            {
+                self.note_table(of.def_id.0);
+            }
             return Ok(known.clone());
         }
         let found: Resolved<'db> = self.resolve_as(id, args, false)?;
@@ -273,7 +279,7 @@ impl<'db> World<'db> {
             Some((found, found_args)) => self.resolve_in_impl(found, found_args),
             None if self.has_body(id) => Ok(self.resolve_plain(id, args)),
             None if let Some((found, args)) = self.method_of_only_impl(of, id, args) => Ok(self.resolve_plain(found, args)),
-            None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.name(&Instance::new(What::Function(id), args))))),
+            None => Err(Refusal::anywhere(format!("`{}`: no code for it was found", self.shown_name(&Instance::new(What::Function(id), args))))),
         }
     }
 

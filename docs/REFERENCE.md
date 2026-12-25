@@ -2693,6 +2693,9 @@ View home {
   color over it, as its `MarkLook { line, thickness, tint }` says. Each
   mark is drawn from the layout of the frame that draws it, so it stays
   on a box that moves, and what a list cuts off of a box has none.
+  `host.ui.set_marks_in(node, &[(rect, look)])` marks parts of one box,
+  counted from its corner: over a program that a `GuestBox` shows, or a
+  picture.
   `host.ui.box_at(at)` gives the box drawn
   at a point of the window, a Label too, and `host.ui.boxes_at(at, &mut
   out)` every box drawn there, the one on top first. A tool that points
@@ -2729,7 +2732,8 @@ View home {
   that places the tile. `turbodot::box_lines::BoxLines` does that:
   `picks_at(page, at)` gives the boxes at a place with their lines, the
   one a person means first. Of a program that runs live,
-  `rinko ask "at 120,300"` tells the same.
+  `rinko ask "at 120,300"` tells the same, and
+  `rinko ask "at ui/menu.gogo:12"` where the boxes of a line are.
 - **Where a name is written.** The same switch keeps
   `Compiled::written_names`, also for a file with a mistake:
   `written_names.at(text, byte)` says what the name at that place of the

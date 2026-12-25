@@ -102,6 +102,7 @@ impl<'db> World<'db> {
     /// comes before its own functions, so a table of the trait starts as a
     /// table of that supertrait does.
     fn segments(&self, of: TraitRef<'db>) -> Result<Vec<Segment<'db>>, Refusal> {
+        self.note_table(of.def_id.0);
         let mut found: Vec<Segment<'db>> = Vec::new();
         let mut visited: FxHashSet<TraitRef<'db>> = FxHashSet::default();
         visited.insert(of);

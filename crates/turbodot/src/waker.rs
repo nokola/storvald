@@ -21,24 +21,37 @@ use std::sync::{Arc, OnceLock};
 /// A wake before the loop runs (`Loop::run`) does nothing: its first frame
 /// comes by itself. Nor does one in a program with no window.
 #[derive(Clone, Default)]
-pub struct Waker(Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>);
+pub struct Waker(Arc<OnceLock<Box<Wake>>>);
+
+/// Gets whether a frame is due, or the loop is to look for itself.
+type Wake = dyn Fn(bool) + Send + Sync;
 
 impl Waker {
     /// One that calls `wake`, for a test that counts how often it is woken.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
         let waker: Waker = Waker::default();
-        waker.wake_with(wake);
+        waker.wake_with(move |_| wake());
         waker
     }
 
     pub fn wake(&self) {
         if let Some(wake) = self.0.get() {
-            wake();
+            wake(true);
+        }
+    }
+
+    /// Wakes the loop to look for news of Rinko's. It draws a frame only for those
+    /// that change something.
+    #[cfg(feature = "live")]
+    pub(crate) fn wake_to_look(&self) {
+        if let Some(wake) = self.0.get() {
+            wake(false);
         }
     }
 
     /// From here on every clone of this waker wakes the loop that `wake` does.
-    pub(crate) fn wake_with(&self, wake: impl Fn() + Send + Sync + 'static) {
+    /// `wake` gets whether a frame is due.
+    pub(crate) fn wake_with(&self, wake: impl Fn(bool) + Send + Sync + 'static) {
         // An error: it has one already. A loop runs once.
         let _ = self.0.set(Box::new(wake));
     }

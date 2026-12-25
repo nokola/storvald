@@ -932,6 +932,8 @@ pub struct PageUi {
     pub(crate) guest_inputs: crate::guest_input::GuestInputs,
     /// The boxes a tool marked, each with how it shows (`set_marks`).
     marks: Vec<(NodeId, MarkLook)>,
+    /// The parts of boxes a tool marked (`set_marks_in`).
+    marks_in: Vec<(NodeId, RectEpx, MarkLook)>,
     /// The box a tool asked about (`explain_size_of`): each layout tells
     /// why it has its size.
     explained: Option<NodeId>,
@@ -1069,6 +1071,7 @@ impl PageUi {
             heard: Vec::new(),
             guest_inputs: Default::default(),
             marks: Vec::new(),
+            marks_in: Vec::new(),
             explained: None,
             size_story: None,
             viewport: None,
@@ -1343,6 +1346,27 @@ impl PageUi {
         &self.marks
     }
 
+    /// Marks parts of the box `node` as `set_marks` does boxes, over all of
+    /// those: each a rectangle from the box's corner, cut to the box. `&[]` takes
+    /// away the ones in this box.
+    ///
+    /// Needed over what has no boxes on this page: another program
+    /// (`inside::GuestBox`), a picture.
+    pub fn set_marks_in(&mut self, node: impl NodeName, marks: &[(RectEpx, MarkLook)]) {
+        let node: NodeId = node.node();
+        if !self.marks_in(node).eq(marks.iter().copied()) {
+            self.marks_in.retain(|(of, ..)| *of != node);
+            self.marks_in.extend(marks.iter().map(|&(part, look)| (node, part, look)));
+            self.runtime.dirty = true;
+        }
+    }
+
+    /// The parts of `node` a tool marked (`set_marks_in`).
+    pub fn marks_in(&self, node: impl NodeName) -> impl Iterator<Item = (RectEpx, MarkLook)> + '_ {
+        let node: NodeId = node.node();
+        self.marks_in.iter().filter(move |(of, ..)| *of == node).map(|&(_, part, look)| (part, look))
+    }
+
     /// Whether this page hears of each layout of the child page in its box
     /// `node` (`Page::after_layout`), in the frame it is drawn. A new child
     /// page in that box is heard too.
@@ -1396,18 +1420,23 @@ impl PageUi {
         self.explained
     }
 
-    /// Writes what draws the marks of the page's boxes (`set_marks`) after
-    /// the commands of `out`, as the window shows them.
+    /// Writes what draws the marks of the page's boxes (`set_marks`,
+    /// `set_marks_in`) after the commands of `out`, as the window shows them.
     #[cfg(feature = "gpu")]
     pub(crate) fn push_marks(&self, out: &mut Vec<Draw>) {
-        if self.marks.is_empty() {
+        if self.marks.is_empty() && self.marks_in.is_empty() {
             return;
         }
         let scale: f32 = self.fit.map_or(1.0, |fit| fit.scale).max(0.01);
         out.extend(self.screen.map(Draw::ClipPush));
-        for &(node, look) in &self.marks {
+        let boxes = self.marks.iter().map(|&(node, look)| (node, None, look));
+        for (node, part, look) in boxes.chain(self.marks_in.iter().map(|&(node, part, look)| (node, Some(part), look))) {
             let Some(shown) = gogo_ui::drawn_box(&self.page, self.kept.frame(), node) else { continue };
-            let mark: Draw = Draw::Quad { rect: shown.rect, color: look.tint, corner: Epx::ZERO, border: look.thickness / scale, border_color: look.line };
+            let rect: RectEpx = part.map_or(shown.rect, |part| RectEpx { x: shown.rect.x + part.x, y: shown.rect.y + part.y, ..part }.intersect(&shown.rect));
+            if rect.w <= Epx::ZERO || rect.h <= Epx::ZERO {
+                continue;
+            }
+            let mark: Draw = Draw::Quad { rect, color: look.tint, corner: Epx::ZERO, border: look.thickness / scale, border_color: look.line };
             let clip: Option<Draw> = shown.clip.map(Draw::ClipPush);
             out.extend(clip.into_iter().chain([mark]).map(|draw| self.shown_draw(&draw)));
             out.extend(clip.map(|_| Draw::ClipPop));

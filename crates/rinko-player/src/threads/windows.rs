@@ -13,18 +13,23 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadI
 #[repr(align(16))]
 struct Registers(CONTEXT);
 
-/// Shows `look` the registers and the stack of every thread, in pieces.
-/// Returns whether there was none it could not read.
-///
-/// WARNING: `look` runs while another thread stands still, maybe with a lock
-/// in its hands. It must not allocate, print or lock.
-pub fn each_stack(look: &mut dyn FnMut(&[usize])) -> bool {
+/// Shows `look` the registers and the stack of this thread, in pieces. Returns
+/// whether it could read them.
+pub fn own_stack(look: &mut dyn FnMut(&[usize])) -> bool {
     let mut registers: Registers = zeroed_registers();
     // SAFETY: writes this thread's registers.
     unsafe { RtlCaptureContext(&mut registers.0) };
     // SAFETY: this function's own frame is on the stack until it returns.
-    let has_own: bool = unsafe { look_at(&registers.0, look) };
-    has_own && other_threads().is_some_and(|threads| threads.into_iter().all(|thread| look_at_other(thread, look)))
+    unsafe { look_at(&registers.0, look) }
+}
+
+/// The same with every other thread of the program. Returns whether there was
+/// none it could not read.
+///
+/// WARNING: `look` runs while another thread stands still, maybe with a lock
+/// in its hands. It must not allocate, print or lock.
+pub fn other_stacks(look: &mut dyn FnMut(&[usize])) -> bool {
+    other_threads().is_some_and(|threads| threads.into_iter().filter(|thread| !look_at_other(*thread, look)).count() == 0)
 }
 
 fn zeroed_registers() -> Registers {

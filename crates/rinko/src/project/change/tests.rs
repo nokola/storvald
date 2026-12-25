@@ -53,6 +53,7 @@ fn what_a_macro_gives_is_a_part_of_what_it_is_in() {
 #[test]
 fn a_comment_or_a_blank_line_changes_nothing() {
     assert_eq!(changed(GAME, &GAME.replace("impl Game", "\n// the rules\nimpl Game")), these(&[], &[]));
+    assert_eq!(changed(&format!("//! The game.\n{GAME}"), &format!("//! The game,\n//! and its rules.\n{GAME}")), these(&[], &[]));
     // The function's own: its body starts later in it.
     assert_eq!(changed(GAME, &GAME.replace("const fn best", "/// So far.\n    const fn best")), these(&[1], &[]));
     let with_docs = |doc: &str| GAME.replace("struct Game { ", &format!("//! {doc}\n\n/// {doc}\nstruct Game {{ /** {doc} */ ")).replace("impl Game", &format!("/// {doc}\nimpl Game"));
@@ -88,6 +89,14 @@ fn another_parameter_or_result_changes_what_calls_that_function() {
     }
     // It gives constants their value.
     assert_eq!(changed(GAME, &GAME.replace("best()", "best(by: u32)")), these(&[1], &["best"]));
+    // Nobody else has to do with a parameter's name.
+    let with_params = |params: &str| GAME.replace("&mut self", &format!("&mut self, {params}"));
+    for other in ["_by: u32, at: u8", "at: u32, by: u8", "mut by: u32, (at): u8"] {
+        assert_eq!(changed(&with_params("by: u32, at: u8"), &with_params(other)), these(&[0], &[]), "{other}");
+    }
+    for other in ["by: u8, at: u32", "by: u32", "by: u32, at: u8, on: bool"] {
+        assert_eq!(changed(&with_params("by: u32, at: u8"), &with_params(other)), in_another_way(&[0], &[], &[0]), "{other}");
+    }
 }
 
 #[test]
@@ -107,18 +116,31 @@ fn a_constant_changes_its_name() {
 #[test]
 fn a_use_changes_what_its_names_stand_for_in_its_module() {
     let names = |new: &str| match changed(GAME, new) {
-        Some(these) => these.imports.into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
+        Some(these) => these.imports.into_iter().map(|one| one.name).collect::<Vec<_>>(),
         None => vec!["anything".to_string()],
     };
     assert_eq!(names(&format!("use std::fmt::{{self, Write as _, Debug as Shown}};\n{GAME}")), ["Shown", "_", "fmt"]);
-    assert_eq!(changed("use a::*;\nfn one() {}", "use b::Two;\nuse a::*;\nfn one() {}").unwrap().imports, BTreeSet::from([("Two".to_string(), "::b::Two".to_string())]));
-    // It stands for something else in the type of `best` too.
-    for anything in ["use sizes::u32;\n", "use sizes::*;\n", "pub use sizes::Wide;\n"] {
-        assert_eq!(names(&format!("{anything}{GAME}")), ["anything"], "{anything}");
-    }
+    assert_eq!(changed("use a::*;\nfn one() {}", "use b::Two;\nuse a::*;\nfn one() {}").unwrap().imports, BTreeSet::from([OtherImport { name: "Two".to_string(), path: "::b::Two".to_string(), is_given_on: false }]));
+    assert_eq!(names(&format!("use sizes::*;\n{GAME}")), ["anything"]);
     assert_eq!(names(&format!("#[cfg(windows)]\nuse sizes::Wide;\n{GAME}")), ["Wide"]);
     assert_eq!(changed("#[cfg(windows)] use a::One;", "#[cfg(unix)] use a::One;").unwrap().imports.len(), 1);
     assert_eq!(changed("use a::One;\nuse b::Two;", "use b::Two;\nuse a::{One};"), these(&[], &[]));
+}
+
+/// Red when a new `pub use` has all made again.
+#[test]
+fn a_use_that_gives_its_names_on_changes_them_for_others() {
+    let told = |old: &str, new: &str| {
+        let These { imports, new_names, .. } = changed(old, new).unwrap_or_else(|| panic!("anything for {new}"));
+        (imports.into_iter().map(|one| (one.name, one.is_given_on)).collect::<Vec<_>>(), new_names.into_iter().collect::<Vec<String>>())
+    };
+    let wide = |is_given_on: bool| ("Wide".to_string(), is_given_on);
+    assert_eq!(told(GAME, &format!("pub(crate) use sizes::Wide;\n{GAME}")), (vec![wide(true)], vec!["Wide".to_string()]));
+    // Here it stays what it was, in the types of functions too.
+    let own: String = format!("use sizes::Wide;\nfn one() -> Wide {{ todo!() }}\n{GAME}");
+    assert_eq!(told(&own, &format!("pub {own}")), (vec![wide(false), wide(true)], vec!["Wide".to_string()]));
+    assert_eq!(changed(&own, &own.replace("sizes::", "pub_sizes::")).unwrap().heads, BTreeSet::from(["Wide".to_string()]));
+    assert_eq!(told(&format!("{GAME}mod more {{ pub use sizes::Wide; use sizes::Thin; }}"), GAME), (vec![], vec!["Wide".to_string(), "more".to_string()]));
 }
 
 #[test]
@@ -192,6 +214,33 @@ fn another_field_changes_its_type() {
     assert_eq!(Parts::of(&new).types[0].syntax().text().to_string(), "enum Two { A, B }");
 }
 
+/// Red when one more `#[derive]`, or a type that others can see now, has all made
+/// again.
+#[test]
+fn another_derive_changes_the_functions_that_come_with_it() {
+    let with = |before: &str| GAME.replace("struct Game", &format!("{before} struct Game"));
+    let other = |old: &str, new: &str| match changed(&with(old), &with(new)) {
+        Some(These { derives, types, new_names, .. }) => {
+            assert!(types.is_empty() && new_names.is_empty(), "{new}");
+            derives.into_iter().map(|one| (one.functions.into_iter().collect::<Vec<_>>().join(" "), one.has_other_marker)).collect::<Vec<_>>()
+        }
+        None => panic!("anything for {new}"),
+    };
+    assert_eq!(other("", "#[derive(Debug)]"), [("fmt".to_string(), false)]);
+    assert_eq!(other("#[derive(Debug)]", "#[derive(Default)] #[derive(Debug)]"), [("default fmt".to_string(), false)]);
+    assert_eq!(other("#[derive(Debug)]", "#[allow(dead_code)] #[derive(Debug)]"), [("fmt".to_string(), false)]);
+    assert_eq!(other("#[derive(Clone)]", "#[derive(Clone, Copy)]"), [("clone clone_from".to_string(), true)]);
+    assert_eq!(changed(GAME, &with("pub")), with_new(&[], &[], &["Game"], &[]));
+    assert_eq!(other("#[derive(Parser)] #[command(version)]", "#[derive(Parser, Debug)] #[command(name)]"), [("fmt".to_string(), false)]);
+    assert!(changed(GAME, &with("#[derive(serde::Serialize)]")).unwrap().derives[0].has_macro);
+    // Nobody knows which functions `Parser` gave it.
+    for (old, new) in [("#[derive(Parser)]", ""), ("", "#[command(version)]"), ("", "#[cfg(windows)]"), ("", "#[a::b]")] {
+        assert_eq!(changed(&with(old), &with(new)), None, "{new}");
+    }
+    let size = changed(GAME, &with("#[repr(C)]")).unwrap();
+    assert_eq!((size.types, size.derives), (vec![0], vec![]));
+}
+
 /// These functions and `impl`s, with names that are new or gone.
 fn with_new(functions: &[usize], impls: &[usize], new_names: &[&str], trait_names: &[&str]) -> Option<These> {
     let all = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<BTreeSet<String>>();
@@ -201,16 +250,44 @@ fn with_new(functions: &[usize], impls: &[usize], new_names: &[&str], trait_name
 #[test]
 fn a_new_type_changes_its_name_and_none_of_what_comes_with_it() {
     let with_row: String = format!("{GAME}struct Row {{ a: u8 }}\nimpl Row {{ fn step() -> Row {{ Row {{ a: 1 }} }} }}\nimpl Drop for Row {{ fn drop(&mut self) {{}} }}\nstatic ROWS: u32 = 1;\ntrait Shape {{ fn area(&self) -> u32; }}\n");
-    assert_eq!(changed(GAME, &with_row), with_new(&[3, 4], &[], &["ROWS", "Row", "Shape"], &[]));
+    assert_eq!(changed(GAME, &with_row), with_new(&[3, 4, 5], &[], &["ROWS", "Row", "Shape"], &[]));
     assert_eq!(changed(&with_row, GAME), with_new(&[], &[], &["ROWS", "Row", "Shape"], &[]));
-    // A macro can make anything of it.
-    assert_eq!(changed(GAME, &format!("{GAME}#[component]\nstruct Row;")), None);
-    // Its name stood for something else, in the type of `best` too.
-    assert_eq!(changed(GAME, &format!("{GAME}struct u32;")), None);
+    // A macro can make anything of it, and serde has words of its own.
+    assert_eq!(changed(GAME, &format!("{GAME}#[component]\nstruct Row;")).unwrap().types_to_ask_for, [1]);
+    assert_eq!(changed(&format!("{GAME}#[component]\nstruct Row;"), GAME), None);
+}
+
+/// Red when a type that comes from another file has all made again, or when what
+/// has its name keeps the one before.
+#[test]
+fn what_a_name_stands_for_changes_the_heads_that_have_it() {
+    let text: &str = "use a::Row;\nfn one(row: &Row) {}\nfn two() { Row::new() }\nstruct Page { row: Row }\nconst SIZE: Row = 1;\nconst fn three(row: Row) {}\ntrait Show { fn show(row: Row); }\n";
+    let heads = |old: &str, new: &str| changed(old, new).unwrap().heads.into_iter().collect::<Vec<String>>();
+    assert_eq!(heads(text, &text.replace("a::Row", "b::Row")), ["Row"]);
+    assert_eq!(heads(GAME, &format!("{GAME}struct u32;")), ["u32"]);
+    // Only bodies have it.
+    assert_eq!(heads(text, &format!("use a::Two;\n{text}")), [""; 0]);
+
+    let of_row = |text: &str| {
+        let file: SourceFile = SourceFile::parse(text, Edition::CURRENT).tree();
+        These::of_heads(&["Row".to_string()].into(), &Parts::of(&file), &file)
+    };
+    let names = |names: &[&str]| -> BTreeSet<String> { names.iter().map(|name| name.to_string()).collect() };
+    let expected = These { functions: vec![0, 2, 3], constants: vec![0], types: vec![0], names: names(&["SIZE", "three"]), function_names: names(&["one"]), trait_names: names(&["show"]), method_names: names(&["show"]), type_names: names(&["Page"]), ..These::default() };
+    assert_eq!(of_row(text), Some(expected));
+    for anything in ["impl Row {}", "impl Show for Row {}", "type Rows = Vec<Row>;", "#[derive(Row)] struct One;", "#[component] fn one(row: Row) {}", "all!(Row);"] {
+        assert_eq!(of_row(anything), None, "{anything}");
+    }
 }
 
 #[test]
 fn a_new_impl_changes_the_names_in_it() {
+    // Another name of a type gives it none of what is new for it.
+    let with_alias: String = format!("{GAME}type Match = Game;\nimpl Match {{ fn more(&self) {{}} }}");
+    let these: These = changed(GAME, &with_alias).unwrap();
+    assert_eq!((these.new_names, these.function_names), (["Match".to_string()].into(), ["more".to_string()].into()));
+    assert_eq!(changed(&with_alias, GAME).unwrap().new_names, ["Match".to_string()].into());
+    assert_eq!(changed(&with_alias, &with_alias.replace("= Game", "= u32")), None);
     assert_eq!(changed(GAME, &format!("{GAME}impl Game {{ fn more(&self) {{}} }}")), in_another_way(&[3], &["more"], &[]));
     // The other one has another id with it.
     assert_eq!(changed(GAME, &GAME.replace("impl Game", "impl Game { fn more(&self) {} }\nimpl Game")), None);
@@ -223,17 +300,41 @@ fn a_new_impl_changes_the_names_in_it() {
 #[test]
 fn a_function_for_a_trait_changes_its_name_there() {
     let text: &str = "trait Shape { fn area(&self) -> u32; fn size(&self) -> u32 { 1 } }\nimpl Shape for Game { fn area(&self) -> u32 { 2 } }\n";
-    assert_eq!(changed(text, &text.replace("{ 1 }", "{ 3 }")), these(&[0], &[]));
-    assert_eq!(changed(text, &text.replace("{ 2 }", "{ 3 }")), these(&[1], &[]));
+    assert_eq!(changed(text, &text.replace("{ 1 }", "{ 3 }")), these(&[1], &[]));
+    assert_eq!(changed(text, &text.replace("{ 2 }", "{ 3 }")), these(&[2], &[]));
     let with_own: String = text.replace("{ 2 }", "{ 2 } fn size(&self) -> u32 { 4 }");
-    assert_eq!(changed(text, &with_own), with_new(&[2], &[], &[], &["size"]));
+    assert_eq!(changed(text, &with_own), with_new(&[3], &[], &[], &["size"]));
     assert_eq!(changed(&with_own, text), with_new(&[], &[], &[], &["size"]));
-    assert_eq!(changed(text, &text.replace("fn size(&self)", "fn size(&mut self)")), None);
+}
+
+/// Red when another function in a trait has all made again, or when code calls
+/// what was at a place in the trait's table before.
+#[test]
+fn a_function_in_a_trait_changes_its_name_and_the_table() {
+    let text: &str = "trait Shape { fn area(&self) -> u32; fn size(&self) -> u32 { 1 } }\nimpl Shape for Game { fn area(&self) -> u32 { 2 } }\n";
+    let with = |functions: &[usize], names: &[&str], tables: &[usize]| {
+        let names: BTreeSet<String> = names.iter().map(|name| name.to_string()).collect();
+        Some(These { functions: functions.to_vec(), trait_names: names.clone(), method_names: names, tables: tables.to_vec(), ..These::default() })
+    };
+    let edits: [(&str, &str, Option<These>); 8] = [
+        ("fn size", "fn wide(&self) {} fn size", with(&[1], &["wide"], &[0])),
+        ("fn size(&self) -> u32 { 1 }", "", with(&[], &["size"], &[0])),
+        // No `dyn` value can be asked for it.
+        ("fn size", "fn new() {} fn size", with(&[1], &["new"], &[])),
+        ("fn area(&self) -> u32; fn size(&self) -> u32 { 1 }", "fn size(&self) -> u32 { 1 } fn area(&self) -> u32;", with(&[], &[], &[0])),
+        ("fn area(&self) -> u32;", "fn area(&self, by: u32) -> u32;", with(&[0], &["area"], &[])),
+        ("-> u32 { 2 }", "-> u64 { 2 }", with(&[2], &["area"], &[])),
+        ("{ 1 }", ";", with(&[1], &["size"], &[])),
+        ("trait Shape", "trait Shape: Debug", None),
+    ];
+    for (old, new, expected) in edits {
+        assert_eq!(changed(text, &text.replace(old, new)), expected, "{new}");
+    }
 }
 
 #[test]
 fn an_attribute_or_something_inside_of_a_body_can_change_anything() {
-    assert_eq!(changed(GAME, &GAME.replace("struct Game", "#[derive(Clone)]\nstruct Game")), None);
+    assert_eq!(changed(GAME, &GAME.replace("struct Game", "#[component]\nstruct Game")), None);
     assert_eq!(changed(GAME, &GAME.replace("fn all", "#[tokio::test]\nfn one() {}\nfn all")), None);
     for inside in ["impl Copy for Game {}", "struct Row;", "#[component] fn one() {}", "macro_rules! one { () => {} }"] {
         assert_eq!(changed(GAME, &GAME.replace("+= STEP", &format!("+= {{ {inside} 1 }}"))), None, "{inside}");
@@ -279,7 +380,7 @@ fn a_module_can_reach_who_does_not_name_it() {
     }
     assert_eq!(changed(GAME, &format!("#[macro_use] mod more;\n{GAME}")), None);
     // Once it is gone, others may have what it gave on.
-    for more in ["pub use crate::sizes::Wide;", "pub type Wide = u32;"] {
+    for more in ["pub use crate::sizes::*;", "extern \"C\" { fn wide(); }"] {
         assert!(changed(GAME, &around(more)).is_some(), "{more}");
         assert_eq!(changed(&around(more), GAME), None, "{more}");
     }

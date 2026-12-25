@@ -12,6 +12,7 @@
 
 mod again;
 mod answers;
+mod behind;
 mod bodies;
 mod callers;
 mod change;
@@ -54,12 +55,14 @@ use std::time::{Duration, Instant};
 
 use hir_def::AdtId;
 use rinko_player::message::{Change, Panic};
+use rinko_player::name::NameSet;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
 use crate::refusal::caught;
 use crate::world::{Instance, Read};
 use crate::written::Stamp;
+use behind::{Ahead, Behind};
 use convert::Paths;
 use made::Made;
 use redo::Redo;
@@ -98,6 +101,9 @@ pub struct Project {
     /// The program that runs is of another player, for this reason, and can't
     /// take what the new crates change.
     new_player: Option<String>,
+    /// The program that runs is from last time and lacks something: until it has
+    /// all that the source makes.
+    behind: Option<Behind>,
 }
 
 /// What `Project::update` found.
@@ -157,7 +163,7 @@ impl Project {
     /// to come after the first `update`.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
-        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, new_player: None, sources })
+        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, new_player: None, behind: None, sources })
     }
 
     /// The program live code runs in.
@@ -276,6 +282,7 @@ impl Project {
             if let Some(planned) = planned {
                 update.values = self.convert_values(planned, update.change.get_or_insert_default());
             }
+            self.catch_up(&mut update);
             if redo.is_everything || redo.reads.iter().any(|read| matches!(read, Read::Type(_))) {
                 self.note_held();
             }
@@ -293,6 +300,43 @@ impl Project {
         }
         update.took = started.elapsed();
         update
+    }
+
+    /// The program that runs is from last time, and started with `last`. What it
+    /// lacks comes with the next `update`. `false`: it can't take that in and has to
+    /// start again.
+    pub fn goes_on_from(&mut self, last: Start) -> Result<bool, String> {
+        let now: Start = self.start()?;
+        if !last.can_become(&now) {
+            return Ok(false);
+        }
+        self.behind = Some(Behind::of(last.code)).filter(|behind| !behind.has(&now.code));
+        Ok(true)
+    }
+
+    /// Whether the program that runs lacks something (`goes_on_from`).
+    pub fn is_behind(&self) -> bool {
+        self.behind.is_some()
+    }
+
+    /// Puts what the program lacks into the change.
+    fn catch_up(&mut self, update: &mut Update) {
+        let Some(mut behind) = self.behind.take() else { return };
+        let (functions, data) = self.made.everything();
+        let known: (NameSet, NameSet) = (functions.iter().map(|one| one.name).collect(), data.iter().map(|one| one.name).collect());
+        let Ahead { mut functions, mut data, is_all, does_other } = behind.take_in(functions, data, &self.made.broken_functions());
+        update.has_new_code = does_other;
+        // What makes new values of old ones is no part of the program.
+        let change: Option<Change> = update.change.take();
+        let number: u64 = change.as_ref().map_or(self.last_change + 1, |change| change.number);
+        let change: Change = change.unwrap_or_default();
+        functions.extend(change.functions.into_iter().filter(|one| !known.0.contains(&one.name)));
+        data.extend(change.data.into_iter().filter(|one| !known.1.contains(&one.name)));
+        if !functions.is_empty() || !data.is_empty() || !change.convert.is_empty() {
+            self.last_change = number;
+            update.change = Some(Change { number, functions, data, ..change });
+        }
+        self.behind = (!is_all).then_some(behind);
     }
 
     /// See `Update::needs_all`.
@@ -338,6 +382,7 @@ impl Project {
 
     /// What a program starts with as the source is now.
     pub fn start(&mut self) -> Result<Start, String> {
+        self.behind = None;
         if self.new_player.take().is_some() {
             // The old program can't be had any more. So the new one starts
             // with the mistakes that kept it back, as one of a first start.
@@ -362,7 +407,7 @@ impl Project {
     /// An error costs the next start its time, and nothing else.
     pub fn keep(&mut self) -> Result<(), String> {
         self.sources.keep_answers()?;
-        if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() {
+        if self.has_edits() || !self.owed.is_nothing() || self.made.has_old() || self.is_behind() {
             return Err("an edit waits for a mistake to be fixed".into());
         }
         let texts: Vec<(String, String)> = self.sources.saved_texts()?;

@@ -2,7 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base_db::{Env, SourceRoot};
 use paths::AbsPathBuf;
@@ -344,10 +344,11 @@ pub fn is_in(path: &Path, folder: &Path) -> bool {
     path.strip_prefix(folder.trim_end_matches('/')).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// Every text in a folder.
-pub fn texts_in(folder: &Path) -> Vec<(PathBuf, String)> {
+/// Every text in a folder that was written since then.
+pub fn texts_in(folder: &Path, since: SystemTime) -> Vec<(PathBuf, String)> {
     let folder = Folder { path: folder.to_path_buf(), is_live: true, has_any_text: true, is_fixed: false, is_known: false };
-    list(&folder).into_iter().filter_map(|path| Some((read_text(&path)?, path))).map(|(text, path)| (path, text)).collect()
+    let is_new = |path: &PathBuf| std::fs::metadata(path).and_then(|about| about.modified()).is_ok_and(|time| time >= since);
+    list(&folder).into_iter().filter(is_new).filter_map(|path| Some((read_text(&path)?, path))).map(|(text, path)| (path, text)).collect()
 }
 
 impl Folder {

@@ -13,7 +13,7 @@ use crate::android::PlatformEvent;
 use crate::hooks::Cx;
 use crate::live::ask::{Asks, ForLoop};
 use crate::live::hooks::LiveHooks;
-use crate::start::tests::{hand_asks, live_loop};
+use crate::start::tests::{hand_asks, live_loop, take_live_news};
 use crate::{FileOnlyPage, PageWithFiles};
 
 const FORM: &str = r#"
@@ -84,7 +84,7 @@ impl Asker {
         self.asked.borrow_mut().push(Asked { number: 7, words: words.iter().map(|word| word.to_string()).collect(), folder: self.folder.clone() });
         for _ in 0..1000 {
             let is_moving: bool = frame(&mut self.program) || self.is_a_game;
-            if self.asks.is_busy() {
+            if self.asks.is_busy(&mut self.program) {
                 match self.asks.go_on(&mut self.program, is_moving, true) {
                     Some(ForLoop::Key(key, mods)) => self.program.key(key, mods),
                     Some(ForLoop::Text(text)) => _ = self.program.end_compose(&text),
@@ -258,6 +258,27 @@ fn the_loop_sleeps_once_it_has_answered() {
     assert_eq!(answers.take(), [(7, Ok("Pressed F5.".to_string()))]);
 }
 
+/// A question for a place is answered while the program sleeps, and it sleeps on.
+///
+/// Red when it draws a frame for one: Storvald asks again where the boxes are for
+/// each new picture, so the program drew without end with the mouse at rest.
+#[test]
+fn a_question_for_a_place_draws_no_frame() {
+    let Asker { program, asks, asked, answers, .. } = Asker::of(started::<Opens>().0);
+    let mut app = live_loop(program, LiveHooks::of::<AppState, NoHooks>(NoHooks));
+    hand_asks(&mut app, asks);
+    while !app.debug_is_waiting() {
+        app.debug_redraw();
+    }
+    let mut needs_frame = |words: &[&str]| {
+        asked.borrow_mut().push(Asked { number: 7, words: words.iter().map(|word| word.to_string()).collect(), folder: "/games".to_string() });
+        take_live_news(&mut app)
+    };
+    assert!(!needs_frame(&["at", "10,10"]) && !needs_frame(&["at", "here"]));
+    assert_eq!(answers.take().len(), 2);
+    assert!(needs_frame(&["key", "F5"]));
+}
+
 /// While the project's code is stopped by a panic, the page can be read, with
 /// the box that says why, and a press says that nothing hears it.
 #[test]
@@ -271,8 +292,9 @@ fn code_that_panicked_is_not_pressed() {
     asker.program.key(gogo_ui::Key::Enter, Mods::NONE);
 }
 
-/// `at` names the line that places a widget first, then the others there, from
-/// the top box down. While the file has a mistake, the page shows an older text.
+/// `at` a place names the line that places a widget first, then the others
+/// there, from the top box down. `at` a line tells where its boxes are. While the
+/// file has a mistake, the page shows an older text.
 #[test]
 fn a_place_is_told_with_the_lines_that_wrote_it() {
     let folder: PathBuf = std::env::temp_dir().join(format!("turbodot_at_{}", std::process::id()));
@@ -281,7 +303,7 @@ fn a_place_is_told_with_the_lines_that_wrote_it() {
     let save = |file: &str, text: &str| std::fs::write(folder.join("ui").join(file), text).expect("the file can be written");
     let own: &str = include_str!("../../../tests/loop_page/loop_test_page.gogo");
     let line_of = |text: &str, words: &str| text.lines().position(|line| line.contains(words)).expect("the text has it") + 1;
-    let with_tile: String = format!("uses \"parts.gogo\"\n{}", own.replace("        gap 120\n", "        Tile first width=200, height=60\n        gap 40\n"));
+    let with_tile: String = format!("uses \"parts.gogo\"\n{}", own.replace("        gap 120\n", "        Tile first width=200, height=60\n        Tile second width=200, height=40\n"));
     save("parts.gogo", "widget Tile {\n    Row {\n        Button go text=\"Go\", width=80, height=40\n    }\n}\n");
     save("loop_test_page.gogo", &with_tile);
 
@@ -294,22 +316,28 @@ fn a_place_is_told_with_the_lines_that_wrote_it() {
     let placed: String = format!("ui/loop_test_page.gogo:{} Row first 8,8 200x60", line_of(&with_tile, "Tile first"));
     let at_button: String = asker.told(&["at", "20,20"]);
     let lines: Vec<&str> = at_button.lines().collect();
-    assert_eq!(lines[..3], [placed.as_str(), "ui/parts.gogo:3 Button first/go 8,8 80x40", "ui/parts.gogo:2 Row first 8,8 200x60"], "{at_button}");
+    assert_eq!(lines[..3], [placed.as_str(), "ui/parts.gogo:3 Button first/go 8,8 80x40, 1 of 2", "ui/parts.gogo:2 Row first 8,8 200x60, 1 of 2"], "{at_button}");
     assert_eq!(asker.told(&["at", "150,20"]).lines().next(), Some(placed.as_str()), "the widget, where its row is empty");
     let field: String = asker.told(&["at", "20,130"]);
     assert_eq!(field.lines().next(), Some(format!("ui/loop_test_page.gogo:{} Input field 8,124 320x40", line_of(&with_tile, "Input field")).as_str()), "{field}");
-    assert_eq!(asker.refused(&["at", "here"]), "`at here`: name a place, as `at 120,300`.");
+    assert_eq!(asker.refused(&["at", "here"]), "`at here`: name a place, as `at 120,300`, or a line, as `at ui/menu.gogo:12`.");
     assert_eq!(asker.refused(&["at", "9000,20"]), "Nothing is at 9000,20.");
+    assert_eq!(asker.told(&["at", "ui/parts.gogo:3"]), "ui/parts.gogo:3 Button first/go 8,8 80x40, 1 of 2\nui/parts.gogo:3 Button second/go 8,76 80x40, 2 of 2");
+    let first: String = format!("ui/loop_test_page.gogo:{}", line_of(&with_tile, "Tile first"));
+    assert_eq!(asker.told(&["at", &first]), placed);
+    assert_eq!(asker.refused(&["at", "ui/parts.gogo:9"]), "Line 9 of `ui/parts.gogo` makes no box of an open page.");
     asker.program.set_px_per_epx(gogo_ui::PxPerEpx(1.5));
     (0..3).for_each(|_| _ = frame(&mut asker.program));
     let in_pixels: String = asker.told(&["at", "30,195", "px"]);
     assert_eq!(in_pixels.lines().next(), Some(format!("ui/loop_test_page.gogo:{} Input field 12,186 480x60 px", line_of(&with_tile, "Input field")).as_str()), "{in_pixels}");
     assert_eq!(asker.refused(&["at", "9000,20px"]), "Nothing is at 9000,20 px.");
+    assert_eq!(asker.told(&["at", &first, "px"]), format!("{first} Row first 12,12 300x90 px"));
     asker.program.set_px_per_epx(gogo_ui::PxPerEpx(1.0));
     (0..3).for_each(|_| _ = frame(&mut asker.program));
 
     save("loop_test_page.gogo", &with_tile.replace("        Tile first", "\n\n        Til first"));
     assert_eq!(asker.told(&["at", "20,20"]), at_button, "the lines of the text the page shows");
+    assert_eq!(asker.refused(&["at", &first]), "The app shows an older text of its pages: a file of theirs has a mistake now.");
     let mut asker: Asker = Asker::of(asker.program);
     assert_eq!(asker.told(&["at", "20,20"]), "Button first/go 8,8 80x40", "nobody read that text while it was in the file");
     let _ = std::fs::remove_dir_all(&folder);

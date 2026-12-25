@@ -82,6 +82,12 @@ pub fn in_syntax(db: &RootDatabase, files: &Files, file: FileId) -> Vec<(TextRan
     found.into_iter().map(|one| (one.range.range, mistake_of(db, files, &one, None))).collect()
 }
 
+/// What rust-analyzer finds wrong in the code of a file.
+fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
+    // It compares types there, and panics when no database is attached.
+    hir::attach_db(db, || ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file))
+}
+
 /// What to tell about functions that could not be made.
 ///
 /// Each function gets what rust-analyzer finds wrong in it. `why` alone, which
@@ -99,7 +105,7 @@ pub fn of_failed(db: &RootDatabase, files: &Files, failed: &[&Failed]) -> Vec<Mi
         };
         if one.is_live && one.why.is_mistake {
             if of_file.as_ref().is_none_or(|(known, _)| *known != file) {
-                of_file = Some((file, ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file)));
+                of_file = Some((file, in_code(db, file)));
             }
             let all = of_file.iter().flat_map(|(_, found)| found);
             let here: Vec<Mistake> = all.filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)).map(|it| mistake_of(db, files, it, Some(&one.name))).collect();
@@ -153,7 +159,7 @@ pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: 
         }
     }
     for file in lost.into_iter().filter(|_| has_failed) {
-        let found = ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file);
+        let found: Vec<Diagnostic> = in_code(db, file);
         let is_name = |one: &&Diagnostic| matches!(one.code.as_str(), "unresolved-import" | "unresolved-extern-crate") && one.range.file_id == file;
         mistakes.extend(found.iter().filter(is_name).map(|one| mistake_of(db, files, one, None)));
     }

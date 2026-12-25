@@ -36,10 +36,16 @@ impl Start {
         Path::new(&self.player)
     }
 
+    /// Whether a program that started with this can become `now`: with another
+    /// player it has to start again.
+    pub fn can_become(&self, now: &Start) -> bool {
+        (&self.player, self.built, &self.main) == (&now.player, now.built, &now.main)
+    }
+
     /// What a program that started with this lacks to be as `now`. `None`:
-    /// it needs another player, and has to start again.
+    /// see `can_become`.
     pub fn lacks_of(&self, now: &Start) -> Option<Change> {
-        if (&self.player, self.built, &self.main) != (&now.player, now.built, &now.main) {
+        if !self.can_become(now) {
             return None;
         }
         let functions: FxHashMap<&str, _> = self.code.functions.iter().map(|one| (one.name.as_str(), one)).collect();

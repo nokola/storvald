@@ -89,7 +89,7 @@ impl Sources {
             }
             said.push((file, Vec::new()));
             has_other_settings |= !script.has_same_settings(&before);
-            written.extend(files::texts_in(&script.out_dir));
+            written.extend(script.new_texts());
             // The pictures of a page: the source that names them stays the same.
             self.new_bytes.extend(self.loaded.files.new_bytes(|file| files::is_in(file, &script.out_dir)));
             // Costs the next start a run of the script, and nothing else.

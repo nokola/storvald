@@ -435,6 +435,7 @@ impl<'a> Session<'a> {
             let place = |panic: &Panic| format!(" panicked at {}:{}:", panic.file, panic.line);
             let before: String = place(panic);
             self.project.move_to_lines_now(panic);
+            *panic = std::mem::take(panic).without_marks();
             *printed = printed.replace(&before, &place(panic));
         }
         self.due.remove(&test);

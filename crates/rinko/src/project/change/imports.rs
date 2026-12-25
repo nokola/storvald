@@ -11,6 +11,12 @@ pub fn has_star(file: &SourceFile) -> bool {
     file.syntax().descendants().filter_map(ast::UseTree::cast).any(|tree| tree.star_token().is_some())
 }
 
+/// Of each `use` that takes in all names of something: `::super::sizes`.
+pub fn paths_with_star(file: &SourceFile) -> Vec<String> {
+    let trees = file.syntax().descendants().filter_map(ast::Use::cast).filter_map(|of| of.use_tree());
+    trees.flat_map(|tree| imported(&tree, "")).filter(|(name, _)| name == "*").map(|(_, path)| path).collect()
+}
+
 /// What a file takes out of another module.
 #[derive(Default)]
 pub struct Taken {

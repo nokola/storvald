@@ -3,6 +3,7 @@
 
 use base_db::Crate;
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
+use rinko_player::message::HeldValue;
 use rustc_type_ir::ExistentialPredicate;
 use rustc_type_ir::inherent::IntoKind;
 
@@ -53,6 +54,23 @@ fn in_boxes<'db>(edit: &Edit<'_, 'db>, changed: &Changed<'_, 'db>) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// Values that a function has while it runs. Only the player knows whether a
+/// thread is in one.
+///
+/// Not found there: a value that only an address leads to which has no type,
+/// such as `*mut ()`.
+pub fn in_functions<'db>(edit: &Edit<'_, 'db>) -> Vec<HeldValue> {
+    let changed: Changed<'_, 'db> = Changed::of(edit);
+    let mut found: Vec<HeldValue> = Vec::new();
+    for (function, holds) in edit.holds {
+        if let Some(ty) = holds.iter().find_map(|ty| changed.part_in(*ty)) {
+            let why: String = format!("a thread holds a value of `{}`, which changed", changed.name(edit.world, ty));
+            found.push(HeldValue { function: *function, why: why.into() });
+        }
+    }
+    found
 }
 
 /// Whether a type of the project has a `dyn` of this trait in it.

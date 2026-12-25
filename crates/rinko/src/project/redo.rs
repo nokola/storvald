@@ -53,7 +53,7 @@ impl Redo {
     }
 
     pub fn is_nothing(&self) -> bool {
-        !self.is_everything && self.reads.is_empty() && self.trait_names.is_empty()
+        !self.is_everything && self.reads.is_empty() && self.trait_names.is_empty() && self.callers.is_empty()
     }
 
     /// Whether the code of a function is out of date.

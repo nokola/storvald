@@ -644,7 +644,7 @@ impl FilePage {
     }
 
     /// The line of the file's text its selection starts on, from 1.
-    fn selected_line(host: &Host<AppState>) -> Option<u32> {
+    pub(crate) fn selected_line(host: &Host<AppState>) -> Option<u32> {
         let start: SourceByte = host.ui.runtime.selection_start(NAMES.code)?;
         let text: &str = host.ui.runtime.source_of(NAMES.code)?;
         Some(text.as_bytes()[..start.0.min(text.len())].iter().filter(|byte| **byte == b'\n').count() as u32 + 1)

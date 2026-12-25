@@ -139,7 +139,7 @@ pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: f
         HAS_NEWS.store(true, Ordering::Release);
         player.on_waiting(move || {
             HAS_NEWS.store(true, Ordering::Release);
-            waker.wake();
+            waker.wake_to_look();
         });
     }
     crate::plain_start::run_in_window(options, program, hooks.unwrap_or_else(LiveHooks::none))
@@ -174,21 +174,38 @@ pub(crate) fn live_part<Live: 'static>(part: &mut dyn Any) -> Option<&mut Live> 
     part.downcast_mut()
 }
 
+/// Whether Rinko sent something that `between_frames` has not looked at.
+pub(crate) fn has_news() -> bool {
+    HAS_NEWS.load(Ordering::Relaxed)
+}
+
+/// What came of `between_frames`, for the loop.
+#[derive(Default)]
+pub(crate) struct News {
+    /// The pages may look different now.
+    pub is_frame_due: bool,
+    /// Rinko asks the program to end.
+    pub shall_quit: bool,
+}
+
 /// What the loop does between two frames, when no function of the project
 /// runs: takes a waiting change in, and shows what a panic said.
 ///
 /// With nothing new it is two looks at a flag.
-///
-/// Returns true when Rinko asks the program to end.
-pub(crate) fn between_frames(program: &mut Program<LiveApp>, hooks: &mut LiveHooks) -> bool {
-    let has_news: bool = HAS_NEWS.load(Ordering::Relaxed) && HAS_NEWS.swap(false, Ordering::AcqRel);
-    let mut shall_quit: bool = false;
+pub(crate) fn between_frames(program: &mut Program<LiveApp>, hooks: &mut LiveHooks) -> News {
+    let has_news: bool = has_news() && HAS_NEWS.swap(false, Ordering::AcqRel);
+    let mut news: News = News::default();
     if has_news && let Some(player) = rinko_player::connect() {
-        program.take_texts(player.take_texts());
-        shall_quit = values::take_change(program, hooks, || player.apply_waiting());
+        let texts = player.take_texts();
+        let has_texts: bool = !texts.is_empty();
+        program.take_texts(texts);
+        // Neither, when something is only asked (`live::ask`).
+        let rinko_player::Applied { has_new_code, shall_quit } = values::take_change(program, hooks, || player.apply_waiting());
+        news = News { is_frame_due: has_texts || has_new_code || shall_quit, shall_quit };
     }
     if let Some(panic) = code_state::take_panic() {
         program.show_panic(&panic);
+        news.is_frame_due = true;
     }
-    shall_quit
+    news
 }

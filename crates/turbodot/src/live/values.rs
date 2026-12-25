@@ -196,10 +196,10 @@ fn lose(why: Panic) {
 ///
 /// WARNING: between two frames only, when no function of the project runs.
 ///
-/// Returns true when Rinko asks the program to end.
-pub(super) fn take_change(program: &mut Program<LiveApp>, hooks: &mut LiveHooks, apply: impl FnOnce() -> Applied) -> bool {
+/// Returns what `apply` did.
+pub(super) fn take_change(program: &mut Program<LiveApp>, hooks: &mut LiveHooks, apply: impl FnOnce() -> Applied) -> Applied {
     if is_code_lost() {
-        return outside_the_window(apply).shall_quit;
+        return outside_the_window(apply);
     }
     program.before_change();
     let before: BuildMarks = program.build_marks();
@@ -211,7 +211,7 @@ pub(super) fn take_change(program: &mut Program<LiveApp>, hooks: &mut LiveHooks,
         log::warn!("TURBODOT_LIVE a value is lost: {}", why.message);
         program.forget_pages();
         stop_for_good(why);
-        return applied.shall_quit;
+        return applied;
     }
     if applied.has_new_code {
         read_functions_again();
@@ -219,7 +219,7 @@ pub(super) fn take_change(program: &mut Program<LiveApp>, hooks: &mut LiveHooks,
         log::info!("TURBODOT_LIVE new code is in place");
     }
     program.after_change(applied.has_new_code, &before);
-    applied.shall_quit
+    applied
 }
 
 /// Works on the values of the change that goes in, as Rinko's own part of it

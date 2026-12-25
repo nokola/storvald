@@ -80,7 +80,7 @@ impl Live {
     }
 
     /// Several edits in one save, and what the session says about the change.
-    fn edit_all(&mut self, edits: &[(&str, &str)]) -> News {
+    pub fn edit_all(&mut self, edits: &[(&str, &str)]) -> News {
         for (old, new) in edits {
             assert_eq!(self.source.matches(old).count(), 1, "`{old}`");
             self.source = self.source.replace(old, new);
@@ -100,7 +100,7 @@ impl Live {
 
     /// Waits for a number that is smaller than `large`: the program has begun
     /// anew. Lines of the old one can still be on their way.
-    fn until_it_starts_again(&self, words: &str, large: u32) {
+    pub fn until_it_starts_again(&self, words: &str, large: u32) {
         while number_in(&self.until_printed(words)) >= large {}
     }
 }

@@ -1,6 +1,6 @@
 //! What somebody asks of a program that runs live (`rinko ask`): what its
-//! pages show, a press, letters, a key, a picture of its window, and which line
-//! wrote what is at a place of it.
+//! pages show, a press, letters, a key, a picture of its window, which line
+//! wrote what is at a place of it, and where the boxes of a line are.
 //!
 //! Needed so an AI agent, and a person in a terminal, tries a change in the
 //! program that is open, in milliseconds and with no eye on the screen.
@@ -44,7 +44,7 @@ const MOST_LETTERS: usize = 80;
 const MOST_NAMES: usize = 30;
 
 /// What there is to ask.
-const KNOWN: &str = "`page`, `page <name>`, `press <name>`, `press <x>,<y>`, `at <x>,<y>`, `type <text>`, `key <key>` and `picture <file.png>`";
+const KNOWN: &str = "`page`, `page <name>`, `press <name>`, `press <x>,<y>`, `at <x>,<y>`, `at <file>:<line>`, `type <text>`, `key <key>` and `picture <file.png>`";
 
 /// What the loop does for an ask, with the keyboard's own way in and the
 /// window's GPU. It says when it is done (`Asks::is_done`).
@@ -66,6 +66,8 @@ enum Wish {
     PressAt(PointEpx),
     /// Which boxes are there, for who works in this folder.
     At(PlaceAsked, PathBuf),
+    /// Where the boxes of this line are, for who works in this folder.
+    BoxesOf(LineAsked, PathBuf),
     Type(String),
     /// With its name as it was written.
     Key(String, Key, Mods),
@@ -85,8 +87,6 @@ struct Open {
 /// What is asked of a program, one thing after the other.
 pub(crate) struct Asks {
     now: Option<Open>,
-    /// Something was asked in this frame or the last one: more may wait.
-    is_busy: bool,
     /// When the program was last changed by an ask, and how many frames were
     /// drawn since, or since this ask came.
     touched_at: Option<Instant>,
@@ -112,24 +112,28 @@ impl Asks {
     /// `take`: the next thing that is asked. `answer`: gets what there is to say
     /// to an ask, by its number, or why it is not done.
     pub(super) fn new(take: impl Fn() -> Option<Asked> + 'static, answer: impl Fn(u32, Result<String, String>) + 'static) -> Asks {
-        Asks { now: None, is_busy: false, touched_at: None, frames: 0, written: Vec::new(), answer: Box::new(answer), take: Box::new(take) }
+        Asks { now: None, touched_at: None, frames: 0, written: Vec::new(), answer: Box::new(answer), take: Box::new(take) }
     }
 
-    /// Whether something is asked: the loop draws on until nothing is. Takes the
-    /// next thing in when there is none.
-    pub(crate) fn is_busy(&mut self) -> bool {
-        if self.now.is_none() {
-            let asked: Option<Asked> = (self.take)();
-            self.is_busy = asked.is_some();
-            if let Some(asked) = asked {
-                match wish_of(&asked) {
-                    Ok(wish) => self.now = Some(Open { number: asked.number, wish, done: None }),
-                    Err(why) => (self.answer)(asked.number, Err(why)),
+    /// Whether something is asked that takes frames: the loop draws on until
+    /// nothing is. Takes the next thing in when there is none.
+    ///
+    /// Between two frames. A question for places is answered at once: who points
+    /// with a mouse asks again and again.
+    pub(crate) fn is_busy(&mut self, program: &mut Program<LiveApp>) -> bool {
+        while self.now.is_none() && let Some(asked) = (self.take)() {
+            let answer: Result<String, String> = match wish_of(&asked) {
+                Ok(Wish::At(at, folder)) => boxes_text(program, &mut self.written, at, &folder),
+                Ok(Wish::BoxesOf(line, folder)) => boxes_of_line_text(program, &mut self.written, &line, &folder),
+                Ok(wish) => {
+                    (self.now, self.frames) = (Some(Open { number: asked.number, wish, done: None }), 0);
+                    break;
                 }
-                self.frames = 0;
-            }
+                Err(why) => Err(why),
+            };
+            (self.answer)(asked.number, answer);
         }
-        self.is_busy
+        self.now.is_some()
     }
 
     /// Whether somebody waits for an answer: the loop may not sleep.
@@ -143,12 +147,6 @@ impl Asks {
     ///
     /// Returns what is left for the loop to do.
     pub(crate) fn go_on(&mut self, program: &mut Program<LiveApp>, is_moving: bool, can_draw: bool) -> Option<ForLoop> {
-        if let Some(Open { wish: Wish::At(at, folder), .. }) = &self.now {
-            // At once: who points with a mouse asks again and again.
-            let answer: Result<String, String> = boxes_text(program, &mut self.written, *at, folder);
-            self.close(answer);
-            return None;
-        }
         let open: &Open = self.now.as_ref()?;
         self.frames += 1;
         let has_shown: bool = self.frames >= FRAMES_TO_SHOW;
@@ -170,7 +168,8 @@ impl Asks {
                 return None;
             }
             Wish::Picture(_, file) => return Some(ForLoop::Picture(file)),
-            Wish::At(..) => return None,
+            // Answered as they came (`is_busy`).
+            Wish::At(..) | Wish::BoxesOf(..) => return None,
             _ if is_code_stopped() => {
                 self.close(Err("The program's code panicked and hears nothing until your next change.".to_string()));
                 return None;
@@ -222,7 +221,10 @@ fn wish_of(asked: &Asked) -> Result<Wish, String> {
         ("page", name) => Ok(Wish::Page(Some(name.to_string()))),
         ("press" | "at" | "type" | "key" | "picture", "") => Err(format!("`{what}` needs a word behind it. There is {KNOWN}.")),
         ("press", name) => Ok(place_of(name).map_or_else(|| Wish::Press(name.to_string()), Wish::PressAt)),
-        ("at", place) => PlaceAsked::of(place).map(|at| Wish::At(at, PathBuf::from(&asked.folder))).ok_or_else(|| format!("`at {place}`: name a place, as `at 120,300`.")),
+        ("at", place) => {
+            let wish: Option<Wish> = PlaceAsked::of(place).map(|at| Wish::At(at, asked.folder.clone().into())).or_else(|| Some(Wish::BoxesOf(LineAsked::of(place)?, asked.folder.clone().into())));
+            wish.ok_or_else(|| format!("`at {place}`: name a place, as `at 120,300`, or a line, as `at ui/menu.gogo:12`."))
+        }
         ("type", text) => Ok(Wish::Type(text.to_string())),
         ("key", name) => key_of(name).map(|(key, mods)| Wish::Key(name.to_string(), key, mods)),
         ("picture", file) if !Path::new(file).extension().is_some_and(|end| end.eq_ignore_ascii_case("png")) => Err(format!("`picture {file}`: name a .png file.")),
@@ -249,19 +251,55 @@ impl PlaceAsked {
         }
     }
 
+    fn unit(self) -> Unit {
+        match self {
+            PlaceAsked::Epx(_) => Unit::Epx,
+            PlaceAsked::Px(_) => Unit::Px,
+        }
+    }
+
     fn words(self) -> String {
         match self {
             PlaceAsked::Epx(at) => format!("{},{}", at.x.0, at.y.0),
             PlaceAsked::Px(at) => format!("{},{} px", at.x.0, at.y.0),
         }
     }
+}
 
-    /// `rect`, in the unit asked in: `48,253 264x52`, `72,380 396x78 px`.
+/// The unit an answer has places in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Unit {
+    Epx,
+    /// Device pixels.
+    Px,
+}
+
+impl Unit {
+    /// `48,253 264x52`, `72,380 396x78 px`.
     fn rect_words(self, rect: &RectEpx, px_per_epx: PxPerEpx) -> String {
         match self {
-            PlaceAsked::Epx(_) => rect_words(rect),
-            PlaceAsked::Px(_) => format!("{} px", rect_words(&RectEpx::new(rect.x.0 * px_per_epx.0, rect.y.0 * px_per_epx.0, rect.w.0 * px_per_epx.0, rect.h.0 * px_per_epx.0))),
+            Unit::Epx => rect_words(rect),
+            Unit::Px => format!("{} px", rect_words(&RectEpx::new(rect.x.0 * px_per_epx.0, rect.y.0 * px_per_epx.0, rect.w.0 * px_per_epx.0, rect.h.0 * px_per_epx.0))),
         }
+    }
+}
+
+/// A line of a page's file: `ui/menu.gogo:12`, or `ui/menu.gogo:12 px` for an
+/// answer in device pixels.
+#[derive(Clone, Debug, PartialEq)]
+struct LineAsked {
+    /// From the folder of who asks.
+    file: String,
+    /// From 1.
+    line: u32,
+    unit: Unit,
+}
+
+impl LineAsked {
+    fn of(words: &str) -> Option<LineAsked> {
+        let (place, unit): (&str, Unit) = words.strip_suffix(" px").map_or((words, Unit::Epx), |place| (place.trim_end(), Unit::Px));
+        let (file, line) = place.rsplit_once(':')?;
+        Some(LineAsked { file: file.to_string(), line: line.parse().ok().filter(|_| !file.is_empty())?, unit })
     }
 }
 
@@ -476,13 +514,14 @@ fn boxes_text(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage
             continue;
         }
         let line_of = |node: NodeId, place: Option<String>| {
-            let name: Option<&str> = name_of(page, node);
-            let rect: Option<String> = place_in_window(page, node).map(|rect| asked.rect_words(&rect, program.px_per_epx()));
-            [place.as_deref(), Some(&format!("{:?}", page.page.nodes[node.index()].kind)), name, rect.as_deref()].into_iter().flatten().collect::<Vec<&str>>().join(" ")
+            let rect: Option<String> = place_in_window(page, node).map(|rect| asked.unit().rect_words(&rect, program.px_per_epx()));
+            box_words(page, node, place.as_deref(), rect.as_deref())
         };
         match lines_of_page(program, written, id) {
             Some((file, boxes)) => lines.extend(boxes.picks_at(page, at).into_iter().map(|(node, BoxLine { file: used, line })| {
-                line_of(node, Some(format!("{}:{line}", shown_path(program, used.as_deref().unwrap_or(&file), folder))))
+                let of_line: Vec<NodeId> = boxes_that_show(page, &boxes, used.as_deref(), line);
+                let place: String = format!("{}:{line}", shown_path(program, used.as_deref().unwrap_or(&file), folder));
+                line_of(node, Some(place)) + &of_how_many(of_line.iter().position(|one| *one == node).unwrap_or(0), of_line.len())
             })),
             // Its file says something else for the moment.
             None => {
@@ -496,6 +535,61 @@ fn boxes_text(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage
         }
     }
     if lines.is_empty() { Err(format!("Nothing is at {}.", asked.words())) } else { Ok(lines.join("\n")) }
+}
+
+/// Where the boxes of a line are, each as `boxes_text` tells it.
+fn boxes_of_line_text(program: &Program<LiveApp>, written: &mut Vec<(PageId, WrittenPage)>, asked: &LineAsked, folder: &Path) -> Result<String, String> {
+    let file: PathBuf = folder.join(&asked.file);
+    // As the pages' folder names it.
+    let name: String = program.page_files().1.and_then(|pages| file.strip_prefix(pages).ok()).unwrap_or(&file).display().to_string().replace('\\', "/");
+    let mut found: Vec<(PageId, NodeId)> = Vec::new();
+    let mut is_another_text: bool = false;
+    for PageToRead { id, .. } in program.pages_to_read() {
+        // Another text has something else in this line.
+        let is_of_file: bool = program.page_files().0.shows_its_files(&program.stack.get(id).page);
+        match lines_of_page(program, written, id).filter(|_| is_of_file) {
+            Some((own, boxes)) => {
+                let used: Option<&str> = Some(name.as_str()).filter(|name| *name != own);
+                found.extend(boxes_that_show(program.stack.get(id), &boxes, used, asked.line).into_iter().map(|node| (id, node)));
+            }
+            None => is_another_text = true,
+        }
+    }
+    let LineAsked { file, line, unit } = asked;
+    if found.is_empty() {
+        return Err(if is_another_text { "The app shows an older text of its pages: a file of theirs has a mistake now.".to_string() } else { format!("Line {line} of `{file}` makes no box of an open page.") });
+    }
+    let all: usize = found.len();
+    let told = found.iter().take(MOST_BOXES).enumerate().map(|(at, &(id, node))| {
+        let page: &PageUi = program.stack.get(id);
+        let rect: String = place_in_window(page, node).map_or_else(|| "out of view".to_string(), |rect| unit.rect_words(&rect, program.px_per_epx()));
+        box_words(page, node, Some(&format!("{file}:{line}")), Some(&rect)) + &of_how_many(at, all)
+    });
+    let mut lines: Vec<String> = told.collect();
+    if all > MOST_BOXES {
+        lines.push(format!("… and {} more.", all - MOST_BOXES));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// `ui/home_page.gogo:12 Button newGame 48,253 264x52`, of what is known.
+fn box_words(page: &PageUi, node: NodeId, place: Option<&str>, rect: Option<&str>) -> String {
+    let kind: String = format!("{:?}", page.page.nodes[node.index()].kind);
+    [place, Some(&kind), name_of(page, node), rect].into_iter().flatten().collect::<Vec<&str>>().join(" ")
+}
+
+/// Behind a box whose line makes others too, as each row of a list: `, 2 of 5`.
+/// `at`: from 0.
+fn of_how_many(at: usize, all: usize) -> String {
+    if all > 1 { format!(", {} of {all}", at + 1) } else { String::new() }
+}
+
+/// The boxes this line makes on the page as it is, in the page's order.
+fn boxes_that_show(page: &PageUi, boxes: &BoxLines, file: Option<&str>, line: u32) -> Vec<NodeId> {
+    let mut found: Vec<NodeId> = boxes.boxes_of(file, line).filter(|node| !page.page.is_in_template(*node)).collect();
+    found.sort_unstable_by_key(|node| node.index());
+    found.dedup();
+    found
 }
 
 /// The file of page `id`, and where its boxes were written. Compiles the file

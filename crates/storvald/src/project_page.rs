@@ -51,11 +51,13 @@ use crate::home_page::project_name;
 use crate::kept_terminals::OpenTerminal;
 use crate::live_line::LiveLine;
 use crate::live_page::LivePage;
+use crate::live_pick::Line;
 use crate::live_program::LiveProgram;
 use crate::needed::{self, Needed};
 use crate::open_tabs::{OpenProject, TopRow, folder_beside};
 use crate::pane_kind::{LIVE_PATH, PaneKind};
 use crate::project_files::{FileRow, LEFT_OUT, Read, Reading, TodoFiles, count, folder_of, is_in, is_todo_file, key_of, project_rows};
+use crate::preview_page::is_gogo;
 use crate::programs::shell_in;
 use crate::run_command;
 use crate::project_setup::{keep_memory_inside, leave_out_local_settings, says_where_memory_is};
@@ -1550,6 +1552,20 @@ impl ProjectPage {
         if std::mem::replace(&mut self.is_wrap_lit, wraps) != wraps {
             self.show_open_files(host);
         }
+    }
+
+    /// Whether the pane of the open file at `path` was put in use last.
+    pub fn is_in_use(&self, path: &str) -> bool {
+        self.file_in_use.as_deref() == Some(path)
+    }
+
+    /// The line the caret is in, when the file in use is a `.gogo` file.
+    pub fn gogo_line_in_use(&self, host: &mut Host<AppState>) -> Option<Line> {
+        let path: &String = self.file_in_use.as_ref().filter(|path| is_gogo(path))?;
+        let (_, content) = ProjectPage::box_of(host, path)?;
+        let mut line: Option<u32> = None;
+        host.with_child_page(content, |_: &mut FilePage, host| line = FilePage::selected_line(host));
+        line.map(|line| Line { file: path.into(), line })
     }
 
     /// The pane of the open file at `path`, and the box in it that the

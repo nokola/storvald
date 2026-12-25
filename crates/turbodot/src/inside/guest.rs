@@ -96,6 +96,7 @@ pub struct Guest {
     sent: u64,
     kept: KeptForNext,
     showing: Option<Showing>,
+    picture_count: u64,
     /// The program's GPU has drawn a texture. Until then its CPU draws, into
     /// memory.
     has_gpu_drawn: bool,
@@ -170,7 +171,7 @@ impl Guest {
         let word: String = address.word.clone();
         let link: Arc<Link> = Link::start(process, listener, address.word, wake)?;
         let kept: KeptForNext = KeptForNext { is_focused: true, is_detached: false, mouse_at: None, is_mouse_told: false, held: Buttons::NONE, held_before: Buttons::NONE };
-        Ok(Guest { link, to_program: None, word, size: None, size_told: None, size_refused: None, set_count: 0, sent: 0, kept, showing: None, has_gpu_drawn: false, asked: None, is_quick: false })
+        Ok(Guest { link, to_program: None, word, size: None, size_told: None, size_refused: None, set_count: 0, sent: 0, kept, showing: None, picture_count: 0, has_gpu_drawn: false, asked: None, is_quick: false })
     }
 
     pub fn place(&self) -> GuestPlace {
@@ -261,6 +262,7 @@ impl Guest {
         if let Some((asked_at, _)) = self.asked.take_if(|(_, sent)| *sent <= drawn.heard) {
             self.is_quick = came_at.saturating_duration_since(asked_at) <= LONGEST_WAIT;
         }
+        self.picture_count += 1;
         let before: Option<Showing> = self.showing.replace(Showing { pictures, texture, drawn });
         let showing: &Showing = self.showing.as_ref().expect("set in the line before");
         if showing.drawn.picture != PictureId::Memory && !std::mem::replace(&mut self.has_gpu_drawn, true) {
@@ -289,6 +291,12 @@ impl Guest {
         let is_to_come = |news: &mut News| news.place == GuestPlace::Inside && news.next.as_ref().is_none_or(|next| next.drawn.heard < sent);
         let waited: WaitTimeoutResult = self.link.picture_came.wait_timeout_while(self.link.news(), LONGEST_WAIT, is_to_come).unwrap().1;
         self.is_quick = !waited.timed_out();
+    }
+
+    /// How many pictures the guest has shown: nothing in it has moved while this
+    /// stays the same.
+    pub fn picture_count(&self) -> u64 {
+        self.picture_count
     }
 
     /// The guest's picture as the last `update` found it; `None` before the

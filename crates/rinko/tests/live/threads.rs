@@ -1,0 +1,137 @@
+//! Changes that come while other code runs: on a thread of the program, or in a
+//! loop of `main`.
+
+use super::*;
+
+/// A function takes more than before, and two loops call it: that of a thread
+/// and, through a function that returns each time, that of `main`.
+///
+/// Red when the thread's loop, which is older than the change, calls the new
+/// function: the program ends then.
+#[test]
+fn a_loop_goes_on_when_a_function_it_calls_takes_more() {
+    const COUNTS: &str = r#"
+fn show(count: u32) {
+    println!("old = {count}");
+}
+
+fn tick(count: u32) {
+    show(count);
+}
+
+fn wait() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+fn main() {
+    std::thread::spawn(|| {
+        for count in 0.. {
+            show(count);
+            wait();
+        }
+    });
+    for count in 0.. {
+        tick(count);
+        wait();
+    }
+}
+"#;
+    let mut live = Live::start("live-more-parameters", COUNTS);
+    live.until_printed("old =");
+    live.edit_all(&[
+        ("fn show(count: u32)", "fn show(count: u32, names: &[String])"),
+        ("\"old = {count}\"", "\"new = {count} {}\", names.join(\" and \")"),
+        ("            show(count);\n            wait", "            show(count, &[]);\n            wait"),
+        ("    show(count);\n}", "    show(count, &[\"bat\".to_string(), \"rat\".to_string()]);\n}"),
+    ]);
+    let line: String = live.until_printed("new =");
+    assert!(line.ends_with(" bat and rat"), "{line}");
+    (0..20).for_each(|_| _ = live.until_printed("old ="));
+    live.until_printed("new =");
+}
+
+/// Two threads. One has an enemy of its own, the other shares a value.
+const WORKERS: &str = r#"
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+struct Enemy {
+    health: i32,
+}
+
+struct Shared {
+    sum: u32,
+}
+
+struct Report {
+    text: String,
+}
+
+struct Game {
+    score: u32,
+}
+
+impl window::App for Game {
+    fn frame(&mut self) {
+        self.score += 1;
+        println!("score = {}", self.score);
+    }
+}
+
+fn hurt(enemy: &mut Enemy) {
+    enemy.health += 1;
+}
+
+fn fight() {
+    let mut enemy = Enemy { health: 0 };
+    loop {
+        hurt(&mut enemy);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn add(shared: &Mutex<Shared>) {
+    shared.lock().unwrap().sum += 1;
+}
+
+fn send(report: Report) {
+    assert!(report.text == "done");
+}
+
+fn main() {
+    let shared = Arc::new(Mutex::new(Shared { sum: 0 }));
+    std::thread::spawn(fight);
+    std::thread::spawn(move || {
+        loop {
+            add(&shared);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let report = Report { text: "done".to_string() };
+    std::thread::spawn(move || send(report)).join().unwrap();
+    window::start(Game { score: 0 });
+}
+"#;
+
+/// The player looks where the threads are. It can't on other systems yet.
+#[test]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn a_thread_with_a_value_that_changed_starts_the_program_again() {
+    let mut live = Live::start_in_window("live-threads", WORKERS);
+    let starts_again = |live: &mut Live, edits: &[(&str, &str)], says: &str| {
+        while number_in(&live.until_printed("score =")) < 50 {}
+        assert!(matches!(live.edit_all(edits), News::Changed { .. }));
+        let News::StartsAgain { changed, why } = live.until_news() else { panic!("it does not start again") };
+        assert_eq!((changed.len(), why.as_str()), (0, says));
+        live.until_it_starts_again("score =", 50);
+    };
+    let armor = ("    health: i32,", "    armor: Vec<String>,\n    health: i32,");
+    starts_again(&mut live, &[armor, ("health: 0 }", "health: 0, armor: Vec::new() }")], "a thread holds a value of `live_threads::Enemy`, which changed");
+    starts_again(&mut live, &[("    sum: u32,", "    name: String,\n    sum: u32,"), ("sum: 0 }", "sum: 0, name: String::new() }")], "a thread holds a value of `live_threads::Shared`, which changed");
+
+    // The thread that had this one is over.
+    while number_in(&live.until_printed("score =")) < 50 {}
+    let news = live.edit_all(&[("    text: String,", "    pages: u8,\n    text: String,"), ("text: \"done\"", "pages: 1, text: \"done\""), ("score = {}", "points = {}")]);
+    assert!(matches!(news, News::Changed { .. }), "{news:?}");
+    assert!(number_in(&live.until_printed("points =")) > 50);
+}

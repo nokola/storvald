@@ -10,11 +10,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
+use super::files;
 use super::metadata::{Metadata, Options, Purpose};
 use super::quick::Quick;
 use crate::build_folder::BuildFolder;
@@ -65,7 +66,13 @@ pub struct Script {
     pub watched: Vec<PathBuf>,
     /// The newest time one of them was written, when the script ran last.
     pub ran_for: Option<SystemTime>,
+    /// Nobody has read what it wrote into `out_dir` from then on. `None`: all is
+    /// read.
+    unread_since: Option<SystemTime>,
 }
+
+/// The largest step in which a disk keeps times: that of a USB stick (FAT).
+const STEP_OF_FILE_TIMES: Duration = Duration::from_secs(2);
 
 /// The file beside the player with cargo's messages from the last build of the
 /// project's own scripts and macros.
@@ -223,6 +230,8 @@ impl Prepared {
         for folder in &self.live_part.folders {
             if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched_time() != script.ran_for) {
                 script.run(folder, metadata, &self.cfg)?;
+                // The whole project is read after this.
+                script.unread_since = None;
                 has_run = true;
             }
         }
@@ -383,6 +392,8 @@ impl Script {
     pub fn run(&mut self, folder: &Path, metadata: &Metadata, cfg: &str) -> Result<(), String> {
         let program: &PathBuf = self.program.as_ref().ok_or("cargo did not say where the build script is")?;
         let ran_for: Option<SystemTime> = self.watched_time();
+        // One that fails can have written some of its files.
+        self.unread_since.get_or_insert(SystemTime::now() - STEP_OF_FILE_TIMES);
         let mut command = Command::new(program);
         command.current_dir(folder).env("OUT_DIR", &self.out_dir).envs(metadata.script_env(folder, cfg)?).env(IS_PROGRAM_RUNNING, "1");
         let output = command.output().map_err(|why| format!("the build script did not start: {why}"))?;
@@ -403,6 +414,11 @@ impl Script {
         Ok(())
     }
 
+    /// The texts that the script wrote and nobody has read yet.
+    pub fn new_texts(&mut self) -> Vec<(PathBuf, String)> {
+        self.unread_since.take().map_or_else(Vec::new, |since| files::texts_in(&self.out_dir, since))
+    }
+
     fn to_json(&self) -> Value {
         let ran_for: Option<u64> = self.ran_for.and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map(|time| time.as_nanos() as u64);
         json!({ "program": self.program, "out_dir": self.out_dir, "cfgs": self.cfgs, "env": self.env, "linked": self.linked, "link_folders": self.link_folders, "watched": self.watched, "ran_for": ran_for })
@@ -418,7 +434,8 @@ impl Script {
             linked: texts("linked")?,
             link_folders: texts("link_folders")?,
             watched: texts("watched")?.into_iter().map(PathBuf::from).collect(),
-            ran_for: value["ran_for"].as_u64().map(|time| UNIX_EPOCH + std::time::Duration::from_nanos(time)),
+            ran_for: value["ran_for"].as_u64().map(|time| UNIX_EPOCH + Duration::from_nanos(time)),
+            unread_since: None,
         })
     }
 }
@@ -540,12 +557,16 @@ mod tests {
             fs::write(path, text).unwrap();
         }
 
+        fn options(&self) -> Options {
+            Options { folder: self.folder.join("app"), ..Options::default() }
+        }
+
         fn prepare(&self) -> Prepared {
             self.try_to_prepare().unwrap()
         }
 
         fn try_to_prepare(&self) -> Result<Prepared, String> {
-            let options = Options { folder: self.folder.join("app"), ..Options::default() };
+            let options: Options = self.options();
             let metadata: Metadata = Metadata::read(&options).unwrap();
             let build_folder = BuildFolder::of_user(&|_| ()).unwrap();
             let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &build_folder).unwrap();
@@ -619,7 +640,18 @@ mod tests {
         assert!(!third.has_asked_cargo);
         assert_eq!(written(&third), "two");
         assert_eq!(third.scripts.values().next().unwrap().env, script.env);
-        assert_eq!(fixture.prepare().scripts, third.scripts);
+        let mut fourth: Prepared = fixture.prepare();
+        assert_eq!(fourth.scripts, third.scripts);
+
+        // While the program runs, only what it wrote again is read.
+        let (folder, script): (&PathBuf, &mut Script) = fourth.scripts.iter_mut().next().unwrap();
+        assert!(script.new_texts().is_empty());
+        let old: PathBuf = script.out_dir.join("old.rs");
+        fs::write(&old, "old").unwrap();
+        fs::File::options().write(true).open(&old).unwrap().set_modified(UNIX_EPOCH).unwrap();
+        script.run(folder, &Metadata::read(&fixture.options()).unwrap(), &fourth.cfg).unwrap();
+        assert_eq!(script.new_texts(), [(script.out_dir.join("words.rs"), "two".to_string())]);
+        assert!(script.new_texts().is_empty());
 
         fixture.write("shout/src/lib.rs", "// another\n");
         assert!(fixture.prepare().has_asked_cargo);

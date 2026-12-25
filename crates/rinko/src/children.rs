@@ -6,7 +6,8 @@
 //!
 //! And they can let other programs go first.
 
-use std::process::Child;
+use std::io;
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Ends this process and all that it has started since `hold`.
@@ -34,9 +35,13 @@ pub fn let_others_go_first() {
 pub struct Polite(system::Family);
 
 impl Polite {
-    /// Call it as soon as `cargo` has started. `None`: nobody asked for it.
-    pub fn of(cargo: &Child) -> Option<Polite> {
-        LET_OTHERS_GO_FIRST.load(Ordering::Relaxed).then(|| Polite(system::Family::of(cargo)))
+    /// Starts the cargo. `None`: nobody asked for a polite one.
+    pub fn start(cargo: &mut Command) -> io::Result<(Child, Option<Polite>)> {
+        if !LET_OTHERS_GO_FIRST.load(Ordering::Relaxed) {
+            return Ok((cargo.spawn()?, None));
+        }
+        let (child, family) = system::Family::start(cargo)?;
+        Ok((child, Some(Polite(family))))
     }
 
     /// Has the cargo, and all that it starts from now on, let others go first.
@@ -49,8 +54,10 @@ impl Polite {
 #[cfg(windows)]
 mod system {
     use std::ffi::c_void;
+    use std::io;
     use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command};
     use std::sync::OnceLock;
 
     /// Windows ends all processes in it when nobody holds it any more.
@@ -60,6 +67,7 @@ mod system {
     const JOB_OBJECT_LIMIT_PRIORITY_CLASS: u32 = 0x20;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
     const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+    const CREATE_SUSPENDED: u32 = 0x4;
 
     /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`.
     #[repr(C)]
@@ -83,6 +91,11 @@ mod system {
         fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
         fn GetCurrentProcess() -> isize;
         fn CloseHandle(handle: isize) -> i32;
+    }
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process: isize) -> i32;
     }
 
     /// Processes, and all that they start.
@@ -139,10 +152,15 @@ mod system {
     pub struct Family(Job);
 
     impl Family {
-        pub fn of(child: &Child) -> Family {
-            let job = Job::new();
-            job.add(child.as_raw_handle() as isize);
-            Family(job)
+        pub fn start(command: &mut Command) -> io::Result<(Child, Family)> {
+            // It waits until it is in the job: what it had started before would
+            // never be.
+            let child: Child = command.creation_flags(CREATE_SUSPENDED).spawn()?;
+            let (job, process): (Job, isize) = (Job::new(), child.as_raw_handle() as isize);
+            job.add(process);
+            // SAFETY: the process was just started, and `child` holds it.
+            unsafe { NtResumeProcess(process) };
+            Ok((child, Family(job)))
         }
 
         pub fn lower(&self) {
@@ -153,6 +171,8 @@ mod system {
 
 #[cfg(not(windows))]
 mod system {
+    use std::io;
+    use std::os::unix::process::CommandExt;
     use std::process::{Child, Command, Stdio};
     use std::sync::Mutex;
 
@@ -164,48 +184,83 @@ mod system {
 
     const SIGTERM: i32 = 15;
     const PRIO_PROCESS: i32 = 0;
+    const PRIO_PGRP: i32 = 1;
     const NICEST: i32 = 19;
 
-    /// Ends the group once this process is gone.
-    ///
-    /// Needed because a process that is killed can't end its children itself.
-    static WATCHER: Mutex<Option<Child>> = Mutex::new(None);
+    /// Two shells that wait until this process is gone.
+    struct Held {
+        /// The first of a group that polite cargos are in, with all they start.
+        polite: Child,
+        /// Ends that group then, and the one that this process and all its other
+        /// children are in.
+        ///
+        /// Needed because a process that is killed can't end its children itself.
+        watcher: Child,
+    }
+
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
 
     pub fn hold() {
         // SAFETY: this process starts a group of its own, which its children are in.
         unsafe { setpgid(0, 0) };
-        // `read` waits until nobody can write to it any more, and only this process
-        // can.
-        let watcher = Command::new("sh").args(["-c", "read _; kill -TERM 0"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-        *WATCHER.lock().unwrap() = watcher.ok();
+        let held = || {
+            let polite: Child = shell("read _").process_group(0).spawn()?;
+            let watcher: Child = shell(&format!("read _; kill -s TERM -- -{}; kill -s TERM 0", polite.id())).spawn()?;
+            Ok::<_, io::Error>(Held { polite, watcher })
+        };
+        *HELD.lock().unwrap() = held().ok();
+    }
+
+    /// `read` in it waits until nobody can write to it any more, and only this
+    /// process can.
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
     }
 
     pub fn let_go() {
-        if let Some(mut watcher) = WATCHER.lock().unwrap().take() {
-            _ = watcher.kill();
-            _ = watcher.wait();
+        let Some(Held { polite, watcher }) = HELD.lock().unwrap().take() else { return };
+        for mut shell in [watcher, polite] {
+            _ = shell.kill();
+            _ = shell.wait();
         }
     }
 
     pub fn end_all() -> ! {
+        if let Some(held) = HELD.lock().unwrap().as_ref() {
+            // SAFETY: a number below zero is a group, which `held.polite` keeps.
+            unsafe { kill(-(held.polite.id() as i32), SIGTERM) };
+        }
         // SAFETY: 0 is the group of this process.
         unsafe { kill(0, SIGTERM) };
         std::process::exit(1)
     }
 
-    /// The process with this number.
-    pub struct Family(u32);
+    pub struct Family {
+        which: i32,
+        who: u32,
+    }
 
     impl Family {
-        pub fn of(child: &Child) -> Family {
-            Family(child.id())
+        /// Without `hold` it is the cargo alone: a group of its own would not hear
+        /// of a person's Ctrl+C.
+        pub fn start(command: &mut Command) -> io::Result<(Child, Family)> {
+            let group: Option<u32> = HELD.lock().unwrap().as_ref().map(|held| held.polite.id());
+            if let Some(group) = group {
+                command.process_group(group as i32);
+            }
+            let child: Child = command.spawn()?;
+            let family = group.map_or(Family { which: PRIO_PROCESS, who: child.id() }, |group| Family { which: PRIO_PGRP, who: group });
+            Ok((child, family))
         }
 
-        /// What it started before keeps its priority. On Linux only the first
-        /// thread gets the new one: that is where cargo starts all others.
+        /// Of a cargo alone, what it started before keeps its priority. On Linux
+        /// only its first thread gets the new one: that is where cargo starts all
+        /// others.
         pub fn lower(&self) {
-            // SAFETY: it changes only how that process is chosen.
-            unsafe { setpriority(PRIO_PROCESS, self.0, NICEST) };
+            // SAFETY: it changes only how those processes are chosen.
+            unsafe { setpriority(self.which, self.who, NICEST) };
         }
     }
 }

@@ -4,7 +4,7 @@
 //! the running program, puts it in place and answers. Both are of one version
 //! (`VERSION`), so nothing here has to stay readable by an older one.
 
-use crate::name::Name;
+use crate::name::{Name, without_marks};
 use crate::part::Part;
 
 /// Which messages there are, and how they become bytes, as one number: both
@@ -186,10 +186,21 @@ pub struct Change {
     /// when all of it is in place and before the program goes on. They make
     /// new values of the old ones where an edit changed a type.
     pub convert: Vec<String>,
+    /// Values of a changed type that nobody can convert when another thread than
+    /// the one that converts is in the function which has them. Then the change
+    /// does not go in.
+    pub held: Vec<HeldValue>,
     /// A live function `extern "C" fn(*mut &'static dyn GlobalAlloc)`, which
     /// writes what the program takes its memory from after this change. Has to
     /// come in the first change, and that one has to be small (`Allocator`).
     pub allocator: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldValue {
+    pub function: Name,
+    /// For `FromPlayer::ValuesLost`.
+    pub why: Name,
 }
 
 /// One function's machine code.
@@ -360,6 +371,14 @@ pub struct Panic {
     pub line: u32,
     /// Live functions that were running, innermost first: name, file, line.
     pub calls: Vec<(String, String, u32)>,
+}
+
+impl Panic {
+    /// With the names as a person knows them.
+    pub fn without_marks(mut self) -> Panic {
+        self.calls.iter_mut().for_each(|(name, ..)| *name = without_marks(name));
+        self
+    }
 }
 
 #[cfg(test)]

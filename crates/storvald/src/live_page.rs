@@ -14,15 +14,14 @@ use std::rc::Rc;
 
 use turbodot::gogo::prop::{Halign, Sizing, Valign};
 use turbodot::gogo::runtime::DISABLED;
-use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx, SizeEpx};
+use turbodot::gogo::{EventKind, HoverPhase, Phase, PointEpx, PointPx};
 use turbodot::inside::GuestPlace;
-use turbodot::MarkLook;
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::ai_files::path_text;
 use crate::end_in_view::EndInView;
-use crate::live_pick::{LiveBox, LivePick};
+use crate::live_pick::{Line, LiveBox, LivePick};
 use crate::live_run::{Answer, Built, LiveRun, Said, Stage, StartedAgain};
 use crate::live_tests_page::LiveTestsPage;
 use crate::live_words::Words;
@@ -92,8 +91,10 @@ pub struct LivePage {
     pick: LivePick,
     /// Pick's cover lies over the program and takes the mouse.
     has_cover: bool,
-    /// How large the program's box was when it was laid out last.
-    app_size: SizeEpx,
+    /// Where the mouse was over the program in the last frame, for `follow_ctrl`.
+    mouse_before: Option<PointEpx>,
+    /// `TypedGogo::changes` as of the last frame.
+    typed_seen: u64,
 }
 
 impl Look {
@@ -107,7 +108,7 @@ impl LivePage {
     /// The page of `run`. `is_keyboard_due`: the person opened it, and uses the
     /// program next.
     pub fn new(run: Rc<RefCell<LiveRun>>, is_keyboard_due: bool) -> LivePage {
-        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, pick: LivePick::default(), has_cover: false, app_size: SizeEpx::ZERO }
+        LivePage { run, look: None, places: Vec::new(), output_end: EndInView::default(), log_end: EndInView::default(), is_output_new: false, waits_for_window: false, is_keyboard_due, pick: LivePick::default(), has_cover: false, mouse_before: None, typed_seen: 0 }
     }
 
     /// Gives the program the keyboard: its pane was picked.
@@ -169,7 +170,6 @@ impl LivePage {
                 host.ui.set_visible(NAMES.needed.root, false);
             }
             show(host, &said, &look);
-            self.pick.boxes_move();
         }
         self.output_end.keep_of_new_text(host.ui, NAMES.printed, is_news);
         self.log_end.keep_of_new_text(host.ui, NAMES.build_log, is_news);
@@ -187,16 +187,44 @@ impl LivePage {
     }
 
     /// Pick is on while Ctrl is held with the mouse over the program, unless its
-    /// button has it on (`PickTool::follow_ctrl`).
+    /// button has it on (`PickTool::follow_ctrl`), or the program has the
+    /// keyboard: then Ctrl is a key of the program, as all others are.
+    ///
+    /// Needed so that Ctrl+click works in a program that has it, and a game that
+    /// crouches with Ctrl keeps its mouse. Who writes the program has the
+    /// keyboard in a file or in Claude's session, and gets there by a click.
     fn follow_ctrl(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
-        let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick());
+        let is_programs: bool = has_keyboard(host) && self.pick.tool.picking() != Picking::ByCtrl;
+        let over_app: Option<PointEpx> = mouse_over_app(host).filter(|_| self.can_pick() && !is_programs);
+        // At rest the mouse may lie there while the person types: Ctrl can be
+        // held for a key.
+        if std::mem::replace(&mut self.mouse_before, over_app) == over_app {
+            self.pick.tool.typed(over_app);
+        }
         if let Some(picking) = self.pick.tool.follow_ctrl(host.device.mods().ctrl, over_app, dt_sec) {
             self.set_picking(host, picking);
         }
     }
 
-    /// Takes in what the program said is at a place of it, asks the next
-    /// question, and draws the outlines.
+    /// Follows the caret in the `.gogo` file in use: the boxes that its line makes
+    /// in the program are outlined, unless Reveal is off in the previews. Not while
+    /// the person uses the program.
+    fn follow_caret(&mut self, host: &mut Host<AppState>) {
+        let mut line: Option<Line> = None;
+        if host.app.settings.preview.reveals_line && !has_keyboard(host) {
+            // A press on this page's own tools leaves the outlines.
+            let before: Option<&Line> = self.pick.line();
+            host.with_parent_page(|project: &mut ProjectPage, host| line = if project.is_in_use(LIVE_PATH) { before.cloned() } else { project.gogo_line_in_use(host) });
+        }
+        self.pick.follow_line(line);
+        let typed: u64 = host.app.typed_gogo.changes();
+        if std::mem::replace(&mut self.typed_seen, typed) != typed {
+            self.pick.text_typed();
+        }
+    }
+
+    /// Takes in what the program said of its boxes, asks the next question, and
+    /// draws the outlines.
     fn follow_pick(&mut self, host: &mut Host<AppState>) {
         let can_pick: bool = self.can_pick();
         let has_cover: bool = can_pick && self.pick.tool.is_on();
@@ -206,29 +234,16 @@ impl LivePage {
             self.pick.point(mouse_over_app(host).map(|at| self.run.borrow().app.place_in_guest(at)));
         }
         if !can_pick {
-            self.pick.forget_questions();
+            self.pick.forget_program();
         }
         let answer: Option<Answer> = self.run.borrow().said().answer.clone();
         let picked: Option<LiveBox> = answer.and_then(|answer| self.pick.hear(&answer).cloned());
         let run = self.run.borrow();
-        if can_pick && let Some((number, at)) = self.pick.next_question() {
-            run.ask(number, &["at", &format!("{},{}", at.x.0, at.y.0), "px"]);
+        if can_pick && let Some((number, words)) = self.pick.next_question() {
+            run.ask(number, &["at", &words, "px"]);
         }
-        let whole: RectEpx = RectEpx::new(0.0, 0.0, self.app_size.w.0, self.app_size.h.0);
-        let outlines = self.pick.outlines(|rect| run.app.rect_in_box(rect).intersect(&whole));
-        let mut marks: Vec<(NodeId, MarkLook)> = Vec::new();
-        for (node, outline) in [NAMES.picked, NAMES.under_mouse].into_iter().zip(outlines) {
-            host.ui.set_visible(node, outline.is_some());
-            let Some((rect, look)) = outline else { continue };
-            for (key, value) in [(prop::MARGIN_LEFT, rect.x), (prop::MARGIN_TOP, rect.y)] {
-                host.ui.runtime.set_prop(node, key, value);
-            }
-            host.ui.runtime.set_prop(node, prop::WIDTH, Sizing::Exact(rect.w));
-            host.ui.runtime.set_prop(node, prop::HEIGHT, Sizing::Exact(rect.h));
-            marks.push((node, look));
-        }
-        host.ui.set_marks(&marks);
-        let place: Option<(String, u32)> = picked.map(|picked| (place_in_project(&run.on_disk, &picked.file).0, picked.line));
+        host.ui.set_marks_in(NAMES.app, &self.pick.outlines(|rect| run.app.rect_in_box(rect)));
+        let place: Option<(String, u32)> = picked.map(|LiveBox { written, .. }| (place_in_project(&run.on_disk, &written.file).0, written.line));
         drop(run);
         if let Some((path, line)) = place {
             self.go_to(host, path, line);
@@ -238,7 +253,7 @@ impl LivePage {
     /// Gives the program the size picked: that of its room, or a screen's. A
     /// screen is drawn as many pixels large as it takes here, so the program
     /// draws each of them itself and nothing is blurred.
-    fn size_app(&mut self, host: &mut Host<AppState>) {
+    fn size_app(&self, host: &mut Host<AppState>) {
         let LiveLook { size, orientation, .. } = host.app.settings.live;
         let Some(room) = host.ui.layout().map(|layout| layout.rect(NAMES.room)).filter(|room| room.w > Epx::ZERO && room.h > Epx::ZERO) else { return };
         let px_per_epx: PxPerEpx = host.device.screen().px_per_epx;
@@ -248,12 +263,6 @@ impl LivePage {
             let px = |side: Epx| (side.0 * of_screen.0).round() as u32;
             (WholeSizePx::new(px(screen.w), px(screen.h)).at_least_one(), of_screen)
         });
-        if let Some(app) = host.ui.layout().map(|layout| layout.rect(NAMES.app)) {
-            let size: SizeEpx = SizeEpx { w: app.w, h: app.h };
-            if std::mem::replace(&mut self.app_size, size) != size {
-                self.pick.boxes_move();
-            }
-        }
         let rt = &mut host.ui.runtime;
         let mut size_boxes = |width: Sizing, height: Sizing| {
             for node in [NAMES.app.node(), NAMES.picker] {
@@ -281,6 +290,11 @@ impl LivePage {
         change(&mut picks);
         let _ = host.app.set_live_look(picks);
     }
+}
+
+/// Whether the program has the keyboard: the person uses it.
+fn has_keyboard(host: &Host<AppState>) -> bool {
+    host.ui.input.focused() == Some(NAMES.app.node())
 }
 
 /// Where the mouse is in the program's box.
@@ -477,11 +491,12 @@ impl Page<AppState> for LivePage {
         self.is_output_new = false;
         self.follow(host);
         self.follow_ctrl(host, dt_sec);
+        self.follow_caret(host);
         self.follow_pick(host);
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.waits_for_window || self.is_output_new || self.pick.needs_frames()
+        self.waits_for_window || self.is_output_new || self.pick.needs_frames(self.can_pick())
     }
 
     fn after_layout(&mut self, host: &mut Host<AppState>, _layout: &Layout<'_>) {
@@ -492,17 +507,14 @@ impl Page<AppState> for LivePage {
     }
 
     fn before_draw(&mut self, host: &mut Host<AppState>, gpu: &mut PageGpu) {
-        self.run.borrow_mut().before_draw(host, gpu);
+        let mut run = self.run.borrow_mut();
+        run.before_draw(host, gpu);
+        self.pick.picture_came(run.app.guest().map_or(0, |guest| guest.picture_count()));
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
         match event.handler {
-            Handler::App => {
-                if let EventKind::Key { .. } = event.kind {
-                    self.pick.tool.typed(mouse_over_app(host));
-                }
-                self.run.borrow_mut().app.handle(event.kind);
-            }
+            Handler::App => self.run.borrow_mut().app.handle(event.kind),
             Handler::PickToggled(is_on) => self.set_picking(host, if is_on { Picking::ByButton } else { Picking::Off }),
             Handler::PickHovered => {
                 let EventKind::Hover(phase, sample) = event.kind else { return };

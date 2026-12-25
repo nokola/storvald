@@ -316,24 +316,25 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let mut watch = Watch::new(move |path| _ = events.send(Event::File(path)))?;
         watch.follow(project.watched());
         let last: Option<Start> = self.last.take();
-        // `Some(None)`: the program that runs is of another player.
-        let lacks: Option<Option<Change>> = last.map(|last| Ok::<_, String>(last.lacks_of(&project.start()?))).transpose()?;
+        // `Some(false)`: the program that runs is of another player.
+        let goes_on: Option<bool> = last.map(|last| project.goes_on_from(last)).transpose()?;
         // From here on `watch` tells what changes.
         let changed: Vec<PathBuf> = project.look_again();
         // It may be as it was again. Before what an editor has: that was typed with
         // the program in view.
-        self.starts_over &= lacks.is_some() && project.has_edited_rust();
+        self.starts_over &= goes_on.is_some() && project.has_edited_rust();
         let unsaved: Vec<(PathBuf, String)> = self.project.as_ref().map(|old| old.project.unsaved()).unwrap_or_default();
         unsaved.into_iter().chain(self.texts.drain(..)).for_each(|(file, text)| project.set_text(&file, text));
         let is_newer: bool = project.has_edits() || !changed.is_empty();
+        let is_behind: bool = project.is_behind();
         self.project = Some(Opened { project, watch });
-        self.is_kept = lacks.as_ref().is_some_and(|lacks| lacks.as_ref().is_some_and(|lacks| lacks.functions.is_empty() && lacks.data.is_empty()));
+        self.is_kept = goes_on == Some(true) && !is_behind;
         // Those of the old source can be mended since.
         if !is_newer {
             self.tell_mistakes(&update);
         }
         let mut has_to_start: bool = false;
-        match (lacks, &mut self.player) {
+        match (goes_on, &mut self.player) {
             (None, _) if self.why_anew.is_some() => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: self.why_anew.take().unwrap_or_default() });
                 self.start()?;
@@ -344,9 +345,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             }
             // It ended before.
             (Some(_), None) => {}
-            (Some(Some(_)), Some(_)) if self.is_kept => {}
-            (Some(Some(lacks)), Some(_)) => self.send_change(lacks),
-            (Some(None), Some(_)) => {
+            (Some(true), Some(_)) => {}
+            (Some(false), Some(_)) => {
                 (self.on_news)(News::StartsAgain { changed: Vec::new(), why: CRATES_REBUILT.into() });
                 // It starts with what changed since: the old source may call
                 // what the new crates no longer have.
@@ -354,7 +354,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 has_to_start = true;
             }
         }
-        if is_newer && self.note_files(&changed) {
+        let has_edits: bool = is_newer && self.note_files(&changed);
+        if has_edits || (is_behind && self.player.is_some() && !self.is_asking && self.why_anew.is_none()) {
             self.show()?;
         } else if is_newer {
             self.tell_mistakes(&update);
@@ -723,9 +724,11 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
 
     fn tell(&mut self, update: Update) -> Result<(), String> {
         self.tell_mistakes(&update);
-        let starts_over: bool = self.starts_over && update.has_new_code;
-        // A change that waits for a mistake to be fixed comes later.
-        self.starts_over &= update.is_held;
+        // A change that waits for a mistake to be fixed comes later. So does what
+        // builds on a file that is gone: the program goes on with the old one.
+        let is_all_in: bool = !update.is_held && !self.project.as_ref().is_some_and(|opened| opened.project.is_behind());
+        let starts_over: bool = self.starts_over && is_all_in && update.has_new_code;
+        self.starts_over &= !is_all_in;
         let Some(change) = update.change else { return Ok(()) };
         let functions: usize = change.functions.len();
         let values: Values = match update.values {
@@ -794,7 +797,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             Said::Message(FromPlayer::Panicked(mut panic)) => {
                 self.after_panic = AfterPanic::Waits;
                 self.project.iter().for_each(|Opened { project, .. }| project.move_to_lines_now(&mut panic));
-                (self.on_news)(News::Panicked(panic));
+                (self.on_news)(News::Panicked(panic.without_marks()));
             }
             Said::Message(FromPlayer::Finished { code, panicked, .. }) => {
                 self.forget_untaken();

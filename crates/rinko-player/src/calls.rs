@@ -3,7 +3,8 @@
 use std::ops::Range;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::message::{Function, Within};
+use crate::message::{Function, HeldValue, Within};
+use crate::name::{Name, NameMap};
 
 #[cfg_attr(all(windows, target_arch = "x86_64"), path = "calls/windows.rs")]
 #[cfg_attr(unix, path = "calls/unix.rs")]
@@ -38,6 +39,13 @@ pub fn add(new: impl Iterator<Item = Placed>) {
 /// The code in this range is gone.
 pub fn forget(range: Range<usize>) {
     PLACED.write().unwrap_or_else(PoisonError::into_inner).retain(|one| !range.contains(&one.start));
+}
+
+/// Where each version of these functions lies, with why it matters.
+pub fn places_of(held: &[HeldValue]) -> Vec<(Range<usize>, Name)> {
+    let whys: NameMap<Name> = held.iter().map(|one| (one.function, one.why)).collect();
+    let placed = PLACED.read().unwrap_or_else(PoisonError::into_inner);
+    placed.iter().filter_map(|one| Some((one.start..one.start + one.code_bytes, *whys.get(&one.function.name)?))).collect()
 }
 
 /// The live functions that called their way to here, innermost first: name,

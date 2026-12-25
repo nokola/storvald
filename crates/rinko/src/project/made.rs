@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use hir_def::StaticId;
 use hir_expand::ErasedAstId;
+use hir_ty::next_solver::Ty;
 use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
 use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -48,6 +49,9 @@ pub struct Made {
     pub(super) broken: Vec<Read>,
     /// What `that_name` can be asked for.
     words: Vec<String>,
+    /// `Piece::holds` of the versions that are not the newest: a thread can still
+    /// be in one.
+    older_holds: NameMap<Vec<Ty<'static>>>,
     /// By `PieceId`, the pieces that need it. Empty until somebody asks.
     users: OnceLock<Vec<Vec<PieceId>>>,
 }
@@ -97,6 +101,8 @@ pub struct Piece {
     pub meaning: u64,
     pub needs: Box<[PieceId]>,
     pub boxed: Vec<Boxed<'static>>,
+    /// See `code::Made`.
+    pub holds: Box<[Ty<'static>]>,
     /// The C libraries it calls that the program can't have.
     pub lacks: Box<[Lack]>,
     /// The names of the data it reads.
@@ -107,6 +113,9 @@ pub struct Piece {
     pub is_old: bool,
     /// It only says why there is no code: Rinko can't make any.
     pub is_refused: bool,
+    /// See `code::Made`: an edit can give the other one code, and does not change
+    /// this one.
+    pub is_alone: bool,
     /// The source of it does not compile.
     pub has_mistake: bool,
 }
@@ -178,7 +187,7 @@ impl Made {
 
     /// Whether this one stays as it is.
     pub fn is_current(&self, id: PieceId, redo: &Redo) -> bool {
-        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled || !(piece.is_old || piece.is_refused || !piece.lacks.is_empty())))
+        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled || !(piece.is_old || piece.is_refused || piece.is_alone || !piece.lacks.is_empty())))
     }
 
     fn is_changed(&self, id: PieceId, piece: &Piece, redo: &Redo) -> bool {
@@ -201,13 +210,15 @@ impl Made {
             }
         }
         self.pieces.resize_with(self.instances.get_mut().unwrap().all.len(), || None);
-        for (id, piece) in round.pieces {
-            self.pieces[id.index()] = Some(piece);
-        }
+        let mut older: Vec<Piece> = round.pieces.into_iter().filter_map(|(id, piece)| self.pieces[id.index()].replace(piece)).collect();
         // What nothing needs any more is made anew when something does again:
         // rounds in between do not look whether an edit changed it.
         let unneeded = self.pieces.iter_mut().enumerate().filter(|(at, _)| !round.needed.get(*at).is_some_and(|is_needed| *is_needed));
-        unneeded.for_each(|(_, piece)| *piece = None);
+        older.extend(unneeded.filter_map(|(_, piece)| piece.take()));
+        for Piece { function, holds, .. } in older.into_iter().filter(|piece| !piece.holds.is_empty()) {
+            let known: &mut Vec<Ty<'static>> = self.older_holds.entry(function.name).or_default();
+            holds.into_iter().for_each(|ty| if !known.contains(&ty) { known.push(ty) });
+        }
         self.broken = round.failed.iter().filter_map(|failed| failed.read).collect();
         self.gaps.retain(|read, _| !round.names.contains_key(read));
         self.gaps.extend(round.gaps);
@@ -261,10 +272,20 @@ impl Made {
         self.pieces.iter().flatten().flat_map(|piece| &piece.boxed).map(|one| unsafe { mem::transmute::<&Boxed<'static>, &Boxed<'db>>(one) })
     }
 
+    /// The types of the values that each function has, in any version that may
+    /// still run. A function can come twice.
+    pub fn holds<'a, 'db: 'a>(&'a self) -> impl Iterator<Item = (Name, &'a [Ty<'db>])> {
+        let newest = self.pieces.iter().flatten().map(|piece| (piece.function.name, &*piece.holds));
+        let all = newest.chain(self.older_holds.iter().map(|(name, holds)| (*name, holds.as_slice())));
+        // SAFETY: as `in_round`.
+        all.map(|(name, holds)| (name, unsafe { mem::transmute::<&[Ty<'static>], &[Ty<'db>]>(holds) }))
+    }
+
     /// Forgets what only an older source had: for a program that starts anew,
     /// from `roots`.
     pub fn forget_old(&mut self, roots: &[Instance<'_>]) {
         self.users.take();
+        self.older_holds.clear();
         let used: FxHashSet<PieceId> = self.reach(self.ids(roots.iter().map(|root| kept(*root))));
         self.pieces.iter_mut().enumerate().filter(|(at, _)| !used.contains(&PieceId(*at as u32))).for_each(|(_, piece)| *piece = None);
         // What older versions of the source read. It can name functions that
@@ -359,6 +380,11 @@ impl Made {
     pub fn that_call(&self, name: &str, symbol: Option<&str>) -> FxHashSet<KeptInstance> {
         let is_it = |link: &Link| matches!(&link.to, message::Target::Compiled(to) if Some(to.as_str()) == symbol);
         self.instances_of(self.all().filter(|(_, piece)| piece.function.name == name || piece.function.links.iter().any(is_it)).map(|(id, _)| id))
+    }
+
+    /// The functions that only say why their source does not compile.
+    pub fn broken_functions(&self) -> NameSet {
+        self.pieces.iter().flatten().filter(|piece| piece.is_refused && piece.has_mistake).map(|piece| piece.function.name).collect()
     }
 
     /// The pieces whose source does not compile.
@@ -509,6 +535,11 @@ pub fn kept_type(of: LiveType<'_>) -> LiveType<'static> {
 pub fn kept_boxed(of: Boxed<'_>) -> Boxed<'static> {
     // SAFETY: as `kept`.
     unsafe { mem::transmute(of) }
+}
+
+pub fn kept_types(of: Vec<Ty<'_>>) -> Box<[Ty<'static>]> {
+    // SAFETY: as `kept`.
+    unsafe { mem::transmute(of.into_boxed_slice()) }
 }
 
 pub fn in_round<'db>(instance: KeptInstance) -> Instance<'db> {

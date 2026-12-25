@@ -70,6 +70,24 @@ impl Name {
     }
 }
 
+/// What Rinko puts before the 8 digits that tell two versions of a function
+/// apart: `app::draw with 1a2b3c4d`.
+pub const MARK: &str = " with ";
+
+/// The name as a person knows it.
+pub fn without_marks(name: &str) -> String {
+    const DIGITS: usize = 8;
+    let mut parts = name.split(MARK);
+    let mut shown: String = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        match part.split_at_checked(DIGITS) {
+            Some((digits, rest)) if digits.bytes().all(|digit| digit.is_ascii_hexdigit()) => shown.push_str(rest),
+            _ => shown.extend([MARK, part]),
+        }
+    }
+    shown
+}
+
 impl Deref for Name {
     type Target = str;
 
@@ -190,6 +208,13 @@ mod tests {
         assert_eq!(first.iter().collect::<HashSet<_>>().len(), 1000);
         assert_eq!(first[7], "name 7");
         assert_eq!((Name::default(), Name::of("b") > Name::of("a")), (Name::of(""), true));
+    }
+
+    #[test]
+    fn a_person_sees_no_marks() {
+        assert_eq!(without_marks("app::draw with 1a2b3c4d"), "app::draw");
+        assert_eq!(without_marks("core::iter::Map<A, app::main::{closure#0} with 00000001>::next with ffffffff"), "core::iter::Map<A, app::main::{closure#0}>::next");
+        assert_eq!(without_marks("app::draw of `self` by address"), "app::draw of `self` by address");
     }
 
     /// A number that is taken, as if another text had the same hash.

@@ -29,6 +29,7 @@ use std::fmt;
 use base_db::Crate;
 use hir_def::{AdtId, ModuleId, StaticId};
 use hir_ty::next_solver::Ty;
+use rinko_player::name::Name;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vfs::FileId;
 
@@ -40,6 +41,7 @@ use functions::{Functions, Source};
 use names::{Side, names_module};
 
 pub use names::OLD_MODULE;
+pub use obstacles::in_functions;
 pub use paths::Paths;
 
 /// The project before and after an edit.
@@ -58,6 +60,8 @@ pub struct Edit<'a, 'db> {
     /// Statics the program has and goes on with.
     pub statics: &'a [StaticId],
     pub boxed: &'a [&'a Boxed<'db>],
+    /// Functions that may run now, with the types of their values.
+    pub holds: &'a [(Name, &'a [Ty<'db>])],
     pub paths: &'a Paths,
 }
 

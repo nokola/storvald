@@ -1125,8 +1125,10 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     pub fn run(mut self, event_loop: EventLoop<()>) {
         // Before the GPU's start: its thread wakes the loop with it.
         let (is_woken, wakes): (Arc<AtomicBool>, _) = (self.is_woken.clone(), wakes(&event_loop));
-        self.wake.wake_with(move || {
-            is_woken.store(true, Ordering::Relaxed);
+        self.wake.wake_with(move |is_frame_due| {
+            if is_frame_due {
+                is_woken.store(true, Ordering::Relaxed);
+            }
             wakes();
         });
         self.look_for_outer_program(&event_loop);
@@ -3026,21 +3028,28 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
     /// Gotcha: it waits while the GPU starts (`LONGEST_WAIT_FOR_GPU`). The
     /// project's parts are made on the GPU's thread meanwhile, by the code of
     /// now, and go to that code.
+    ///
+    /// Returns whether a frame is due. None is for a question that is answered
+    /// already: who points at the program with a mouse asks again for each new
+    /// picture, and would never come to an end.
     #[cfg(feature = "live")]
-    fn take_live_news(&mut self) {
+    fn take_live_news(&mut self) -> bool {
         if self.gfx_rx.is_some() && self.boot.elapsed() < LONGEST_WAIT_FOR_GPU {
-            return;
+            return crate::live::has_news();
         }
-        let (Some(program), Some(hooks)) = (crate::live::live_part(&mut self.ui.program), crate::live::live_part(&mut self.hooks)) else { return };
-        if crate::live::between_frames(program, hooks) {
+        let (Some(program), Some(hooks)) = (crate::live::live_part(&mut self.ui.program), crate::live::live_part(&mut self.hooks)) else { return false };
+        let news: crate::live::News = crate::live::between_frames(program, hooks);
+        let is_asked: bool = self.asks.is_busy(program);
+        if news.shall_quit {
             // With no question of a page's (`Page::may_close`): Rinko ends the
             // program after a while, answered or not, and what was not saved by
             // then is lost.
             self.carry_out_window_ask(WindowAsk::Close);
         }
-        if self.asks.is_busy() {
+        if is_asked {
             self.carry_out_live_asks();
         }
+        news.is_frame_due || is_asked
     }
 
     /// Goes on with what `rinko ask` wants of the program (`live::ask`).
@@ -3847,10 +3856,11 @@ impl<A: App, H: Hooks<A>> ApplicationHandler for Loop<A, H> {
     /// hooks take what woke them (a saved page file, say).
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
         self.hear_outer(event_loop);
-        if self.is_woken.swap(false, Ordering::Relaxed) {
-            // Here too: a window that is minimized gets no frame.
-            #[cfg(feature = "live")]
-            self.take_live_news();
+        let is_frame_due: bool = self.is_woken.swap(false, Ordering::Relaxed);
+        // Here too: a window that is minimized gets no frame.
+        #[cfg(feature = "live")]
+        let is_frame_due: bool = self.take_live_news() || is_frame_due;
+        if is_frame_due {
             self.ask_for_frame();
         }
     }
@@ -4146,6 +4156,12 @@ pub(crate) mod tests {
     #[cfg(feature = "live")]
     pub(crate) fn hand_asks<A: App, H: Hooks<A>>(app: &mut Loop<A, H>, asks: crate::live::ask::Asks) {
         (app.asks, app.gpu_refused) = (asks, true);
+    }
+
+    /// What the loop does when Rinko wakes it. Whether it draws a frame after.
+    #[cfg(feature = "live")]
+    pub(crate) fn take_live_news<A: App, H: Hooks<A>>(app: &mut Loop<A, H>) -> bool {
+        app.take_live_news()
     }
 
     #[cfg(feature = "live")]
@@ -5452,7 +5468,8 @@ pub(crate) mod tests {
         waker.wake();
         of_the_program.wake();
         let mut event_loop: EventLoop<()> = EventLoop::builder().with_any_thread(true).build().expect("an event loop");
-        app.wake.wake_with(wakes(&event_loop));
+        let wakes = wakes(&event_loop);
+        app.wake.wake_with(move |_| wakes());
         std::thread::spawn(move || {
             waker.wake();
             of_the_program.wake();

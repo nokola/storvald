@@ -32,12 +32,10 @@ impl CargoNews<'_> {
         }
     }
 
-    /// Whether cargo knows by now what there is to build.
+    /// Whether cargo has something to build. `Built` does not say that: it counts
+    /// what was built at an earlier time, too.
     fn is_building(&self) -> bool {
-        match self {
-            CargoNews::Line(line) => line.starts_with("Compiling "),
-            CargoNews::Built { .. } => true,
-        }
+        matches!(self, CargoNews::Line(line) if line.starts_with("Compiling "))
     }
 }
 
@@ -140,11 +138,12 @@ pub fn run_telling(command: &mut Command, on_news: &dyn Fn(CargoNews<'_>)) -> Re
     // number of crates.
     command.env("CARGO_TERM_PROGRESS_WHEN", "always").env("CARGO_TERM_PROGRESS_WIDTH", "100");
     run_with(command, &|command| {
-        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let polite: Option<Polite> = Polite::of(&child);
+        let (mut child, polite) = Polite::start(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
         let is_building: Cell<bool> = Cell::default();
         let on_news = |news: CargoNews<'_>| {
-            if news.is_building() && !is_building.replace(true) {
+            is_building.set(is_building.get() || news.is_building());
+            // Not only once: on Linux what starts at that very moment can miss it.
+            if is_building.get() {
                 polite.iter().for_each(Polite::step_back);
             }
             on_news(news);

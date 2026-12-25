@@ -23,12 +23,17 @@ impl<'db> Builder<'db> {
         let ty: Ty<'db> = self.type_of(target);
         self.in_scope(|builder| {
             let is_later: bool = builder.types.needs_drop(ty) || !builder.is_quiet(target)?;
-            let new: Value<'db> = match builder.value_at_once(value, is_later)? {
-                Some(new) => new,
-                None => Value::Use(builder.operand(value, if is_later { Use::Later } else { Use::Now })?),
-            };
+            if let Some(new) = builder.value_at_once(value, is_later)? {
+                let to: Place<'db> = builder.place(target, Use::Now)?;
+                // A panic names the sum that does not fit, not the assignment.
+                return builder.at(value.id, |builder| {
+                    builder.set_moving(&to, new);
+                    Ok(())
+                });
+            }
+            let new: Operand<'db> = builder.operand(value, if is_later { Use::Later } else { Use::Now })?;
             let to: Place<'db> = builder.place(target, Use::Now)?;
-            builder.replace(to, ty, new);
+            builder.replace(to, ty, Value::Use(new));
             Ok(())
         })
     }

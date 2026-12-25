@@ -90,6 +90,21 @@ impl<'a, 'db> Changed<'a, 'db> {
         any_in(ty, &mut |part| self.has_copy(part))
     }
 
+    /// The type that changed or is gone in what this one names, or in what a
+    /// future keeps while it waits.
+    pub fn part_in(&self, ty: Ty<'db>) -> Option<Ty<'db>> {
+        let mut found: Option<Ty<'db>> = None;
+        any_in(ty, &mut |part| {
+            found = match part.kind() {
+                _ if self.has_copy(part) => Some(part),
+                TyKind::Coroutine(id, args) => self.world.kept_types(id.0, args).unwrap_or_default().into_iter().find_map(|kept| self.part_in(kept)),
+                _ => None,
+            };
+            found.is_some()
+        });
+        found
+    }
+
     /// Whether a value of this type has a changed one in it, and can live
     /// from one moment to the next: it borrows nothing.
     pub fn is_held_in(&self, ty: Ty<'db>) -> bool {

@@ -14,7 +14,7 @@ use hir_def::nameres::DefMap;
 use hir_def::signatures::{EnumSignature, StructSignature, UnionSignature};
 use hir_def::{AdtId, AssocItemId, BlockIdLt, DefWithBodyId, EnumVariantId, ExpressionStoreOwnerId, HasModule, Lookup, ModuleDefId, ModuleIdLt, StaticId, TraitId};
 use hir_ty::next_solver::{GenericArgs, SolverDefId, TraitRef, Ty};
-use rinko_player::name::Name;
+use rinko_player::name::{Name, without_marks};
 use rustc_hash::FxHashMap;
 use rustc_type_ir::inherent::GenericArgs as _;
 
@@ -49,6 +49,11 @@ impl<'db> World<'db> {
         name
     }
 
+    /// The name for a message.
+    pub fn shown_name(&self, instance: &Instance<'db>) -> String {
+        without_marks(&self.name(instance))
+    }
+
     fn make_name(&self, instance: &Instance<'db>) -> String {
         let args: GenericArgs<'db> = instance.args;
         let spelled = |write: &dyn Fn(&mut Speller<'_, 'db>)| self.spelled(Spelling::Symbol, write);
@@ -58,9 +63,9 @@ impl<'db> World<'db> {
             What::Poll(id) => spelled(&|to| to.future(id, args)),
             What::ClosureByValue(id) => spelled(&|to| to.closure(id, args)) + " by value",
             What::CallThroughPointer(ty) => format!("call `{}`", self.type_name(ty)),
-            What::CallThroughTable { id, .. } => spelled(&|to| to.function(id, args)) + " through its table",
-            What::WithoutLocation(id) => spelled(&|to| to.function(id, args)) + " without location",
-            What::SelfByAddress(id) => spelled(&|to| to.function(id, args)) + " of `self` by address",
+            What::CallThroughTable { id, .. } => spelled(&|to| to.function(id, args)) + " through its table" + &self.mark_of_function(id, args),
+            What::WithoutLocation(id) => spelled(&|to| to.function(id, args)) + " without location" + &self.mark_of_function(id, args),
+            What::SelfByAddress(id) => spelled(&|to| to.function(id, args)) + " of `self` by address" + &self.mark_of_function(id, args),
             What::Main(id) => format!("run {}", spelled(&|to| to.function(id, args))),
             What::Allocator(id) => format!("allocator {}", self.static_name(id)),
             What::Constructor(variant) => format!("make {}", spelled(&|to| to.variant(variant, args))),

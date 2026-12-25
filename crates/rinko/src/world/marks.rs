@@ -2,17 +2,17 @@
 //!
 //! A change replaces a function by its name. A frame, a boxed closure and a
 //! waiting future from before the change go on, and find the new code there.
-//! That works while the new code keeps its values where the old one did. Where
-//! it does not, it gets another name, and what is still going on keeps the old
-//! code to its end.
+//! That works while the new code keeps its values where the old one did, and
+//! takes and returns the same. Where it does not, it gets another name, and
+//! what is still going on keeps the old code to its end.
 
 use std::cell::{Cell, RefCell};
 use std::hash::{BuildHasher as _, Hash};
 
 use hir_def::{CallableDefId, FunctionId, HasModule};
 use hir_ty::next_solver::{GenericArgs, Ty};
+use rinko_player::name::MARK;
 use rustc_hash::FxHashMap;
-use rustc_type_ir::TypeVisitableExt as _;
 use rustc_type_ir::inherent::GenericArgs as _;
 
 use super::futures::kept_of;
@@ -48,12 +48,17 @@ impl<'db> World<'db> {
     }
 
     /// Of a closure: changes with what it captured, and with a closure or a
-    /// future that it returns.
+    /// future that it returns. One of the project's own: with all that it takes
+    /// and returns.
     pub(super) fn mark_of_closure(&self, id: ClosureId<'db>, args: GenericArgs<'db>) -> String {
         self.mark(Instance::new(What::Closure(id), args), || {
             let closure = args.as_closure();
             let captured: Ty<'db> = closure.tupled_upvars_ty();
-            let returned: Option<String> = self.hidden_type_in(closure.sig().skip_binder().output(), args);
+            let signature = closure.sig().skip_binder();
+            if self.is_live(self.crate_of_body(id.loc(self.db).owner)) {
+                return mark_of((self.type_name(captured), self.names_of(signature.inputs_and_output.as_slice(), args)));
+            }
+            let returned: Option<String> = self.hidden_type_in(signature.output(), args);
             match captured.is_unit() && returned.is_none() {
                 true => String::new(),
                 false => mark_of((self.type_name(captured), returned)),
@@ -84,18 +89,21 @@ impl<'db> World<'db> {
         mark
     }
 
-    /// Of a function that returns an `impl Trait`: changes with the closure or
-    /// the future behind that.
+    /// Of a function: changes with what it takes and returns, and with what is
+    /// behind an `impl Trait` there.
+    ///
+    /// Needed because a loop that runs since before the change calls it with what
+    /// it took then.
     pub(super) fn mark_of_function(&self, id: FunctionId, args: GenericArgs<'db>) -> String {
         if !self.is_live(id.krate(self.db)) {
             return String::new();
         }
         let declared = self.db.callable_item_signature(CallableDefId::FunctionId(id)).instantiate_identity().skip_norm_wip().skip_binder();
-        let returns: Ty<'db> = declared.output();
-        if !returns.has_opaque_types() {
-            return String::new();
-        }
-        self.mark(Instance::new(What::Function(id), args), || self.hidden_type_in(returns, args).map(mark_of).unwrap_or_default())
+        self.mark(Instance::new(What::Function(id), args), || mark_of(self.names_of(declared.inputs_and_output.as_slice(), args)))
+    }
+
+    fn names_of(&self, types: &[Ty<'db>], args: GenericArgs<'db>) -> Vec<String> {
+        types.iter().map(|ty| self.fill(*ty, args).map_or_else(|_| String::new(), |ty| self.type_name(ty))).collect()
     }
 
     /// The type's name, if there is a closure or a future in it.
@@ -106,5 +114,5 @@ impl<'db> World<'db> {
 }
 
 fn mark_of(held: impl Hash) -> String {
-    format!(" with {:08x}", rustc_hash::FxBuildHasher.hash_one(held) as u32)
+    format!("{MARK}{:08x}", rustc_hash::FxBuildHasher.hash_one(held) as u32)
 }

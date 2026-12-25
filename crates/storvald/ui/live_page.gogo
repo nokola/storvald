@@ -74,12 +74,8 @@ View livePage background=$back {
                 accessibility_name="The running app",
                 on:pointer_multi=App, on:hover=App, on:wheel=App, on:key=App
             // Over the program while Pick is on, and as large: the mouse points
-            // at its boxes, and the wheel scrolls it. The code writes where the
-            // outlines are.
-            Layers picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned {
-                Rectangle picked width=0, height=0, color=#00000000, visibility=gone
-                Rectangle underMouse width=0, height=0, color=#00000000, visibility=gone
-            }
+            // at its boxes, and the wheel scrolls it.
+            Layers picker width=fill, height=fill, visibility=gone, interactive=true, on:hover=PickHovered, on:pointer=PickPressed, on:wheel=PickTurned
             // While it starts: what cargo writes, dim, behind the message.
             Document buildLog width=fill, height=fill, padding=12, padding_left=16, padding_right=16, wrap=true,
                 font="res://assets/Roboto Mono Regular.ttf", font_size=12, font_color=$dim, opacity=0.5, visibility=gone

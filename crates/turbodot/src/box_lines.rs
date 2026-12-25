@@ -71,9 +71,9 @@ impl BoxLines {
         self.placings[at..].iter().take_while(move |(placed, _, _)| *placed == node)
     }
 
-    /// The boxes line `line` of the page's own file writes or places.
-    pub fn boxes_of(&self, line: u32) -> impl Iterator<Item = NodeId> {
-        let is_it = move |at: &BoxLine| at.file.is_none() && at.line == line;
+    /// The boxes that this line writes or places. `file`: as `BoxLine::file`.
+    pub fn boxes_of<'a>(&'a self, file: Option<&'a str>, line: u32) -> impl Iterator<Item = NodeId> + 'a {
+        let is_it = move |at: &BoxLine| at.line == line && at.file.as_deref() == file;
         let own = self.own.iter().enumerate().filter(move |(_, at)| at.as_ref().is_some_and(is_it)).map(|(node, _)| NodeId::from_index(node));
         own.chain(self.placings.iter().filter(move |(_, at, _)| is_it(at)).map(|(node, _, _)| *node))
     }

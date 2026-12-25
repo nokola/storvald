@@ -4,7 +4,7 @@
 use hir_def::FunctionId;
 use hir_ty::next_solver::GenericArgs;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
-use rinko_player::message::Change;
+use rinko_player::message::{Change, HeldValue};
 use rustc_hash::FxHashMap;
 use vfs::FileId;
 
@@ -34,6 +34,8 @@ pub struct Planned {
     changed: Vec<String>,
     /// `None`: no value of these types outlives a call of the project's code.
     plan: Result<Option<Plan>, GiveUp>,
+    /// Those of functions that may be running now.
+    held: Vec<HeldValue>,
 }
 
 impl Planned {
@@ -50,17 +52,24 @@ impl Project {
         if changed.is_empty() {
             return None;
         }
-        let plan = self.sources.in_world(|world| {
+        let (plan, held) = self.sources.in_world(|world| {
             let boxed: Vec<_> = self.made.boxed().collect();
-            let edit = Edit { world, before: self.made.types(), now: round.types(), live: &self.sources.loaded.live, takers: &self.sources.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, paths: &self.paths };
-            or_give_up(|| Plan::make(&edit))
+            let holds: Vec<_> = self.made.holds().collect();
+            let edit = Edit { world, before: self.made.types(), now: round.types(), live: &self.sources.loaded.live, takers: &self.sources.loaded.takers, held_before: &self.held, statics: &self.made.statics(round), boxed: &boxed, holds: &holds, paths: &self.paths };
+            let plan = or_give_up(|| Plan::make(&edit));
+            let held = if plan.is_ok() { or_give_up(|| Ok(convert::in_functions(&edit))) } else { Ok(Vec::new()) };
+            match held {
+                Ok(held) => (plan, held),
+                Err(why) => (Err(why), Vec::new()),
+            }
         });
-        Some(Planned { changed, plan })
+        Some(Planned { changed, plan, held })
     }
 
     /// Adds to `change`, the project's new code, what converts the values.
     pub(super) fn convert_values(&mut self, planned: Planned, change: &mut Change) -> Values {
-        let Planned { changed, plan } = planned;
+        let Planned { changed, plan, held } = planned;
+        change.held = held;
         let done: Result<(), GiveUp> = match plan {
             Ok(None) => return Values::Same,
             Ok(Some(plan)) => self.carry_out(&plan, change),

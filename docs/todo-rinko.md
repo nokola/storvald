@@ -795,15 +795,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   22. A new `mod`, a new file, a new `#[test]` or `#[cfg]` item makes all code
       again: 26 s in Storvald. SHIPPED (2026-12-24): 0.2 to 0.8 s. Checks:
       `project/reach/tests/edits.rs`, and random edits against a fresh start.
-      Still all again: another `#[derive]` or visibility of a type, one more
-      `//!` line, `pub use a::B`, a new `type A = B` (in work, w1), an edit in
-      `macro_rules!`, another parameter in a trait's function, a file that is
-      gone and had a `pub use`, `static A: u8` to `u16`.
+      The same day another `#[derive]`, one more `//!` line, `pub use a::B`, a
+      new `type A = B` and a trait's functions: of 854 Rust files changed in the
+      120 commits before, 827 are told apart.
+      Still all again: a macro call or `use a::*` outside of functions, the head
+      of a type or an `impl`, `type A = u8` to `u16` (in work, w1), an edit in
+      `macro_rules!`.
   23. A file named by `include_bytes!` is deleted, and the code changed to match,
       while Rinko does not run: at the next start the program of last time
-      panics with "there is no file …" before the new code comes. In work (w7).
+      panics with "there is no file …" before the new code comes. SHIPPED
+      (2026-12-24), for a module, a listed picture and a crate too.
   24. **Pick** on the running app (SHIPPED 2026-12-24, `live_pick.rs`): with Ctrl held over the app its boxes are
-      outlined, so an app that uses Ctrl+click itself never gets it. In work (w7).
+      outlined, so an app that uses Ctrl+click itself never gets it. SHIPPED
+      (2026-12-24): Ctrl picks unless the person clicked in the app last; then it
+      is the app's own key, and the button **Pick** still works. The way back is
+      in too: the boxes of the caret's line are outlined in the running app, but
+      not while the person uses the app, and not with **Reveal** off.
   25. Code that names a system library the program had not loaded
       (`#[link(name = "user32")]`) ends with "there is no function in the
       system's libraries". SHIPPED (2026-12-24): a library that `#[link]` or a
@@ -820,11 +827,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       folder's name, which nobody watches on Windows and a Mac. A project that is
       itself opened through a link works, and is tested.
   28. A function gets another parameter while a loop that calls it runs, in `main`
-      or in a thread: the program ended with an access violation. In work (w4):
-      the loop goes on with the old function, everything called anew has the new
-      one.
+      or in a thread: the program ended with an access violation. SHIPPED
+      (2026-12-24): the loop goes on with the old function, everything called
+      anew has the new one. Left (w4): a loop that calls through a `dyn` whose
+      trait changed.
   29. A thread of the program holds a value of a type that changed: a crash, or a
-      wrong value in silence. In work (w4): the app starts again and says why.
+      wrong value in silence. SHIPPED on Windows (2026-12-24): the app starts
+      again and says why. Linux and macOS can't look at other threads yet; it is
+      only about apps with a window there.
   30. DECIDED by Claude 2026-12-24, for review: an edit inside `main` while it
       runs, or of a `static`'s first value. A program without a window starts
       again by itself ("App restarted because `main` changed while it ran."). One
@@ -833,6 +843,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   31. A save in the first seconds after a second start started the app again, and
       its values were lost. Found by GitHub's try of the program. MENDED
       2026-12-24: only what had changed before the start does that.
+  32. A crate of one's own that comes while Rinko is off (`units = { path =
+      "units" }`): each call of it is a mistake at the next start, "a call of
+      something that is no function", until its file is saved. MENDED 2026-12-24
+      (`gone::a_crate_of_ones_own_comes_and_goes_between_two_starts`).
+  33. `let all = Vec::new();`, whose type nobody wrote, gave "Rinko itself
+      panics" in place of "type annotations needed" with its line. MENDED
+      2026-12-24 (`a_type_that_is_not_known_is_a_mistake`).
+  34. A wrong value, in every Rinko so far: `let count = big.count; let sum =
+      change(big); println!("{count}")` prints what `change` wrote, when `big` is
+      moved, has more than 16 bytes, and `change` writes over its parameter. Two
+      rarer ones with a raw pointer: an `if` on a `bool` that was written by its
+      address, and a loop whose end is. Found and mended by w2, its tests run; it
+      is NOT in yet.
   8: a program that stands still, and a connection that is cut, are tested
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
@@ -1037,6 +1060,28 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Told to the user as concerns: about 70 MB in place of 41, longer first
     builds, a new Rust needs a new Storvald.
 
+- P1 · <span style='color:red'>TODO</span> · **RK28: Start without hot reload.**
+  The user, 2026-12-24: ""App couldn't start" -> technically "App couldn't start
+  with Hot Reload enabled" [Start without hot reload] would be a nice option.
+  Also have an option for that in the Live Run toolbar."
+  - The pane says "App couldn't start with hot reload", why, and has a button
+    **Start without hot reload**. Not where the reason is a mistake in the
+    project's Rust: cargo stops at it too.
+  - The tools get a switch **Hot reload**, on at first, kept for each project. A
+    press on it starts the app again that way at once.
+  - Without it the app runs in the same pane, built by cargo as `cargo run` does,
+    in the project's own `target`: the count of the build, mistakes with their
+    lines, **Output**, **Stop** and **Start again** work as before. After a save
+    the pane says "Press Start again to see your changes". What needs hot reload
+    is greyed out.
+  - Claude's decisions, for review: Rinko does it (`rinko run --no-reload`),
+    because it speaks with the pane already; it reads no source and makes no code
+    then, so whatever stopped the hot reload can't stop this. **Run** beside the
+    project's name stays what it is: the person's own command in a terminal.
+  - Checks: a project with TurboDot 0.7.0, code Rinko can't run, and a project
+    with a mistake; the switch after Storvald was opened again.
+  - In work (w7).
+
 - P2 · <span style='color:red'>TODO</span> · **RK27: `rinko` is on crates.io, for others to use.**
   The user, 2026-12-24: "Lets have rinko crate published, option 2. And use our
   own rinko-rust-analyzer etc crates similar to how we did for wgpu. Goal is
@@ -1077,9 +1122,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Known: crates.io takes a new crate from a person alone, and after the first
     five only one each ten minutes. With `rinko-talk` they are ten: about an
     hour, once.
+    - Decision, 2026-12-24 (Claude): in two parts. First the seven copies, which
+      need nothing of this repository: five at once and two more in twenty
+      minutes. Then `rinko-talk` and `rinko`, once both are on `main`. One command
+      each, which waits out the limit by itself and goes on where it stopped.
   - Checks: `rinko` built from its package with nothing of this repository in
     reach runs a small project live; a program that uses the library; the script
     run twice changes nothing.
+  - 2026-12-24: the fork's commits, its page and the publish command are ready
+    (three fixes with a test each; `hir-ide` 1065 passed). Each package gets both
+    licence files first. Then the user pushes the branch and publishes the seven.
   - In work (w6).
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**

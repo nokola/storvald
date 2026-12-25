@@ -4701,6 +4701,12 @@ impl Page {
         }
     }
 
+    /// Whether `node` is part of a repeat's template, which never shows: its rows
+    /// are copies of it.
+    pub fn is_in_template(&self, node: NodeId) -> bool {
+        self.node_and_around(node).any(|at| self.repeats.iter().any(|repeat| repeat.template == at))
+    }
+
     /// Whether `node` is `root` or sits anywhere under it in the DECLARED
     /// tree (see `declared_parent`; the placed one is
     /// `Resolved::placed_is_under`) — a parent walk, because the arena's

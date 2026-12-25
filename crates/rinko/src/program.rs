@@ -49,6 +49,7 @@ page, page <name>            what is on the open page, with names and places
 press <name>, press <x>,<y>  a box by its name in the .gogo file, its words or its place
 type <text>, key <key>       such as key Ctrl+S
 at <x>,<y>                   the line of the .gogo file that wrote the box there
+at <file>:<line>             where the boxes of that line of a .gogo file are
 picture <file.png>           the window as it is now";
 
 /// Does what `args` ask for: the words after the program's name.
