@@ -11,6 +11,12 @@ unsafe extern "C" {
     fn sprintf(to: *mut c_char, format: *const c_char, ...) -> c_int;
 }
 
+// glibc's shared library lacks it: a linker puts it into the program itself.
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    fn pthread_atfork(before: Option<extern "C" fn()>, in_parent: Option<extern "C" fn()>, in_child: Option<extern "C" fn()>) -> c_int;
+}
+
 macro_rules! written {
     ($format:literal $(, $arg:expr)*) => {{
         let mut text: [c_char; 200] = [0; 200];
@@ -48,6 +54,8 @@ fn main() {
     written!(c"%d %.2f %s %g", 1, 2.5_f64, c"three".as_ptr(), 1e9_f64);
     // More than there are registers for numbers.
     written!(c"%d %d %d %d %d %d %d %.1f %.1f %.1f", 1, 2, 3, 4, 5, 6, 7, 0.5_f64, 1.5_f64, -2.5_f64);
+    #[cfg(target_os = "linux")]
+    println!("{}", unsafe { pthread_atfork(None, None, None) });
     // Through a pointer.
     let by_address: unsafe extern "C" fn(*mut c_char, *const c_char, ...) -> c_int = sprintf;
     let mut text: [c_char; 200] = [0; 200];

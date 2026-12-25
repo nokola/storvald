@@ -43,6 +43,12 @@ pub fn find(name: &str) -> Option<Found> {
         "memmove" => memmove as *const (),
         "memset" => memset as *const (),
         "memcmp" => memcmp as *const (),
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        "pthread_atfork" => pthread_atfork as *const (),
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        "atexit" => atexit as *const (),
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        "at_quick_exit" => at_quick_exit as *const (),
         "rinko_stop" => return Some(Found { address: &raw const stop::rinko_stop as usize, is_function: false }),
         _ => return None,
     };
@@ -54,6 +60,15 @@ unsafe extern "C" {
     fn memmove(to: *mut c_void, from: *const c_void, count: usize) -> *mut c_void;
     fn memset(to: *mut c_void, byte: c_int, count: usize) -> *mut c_void;
     fn memcmp(left: *const c_void, right: *const c_void, count: usize) -> c_int;
+}
+
+// A linker puts these into each program itself: glibc's shared library does not
+// have them, so nobody finds them there by name. `rand` calls the first.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+unsafe extern "C" {
+    fn pthread_atfork(before: Option<unsafe extern "C" fn()>, in_parent: Option<unsafe extern "C" fn()>, in_child: Option<unsafe extern "C" fn()>) -> c_int;
+    fn atexit(at_end: extern "C" fn()) -> c_int;
+    fn at_quick_exit(at_end: extern "C" fn()) -> c_int;
 }
 
 // ---- memory: the program's own allocator, so that a value made by live code

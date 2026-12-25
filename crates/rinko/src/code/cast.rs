@@ -15,6 +15,7 @@ use super::held::Held;
 use super::maker::{Done, Maker};
 use super::number::is_signed;
 use super::shape::Shape;
+use super::target::CRules;
 use crate::steps::{Cast, Operand};
 use crate::world::{Instance, Resolved, TypeLayout, What};
 
@@ -70,7 +71,7 @@ impl<'db> Maker<'_, 'db> {
                     (false, true) => "__floatuntisf",
                     (false, false) => "__floatuntidf",
                 };
-                let value: Value = self.by_address(value);
+                let value: Value = if self.target.rules == CRules::WindowsX64 { self.by_address(value) } else { value };
                 self.call_foreign_with(name, to, value)
             }
             (true, false) => {
@@ -116,7 +117,7 @@ impl<'db> Maker<'_, 'db> {
                 (false, true) => "__fixunssfti",
                 (false, false) => "__fixunsdfti",
             };
-            let is_windows: bool = self.target.rules == super::target::CRules::WindowsX64;
+            let is_windows: bool = self.target.rules == CRules::WindowsX64;
             let returned: Value = self.call_foreign_with(name, if is_windows { types::I64X2 } else { types::I128 }, value);
             let converted: Value = self.as_type(returned, types::I128);
             // The functions leave "not a number" open.

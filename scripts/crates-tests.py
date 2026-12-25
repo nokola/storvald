@@ -96,7 +96,7 @@ strsim 0.11.1
 thiserror 2.0.24
 thread_local 1.1.10
 tiff 0.11.3
-time 0.3.47 formatting,macros,parsing
+time 0.3.47 formatting,large-dates,local-offset,macros,parsing,quickcheck,rand,serde-human-readable,serde-well-known
 tokio 1.55.0 full,test-util
 toml_edit 0.25.22+spec-1.1.0
 tracing 0.1.45
@@ -126,6 +126,9 @@ def unpacked(name, version):
     shutil.rmtree(folder, ignore_errors=True)
     with tarfile.open(packed) as files:
         files.extractall(PLACE, filter="data")
+    # It asks for the Rust that its authors use, which can be too old for Rinko.
+    for asks in ("rust-toolchain", "rust-toolchain.toml"):
+        (folder / asks).unlink(missing_ok=True)
     manifest = folder / "Cargo.toml"
     text = manifest.read_text(encoding="utf-8")
     if not re.search(r"^\[workspace\]", text, re.M):

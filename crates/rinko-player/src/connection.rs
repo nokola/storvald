@@ -440,6 +440,8 @@ impl Player {
 pub fn call(address: usize) -> Result<i32, Panic> {
     // SAFETY: Rinko asks only for functions of this shape.
     let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
+    // Rust 1.100 takes only a closure here.
+    #[allow(clippy::redundant_closure)]
     panic::catch_unwind(AssertUnwindSafe(|| function())).map_err(panics::of_payload)
 }
 

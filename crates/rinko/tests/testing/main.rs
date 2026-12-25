@@ -592,6 +592,17 @@ fn one_package_of_a_workspace_has_its_own_features() {
     }
 }
 
+/// Red when Rinko asks cargo for `itoa` and does not say which one. It asks where a
+/// crate has a build script.
+#[test]
+fn a_crate_is_tested_with_an_older_version_of_itself() {
+    let manifest: String = package("itoa").replace("0.1.0", "9.0.0") + "\n[dev-dependencies]\nolder = { package = \"itoa\", version = \"1\" }\n\n[workspace]\n";
+    let library: &str = "pub fn format(number: u32) -> String {\n    number.to_string()\n}\n\n#[test]\nfn says_the_same() {\n    assert_eq!(format(70), older::Buffer::new().format(70));\n}\n";
+    let mut project = Tested::start("own_older", &[("Cargo.toml", &manifest), ("build.rs", "fn main() {}\n"), ("src/lib.rs", library)], TIME_TO_RUN);
+    let (ended, _) = project.round(TIME_TO_START);
+    assert_eq!(ended, BTreeMap::from([("says_the_same".to_string(), Outcome::Passed)]));
+}
+
 /// Red when cargo refuses the player, which names that crate too, or builds it
 /// without the feature.
 #[test]

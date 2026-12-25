@@ -6,7 +6,6 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
 
-use super::lanes::Lanes;
 use crate::code::held::Held;
 use crate::code::maker::{Done, Maker};
 use crate::code::pointer::Pointer;
@@ -68,6 +67,18 @@ impl<'db> Maker<'_, 'db> {
             ("avx2.packssdw", [one, other]) => self.in_halves(one, other, to, types::I32X4, |maker, one, other| maker.bcx.ins().snarrow(one, other))?,
             ("avx2.packuswb", [one, other]) => self.in_halves(one, other, to, types::I16X8, |maker, one, other| maker.bcx.ins().unarrow(one, other))?,
             ("avx2.packusdw", [one, other]) => self.in_halves(one, other, to, types::I32X4, |maker, one, other| maker.bcx.ins().unarrow(one, other))?,
+            ("avx2.pavg.b", [one, other]) => self.in_halves(one, other, to, types::I8X16, |maker, one, other| maker.bcx.ins().avg_round(one, other))?,
+            ("avx2.pavg.w", [one, other]) => self.in_halves(one, other, to, types::I16X8, |maker, one, other| maker.bcx.ins().avg_round(one, other))?,
+            ("sse2.pmulh.w" | "sse2.pmulhu.w" | "avx2.pmulh.w" | "avx2.pmulhu.w", [one, other]) => self.upper_halves_of_products(one, other, to)?,
+            ("avx2.permd" | "avx2.permps", [vector, order]) => self.picked_by_number(vector, order, to)?,
+            ("avx.ldu.dq.256", [at]) => {
+                let from: Pointer = Pointer::new(self.one(at)?);
+                let halves: [Value; 2] = [0, 16].map(|at| from.plus(self, at).load(self, types::I8X16));
+                self.write_lanes(to, &halves)?;
+            }
+            (_, [vector, by]) if name.starts_with("avx2.psllv.") || name.starts_with("avx2.psrlv.") || name.starts_with("avx2.psrav.") => self.shifted_each(name, vector, by, to)?,
+            (_, [one, other]) if name.contains(".psign.") => self.with_signs_of(one, other, to)?,
+            (_, [vector, how]) if name.contains(".round.p") => return self.rounded(vector, how, to),
             ("addcarry.32" | "addcarry.64", [carry, one, other]) => self.add_with_carry(BinaryOp::Add, carry, one, other, to)?,
             ("subborrow.32" | "subborrow.64", [carry, one, other]) => self.add_with_carry(BinaryOp::Sub, carry, one, other, to)?,
             (_, [one, other, how]) if name.contains(".cmp.") => return self.each_compared(name, one, other, how, to),
@@ -126,28 +137,96 @@ impl<'db> Maker<'_, 'db> {
     /// Shifts all numbers by the one number in `by`. Too far gives 0, or for a
     /// signed number its sign.
     fn shifted_by_one(&mut self, name: &str, vector: &Held<'db>, by: &Held<'db>, to: &Spot<'db>) -> Done<()> {
-        let of: Lanes = self.lanes_of(&vector.of)?;
         let by: Value = self.one(by)?;
         let by: Value = self.as_type(by, types::I64X2);
         let by: Value = self.bcx.ins().extractlane(by, 0);
-        let bits: i64 = i64::from(of.ty.bits());
-        let is_too_far: Value = self.bcx.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, by, bits);
-        let last: Value = self.int(types::I64, bits as u128 - 1);
-        let mut results: Vec<Value> = Vec::with_capacity(of.count as usize);
-        for lane in self.read_lanes(vector)? {
-            results.push(match name.contains("psra") {
-                true => {
-                    let by: Value = self.bcx.ins().select(is_too_far, last, by);
-                    self.bcx.ins().sshr(lane, by)
-                }
-                false => {
-                    let shifted: Value = if name.contains("psll") { self.bcx.ins().ishl(lane, by) } else { self.bcx.ins().ushr(lane, by) };
-                    let zero: Value = self.int(of.ty, 0);
-                    self.bcx.ins().select(is_too_far, zero, shifted)
-                }
-            });
+        let mut results: Vec<Value> = self.read_lanes(vector)?;
+        results.iter_mut().for_each(|lane| *lane = self.shifted_with_limit(name, *lane, by));
+        self.write_lanes(to, &results)
+    }
+
+    /// `shifted_by_one`, with a number of its own for each.
+    fn shifted_each(&mut self, name: &str, vector: &Held<'db>, by: &Held<'db>, to: &Spot<'db>) -> Done<()> {
+        let (mut results, by): (Vec<Value>, Vec<Value>) = (self.read_lanes(vector)?, self.read_lanes(by)?);
+        for (lane, by) in results.iter_mut().zip(by) {
+            *lane = self.shifted_with_limit(name, *lane, by);
         }
         self.write_lanes(to, &results)
+    }
+
+    fn shifted_with_limit(&mut self, name: &str, number: Value, by: Value) -> Value {
+        let (ty, of_by): (Type, Type) = (self.type_of(number), self.type_of(by));
+        let bits: i64 = i64::from(ty.bits());
+        let is_too_far: Value = self.bcx.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, by, bits);
+        if name.contains("psra") {
+            let last: Value = self.int(of_by, bits as u128 - 1);
+            let by: Value = self.bcx.ins().select(is_too_far, last, by);
+            return self.bcx.ins().sshr(number, by);
+        }
+        let shifted: Value = if name.contains("psll") { self.bcx.ins().ishl(number, by) } else { self.bcx.ins().ushr(number, by) };
+        let zero: Value = self.int(ty, 0);
+        self.bcx.ins().select(is_too_far, zero, shifted)
+    }
+
+    /// The upper 16 bits of each product.
+    fn upper_halves_of_products(&mut self, one: &Held<'db>, other: &Held<'db>, to: &Spot<'db>) -> Done<()> {
+        let is_signed: bool = self.lanes_of(&one.of)?.is_signed;
+        let (mut results, other): (Vec<Value>, Vec<Value>) = (self.read_lanes(one)?, self.read_lanes(other)?);
+        for (lane, other) in results.iter_mut().zip(other) {
+            let [one, other]: [Value; 2] = [*lane, other].map(|number| self.int_as(number, is_signed, types::I32));
+            let product: Value = self.bcx.ins().imul(one, other);
+            let upper: Value = self.bcx.ins().ushr_imm_u(product, 16);
+            *lane = self.bcx.ins().ireduce(types::I16, upper);
+        }
+        self.write_lanes(to, &results)
+    }
+
+    /// Of `vector`, the numbers at the 8 places in `order`. Only the last 3 bits of
+    /// a place count.
+    fn picked_by_number(&mut self, vector: &Held<'db>, order: &Held<'db>, to: &Spot<'db>) -> Done<()> {
+        let ty: Type = self.lanes_of(&vector.of)?.ty;
+        let from: Pointer = self.in_memory(vector)?;
+        let mut results: Vec<Value> = self.read_lanes(order)?;
+        for lane in &mut results {
+            let at: Value = self.bcx.ins().band_imm_u(*lane, 7);
+            let at: Value = self.bcx.ins().uextend(types::I64, at);
+            let at: Value = self.bcx.ins().imul_imm_s(at, i64::from(ty.bytes()));
+            *lane = from.plus_value(self, at).load(self, ty);
+        }
+        self.write_lanes(to, &results)
+    }
+
+    /// Each number of `one`: with the other sign where the one in `other` is
+    /// negative, and 0 where that is 0.
+    fn with_signs_of(&mut self, one: &Held<'db>, other: &Held<'db>, to: &Spot<'db>) -> Done<()> {
+        let (mut results, other): (Vec<Value>, Vec<Value>) = (self.read_lanes(one)?, self.read_lanes(other)?);
+        for (lane, other) in results.iter_mut().zip(other) {
+            let turned: Value = self.bcx.ins().ineg(*lane);
+            let is_negative: Value = self.bcx.ins().icmp_imm_s(IntCC::SignedLessThan, other, 0);
+            let number: Value = self.bcx.ins().select(is_negative, turned, *lane);
+            // `other` is the 0 there.
+            let is_zero: Value = self.bcx.ins().icmp_imm_u(IntCC::Equal, other, 0);
+            *lane = self.bcx.ins().select(is_zero, other, number);
+        }
+        self.write_lanes(to, &results)
+    }
+
+    /// Each to a whole number. `how`: to the nearest, down, up, towards 0, or as the
+    /// processor is set, which is to the nearest in Rust.
+    fn rounded(&mut self, vector: &Held<'db>, how: &Held<'db>, to: &Spot<'db>) -> Done<Option<()>> {
+        let how: Value = self.one(how)?;
+        let Some(how) = self.known_number(how) else { return Ok(None) };
+        let mut results: Vec<Value> = self.read_lanes(vector)?;
+        for lane in &mut results {
+            *lane = match how & 7 {
+                1 => self.bcx.ins().floor(*lane),
+                2 => self.bcx.ins().ceil(*lane),
+                3 => self.bcx.ins().trunc(*lane),
+                _ => self.bcx.ins().nearest(*lane),
+            };
+        }
+        self.write_lanes(to, &results)?;
+        Ok(Some(()))
     }
 
     /// Gives `(u8, number)`: whether it was too large, and the sum.

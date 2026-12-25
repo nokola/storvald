@@ -101,6 +101,8 @@ fn run(code: impl Read) -> Result<i32, String> {
     let address: usize = program.function(&main).ok_or_else(|| format!("there is no live function `{main}`"))?;
     // SAFETY: Rinko names only functions of this shape here.
     let function: extern "C-unwind" fn() -> i32 = unsafe { mem::transmute(address) };
+    // Rust 1.100 takes only a closure here.
+    #[allow(clippy::redundant_closure)]
     Ok(panic::catch_unwind(AssertUnwindSafe(|| function())).unwrap_or_else(|payload| {
         // Dropping it could panic again.
         mem::forget(payload);

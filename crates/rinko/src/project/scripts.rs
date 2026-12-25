@@ -343,8 +343,8 @@ fn cargo_check(metadata: &Metadata, options: &Options, skipper: Option<&Path>, b
     fs::write(settings, settings_of(metadata, skipper.is_some())).map_err(|why| format!("{}: {why}", settings.display()))?;
     let mut command: Command = tools::cargo("check", &options.folder);
     command.args(["--message-format=json-render-diagnostics", "--target-dir"]).arg(build_folder.path());
-    for package in &metadata.packages {
-        command.args(["--package", package]);
+    for id in &metadata.package_ids {
+        command.args(["--package", id]);
     }
     if metadata.purpose == Purpose::Test {
         // With what only tests use.

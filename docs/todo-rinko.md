@@ -1249,11 +1249,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     - rustc's programs, first run 2026-12-25 with Rust 1.101: 2,505 of 2,547, and the
       list has its 42 now. Three of the new ones are a rule that is new in 1.101: an
       `extern "C" fn` is an `Fn` too. See the next point.
-    - The crates, first run 2026-12-25: most pass as with cargo. In work (w1): no test
-      ran of `serde_json`, `dashmap` and `time`; false mistakes in `ron`, `tiff` and
-      `itertools`; on Linux 128-bit numbers from and to floats are wrong (`az`) and
-      `rand`'s `thread_rng()` does not start (`pthread_atfork`); an AVX2 instruction for
-      `base64`; `regex`, `image`, `tracing` and `tokio` don't build from their package.
+    - The crates, first run 2026-12-25: most pass as with cargo. FIXED the same day (w1):
+      no test ran of a crate that uses another version of itself (`serde_json`); on
+      Linux 128-bit numbers from and to floats were wrong (`az`) and `rand`'s
+      `thread_rng()` did not start (`pthread_atfork`); AVX2 instructions of `base64`.
+      `dashmap` and `time` were the script's. In work:
+      - False mistakes in `ron`, `tiff` and `itertools`, "type annotations needed". One
+        cause: rustc loads only crates that code names, rust-analyzer all of
+        `Cargo.toml`. `criterion` brings `serde_json`, with `i32: PartialEq<Value>`.
+        DECIDED by Claude: Rinko leaves such a dev-dependency out of what it reads,
+        with no change of the fork. The player still has it.
+      - `regex`, `image`, `tracing` and `tokio` don't build from their package.
   - The user, 2026-12-25, after `rustup update`: "Fix up the rink too for 101". The
     news of 1.101, tried one by one in small programs. Right already: the new
     functions of `String`, `Vec`, slices, pointers and numbers, the `NonZero`

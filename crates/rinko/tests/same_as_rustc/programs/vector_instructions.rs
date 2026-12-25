@@ -45,6 +45,16 @@ mod of_x86 {
         show(_mm_packs_epi16(words(&WORDS), words(&OTHER)));
         show(_mm_packus_epi32(words(&WORDS), words(&OTHER)));
         show(_mm_packs_epi32(words(&WORDS), words(&OTHER)));
+        show(_mm_mulhi_epi16(words(&WORDS), words(&OTHER)));
+        show(_mm_mulhi_epu16(words(&WORDS), words(&OTHER)));
+        show(_mm_sign_epi8(bytes, words(&OTHER)));
+        show(_mm_sign_epi16(words(&OTHER), words(&WORDS)));
+        show(_mm_sign_epi32(words(&OTHER), words(&WORDS)));
+        let floats = _mm_setr_ps(2.5, -2.5, 3.49, -0.2);
+        macro_rules! round {
+            ($($how:ident)+) => { $(println!("{:?}", unsafe { transmute::<__m128, [f32; 4]>(_mm_round_ps::<$how>(floats)) });)+ };
+        }
+        round!(_MM_FROUND_TO_NEAREST_INT _MM_FROUND_TO_NEG_INF _MM_FROUND_TO_POS_INF _MM_FROUND_TO_ZERO _MM_FROUND_CUR_DIRECTION);
     }
 
     #[target_feature(enable = "avx2")]
@@ -62,6 +72,24 @@ mod of_x86 {
         show(_mm256_packs_epi16(words(&WORDS), words(&OTHER)));
         show(_mm256_packus_epi32(long, words(&OTHER)));
         show(_mm256_packs_epi32(long, words(&OTHER)));
+        show(_mm256_avg_epu8(bytes, words(&OTHER)));
+        show(_mm256_avg_epu16(words(&WORDS), words(&OTHER)));
+        show(_mm256_mulhi_epi16(words(&WORDS), words(&OTHER)));
+        show(_mm256_mulhi_epu16(words(&WORDS), words(&OTHER)));
+        show(_mm256_sign_epi8(bytes, words(&OTHER)));
+        show(_mm256_sign_epi16(words(&OTHER), words(&WORDS)));
+        show(_mm256_sign_epi32(words(&OTHER), words(&WORDS)));
+        show(unsafe { _mm256_lddqu_si256(BYTES.as_ptr().cast()) });
+        let places = _mm256_setr_epi32(7, 0, 9, -1, 3, 3, 100, 5);
+        show(_mm256_permutevar8x32_epi32(long, places));
+        show(_mm256_castps_si256(_mm256_permutevar8x32_ps(_mm256_castsi256_ps(long), places)));
+        let bits = _mm256_setr_epi32(0, 1, 31, 32, 33, -1, 5, 16);
+        show(_mm256_sllv_epi32(long, bits));
+        show(_mm256_srlv_epi32(long, bits));
+        show(_mm256_srav_epi32(long, bits));
+        let bits = _mm256_setr_epi64x(0, 63, 64, -1);
+        show(_mm256_sllv_epi64(long, bits));
+        show(_mm256_srlv_epi64(long, bits));
         for by in [0, 3, 15, 16, 40, 70] {
             let by = _mm_cvtsi64_si128(by);
             show(_mm256_sll_epi16(words(&WORDS), by));

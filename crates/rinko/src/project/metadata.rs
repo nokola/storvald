@@ -78,6 +78,9 @@ pub struct Metadata {
     pub host: String,
     /// The packages whose programs run.
     pub packages: Vec<String>,
+    /// Cargo's ids for them. Needed where cargo is asked for them: what a crate's own
+    /// tests use can use that crate again, in another version.
+    pub package_ids: Vec<String>,
     /// One to run, or all with tests and those that a test can start.
     pub programs: Vec<RootCrate>,
     pub target_dir: PathBuf,
@@ -222,6 +225,7 @@ impl Metadata {
             host: tools::host_of(&rust)?.to_string(),
             rust,
             packages: roots.iter().map(|root| text(&packages[root].value["name"])).collect(),
+            package_ids: roots.iter().map(|root| root.to_string()).collect(),
             programs,
             wanted_features,
             quick: Quick::of(&graph, &live, &own_tables),

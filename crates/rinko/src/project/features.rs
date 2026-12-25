@@ -24,8 +24,8 @@ pub fn narrow(json: &mut Value, ids: &[String], options: &Options, features: &[S
     let names: FxHashMap<String, (String, String)> = json["packages"].as_array().into_iter().flatten().filter_map(name_of).collect();
     let mut command: Command = cargo("tree", options);
     command.args(["--prefix", "none", "--format", "{p}|{f}", "--edges", if options.purpose == Purpose::Test { "normal,build,dev" } else { "normal,build" }]);
-    for (name, version) in ids.iter().filter_map(|id| names.get(id)) {
-        command.args(["--package", &format!("{name}@{version}")]);
+    for id in ids {
+        command.args(["--package", id]);
     }
     for feature in features {
         command.args(["--features", feature]);
