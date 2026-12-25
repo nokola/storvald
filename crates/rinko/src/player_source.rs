@@ -10,7 +10,7 @@ macro_rules! files {
     ($($path:literal)*) => { [$(($path, include_str!(concat!("../../rinko-player/", $path)))),*] };
 }
 
-/// Each file, by its path in the crate. Without its tests and license texts.
+/// Each file, by its path in the crate. Without its tests, license texts and README.
 const FILES: [(&str, &str); 41] = files! {
     "Cargo.toml"
     "src/allocator.rs"
@@ -125,7 +125,7 @@ mod tests {
     fn no_file_of_the_crate_is_missing() {
         let folder: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rinko-player");
         let mut on_disk: Vec<String> = files_in(&folder, &folder);
-        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs" && !path.starts_with("tests/") && !path.starts_with("LICENSE"));
+        on_disk.retain(|path| !path.ends_with("tests.rs") && path != "src/test_code.rs" && !path.starts_with("tests/") && !path.starts_with("LICENSE") && path != "README.md");
         on_disk.sort();
         let carried: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
         assert_eq!(on_disk, carried);
