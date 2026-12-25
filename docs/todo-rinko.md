@@ -1073,6 +1073,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      Rust, a page, a mistake and its fix, stop and run, tests, start again.
      DONE 2026-12-25 with the release of 04:27: Storvald live in Storvald, with a
      chat and a terminal, and both templates with and without hot reload.
+  4. The first `stable` release with Rinko in it. The user, 2026-12-25: "let's do
+     stable storvald now, with the random bug. It's only 2 users so far and folks can
+     benefit", and "don't need mac, windows only", "if mac builds, fine, but not a
+     target".
+     SHIPPED 2026-12-25: 0.7.1, build 574, for Windows and Linux. The three live tests
+     ran with the `storvald.exe` that people download. Known in it: wrong random
+     numbers from `rand` 0.8 (in the changelog), until the fork's 0.373.1.
   4. The user works in it for a day; what gets in the way comes here, before
      anything else.
      To try by hand first:
@@ -1199,6 +1206,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the
     user when it is true.
+  - The post (`website/blog/rinko`) went live 2026-12-25 with two sentences ahead of
+    the code: "Every push runs all this" (true once this item is done, as "once a
+    week"), and `rand` under "bugs, now fixed" (true with the fork's 0.373.1).
 
 - P2 · <span style='color:red'>TODO</span> · **RK31: More of other people's tests in Rinko, and quicker runs of ours.**
   The user, 2026-12-25: "can we speed up the tests, so that we can iterate on
