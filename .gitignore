@@ -18,3 +18,7 @@
 /.claude/memory/ai/private/
 # A session's notes and Storvald's copy of its chat stay on this PC.
 /.storvald/sessions/
+
+# The blog's pages are made from the `.md` beside them (scripts/build-blog.py).
+/website/blog/**/*.html
+!/website/blog/_template.html

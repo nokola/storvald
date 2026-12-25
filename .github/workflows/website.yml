@@ -1,0 +1,69 @@
+# Puts https://storvald.dev on its server at each push to `main` that changes it:
+# makes the blog's pages (scripts/build-blog.py), then sends what differs.
+#
+# The server is set up once:
+#
+# 1. A key for this job alone. The private half is this repository's secret
+#    `WEBSITE_SSH_KEY`, and is kept nowhere else:
+#    `ssh-keygen -t ed25519 -N '' -C github-website -f website_key`
+# 2. A user that can only write into the website's folder, as root on the server,
+#    with `rsync` installed. The two names in capitals are to be filled in:
+#
+#        adduser --disabled-password --gecos "" website
+#        mkdir -p /home/website/.ssh
+#        echo 'restrict,command="rrsync -wo FOLDER" PUBLIC_KEY' > /home/website/.ssh/authorized_keys
+#        chown -R website: /home/website/.ssh FOLDER
+#        chmod 700 /home/website/.ssh
+name: website
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", "scripts/build-blog.py", ".github/workflows/website.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two at once could leave the older one's files.
+concurrency:
+  group: website
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    env:
+      SITE: https://storvald.dev
+      SERVER: website@storvald.dev
+      # The server's own public key: the job talks to no other server.
+      SERVER_KEY: storvald.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMolujfTSrro3qlgfRN1jwq+MS5SMJck1J4U+8U1Hsta
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --break-system-packages markdown-it-py==4.4.0
+      - run: python3 scripts/build-blog.py
+      - name: Send what differs
+        env:
+          KEY: ${{ secrets.WEBSITE_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+              echo "::error::Nothing was sent: the secret \`WEBSITE_SSH_KEY\` is not set. The steps are at the top of .github/workflows/website.yml."
+              exit 1
+          fi
+          mkdir -p ~/.ssh
+          echo "$SERVER_KEY" > ~/.ssh/known_hosts
+          (umask 077; echo "$KEY" > ~/.ssh/id_ed25519)
+          # What no page links to stays here.
+          unused=(--exclude='*.md' --exclude=_template.html --exclude=/index_game.html --exclude=/storvald1.png --exclude=/storvald1_annotated.png)
+          send() { rsync --recursive --perms --checksum --compress --itemize-changes "${unused[@]}" "$@"; }
+          send website/ "$SERVER:"
+          # A page that is gone here is deleted there, in the blog alone: beside it the
+          # server's folder may hold files that are not from here.
+          send --delete website/blog/ "$SERVER:blog/"
+      - name: The site shows it
+        run: |
+          for page in index.html blog/index.html; do
+              curl --fail --silent --show-error --retry 3 "$SITE/$page" | cmp - "website/$page" || {
+                  echo "::error::$SITE/$page is not the page that was sent. Is the folder in \`authorized_keys\` the one nginx serves?"
+                  exit 1
+              }
+          done
