@@ -1160,7 +1160,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          publisher, push, approve the other seven. Then `target/w2/fork_0.373.1.patch`
          goes in here.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
-         with half the lines of color.
+         with half the lines of color. MENDED 2026-12-25.
+       - A release with that `hir-def` in it runs the copy: 54 s to the first picture
+         on a busy PC with its crates built, 1.1 s at the second start.
      - Tried with folders of its own (`RINKO_BUILD`, `CARGO_TARGET_DIR`), so that the
        user's first start stays a first start. FanRust keeps the person's pictures in
        `%LOCALAPPDATA%\FanRust`: a try by a helper sets that variable elsewhere.
@@ -1220,12 +1222,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     They found four false "does not compile", each of which holds a person's change
     back, so they come first:
     - `Vec<char> == vec![]`: every crate was given `proc_macro`, which has a second
-      `PartialEq` for `char`. Mended by w2, not laid in yet.
+      `PartialEq` for `char`. MENDED 2026-12-25.
     - `let it: Pin<&mut dyn Future<…>> = pin!(…)`: a fifth mend for the fork.
     - `#[path = "../shared/mod.rs"]` to a file outside of the crate that has a `mod`
-      itself. Mended by w2, not laid in yet.
-    - In a function's body, `impl From<Local> for String` or `impl Iterator for &mut
-      Local`: not found. In work.
+      itself. MENDED 2026-12-25.
+    - In a function's body, `impl Iterator for &mut Local`: a sixth mend for the fork.
+      `impl From<Local> for String` there is only refused: the function can't run, and
+      the change goes in.
+    Known: a constant that Rinko can't work out (`f16::NAN`, unstable) refuses the whole
+    change, "has no value", so no test starts and no program. To be refused is only what
+    reads the constant, 60 to 80 lines. LATER, or at the first stable crate with one.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write

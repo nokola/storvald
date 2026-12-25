@@ -45,18 +45,24 @@ impl LiveTemplate {
     fn run_in(folder: PathBuf, name: &'static str) -> LiveTemplate {
         let pressed: Instant = Instant::now();
         let mut live: LiveTemplate = LiveTemplate::start(LiveTemplate::with_rinko(folder, name), name, true);
+        live.until_it_takes_changes(pressed);
+        live
+    }
+
+    /// Until Rinko has read the source of the program, which runs before that.
+    fn until_it_takes_changes(&mut self, pressed: Instant) {
         // "App is running" shows for a moment before Rinko says that it has not read the
         // source yet.
-        while !live.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
-            assert!(pressed.elapsed() < TIME_TO_START, "{}", live.said());
+        while !self.ask("status").is_ok_and(|status| status.contains("No mistakes.")) {
+            assert!(pressed.elapsed() < TIME_TO_START, "{}", self.said());
         }
-        println!("{name}: takes changes after {:.1} s", pressed.elapsed().as_secs_f32());
-        live
+        println!("{}: takes changes after {:.1} s", self.name, pressed.elapsed().as_secs_f32());
     }
 
     /// The project in `folder`, on a PC with the real Rinko.
     fn with_rinko(folder: PathBuf, name: &str) -> Place {
-        let mut place: Place = Place::new(&format!("live_{name}"), &[]);
+        let test: String = std::thread::current().name().and_then(|path| path.rsplit("::").next()).unwrap_or_default().to_string();
+        let mut place: Place = Place::new(&format!("live_{name}_{test}"), &[]);
         place.folder = folder;
         let rinko: PathBuf = find_rinko(RinkoPlaces { own_sources: Some(Path::new(REPOSITORY)), ..RinkoPlaces::default() }).expect("build it first: cargo build --release -p rinko");
         *place.programs.rinko.lock().unwrap() = Some(rinko);

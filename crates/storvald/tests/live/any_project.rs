@@ -95,6 +95,7 @@ fn any_project_runs_live() {
         live.do_step(&step);
     }
     live.tell_and_save("steps");
+    live.until_it_takes_changes(pressed);
     for edit in list_in("TRY_EDITS") {
         let [file, old, new] = edit.split('|').collect::<Vec<&str>>().try_into().expect("a file, the old words and the new ones");
         live.change(file, old, new);

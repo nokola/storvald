@@ -4,8 +4,8 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.1
 
-- **New Game** and **New App**: say what it is and what matters most, pick what
-  it is made with (TurboDot, HTML, Svelte, Godot, Unreal or another), and press
+- **New App**: say what it is and what matters most, pick what it is made with
+  (TurboDot, HTML, Svelte, Godot or another), and press
   **Create**. Claude makes the first version from a template and asks only what
   you left open. A TurboDot project runs from the first minute and can update
   itself: **Settings**, **Signing keys** keeps the folder of the keys that takes.
@@ -27,7 +27,7 @@ What changed in Storvald for the people who use it, newest first.
   built. New pictures and changed ones show too. The middle of the pane
   says how far a start is, and why the app stopped; the line under **Working
   on** says it in a word or two. Press **Stop**, then **Run**, and your app
-  starts as soon as it has saved. A new app or game made with TurboDot runs live
+  starts as soon as it has saved. A new app made with TurboDot runs live
   from the start, beside Claude's chat. After you open Storvald again the tab is
   there, with **Run** in it. What your app needs is built from the moment you
   open the project. Your Rust project can lie one folder down from the folder you
