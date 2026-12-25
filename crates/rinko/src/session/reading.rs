@@ -55,7 +55,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let is_behind: bool = project.is_behind();
         self.project = Some(Opened { project, watch });
         self.is_kept = goes_on == Some(true) && !is_behind;
-        // Those of the old source can be mended since.
+        // Those of the old source can be fixed since.
         if !is_newer {
             self.tell_mistakes(&update);
         }

@@ -151,7 +151,7 @@ fn a_program_with_nobody_to_answer_says_so_and_its_end_too() {
 /// What a build script refuses, such as a page of TurboDot's, is told of as long
 /// as it is so: also after a change of something else.
 #[test]
-fn a_file_the_build_script_refuses_is_told_of_until_it_is_mended() {
+fn a_file_the_build_script_refuses_is_told_of_until_it_is_fixed() {
     const BUILD: &str = r#"fn main() {
     println!("cargo::rerun-if-changed=words.txt");
     if std::fs::read_to_string("words.txt").unwrap().contains("bad") {

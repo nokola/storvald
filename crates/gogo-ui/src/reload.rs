@@ -525,7 +525,7 @@ impl Refused {
     /// file has a mistake, and a build of it fails too.
     ///
     /// Needed by a program that tells the person what to do about the save:
-    /// build, or mend the file.
+    /// build, or fix the file.
     ///
     /// Gotcha: another English text under a key the program knows (G8001)
     /// counts as one to build, though a build refuses it when a second file

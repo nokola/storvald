@@ -22,7 +22,7 @@ pub struct Refusal {
     /// Whether the source does not compile: nothing could run it, and the
     /// person has to change it.
     pub is_mistake: bool,
-    /// What went wrong inside Rinko: for who mends Rinko. `what` says what it means
+    /// What went wrong inside Rinko: for who fixes Rinko. `what` says what it means
     /// for the person.
     pub fault: Option<String>,
 }
@@ -42,7 +42,7 @@ impl Refusal {
         Refusal::new(what, Span::default())
     }
 
-    /// Of something that Rinko itself does wrong. `what`: for who mends Rinko.
+    /// Of something that Rinko itself does wrong. `what`: for who fixes Rinko.
     pub fn fault(what: impl Into<String>) -> Refusal {
         Refusal { fault: Some(in_one_line(&what.into())), ..Refusal::anywhere("this function because of a fault in Rinko") }
     }
@@ -168,7 +168,7 @@ fn in_one_line(fault: &str) -> String {
 }
 
 #[test]
-fn a_panic_is_told_to_a_person_and_to_who_mends_it() {
+fn a_panic_is_told_to_a_person_and_to_who_fixes_it() {
     let refusal: Refusal = caught(|| -> Result<(), Refusal> { panic!("no {}\n  such module", 7) }).unwrap_err();
     assert_eq!(refusal.to_string(), "Rinko can't run this function because of a fault in Rinko");
     let fault: String = refusal.fault.unwrap();

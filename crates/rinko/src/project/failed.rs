@@ -44,7 +44,7 @@ pub(super) fn live_place<'db>(world: &World<'db>, instance: &Instance<'db>) -> O
 
 /// Fills in what `Failed` says about the code that needs each one.
 ///
-/// Needed because a mistake is told where a person can mend it, and once: what an
+/// Needed because a mistake is told where a person can fix it, and once: what an
 /// old version calls that has a mistake itself is not in the source.
 ///
 /// `new`: the pieces that this round made. `roots`: where the program starts.

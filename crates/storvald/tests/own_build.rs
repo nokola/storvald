@@ -268,7 +268,7 @@ fn with_auto_build_off_a_press_builds() {
     assert_eq!(build.built.lock().unwrap().len(), 1);
 
     // The next change comes before the version that waits; a build of it that
-    // fails says so, until the change that mends it.
+    // fails says so, until the change that fixes it.
     *build.fails.lock().unwrap() = "lib.rs:3:5: error[E0425]".to_string();
     change(&mut program, &place, &["main.rs"]);
     until(&mut program, |program| step(program) == "Build 1 change");

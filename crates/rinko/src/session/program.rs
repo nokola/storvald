@@ -166,7 +166,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     }
 
     /// The program is over. `code`: `None` after a panic or a crash. Then the
-    /// session waits for the change that mends it.
+    /// session waits for the change that fixes it.
     fn program_ended(&mut self, code: Option<i32>) {
         self.forget_untaken();
         self.player = None;

@@ -30,7 +30,7 @@ fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
     assert!(mistakes.len() == 1 && mistakes[0].file.ends_with("Cargo.toml") && mistakes[0].line == 7 && mistakes[0].text.contains("`units`"), "{mistakes:?}");
     project.save("units/Cargo.toml", &package("units"));
     project.save("units/src/lib.rs", "pub fn meters(at: u32) -> String {\n    format!(\"{at} m\")\n}\n");
-    project.until_mended();
+    project.until_fixed();
     project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::meters(at))"));
     let after: u32 = project.until_shown(" m");
     assert!(after > before);
@@ -44,7 +44,7 @@ fn a_crate_of_ones_own_joins_and_the_program_goes_on() {
     project.replace("units/src/lib.rs", " km\"", " miles\"");
     project.until_shown(" miles");
     project.save("Cargo.toml", &manifest(name, "units = { path = \"units\" }\n"));
-    project.until_mended();
+    project.until_fixed();
 
     // A feature of one's own.
     project.save("src/main.rs", &MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", if cfg!(feature = \"loud\") { \"LOUD\" } else { \"quiet\" })"));
@@ -84,7 +84,7 @@ fn a_new_dependency_is_built_and_the_program_starts_again_with_it() {
 /// never starts again.
 #[test]
 fn the_program_goes_on_until_the_source_compiles_and_then_starts_again() {
-    let name: &str = "live-waits-for-mend";
+    let name: &str = "live-waits-for-fix";
     let project = Saved::start(name, MAIN, &[]);
     project.until_shown("at =");
     let with_itoa: String = manifest(name, "itoa = \"1\"\n");
@@ -120,10 +120,10 @@ fn the_program_goes_on_until_the_source_compiles_and_then_starts_again() {
         edit(&MAIN.replace("{at}\")", "{at}!\"); let wide: u32 = \"one\""));
         project.mistakes();
         project.until_shown("at =");
-        edit(&MAIN.replace("at = {at}", &format!("at = {{at}} mended {at}")));
+        edit(&MAIN.replace("at = {at}", &format!("at = {{at}} fixed {at}")));
         let news = project.live.until(TIME_TO_ASK, |news| matches!(news, News::StartsAgain { .. } | News::Changed { .. } | News::Failed(_) | News::Ended { .. }));
         assert!(matches!(&news, News::StartsAgain { why: told, .. } if told == why), "{news:?}");
-        project.until_shown(&format!(" mended {at}"));
+        project.until_shown(&format!(" fixed {at}"));
     }
 }
 

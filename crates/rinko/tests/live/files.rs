@@ -68,7 +68,7 @@ impl Saved {
         }
     }
 
-    pub fn until_mended(&self) {
+    pub fn until_fixed(&self) {
         self.live.until(TIME_TO_ASK, |news| matches!(news, News::Mistakes { mistakes, .. } if mistakes.is_empty()));
     }
 
@@ -117,7 +117,7 @@ fn files_are_made_renamed_and_deleted_while_the_program_runs() {
     let mistakes = project.mistakes();
     assert!(mistakes.iter().any(|one| one.file.ends_with("src/main.rs") && one.line == 2 && one.text == "this module has no file `sea.rs` or `sea/mod.rs`"), "{mistakes:?}");
     project.save("src/main.rs", &MAIN.replace("mod sea;", "mod water;").replace("sea::name", "water::name"));
-    project.until_mended();
+    project.until_fixed();
     project.replace("src/water/deep.rs", "\"pond\"", "\"rain\"");
     project.until_shown("rain foam");
 
@@ -139,7 +139,7 @@ fn a_file_with_a_mistake_says_so_once_and_in_words() {
     let mistakes = project.mistakes();
     assert_eq!(mistakes.iter().map(|one| (one.line, one.column, one.text.as_str(), one.function.is_some())).collect::<Vec<_>>(), [(2, 15, "expected expression", true)], "{mistakes:?}");
     project.save("src/sea.rs", "pub fn name() -> u32 {\n    2\n}\n");
-    project.until_mended();
+    project.until_fixed();
     // A new module with one.
     project.save("src/new.rs", "pub fn other( {}\n");
     project.save("src/sea.rs", "#[path = \"new.rs\"]\nmod new;\n\npub fn name() -> u32 {\n    3\n}\n");

@@ -212,8 +212,8 @@ fn a_tool_that_changed_meanwhile_never_runs_its_old_code() {
             _ => false,
         });
     }
-    let mended: String = changed.replace("two", "four");
-    assert_eq!(run(&mended), ("four star 5".to_string(), false));
+    let fixed: String = changed.replace("two", "four");
+    assert_eq!(run(&fixed), ("four star 5".to_string(), false));
 }
 
 /// One with a window starts with its old code, for the person to see something.

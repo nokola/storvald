@@ -63,12 +63,12 @@ fn a_program_that_ends_itself_ends_the_run() {
 /// As a panic does. Red when the run ends instead, or tells of a code that
 /// nobody gave it.
 #[test]
-fn a_crash_waits_for_the_change_that_mends_it() {
+fn a_crash_waits_for_the_change_that_fixes_it() {
     let mut live: Live = begin("live-crashes", "abort", false);
     assert_eq!(ended_with(&live), None);
-    live.edit("std::process::abort()", "println!(\"mended\")");
+    live.edit("std::process::abort()", "println!(\"fixed\")");
     let news: Vec<News> = live.until_over();
-    assert!(news.iter().any(|news| matches!(news, News::Printed { line, .. } if line == "mended")), "{news:#?}");
+    assert!(news.iter().any(|news| matches!(news, News::Printed { line, .. } if line == "fixed")), "{news:#?}");
     assert!(matches!(news.last(), Some(News::Ended { code: Some(0) })), "{news:#?}");
     assert_eq!(live.code(), Ok(0));
 }

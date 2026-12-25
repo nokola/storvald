@@ -85,7 +85,7 @@ pub fn run(mut settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn
         let open = || TestedProject::open(&settings.options, settings.part_of_name.clone(), settings.skipper.as_deref(), &|opening| if let Opening::Step(step) = opening { on_news(News::Step(step.to_string())) });
         let project = match or_fault(open, CANT_READ) {
             Ok(project) => project,
-            // It was open before: the next save can mend it.
+            // It was open before: the next save can fix it.
             Err(why) if watch.is_some() => {
                 on_news(News::Failed(why));
                 match hears_of_save(&waiting) {
@@ -153,7 +153,7 @@ enum Over {
     Quit,
     /// Its `Cargo.toml` is another, or it has another program. For a person.
     OpenAgain(String),
-    /// A panic of Rinko's own: the next save can mend what it is about.
+    /// A panic of Rinko's own: the next save can fix what it is about.
     Broken(String),
 }
 

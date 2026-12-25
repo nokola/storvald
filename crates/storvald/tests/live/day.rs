@@ -59,7 +59,7 @@ impl LiveTemplate {
     }
 
     #[track_caller]
-    fn wait_until_mended(&mut self) {
+    fn wait_until_fixed(&mut self) {
         self.wait(TIME_TO_ASK, |live| live.mistakes().is_empty() && !shows(&live.drawn.program, LIVE.mistakes));
     }
 
@@ -110,7 +110,7 @@ fn a_day_with_the_app_template() {
     app.edit("src/lib.rs", "pub mod kept;", "pub mod kept;\npub mod score_page;");
     app.edit("ui/home_page.gogo", "            Button press .Main,", "            Button scores text=\"Scores\", halign=center, on:activate=ScoresOpened\n            Button press .Main,");
     app.change("src/home_page.rs", "            Handler::UpdatePressed =>", "            Handler::ScoresOpened => host.nav.go(crate::score_page::ScorePage),\n            Handler::UpdatePressed =>");
-    app.wait_until_mended();
+    app.wait_until_fixed();
     let button: Vec<[u8; 4]> = app.picture("scores_button", &pressed);
     app.press_near_middle(0.0, 18.0);
     let scores: Vec<[u8; 4]> = app.picture("scores", &button);
@@ -119,7 +119,7 @@ fn a_day_with_the_app_template() {
     app.edit("ui/score_page.gogo", "font_size=32", "font_sise=32");
     app.wait_for_mistake("ui/score_page.gogo", 7, "font_sise");
     app.edit("ui/score_page.gogo", "font_sise=32", "font_size=48");
-    app.wait_until_mended();
+    app.wait_until_fixed();
     app.picture("scores_larger", &scores);
 
     // Another branch, and back: the page is open all the time.
@@ -130,7 +130,7 @@ fn a_day_with_the_app_template() {
     mine.iter().for_each(|(file, text)| app.write(file, text));
     app.write("src/score_page.rs", SCORE_CODE);
     app.change("src/home_page.rs", "\"Pressed once\"", "\"Pressed 1 time\"");
-    app.wait_until_mended();
+    app.wait_until_fixed();
     assert_eq!(app.started_again(), None);
     app.picture("branch_and_back", &scores);
 
@@ -139,11 +139,11 @@ fn a_day_with_the_app_template() {
     app.wait_for_mistake("Cargo.toml", 10, "extra `=`");
     app.edit("Cargo.toml", "itoa = = \"1\"", "itoa = \"1\"");
     app.wait_for_crates();
-    app.wait_until_mended();
+    app.wait_until_fixed();
     assert!(app.started_again().is_some_and(|again| again.why.contains("it uses `itoa` now")), "{}", app.said());
     app.edit("src/home_page.rs", "\"Pressed 1 time\".to_string()", "format!(\"Pressed {} time\", itoa::Buffer::new().format(1))");
     app.wait(TIME_TO_CHANGE, |live| live.last_change().is_some());
-    app.wait_until_mended();
+    app.wait_until_fixed();
 
     // Stop, a save, and Run.
     press_stop(&mut app.drawn.program);
@@ -174,7 +174,7 @@ fn a_day_with_the_game_template() {
     let end: usize = at + rules[at..].find("}\n").expect("it ends") + 2;
     game.write("src/game/star.rs", star);
     game.write("src/game/mod.rs", &format!("{}mod star;\n\npub use star::Star;\n{}", &rules[..at], &rules[end..]));
-    game.wait_until_mended();
+    game.wait_until_fixed();
     game.change("src/game_page.rs", "println!(\"missed {} of\", self.game.missed);", "println!(\"missed {} stars {}\", self.game.missed, self.game.stars.len());");
     game.wait(TIME_TO_CHANGE, |live| last_number(&live.lines(), "stars ").is_some());
     let before: u32 = missed(&game);
@@ -185,7 +185,7 @@ fn a_day_with_the_game_template() {
     game.write("rules/src/lib.rs", "//! What a star is worth.\n\npub fn points(missed: u32) -> u32 {\n    missed * 10\n}\n");
     game.edit("Cargo.toml", "log = \"0.4\"", "rules = { path = \"rules\" }\nlog = \"0.4\"");
     game.wait_for_crates();
-    game.wait_until_mended();
+    game.wait_until_fixed();
     assert!(game.started_again().is_none() && missed(&game) >= before, "{}", game.said());
     game.change("src/game_page.rs", "println!(\"missed {} stars {}\", self.game.missed, self.game.stars.len());", "println!(\"missed {} points {}\", self.game.missed, rules::points(self.game.missed));");
     game.wait(TIME_TO_CHANGE, |live| last_number(&live.lines(), "points ").is_some_and(|points| points >= before * 10));
@@ -196,7 +196,7 @@ fn a_day_with_the_game_template() {
     for file in ["src/game/mod.rs", "src/game_page.rs"] {
         game.write(file, &game.read(file).replace("MISSES_LEFT", "MOST_MISSED"));
     }
-    game.wait_until_mended();
+    game.wait_until_fixed();
     // WARNING: not `--all`. That formats TurboDot in this repository too.
     let formatted = Command::new("cargo").args(["fmt", "-p", "my-project", "-p", "rules"]).current_dir(&game.folder).status().expect("cargo starts");
     assert!(formatted.success(), "rustfmt reads the source");
@@ -234,8 +234,8 @@ fn a_new_font_and_a_new_picture_show() {
     app.wait_for_mistake("assets/moon.png", 1, "no picture can be read");
     let moon: PathBuf = Path::new(REPOSITORY).join("crates/turbodot/tests/live_page/moon.png");
     std::fs::copy(moon, app.folder.join("assets/moon.png")).expect("the picture can be copied");
-    app.wait_until_mended();
-    app.picture("mended_picture", &green);
+    app.wait_until_fixed();
+    app.picture("fixed_picture", &green);
     assert_eq!(app.started_again(), None);
 }
 

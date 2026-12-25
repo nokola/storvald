@@ -48,7 +48,7 @@ pub struct Made {
     names: FxHashMap<Read, BodyNames>,
     /// What the source lacks in those that lack something.
     gaps: FxHashMap<Read, Vec<Gap>>,
-    /// Bodies that could not be made. Any edit can mend one, or change what is
+    /// Bodies that could not be made. Any edit can fix one, or change what is
     /// made of it.
     pub(super) broken: Vec<Read>,
     /// What `that_name` can be asked for.

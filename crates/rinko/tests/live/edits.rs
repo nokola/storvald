@@ -82,7 +82,7 @@ fn a_running_game_takes_a_row_of_edits_and_keeps_its_score() {
 }
 
 #[test]
-fn a_loop_that_never_ends_stops_for_the_change_that_mends_it() {
+fn a_loop_that_never_ends_stops_for_the_change_that_fixes_it() {
     let mut live = Live::start("live-loop", "fn work() -> u32 {\n    1\n}\n\nfn main() {\n    let mut at = 0;\n    loop {\n        at += work();\n        println!(\"at = {at}\");\n        std::thread::sleep(std::time::Duration::from_millis(5));\n    }\n}\n");
     live.until_printed("at =");
     live.edit("    1\n", "    let mut n = 0u32;\n    while n < 10 {\n        n = n.min(3);\n    }\n    n\n");

@@ -1147,8 +1147,6 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        - Red on GitHub's Windows after that, `sources.rs:469`, "being used by another
          process": two tests that run at once wrote into one folder. FIXED 2026-12-25:
          a folder for each.
-       - Once the fork's 0.373.1 is in (its patch touches the same files), by Claude:
-         "mend" in comments and names of tests becomes "fix", the user's word.
        - LATER: three tests of `sessions::` and `terminal::` take 4 s each, most likely
          for the 2 s of `LOOK_EVERY` in `session_watch.rs`; the tests inside
          `own_build.rs` wait the real 2 s.
@@ -1203,7 +1201,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          SHIPPED 2026-12-25: all eleven are on crates.io in 0.373.1, the four new ones
          have their trusted publisher, and Storvald builds with them: 3,903 tests pass.
          From the next version on a push to the fork and an approval are enough. Left:
-         "mend" in comments, and 0.7.2.
+         0.7.2.
        - Five AVX2 instructions of `zune-jpeg` that Rinko does not know, for a JPEG
          with half the lines of color. FIXED 2026-12-25.
        - A release with that `hir-def` in it runs the copy: 54 s to the first picture
@@ -1240,8 +1238,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Found with it 2026-12-25: in three commits Rinko panics while the commit is half
     saved ("Can't find ast id", "ModuleId not found in ModulesMap"); the app runs on
     and the commit goes in at its end. Rinko's own to fix. In work (w1).
-    It was a false alarm: old code whose type the save deleted. One line,
-    `target/w1/fault_of_old_code.patch`, not in yet.
+    It was a false alarm: old code whose type the save deleted. FIXED 2026-12-25.
   - The user, 2026-12-25: "can we run it on github instead, and skip running here, so
     we get the benefit of faster iteration?" DECIDED: the whole runs are GitHub's, here
     only small parts.
@@ -1249,12 +1246,24 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     in three parts (`scripts/crates-tests.py`). BUILT 2026-12-25. The lists were made on
     Windows and 51 of the crates never ran, so the first runs on Linux are red until
     the lists have GitHub's lines.
-  - The replay gets a workflow of its own. Before that (w1): it hung twice at the start,
-    because `ask_in` in `crates/rinko/src/ask/mod.rs` deletes a session's file when the
-    answer takes more than 2 s, and nobody can ask that session any more. The same can
-    happen to Claude with a person's running app. Fix: keep the file while somebody
-    listens on the port. Then one commit with mistakes put in, then
-    `target/w1/replay_on_github.patch`.
+    - rustc's programs, first run 2026-12-25 with Rust 1.101: 2,505 of 2,547, and the
+      list has its 42 now. Three of the new ones are a rule that is new in 1.101: an
+      `extern "C" fn` is an `Fn` too. See the next point.
+  - The user, 2026-12-25, after `rustup update`: "Fix up the rink too for 101". The
+    news of 1.101, tried one by one in small programs. Right already: the new
+    functions of `String`, `Vec`, slices, pointers and numbers, `field_with` and
+    `entry_with`, `SyncView`, and `U = S::Unit` in a default. Refused, in work (w2), as
+    the fork's 0.373.2:
+    1. A safe function of any ABI is an `Fn` (rust#160186).
+    2. The type of `x` in `-x` and `!x` can be known later (rust#159744).
+    3. One of the new `NonZero` conversions of arrays.
+  - The replay has a workflow of its own, `replay.yml`. It hung twice at the start,
+    because `ask_in` in `crates/rinko/src/ask/mod.rs` deleted a session's file when the
+    answer took more than 2 s, and nobody could ask that session any more. The same
+    happened to Claude with a person's running app. FIXED 2026-12-25: the file stays
+    while somebody listens on the port, and an ask waits 10 s. The final version of the
+    test (`tests/live/replay.rs`) has never run from start to end: GitHub's first run is
+    the first.
   - Left: all library bodies (`RINKO_SWEEP`) with a list and parts (w2,
     `target/w2/STATE.md`).
   - What does not pass today is a list with reasons in the repository. A run is red

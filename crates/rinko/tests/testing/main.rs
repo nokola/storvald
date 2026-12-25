@@ -269,7 +269,7 @@ fn tests_end_as_with_cargo_and_run_again_when_something_they_reach_changes() {
     let moved: String = halved.replace("width * height", "width * height + NOTHING.load(Ordering::Relaxed)").replace("pub const SIDES", "// Of a square.\n\npub const SIDES");
     assert_eq!(project.edit("src/lib.rs", &moved).0, [""; 0]);
 
-    // A constant, a mistake, and its mend.
+    // A constant, a mistake, and its fix.
     let six_sides: String = moved.replace("SIDES: u32 = 4", "SIDES: u32 = 6");
     let (ran, summary) = project.edit("src/lib.rs", &six_sides);
     assert_eq!((ran.join(" "), summary.failed), ("starts_its_own_program tests::a_length_around".to_string(), 2));
@@ -503,7 +503,7 @@ fn a_project_behind_a_link_runs_what_a_save_reaches() {
 
 /// What a build script refuses, such as a page of TurboDot's, and a
 /// `Cargo.toml` that cargo can't read: both are told of, and over with the save
-/// that mends them.
+/// that fixes them.
 #[test]
 fn a_file_that_cargo_can_not_use_ends_no_session() {
     const BUILD: &str = r#"fn main() {
@@ -515,8 +515,8 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
 }
 "#;
     let library: &str = "#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
-    let good: String = manifest("mended", "");
-    let mut project = Tested::start("mended", &[("Cargo.toml", &good), ("src/lib.rs", library), ("build.rs", BUILD), ("words.txt", "good")], TIME_TO_RUN);
+    let good: String = manifest("fixed", "");
+    let mut project = Tested::start("fixed", &[("Cargo.toml", &good), ("src/lib.rs", library), ("build.rs", BUILD), ("words.txt", "good")], TIME_TO_RUN);
     project.round(TIME_TO_START);
     let write = |file: &str, text: &str| std::fs::write(project.folder.join(file), text).unwrap();
     let is_bad = |news: &News| matches!(news, News::Mistakes { mistakes, .. } if mistakes.iter().any(|one| one.text.contains("bad words")));

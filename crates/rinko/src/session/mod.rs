@@ -188,7 +188,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
 enum AfterPanic {
     NoPanic,
     Waits,
-    /// The change that may mend it went to the program that is ending.
+    /// The change that may fix it went to the program that is ending.
     HasChange,
 }
 

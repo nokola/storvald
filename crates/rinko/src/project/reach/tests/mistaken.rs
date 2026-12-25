@@ -134,8 +134,8 @@ fn a_change_with_a_mistake_waits_and_says_why() {
         if found != *told || !waits {
             wrong.push(format!("{what}: waits {waits}, {found:#?}"));
         }
-        let mended: Update = edited.set(&[(path.clone(), PROGRAM.to_string())]);
-        assert!(mended.mistakes.is_empty(), "{what}: {:?}", mended.mistakes);
+        let fixed: Update = edited.set(&[(path.clone(), PROGRAM.to_string())]);
+        assert!(fixed.mistakes.is_empty(), "{what}: {:?}", fixed.mistakes);
     }
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

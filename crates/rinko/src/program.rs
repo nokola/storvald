@@ -164,7 +164,7 @@ fn test(settings: testing::Settings, talks: bool) -> ExitCode {
     }
 }
 
-/// For who mends Rinko: what panicked.
+/// For who fixes Rinko: what panicked.
 fn print_fault() {
     take_fault().into_iter().for_each(|what| eprintln!("rinko has a fault: {what}"));
 }

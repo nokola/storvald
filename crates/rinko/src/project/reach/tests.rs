@@ -124,8 +124,8 @@ impl Edited {
             let tally: &mut Tally = found.entry(kind).or_default();
             if !update.mistakes.is_empty() {
                 tally.mistakes += 1;
-                let mended: Update = self.set_files(&old);
-                assert!(mended.mistakes.is_empty(), "{place}, taken back: {:#?}", mended.mistakes);
+                let fixed: Update = self.set_files(&old);
+                assert!(fixed.mistakes.is_empty(), "{place}, taken back: {:#?}", fixed.mistakes);
                 self.compare(&format!("{place}, which was a mistake and was taken back"));
                 continue;
             }
@@ -324,9 +324,9 @@ fn what_came_back_as_something_else_is_made_again() {
         let update: Update = edited.set_files(&[mistake]);
         assert!(update.is_held, "{number}: {:#?}", update.mistakes);
         let text: String = if number % 2 == 0 { other.clone() } else { rows("a: u8", "a: 1") };
-        let mended: Update = edited.set_files(&[file("rows.rs", Some(text)), file("main.rs", Some(program.replace("= 3", &format!("= {}", number + 4))))]);
-        assert!(mended.mistakes.is_empty(), "{number}: {:#?}", mended.mistakes);
-        edited.compare(&format!("mistake {number} is mended"));
+        let fixed: Update = edited.set_files(&[file("rows.rs", Some(text)), file("main.rs", Some(program.replace("= 3", &format!("= {}", number + 4))))]);
+        assert!(fixed.mistakes.is_empty(), "{number}: {:#?}", fixed.mistakes);
+        edited.compare(&format!("mistake {number} is fixed"));
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -489,8 +489,8 @@ fn another_derive_gives_the_code_of_a_new_start() {
         for _ in 0..2 {
             let update: Update = edited.set(&[(path.clone(), program("Clone", "", shown))]);
             assert!(update.mistakes.iter().any(|one| one.text == "`Row` doesn't implement `Debug`"), "{shown}: {:#?}", update.mistakes);
-            let mended: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
-            assert!(mended.mistakes.is_empty(), "{shown}: {:#?}", mended.mistakes);
+            let fixed: Update = edited.set(&[(path.clone(), program("Clone, Debug", "", shown))]);
+            assert!(fixed.mistakes.is_empty(), "{shown}: {:#?}", fixed.mistakes);
             edited.compare(shown);
         }
     }

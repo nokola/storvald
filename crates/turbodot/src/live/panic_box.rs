@@ -49,7 +49,7 @@ pub(crate) fn words(panic: &Panic, folder: &Path, is_lost: bool) -> [(&'static s
     let place = |file: &str, line: u32| format!("{}:{line}", super::place_in(folder, file).unwrap_or_else(|| file.to_string()));
     let title: String = if panic.file.is_empty() { "Your code panicked".to_string() } else { format!("Your code panicked at {}", place(&panic.file, panic.line)) };
     // Rinko knows the lines of the project's own functions alone. The others are
-    // TurboDot's and Rust's, which nobody can mend here.
+    // TurboDot's and Rust's, which nobody can fix here.
     let of_project = panic.calls.iter().filter(|(_, file, line)| !file.is_empty() && *line != 0);
     let calls: Vec<String> = of_project.take(MOST_CALLS).enumerate().map(|(at, (name, file, line))| format!("{} {}, {}", if at == 0 { "in" } else { "called from" }, short_name(name), place(file, *line))).collect();
     let next: &str = if is_lost { "What your code kept is lost. Start the program again." } else { "Save a fix, and the program goes on." };

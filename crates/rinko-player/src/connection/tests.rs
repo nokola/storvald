@@ -307,7 +307,7 @@ fn a_change_from_before_the_window_is_news_to_it() {
     assert_eq!(main.join().unwrap(), 101);
 }
 
-/// `frame` never ends. The change that mends it waits for it, so it is
+/// `frame` never ends. The change that fixes it waits for it, so it is
 /// stopped. A loop on another thread runs on.
 #[test]
 fn a_frame_that_never_ends_is_stopped_for_the_change_that_waits() {

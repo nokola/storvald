@@ -128,7 +128,7 @@ fn what_needs_the_person_is_listed_and_runs_again() {
     press_run_of(&mut program, "test/1");
     wait(&mut program, |_| tests.heard().last().is_some_and(|line| line == r#"{"run":{"tests":[1]}}"#));
 
-    // A save that mends it: the one test that ran, and no other.
+    // A save that fixes it: the one test that ran, and no other.
     press_in_list(&mut program, TESTS.all);
     for line in [r#"{"runs":{"tests":[0]}}"#, &passes(0), RAN] {
         tests.say(line);
