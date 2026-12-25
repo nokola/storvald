@@ -530,7 +530,8 @@ fn the_game_template_changes_while_it_runs() {
     game.change("src/game_page.rs", "println!(\"missed {} stars {}\", self.game.missed, self.game.stars.len());", "println!(\"missed {} came {}\", self.game.missed, self.game.came);");
     game.wait(TIME_TO_CHANGE, |live| last_number(&live.lines(), "came ").is_some_and(|came| came >= 1));
     let after: u32 = last_number(&game.lines(), "missed ").expect("waited for");
-    assert!(after > before && after < before + 60, "{after} after {before}");
+    // The four edits can be in before one more star is missed.
+    assert!((before..before + 60).contains(&after), "{after} after {before}");
     let picture: Picture = game.wait(TIME_TO_CHANGE, |_| true);
     picture.save_png(&Path::new(REPOSITORY).join("target/pictures/live_game.png")).expect("the picture is saved");
 }

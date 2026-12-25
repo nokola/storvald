@@ -991,6 +991,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       update waits for it, so it does not happen there; after a crash of Storvald
       it can. Mend: Rinko waits 3.5 s, and Storvald writes the list as soon as a
       terminal opens or ends. MENDED 2026-12-25 (w7).
+      With the release of 03:52 and three helpers at work, twelve runs of templates and
+      Storvald: Rinko takes 6 to 19 ms for most changes of the app template, 10 to
+      33 of the game's, 32 to 190 of Storvald's; 1 failed, because no star fell
+      during four changes (mended).
       Six runs of six pass with the release of 2026-12-25 02:55. There a change of
       Rust shows after 93 to 191 ms, a typed page after 51 to 62, an icon after 4 to
       6 s. The first change after a start waits 34 to 72 s, until all of Storvald's
@@ -1025,6 +1029,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
       `loops30.patch`, 15 lines). 200 bodies by index take 0.68 to 0.91 of the
       time, nothing else changes. 1,660 made-up programs do as rustc's do. Left out
       because the user said "sounds good" to adding no more there (RK18).
+  58. A function with a loop in a loop and a question at its end could not be made:
+      "Rinko itself panics: called `Option::unwrap()` on a `None` value". One of
+      1,020 made-up programs (w2, 2026-12-25), never a wrong answer. Mended
+      (`twoways`), in the push after `2a130820`.
   52. FOR THE USER, 2026-12-25: nothing says which Rust hot reload needs. The user:
       "does that set min rust version automatically if we want hot reload?" No:
       no `Cargo.toml` has a `rust-version`. Rinko is tested with 1.100 to 1.102;
@@ -1073,9 +1081,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        mistake now holds the whole change back; some went in before and panicked.
        The risk is a mistake that is none: 10,050 functions of Storvald and its
        crates have no such one. Found by the tests and mended: `panic!("{}")` before
-       edition 2021. Left: `panic!("{nothing}")` there, a name that nothing has.
+       edition 2021.
+     - Wrong code, found on the way and mended the same night (w1): an `impl` whose
+       function returns another type than its trait says went in, and the caller read
+       a `u64` as a `u32`; `#[derive(Copy)]` on a type with a `String` went in, and
+       its text could be freed twice. A line `prinln!("a");` alone was told by nobody.
+       Now all of them hold the change back. Storvald's 14,626 pieces of code give no
+       mistake that is none.
+     - `default-features` in `[package.metadata.rinko]` is read only as **Run** starts.
+       LATER.
      - `rinko ask` says "Nothing runs live here" while a `Cargo.toml` is broken,
-       where the build folder is not the project's `target`. In work (w1).
+       where the build folder is not the project's `target`. MENDED (w1).
      - A save in `turbodot` or `gogo-*` builds them with cargo and starts the app
        again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
        run at full speed; 12 of the 40 commits touch them. Known, for the user.

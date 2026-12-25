@@ -81,6 +81,16 @@ impl<'a> Names<'a> {
         lost
     }
 
+    /// Those in the first line of an `impl` of the project: `impl Aera for Row`.
+    ///
+    /// Needed because no code goes by such an `impl`. All that shows is that a type
+    /// lacks a trait or a method.
+    pub fn lost_in_impls(&mut self) -> Vec<Lost> {
+        let all: Vec<Impl> = self.live.iter().flat_map(|krate| Impl::all_in_crate(self.db, (*krate).into())).collect();
+        let looked: Vec<Rc<Looked>> = all.into_iter().map(|of| self.looked_at(Item::Impl(of))).collect();
+        looked.iter().flat_map(|one| one.lost.iter().map(|one| Lost { is_own: false, ..one.clone() })).collect()
+    }
+
     fn looked_at(&mut self, item: Item) -> Rc<Looked> {
         if let Some(known) = self.looked.get(&item) {
             return known.clone();

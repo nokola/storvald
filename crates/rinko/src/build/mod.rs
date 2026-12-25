@@ -98,7 +98,10 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
             let (steps, coroutine) = builder.coroutine(id)?;
             return Ok(Built { steps, promoted: builder.promoted, coroutine: Some(coroutine), names, gaps });
         }
-        BodyKey::Function(id) => builder.function(id)?,
+        BodyKey::Function(id) => {
+            builder.refuse_lost_macros(id)?;
+            builder.function(id)?;
+        }
         BodyKey::Closure(id) => builder.closure(id)?,
         BodyKey::Const(_) | BodyKey::Static(_) => {
             let (_, root) = owner.store_and_root_expr(db);

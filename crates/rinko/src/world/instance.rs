@@ -270,6 +270,7 @@ impl<'db> World<'db> {
         }
         let (found, found_args) = self.db.lookup_impl_method(self.env, id, args);
         if found != Either::Left(id) {
+            self.compare_with_trait(of, (id, args), (found, found_args))?;
             return self.resolve_in_impl(found, found_args);
         }
         if let Some(found) = self.resolve_builtin(of, id, this, args)? {

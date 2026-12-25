@@ -8,8 +8,8 @@ use hir_expand::{FileRange, HirFileId, MacroCallId};
 use hir_ty::db::HirDatabase;
 use rustc_hash::FxHashMap;
 use span::{Edition, SyntaxContext, TextRange, TextSize};
-use syntax::SyntaxKind;
 use syntax::ast::{self, AstNode};
+use syntax::{AstPtr, SyntaxKind};
 
 use crate::steps::Span;
 use crate::world::{Location, location_in, start_of, start_of_macro, written_at};
@@ -38,7 +38,7 @@ impl<'db> Spans<'db> {
         location_in(self.db, self.file, self.start.wrapping_add(span.start)).line
     }
 
-    fn at(&self, place: TextSize) -> Span {
+    pub fn at(&self, place: TextSize) -> Span {
         Span::at(u32::from(place).wrapping_sub(self.start))
     }
 
@@ -46,6 +46,11 @@ impl<'db> Spans<'db> {
     /// such as the `match` of a `?`, can lack a place of its own.
     pub fn has_place(&self, expr: ExprId) -> bool {
         self.source_map.expr_syntax(expr).is_ok()
+    }
+
+    /// Whether the macro of a call in the source is there.
+    pub fn has_macro_call(&self, file: HirFileId, call: &ast::MacroCall) -> bool {
+        self.source_map.macro_calls().any(|(known, _)| known.file_id == file && known.value == AstPtr::new(call))
     }
 
     /// Whether it is what a `format_args!` stands for: also the one in a `println!`.

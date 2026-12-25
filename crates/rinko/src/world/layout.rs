@@ -14,6 +14,7 @@ use super::World;
 use super::inside::Inside;
 use super::layout_query::{FieldIndex, Laid, Layout, VariantIndex, layout_of};
 use crate::refusal::Refusal;
+use crate::steps::Span;
 
 /// A type with its size, its alignment and where its fields are.
 #[derive(Clone, Debug)]
@@ -60,9 +61,15 @@ impl<'db> World<'db> {
         let found: Result<TypeLayout<'db>, Refusal> = known.unwrap_or_else(|| {
             let found: Result<TypeLayout<'db>, Refusal> = match layout_of(self.db, ty.store(), self.env.store()) {
                 Ok(Laid { layout, inside }) => Ok(TypeLayout { ty, layout, inside }),
-                Err(why) => Err(Refusal::anywhere(format!("the type `{}`: {}", self.type_name(ty), why.0))),
+                Err(why) => Err(Refusal { is_mistake: why.is_mistake, ..Refusal::anywhere(format!("the type `{}`: {}", self.short_name(ty), why.what)) }),
             };
             self.layouts.borrow_mut().insert(ty, found.clone());
+            // Two copies would both free what is in it.
+            if self.is_live_adt(ty) && self.is_copy(ty) && self.needs_drop(ty) {
+                let wrong = Refusal::mistake(format!("the trait `Copy` cannot be implemented for `{}`", self.short_name(ty)), Span::default());
+                self.layouts.borrow_mut().insert(ty, Err(wrong.clone()));
+                return Err(wrong);
+            }
             found
         });
         found.iter().for_each(|of| self.note_all(&of.inside));

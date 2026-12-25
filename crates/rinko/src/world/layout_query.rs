@@ -72,11 +72,19 @@ pub type Layout = rustc_layout::LayoutData<FieldIndex, VariantIndex>;
 
 /// Why a type has no layout, for the person who reads the refusal.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct NoLayout(pub String);
+pub struct NoLayout {
+    pub what: String,
+    /// Whether the source does not compile.
+    pub is_mistake: bool,
+}
 
 impl NoLayout {
-    pub fn new(why: &str) -> NoLayout {
-        NoLayout(why.to_owned())
+    pub fn new(what: &str) -> NoLayout {
+        NoLayout { what: what.to_owned(), is_mistake: false }
+    }
+
+    pub fn mistake(what: &str) -> NoLayout {
+        NoLayout { what: what.to_owned(), is_mistake: true }
     }
 }
 
@@ -126,7 +134,7 @@ pub fn layout_of(db: &dyn HirDatabase, ty: StoredTy, env: StoredParamEnvAndCrate
 
 /// A type that has itself as a field: `struct Endless(Endless);`.
 fn endless(_: &dyn HirDatabase, _: salsa::Id, _: StoredTy, _: StoredParamEnvAndCrate) -> Result<Laid, NoLayout> {
-    Err(NoLayout::new("it has itself as a field"))
+    Err(NoLayout::mistake("it has itself as a field"))
 }
 
 pub(super) struct Query<'db> {

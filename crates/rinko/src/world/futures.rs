@@ -24,7 +24,7 @@ pub type CoroutineId<'db> = InternedCoroutineId<'db>;
 /// an edit that leaves them as they are changes no layout.
 #[salsa::tracked(returns(clone))]
 pub fn kept_of<'db>(db: &'db dyn HirDatabase, id: InternedCoroutineId<'db>) -> Result<Arc<Kept>, NoLayout> {
-    let built = build(db, BodyKey::Coroutine(id)).map_err(|why| NoLayout(format!("its `async` block has {why}")))?;
+    let built = build(db, BodyKey::Coroutine(id)).map_err(|why| NoLayout { what: format!("its `async` block has {why}"), is_mistake: why.is_mistake })?;
     let coroutine = built.coroutine.ok_or_else(|| NoLayout::new("it is no `async` block"))?;
     Ok(Arc::new(coroutine.kept))
 }
@@ -69,7 +69,7 @@ impl<'db> World<'db> {
     /// The types of the locals that the future of `ty`, an `async` block's
     /// type, keeps.
     pub fn kept_types(&self, id: CoroutineId<'db>, args: GenericArgs<'db>) -> Result<Vec<Ty<'db>>, Refusal> {
-        let kept: Arc<Kept> = kept_of(self.db, id).map_err(|why| Refusal::anywhere(why.0))?;
+        let kept: Arc<Kept> = kept_of(self.db, id).map_err(|why| Refusal { is_mistake: why.is_mistake, ..Refusal::anywhere(why.what) })?;
         kept.types.iter().map(|ty| self.fill(ty.as_ref(), args)).collect()
     }
 }

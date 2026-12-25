@@ -13,6 +13,7 @@ use hir_def::expr_store::{Body, ExpressionStore};
 use hir_def::nameres::DefMap;
 use hir_def::signatures::{EnumSignature, StructSignature, UnionSignature};
 use hir_def::{AdtId, AssocItemId, BlockIdLt, DefWithBodyId, EnumVariantId, ExpressionStoreOwnerId, HasModule, Lookup, ModuleDefId, ModuleIdLt, StaticId, TraitId};
+use hir_ide::display::{DisplayTarget, HirDisplay};
 use hir_ty::next_solver::{GenericArgs, SolverDefId, TraitRef, Ty};
 use rinko_player::name::{Name, without_marks};
 use rustc_hash::FxHashMap;
@@ -100,6 +101,11 @@ impl<'db> World<'db> {
     /// What `std::any::type_name` answers.
     pub fn type_name_to_show(&self, ty: Ty<'db>) -> String {
         self.spelled(Spelling::TypeName, |to| to.ty(ty))
+    }
+
+    /// `Vec<Row>`, without the crates and modules they are in.
+    pub fn short_name(&self, ty: Ty<'db>) -> String {
+        ty.display(self.db, DisplayTarget::from_crate(self.db, self.krate)).to_string()
     }
 
     /// The same for two types only if they are one, but for lifetimes that no

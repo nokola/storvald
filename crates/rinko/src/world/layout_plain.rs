@@ -50,7 +50,7 @@ pub(super) fn layout<'db>(query: &Query<'db>, ty: Ty<'db>) -> Result<Layout, NoL
         TyKind::Dynamic(..) | TyKind::Foreign(_) => Layout::unit(data_layout, false),
         TyKind::Never => Layout::never_type(data_layout),
         TyKind::Pat(whole, pattern) => limited(query, whole, pattern)?,
-        TyKind::Error(_) => return Err(NoLayout::new("type contains an error")),
+        TyKind::Error(_) => return Err(NoLayout::mistake("type contains an error")),
         TyKind::Param(_) | TyKind::Alias(..) | TyKind::Infer(_) | TyKind::Bound(..) | TyKind::Placeholder(_) => {
             return Err(NoLayout::new("a part of it is not known"));
         }

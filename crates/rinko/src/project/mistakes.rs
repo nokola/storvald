@@ -68,6 +68,7 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
     let mut mistakes: Vec<Mistake> = Vec::new();
     let mut of_file: Option<(FileId, Vec<Diagnostic>)> = None;
     let mut names = Names::new(db, live);
+    let mut lacks_function: bool = false;
     for one in failed {
         let Some((place, (file, range))) = one.place.and_then(|place| Some((place, place_of(db, place)?))) else {
             if one.is_needed {
@@ -83,6 +84,8 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
             let all = of_file.iter().flat_map(|(_, found)| found);
             found.extend(all.filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)));
         }
+        // A type without a trait or a method.
+        lacks_function |= found.iter().any(|it| matches!(it.code.as_str(), "E0277" | "E0599"));
         let has_cause: bool = found.iter().any(|it| !is_unknown_type(it));
         // It panics about an item that is gone.
         let lost: Vec<Lost> = caught(|| Ok(names.lost_in(place, !has_cause))).unwrap_or_default();
@@ -96,11 +99,20 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
         }
         mistakes.extend(found.into_iter().map(|it| mistake_of(db, files, it, Some(&one.name))));
         mistakes.extend(lost.into_iter().filter(|it| !it.is_of_use).map(|it| {
-            let (line, column) = line_and_column(db, it.file, it.range.start().into());
-            Mistake { line, column, function: it.is_own.then(|| one.name.clone()), ..Mistake::of_file(&files.get(it.file).path, it.text) }
+            let function: Option<&str> = it.is_own.then_some(one.name.as_str());
+            mistake_of_lost(db, files, it, function)
         }));
     }
+    if lacks_function {
+        let lost: Vec<Lost> = caught(|| Ok(names.lost_in_impls())).unwrap_or_default();
+        mistakes.extend(lost.into_iter().filter(|it| !it.is_of_use).map(|it| mistake_of_lost(db, files, it, None)));
+    }
     mistakes
+}
+
+fn mistake_of_lost(db: &RootDatabase, files: &Files, lost: Lost, function: Option<&str>) -> Mistake {
+    let (line, column) = line_and_column(db, lost.file, lost.range.start().into());
+    Mistake { line, column, function: function.map(str::to_string), ..Mistake::of_file(&files.get(lost.file).path, lost.text) }
 }
 
 /// "type annotations needed": also what a name that stands for nothing leads to.
@@ -254,7 +266,7 @@ fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Opt
 /// What rust-analyzer says in other words than rustc. `None`: another mistake.
 fn in_our_words(from: &Diagnostic) -> Option<String> {
     // "Syntax Error: expected SEMICOLON".
-    if let Some(sign) = from.message.strip_prefix("Syntax Error: expected ").and_then(sign_of) {
+    if let Some(sign) = without_start(&from.message).strip_prefix("expected ").and_then(sign_of) {
         return Some(format!("expected `{sign}`"));
     }
     let mut numbers = from.message.split(|one: char| !one.is_ascii_digit()).filter_map(|number| number.parse::<usize>().ok());
@@ -267,6 +279,10 @@ fn in_our_words(from: &Diagnostic) -> Option<String> {
         }),
         _ => None,
     }
+}
+
+fn without_start(message: &str) -> &str {
+    ["Syntax Error: ", "Syntax Error in Expansion: "].iter().find_map(|start| message.strip_prefix(start)).unwrap_or(message)
 }
 
 /// `;` of rust-analyzer's `SEMICOLON`.
@@ -302,7 +318,7 @@ fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
         let list: Vec<&str> = list.lines().map(|line| line.trim_start_matches("- ")).filter(|line| !line.is_empty()).collect();
         return format!("{what} {}", list.join(", "));
     }
-    let message: &str = from.message.strip_prefix("Syntax Error: ").unwrap_or(&from.message);
+    let message: &str = without_start(&from.message);
     match text.get(from.range.range.start().into()..from.range.range.end().into()) {
         Some(word) if !message.contains('`') && !word.trim().is_empty() && word.len() <= LONGEST && !word.contains('\n') => format!("{message}: `{word}`"),
         _ => message.to_string(),

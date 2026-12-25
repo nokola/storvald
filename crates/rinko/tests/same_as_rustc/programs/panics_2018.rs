@@ -8,6 +8,11 @@ macro_rules! fail {
     };
 }
 
+/// A name in braces that nothing has.
+fn no_such_name() {
+    panic!("{nothing}");
+}
+
 fn tried(run: impl FnOnce() + std::panic::UnwindSafe) {
     let message = std::panic::catch_unwind(run).unwrap_err();
     println!("{:?} {:?}", message.downcast_ref::<&str>(), message.downcast_ref::<String>());
@@ -16,6 +21,7 @@ fn tried(run: impl FnOnce() + std::panic::UnwindSafe) {
 fn main() {
     std::panic::set_hook(Box::new(|info| print!("{}: ", info.location().unwrap().line())));
     let foo: u32 = std::env::args().count() as u32 + 4;
+    tried(no_such_name);
     tried(move || panic!("{foo}"));
     tried(move || panic!("{foo} \"{{\n",));
     tried(|| panic!(r#"{} "{{""#));

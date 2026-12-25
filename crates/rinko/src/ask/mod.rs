@@ -164,8 +164,13 @@ fn say_to_session(port: u16, line: &Value) -> io::Result<BufReader<TcpStream>> {
     Ok(from)
 }
 
-/// Where cargo builds the project of `folder`. `None`: there is no project.
+/// Where cargo builds the project of `folder`. `None`: there is no project, or a
+/// `Cargo.toml` of it is broken.
 fn target_folder(folder: &Path) -> Option<PathBuf> {
+    // Also while cargo can't read the project: that is when someone asks.
+    if let Some(set) = std::env::var_os("CARGO_TARGET_DIR") {
+        return Some(folder.join(set));
+    }
     let output = tools::run(tools::cargo("metadata", folder).args(["--no-deps", "--format-version", "1"])).ok()?;
     let described: Value = serde_json::from_slice(&output.stdout).ok()?;
     described["target_directory"].as_str().map(PathBuf::from)

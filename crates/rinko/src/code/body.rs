@@ -55,31 +55,57 @@ impl<'db> Maker<'_, 'db> {
         self.go_to(START);
         let mut left: Vec<u32> = ways.jumps_to.clone();
         self.jump_made(START, &mut left);
-        for &id in &ways.order {
-            let block = steps.block(id);
-            // No way leads here for these types: `if T::IS_ZST`.
-            if !self.is_reached[id.0 as usize] {
-                next_blocks(&block.end).into_iter().for_each(|next| self.jump_made(next, &mut left));
-                continue;
-            }
-            self.bcx.switch_to_block(self.blocks[id.0 as usize]);
-            self.is_rare = id.0 as usize >= self.first_rare;
-            for step in &block.steps {
-                self.at(step.span);
-                self.at_panic(step.at_panic)?;
-                self.step(step)?;
-            }
-            self.at(block.end_span);
-            self.at_panic(block.end_at_panic)?;
-            if ways.back.iter().any(|(from, _)| *from == id) {
-                self.stop_when_asked()?;
-            }
-            self.end(&block.end, &passing.returns.1)?;
-            for next in next_blocks(&block.end) {
-                self.jump_made(next, &mut left);
+        let mut is_done: Vec<bool> = vec![false; steps.blocks.len()];
+        let mut order: Vec<BlockId> = ways.order.clone();
+        while !order.is_empty() {
+            for id in std::mem::take(&mut order) {
+                if self.is_reached[id.0 as usize] {
+                    self.block(id, &ways, passing)?;
+                } else if self.can_be_reached(id, &is_done) {
+                    order.push(id);
+                    continue;
+                }
+                is_done[id.0 as usize] = true;
+                next_blocks(&steps.block(id).end).into_iter().for_each(|next| self.jump_made(next, &mut left));
             }
         }
         Ok(())
+    }
+
+    fn block(&mut self, id: BlockId, ways: &Ways, passing: &Passing<'db>) -> Done<()> {
+        let block = self.steps.block(id);
+        self.bcx.switch_to_block(self.blocks[id.0 as usize]);
+        self.is_rare = id.0 as usize >= self.first_rare;
+        for step in &block.steps {
+            self.at(step.span);
+            self.at_panic(step.at_panic)?;
+            self.step(step)?;
+        }
+        self.at(block.end_span);
+        self.at_panic(block.end_at_panic)?;
+        if ways.back.iter().any(|(from, _)| *from == id) {
+            self.stop_when_asked()?;
+        }
+        self.end(&block.end, &passing.returns.1)
+    }
+
+    /// Whether something may still jump to a block that nothing has jumped to so
+    /// far. If not, no way leads there for these types: `if T::IS_ZST`.
+    ///
+    /// Needed because a loop with two ways into it has a block that comes before
+    /// the only one that jumps to it.
+    fn can_be_reached(&self, id: BlockId, is_done: &[bool]) -> bool {
+        let mut is_seen: Vec<bool> = is_done.to_vec();
+        let mut open: Vec<BlockId> = (0..is_done.len()).filter(|at| self.is_reached[*at] && !is_done[*at]).map(|at| BlockId(at as u32)).collect();
+        while let Some(at) = open.pop() {
+            if at == id {
+                return true;
+            }
+            if !std::mem::replace(&mut is_seen[at.0 as usize], true) {
+                open.extend(next_blocks(&self.steps.block(at).end));
+            }
+        }
+        false
     }
 
     /// Cranelift needs to know when it has seen every way into a block. The
