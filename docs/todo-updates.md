@@ -73,7 +73,7 @@ started again.
 | UP15: Any TurboDot program updates itself as Storvald does | P3 | <span style='color:lightgreen'>DONE</span> 2026-12-22 | DESIGN | a TurboDot game or app is updated by hand, or needs an updater of its own |
 | UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
 | UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
-| UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:orange'>PENDING</span> - the user's setup and a first run. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
+| UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:orange'>PENDING</span> - a first run, with 0.7.1. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
 
 ## The points
 
@@ -1115,7 +1115,7 @@ started again.
     other change. **Open beside** is removed altogether, with `--data-folder`,
     at the user's word.
     Check: `a_window_older_than_its_sources_keeps_its_own_pages`.
-- P2 · <span style='color:orange'>PENDING</span> - the user's setup and a first run · **UP18: Claude publishes the crates, and the user approves each time.**
+- P2 · <span style='color:orange'>PENDING</span> - a first run, with 0.7.1 · **UP18: Claude publishes the crates, and the user approves each time.**
   The user, 2026-12-24: "How can we make it so you can publish crates? In a
   safe way ideally".
   - Claude's proposal: crates.io's Trusted Publishing. No key is kept anywhere:

@@ -2,7 +2,7 @@
 
 What changed in Storvald for the people who use it, newest first.
 
-## 0.7.0
+## 0.7.1
 
 - **New Game** and **New App**: say what it is and what matters most, pick what
   it is made with (TurboDot, HTML, Svelte, Godot, Unreal or another), and press

@@ -1132,6 +1132,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - 2026-12-24: the fork's commits, its page and the publish command are ready
     (three fixes with a test each; `hir-ide` 1065 passed). Each package gets both
     licence files first. Then the user pushes the branch and publishes the seven.
+    DONE the same day: all seven are on crates.io in 0.373.0, made from
+    `149d28090`, the top of the fork's branch `rinko-0.373`.
   - In work (w6).
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**

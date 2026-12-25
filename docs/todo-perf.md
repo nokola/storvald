@@ -2125,6 +2125,12 @@ What stands out:
       `memcmp` before, while its code did not change.
     - A still frame +62 instructions of 2,215: a loop of `tell_kept`, whose code
       did not change, is no longer built into it. Nothing to repair.
+  - GitHub's run of `8171febe` (2026-12-24), against `f902effd`: red. Coloring a
+    megabyte of code +0.3 % (91,823,754), all of it in `memcmp`, which comes and
+    goes. The list page's second open +0.3 % (1,784,782 to 1,789,847): half in
+    `Page::clone_subtree` (+2,454, about 24 a row), half in `malloc`. In the
+    other direction a Dock's drag -0.9 %, opening a page of code -0.3 %. PENDING -
+    `clone_subtree` in PF17's pass.
 
 ## Verified clean
 
