@@ -33,13 +33,13 @@ jobs:
               exit 1
           fi
           gh release download pre-release --dir dist
-          # GitHub had no Mac free, or another system's build is missing.
-          for system in windows-x64 linux-x64 macos-arm64; do
-              if [ ! -f "dist/storvald-$system.zip" ]; then
-                  echo "::error::The pre-release has no program for $system. Push to main again, or run its \"test\" workflow again, then this one."
-                  exit 1
-              fi
-          done
+          # Windows has to be there. Linux and macOS come along when the pre-release has
+          # them: GitHub often has no Mac free, and a Storvald on a system that is left
+          # out stays as it is and says nothing.
+          if [ ! -f dist/storvald-windows-x64.zip ]; then
+              echo "::error::The pre-release has no program for Windows. Push to main again, or run its \"test\" workflow again, then this one."
+              exit 1
+          fi
           if ! why=$(python3 scripts/release-list.py check dist 2>&1); then
               echo "::error::The pre-release is not whole: $why. Push to main again, then run this one."
               exit 1

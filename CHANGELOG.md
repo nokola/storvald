@@ -99,6 +99,9 @@ What changed in Storvald for the people who use it, newest first.
   whole.
 - **Messages** name the file or the setting, then the reason: "Cannot save file
   `notes.md`. The disk is full."
+- **Known fault**: an app that uses `rand` 0.8 gets wrong random numbers under
+  **Run live**. `cargo run` gives the right ones, and so does **Hot reload** off.
+  The next version fixes it.
 
 ## 0.6.0
 
