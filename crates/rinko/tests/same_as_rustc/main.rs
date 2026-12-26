@@ -2,7 +2,8 @@
 //! compares what it prints and its exit code.
 //!
 //! All of them run in one open project: each is only a new text of its
-//! `main.rs`. A first line `//@ edition: 2021` asks for that edition. Each line
+//! `main.rs`. A first line `//@ edition: 2021` asks for that edition, and
+//! `//@ rust: 1.101` leaves the program out with an older Rust. Each line
 //! `//@ then: old => new` runs the program once more after that edit, so that
 //! what an edit reaches, and no more, is made again.
 //!
@@ -85,12 +86,17 @@ fn programs_do_the_same_as_with_rustc() {
 fn programs() -> Vec<Program> {
     let folder: PathBuf = std::env::var_os("RINKO_PROGRAMS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/same_as_rustc/programs"), PathBuf::from);
     let only: String = std::env::var("RINKO_ONLY").unwrap_or_default();
+    let version: Vec<u8> = Command::new("rustc").arg("--version").output().unwrap().stdout;
+    let minor: u32 = number_at(String::from_utf8_lossy(&version).trim_start_matches("rustc 1."));
     let mut found: Vec<Program> = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {
         let path: PathBuf = entry.unwrap().path();
         let name: String = path.file_stem().unwrap().to_string_lossy().into_owned();
         if path.extension().is_some_and(|it| it == "rs") && name.contains(&only) {
             let text: String = std::fs::read_to_string(&path).unwrap();
+            if text.strip_prefix("//@ rust: 1.").is_some_and(|since| number_at(since) > minor) {
+                continue;
+            }
             let edition: &str = ["2018", "2021"].into_iter().find(|older| text.starts_with(&format!("//@ edition: {older}"))).unwrap_or("2024");
             found.push(Program { name, text, edition });
         }
@@ -100,6 +106,12 @@ fn programs() -> Vec<Program> {
     let first: u32 = number("RINKO_SEED", 1);
     found.extend((first..first + number("RINKO_RANDOM", RANDOM)).map(|seed| Program { name: format!("random-{seed}"), text: random::random_program(seed), edition: "2024" }).filter(|program| program.name.contains(&only)));
     found.into_iter().flat_map(with_its_edits).collect()
+}
+
+/// `101` of `101.0 (…)`.
+fn number_at(text: &str) -> u32 {
+    let digits: &str = &text[..text.find(|one: char| !one.is_ascii_digit()).unwrap_or(text.len())];
+    digits.parse().unwrap_or_else(|_| panic!("no version: `{text}`"))
 }
 
 /// The program, and what it is after each of its edits.

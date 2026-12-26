@@ -59,8 +59,10 @@ impl<'db> Settler<'_, 'db> {
         if all.is_empty() {
             return;
         }
+        let mut is_settled: Vec<bool> = vec![false; self.made.blocks.len()];
         for &block in order {
             let (Some(at_start), Some(at_end)) = (flow.at_start(block), flow.at_end(block)) else { continue };
+            is_settled[block.0 as usize] = true;
             self.settle_steps(&all, block, at_start.clone(), flow.changes(block));
             let index: usize = block.0 as usize;
             if let Some(first) = self.made.blocks[index].start_at_panic {
@@ -78,6 +80,12 @@ impl<'db> Settler<'_, 'db> {
                     None => self.settled(&all, first, &state),
                 };
             }
+        }
+        // Nothing reaches the others, so no list of theirs is made anew, and the
+        // number of an old one means nothing any more.
+        for (block, _) in self.made.blocks.iter_mut().zip(is_settled).filter(|(_, is_settled)| !is_settled) {
+            (block.start_at_panic, block.end_at_panic) = (None, None);
+            block.steps.iter_mut().for_each(|step| step.at_panic = None);
         }
     }
 

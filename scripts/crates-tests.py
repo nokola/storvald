@@ -111,6 +111,10 @@ uuid 1.30.0 v4,v7
 winnow 1.0.5
 """
 
+# Files that a crate's tests are built with, and that its package lacks. They are empty
+# here: the few tests that read them fail with cargo then, and do not count.
+NOT_PACKED = {"image": "tests/images/jpg/portrait_2.jpg", "regex": "tests/fuzz/mod.rs"}
+
 
 def unpacked(name, version):
     """The crate's folder, as a workspace of its own. Its own `Cargo.lock`, where it
@@ -133,6 +137,10 @@ def unpacked(name, version):
     text = manifest.read_text(encoding="utf-8")
     if not re.search(r"^\[workspace\]", text, re.M):
         manifest.write_text(text + "\n[workspace]\n", encoding="utf-8", newline="\n")
+    if name in NOT_PACKED:
+        missing = folder / NOT_PACKED[name]
+        missing.parent.mkdir(parents=True, exist_ok=True)
+        missing.touch()
     return folder
 
 
@@ -155,12 +163,24 @@ def said_by(command, folder, env, stdin, stderr):
     return said
 
 
+def built_programs(folder, features, env):
+    """How to name the programs with tests that cargo can build: a package can lack what
+    one of them needs, and that keeps the others from running too."""
+    said = said_by(["cargo", "build", "--tests", "--keep-going", "--message-format", "json", *features], folder, env, subprocess.DEVNULL, subprocess.DEVNULL)
+    news = [json.loads(line) for line in said.splitlines() if line.startswith("{")]
+    if news and news[-1].get("success"):
+        return ["--tests"]
+    built = [one["target"] for one in news if one.get("executable") and one["profile"]["test"]]
+    words = [[f"--{one['kind'][0]}", one["name"]] if one["kind"][0] in ("bin", "test") else ["--lib"] for one in built]
+    return sum(words, []) or ["--tests"]
+
+
 def with_cargo(folder, features, jobs):
     """The tests that pass: {(source file, name)}. And what cargo says when it can't
     build them."""
     # A crate that forbids warnings meets the newer ones of this Rust.
     env = {**os.environ, "CARGO_TARGET_DIR": str(folder / "target"), "RUSTFLAGS": "--cap-lints=allow", "RUST_BACKTRACE": "0", "RUST_TEST_THREADS": str(jobs)}
-    said = said_by(["cargo", "test", "--no-fail-fast", "--tests", *features], folder, env, subprocess.DEVNULL, subprocess.STDOUT)
+    said = said_by(["cargo", "test", "--no-fail-fast", *built_programs(folder, features, env), *features], folder, env, subprocess.DEVNULL, subprocess.STDOUT)
     found, file, failed = {}, "", set()
     for line in said.splitlines():
         if at := re.match(r"\s+Running (?:unittests )?(\S+) \(", line):

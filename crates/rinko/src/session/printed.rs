@@ -48,7 +48,7 @@ impl Printed {
     }
 
     /// Whether it is told still, for another thread.
-    pub fn is_heard(&self) -> impl Fn() -> bool + Send + 'static {
+    pub fn is_heard(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let is_heard: Arc<AtomicBool> = self.is_heard.clone();
         move || is_heard.load(Ordering::Relaxed)
     }

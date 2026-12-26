@@ -71,6 +71,7 @@ impl Live {
     }
 
     /// Waits for the first news that `is_it` says yes to.
+    #[track_caller]
     pub fn until(&self, limit: Duration, mut is_it: impl FnMut(&News) -> bool) -> News {
         let started: Instant = Instant::now();
         let mut seen: Vec<News> = Vec::new();
@@ -97,6 +98,7 @@ impl Live {
         }
     }
 
+    #[track_caller]
     pub fn until_printed(&self, words: &str) -> String {
         match self.until(TIME_TO_CHANGE, |news| matches!(news, News::Printed { line, .. } if line.contains(words))) {
             News::Printed { line, .. } => line,

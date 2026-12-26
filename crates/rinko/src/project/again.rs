@@ -194,7 +194,7 @@ impl Sources {
             Some(lock) if name == "Cargo.lock" => kept::changed(lock).is_some(),
             // Whatever cargo missed can be there now: a crate's folder too.
             Some(_) => is_toml_or_rust() && !is_in_hidden(),
-            None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)),
+            None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)) || self.answers.crates.may_be_named_in(path),
         };
         if name.starts_with("rust-toolchain") {
             tools::forget_rustc();

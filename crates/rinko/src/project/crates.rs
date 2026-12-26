@@ -22,8 +22,9 @@ use serde_json::Value;
 use super::files;
 #[cfg(test)]
 use super::metadata::CargoSaid;
-use super::metadata::{Metadata, Options};
+use super::metadata::{self, Metadata, Options};
 use super::targets::{Kind, RootCrate};
+use super::unnamed;
 use crate::tools;
 
 /// What the programs are made of, the programs themselves first.
@@ -71,6 +72,8 @@ pub struct CrateFacts {
     /// The folder its macros run in.
     pub folder_of_macros: String,
     pub uses: Vec<Use>,
+    /// What it does not use of its package's dev-dependencies (`unnamed`).
+    pub unnamed: Vec<String>,
 }
 
 /// One crate has the other as a dependency.
@@ -88,7 +91,7 @@ pub struct Use {
 
 encoded_structs! {
     Crates { all, programs, rust_folder, library_source, macro_server, data_layout, rust, cfg, env }
-    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses }
+    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses, unnamed }
     Use { name, which, is_prelude, is_from_rust }
 }
 
@@ -333,8 +336,9 @@ impl Choice<'_> {
         let libraries: FxHashMap<PathBuf, CrateBuilderId> = self.graph.iter().filter(|id| self.is_library(*id)).map(|id| (folder_of(self.graph, id), id)).collect();
         let mut facts: Vec<CrateFacts> = Vec::new();
         while let Some(&node) = nodes.get(facts.len()) {
-            let uses = self.uses_of(node, &libraries).into_iter().map(|(name, id, is_prelude, is_from_rust)| Use { name, which: place_of(Node { id, is_test: false }, &mut nodes), is_prelude, is_from_rust });
-            facts.push(self.facts_of(node, uses.collect()));
+            let unnamed: Vec<String> = self.unnamed_of(node);
+            let uses = self.uses_of(node, &libraries, &unnamed).into_iter().map(|(name, id, is_prelude, is_from_rust)| Use { name, which: place_of(Node { id, is_test: false }, &mut nodes), is_prelude, is_from_rust });
+            facts.push(self.facts_of(node, uses.collect(), unnamed));
         }
         Ok((facts, programs))
     }
@@ -354,9 +358,20 @@ impl Choice<'_> {
         Ok(Node { id, is_test: program.is_test })
     }
 
+    /// See `CrateFacts::unnamed`. Those that a macro of the program can name are not
+    /// among them: `serde_derive` makes code for `serde`.
+    fn unnamed_of(&self, node: Node) -> Vec<String> {
+        let Some(uses) = self.metadata.uses.get(&folder_of(self.graph, node.id)).filter(|_| node.is_test) else { return Vec::new() };
+        let for_tests = uses.iter().filter(|one| one.is_for_tests).map(|one| one.name.clone());
+        let unnamed: Vec<String> = unnamed::unnamed_in(self.root_of(node.id), for_tests.collect());
+        let named: Vec<&metadata::Use> = uses.iter().filter(|one| !unnamed.contains(&one.name)).collect();
+        let macros = named.into_iter().filter_map(|one| self.metadata.target_source(&one.folder, "proc-macro"));
+        macros.fold(unnamed, |unnamed, root| unnamed::unnamed_in(&root, unnamed))
+    }
+
     /// The crates that this one uses: by which name, and `Use::is_prelude` and
-    /// `Use::is_from_rust`.
-    fn uses_of(&self, node: Node, libraries: &FxHashMap<PathBuf, CrateBuilderId>) -> Vec<(String, CrateBuilderId, bool, bool)> {
+    /// `Use::is_from_rust`. `unnamed`: `CrateFacts::unnamed`.
+    fn uses_of(&self, node: Node, libraries: &FxHashMap<PathBuf, CrateBuilderId>, unnamed: &[String]) -> Vec<(String, CrateBuilderId, bool, bool)> {
         let about = &self.graph[node.id].basic;
         let is_macro: bool = about.target_kind.is_proc_macro();
         let all = about.dependencies.iter().map(|edge| {
@@ -365,8 +380,10 @@ impl Choice<'_> {
         });
         // rust-analyzer lets each crate name it, which brings what it implements:
         // a second `PartialEq` for `char`, and no `vec![]` can be compared with a
-        // `Vec<char>`. rustc has it only where a crate asks for it.
-        let names_macros: bool = is_macro || fs::read_to_string(self.root_of(node.id)).is_ok_and(|text| text.contains("extern crate proc_macro"));
+        // `Vec<char>`. rustc has it only where a crate asks for it: one that uses
+        // macros does not get it with them.
+        let asks_for_it = || fs::read_to_string(self.root_of(node.id)).is_ok_and(|text| text.contains("extern crate proc_macro"));
+        let names_macros: bool = if is_macro { node.is_test } else { asks_for_it() };
         let all = all.filter(|(name, _, _, is_from_rust)| names_macros || !is_from_rust || name != "proc_macro");
         let folder: PathBuf = folder_of(self.graph, node.id);
         match self.metadata.uses.get(&folder).filter(|_| !is_macro) {
@@ -374,13 +391,13 @@ impl Choice<'_> {
             // rust-analyzer has what cargo names for the whole workspace.
             Some(uses) => {
                 let is_own_library = |id: CrateBuilderId| !self.is_library(node.id) && folder_of(self.graph, id) == folder;
-                let used = uses.iter().filter(|one| node.is_test || !one.is_for_tests).filter_map(|one| Some((one.name.clone(), *libraries.get(&one.folder)?, true, false)));
+                let used = uses.iter().filter(|one| !one.is_for_tests || node.is_test && !unnamed.contains(&one.name)).filter_map(|one| Some((one.name.clone(), *libraries.get(&one.folder)?, true, false)));
                 all.filter(|(_, id, _, is_from_rust)| *is_from_rust || is_own_library(*id)).chain(used).collect()
             }
         }
     }
 
-    fn facts_of(&self, Node { id, is_test }: Node, uses: Vec<Use>) -> CrateFacts {
+    fn facts_of(&self, Node { id, is_test }: Node, uses: Vec<Use>, unnamed: Vec<String>) -> CrateFacts {
         let about = &self.graph[id];
         let folder: PathBuf = folder_of(self.graph, id);
         let mut env: Vec<(String, String)> = Vec::from(about.env.clone());
@@ -410,6 +427,7 @@ impl Choice<'_> {
             is_test,
             folder_of_macros: about.basic.proc_macro_cwd.to_string(),
             uses,
+            unnamed,
         }
     }
 

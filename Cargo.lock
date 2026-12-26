@@ -4082,9 +4082,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de5b8f867d84e94ec25621c7681ef51b947297d0e501d995f29a1708114499fc"
+checksum = "f92f6cf6dde7a9c33499693be46eaa5781f9b92cfdeae946fb240031ef0f91fd"
 dependencies = [
  "arrayvec",
  "either",
@@ -4111,9 +4111,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir-analysis"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f8f33a9a19007cdb61ae750236bd54d6c8618e526b86a89db711b6198592beb"
+checksum = "b9c7e2e19cb1e3cf7af3bd925bc25487a379bba0e334e9a6517b41e64a99c97c"
 dependencies = [
  "la-arena",
  "ra-ap-rustc_abi 0.170.1",
@@ -4131,9 +4131,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir-def"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "520810053e479eb16860edb20986b2936ede4a2cbc1e9c60f772601980b7e49c"
+checksum = "b9368326849d87ae35923af19a88c0350c7d1406ea4ade1459f7468d8d80638e"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -4167,9 +4167,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir-expand"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8185b638eba02e83dcbd5f7dae30640bcc6a93335a5f8a2ae8458e0b5891594"
+checksum = "32471d1bbbf9dd192f0a05b3021770a11f0fa5a339239d5e9e2ee8b4974c58a9"
 dependencies = [
  "cov-mark",
  "either",
@@ -4194,9 +4194,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir-ide"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbdb2321c7f837a8a0ba766a37579dbde2b0dc5ca229e2ffbe62e3033d82fc50"
+checksum = "76b5d6cddcedd5214410d2e5d8d001ba7dac67f7f9d3f9e98ef98292b306fe57"
 dependencies = [
  "cov-mark",
  "either",
@@ -4227,9 +4227,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-hir-ty"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc44faed7e269d17ff9456e89688501055d6b147e957f0fbe1e3297ee91749e0"
+checksum = "b11595356e16e25e6c167c3c5ca1f5f9a97f9a83b2d895f892b3968195fb3589"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -4268,9 +4268,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-ide-db"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48cae9acea74d86a9099ad4c36c632f8b4c432be598715c7f092073524debdec"
+checksum = "0df09589efbcdcfc166194ab69254b39398c2c31ad402366fad5f5b651748c18"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -4303,9 +4303,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-ide-diagnostics"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faab7d7d88adfea58cd5aabee141318531899dfe0158aec0a1267ef5f960231f"
+checksum = "7a6efd1acefad20dcaa7072e775b871e24707e899b1a80095e6fd0aad4f17f90"
 dependencies = [
  "cov-mark",
  "either",
@@ -4323,9 +4323,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-load-cargo"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8114a9af62cd1c646db0ddcbb7374491eaf4acfd2c8a17c8f898cdbc0b7c04f"
+checksum = "4477ae831b03745c67382c495e1bdd471abd06c811479fd82d8ab9e108179847"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -4344,9 +4344,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-mbe"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4241cd261f364b954cc3205a90cc48baec9f9f48cbb446403d70d165b4d98caa"
+checksum = "d141a562bcf317c45655274e2267641272fe9cd1451ae390e1ed8fd2d602b912"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -4365,9 +4365,9 @@ dependencies = [
 
 [[package]]
 name = "rinko-rust-analyzer-test-fixture"
-version = "0.373.1"
+version = "0.373.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "166538b935eeb6c17f4101a40a104cd3a05f758b3f86f4ff707ebd74d04aabc8"
+checksum = "19158454778af3a49ddea64582ebeb0de64137df13254d3787c6b79ab2e6db33"
 dependencies = [
  "ra_ap_base_db",
  "ra_ap_cfg",

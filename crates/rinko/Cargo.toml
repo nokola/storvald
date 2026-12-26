@@ -25,15 +25,15 @@ rinko-talk = { path = "../rinko-talk", version = "0.7.1" }
 # says what is different there, and how to take a newer rust-analyzer.
 base-db = { package = "ra_ap_base_db", version = "=0.0.373" }
 cfg = { package = "ra_ap_cfg", version = "=0.0.373" }
-hir = { package = "rinko-rust-analyzer-hir", version = "=0.373.1" }
-hir-def = { package = "rinko-rust-analyzer-hir-def", version = "=0.373.1" }
-hir-expand = { package = "rinko-rust-analyzer-hir-expand", version = "=0.373.1" }
-hir-ide = { package = "rinko-rust-analyzer-hir-ide", version = "=0.373.1" }
-hir-ty = { package = "rinko-rust-analyzer-hir-ty", version = "=0.373.1" }
-ide-db = { package = "rinko-rust-analyzer-ide-db", version = "=0.373.1" }
-ide-diagnostics = { package = "rinko-rust-analyzer-ide-diagnostics", version = "=0.373.1" }
+hir = { package = "rinko-rust-analyzer-hir", version = "=0.373.2" }
+hir-def = { package = "rinko-rust-analyzer-hir-def", version = "=0.373.2" }
+hir-expand = { package = "rinko-rust-analyzer-hir-expand", version = "=0.373.2" }
+hir-ide = { package = "rinko-rust-analyzer-hir-ide", version = "=0.373.2" }
+hir-ty = { package = "rinko-rust-analyzer-hir-ty", version = "=0.373.2" }
+ide-db = { package = "rinko-rust-analyzer-ide-db", version = "=0.373.2" }
+ide-diagnostics = { package = "rinko-rust-analyzer-ide-diagnostics", version = "=0.373.2" }
 intern = { package = "ra_ap_intern", version = "=0.0.373" }
-load-cargo = { package = "rinko-rust-analyzer-load-cargo", version = "=0.373.1" }
+load-cargo = { package = "rinko-rust-analyzer-load-cargo", version = "=0.373.2" }
 paths = { package = "ra_ap_paths", version = "=0.0.373" }
 proc-macro-api = { package = "ra_ap_proc_macro_api", version = "=0.0.373" }
 project-model = { package = "ra_ap_project_model", version = "=0.0.373" }

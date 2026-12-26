@@ -136,8 +136,15 @@ impl<'a> Names<'a> {
         }
     }
 
+    /// `None` also for what a macro wrote in the second crate of a file, such as the
+    /// library with its tests: rust-analyzer would look for its names in the first.
     fn node_of<D: HasSource<Ast: AstNode>>(&self, of: D) -> Option<SyntaxNode> {
-        let InFile { value, .. } = self.semantics.source(of)?;
+        let InFile { value, file_id } = self.semantics.source(of)?;
+        if let Some(call) = file_id.macro_file() {
+            let file: FileId = file_id.original_file(self.db).file_id(self.db);
+            let first: Crate = self.semantics.file_to_module_def(file)?.krate(self.db).base();
+            return (call.loc(self.db).krate == first).then(|| value.syntax().clone());
+        }
         Some(value.syntax().clone())
     }
 

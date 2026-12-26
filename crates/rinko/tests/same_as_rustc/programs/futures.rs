@@ -20,6 +20,15 @@ impl Drop for Loud {
     }
 }
 
+/// Nothing reaches what comes after its `return`.
+#[allow(unreachable_code)]
+async fn returns_first() -> u32 {
+    let kept = Loud("kept");
+    return 3;
+    ready(kept.0.len()).await;
+    panic!("never");
+}
+
 struct Counter(AtomicUsize);
 
 impl Wake for Counter {
@@ -334,6 +343,7 @@ fn main() {
     println!("{}", run("generic", generic(2.5, 3)));
     println!("{}", run("generic", generic("x", 2)));
     println!("{:?}", run("talks", talks()));
+    println!("{}", run("returns first", returns_first()));
     println!("{}", run("ready", async { ready(3).await + poll_fn(|_| Poll::Ready(4)).await }));
 
     let all: Vec<Pin<Box<dyn Future<Output = usize>>>> =

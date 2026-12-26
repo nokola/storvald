@@ -9,7 +9,7 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
 use rinko_talk::run::Answer;
@@ -196,10 +196,16 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Run<'_, N> {
         cargo.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let (mut child, family) = Family::start(&mut cargo)?;
         let mut printed = Printed::new();
-        printed.read(child.stdout.take(), false, self.on_news.clone());
-        let (on_news, is_heard) = (self.on_news.clone(), printed.is_heard());
-        let starts = move || if is_heard() { on_news(News::Started { seconds: began.elapsed().as_secs_f32() }) };
-        let errors = child.stderr.take().map(|from| ProgramErrors { from: BufReader::new(from), waiting: Vec::new(), starts: Some(starts) });
+        // Two threads read what cargo says and what the program prints, and its
+        // first line can be read before cargo's word that it starts.
+        let (on_news, is_heard, once) = (self.on_news.clone(), printed.is_heard(), Once::new());
+        let starts = Arc::new(move || once.call_once(|| if is_heard() { on_news(News::Started { seconds: began.elapsed().as_secs_f32() }) }));
+        let (on_news, has_started) = (self.on_news.clone(), starts.clone());
+        printed.read(child.stdout.take(), false, move |news| {
+            has_started();
+            on_news(news);
+        });
+        let errors = child.stderr.take().map(|from| ProgramErrors { from: BufReader::new(from), waiting: Vec::new(), starts: Some(move || starts()) });
         printed.read(errors, true, self.on_news.clone());
         let program = Program { child: Arc::new(Mutex::new(child)), family, printed };
         let (number, events, child): (u32, Sender<Event>, Arc<Mutex<Child>>) = (self.count, self.events.clone(), program.child.clone());

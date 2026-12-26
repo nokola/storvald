@@ -10,12 +10,20 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** runs more Rust as rustc does. `rand` 0.8 gives right decimal numbers,
   a value with `#[cfg]` in a `vec![]` is there or left out, `stringify!` gives the
   same text, an `impl` in a function counts for `&mut` of its type too, and a
-  closure can use a variant of a type alias.
+  closure can use a variant of a type alias. A negative number from a macro, as in
+  `offset!(-1)` of `time`, is no longer 0, and a function can be an `AsyncFn`.
+- **Run live** runs what is new in Rust 1.101: an `extern "C" fn` can stand where a
+  closure can, and `let b = -a;` before the type of `a` is known.
 - **Selected words** show in a field with a light background too, in the words' own
-  color. And a field whose words your code selects no longer has the round handles
-  for a finger on a PC with a mouse, as the find bar had.
+  color. And a field whose words your code or a key selects no longer has the round
+  handles for a finger, as the find bar had. New for your code:
+  `host.ui.select_all()`.
 - **Claude can use your running app** while your PC is busy: a slow answer no longer
   makes "Nothing runs live here" out of a running app.
+- **Tests** no longer tells of "type annotations needed" in right code because of a
+  dev-dependency that your tests don't use, such as `criterion`.
+- **Run live** on Linux and macOS: numbers of 128 bits to and from decimal ones are
+  right, and `rand`'s `thread_rng()` starts.
 - **Run live**: code of a crate that Rinko reads wrong no longer runs with a wrong
   value. It stops, and the pane names the function.
 

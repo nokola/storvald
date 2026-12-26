@@ -1259,6 +1259,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
         `Cargo.toml`. `criterion` brings `serde_json`, with `i32: PartialEq<Value>`.
         DECIDED by Claude: Rinko leaves such a dev-dependency out of what it reads,
         with no change of the fork. The player still has it.
+        SHIPPED 2026-12-25 (`project/unnamed.rs`): what is left out is asked again when
+        a file is saved that names it.
       - `regex`, `image`, `tracing` and `tokio` don't build from their package.
   - The user, 2026-12-25, after `rustup update`: "Fix up the rink too for 101". The
     news of 1.101, tried one by one in small programs. Right already: the new
@@ -1275,6 +1277,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     first run on GitHub was red for rust-analyzer's own slow tests, off there now. The
     user, away until later, pushes, presses **Run workflow** and approves. Then by Claude:
     w2's patch for Rinko, all tests, push. 0.7.2 waits for it, and for w1's fixes.
+    SHIPPED 2026-12-25: all eleven crates are on crates.io in 0.373.2, and Rinko has them.
     LATER, 0.373.3: the solver's `recursion_limit` (an iterator of 25 `.chain(…)` is
     refused); 128 fills the stack in one of rust-analyzer's tests.
   - The replay has a workflow of its own, `replay.yml`. It hung twice at the start,
@@ -1286,6 +1289,16 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     mistake.
   - Left: all library bodies (`RINKO_SWEEP`) with a list and parts (w2,
     `target/w2/STATE.md`).
+  - A MISTAKE THAT RINKO NEVER ENDS WITH, found 2026-12-25 (w2): `x = (y, y); y = (x, x);`
+    with `x` and `y` of unknown types, a type that holds itself twice. In work (w2),
+    before the library bodies, because someone who is typing can meet it.
+  - STATICS THAT RUN BEFORE `main` don't run in live code, and nothing says so: a program
+    with `inventory`, the newer `typetag` or `ctor` finds its registry empty. Found
+    2026-12-25 (w1). DECIDED by Claude: Rinko runs them at each start if that stays small,
+    and names whatever it can't run. In work (w1).
+  - IDEA for 0.373.3, by Claude 2026-12-25: `recursion_limit` as a number that Rinko sets
+    and rust-analyzer's own tests don't, 50 there and rustc's 128 here. It settles two
+    tests of `image`, two of `tokio` and long chains of iterators.
   - What does not pass today is a list with reasons in the repository. A run is red
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the

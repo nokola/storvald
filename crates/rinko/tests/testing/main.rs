@@ -576,6 +576,75 @@ fn a_save_while_the_project_opens_counts() {
     assert!(std::fs::read_to_string(file).unwrap().contains("SIDES: u32 = 4"));
 }
 
+/// Red when what a dev-dependency implements counts where nobody names it: then a
+/// `u64` can be compared with two types. And when naming it changes nothing.
+#[test]
+fn a_dev_dependency_counts_once_a_file_names_it() {
+    let manifest: String = manifest("unnamed", "") + "[dev-dependencies]\nmeasure = { path = \"measure\" }\n";
+    let library: &str = "pub fn count() -> u64 {\n    3\n}\n\n#[cfg(test)]\nmod tests;\n";
+    let measure: &str = "#[derive(Debug)]\npub struct Meters(pub u64);\n\nimpl PartialEq<Meters> for u64 {\n    fn eq(&self, other: &Meters) -> bool {\n        *self == other.0\n    }\n}\n";
+    let files: [(&str, &str); 5] = [
+        ("Cargo.toml", &manifest),
+        ("measure/Cargo.toml", &package("measure")),
+        ("measure/src/lib.rs", measure),
+        ("src/lib.rs", library),
+        ("src/tests.rs", "#[test]\nfn counts() {\n    assert_eq!(crate::count(), 3_u16.into());\n}\n"),
+    ];
+    let mut project = Tested::start("unnamed", &files, TIME_TO_RUN);
+    let passed = BTreeMap::from([("tests::counts".to_string(), Outcome::Passed)]);
+    assert_eq!(project.round(TIME_TO_START).0, passed);
+    write(&project.folder.join("src/tests.rs"), "use measure::Meters;\n\n#[test]\nfn counts() {\n    assert_eq!(crate::count(), Meters(3));\n}\n");
+    assert_eq!(project.round(TIME_TO_START).0, passed);
+}
+
+/// Red when what macros are made with counts in a crate that uses some: then a `char`
+/// can be compared with two types. And when a crate is missing that only a macro's
+/// code names.
+#[test]
+fn what_a_macro_names_counts_and_what_it_is_made_with_does_not() {
+    let manifest: String = manifest("uses_macros", "macros = { path = \"macros\" }\n") + "[dev-dependencies]\nletters = { path = \"letters\" }\n";
+    let files: [(&str, &str); 6] = [
+        ("Cargo.toml", &manifest),
+        ("letters/Cargo.toml", &package("letters")),
+        ("letters/src/lib.rs", "pub const FIRST: char = 'a';\n"),
+        ("macros/Cargo.toml", "[package]\nname = \"macros\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n"),
+        ("macros/src/lib.rs", "extern crate proc_macro;\n\nuse proc_macro::TokenStream;\n\n#[proc_macro]\npub fn first(_: TokenStream) -> TokenStream {\n    \"letters::FIRST\".parse().unwrap()\n}\n"),
+        ("src/lib.rs", "#[test]\nfn reads_a_letter() {\n    assert_eq!(macros::first!(), \"a\".parse().unwrap());\n}\n"),
+    ];
+    let (ended, _) = Tested::start("uses_macros", &files, TIME_TO_RUN).round(TIME_TO_START);
+    assert_eq!(ended, BTreeMap::from([("reads_a_letter".to_string(), Outcome::Passed)]));
+}
+
+/// Red when `-7`, which a macro gives as one literal, is read as 0.
+#[test]
+fn a_macro_can_give_a_negative_number() {
+    const NUMBERS: &str = "use proc_macro::{Literal, TokenStream, TokenTree};\n\n#[proc_macro]\npub fn minus_seven(_: TokenStream) -> TokenStream {\n    TokenTree::from(Literal::i32_unsuffixed(-7)).into()\n}\n";
+    let library: &str = "#[test]\nfn is_seven_below_zero() {\n    let number: i32 = numbers::minus_seven!();\n    assert_eq!(number + 7, 0);\n    assert!(matches!(number, numbers::minus_seven!()));\n}\n";
+    let files: [(&str, &str); 4] = [
+        ("Cargo.toml", &manifest("negative_number", "numbers = { path = \"numbers\" }\n")),
+        ("numbers/Cargo.toml", "[package]\nname = \"numbers\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n"),
+        ("numbers/src/lib.rs", NUMBERS),
+        ("src/lib.rs", library),
+    ];
+    let (ended, _) = Tested::start("negative_number", &files, TIME_TO_RUN).round(TIME_TO_START);
+    assert_eq!(ended, BTreeMap::from([("is_seven_below_zero".to_string(), Outcome::Passed)]));
+}
+
+/// Red when names in what a macro wrote are looked up in another crate than its own:
+/// a library is one crate with its tests and one without.
+#[test]
+fn a_mistake_in_a_test_tells_of_no_other_in_what_a_macro_wrote() {
+    let library: &str = "macro_rules! row {\n    ($name:ident $value:ident) => {\n        pub struct $name<$value>(pub $value);\n        impl<$value> $name<$value> {\n            pub fn value(self) -> $value {\n                self.0\n            }\n        }\n    };\n}\nrow!(Row Value);\n\n#[test]\nfn has_a_value() {\n    assert_eq!(Row(3).value(), 3);\n}\n";
+    let wrong: &str = "fn copied<T: Copy>(one: T) -> T {\n    one\n}\n\n#[test]\nfn copies_text() {\n    copied(String::new());\n}\n";
+    let project = Tested::start("two_of_a_library", &[("Cargo.toml", &manifest("two_of_a_library", "")), ("src/lib.rs", library), ("tests/copies.rs", wrong)], TIME_TO_RUN);
+    project.until(|news| {
+        let News::Mistakes { mistakes, .. } = news else { return false };
+        let texts: Vec<&str> = mistakes.iter().map(|one| one.text.as_str()).collect();
+        assert!(texts.is_empty() || texts == ["`String` doesn't implement `Copy`"], "{texts:?}");
+        !texts.is_empty()
+    });
+}
+
 /// Cargo turns on for `part` alone what `part` asks for, not what the rest of
 /// the workspace wants of it.
 #[test]

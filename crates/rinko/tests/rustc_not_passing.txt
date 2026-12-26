@@ -3,7 +3,6 @@ abi/custom.rs	refused	Rinko can't run inline assembly at 62:14
 asm/cfg.rs	refused	Rinko can't run inline assembly at 61:9
 asm/x86_64/global_asm_escape.rs	wrong	panics: there is no function in the system's libraries `my_exit` (global_asm_escape.rs:16)
 associated-consts/associated-const-range-match-patterns.rs	refused	does not compile: a pattern is missing here at 16:13
-async-await/async-closures/c-fn-ptr-asyncfn.rs	refused	does not compile: `extern "C" fn abi() -> Pin<Box<dyn Future<Output = ()> + 'static, Global>>` doesn't implement `AsyncFn<()>` at 20:5
 async-await/async-closures/type-name.rs	refused	Rinko can't run async closures at 9:19
 async-await/async-fn-size-moved-locals.rs	wrong	panics: assertion `left == right` failed |   left: 1025 |  right: 1028 (async-fn-size-moved-locals.rs:113)
 async-await/async-fn-size-uninit-locals.rs	wrong	panics: assertion `left == right` failed |   left: 2 |  right: 8 (async-fn-size-uninit-locals.rs:97)
@@ -20,7 +19,6 @@ codegen/huge-stacks.rs	wrong	panics: called `Result::unwrap()` on an `Err` value
 codegen/issue-28950.rs	wrong	ends with -1: fatal runtime error: stack overflow, aborting
 coercion/trait-object-arrays-11205.rs	refused	does not compile: a type error at 24:9
 const-generics/min_const_generics/macro.rs	refused	does not compile: a type that can't be worked out at 28:11
-extern/extern-wrong-value-type.rs	refused	does not compile: `extern "C" fn f()` doesn't implement `Fn<()>` at 12:5
 foreign/foreign-mod-src/inner.rs	refused	does not compile: a type error at 5:1
 foreign/foreign-src/foreign.rs	refused	does not compile: a type error at 5:1
 impl-trait/call_method_ambiguous.rs	refused	does not compile: a type error at 24:1
@@ -40,4 +38,3 @@ structs/struct-path-associated-type-2.rs	refused	does not compile: `{ … }` of 
 threads-sendsync/tls-in-global-alloc.rs	wrong	panics: called `Result::unwrap()` on an `Err` value: Any { .. } (tls-in-global-alloc.rs:103)
 type/type-name-basic.rs	wrong	panics: assertion `left == right` failed |   left: "fn(&u32)" |  right: "fn(&'_ u32)" (type-name-basic.rs:89)
 unboxed-closures/type-id-higher-rank.rs	wrong	panics: assertion failed: a != b (type-id-higher-rank.rs:17)
-unboxed-closures/unboxed-closures-abi.rs	refused	does not compile: `extern "C" fn square(Foo) -> Foo` doesn't implement `Fn<(Foo,)>` at 27:16

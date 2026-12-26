@@ -350,10 +350,11 @@ impl<'db> World<'db> {
     fn resolve_builtin(&self, of: TraitId, id: FunctionId, this: Ty<'db>, args: GenericArgs<'db>) -> Result<Option<Resolved<'db>>, Refusal> {
         let lang = self.lang_items();
         let made = |what: What<'db>| Ok(Some(Resolved::Made(Instance::whole(what))));
+        // To call one of these as an async one is the same: it returns a future.
         let kind: Option<ClosureKind> = match Some(of) {
-            it if it == lang.FnOnce => Some(ClosureKind::FnOnce),
-            it if it == lang.FnMut => Some(ClosureKind::FnMut),
-            it if it == lang.Fn => Some(ClosureKind::Fn),
+            it if it == lang.FnOnce || it == lang.AsyncFnOnce => Some(ClosureKind::FnOnce),
+            it if it == lang.FnMut || it == lang.AsyncFnMut => Some(ClosureKind::FnMut),
+            it if it == lang.Fn || it == lang.AsyncFn => Some(ClosureKind::Fn),
             _ => None,
         };
         if let Some(kind) = kind {

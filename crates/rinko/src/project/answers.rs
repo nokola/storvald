@@ -61,7 +61,7 @@ impl Answers {
     /// Whether cargo would say the same now.
     pub fn is_up_to_date(&self) -> bool {
         // The crates are in cargo's own folders, which a person can empty.
-        self.changed().is_none() && self.has_same_programs() && self.crates.are_there()
+        self.changed().is_none() && self.has_same_programs() && self.crates.are_there() && self.crates.are_unnamed_still()
     }
 
     /// Its crates, when all but a `Cargo.toml` or a `Cargo.lock` is the same.
@@ -94,7 +94,7 @@ impl Answers {
     /// does not change by it.
     pub fn still_holds(&self) -> bool {
         let has_script = |programs: &[String]| programs.iter().any(|one| one == SCRIPT);
-        self.changed().is_none() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
+        self.changed().is_none() && self.crates.are_unnamed_still() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
     }
 
     /// Whether cargo would find the same programs in the project's folders.
