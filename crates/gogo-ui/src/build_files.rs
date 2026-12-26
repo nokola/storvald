@@ -78,7 +78,11 @@ pub(crate) struct ImportedFiles<'a> {
 }
 
 /// The file in that folder with `ImportedFiles::kept`.
-const MADE_OF_FILE: &str = "made-of.txt";
+///
+/// Its ending is one that no program names. Needed because Rinko makes all code of a
+/// running program again when a text changes whose ending is in the program's source:
+/// 4 s for a large one with a `"log.txt"`, at each save of an icon.
+const MADE_OF_FILE: &str = "made-of.numbers";
 
 impl<'a> ImportedFiles<'a> {
     /// `out`: where the built pages go.

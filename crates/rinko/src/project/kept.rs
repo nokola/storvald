@@ -39,6 +39,14 @@ pub fn write(rinko_folder: &Path, options: &Options, kind: &str, what: &impl Enc
     fs::rename(&new, &to)
 }
 
+/// Deletes what was kept as `kind` for these options.
+pub fn forget(options: &Options, kind: &str) {
+    for folder in target_dirs(&options.folder) {
+        // Most of these folders are not there.
+        _ = fs::remove_file(file_in(&folder.join("rinko"), options, kind));
+    }
+}
+
 /// Whoever has this file locked is writing what it keeps.
 const LOCK: &str = "lock";
 

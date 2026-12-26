@@ -1,11 +1,14 @@
 //! A project that runs live in a session of the test's own.
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use rinko::project::{Last, Options};
 use rinko::session::{self, Ask, News, Settings};
 
 use super::{folder_of, manifest, options_of, write_all};
@@ -51,6 +54,7 @@ impl Live {
         let (to, news) = mpsc::channel();
         let mut settings = Settings { options: options_of(&folder), skipper: Some(env!("CARGO_BIN_EXE_rinko").into()), reads_output: true, outlives_program: true, ..Settings::default() };
         change(&mut settings);
+        forget_older_runs(&settings.options);
         let session = std::thread::spawn(move || session::run(settings, Some(waiting), move |one| _ = to.send(one)));
         Live { folder, source: source.to_string(), asks, news, session: Cell::new(Some(session)) }
     }
@@ -129,6 +133,18 @@ impl Drop for Live {
         if let Some(session) = self.session.take() {
             _ = session.join();
         }
+    }
+}
+
+/// Has the project's first start in this process be one without a program from
+/// an earlier run of the tests.
+///
+/// Needed because that program runs at once: what it prints only at its start is
+/// there before the test listens.
+fn forget_older_runs(options: &Options) {
+    static STARTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    if STARTED.lock().unwrap().insert(options.folder.clone()) {
+        Last::forget(options);
     }
 }
 

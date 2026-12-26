@@ -97,6 +97,12 @@ impl Last {
         can_start.then_some(Last { start, texts })
     }
 
+    /// Has the next start begin with the source. For tests that need a first start.
+    #[doc(hidden)]
+    pub fn forget(options: &Options) {
+        kept::forget(options, KIND);
+    }
+
     /// Keeps it for the next start. `rinko_folder`: `Metadata::rinko_folder`.
     /// `beside`: see `OnDisk`.
     pub(super) fn keep(rinko_folder: &Path, options: &Options, start: Start, texts: Vec<(String, String)>, beside: Option<Times>) -> Result<(), String> {

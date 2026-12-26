@@ -6,7 +6,9 @@ use std::path::Path;
 use gogo_ui::{BuildOptions, build_pages};
 
 /// Red when a save of a page while its program runs live waits for the import of
-/// every icon, or when a changed icon keeps its old shape.
+/// every icon, or when a changed icon keeps its old shape. Or when what the build keeps
+/// for itself has an ending that programs name, as `.txt`: Rinko makes all their code
+/// again then.
 #[test]
 fn a_build_imports_what_changed_since_the_last_one() {
     let dir = std::env::temp_dir().join(format!("gogo_imported_files_{}", std::process::id()));
@@ -39,6 +41,9 @@ fn a_build_imports_what_changed_since_the_last_one() {
     assert_eq!((build(Some(1)), build(Some(1))), (1, 0));
     assert_eq!((imported("a.svg").as_str(), imported("b.svg").as_str()), ("outlines of first a.svg", "outlines of second b.svg"));
     assert_eq!((build(Some(2)), build(Some(2))), (2, 0), "other settings, or another importer");
+    let mut kept: Vec<String> = std::fs::read_dir(dir.join("gogo_imported")).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
+    kept.sort();
+    assert_eq!(kept, ["a.svg.imported", "b.svg.imported", "made-of.numbers"]);
     std::fs::remove_file(dir.join("gogo_imported/a.svg.imported")).unwrap();
     assert_eq!(build(Some(2)), 1);
     assert_eq!((build(None), build(None)), (2, 2), "nobody says when the import makes something else");

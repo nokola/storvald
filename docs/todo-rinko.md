@@ -1159,6 +1159,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        The user, 2026-12-25: "my goal is fast iteration too". So it is next.
        In work (w1). To check: `in_code` in `project/mistakes.rs` has rust-analyzer look
        through a whole file for one wrong function.
+       2026-12-25 (w1): that was it. With `ide_diagnostics::body_diagnostics`, new in the
+       fork's 0.373.3, 46 mistakes in many files are told after 0.4 to 0.55 s in place of 2,
+       a wrong type in a large file after 0.23 to 0.36 s in place of 0.35 to 1.0. A renamed
+       field with 18 mistakes: 1.4 to 2.0 s in place of 2.4 to 3.3, the rest is code made for
+       nothing. Left: the first mistake after a start takes 6 s, 4.6 of it to read crates
+       that were left out.
      - PROPOSED to the user 2026-12-25, for the 70 to 185 s above: at the first save in
        `turbodot` or a `gogo-*` crate, Rinko starts the app once with that crate live, and
        the next saves there go in as fast as in Storvald's own code. In return that crate
@@ -1341,8 +1347,14 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A saved `icon/storvald.svg` shows in a live Storvald after 4.7 s, measured 2026-12-25;
     a `.rs` file takes 0.1 s, a page 0.3 s. In work (w1): where the time goes, and how long
     an icon takes that a page alone shows.
+    Found: Storvald's build script writes `made-of.txt`, and Rinko makes all code again when
+    a text changes whose ending the source names (`"log.txt"`). Fixed in w1's copy: 0.2 s in
+    place of 4.8. An icon that a page alone shows took under 0.15 s before too.
+    SHIPPED 2026-12-25: the list is `made-of.numbers` now.
   - LATER: four `live` tests can fail when they run twice with one build, because the
     program of last time prints its line before the test listens. GitHub runs each once.
+    FIXED 2026-12-25: a project's first start in a test process forgets the program that an
+    earlier run kept.
   - IDEA for 0.373.3, by Claude 2026-12-25: `recursion_limit` as a number that Rinko sets
     and rust-analyzer's own tests don't, 50 there and rustc's 128 here. It settles two
     tests of `image`, two of `tokio` and long chains of iterators.
