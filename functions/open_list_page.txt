@@ -1,7 +1,7 @@
-# `open_list_page` at commit fff2c9f6f87c155ac8b08d4c7e7026df2bad0a10: instructions by function, 1801217 in all.
+# `open_list_page` at commit a99a4ad8c8ccabcc19d99ca254b6197a58c0d654: instructions by function, 1800530 in all.
 # A function's own code only: what it calls is counted at the called function.
 247578 _int_malloc
-172723 __memcpy_avx_unaligned_erms
+172643 __memcpy_avx_unaligned_erms
 159005 <gogo_ui::runtime::Watchers>::extend
 118311 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -13,8 +13,8 @@
 41300 alloc::fmt::format::format_inner
 39185 <gogo_ui::runtime::Runtime>::grow
 33600 core::fmt::write
-33367 __memcmp_avx2_movbe
 33110 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
+32740 __memcmp_avx2_movbe
 32630 <gogo_ui::runtime::Runtime>::grow_pool
 32600 gogo_ui::runtime::item_refusal
 28007 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
@@ -101,8 +101,8 @@
 321 gogo_ui::draw::hit_under_splitters
 315 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
+252 core::slice::memchr::memchr_aligned
 233 <turbodot::pages::PageStack>::pointer_to
-232 core::slice::memchr::memchr_aligned
 230 <turbodot::pages::PageUi>::new
 214 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 214 <gogo_ui::tree::PlacedTree>::write_paint_order

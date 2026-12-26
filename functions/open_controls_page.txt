@@ -1,6 +1,6 @@
-# `open_controls_page` at commit fff2c9f6f87c155ac8b08d4c7e7026df2bad0a10: instructions by function, 184303 in all.
+# `open_controls_page` at commit a99a4ad8c8ccabcc19d99ca254b6197a58c0d654: instructions by function, 184383 in all.
 # A function's own code only: what it calls is counted at the called function.
-68477 __memcpy_avx_unaligned_erms
+68505 __memcpy_avx_unaligned_erms
 10789 <gogo_ui::tree::PlacedTree>::build
 8701 gogo_ui::runtime::ladder_node::<false>
 7752 _int_malloc
@@ -48,6 +48,7 @@
 321 gogo_ui::draw::hit_under_splitters
 315 <turbodot::program::Program<storvald_perf::AppState>>::make
 272 <gogo_ui::runtime::Runtime>::write_state
+238 core::slice::memchr::memchr_aligned
 233 <turbodot::pages::PageStack>::pointer_to
 230 <turbodot::pages::PageUi>::new
 224 <gogo_ui::runtime::Runtime>::state_active_by_id
@@ -59,7 +60,6 @@
 189 <turbodot::program::Program<storvald_perf::AppState>>::order_drawn_pages
 188 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 187 <turbodot::pages::PageStack>::get
-186 core::slice::memchr::memchr_aligned
 180 gogo_ui::draw::shows_a_part
 173 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 165 __rustc::__rust_alloc
