@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit ecfa6042b1227de0dcc6befc5fa9e4c925e0f8f9: instructions by function, 7224512 in all.
+# `field_letter_typed` at commit 03f3f5e8242054a70d20b18e744a7a8878e26d91: instructions by function, 7224501 in all.
 # A function's own code only: what it calls is counted at the called function.
 552664 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 547012 parley_engine::analysis::analyze_text
@@ -225,8 +225,8 @@
 248 <gogo_ui::layout::Lay>::field_height
 242 <gogo_edit::edit::TextEdit>::change
 242 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
-242 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 240 roundf
+237 <gogo_ui::input::Input>::edit_field::<<gogo_ui::input::Input>::key::{closure#14}>
 234 <gogo_edit::changes::Changes>::push
 234 <parley_engine::shape::shaped_text::ShapedText as core::clone::Clone>::clone
 232 gogo_ui::runtime::shown_for_key
@@ -327,7 +327,6 @@
 52 <gogo_edit::changes::Changes>::copy
 52 <gogo_ui::runtime::Runtime>::glide_in_place
 51 <gogo_edit::edit::Editing>::put
-51 <gogo_ui::input::Input>::publish
 51 <turbodot::pages::PageStack>::key_to
 51 _int_free_chunk
 50 <turbodot::pages::PageUi>::root_pose
@@ -335,6 +334,7 @@
 49 <turbodot::pages::PageStack>::key
 48 <turbodot::page::Plain<storvald_perf::pages::FieldPage, storvald_perf::ui::field_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
 46 <gogo_ui::runtime::Runtime>::set_screen
+45 <gogo_ui::input::Input>::publish
 43 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 43 <turbodot::pages::PageStack>::next_selects
 43 core::ptr::drop_glue::<gogo_ui::layout::Tables>

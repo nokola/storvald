@@ -1,4 +1,4 @@
-# `start_program` at commit ecfa6042b1227de0dcc6befc5fa9e4c925e0f8f9: instructions by function, 794987 in all.
+# `start_program` at commit 03f3f5e8242054a70d20b18e744a7a8878e26d91: instructions by function, 794986 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 90506 __memcpy_avx_unaligned_erms
@@ -226,7 +226,7 @@
 236 <icu_segmenter::word::WordSegmenter>::as_borrowed
 232 <icu_segmenter::line::LineSegmenter>::as_borrowed
 232 <read_fonts::TableDirectory>::is_sorted
-231 <turbodot::pages::PageUi>::new
+230 <turbodot::pages::PageUi>::new
 228 <parley_engine::analysis::analyze_text::DenseLineBreaks as core::iter::traits::iterator::Iterator>::next
 226 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gpos
 225 __rustc::__rust_no_alloc_shim_is_unstable_v2

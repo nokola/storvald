@@ -1,7 +1,7 @@
-# `open_list_page` at commit ecfa6042b1227de0dcc6befc5fa9e4c925e0f8f9: instructions by function, 1800929 in all.
+# `open_list_page` at commit 03f3f5e8242054a70d20b18e744a7a8878e26d91: instructions by function, 1800940 in all.
 # A function's own code only: what it calls is counted at the called function.
 247578 _int_malloc
-172711 __memcpy_avx_unaligned_erms
+172723 __memcpy_avx_unaligned_erms
 159005 <gogo_ui::runtime::Watchers>::extend
 118311 <gogo_ui::runtime::Runtime>::write_prop_by_id
 75274 <gogo_ui::page::Page>::clone_subtree
@@ -103,7 +103,7 @@
 272 <gogo_ui::runtime::Runtime>::write_state
 233 <turbodot::pages::PageStack>::pointer_to
 232 core::slice::memchr::memchr_aligned
-231 <turbodot::pages::PageUi>::new
+230 <turbodot::pages::PageUi>::new
 214 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::NodeId, gogo_ui::runtime::ItemKey), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <gogo_ui::runtime::Runtime>::new::{closure#7}>, <gogo_ui::runtime::Runtime>::new::{closure#8}>, <gogo_ui::runtime::Runtime>::new::{closure#9}>>>::from_iter
 214 <gogo_ui::tree::PlacedTree>::write_paint_order
 214 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>

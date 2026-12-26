@@ -1,4 +1,4 @@
-# `open_code_page` at commit ecfa6042b1227de0dcc6befc5fa9e4c925e0f8f9: instructions by function, 125255633 in all.
+# `open_code_page` at commit 03f3f5e8242054a70d20b18e744a7a8878e26d91: instructions by function, 125255632 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
@@ -298,8 +298,8 @@
 237 <read_fonts::offset_array::ArrayOfOffsets<read_fonts::tables::layout::CoverageTable>>::get
 234 <gogo_ui::layout::Lay>::stack_min
 232 <read_fonts::TableDirectory>::is_sorted
-231 <turbodot::pages::PageUi>::new
 230 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
+230 <turbodot::pages::PageUi>::new
 226 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gpos
 226 <gogo_ui::runtime::Runtime>::resolve_retained
 224 <parley::layout::run::Clusters<u16>>::new
