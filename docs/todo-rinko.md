@@ -1156,6 +1156,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        again, 70 to 185 s on a full PC. They are compiled on purpose, so that they
        run at full speed; 12 of the 40 commits touch them. Known, for the user.
      - While the source does not compile, a save takes 2 to 9 s there. LATER.
+       The user, 2026-12-25: "my goal is fast iteration too". So it is next.
+       In work (w1). To check: `in_code` in `project/mistakes.rs` has rust-analyzer look
+       through a whole file for one wrong function.
+     - PROPOSED to the user 2026-12-25, for the 70 to 185 s above: at the first save in
+       `turbodot` or a `gogo-*` crate, Rinko starts the app once with that crate live, and
+       the next saves there go in as fast as in Storvald's own code. In return that crate
+       runs slower until the next Run.
+       DECIDED 2026-12-25 (the user): "yes, make turbodot and gogo saves go live too".
+       In work (w3), first as a trial with numbers. The hard part: a crate that is live
+       makes all live that use it, and `turbodot` has the link to the pane, so today it is
+       always compiled, with all it uses (`project/graph.rs`).
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,
@@ -1327,11 +1338,17 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - LATER: the state of a future is a `u32` in Rinko (`build/states.rs`), and rustc takes the
     smallest number that fits. Seen only by code that asks for a future's size (two tests
     of `tokio`).
+  - A saved `icon/storvald.svg` shows in a live Storvald after 4.7 s, measured 2026-12-25;
+    a `.rs` file takes 0.1 s, a page 0.3 s. In work (w1): where the time goes, and how long
+    an icon takes that a page alone shows.
   - LATER: four `live` tests can fail when they run twice with one build, because the
     program of last time prints its line before the test listens. GitHub runs each once.
   - IDEA for 0.373.3, by Claude 2026-12-25: `recursion_limit` as a number that Rinko sets
     and rust-analyzer's own tests don't, 50 there and rustc's 128 here. It settles two
     tests of `image`, two of `tokio` and long chains of iterators.
+  - PROPOSED 2026-12-25: the long checks at each push that changes Rinko; they take under 30
+    minutes on GitHub. DECIDED (the user): "not yet, my goal is fast iteration too". They
+    stay weekly, and by button.
   - What does not pass today is a list with reasons in the repository. A run is red
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the
