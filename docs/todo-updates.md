@@ -1264,4 +1264,7 @@ still at work, and the keeper ends with it.
   - The website's **Download for Windows** has no file now. The user, 2026-12-26: "maybe we
     keep the index html and change the "Get Storvald" on the bottom to specify the commands".
   - 2026-12-26, with `stable` running again: "yes, put the download button back now". It is
-    at the top; the commands to build it stay at the bottom.
+    at the top; the commands to build it stay at the bottom. Then: "change the very bottom
+    section to have both Download for Windows and Build option". Both are there.
+  - `stable` is out again with the SAME build 592 (`f96e5113…`): a PC whose Defender list is
+    1.467.173.0 or older still flags it.

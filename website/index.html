@@ -118,6 +118,7 @@ dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a6
 .last{text-align:center;padding-block:clamp(72px,10vw,128px)}
 .last svg{width:92px;height:95px;margin:0 auto 24px}
 .last p{color:var(--soft);margin:14px 0 28px}
+.last .cta+p{margin:48px 0 16px}
 .last pre{display:inline-block;max-width:100%;margin:0;overflow-x:auto;padding:20px 26px;background:var(--panel);border:1px solid var(--line);border-radius:8px;text-align:left;font:clamp(14px,1.6vw,17px)/1.7 ui-monospace,'Cascadia Code',Consolas,monospace;font-variant-ligatures:none}
 .last code{font:inherit}
 @media(max-width:760px){.craft .wrap{grid-template-columns:1fr}}
@@ -127,7 +128,9 @@ dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a6
 <div><h2>What’s in the box</h2><p><strong>TurboDot</strong> is the engine that runs your app. <strong>Gogo</strong> is a simple language for describing its screens. Write the rest in <strong>Rust</strong>.</p><p>Other projects are welcome too. These three get the most help today.</p></div>
 </div></section>
 <section class="last wrap" id="get"><svg aria-hidden="true"><use href="#star"/></svg>
-<h2>Get Storvald</h2><p>Free and open source. Build it on Windows, Linux or macOS.</p>
+<h2>Get Storvald</h2><p>Free and open source.</p>
+<a class="cta" href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip">Download for Windows</a>
+<p>Or build from source on Windows, Linux or macOS:</p>
 <pre><code>git clone https://github.com/nokola/storvald
 cd storvald
 cargo run --release -p storvald</code></pre></section>
