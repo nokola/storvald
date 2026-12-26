@@ -28,4 +28,6 @@ jobs:
         run: |
           gh release download pre-release --pattern storvald-windows-x64.zip
           Expand-Archive storvald-windows-x64.zip program
+          # As on a person's PC, where Defender asks Microsoft's servers too.
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
           ./scripts/defender-scan.ps1 program/storvald.exe

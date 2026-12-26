@@ -18,7 +18,9 @@ function Read-Verdict($File) {
 }
 
 & $scanner -SignatureUpdate | Out-Null
-"Defender's list: $((Get-MpComputerStatus).AntivirusSignatureVersion)"
+$status = Get-MpComputerStatus
+$servers = (& $scanner -ValidateMapsConnection) -join ' '
+"::notice::Defender's list $($status.AntivirusSignatureVersion), engine $($status.AMEngineVersion). Microsoft's servers: $servers"
 
 # A Defender that finds nothing in the file made to test scanners finds nothing in ours
 # either. In two parts, so that no scanner takes this script for that file.
