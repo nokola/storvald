@@ -1,0 +1,364 @@
+# SVG animations — small animated SVGs played by gogo, from the file a chat writes to what a phone draws (2026-12-24)
+
+This file exists because a design talk with the user on 2026-12-24 asked
+how small animated SVGs ("thinking" animations made in a Claude chat)
+could play in gogo. It serves the rule that a design point goes into a
+tracker the turn it is said, and holds the findings, the picks still
+open and the order to build in one place.
+
+How it was produced: a read-only session. Read: how gogo shows an SVG
+today ([assets.md](assets.md), `crates/gogo-ui/src/outlines.rs`,
+`crates/turbodot/src/import.rs`, `crates/gogo-text/src/outline_pictures.rs`),
+the `anim` rules in [gogo-spec.md](gogo-spec.md), and a set of 69 example
+animations the user handed over (not in this repository), counted with
+text searches. A second session answered the same question without
+seeing this repository; its ideas are merged in and marked. Nothing was
+built, run or measured: every cost in this file is a guess until timed.
+
+Sources of truth: the user's words quoted below;
+[todo-assets.md](todo-assets.md) (AS9 blur, AS11 GPU vectors, AS12 art
+that arrives after the build), which this file builds on.
+
+Statuses: <span style='color:red'>TODO</span> /
+<span style='color:lightgreen'>DONE</span> /
+<span style='color:deepskyblue'>DECIDED</span> /
+<span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:gray'>CUT</span> (decided against).
+Flip TODO→DONE keeping the original text; the resolution goes in an indented
+sub-line.
+
+## What the user said (2026-12-24)
+
+- The goals: "performance easy to read write understand, rust-y
+  ergonomics, delightful dev experience".
+- "running on oneplus [is] a goal". The OnePlus One has GL only, no
+  compute shaders, and a 32-bit CPU.
+- On the name of the anim line: "what about `anim x for y` instead of
+  "of"? we use "for" in other places in gogo".
+- On when an SVG is read: "compiling svgs at build time vs runtime load
+  (might be good eventually)".
+- On the example set: "example animations we might use (and likely a lot
+  more and varied)".
+
+- On the picks SA-P1 to SA-P7 below: "P1-7 picks sound good".
+- On SA-P8 and SA-P9: "P8 and P9 sound good too".
+- On two controls: "potential ergo issue - both Image and Drawing can set
+  to SVG", then "yes, drop Drawing and use Image".
+
+- On where a part is named (SA-P11): "1 sounds good".
+- On how it will be built: "I'll likely build for ideal end case and all
+  at once".
+
+- On a color that changes, morph, SVG's own animation elements and
+  Lottie: "can we add those too?".
+
+- On how a file's colors mix (SA-P12): "mix in Oklab."
+- On Lottie (SA-P13): "Lottie - make the format now, keep the last part
+  in separate SA".
+
+SA-P1 and SA-P3 to SA-P13 are decided, SA-P2 is cut.
+gogo's rule: a design change is run by the user before it is built, so a
+new one found while building goes to the user first.
+
+## What exists today (read, not run)
+
+- **An SVG is read at the build** by `svg_outlines` in `turbodot::import`
+  (with `usvg`) into outlines, gogo's own bytes: they start with `GGOL`,
+  a version number and two spare bytes. A shipped program carries no SVG
+  reader. The same function runs while a program runs, behind the cargo
+  feature `import` (Storvald, a previewed page).
+- **Nothing in the outlines can move.** Every transform is applied to
+  the points, a stroke is turned into a filled shape, no `id` is kept.
+- **Pixels are made once for each size** by `vello_cpu`, into the color
+  atlas next to emoji; a frame copies them from there.
+- **An animated SVG shows still, with no message.** The import looks for
+  `<text>`, `<image>`, a filter, a mask and the like, and refuses those
+  (A0002 to A0008). It never looks at animation.
+- **`anim` has most of the motion**: `translate.x/.y`, `scale`, `rotate`,
+  `opacity`, colors, `key` lines, easings by name, `repeat=forever` on
+  the whole anim, `autoreverse=`. It has no free easing curve, no skew
+  and no repeat for one line.
+- **`Arc` and `Circle` are drawn in the shader**, so a plain ring
+  spinner needs no SVG.
+
+## The example set: what 69 animations use (2026-12-24)
+
+Counted with text searches over the files. A file's name is given where
+only one or a few use a thing.
+
+| What | Count | What it means for gogo |
+|---|---|---|
+| Size 72 by 28 | 68 of 69 (one is 160 by 84) | tiny: a whole drawing is about 216 by 84 pixels on a phone |
+| Line art: `stroke="currentColor"`, width 1.4, round ends; dots with `fill:currentColor` | all 69 | one color, from the theme: a color word on the control is needed from the first day |
+| Gradients, clips, masks, filters, other colors | 0 | a drawing is coverage only, as a letter is |
+| Shapes: `path` (367), `circle` (252), `ellipse` (10), `rect` (5) | every file has paths with arcs | not rings and dots: shader shapes would cover almost none of it |
+| Motion written as CSS: `@keyframes` in `<style>`, started by `animation:` in a `style=` | all 69 | one reader, for CSS keyframes |
+| SVG's own animation elements (`<animate>` and the like) | 0 | no reader for them in the first version |
+| What moves: `transform` (748 key stops), `opacity` (594) | all 69 | turn, grow, slide and fade are nearly everything |
+| `translate`, `rotate`, `scale` (also two-sided, such as `scale(1,.1)`) | all 69 | a part's transform is a full matrix |
+| `skewY` | 1 file (`superhero.svg`) | gogo's motion words have no skew |
+| `stroke-dashoffset` (a line that draws itself), with `pathLength` | 1 file (`untangling.svg`) | the only shape that changes |
+| Dashed lines that do not move (`stroke-dasharray`) | 6 files | none: the import turns them into shapes |
+| `vector-effect="non-scaling-stroke"` | 6 files | a line that keeps its width while its part grows: a stretched picture of the part would be wrong |
+| Color, `d` or stroke width that changes | 0 | no morph and no color lane in the first version |
+| `transform-origin`, in pixels | 67 uses | the fixed point of a turn comes from the file |
+| An animated group inside an animated group | 39 files | parts are a tree, not a list |
+| Animated elements in one file | 2 to 9 | small |
+| Loop lengths in one file | 22 files have one, 47 have 2 to 6 | each lane repeats on its own |
+| Easing words: `linear` (120), `ease-in-out` (57), `ease-out` (6), `ease-in` (3), none written (about 130, which means CSS `ease`) | all 69 | four fixed curves gogo's easing names do not have |
+| An easing written inside one key stop | 4 files | gogo's `key … easing=` already does this |
+| `steps()`, `cubic-bezier()` | 0 | not in the first version |
+| `alternate` (70), `alternate-reverse` (10) | many | there and back; back first |
+| A delay; a negative delay (starts partway in) | 15 files; 12 files | a lane has a start shift, also below zero |
+| Plays once and holds its end (`forwards`, `both`, a count of `.9` or `3`) | 5 files; the set's list marks 3 as "once" | an anim that ends holds its end pose, as gogo's does |
+| `<text>` | 1 file (`caption-thief.svg`) | refused today (A0003) |
+| An `<svg>` inside the `<svg>` | 6 files | not checked how the import reads it |
+| `aria-label` on every file | all 69 | could be the words a screen reader reads |
+
+Two guesses this set proved wrong:
+
+- "Most spinners a chat writes are circles and arcs, so shader shapes
+  cover them": they are line-art figures made of free paths.
+- "Shape changes decide the design": one file of 69 has one.
+
+## Ways weighed
+
+Where the motion is written:
+
+| Way | Good | Bad |
+|---|---|---|
+| In the SVG; the build compiles it to an anim | drop in what the chat made, and it plays; fits 69 files and more to come | motion is tuned in the SVG, not in gogo |
+| In a gogo `anim` on named parts of the SVG | readable in the page, reacts to state | each new SVG needs translating by hand |
+
+How a moving drawing is drawn:
+
+| Way | Work for each frame | Good | Bad |
+|---|---|---|---|
+| Whole drawing redrawn by `vello_cpu` into one atlas slot | one small draw and upload | exact: skew, a line that keeps its width, a line that draws itself all work; one code path; the CPU first frame shows the same | CPU work every frame, not timed |
+| Each part drawn once, its quad moved by the GPU | none on the CPU | free | a turned or stretched picture of a 1.4 pixel line may look soft; 7 files need a redraw anyway |
+| Shapes in the shader (`Arc`, `Circle`) | none | free and sharp | covers almost none of the set |
+| Parts as meshes (the second session: `lyon`, a new pipeline) | none on the CPU | sharp when turned | a second way to smooth edges beside `vello_cpu`'s; splits the batches of quads |
+| `vello_gpu` (was `vello_hybrid`): the CPU finds edges, the GPU fills | small | same family as `vello_cpu`; for large or many shapes | not proven on GL like the OnePlus's; not needed at this size |
+| Frames drawn at the build | none | anything a player can draw | sharp only at the sizes drawn; the build needs a player |
+
+When an SVG is read:
+
+| Way | Program carries | Good for |
+|---|---|---|
+| Compiled at the build | outlines bytes | everything shipped: errors at the build, names checked |
+| Compiled bytes loaded while running | the bytes reader it has | art that arrives after the build |
+| Raw SVG read while running | `usvg` and an XML reader | a program that opens people's SVGs (Storvald); the `import` feature |
+
+Which control shows a moving SVG:
+
+| Way | Good | Bad |
+|---|---|---|
+| One control: `Image` shows any picture; `anim … for=` plays an SVG's motion (picked) | no "which one"; a file that gains motion needs one new line and no rename; one key type | an animated SVG on an `Image` with no anim shows still |
+| Two: `Image` still, `Drawing` moves | the control's name says it can move | a still SVG fits both; code can put a moving file on an `Image`; two controls kept in step |
+| Split by file: `Image` for pixels, `Drawing` for every SVG | no overlap | the page must know how a file is stored, against "gogo names, TurboDot owns" ([todo-assets.md](todo-assets.md)); a list of PNG and SVG rows needs two controls |
+
+## Picks for the user
+
+Each is Claude's proposal until the user says yes or picks another.
+
+**`Drawing` was cut on 2026-12-24 (SA-P2).** Where a pick below says
+`Drawing`, the control is `Image`; each such pick has a sub-line that
+says so.
+
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P1: the SVG holds its motion,
+  gogo plays it.** Moving named parts from a gogo `anim` comes later
+  (SA10). Why: 69 files today and more to come; nobody translates each
+  by hand.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+- <span style='color:gray'>CUT</span> **SA-P2: a control of its own,
+  `Drawing`.** `Image` stays a still picture and takes no new words. An
+  animated SVG on an `Image` is a build error that names `Drawing`.
+  Other names weighed: `Motion` (the spec already says "motion channel"),
+  `Vector`. Against: `fit=`, `aspect=` and the like are kept in step on
+  two controls.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+  - CUT 2026-12-24 (user): "potential ergo issue - both Image and Drawing
+    can set to SVG", then "yes, drop Drawing and use Image". Why: the
+    `anim … for=` line of SA-P3 already says that a picture moves, as
+    an `anim` does for every node; `Drawing` had no word of its own but
+    `color=`, which still icons need too; code sets the file through one
+    key type (`ImageKey`), so the build could not keep the two apart.
+    `Image` shows any picture. An animated SVG on an `Image` shows its
+    rest pose until an `anim … for=` that node is played: a picker of
+    many can show them still. Where a page's written `source=` names a
+    file with motion and no `anim … for=` names that node, the build
+    warns; a file set from code gets no warning.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P3: `anim think for=spark`**
+  names the motion the file of `Drawing` `spark` carries, so `play`,
+  `stop`, `speed=` and the page's `enum Anim` work as for any anim. With
+  `=` and first on the line, as `for=` is on `style` and `widget`; a bare
+  `for spark` would be a second spelling. New: `for=` names a node here,
+  a kind there. A body on such an anim is refused. The first sketch had
+  `anim think of spark`.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+  - CHANGED 2026-12-24 (user, SA-P2 cut): `for=` names an `Image`. One
+    that names another kind of node is refused.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P4: `color=` on a `Drawing`**
+  is what `currentColor` in its file shows. A drawing of one color is
+  kept as coverage, as a letter is, so a theme change costs nothing.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+  - CHANGED 2026-12-24 (user, SA-P2 cut): `color=` is on `Image`, for
+    any SVG that uses `currentColor`, still or moving.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P5: redraw the whole drawing
+  each frame first**; parts as moved quads only as a later speedup
+  (SA11). Decided by the timing in SA2. This reverses Claude's first
+  answer (parts as quads first): the set is thin line art, and 7 files
+  need a redraw whichever way is picked.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good". The timing in
+    SA2 is still owed: it says whether SA11's speedups are needed.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P6: compiled at the build, by
+  the one importer** that also runs behind `import`. Bytes loaded while
+  running come later (SA12).
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P7: the rule for old bytes.**
+  Keep `GGOL` and the version. In version 2 each command and section
+  carries its length and a "may skip" mark; a tag's number never changes;
+  the version changes only when an old reader would draw the picture
+  wrong. Motion is a section of the same bytes, marked "may skip": an
+  old program shows the picture still. Against bare bytes, or a copy of
+  the Rust structs: they do not say which layout they are, and a 32-bit
+  and a 64-bit phone may lay structs out differently.
+  - DECIDED 2026-12-24 (user): "P1-7 picks sound good".
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P8: what the import does not
+  read is refused**, with a code, the file and the line, never shown
+  still without a word.
+  - DECIDED 2026-12-24 (user): "P8 and P9 sound good too".
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P9: code picks which of many
+  drawings a `Drawing` shows.** The anim of SA-P3 then plays whatever
+  file the node shows now. Not checked: whether code can set an `Image`'s
+  `source=` today.
+  - DECIDED 2026-12-24 (user): "P8 and P9 sound good too". The check of
+    what code can set today is still owed, in SA7.
+  - CHECKED 2026-12-24 (read, not run): code can.
+    `rt.set_prop(node, prop::SOURCE, ui::assets::icons::STAR)` sets an
+    `Image`'s picture, an SVG too ([assets.md](assets.md), "Every asset
+    has a Rust name"; `crates/gogo-ui/tests/reload.rs` sets one). A row
+    of a `repeat` takes a picture as a field as well. Each file gets its
+    Rust name once `assets/` holds an `assets.toml`. A `Drawing` needs
+    the same key, nothing new.
+  - CHANGED 2026-12-24 (user, SA-P2 cut): the control is `Image`, so
+    this key is the one that exists.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P10: what a playing `Drawing`
+  does when code changes its file.** Claude's proposal: the anim
+  `for=` that node starts the new file's motion from its beginning; with
+  a file that has no motion it ends at once, and `take_finished` says
+  so. Found by the check above; not yet put to the user.
+  - CHANGED 2026-12-24 (user, SA-P2 cut): the control is `Image`. The
+    proposal was shown to the user on 2026-12-24 and is not answered
+    yet.
+  - DECIDED 2026-12-24 (user): "sounds good".
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P11: where a page names a part
+  of an SVG** (for SA10, later). A part is an element of the SVG with an
+  `id`, kept apart at the import so a gogo `anim` can move it. Three
+  places weighed, shown to the user on 2026-12-24, not picked:
+  - Dotted words, as a control's slots are written
+    (`slot.track.height`): `part.core.opacity=0.5` on the `Image`'s
+    line, `spark.part.rays.rotate` in an anim. No block, no new grammar,
+    names belong to their `Image`, the line says which picture and which
+    `id`. Longer lines. New: any anim of the page may name a part, where
+    only a widget's own anims may name a slot. Claude's proposal.
+  - `part rays` lines in a block of the `Image`: short anim lines
+    (`rays.rotate`), but an `Image` gets a block that means something
+    for an SVG only, and two `Image`s of one file give one name twice.
+  - A line of its own, `part rays for=spark`, like `anim … for=`: no
+    block, short anim lines, but the part sits away from its `Image`
+    and its name is the page's.
+  - With no new word at all: the SVG cut into one file for each moving
+    piece, an `Image` for each in a `Layers`, moved by a normal `anim`.
+    Works today; the pieces are lined up by hand.
+  - DECIDED 2026-12-24 (user): "1 sounds good": dotted words,
+    `part.<id>.<word>` on the `Image`'s line and
+    `<image>.part.<id>.<word>` in an anim. The word stays `part`, not
+    `slot`: a slot is declared by a gogo widget and takes any box word; a
+    part comes from a file and takes the motion words and `opacity`.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P12: how a file's colors mix
+  between two keys** (for SA13.2). gogo's law mixes authored colors in
+  premultiplied Oklab; a browser mixes a keyframe's colors in sRGB.
+  Claude's proposal: as the browser does, for motion a file carries,
+  since the file was made and looked at there; a gogo `anim` on a part
+  keeps gogo's law. Either way it is a written difference.
+  - DECIDED 2026-12-24 (user): "mix in Oklab." Not Claude's proposal:
+    gogo's law holds for every color, a file's keys too, in one
+    implementation. The written difference: between two keys, a file's
+    color is not the one a browser shows for the same file.
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P13: Lottie in the one
+  build** (for SA13.5). Claude's proposal: outlines version 2 is laid
+  out now so a Lottie file fits (shape numbers as lanes; trim start, end
+  and offset; a curve for each key; a tree of parents; the time in which
+  a layer shows), and the reader is the build's last step. Why last: it
+  is the largest reader, no Lottie file was handed over, and nothing in
+  this repository draws a Lottie pose to compare with. It needs about
+  ten real files from the user. A large Lottie redrawn whole on the CPU
+  may be slow on the OnePlus: that is what SA14 is for.
+  - DECIDED 2026-12-24 (user): "Lottie - make the format now, keep the
+    last part in separate SA". The bytes are made ready in SA5; the
+    reader is a step of its own, SA18, outside the one build.
+
+## Milestones, in the order to build them
+
+| id | scope | status |
+|---|---|---|
+| SA1 | **Count what the real animations use**, to fix what the import must read | <span style='color:lightgreen'>DONE</span> 2026-12-24: 69 files counted, table above |
+| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE |
+| SA3 | **The user's picks** SA-P1 to SA-P9 | <span style='color:lightgreen'>DONE</span> 2026-12-24: all nine decided as proposed; later that day SA-P2 (`Drawing`) was cut for one control, `Image`; SA-P10 is open |
+| SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:red'>TODO</span> |
+| SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span> |
+| SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:red'>TODO</span> |
+| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:red'>TODO</span> |
+| SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:red'>TODO</span> |
+| SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span> |
+| SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:orange'>LATER</span> |
+| SA11 | **Speedups, only if SA2's timing asks**: parts that only slide or fade drawn once and moved as quads; still parts kept as one layer; a short loop's frames kept in the atlas | <span style='color:orange'>LATER</span> |
+| SA12 | **Bytes loaded while running** (with AS12): a door in code that hands bytes to an `Image`, limits on parts, lanes and points, a rule for a name the page writes and the file lacks | <span style='color:orange'>LATER</span> |
+| SA13 | **More to read**: `steps()`, `cubic-bezier()`, a color that changes, `trim_start`, `trim_end` and `morph` as words, SVG's own animation elements, a Lottie file read onto the same bytes | <span style='color:orange'>LATER</span> (none is in the set). 2026-12-24, the user: "can we add those too?": the sub-steps below; `trim_start`, `trim_end` and `morph` as words a page writes stay later |
+| SA13.1 | **`steps()` and `cubic-bezier()`** easings. Check: one small SVG each | <span style='color:red'>TODO</span> |
+| SA13.2 | **A color that changes**: `fill`, `stroke`, `color` and their opacities in keyframes. A drawing with one is kept in color, not as coverage. Check: one small SVG | <span style='color:red'>TODO</span> (the colors mix in Oklab: SA-P12) |
+| SA13.3 | **Shape numbers that change**: `d`, `r`, `cx`, `cy`, `rx`, `ry`, `x`, `y`, `width`, `height`, `stroke-width`, `stroke-dasharray`. A shape with one is kept as its numbers and built again each frame; two `d` shapes must have the same commands in the same order, else the file is refused. Check: small SVGs | <span style='color:red'>TODO</span> |
+| SA13.4 | **SVG's own animation elements**: `<animate>`, `<animateTransform>`, `<set>`, `<animateMotion>` (its path cut into keys at the import), read onto the same lanes as CSS keyframes. Refused with a code: a start on a click or another event; a start tied to another animation where that gives no fixed time. Check: small SVGs | <span style='color:red'>TODO</span> |
+| SA13.5 | **A Lottie file** read onto the same bytes: shape layers, parents, fills, strokes, trim, keys with their curves. Refused with a code: expressions, mattes, merged paths, time remap, text, pictures. Check: real Lottie files, and something that draws one pose to compare with | <span style='color:orange'>LATER</span>: now SA18, a step of its own (the user, 2026-12-24, SA-P13) |
+| SA14 | **Large or many moving shapes** (with AS11): a trial of `vello_gpu` on the OnePlus's GL; meshes if it fails there | <span style='color:orange'>LATER</span> |
+| SA15 | A second player in the program: Rive, ThorVG, Skia, `velato` | <span style='color:gray'>CUT</span>: a second animation system beside `anim`; `velato` draws only through the GPU `vello`, which needs compute shaders |
+| SA16 | A Rust builder (`ui.anim(…).size(…)`) and a second compiler beside `turbodot::import` (the second session) | <span style='color:gray'>CUT</span>: a gogo page is a `.gogo` file; the importer and its bytes exist |
+| SA17 | Shader shapes picked by the import for circles and arcs | <span style='color:gray'>CUT</span> for this set: its shapes are free paths (SA1) |
+| SA18 | **The Lottie reader** (was SA13.5): a Lottie file read onto the outlines bytes SA5 made ready for it: shape layers, parents, fills, strokes, trim, keys with their curves. Refused with a code: expressions, mattes, merged paths, time remap, text, pictures. Check: about ten real Lottie files from the user, and something that draws one pose to compare with | <span style='color:orange'>LATER</span>: a step of its own, outside the one build (the user, 2026-12-24) |
+
+## If it is built all at once (Claude's proposal, 2026-12-24)
+
+The user: "I'll likely build for ideal end case and all at once". The
+table above stays the order inside that one build. What changes:
+
+- **Joins the build:** SA10 (parts, the command that prints a file's
+  motion, `easing=bezier(…)`); the bytes side of SA12 (limits on parts,
+  lanes and points), since outlines version 2 is written once; SA13.1
+  to SA13.4 (the user, 2026-12-24: "can we add those too?"), each with
+  SVGs written for its check, since no file of the set uses them.
+- **The outlines bytes are the part to get right the first time.**
+  Everything else can change later without breaking a file.
+- **SA2's timing runs inside the build**, on the OnePlus. It gates only
+  SA11.
+- **Stays out, each for want of a check:** SA11 until SA2's timing asks
+  for it; `trim_start`, `trim_end` and `morph` as words a page writes;
+  SA14, a trial that may fail on the OnePlus's GL; the Lottie reader
+  (SA18), whose bytes SA5 makes ready.
+- **Needed before the build starts:** the 69 example files in this
+  repository. SA6's check counts them, and they are not here yet.
+
+## Not checked, not measured
+
+- No time or size in this file is measured.
+- Whether `usvg` keeps a group that only a `style=` marks as animated,
+  and how it reads `transform-origin` and an inner `<svg>`. The animated
+  elements of the set have no `id`.
+- Whether a `repeat=forever` anim on a hidden node asks for frames
+  today.
+- Whether `vello_cpu` has fast paths on a 32-bit ARM CPU.
+- Whether the `import` feature builds and runs on a phone.
+- Whether `vello_gpu` runs on GL like the OnePlus's. Its docs list a
+  WebGL2 renderer; no release state was confirmed.
+- The second session's hot reload and pin tests were proposals, not
+  things it had seen in this repository.
