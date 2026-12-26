@@ -33,6 +33,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** takes a third less time for a field with another type, and for a
   function with one parameter more.
 
+- **Claude can ask your running app** without a wait. `status` took 2 seconds more for
+  each earlier run that had crashed or was ended with your PC.
 - **Tests** no longer tells of "type annotations needed" in right code after you took
   away the last `use` of a dev-dependency.
 - **Styles in gogo:** a `Radio`, `Check` or `Button` with a `when selected` in its style

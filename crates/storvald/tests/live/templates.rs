@@ -35,6 +35,8 @@ pub struct LiveTemplate {
     name: &'static str,
     /// The test's own folder, and its Rinko.
     place: Place,
+    /// When it was started, and what the pane said last. `None`: it takes changes.
+    starts: Option<(Instant, String)>,
 }
 
 impl LiveTemplate {
@@ -61,6 +63,7 @@ impl LiveTemplate {
             std::thread::sleep(Duration::from_millis(100));
         }
         println!("{}: takes changes after {:.1} s", self.name, pressed.elapsed().as_secs_f32());
+        self.starts = None;
     }
 
     /// The project in `folder`, on a PC with the real Rinko.
@@ -105,7 +108,7 @@ impl LiveTemplate {
                 std::env::set_var("RINKO_BUILD", builds_in);
             }
         }
-        let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place };
+        let mut live = LiveTemplate { drawn: Drawn { gpu: Gpu::new().expect("this test needs a GPU adapter"), program: place.start() }, folder: place.folder.clone(), name, place, starts: Some((Instant::now(), String::new())) };
         live.drawn.program.app_mut().set_hot_reload(&live.folder, has_hot_reload).expect("the settings can be written");
         run_live(&mut live.drawn.program);
         live.wait(TIME_TO_START, LiveTemplate::is_up_to_date);
@@ -120,12 +123,23 @@ impl LiveTemplate {
         now.starts_with("App is running") || now.starts_with("App updated in") || now.starts_with("App restarted") || now == "Hot reload is off"
     }
 
+    /// What a start spends its time with.
+    fn print_step(&mut self) {
+        let Some((started, said)) = &mut self.starts else { return };
+        let now: String = now(&self.drawn.program);
+        if now != *said {
+            println!("{}: {:5.1} s {now}", self.name, started.elapsed().as_secs_f32());
+            *said = now;
+        }
+    }
+
     /// Frames until `is_it`. What was said tells why not.
     #[track_caller]
     pub fn wait(&mut self, limit: Duration, is_it: impl Fn(&LiveTemplate) -> bool) -> Picture {
         let started: Instant = Instant::now();
         loop {
             frame(&mut self.drawn.program);
+            self.print_step();
             let is_it: bool = live_ui(&self.drawn.program).is_some() && is_it(self);
             let stage: Option<Stage> = self.drawn.program.app().live_run(&self.folder).map(|run| run.borrow().said().stage.clone());
             // Not while cargo builds the program: a software adapter draws with the

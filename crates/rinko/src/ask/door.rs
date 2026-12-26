@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::status::{Status, told_panic};
 use super::words::commands_in;
-use super::{Answer, SESSIONS, TIME_TO_HEAR, read_line, target_folder, whole_path, write_line};
+use super::{Answer, SESSIONS, TIME_TO_HEAR, living, read_line, sessions_in, target_folder, whole_path, write_line};
 use crate::player::secret_word;
 use crate::project::MistakeKind;
 use crate::session::{AnyAsk, News};
@@ -153,6 +153,8 @@ impl Shared {
             write_for_me(&file, &json!({ "port": port, "word": word, "folder": folder.display().to_string() }).to_string())?;
             state.open_at = Some((file, port));
         }
+        let sessions: PathBuf = sessions.to_path_buf();
+        thread::spawn(move || living(sessions_in(&sessions)));
         for stream in listener.incoming() {
             if self.state().is_closed {
                 return Ok(());

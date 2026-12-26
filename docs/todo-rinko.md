@@ -1259,6 +1259,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          `storvald`, and less since all threads make short steps. DECIDED by Claude: not now.
          13 of the 610 files that the last 150 commits changed had such an edit. Start with the
          calls: compare what a call expands to before and after.
+       - Found 2026-12-26 (Claude): in the live tries Storvald "took changes" 93 to 145 s after
+         a start, and nothing on the PC computed for most of that. `status` tried the port of
+         each earlier session that had been killed, one after the other, 2 s each on Windows, and
+         nobody deleted their files: 59 in the test's folder, 10 in Storvald's own. FIXED the
+         same day: all are tried at once, and the files of those that ended are deleted at each
+         start and each ask (`ask::living`). The real time: 24 to 34 s. So the numbers "takes
+         changes after" of the live tries before this are too long.
        - Found 2026-12-26: a dev-dependency that a test named at the last start, and that no
          file names any more, still counted at the next one: "type annotations needed" in
          right code. FIXED the same day (Claude, `Crates::name_the_same`). LATER: while the

@@ -24,6 +24,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -115,18 +116,21 @@ struct Session {
 /// say that the project runs live more than once. `time_to_hear`: `TIME_TO_HEAR`,
 /// or less in a test.
 fn ask_in(sessions: &Path, folder: &Path, tells_others: bool, line: &dyn Fn(&str) -> Value, time_to_hear: Duration) -> Result<Option<Answer>, String> {
-    while let Some(Session { file, port, word, folder: of }) = nearest(sessions_in(sessions), folder)? {
+    let mut all: Vec<Session> = sessions_in(sessions);
+    while let Some(Session { file, port, word, folder: of }) = nearest(all, folder)? {
         let mut from: BufReader<TcpStream> = match say_to_session(port, &line(&word), time_to_hear) {
             Ok(from) => from,
             // The file stays: without it nobody could ask that session again.
             Err(Unheard::Slow) => return Err(format!("Rinko has not answered for {} seconds. Ask again. If nothing runs live here, delete `{}`.", time_to_hear.as_secs(), file.display())),
-            Err(Unheard::Gone) if fs::remove_file(file).is_ok() => continue,
+            Err(Unheard::Gone) if fs::remove_file(file).is_ok() => {
+                all = living(sessions_in(sessions));
+                continue;
+            }
             Err(Unheard::Gone) => return Ok(None),
         };
         let answer: Value = read_line(&mut from).map_err(|_| "The session ended before it answered.")?;
         let mut text: String = answer["text"].as_str().unwrap_or_default().to_string();
-        let runs = |other: &Session| connect(other.port).is_ok();
-        if tells_others && sessions_in(sessions).iter().any(|other| other.port != port && other.folder == of && runs(other)) {
+        if tells_others && living(sessions_in(sessions)).iter().any(|other| other.port != port && other.folder == of) {
             text.push_str("\nThis project runs live more than once: this is the one that was started last.");
         }
         return Ok(Some(Answer { text, is_done: answer["is_done"] == true }));
@@ -140,6 +144,26 @@ fn sessions_in(folder: &Path) -> Vec<Session> {
     let mut files: Vec<PathBuf> = files.collect();
     files.sort_by_cached_key(|file| file.metadata().and_then(|about| about.modified()).ok());
     files.into_iter().filter_map(|file| session_of(&fs::read_to_string(&file).ok()?, file)).collect()
+}
+
+/// Those that somebody still listens for. The file of each other one is deleted: its
+/// session crashed, or was ended with its computer.
+///
+/// All at once, because Windows takes `TIME_TO_CONNECT` for each of them, and there can
+/// be dozens.
+fn living(sessions: Vec<Session>) -> Vec<Session> {
+    let find = |session: Session| match connect(session.port) {
+        Ok(_) => Some(session),
+        Err(_) => {
+            // An error: another one deletes it.
+            _ = fs::remove_file(&session.file);
+            None
+        }
+    };
+    thread::scope(|scope| {
+        let found: Vec<_> = sessions.into_iter().map(|session| scope.spawn(move || find(session))).collect();
+        found.into_iter().filter_map(|one| one.join().ok().flatten()).collect()
+    })
 }
 
 fn session_of(text: &str, file: PathBuf) -> Option<Session> {
@@ -231,6 +255,7 @@ fn from_folder(file: &Path, folder: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
+    use std::time::Instant;
 
     use super::*;
 
@@ -250,6 +275,26 @@ mod tests {
         drop(listener);
         assert_eq!(ask(), Ok(None));
         assert!(!file.exists(), "nobody is there");
+        fs::remove_dir_all(&sessions).unwrap();
+    }
+
+    /// Red when an ask tries one crashed session after the other, which takes Windows a
+    /// minute for thirty, or leaves their files for the next ask.
+    #[test]
+    fn crashed_sessions_hold_nobody_up() {
+        let sessions: PathBuf = std::env::temp_dir().join(format!("rinko-crashed-sessions-{}", std::process::id()));
+        fs::create_dir_all(&sessions).unwrap();
+        let listeners: Vec<TcpListener> = (0..30).map(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()).collect();
+        for listener in &listeners {
+            let port: u16 = listener.local_addr().unwrap().port();
+            fs::write(sessions.join(format!("{port}.json")), json!({ "port": port, "word": "", "folder": "/game" }).to_string()).unwrap();
+        }
+        assert_eq!(living(sessions_in(&sessions)).len(), 30);
+        drop(listeners);
+        let started: Instant = Instant::now();
+        assert_eq!(ask_in(&sessions, Path::new("/game"), true, &|_| json!({}), TIME_TO_HEAR), Ok(None));
+        assert!(started.elapsed() < TIME_TO_CONNECT * 5, "{:?}", started.elapsed());
+        assert_eq!(sessions_in(&sessions), []);
         fs::remove_dir_all(&sessions).unwrap();
     }
 
