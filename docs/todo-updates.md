@@ -1263,3 +1263,5 @@ still at work, and the keeper ends with it.
     for a virus, unless "Publish even if" is ticked; a push says it as a note on the run.
   - The website's **Download for Windows** has no file now. The user, 2026-12-26: "maybe we
     keep the index html and change the "Get Storvald" on the bottom to specify the commands".
+  - 2026-12-26, with `stable` running again: "yes, put the download button back now". It is
+    at the top; the commands to build it stay at the bottom.
