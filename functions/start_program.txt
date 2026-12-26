@@ -1,4 +1,4 @@
-# `start_program` at commit 83092cc57247868a5b1017f47218d47514708c61: instructions by function, 794998 in all.
+# `start_program` at commit 82e770a0b9b86c7c95dbbf9b4499436a14d99a36: instructions by function, 794996 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 90506 __memcpy_avx_unaligned_erms
@@ -86,7 +86,7 @@
 993 <gogo_ui::runtime::Runtime>::set_screen
 987 <gogo_ui::layout::Lay>::size_at_flag'2
 984 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
-975 __memcmp_avx2_movbe
+973 __memcmp_avx2_movbe
 966 <gogo_ui::layout::Lay>::inner_inset
 924 <gogo_ui::runtime::Resolved>::gone_by_id
 918 gogo_ui::runtime::declared_value
