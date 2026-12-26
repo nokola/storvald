@@ -1,11 +1,11 @@
-# `compile_controls_page` at commit 03f3f5e8242054a70d20b18e744a7a8878e26d91: instructions by function, 3276024 in all.
+# `compile_controls_page` at commit 0cdfd70038a2fb6eafaf25a3a085eea7753ca888: instructions by function, 3275955 in all.
 # A function's own code only: what it calls is counted at the called function.
 284593 _int_malloc
 269090 __memcpy_avx_unaligned_erms
 253691 <gogo_ui::compile::Compiler>::node_inner'2
 207894 <gogo_ui::page::PropKey>::from_word
 180575 gogo_ui::lexer::lex
-156075 _int_free_merge_chunk
+156069 _int_free_merge_chunk
 131048 __memcmp_avx2_movbe
 111467 <gogo_ui::parser::Parser>::items'2
 110156 free
@@ -19,7 +19,7 @@
 47018 _int_free_maybe_trim
 45931 __libc_malloc2
 44830 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
-41754 unlink_chunk.isra.0
+41792 unlink_chunk.isra.0
 39753 <gogo_ui::page::Page>::prop_by_id
 34595 <gogo_ui::lexer::Tok as core::clone::Clone>::clone
 33298 _int_free_chunk
@@ -99,9 +99,9 @@
 1802 <gogo_ui::page::Page>::mark_touch_margins
 1788 <gogo_ui::page::Page>::mark_text_styles
 1740 <gogo_ui::surface::SurfaceDraw>::of_by_id
-1672 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1647 core::ptr::drop_glue::<gogo_ui::compile::Compiled>
 1634 <hashbrown::raw::RawTable<(alloc::string::String, f32)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, f32, std::hash::random::RandomState>::{closure#0}>
+1571 <hashbrown::map::HashMap<alloc::string::String, gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA, std::hash::random::RandomState>>::insert
 1569 <alloc::vec::Vec<alloc::string::String> as core::clone::Clone>::clone
 1446 <alloc::vec::Vec<gogo_ui::page::Value> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::Value, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Prop>, <gogo_ui::page::Page>::note_file_fonts::{closure#0}>, <gogo_ui::page::Page>::note_file_fonts::{closure#1}>>>::from_iter
 1383 <gogo_ui::own_widgets::OwnWidget>::is_named_in::{closure#0}
