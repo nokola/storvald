@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use base_db::SourceDatabase as _;
+use base_db::{SourceDatabase as _, SourceRoot, SourceRootId};
 use hir::Crate;
 use hir_def::nameres::{DefMap, crate_def_map};
 use hir_def::signatures::{ConstSignature, FunctionSignature, StaticSignature, TraitSignature};
-use hir_def::{AssocItemId, DefWithBodyId, ModuleDefId};
+use hir_def::src::HasSource;
+use hir_def::{AssocItemId, DefWithBodyId, Lookup, ModuleDefId};
 use hir_ty::InferBodyId;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use load_cargo::{LoadCargoConfig, ProcMacroServerChoice};
@@ -20,6 +21,7 @@ use rinko::build::{build_with, show};
 use rinko::refusal::Refusal;
 use rinko::steps::{Built, ConstBody};
 use rinko::world::BodyKey;
+use vfs::file_set::FileSet;
 
 use crate::project::{folder_of, manifest, write_all};
 
@@ -55,10 +57,12 @@ pub fn load(folder: &Path, target: Option<&str>, computer: Option<&str>) -> (Roo
         num_worker_threads: 8,
         proc_macro_processes: 1,
     };
-    let (mut db, vfs, macros) = load_cargo::load_workspace_at(folder, &cargo, &config, &|_| {}).unwrap();
+    let (mut db, mut vfs, macros) = load_cargo::load_workspace_at(folder, &cargo, &config, &|_| {}).unwrap();
     // The macros' server has to live as long as the database asks it.
     std::mem::forget(macros);
     let change: ChangeWithProcMacros = fixed_library(&db, &vfs);
+    db.apply_change(change);
+    let change: ChangeWithProcMacros = with_included(&db, &mut vfs);
     db.apply_change(change);
     (db, vfs)
 }
@@ -72,6 +76,36 @@ fn fixed_library(db: &RootDatabase, vfs: &vfs::Vfs) -> ChangeWithProcMacros {
             change.change_file(id, Some(fixed));
         }
     }
+    change
+}
+
+/// The files that code takes in and that don't end with `.rs`: `include!("names.rs.data")`.
+///
+/// Needed because rust-analyzer reads only those that do, and takes another for empty.
+/// Rinko itself reads each file that code names.
+fn with_included(db: &RootDatabase, vfs: &mut vfs::Vfs) -> ChangeWithProcMacros {
+    let named = |(id, path): (vfs::FileId, &vfs::VfsPath)| -> Vec<(SourceRootId, vfs::VfsPath)> {
+        let names = db.file_text(id).text(db).split("include!(\"").skip(1).filter_map(|rest| rest.split_once("\")")).map(|(name, _)| name);
+        let paths = names.filter(|name| !name.ends_with(".rs")).filter_map(|name| path.parent()?.join(name));
+        paths.map(|path| (db.file_source_root(id).source_root_id(db), path)).collect()
+    };
+    let included: Vec<(SourceRootId, vfs::VfsPath)> = vfs.iter().flat_map(named).collect();
+    let count: u32 = vfs.iter().map(|(id, _)| db.file_source_root(id).source_root_id(db).0 + 1).max().unwrap_or(0);
+    let mut change = ChangeWithProcMacros::default();
+    let mut sets: Vec<(bool, FileSet)> = Vec::new();
+    for root in (0..count).map(|root| db.source_root(SourceRootId(root)).source_root(db)) {
+        let mut set = FileSet::default();
+        root.iter().for_each(|id| set.insert(id, root.path_for_file(&id).unwrap().clone()));
+        sets.push((root.is_library, set));
+    }
+    for (root, path) in included {
+        let Some(text) = path.as_path().and_then(|path| std::fs::read_to_string(path).ok()) else { continue };
+        vfs.set_file_contents(path.clone(), Some(text.clone().into_bytes()));
+        let (id, _) = vfs.file_id(&path).unwrap();
+        sets[root.0 as usize].1.insert(id, path);
+        change.change_file(id, Some(text));
+    }
+    change.set_roots(sets.into_iter().map(|(is_library, set)| if is_library { SourceRoot::new_library(set) } else { SourceRoot::new_local(set) }).collect());
     change
 }
 
@@ -151,8 +185,12 @@ fn body_id(key: BodyKey<'_>) -> DefWithBodyId {
 }
 
 fn has_body(db: &RootDatabase, id: DefWithBodyId) -> bool {
-    let body = hir_def::expr_store::Body::of(db, id);
-    !matches!(body[body.root_expr()], hir_def::hir::Expr::Missing)
+    match id {
+        DefWithBodyId::FunctionId(id) => id.lookup(db).source(db).value.body().is_some(),
+        DefWithBodyId::ConstId(id) => id.lookup(db).source(db).value.body().is_some(),
+        DefWithBodyId::StaticId(id) => id.lookup(db).source(db).value.body().is_some(),
+        DefWithBodyId::VariantId(_) => unreachable!("only items are listed"),
+    }
 }
 
 pub fn owner<'db>(db: &'db RootDatabase, key: BodyKey<'db>) -> InferBodyId<'db> {

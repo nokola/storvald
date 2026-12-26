@@ -2,6 +2,14 @@
 
 What changed in Storvald for the people who use it, newest first.
 
+## 0.7.3
+
+- **Run live** says so when a macro outside of functions is not there, as with
+  `#[derive(Serialize)]` before its `use`, or has no rule for what you give it. The
+  text of a `compile_error!` there is told too.
+- **Run live** is quicker with a mistake: the first one after a start of Storvald
+  itself shows after 1.2 s, not 5.6, and right code goes in faster too.
+
 ## 0.7.2
 
 - **Tests** in the **Run live** tab also runs the tests of your workspace's

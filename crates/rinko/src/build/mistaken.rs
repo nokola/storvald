@@ -8,7 +8,7 @@ use hir_def::hir::{Array, Expr, ExprId, Statement};
 use hir_def::nameres::crate_def_map;
 use hir_def::src::HasSource;
 use hir_def::{ExpressionStoreOwnerId, FunctionId, HasModule, Lookup, TraitId};
-use hir_expand::HirFileId;
+use hir_expand::{ExpandErrorKind, HirFileId, MacroCallId};
 use hir_ide::display::{DisplayTarget, HirDisplay};
 use hir_ty::db::{HirDatabase, signature_anon_consts_and_diagnostics};
 use hir_ty::next_solver::{DbInterner, TraitPredicate, Ty};
@@ -28,6 +28,29 @@ pub const WRITTEN_MODULE: &str = "rinko_old";
 /// rust-analyzer says this of a `#![allow(…)]` in a block that a macro of `std` wrote.
 /// rustc takes it there.
 const INNER_ATTRIBUTE: &str = "A block in this position cannot accept inner attributes";
+
+/// Why a macro writes nothing: it has no rule for what it is given, or calls itself
+/// without end.
+///
+/// Needed because rust-analyzer goes on as if such a macro wrote nothing. `deepest`: the
+/// crate's recursion limit.
+pub fn wrong_in_macro(db: &dyn HirDatabase, call: MacroCallId, deepest: u32) -> Option<String> {
+    if HirFileId::from(call).macro_expansion_depth(db) > deepest {
+        return text_of_macro(db, &ExpandErrorKind::RecursionOverflow);
+    }
+    // One in what it wrote does not count: rust-analyzer can't read
+    // `offset_of!(Row, 0.1 .1)`.
+    text_of_macro(db, call.parse_macro_expansion_error(db)?.err?.kind())
+}
+
+/// `None`: rust-analyzer was told not to expand it.
+pub fn text_of_macro(db: &dyn HirDatabase, why: &ExpandErrorKind) -> Option<String> {
+    if let ExpandErrorKind::RecursionOverflow = why {
+        return Some("this macro calls itself without end".to_string());
+    }
+    let why = why.render_to_string(db);
+    why.error.then_some(why.message)
+}
 
 impl<'db> Builder<'db> {
     /// Refuses a body in which something is wrong.
@@ -58,21 +81,10 @@ impl<'db> Builder<'db> {
         first.map_or(Ok(()), |(at, what)| Err(Refusal::mistake(what, at)))
     }
 
-    /// A macro that has no rule for what it is given, or that calls itself without end.
-    ///
-    /// Needed because rust-analyzer goes on as if such a macro wrote nothing.
     fn wrong_macro(&self) -> Option<(Span, String)> {
         let db = self.db;
         let deepest: u32 = crate_def_map(db, self.store_owner.krate(db)).recursion_limit();
-        self.spans.macro_calls().find_map(|call| {
-            let what: String = match HirFileId::from(call).macro_expansion_depth(db) > deepest {
-                true => "this macro calls itself without end".to_string(),
-                // One in what it wrote does not count: rust-analyzer can't read
-                // `offset_of!(Row, 0.1 .1)`.
-                false => call.parse_macro_expansion_error(db)?.err?.render_to_string(db).message,
-            };
-            Some((self.spans.of_macro(call), what))
-        })
+        self.spans.macro_calls().find_map(|call| Some((self.spans.of_macro(call), wrong_in_macro(db, call, deepest)?)))
     }
 
     /// Refuses a library's body that rust-analyzer finds something wrong in.

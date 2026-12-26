@@ -11,6 +11,7 @@ use std::mem;
 use hir_def::AdtId;
 use hir_expand::ErasedAstId;
 use ide_db::RootDatabase;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::KeptShort;
@@ -31,6 +32,12 @@ impl Made {
     /// The short steps that an edit can change.
     fn open_shorts(&self) -> impl Iterator<Item = (&KeptInstance, &KeptShort)> {
         self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
+    }
+
+    /// Those of `open_shorts` that `find` returns something for, on all cores: there are
+    /// 40,000 in a large project.
+    fn find_open<T: Send>(&self, find: impl Fn(&KeptShort) -> Option<T> + Sync) -> Vec<(KeptInstance, T)> {
+        self.shorts.par_iter().filter(|(_, kept)| !kept.origin.is_settled).filter_map(|(of, kept)| Some((*of, find(kept)?))).collect()
     }
 
     /// Whether a function has this one copied in, and an edit can change it.
@@ -70,12 +77,11 @@ impl Made {
         let mut callers: FxHashSet<KeptInstance> = FxHashSet::default();
         while !open.is_empty() {
             let changed: FxHashMap<KeptInstance, bool> = mem::take(&mut open);
-            for (caller, kept) in self.open_shorts() {
-                let Some(now) = kept.links.uses.iter().find_map(|one| changed.get(one)) else { continue };
+            for (caller, (now, before)) in self.find_open(|kept| Some((*kept.links.uses.iter().find_map(|one| changed.get(one))?, kept.short.waits))) {
                 // It may take long because of another call too. Then its callers
                 // are made again for nothing.
-                if callers.insert(*caller) && kept.short.waits != *now {
-                    open.insert(*caller, *now);
+                if callers.insert(caller) && before != now {
+                    open.insert(caller, now);
                 }
             }
         }
@@ -113,18 +119,12 @@ impl Made {
     /// Those that have one of these copied in too, or are made together with
     /// one.
     fn with_users(&self, of: FxHashSet<KeptInstance>) -> FxHashSet<KeptInstance> {
-        if of.is_empty() {
-            return of;
-        }
-        let mut users: FxHashMap<&KeptInstance, Vec<&KeptInstance>> = FxHashMap::default();
-        for (user, kept) in self.open_shorts() {
-            kept.links.copied.iter().for_each(|one| users.entry(one).or_default().push(user));
-        }
-        let mut found: FxHashSet<KeptInstance> = of;
-        let mut open: Vec<KeptInstance> = found.iter().copied().collect();
-        while let Some(next) = open.pop() {
-            let circle = self.shorts.get(&next).into_iter().flat_map(|kept| kept.circle.iter());
-            open.extend(circle.chain(users.get(&next).into_iter().flatten().copied()).copied().filter(|one| found.insert(*one)));
+        let mut found: FxHashSet<KeptInstance> = of.clone();
+        let mut open: FxHashSet<KeptInstance> = of;
+        while !open.is_empty() {
+            let users = self.find_open(|kept| kept.links.copied.iter().any(|one| open.contains(one)).then_some(()));
+            let circles = open.iter().filter_map(|one| self.shorts.get(one)).flat_map(|kept| kept.circle.iter().copied());
+            open = users.into_iter().map(|(user, ())| user).chain(circles).filter(|one| found.insert(*one)).collect();
         }
         found
     }

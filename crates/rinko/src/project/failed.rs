@@ -6,6 +6,7 @@ use hir_def::DefWithBodyId;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::made::{Made, Piece, PieceId, in_round};
+use super::redo::Redo;
 use crate::refusal::Refusal;
 use crate::steps::Span;
 use crate::world::{Home, Instance, Read, World};
@@ -27,6 +28,17 @@ pub struct Failed {
     pub(super) id: PieceId,
     /// The body it is of, if that is the project's.
     pub(super) read: Option<Read>,
+}
+
+impl Failed {
+    /// Whether nothing of a change goes in because of this one.
+    ///
+    /// A change that reaches further than one function fits together or not at all: a
+    /// new parameter without its new argument would crash. So would new code that calls
+    /// something new with a mistake in it.
+    pub fn keeps_out(&self, change: &Redo) -> bool {
+        if self.has_old { change.reaches_others } else { self.why.is_mistake }
+    }
 }
 
 /// The body of the project that an instance is made of. `None`: it is a library's,

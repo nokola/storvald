@@ -1,31 +1,35 @@
 //! What does not compile, and where: as rust-analyzer says it in an editor.
 
+mod macros;
 mod names;
 
 use std::path::{Path, PathBuf};
 
-use base_db::{Crate, SourceDatabase};
+use base_db::Crate;
 use hir_def::nameres::crate_def_map;
 use hir_def::nameres::diagnostics::DefDiagnosticKind;
-use hir_def::src::HasSource;
+use hir_def::src::{HasSource, use_tree_to_ast};
 use hir_def::{DefWithBodyId, Lookup};
-use hir_expand::{ErasedAstId, InFile};
+use hir_expand::{ErasedAstId, FileRange, InFile, MacroCallKind};
 use ide_db::RootDatabase;
 use ide_db::assists::AssistResolveStrategy;
 use ide_db::Severity;
 use ide_diagnostics::{Diagnostic, DiagnosticsConfig};
 pub use rinko_talk::{Mistake, MistakeKind};
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
+use span::Edition;
 use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange, TextSize};
 use vfs::FileId;
 
 use super::failed::Failed;
 use super::files::{Absent, Files};
 use super::libraries::Lack;
-use super::sources::parsed;
+use super::sources::{db_text, parsed};
+use crate::build::text_of_macro;
 use crate::refusal::{self, Refusal, caught, cut, lacks_trait, other_argument_count};
 use crate::steps::Gap;
-use crate::world::{InSection, World, start_of, start_of_item};
+use crate::world::{InSection, World, call_written_at, start_of, start_of_item, written_at};
+use macros::wrong_macros;
 use names::{Lost, Names};
 
 /// Of the first thing that stopped Rinko.
@@ -66,7 +70,7 @@ fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
 /// no such name either.
 pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Failed]) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = Vec::new();
-    let mut of_file: Option<(FileId, Vec<Diagnostic>)> = None;
+    let mut of_files: FxHashMap<FileId, Vec<Diagnostic>> = FxHashMap::default();
     let mut names = Names::new(db, live);
     let mut lacks_function: bool = false;
     for one in failed {
@@ -78,11 +82,8 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
         };
         let mut found: Vec<&Diagnostic> = Vec::new();
         if one.is_live && one.why.is_mistake {
-            if of_file.as_ref().is_none_or(|(known, _)| *known != file) {
-                of_file = Some((file, in_code(db, file)));
-            }
-            let all = of_file.iter().flat_map(|(_, found)| found);
-            found.extend(all.filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)));
+            let all: &Vec<Diagnostic> = of_files.entry(file).or_insert_with(|| in_code(db, file));
+            found.extend(all.iter().filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)));
         }
         // A type without a trait or a method.
         lacks_function |= found.iter().any(|it| matches!(it.code.as_str(), "E0277" | "E0599"));
@@ -150,31 +151,45 @@ pub fn of_lack(db: &RootDatabase, files: &Files, Lack { place: (file, start), te
     Mistake { line, column, kind: *kind, ..Mistake::of_file(&files.get(*file).path, text.clone()) }
 }
 
-/// `mod name;` without a file. `has_failed`: also a name in a `use` or a macro's
-/// that leads nowhere.
+/// `mod name;` without a file, and a macro among items that is not there or can't write
+/// anything. `has_failed`: also a name in a `use` or a macro's that leads nowhere.
 pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: bool) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = Vec::new();
-    let mut lost: FxHashSet<FileId> = FxHashSet::default();
+    let mut wrong_calls: Vec<(FileRange, String)> = Vec::new();
     let file_of = |file: hir_expand::HirFileId| file.file_id().map(|file| file.file_id(db));
+    // Not from `in_code`, which works out every body of the file.
+    let unresolved = |file: FileId, node: &SyntaxNode, what: &str| {
+        let text: String = with_source(db_text(db, file), node.text_range(), what.to_string());
+        mistake_at(db, files, file, node.text_range().start().into(), text)
+    };
     for one in live.iter().flat_map(|krate| crate_def_map(db, *krate).diagnostics()) {
         match &one.kind {
             DefDiagnosticKind::UnresolvedModule { ast, candidates } => {
                 let Some(file) = file_of(ast.file_id) else { continue };
                 let at: TextRange = ast.to_node(db).syntax().text_range();
-                let (line, column) = line_and_column(db, file, at.start().into());
                 let names: Vec<String> = candidates.iter().map(|name| format!("`{name}`")).collect();
-                mistakes.push(Mistake { line, column, ..Mistake::of_file(&files.get(file).path, format!("this module has no file {}", names.join(" or "))) });
+                mistakes.push(mistake_at(db, files, file, at.start().into(), format!("this module has no file {}", names.join(" or "))));
             }
-            DefDiagnosticKind::UnresolvedExternCrate { ast } => lost.extend(file_of(ast.file_id)),
-            DefDiagnosticKind::UnresolvedImport { id, .. } => lost.extend(file_of(id.file_id)),
+            // An attribute that rust-analyzer does not know can be a new one of Rust.
+            DefDiagnosticKind::UnresolvedMacroCall { ast: MacroCallKind::Attr { .. }, .. } => {}
+            DefDiagnosticKind::UnresolvedMacroCall { ast, path } => {
+                wrong_calls.push((call_written_at(db, ast), format!("unresolved macro `{}`", path.display(db, Edition::LATEST))));
+            }
+            DefDiagnosticKind::MacroError { ast, err, .. } => {
+                let (file, start) = start_of_item(db, ast.map(|id| id.erase()));
+                mistakes.extend(text_of_macro(db, err).map(|text| mistake_at(db, files, file, start, text)));
+            }
+            DefDiagnosticKind::UnresolvedExternCrate { ast } if has_failed => {
+                mistakes.extend(file_of(ast.file_id).map(|file| unresolved(file, ast.to_node(db).syntax(), "unresolved extern crate")));
+            }
+            DefDiagnosticKind::UnresolvedImport { id, index } if has_failed => {
+                mistakes.extend(file_of(id.file_id).map(|file| unresolved(file, use_tree_to_ast(db, *id, *index).syntax(), "unresolved import")));
+            }
             _ => {}
         }
     }
-    for file in lost.into_iter().filter(|_| has_failed) {
-        let found: Vec<Diagnostic> = in_code(db, file);
-        let is_name = |one: &&Diagnostic| matches!(one.code.as_str(), "E0432" | "unresolved-extern-crate") && one.range.file_id == file;
-        mistakes.extend(found.iter().filter(is_name).map(|one| mistake_of(db, files, one, None)));
-    }
+    wrong_calls.extend(live.iter().flat_map(|krate| wrong_macros(db, *krate)).map(|(call, why)| (written_at(db, *call), why.clone())));
+    mistakes.extend(wrong_calls.into_iter().map(|(place, text)| mistake_at(db, files, place.file_id.file_id(db), place.range.start().into(), text)));
     mistakes
 }
 
@@ -272,6 +287,11 @@ fn place_of(db: &RootDatabase, body: DefWithBodyId) -> Option<(FileId, TextRange
     Some((file, TextRange::at(start.into(), length)))
 }
 
+fn mistake_at(db: &RootDatabase, files: &Files, file: FileId, start: u32, text: String) -> Mistake {
+    let (line, column) = line_and_column(db, file, start);
+    Mistake { line, column, ..Mistake::of_file(&files.get(file).path, text) }
+}
+
 fn mistake_of(db: &RootDatabase, files: &Files, from: &Diagnostic, function: Option<&str>) -> Mistake {
     let (line, column) = line_and_column(db, from.range.file_id, from.range.range.start().into());
     Mistake { file: files.get(from.range.file_id).path.clone(), line, column, text: with_word(db, from), function: function.map(str::to_string), kind: MistakeKind::Waits }
@@ -325,18 +345,21 @@ fn sign_of(name: &str) -> Option<&'static str> {
 /// What is wrong, and about which word: "no such value in this scope" alone
 /// does not say.
 fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
-    /// A longer piece of source says less than its place does.
-    const LONGEST: usize = 40;
     if let Some(text) = in_our_words(from) {
         return text;
     }
-    let text: &str = db.file_text(from.range.file_id).text(db);
     if let Some((what, list)) = from.message.split_once('\n') {
         let list: Vec<&str> = list.lines().map(|line| line.trim_start_matches("- ")).filter(|line| !line.is_empty()).collect();
         return format!("{what} {}", list.join(", "));
     }
-    let message: String = with_cut_types(without_start(&from.message));
-    match text.get(from.range.range.start().into()..from.range.range.end().into()) {
+    with_source(db_text(db, from.range.file_id), from.range.range, with_cut_types(without_start(&from.message)))
+}
+
+/// `message`, with the piece of `text` that it is about where that is short.
+fn with_source(text: &str, range: TextRange, message: String) -> String {
+    /// A longer piece of source says less than its place does.
+    const LONGEST: usize = 40;
+    match text.get(range.start().into()..range.end().into()) {
         Some(word) if !message.contains('`') && !word.trim().is_empty() && word.len() <= LONGEST && !word.contains('\n') => format!("{message}: `{word}`"),
         _ => message,
     }

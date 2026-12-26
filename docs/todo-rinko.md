@@ -1173,6 +1173,19 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        In work (w3), first as a trial with numbers. The hard part: a crate that is live
        makes all live that use it, and `turbodot` has the link to the pane, so today it is
        always compiled, with all it uses (`project/graph.rs`).
+       TRIED 2026-12-25 (w3), Storvald on a busy PC with all of them live: it runs, in the
+       pane too, and needs no new crate, because live `turbodot` calls `rinko-player`. A
+       saved line of gogo or turbodot shows after 0.2 to 0.8 s. A picture takes the app 6.2
+       to 8.1 ms of the processor, 4.8 to 7.8 today. Until changes are taken 64 to 73 s, 29
+       to 36 today; memory at rest 4.1 GB, 2.3 today. One thing stopped it: the fork's
+       `recursion_limit` of 50, with which `wgpu`'s `Queue` is not known to be `Sync`; with
+       128 all is right and as fast (0.373.3). rustc puts small functions into their callers
+       across crates, so the changed crate goes live with all that use it, not less.
+       ASKED the user 2026-12-25, what the next **Run** does with these crates: compile them
+       again (changes wait 70 to 185 s); keep them live (changes wait 30 s longer, 2 GB
+       more); or, Claude's recommendation, keep them live and compile them quietly
+       meanwhile, for the Run after that.
+       DECIDED 2026-12-25 (the user): "keep it live and compile quietly in the background".
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,
@@ -1341,6 +1354,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     macOS `ctor` 1's own section is told, not run.
   - For 0.373.3 (w1): `InherentImpls` and `TraitImpls::collect_def_map` of hir-ty should go
     through constants with a name too, for `typetag` before 0.2.23.
+  - READY for 0.373.3 (w1, 2026-12-26), `target/w1/rinko_mistakes_0.373.3.patch`, over the
+    main folder: only the functions that failed are looked at, not whole files
+    (`body_diagnostics`). From the save in Storvald until the pane tells it: a wrong type
+    0.1 to 0.2 s, a function renamed that 14 files use 0.23 to 0.35 s (1.3 to 1.8 before), a
+    field renamed 0.77 to 1.05 s (1.75 to 2.9). Left: a mistake in the first 20 s after a
+    start takes 5.4 to 5.9 s when crates were left out.
+  - HANDED OVER 2026-12-26 00:30: 0.373.3 of the fork (w2), sixteen commits in
+    `target/w6/ra` (HEAD `426a49b3d1`), its 2,599 tests green. The user pushes, presses
+    **Run workflow** and approves. Then by Claude: w1's patch, then
+    `target/w2/rinko_0.373.3.patch` (tried: both fit, but for a line of CHANGELOG),
+    `cargo update` for the eleven crates, all tests, the library list once more, push.
+    What it brings: Rust's `recursion_limit` of 128 or the crate's own; an `impl` in
+    `const _FOO`; no false mistakes about `include_bytes!`; the list of library functions
+    that don't pass has 356 lines, not 611. 110 of them are refused, 87 for inline assembly.
+    LATER: an `impl` for another crate's type inside of a function (`cpal`); types with
+    associated types work to 63 deep, in rustc to about 125.
   - LATER: the state of a future is a `u32` in Rinko (`build/states.rs`), and rustc takes the
     smallest number that fits. Seen only by code that asks for a future's size (two tests
     of `tokio`).
@@ -1811,6 +1840,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     are green, from a fresh clone: `cargo publish --locked -p rinko-player -p
     rinko-talk -p rinko`; the trusted publisher of `rinko` and `rinko-talk`; the
     workflow `publish` for the other six.
+    SHIPPED 2026-12-25 (the user): `rinko` 0.7.2, `rinko-talk` 0.7.2 and `rinko-player`
+    0.1.3 are on crates.io with their trusted publishers, the other six in 0.7.2, and
+    `stable` is 0.7.2, build 592, from 967731cc.
 
 - P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.

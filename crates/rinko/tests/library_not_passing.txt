@@ -13,7 +13,6 @@ cc::Build::msvc_macro_assembler	left behind	_26: a panic leaves it behind
 cc::run_commands_in_parallel{closure}	left behind	_21: a panic leaves it behind
 codespan_reporting::RichDiagnostic::render	left behind	_273 (labeled_file): a panic leaves it behind
 concurrent_queue::full_fence	refused	Rinko can't run inline assembly
-core::AsyncDrop::drop{closure}	refused	rust-analyzer reads this wrong: something is missing here, core, line 30
 core::IntoBounds::intersect	left behind	_9 (start): a panic leaves it behind
 core::__cpuid_count	refused	Rinko can't run inline assembly
 core::__readeflags	refused	Rinko can't run inline assembly
@@ -67,151 +66,26 @@ fst::StartsWith::accept	left behind	_4: a panic leaves it behind
 fst::StartsWith::start	left behind	_2: a panic leaves it behind
 gpu_allocator::MemoryBlock::new	left behind	_6 (heap): a panic leaves it behind
 icu_locale_core::ShortBoxSlice::remove	left behind	_26: a panic leaves it behind
-icu_locale_fallback::LocaleFallbackerBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_locale_fallback, line 220
-icu_normalizer::CanonicalCombiningClassMapBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 553
-icu_normalizer::CanonicalCompositionBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 70
-icu_normalizer::CanonicalDecompositionBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 215
-icu_normalizer::CanonicalDecompositionBorrowed::new::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 222
-icu_normalizer::ComposingNormalizerBorrowed::new_nfc	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2446
-icu_normalizer::ComposingNormalizerBorrowed::new_nfkc	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2459
-icu_normalizer::ComposingNormalizerBorrowed::new_uts46	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2472
-icu_normalizer::DecomposingNormalizerBorrowed::new_nfd	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1679
-icu_normalizer::DecomposingNormalizerBorrowed::new_nfd::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1686
-icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1706
-icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1730
-icu_normalizer::DecomposingNormalizerBorrowed::new_uts46_decomposed	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1757
-icu_normalizer::DecomposingNormalizerBorrowed::new_uts46_decomposed::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1776
-icu_properties::Alnum::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1567
-icu_properties::Alphabetic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1578
-icu_properties::AsciiHexDigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1544
-icu_properties::BasicEmoji::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2942
-icu_properties::BidiClass::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
-icu_properties::BidiClass::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
-icu_properties::BidiClass::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
-icu_properties::BidiControl::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1602
-icu_properties::BidiMirrored::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1625
-icu_properties::BidiMirroringGlyph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 27
-icu_properties::Blank::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1649
-icu_properties::Block::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
-icu_properties::Block::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
-icu_properties::Block::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
-icu_properties::CanonicalCombiningClass::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 929
-icu_properties::CaseIgnorable::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1681
-icu_properties::CaseSensitive::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2695
-icu_properties::Cased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1659
-icu_properties::ChangesWhenCasefolded::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1715
-icu_properties::ChangesWhenCasemapped::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1737
-icu_properties::ChangesWhenLowercased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1769
-icu_properties::ChangesWhenNfkcCasefolded::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1747
-icu_properties::ChangesWhenTitlecased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1791
-icu_properties::ChangesWhenUppercased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1813
-icu_properties::Dash::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1835
-icu_properties::DefaultIgnorableCodePoint::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1884
-icu_properties::Deprecated::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1859
-icu_properties::Diacritic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1911
-icu_properties::EastAsianWidth::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
-icu_properties::EastAsianWidth::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
-icu_properties::EastAsianWidth::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
-icu_properties::Emoji::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2002
-icu_properties::EmojiComponent::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1955
-icu_properties::EmojiModifier::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1980
-icu_properties::EmojiModifierBase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1933
-icu_properties::EmojiPresentation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2024
-icu_properties::ExtendedPictographic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2070
-icu_properties::Extender::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2046
-icu_properties::FullCompositionExclusion::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1703
-icu_properties::GeneralCategory::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
-icu_properties::GeneralCategory::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
-icu_properties::GeneralCategory::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
-icu_properties::GeneralCategoryGroup::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 867
-icu_properties::Graph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2093
-icu_properties::GraphemeBase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2105
-icu_properties::GraphemeClusterBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
-icu_properties::GraphemeClusterBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
-icu_properties::GraphemeClusterBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
-icu_properties::GraphemeExtend::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2131
-icu_properties::GraphemeLink::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2157
-icu_properties::HangulSyllableType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
-icu_properties::HangulSyllableType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
-icu_properties::HangulSyllableType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
-icu_properties::HexDigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2169
-icu_properties::Hyphen::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2195
-icu_properties::IdCompatMathContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2207
-icu_properties::IdCompatMathStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2216
-icu_properties::IdContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2225
-icu_properties::IdStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2277
-icu_properties::Ideographic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2255
-icu_properties::IdsBinaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2306
-icu_properties::IdsTrinaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2327
-icu_properties::IdsUnaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2351
-icu_properties::IndicConjunctBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
-icu_properties::IndicConjunctBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
-icu_properties::IndicConjunctBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
-icu_properties::IndicSyllabicCategory::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
-icu_properties::IndicSyllabicCategory::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
-icu_properties::IndicSyllabicCategory::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
-icu_properties::JoinControl::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2360
-icu_properties::JoiningGroup::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
-icu_properties::JoiningGroup::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
-icu_properties::JoiningGroup::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
-icu_properties::JoiningType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
-icu_properties::JoiningType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
-icu_properties::JoiningType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
-icu_properties::LineBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 945
-icu_properties::LineBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 897
-icu_properties::LineBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 897
-icu_properties::LogicalOrderException::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2383
-icu_properties::Lowercase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2404
-icu_properties::Math::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2425
-icu_properties::ModifierCombiningMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2450
-icu_properties::NfcInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2481
-icu_properties::NfdInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2491
-icu_properties::NfkcInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2501
-icu_properties::NfkdInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2511
-icu_properties::NoncharacterCodePoint::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2459
-icu_properties::NumericType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
-icu_properties::NumericType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
-icu_properties::NumericType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
-icu_properties::PatternSyntax::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2521
-icu_properties::PatternWhiteSpace::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2547
-icu_properties::PrependedConcatenationMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2574
-icu_properties::Print::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2584
-icu_properties::QuotationMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2595
-icu_properties::Radical::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2617
-icu_properties::RegionalIndicator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2638
-icu_properties::Script::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
-icu_properties::Script::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
-icu_properties::Script::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
-icu_properties::ScriptWithExtensionsBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 685
-icu_properties::SegmentStarter::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2684
-icu_properties::SentenceBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
-icu_properties::SentenceBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
-icu_properties::SentenceBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
-icu_properties::SentenceTerminal::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2706
-icu_properties::SoftDotted::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2660
-icu_properties::TerminalPunctuation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2730
-icu_properties::UnifiedIdeograph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2754
-icu_properties::Uppercase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2776
-icu_properties::VariationSelector::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2797
-icu_properties::VerticalOrientation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
-icu_properties::VerticalOrientation::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
-icu_properties::VerticalOrientation::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
-icu_properties::WhiteSpace::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2821
-icu_properties::WordBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
-icu_properties::WordBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
-icu_properties::WordBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
-icu_properties::Xdigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2845
-icu_properties::XidContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2856
-icu_properties::XidStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2884
-icu_segmenter::ComplexPayloadsBorrowed::with_japanese_dictionary	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterDictionaryAutoV2>`, icu_segmenter, line 243
-icu_segmenter::ComplexPayloadsBorrowed::with_southeast_asian_dictionaries	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterDictionaryExtendedV2>`, icu_segmenter, line 254
-icu_segmenter::GraphemeClusterSegmenter::new	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 189
-icu_segmenter::LineSegmenter::new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 452
-icu_segmenter::SentenceSegmenter::new	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 213
-icu_segmenter::SentenceSegmenter::try_new	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakSentenceV1>`, icu_segmenter, line 236
-icu_segmenter::WordSegmenter::new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 487
-icu_segmenter::WordSegmenter::try_new_dictionary	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakWordV1>`, icu_segmenter, line 465
-icu_segmenter::WordSegmenter::try_new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakWordV1>`, icu_segmenter, line 510
+icu_properties::_::Baked::SINGLETON_PROPERTY_NAME_LONG_CANONICAL_COMBINING_CLASS_V1	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 172
+icu_properties::_::Baked::SINGLETON_PROPERTY_NAME_SHORT_CANONICAL_COMBINING_CLASS_V1	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 208
+icu_properties::_::Baked::load	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_properties, line 208
+icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_LINE_OVERRIDE_V2	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 74
+icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_SENTENCE_OVERRIDE_V2	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 76
+icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_SENTENCE_OVERRIDE_V2::VALUES	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 76
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_BREAKALL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA_LOOSE	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA_NORMAL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_KEEPALL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_LOOSE	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_NORMAL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_GRAPHEME_CLUSTER_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 72
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_LINE_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 66
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_LINE_V3	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 57
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_SENTENCE_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 70
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_WORD_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 68
+icu_segmenter::_::Baked::SINGLETON_SEGMENTER_UNIHAN_RADICAL_V1	refused	rust-analyzer reads this wrong: `{ … }` of something that is no struct, icu_segmenter, line 61
+icu_segmenter::_::Baked::load	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 76
 ignore::Ignore::add_child_path_with_found_ignore_files	left behind	_41 (custom_ig_matcher): a panic leaves it behind
 ignore::create_gitignore	left behind	_29 (gi): a panic leaves it behind
 itertools::GroupingMap::minmax_by{closure}	left behind	_5: a panic leaves it behind
@@ -427,6 +301,7 @@ rustls::KeyLogFileInner::new	left behind	_13 (file): a panic leaves it behind
 rustls::KeyScheduleSuite::derive_decrypter	left behind	_3: a panic leaves it behind
 rustls::KeyScheduleSuite::export_keying_material	left behind	_6 (secret): a panic leaves it behind
 rustls::labeled_extract_for_expand	left behind	_6: a panic leaves it behind
+rustversion::RUSTVERSION	refused	rust-analyzer reads this wrong: expected expression, rustversion, line 218
 salsa::EdgeCondvar::wait	refused	rust-analyzer reads this wrong: a type error, salsa, line 571
 salsa::IngredientImpl::execute	left behind	_46: a panic leaves it behind
 salsa::Storage::cancel_others	refused	rust-analyzer reads this wrong: a type error, salsa, line 176

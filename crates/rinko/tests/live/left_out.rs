@@ -180,6 +180,24 @@ fn second_start_of<'a>(name: &str, crates: impl Iterator<Item = (&'a str, &'a st
     (project, folder, source)
 }
 
+/// Red when the first mistake after a start waits for the crates that were left out,
+/// though nothing happened for a while before it.
+#[test]
+fn a_mistake_long_after_the_start_is_told_at_once() {
+    const NAME: &str = "live-part-rests";
+    let (project, _, source) = part_of(NAME);
+    drop(project);
+    let is_told_after = |seconds: u64| {
+        let mut live = Live::begin(NAME, &source, DEPENDENCIES);
+        live.until_read();
+        std::thread::sleep(Duration::from_secs(seconds));
+        live.edit("kit::greeting(count)", "kit::greetings(count)");
+        matches!(live.until(TIME_TO_START, |news| matches!(news, News::Mistakes { .. } | News::ChangesWait(Some(_)))), News::Mistakes { .. })
+    };
+    // They are read in the time that the rest of the computer leaves over.
+    assert!([10, 20, 40].into_iter().any(is_told_after));
+}
+
 /// Has the crates join that were left out.
 fn read_the_rest(project: &mut Project) {
     while let Some(work) = project.left_out_work(true).unwrap() {

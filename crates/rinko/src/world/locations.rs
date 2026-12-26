@@ -198,12 +198,20 @@ pub(super) fn written_place(db: &dyn HirDatabase, file: HirFileId, start: TextSi
 /// the outermost one around it. As rustc has it for `line!()` and for the place
 /// of a panic.
 pub fn written_at(db: &dyn HirDatabase, call: MacroCallId) -> FileRange {
-    let (file, start) = start_of_macro(db, call);
+    call_written_at(db, &call.loc(db).kind)
+}
+
+pub fn call_written_at(db: &dyn HirDatabase, call: &MacroCallKind) -> FileRange {
+    let (file, start) = start_of_call(db, call);
     written_place(db, file, start)
 }
 
 pub fn start_of_macro(db: &dyn HirDatabase, call: MacroCallId) -> (HirFileId, TextSize) {
-    match &call.loc(db).kind {
+    start_of_call(db, &call.loc(db).kind)
+}
+
+fn start_of_call(db: &dyn HirDatabase, call: &MacroCallKind) -> (HirFileId, TextSize) {
+    match call {
         MacroCallKind::FnLike { ast_id, .. } => (ast_id.file_id, ast_id.to_ptr(db).text_range().start()),
         kind @ (MacroCallKind::Derive { .. } | MacroCallKind::Attr { .. }) => {
             let place: FileRange = kind.original_call_range_with_input(db);

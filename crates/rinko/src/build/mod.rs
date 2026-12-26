@@ -71,7 +71,7 @@ use scopes::Scopes;
 use spans::Spans;
 use types::Types;
 
-pub use mistaken::WRITTEN_MODULE;
+pub use mistaken::{WRITTEN_MODULE, text_of_macro, wrong_in_macro};
 pub use show::{show, show_steps};
 pub use states::{FIRST_WAIT, state_type};
 

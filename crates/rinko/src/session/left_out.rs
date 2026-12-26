@@ -1,5 +1,8 @@
 //! Has the crates join that were left out when the project was opened
-//! (`project::LeftOutWork`): beside the edits, from the first one on.
+//! (`project::LeftOutWork`): beside the edits, or once nothing has happened for a
+//! while.
+//!
+//! Needed before anybody edits, too: the first mistake would wait for all of them.
 
 use std::mem;
 use std::sync::mpsc::Sender;
@@ -9,7 +12,7 @@ use crate::refusal::caught;
 
 impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     pub(super) fn has_left_out_to_read(&self) -> bool {
-        self.has_edit && !self.is_reading_left_out && self.project.as_ref().is_some_and(|one| one.project.has_left_out())
+        !self.is_reading_left_out && self.project.as_ref().is_some_and(|one| one.project.has_left_out())
     }
 
     /// Goes on with reading the crates that were left out, on another thread, up

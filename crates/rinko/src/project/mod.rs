@@ -71,7 +71,6 @@ use crate::world::{Instance, Read};
 use crate::written::Stamp;
 use behind::{Ahead, Behind};
 use convert::Paths;
-use failed::Failed;
 use kept::Times;
 use made::Made;
 use once::{AtStart, Other};
@@ -298,11 +297,7 @@ impl Project {
             return self.wait_for_all(redo, started);
         }
 
-        // A change that reaches further than one function fits together or not
-        // at all: a new parameter without its new argument would crash. So would new
-        // code that calls something new with a mistake in it.
-        let keeps_out = |failed: &Failed| if failed.has_old { redo.reaches_others } else { failed.why.is_mistake };
-        let has_to_wait: bool = self.is_started && round.failed.iter().any(keeps_out);
+        let has_to_wait: bool = self.is_started && round.failed.iter().any(|failed| failed.keeps_out(&redo));
         update.is_held = has_to_wait;
         if has_to_wait {
             self.owed = redo;

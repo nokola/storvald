@@ -115,11 +115,21 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
     ("a new type with a field of a type that is not there", "kept(), row.area()", "{ struct Tree { next: Option<Rwo> } fn one(_: Tree) {} one(Tree { next: None }); 1 }, row.area()", &["25:88 no such type in this scope: `Rwo`"]),
     ("a macro with something else in it", "{ of + more }", "{ println!(\"a\" \"b\"); of + more }", &["11:39 expected `)`"]),
     ("a macro without a rule for what it is given", "fn main() {", "macro_rules! one { (a) => { 1 } }\nfn main() {\n    let _one = one!(b);", &["23:21 unexpected token in input: `b`"]),
+    ("a macro without a rule for what it is given, for an item", "fn main() {", "macro_rules! one { (a) => { fn one() {} } }\none!(b);\nfn main() {", &["22:1 unexpected token in input"]),
+    ("a macro without a rule for what it is given, in an impl", "fn main() {", "macro_rules! one { (a) => { fn one() {} } }\nimpl Row { one!(b); }\nfn main() {", &["22:12 unexpected token in input"]),
+    ("a macro without a rule for what it is given, in a trait", "fn main() {", "macro_rules! one { (a) => { fn one() {} } }\ntrait One { one!(b); }\nfn main() {", &["22:13 unexpected token in input"]),
+    ("a compile_error among items", "fn main() {", "compile_error!(\"not on Mars\");\nfn main() {", &["21:1 not on Mars"]),
+    ("a compile_error that a macro among items writes", "fn main() {", "macro_rules! one { () => { compile_error!(\"not on Mars\"); } }\none!();\nfn main() {", &["22:1 not on Mars"]),
+    ("a derive that is not there", "#[derive(Debug, Clone, PartialEq)]", "#[derive(Debug, Clone, PartialEq, Moon)]", &["4:1 unresolved macro `Moon`"]),
+    ("a macro among items that is not there", "fn main() {", "one!();\nfn main() {", &["21:1 unresolved macro `one`"]),
     ("a macro that is not there, in what another is given", "{ of + more }", "{ assert!({ prinln!(\"a\"); true }); of + more }", &["11:49 unresolved macro `prinln!`"]),
     ("a macro that is not there, for its value", "{ of + more }", "{ formt!(\"a\").len() as u32 + of + more }", &["11:39 unresolved macro `formt!`"]),
     ("a match of another type", "Kind::Low => 0,", "0 => 0,", &["16:43 expected Kind, found i32: `0`"]),
     ("a bail without its use", "if one.len() > other.len() { one }", "if one.len() > other.len() { bail!(\"no\"); }\n if one.len() > other.len() { one }", &["18:88 unresolved macro `bail!`"]),
     ("a bail without its use, last in a block", "if one.len() > other.len() { one }", "if one.len() > 9 { bail!(\"no\") }\n if one.len() > other.len() { one }", &["18:78 unresolved macro `bail!`"]),
+    ("a `use` that leads nowhere", "use home::Lamp;", "use home::Lapm;", &["3:5 unresolved import: `home::Lapm`", "19:34 no such name in this scope: `Lamp`"]),
+    ("a `use` that leads nowhere, in a list", "use home::Lamp;", "use home::{self as rooms, Lapm as Lamp};", &["3:27 unresolved import: `Lapm as Lamp`"]),
+    ("an `extern crate` that is not there", "use home::Lamp;", "extern crate lamps; use lamps::Lamp;", &["3:1 unresolved extern crate: `extern crate lamps;`"]),
     ("an Rc for another thread", "kept(), row.area()", "{ let one = std::rc::Rc::new(1); std::thread::spawn(move || *one).join().unwrap() }, row.area()", &["25:92 `Rc<i32>` doesn't implement `Send`"]),
 ];
 
@@ -149,6 +159,7 @@ const ENDLESS: &[(&str, &str, &str, &[&str])] = &[
         "trait Deep { const AT: usize; }\nimpl<T> Deep for T { const AT: usize = <(T, T) as Deep>::AT + 1; }\nfn main() {\n    println!(\"{}\", <u8 as Deep>::AT);",
         &["22:22 a type that gets larger without end: `((((((((((((((((((((u8, u8), (u8, u8)), ((u8, u8), (u8, u8))), (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))), ((((u8, u8), (u8, u8)), ((u8, u8), (u8, …`"],
     ),
+    ("a macro among items that calls itself with more each time", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* a); } }\nmore!(a);\nfn main() {", &["22:1 this macro calls itself without end"]),
     ("a macro that calls itself with twice as much", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* $($t)*) } }\nfn main() {\n    more!(a);", &["23:5 this macro writes more than a program can have"]),
 ];
 

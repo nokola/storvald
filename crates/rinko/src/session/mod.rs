@@ -170,7 +170,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask.into())).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, has_edit: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, ended_with: None, printed: Printed::default(), player_count: 0, untaken: None, not_shown: NotShown::default(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, ended_with: None, printed: Printed::default(), player_count: 0, untaken: None, not_shown: NotShown::default(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -222,10 +222,6 @@ struct Session<N> {
     /// asked once more after that.
     is_asking: bool,
     asks_again: bool,
-    /// Whether something was edited. From then on the crates that were left out
-    /// are read, beside the edits: a project that only runs needs no room for
-    /// them.
-    has_edit: bool,
     is_reading_left_out: bool,
     /// Whether an edit can't show before that is done.
     waits_for_left_out: bool,
@@ -302,6 +298,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 self.keep();
                 self.tidy();
                 memory::give_back();
+                // The second does something where the first has nothing left to do.
+                self.read_left_out(false);
                 self.read_left_out(true);
             }
         }
@@ -461,7 +459,6 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// Sends the program what changed, and tells what is wrong.
     fn show(&mut self) -> Result<(), String> {
         let Some(Opened { project, watch }) = &mut self.project else { return Ok(()) };
-        self.has_edit = true;
         if project.is_joining() {
             self.wait_for_left_out();
             return Ok(());

@@ -75,12 +75,14 @@ pub struct Round {
 
 impl Made {
     /// Makes what `roots` need and is not there, or is out of date. The code
-    /// so far stays as it is until `keep`.
+    /// so far stays as it is until `keep`. Not all is made when a mistake keeps the
+    /// change out.
     pub fn round(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
         let mut redo: Redo = redo.clone();
         loop {
             let found: Round = self.round_of(db, source, roots, &redo);
-            if redo.is_everything {
+            let is_kept_out: bool = source.keeps_old && found.failed.iter().any(|failed| failed.keeps_out(&redo));
+            if redo.is_everything || is_kept_out {
                 return found;
             }
             let callers: FxHashSet<KeptInstance> = self.callers_after(&found);
