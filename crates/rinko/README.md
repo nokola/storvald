@@ -33,7 +33,7 @@ When your program ends, `rinko run` ends too, with the same exit code.
 ## What it can't do
 
 - **It doesn't check borrows**: it runs code that rustc refuses for them, so `cargo check` it too.
-- **Inline assembly, and C code of your own package that calls a Rust function by its name**: it can't run them. `rinko run --no-reload` runs such a program as `cargo run` does.
+- **Inline assembly, lists that a linker makes (`linkme`), and C code of your own package that calls a Rust function by its name**: it can't run them. `rinko run --no-reload` runs such a program as `cargo run` does.
 - **Phones**: it runs nothing there.
 - **Full speed**: your own packages, those of the workspace and of `path` dependencies, take about twice as long as in a release, and up to ten times in a tight loop. One you rarely change can run at full speed:
 

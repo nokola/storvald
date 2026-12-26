@@ -1314,6 +1314,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     with `inventory`, the newer `typetag` or `ctor` finds its registry empty. Found
     2026-12-25 (w1). DECIDED by Claude: Rinko runs them at each start if that stays small,
     and names whatever it can't run. In work (w1).
+    BUILT 2026-12-25 (`world/sections.rs`, `What::BeforeMain`): they run once a start, on
+    the main thread before `main`; with tests on the first test's thread. After a save that
+    adds, changes or removes one, an app with a window goes on and the pane says "Run again
+    to see your change in `submit!`", another program starts again. `linkme`, functions
+    with parameters and those at a program's end are named as what Rinko can't run.
+    Left as it is: a registration of a crate that `Cargo.toml` lists and no code names runs
+    in Rinko, and cargo leaves it out; to guess wrong there would lose one silently. On
+    macOS `ctor` 1's own section is told, not run.
+  - For 0.373.3 (w1): `InherentImpls` and `TraitImpls::collect_def_map` of hir-ty should go
+    through constants with a name too, for `typetag` before 0.2.23.
+  - LATER: the state of a future is a `u32` in Rinko (`build/states.rs`), and rustc takes the
+    smallest number that fits. Seen only by code that asks for a future's size (two tests
+    of `tokio`).
+  - LATER: four `live` tests can fail when they run twice with one build, because the
+    program of last time prints its line before the test listens. GitHub runs each once.
   - IDEA for 0.373.3, by Claude 2026-12-25: `recursion_limit` as a number that Rinko sets
     and rust-analyzer's own tests don't, 50 there and rustc's 128 here. It settles two
     tests of `image`, two of `tokio` and long chains of iterators.

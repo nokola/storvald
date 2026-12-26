@@ -57,7 +57,8 @@ fn a_program_that_ends_itself_ends_the_run() {
     let mut live: Live = begin("live-ends", "3", true);
     assert_eq!(ended_with(&live), Some(3));
     live.edit("    eprintln!(\"over\");\n", "    eprintln!(\"over\");\n    println!(\"changed\");\n");
-    live.until_printed("changed");
+    // The source may still be read, as above.
+    live.until(TIME_TO_START, |news| matches!(news, News::Printed { line, .. } if line == "changed"));
 }
 
 /// As a panic does. Red when the run ends instead, or tells of a code that

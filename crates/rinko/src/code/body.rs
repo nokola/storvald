@@ -5,6 +5,7 @@
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, SourceLoc, Type, Value as IrValue, types};
 use cranelift_frontend::Switch;
+use hir_def::HasModule;
 use hir_ty::next_solver::TyKind;
 use rinko_player::message;
 use rustc_type_ir::inherent::IntoKind;
@@ -52,6 +53,7 @@ impl<'db> Maker<'_, 'db> {
         self.blocks[self.first_rare..].iter().for_each(|block| self.bcx.set_cold_block(*block));
         self.load_stop_byte(&ways);
         self.is_reached = vec![false; steps.blocks.len()];
+        self.run_before_main();
         self.go_to(START);
         let mut left: Vec<u32> = ways.jumps_to.clone();
         self.jump_made(START, &mut left);
@@ -206,6 +208,16 @@ impl<'db> Maker<'_, 'db> {
         let spot: Spot<'db> = self.new_local(of, false)?;
         self.store(&spot, &held)?;
         Ok(spot)
+    }
+
+    /// Before `main` or a test: has the player call what a system runs before `main`.
+    /// The player does it once.
+    fn run_before_main(&mut self) {
+        let What::Main(id) = self.instance.what else { return };
+        let before: Instance<'db> = Instance::whole(What::BeforeMain(id.krate(self.world.db)));
+        self.links.need(before);
+        let function: IrValue = self.address_of_name(message::Target::Function(self.world.name(&before)));
+        self.call_foreign("rinko_before_main", &[], &[function]);
     }
 
     // ---- loops that never end

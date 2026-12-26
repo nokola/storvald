@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_void};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::Once;
 
 use crate::compiled::Found;
 use crate::{allocator, missing, own_start, panics, stop};
@@ -31,6 +32,7 @@ pub fn find(name: &str) -> Option<Found> {
         "rinko_realloc" => rinko_realloc as *const (),
         "rinko_catch" => rinko_catch as *const (),
         "rinko_caught" => rinko_caught as *const (),
+        "rinko_before_main" => rinko_before_main as *const (),
         "rinko_current_exe" => own_start::rinko_current_exe as *const (),
         "rinko_set_hook" => panics::rinko_set_hook as *const (),
         "rinko_take_hook" => panics::rinko_take_hook as *const (),
@@ -107,6 +109,19 @@ unsafe extern "C" fn rinko_f64_as_i128(number: f64, to: *mut i128) {
 
 unsafe extern "C" fn rinko_f64_as_u128(number: f64, to: *mut u128) {
     unsafe { *to = number as u128 }
+}
+
+// ---- the start
+
+/// `run` calls what a system runs before `main`, where a linker made the program.
+/// Only the first call has it run: of several tests that start at once the others
+/// wait until it is done.
+extern "C-unwind" fn rinko_before_main(run: extern "C-unwind" fn()) {
+    static DONE: Once = Once::new();
+    DONE.call_once_force(|before| match before.is_poisoned() {
+        true => panic!("a function that runs before `main` panicked"),
+        false => run(),
+    });
 }
 
 // ---- memory: the program's own allocator, so that a value made by live code

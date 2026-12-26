@@ -606,7 +606,10 @@ mod tests {
 
         fn try_to_prepare(&self) -> Result<Prepared, String> {
             let options: Options = self.options();
-            let metadata: Metadata = Metadata::read(&options).unwrap();
+            let mut metadata: Metadata = Metadata::read(&options).unwrap();
+            // Needed because with `CARGO_TARGET_DIR` set all these programs have one
+            // folder, and one name in it: a test would read what another wrote.
+            metadata.target_dir = self.folder.join("app/target");
             let build_folder = options.build_folder(&|_| ()).unwrap();
             let player: PlayerBuilt = player_build::build(&super::super::sources::plan_of(&metadata).unwrap(), &build_folder).unwrap();
             let mut prepared: Prepared = Prepared::make(&metadata, &options, None, &player, &build_folder)?;

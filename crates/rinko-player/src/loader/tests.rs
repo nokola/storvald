@@ -49,6 +49,9 @@ fn a_static_keeps_its_value_until_it_would_begin_with_another() {
 
     program.apply(change(vec![writes("init of COUNT", 100)], vec![])).unwrap();
     assert_eq!(call(&program, "count"), 101);
+
+    program.apply(Change { kept: vec!["COUNT".into()], ..change(vec![writes("init of COUNT", 200)], vec![]) }).unwrap();
+    assert_eq!(call(&program, "count"), 102);
 }
 
 #[test]

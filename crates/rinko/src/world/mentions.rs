@@ -154,6 +154,7 @@ impl<'db> World<'db> {
             }
             What::Main(id) | What::CallThroughTable { id, .. } | What::WithoutLocation(id) | What::SelfByAddress(id) => walk.function(id),
             What::Allocator(id) => _ = walk.of_crate(id.krate(self.db)),
+            What::BeforeMain(program) => _ = walk.of_crate(program),
             _ => {}
         }
         walk.found

@@ -9,12 +9,13 @@ use rustc_hash::FxHashMap;
 use vfs::FileId;
 
 use super::convert::{self, Edit, GiveUp, OLD_MODULE, Plan};
+use super::made::PieceId;
 use super::redo::Redo;
 use super::round::Round;
 use super::Project;
 use super::sources::db_text;
 use crate::refusal::caught;
-use crate::world::{Instance, What};
+use crate::world::{Instance, Read, What};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Values {
@@ -54,6 +55,10 @@ impl Project {
         if changed.is_empty() && traits.is_empty() {
             return None;
         }
+        if self.has_values_before_main(&round.redo) {
+            changed.extend(traits);
+            return Some(Planned { changed, plan: Err(GiveUp::new("what ran before `main` holds a value that changed")), held: Vec::new() });
+        }
         let (plan, held) = self.sources.in_world(|world| {
             let boxed: Vec<_> = self.made.boxed().collect();
             let holds: Vec<_> = self.made.holds().collect();
@@ -67,6 +72,17 @@ impl Project {
         });
         changed.extend(traits);
         Some(Planned { changed, plan, held })
+    }
+
+    /// Whether a static or a constant that only code before `main` reads has a type in it
+    /// that the edit changed.
+    ///
+    /// Needed because the program has it in a list by now, often behind a `dyn`, and in
+    /// which one nobody knows.
+    fn has_values_before_main(&self, redo: &Redo) -> bool {
+        let is_changed = |read: &Read| matches!(read, Read::Type(_)) && (redo.is_everything || redo.reads.contains(read));
+        let is_value = |id: &PieceId| matches!(self.made.instance(*id).what, What::Static(_) | What::Const(_) | What::Promoted { .. });
+        self.made.only_before_main().iter().filter(|id| is_value(id)).filter_map(|id| self.made.piece(*id)).any(|piece| piece.origin.reads.iter().any(is_changed))
     }
 
     /// Adds to `change`, the project's new code, what converts the values.

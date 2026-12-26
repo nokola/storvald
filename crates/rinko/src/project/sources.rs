@@ -361,9 +361,12 @@ impl Sources {
         self.answers.crates.all.iter().any(|one| self.metadata.convert_of(&one.folder()).is_some())
     }
 
-    /// These, and what the code lacks that runs now: values, and C libraries.
+    /// These, and what the code lacks that runs now: values, C libraries, and what a
+    /// linker does.
     pub fn with_gaps(&self, mut mistakes: Vec<Mistake>, made: &Made) -> Vec<Mistake> {
         mistakes.extend(mistakes::of_gaps(&self.loaded.db, &self.loaded.files, made.gaps()));
+        let of_sections = |world: &World<'_>| made.programs().into_iter().flat_map(|program| mistakes::of_sections(&self.loaded.db, &self.loaded.files, world, program)).collect::<Vec<Mistake>>();
+        mistakes.extend(self.in_world(of_sections));
         mistakes.extend(made.lacks().map(|lack| mistakes::of_lack(&self.loaded.db, &self.loaded.files, lack)));
         mistakes::in_order(mistakes)
     }

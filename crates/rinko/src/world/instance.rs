@@ -1,5 +1,6 @@
 //! Which code a call runs, once the types are known.
 
+use base_db::Crate;
 use hir_def::builtin_derive::BuiltinDeriveImplMethod;
 use hir_def::expr_store::Body;
 use hir_def::signatures::{FnFlags, FunctionSignature};
@@ -58,6 +59,9 @@ pub enum What<'db> {
     /// `extern "C" fn() -> i32`: calls a function without parameters, `main` or
     /// a test, and makes an exit code of what it returns.
     Main(FunctionId),
+    /// `extern "C" fn()`: calls what a system runs before the `main` of this
+    /// program (`World::before_main`).
+    BeforeMain(Crate),
     /// `extern "C" fn(*mut &'static dyn GlobalAlloc)`: writes a reference to
     /// this static, the program's `#[global_allocator]`.
     Allocator(StaticId),
@@ -495,6 +499,7 @@ impl<'db> World<'db> {
             }
             What::Allocator(_) => Signature { convention: Convention::C, ..rust(vec![Ty::new_ptr(interner, self.allocator_type()?, Mutability::Mut)], types.unit) },
             What::Main(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.i32) },
+            What::BeforeMain(_) => Signature { convention: Convention::C, ..rust(Vec::new(), types.unit) },
             What::Drop(ty) | What::DropParts(ty) => rust(vec![Ty::new_ptr(interner, ty, Mutability::Mut)], types.unit),
             What::PutInPlace(ty) => {
                 let both: Ty<'db> = Ty::new_tup(interner, &[Ty::new_ptr(interner, ty, Mutability::Mut), ty]);

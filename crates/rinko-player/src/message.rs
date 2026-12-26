@@ -198,6 +198,9 @@ pub struct Change {
     /// static as `Data`, whose first use makes its value: it is too late when that
     /// has been. The player says so (`FromPlayer::TooLate`).
     pub once: Vec<Target>,
+    /// Statics that stay as they are where the program has them, whatever their first
+    /// value is now. Only code that ran before `main` reads them.
+    pub kept: Vec<Name>,
     /// A live function `extern "C" fn(*mut &'static dyn GlobalAlloc)`, which
     /// writes what the program takes its memory from after this change. Has to
     /// come in the first change, and that one has to be small (`Allocator`).

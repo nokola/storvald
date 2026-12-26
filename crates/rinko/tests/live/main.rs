@@ -5,6 +5,7 @@
 mod project;
 
 mod as_built;
+mod before_main;
 mod build_ahead;
 mod copied;
 mod crates;

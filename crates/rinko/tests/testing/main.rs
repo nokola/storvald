@@ -844,3 +844,111 @@ fn tests_that_cannot_start_have_not_passed() {
     let failed: Vec<String> = failed.into_inner().unwrap();
     assert!(has_passed == Ok(false) && failed.iter().any(|why| why.contains("the program for the tests")), "{has_passed:?} {failed:?}");
 }
+
+/// `submit!` has a system add to a list before `main`, as `inventory` does. `all` goes
+/// from the first to the last of what a linker puts side by side, as `linkme` does.
+const LISTS: &str = r#"
+use std::sync::Mutex;
+
+pub static NAMES: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+macro_rules! submit {
+    ($name:expr) => {
+        const _: () = {
+            extern "C" fn add() {
+                NAMES.lock().unwrap().push($name);
+            }
+            #[used]
+            #[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
+            #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
+            #[cfg_attr(all(unix, not(target_os = "macos")), unsafe(link_section = ".init_array"))]
+            static ADD: extern "C" fn() = add;
+        };
+    };
+}
+
+submit!("one");
+
+#[cfg(windows)]
+mod ends {
+    #[unsafe(link_section = ".numbers$a")]
+    pub static START: [u32; 0] = [];
+    #[unsafe(link_section = ".numbers$c")]
+    pub static STOP: [u32; 0] = [];
+}
+
+#[cfg(unix)]
+mod ends {
+    unsafe extern "C" {
+        #[cfg_attr(target_os = "macos", link_name = "\x01section$start$__DATA$numbers")]
+        #[cfg_attr(not(target_os = "macos"), link_name = "__start_numbers")]
+        pub safe static START: [u32; 0];
+        #[cfg_attr(target_os = "macos", link_name = "\x01section$end$__DATA$numbers")]
+        #[cfg_attr(not(target_os = "macos"), link_name = "__stop_numbers")]
+        pub safe static STOP: [u32; 0];
+    }
+}
+
+#[used]
+#[cfg_attr(windows, unsafe(link_section = ".numbers$b"))]
+#[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,numbers"))]
+#[cfg_attr(all(unix, not(target_os = "macos")), unsafe(link_section = "numbers"))]
+static NUMBER: u32 = 7;
+
+pub fn all() -> usize {
+    (&raw const ends::STOP as usize - &raw const ends::START as usize) / size_of::<u32>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_each_once() {
+        assert_eq!(NAMES.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn has_all() {
+        submit!("in a test");
+        let mut names = NAMES.lock().unwrap().clone();
+        names.sort();
+        assert_eq!(names, ["in a method", "in a test", "one"]);
+    }
+
+    struct Nobody;
+
+    impl Nobody {
+        #[allow(dead_code)]
+        fn calls_it() {
+            submit!("in a method");
+        }
+    }
+
+    #[test]
+    fn has_a_number() {
+        assert_eq!(all(), 1);
+    }
+}
+"#;
+
+/// Red when a program finds its list empty and nobody says why.
+#[test]
+fn a_list_that_is_made_before_main_is_there_or_missing_with_a_word() {
+    let mut project = Tested::start("lists", &[("Cargo.toml", &manifest("lists", "")), ("src/lib.rs", LISTS)], TIME_TO_RUN);
+    let section: &str = if cfg!(windows) { ".numbers" } else if cfg!(target_os = "macos") { "__DATA,numbers" } else { "numbers" };
+    let through: String = format!("code that goes through the linker section `{section}`");
+    project.until(|news| {
+        let News::Mistakes { mistakes, .. } = news else { return false };
+        let texts: Vec<&str> = mistakes.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(texts, [through.as_str()]);
+        true
+    });
+    let (ended, _) = project.round(TIME_TO_START);
+    let words: Vec<String> = ended.values().map(words_of).collect();
+    assert!(words[0].contains(&through) && words[1..] == ["passed", "passed"], "{words:#?}");
+
+    // Every test of the program has what ran before it.
+    let (ran, summary) = project.edit("src/lib.rs", &LISTS.replace("submit!(\"one\")", "submit!(\"first\")"));
+    assert_eq!((ran.as_slice(), summary.failed), (["tests::has_a_number", "tests::has_all", "tests::has_each_once"].map(String::from).as_slice(), 2));
+}

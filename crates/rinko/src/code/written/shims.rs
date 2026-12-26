@@ -1,6 +1,7 @@
 //! Small functions between two ways to call: a closure as a function pointer,
 //! `Some` as a function, `main` as the player calls it.
 
+use base_db::Crate;
 use hir_def::{CallableDefId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{GenericArgs, Ty, TyKind};
 use rustc_ast_ir::Mutability;
@@ -91,9 +92,22 @@ impl<'db> Writer<'_, 'db> {
 
     /// Writes a reference to the static, with the table of its type.
     pub fn allocator(&mut self, id: StaticId) -> Result<(), Refusal> {
-        let own: Ty<'db> = self.world.db.type_for_static(id).instantiate_identity().skip_norm_wip();
-        let from = Operand::Constant(Constant::Static { id, ty: self.reference(own, Mutability::Not) });
+        let from = Operand::Constant(Constant::Static { id, ty: self.reference(self.world.type_of_static(id), Mutability::Not) });
         self.set(self.param(0).then(Part::Deref), Value::Cast { how: Cast::Unsize, from, to: self.world.allocator_type()? });
+        Ok(())
+    }
+
+    /// Calls the function in each of these statics.
+    pub fn before_main(&mut self, program: Crate) -> Result<(), Refusal> {
+        for id in self.world.before_main(program) {
+            let ty: Ty<'db> = self.world.fill(self.world.type_of_static(id), GenericArgs::empty())?;
+            let returns: Ty<'db> = ty.callable_sig(self.world.interner()).ok_or_else(|| Refusal::anywhere("a call of something that is no function"))?.skip_binder().output();
+            let of: Place<'db> = self.local(self.reference(ty, Mutability::Not));
+            self.set(of.clone(), Value::Use(Operand::Constant(Constant::Static { id, ty: self.reference(ty, Mutability::Not) })));
+            // C's own say with it whether the start failed. Rinko goes on.
+            let returned: Place<'db> = self.local(returns);
+            self.call(Callee::Pointer(Operand::Copy(of.then(Part::Deref))), Vec::new(), returned);
+        }
         Ok(())
     }
 

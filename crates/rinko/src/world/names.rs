@@ -69,6 +69,7 @@ impl<'db> World<'db> {
             What::WithoutLocation(id) => spelled(&|to| to.function(id, args)) + " without location" + &self.mark_of_function(id, args),
             What::SelfByAddress(id) => spelled(&|to| to.function(id, args)) + " of `self` by address" + &self.mark_of_function(id, args),
             What::Main(id) => format!("run {}", spelled(&|to| to.function(id, args))),
+            What::BeforeMain(program) => format!("before main {}", self.crate_name(program)),
             What::Allocator(id) => format!("allocator {}", self.static_name(id)),
             What::Constructor(variant) => format!("make {}", spelled(&|to| to.variant(variant, args))),
             What::Drop(ty) => format!("drop `{}`", self.type_name(ty)),

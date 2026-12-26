@@ -5,6 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use base_db::Crate;
 use hir_def::StaticId;
 use hir_expand::ErasedAstId;
 use hir_ty::next_solver::Ty;
@@ -19,7 +20,7 @@ use super::redo::{Origin, Redo};
 use super::round::Round;
 use crate::code::{self, Boxed};
 use crate::steps::Gap;
-use crate::world::{Instance, LiveType, Read, StartLine, TableShape, What};
+use crate::world::{Instance, LiveType, Read, StartLine, TableShape, What, World};
 
 #[derive(Default)]
 pub struct Made {
@@ -183,6 +184,65 @@ impl Made {
         &self.names
     }
 
+    /// The programs that have others to run before `main` than when their code was
+    /// made.
+    pub fn with_others_before_main(&self, world: &World<'_>) -> Vec<KeptInstance> {
+        let is_other = |(program, piece): &(Crate, &Piece)| world.before_main(*program) != self.statics_in(&piece.needs);
+        self.before_main().iter().filter(|one| is_other(one)).map(|(program, _)| Instance::whole(What::BeforeMain(*program))).collect()
+    }
+
+    /// The programs that there is code of: several with tests.
+    pub fn programs(&self) -> Vec<Crate> {
+        self.before_main().iter().map(|(program, _)| *program).collect()
+    }
+
+    /// What has an effect only before `main`: what `What::BeforeMain` calls, with all that
+    /// nothing else needs.
+    pub fn only_before_main(&self) -> FxHashSet<PieceId> {
+        let callers: Vec<PieceId> = self.programs().into_iter().map(|program| self.id(Instance::whole(What::BeforeMain(program)))).collect();
+        if callers.iter().filter_map(|id| self.piece(*id)).all(|piece| piece.needs.is_empty()) {
+            return FxHashSet::default();
+        }
+        let mut found: FxHashSet<PieceId> = self.reach(callers.clone());
+        let is_shared = |found: &FxHashSet<PieceId>, id: PieceId| !callers.contains(&id) && self.users_of(id).any(|(user, _)| !found.contains(&user));
+        let mut shared: Vec<PieceId> = found.iter().copied().filter(|id| is_shared(&found, *id)).collect();
+        while let Some(id) = shared.pop() {
+            if found.remove(&id) {
+                shared.extend(self.piece(id).into_iter().flat_map(|piece| &piece.needs).filter(|need| found.contains(need)));
+            }
+        }
+        found
+    }
+
+    /// Statics that only code before `main` reads.
+    pub fn statics_before_main(&self) -> Vec<Name> {
+        let is_static = |id: &PieceId| matches!(self.instance(*id).what, What::Static(_));
+        self.only_before_main().into_iter().filter(is_static).filter_map(|id| Some(self.piece(id)?.function.name)).collect()
+    }
+
+    /// The static through which `What::BeforeMain` calls this one of `only_before_main`.
+    pub fn before_main_by(&self, id: PieceId) -> Option<StaticId> {
+        let mut seen: Vec<PieceId> = vec![id];
+        let mut next: usize = 0;
+        while let Some(id) = seen.get(next).copied() {
+            next += 1;
+            for (user, _) in self.users_of(id) {
+                match (self.instance(user).what, self.instance(id).what) {
+                    (What::BeforeMain(_), What::Static(of)) => return Some(of),
+                    _ if seen.contains(&user) => {}
+                    _ => seen.push(user),
+                }
+            }
+        }
+        None
+    }
+
+    fn before_main(&self) -> Vec<(Crate, &Piece)> {
+        let instances = self.instances.lock().unwrap();
+        let program_of = |id: PieceId| if let What::BeforeMain(program) = instances.get(id).what { Some(program) } else { None };
+        self.all().filter_map(|(id, piece)| Some((program_of(id)?, piece))).collect()
+    }
+
     /// The functions of all pieces that `redo` changes.
     ///
     /// Not the constants: a piece has the value of each one it uses in it.
@@ -274,12 +334,14 @@ impl Made {
 
     /// Statics of the project that the player has, and the round's code uses.
     pub fn statics(&self, round: &Round) -> Vec<StaticId> {
+        self.statics_in(round.pieces.iter().map(|(id, _)| id).filter(|id| self.piece(**id).is_some()))
+    }
+
+    /// The statics among these.
+    pub fn statics_in<'a>(&self, ids: impl IntoIterator<Item = &'a PieceId>) -> Vec<StaticId> {
         let instances = self.instances.lock().unwrap();
-        let is_static = |(id, _): &(PieceId, Piece)| match instances.get(*id).what {
-            What::Static(of) if self.piece(*id).is_some() => Some(of),
-            _ => None,
-        };
-        round.pieces.iter().filter_map(is_static).collect()
+        let static_of = |id: &PieceId| if let What::Static(of) = instances.get(*id).what { Some(of) } else { None };
+        ids.into_iter().filter_map(static_of).collect()
     }
 
     /// The values the player's code puts behind a `dyn`.

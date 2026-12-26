@@ -68,6 +68,7 @@ impl<'db> World<'db> {
     }
 
     pub fn resolve_static(&self, id: StaticId) -> Result<ResolvedStatic, Refusal> {
+        self.refuse_gathered(id)?;
         if let ItemContainerId::ExternBlockId(_) = id.lookup(self.db).container {
             let name: String = self.link_name(id.krate(self.db), &id.lookup(self.db).source(self.db).value);
             if self.is_live(id.krate(self.db))

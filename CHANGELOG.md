@@ -26,6 +26,9 @@ What changed in Storvald for the people who use it, newest first.
   right, and `rand`'s `thread_rng()` starts.
 - **Run live**: code of a crate that Rinko reads wrong no longer runs with a wrong
   value. It stops, and the pane names the function.
+- **Run live** runs what registers itself before `main`, as `inventory`, `ctor` and
+  `typetag` do. Before, such lists were empty. With `linkme`, the pane says that Rinko
+  can't run it.
 - **Run live** says what is wrong with a function that calls itself with a larger type
   each time, as in `grow(Some(value))`. Before, Rinko used up your PC's memory. The
   pane also names a macro that has no rule for what you give it.

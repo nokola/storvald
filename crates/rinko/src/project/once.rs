@@ -19,7 +19,7 @@ use super::made::{Made, Piece, PieceId};
 use super::redo::Redo;
 use super::round::Round;
 use crate::refusal::caught;
-use crate::world::{Home, Read, Reads, What, World};
+use crate::world::{Home, Read, Reads, What, World, name_in_source};
 
 /// Whoever asks who calls a function, and who calls that one, goes this far. A
 /// circle has no end.
@@ -44,6 +44,9 @@ pub struct Other {
     old_name: Name,
     /// What of the edit it is made of, before and now.
     edited: Reads,
+    /// Of `What::BeforeMain`: the statics that it calls and did not before, or the
+    /// other way round.
+    called: Vec<StaticId>,
 }
 
 /// Who runs a piece that runs once.
@@ -76,12 +79,15 @@ pub struct AtStart {
 impl Made {
     /// Ask before `keep`.
     pub fn others(&self, round: &Round, redo: &Redo) -> Vec<Other> {
-        let changed = round.pieces.iter().filter(|(id, piece)| self.does_other(*id, piece));
+        let has_other_data = |piece: &Piece| piece.data.iter().any(|name| round.digests.contains_key(name));
+        let changed = round.pieces.iter().filter(|(id, piece)| self.does_other(*id, piece) || has_other_data(piece));
         let of = |(id, now): &(PieceId, Piece)| {
             let old = self.piece(*id)?;
             let mut edited: Reads = Reads::new();
             old.origin.reads.iter().chain(&now.origin.reads).filter(|read| redo.reads.contains(read)).for_each(|read| read.add_to(&mut edited));
-            Some(Other { id: *id, old_name: old.function.name, edited })
+            let of_one_alone = old.needs.iter().chain(&now.needs).filter(|need| !(old.needs.contains(need) && now.needs.contains(need)));
+            let called: Vec<StaticId> = if let What::BeforeMain(_) = self.instance(*id).what { self.statics_in(of_one_alone) } else { Vec::new() };
+            Some(Other { id: *id, old_name: old.function.name, edited, called })
         };
         changed.filter_map(of).collect()
     }
@@ -213,16 +219,24 @@ impl Project {
     pub(super) fn at_start(&self, others: &[Other]) -> AtStart {
         let mut found = AtStart::default();
         let Some(main) = self.roots().first().map(|main| self.made.id(*main)) else { return found };
-        let starters: Vec<(&Other, Option<Starter>)> = self.sources.in_world(|world| others.iter().map(|other| (other, self.made.starter_of(world, other.id, main))).collect());
+        let before_main: FxHashSet<PieceId> = self.made.only_before_main();
+        let starter_of = |world: &World<'_>, id: PieceId| if before_main.contains(&id) { Some(Starter::Main) } else { self.made.starter_of(world, id, main) };
+        let starters: Vec<(&Other, Option<Starter>)> = self.sources.in_world(|world| others.iter().map(|other| (other, starter_of(world, other.id))).collect());
         let shows: FxHashSet<Read> = starters.iter().filter(|(_, starter)| starter.is_none()).flat_map(|(other, _)| other.edited.iter().copied()).collect();
+        let db: &RootDatabase = &self.sources.loaded.db;
+        // One that is gone from the source has no name.
+        let name_of = |id: StaticId| caught(|| Ok(name_in_source(db, id))).unwrap_or_else(|_| "main".to_string());
+        found.names.extend(others.iter().flat_map(|other| &other.called).map(|id| name_of(*id)));
         for (other, starter) in starters {
             let Some(starter) = starter else { continue };
             let places: Vec<ErasedAstId> = match other.edited.is_empty() {
                 true => self.sources.in_world(|world| self.made.home_of(world, other.id)).into_iter().map(Read::place).collect(),
                 false => other.edited.iter().filter(|read| !shows.contains(read)).map(|read| read.place()).collect(),
             };
-            let names: Vec<String> = places.iter().filter_map(|place| name_at(&self.sources.loaded.db, *place)).collect();
+            let names: Vec<String> = places.iter().filter_map(|place| name_at(db, *place)).collect();
             match starter {
+                // A macro wrote it, as most of what runs before `main`.
+                Starter::Main if names.is_empty() => found.names.extend(self.made.before_main_by(other.id).map(name_of)),
                 Starter::Main => found.names.extend(names),
                 Starter::Thread if names.is_empty() => {}
                 Starter::Thread => found.may_be_late.push(MayBeLate { code: Target::Function(other.old_name), names }),

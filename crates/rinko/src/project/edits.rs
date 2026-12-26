@@ -184,6 +184,7 @@ impl Sources {
             redo.callers.extend(made.that_load());
         }
         redo.add(self.reach_of(edited, deleted, &modules_before, made));
+        redo.callers.extend(self.in_world(|world| made.with_others_before_main(world)));
         redo
     }
 

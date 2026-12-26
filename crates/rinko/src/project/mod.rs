@@ -344,6 +344,7 @@ impl Project {
         let AtStart { names, mut may_be_late } = self.at_start(others);
         update.shows_at_next_start = names;
         let Some(change) = &mut update.change else { return };
+        change.kept = self.made.statics_before_main();
         if !self.has_window() {
             // It starts again, and so the change must not go in while a thread is in
             // the code from before.

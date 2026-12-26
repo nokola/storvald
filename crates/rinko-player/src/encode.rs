@@ -282,7 +282,7 @@ macro_rules! encoded_structs {
 }
 
 encoded_structs! {
-    Change { number, functions, data, convert, held, once, allocator }
+    Change { number, functions, data, convert, held, once, kept, allocator }
     HeldValue { function, why }
     Function { name, code, links, libraries, unwind, at_panic, file, lines, copied }
     LineAt { from, within, line }
@@ -351,6 +351,7 @@ mod tests {
             convert: vec!["run app::convert".into()],
             held: vec![HeldValue { function: "app::work".into(), why: "a thread is in it".into() }],
             once: vec![Target::Function("app::play".into()), Target::Data("NAMES".into())],
+            kept: vec!["NODE".into()],
             allocator: Some("allocator COUNTING".into()),
         })
     }

@@ -25,7 +25,7 @@ use super::libraries::Lack;
 use super::sources::parsed;
 use crate::refusal::{self, Refusal, caught, cut, lacks_trait, other_argument_count};
 use crate::steps::Gap;
-use crate::world::{start_of, start_of_item};
+use crate::world::{InSection, World, start_of, start_of_item};
 use names::{Lost, Names};
 
 /// Of the first thing that stopped Rinko.
@@ -129,6 +129,19 @@ pub fn of_gaps<'a>(db: &RootDatabase, files: &Files, gaps: impl Iterator<Item = 
         Some(Mistake { line, column, kind: MistakeKind::Runs, ..Mistake::of_file(&files.get(file).path, gap.text.to_string()) })
     };
     gaps.filter_map(told).collect()
+}
+
+/// What to tell about statics of the program that Rinko does not do with what a system
+/// or a linker does (`InSection::refused`).
+pub fn of_sections(db: &RootDatabase, files: &Files, world: &World<'_>, program: Crate) -> Vec<Mistake> {
+    let all: Vec<&InSection> = world.in_sections(program);
+    let told = |one: &InSection| {
+        let text: String = one.refused(world, &all)?;
+        let (file, start) = start_of_item(db, one.id.lookup(db).id.erase());
+        let (line, column) = line_and_column(db, file, start);
+        Some(Mistake { line, column, kind: MistakeKind::Limit, ..Mistake::of_file(&files.get(file).path, text) })
+    };
+    all.iter().copied().filter_map(told).collect()
 }
 
 /// What to tell about a C library that the program can't have.

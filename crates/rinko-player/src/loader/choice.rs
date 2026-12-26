@@ -93,8 +93,11 @@ pub struct Uses {
 impl Known {
     pub fn choose(&self, change: Change) -> Result<Choice, String> {
         let mut functions: NameMap<Function> = change.functions.into_iter().map(|function| (function.name, function)).collect();
-        let mut data: Vec<Data> = change.data.into_iter().filter(|data| self.data.get(&data.name).is_none_or(|old| old.whole() != *data)).collect();
-        let mut chosen: NameSet = data.iter().map(|data| data.name).collect();
+        let kept: NameSet = change.kept.into_iter().filter(|name| self.data.contains_key(name)).collect();
+        let is_new = |data: &Data| !kept.contains(&data.name) && self.data.get(&data.name).is_none_or(|old| old.whole() != *data);
+        let mut data: Vec<Data> = change.data.into_iter().filter(is_new).collect();
+        // Those that `data` gets no more.
+        let mut chosen: NameSet = data.iter().map(|data| data.name).chain(kept.iter().copied()).collect();
 
         // From what is new, on to all that was made with it.
         let mut to_follow: Vec<Target> = functions.values().filter(|function| self.is_changed(function)).map(|function| Target::Function(function.name)).collect();
