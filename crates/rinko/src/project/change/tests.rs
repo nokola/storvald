@@ -465,3 +465,18 @@ fn a_type_reaches_its_other_names_and_constants() {
         assert_eq!(with(anything), [User::Anything], "{anything}");
     }
 }
+
+/// Red when each save of a page has all code made again, because the crate that
+/// writes its numbers names the file.
+#[test]
+fn only_a_macro_can_take_a_file_in() {
+    let can = |text: &str| names_file_in_macro(parse(text).syntax(), "words.txt");
+    let plain = ["const FILE: &str = \"words.txt\"; #[derive(Clone)] struct Of(u8);", "fn at() -> Path { folder().join(\"words.txt\") }", "// include_str!(\"words.txt\")\nfn at() {}"];
+    assert_eq!(plain.map(can), [false; 3]);
+    let of_another = ["const FILE: &str = include_str!(\"license.txt\");", "fn at(file: &File) { assert_eq!(file.txt, \"a.b\") }"];
+    assert_eq!(of_another.map(can), [false; 2]);
+    let macros = ["const FILE: &str = include_str!(\"words.txt\");", "macro_rules! words { () => { include_str!(\"words.txt\") } }", "#[template(path = \"words.txt\")] struct Of(u8);", "#[page] const FILE: &str = \"words.txt\";"];
+    assert_eq!(macros.map(can), [true; 4]);
+    let put_together = ["const FILE: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/words\", \".txt\"));", "const FILE: &str = include_str!(concat!(\"in/wo\", r#\"rds.txt\"#));"];
+    assert_eq!(put_together.map(can), [true; 2]);
+}

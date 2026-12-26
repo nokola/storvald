@@ -30,11 +30,11 @@ fn project_in(name: &str, dependencies: &str, files: &[(&str, &str)]) -> PathBuf
     folder
 }
 
-/// With a build folder of its own: on a busy computer `build` has it for many
-/// minutes, and every other test would wait for that.
+/// With a build folder for this project alone: `build` ends when another Rinko waits
+/// for the folder, and the start of any other test would do that.
 fn rinko(word: &str, folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rinko"));
-    command.arg(word).arg(folder).arg("--talk").env("RINKO_BUILD", folder_of("ahead")).stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.arg(word).arg(folder).arg("--talk").env("RINKO_BUILD", folder.with_extension("builds")).stdin(Stdio::piped()).stdout(Stdio::piped());
     command
 }
 

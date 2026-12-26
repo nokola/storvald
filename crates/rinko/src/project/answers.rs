@@ -91,10 +91,10 @@ impl Answers {
 
     /// Whether no file has changed that says which crates there are. Not
     /// whether there is another program, such as a test: the one that runs
-    /// does not change by it.
+    /// does not change by it. Nor whether source names more crates.
     pub fn still_holds(&self) -> bool {
         let has_script = |programs: &[String]| programs.iter().any(|one| one == SCRIPT);
-        self.changed().is_none() && self.crates.are_unnamed_still() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
+        self.changed().is_none() && self.programs.iter().all(|(folder, programs)| has_script(programs) == Path::new(folder).join(SCRIPT).is_file())
     }
 
     /// Whether cargo would find the same programs in the project's folders.

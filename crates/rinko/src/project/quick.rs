@@ -85,7 +85,7 @@ mod tests {
         let painter = json["packages"].as_array_mut().unwrap().last_mut().unwrap();
         painter["metadata"] = json!({ "rinko": { "optimize_in_build_scripts": true } });
         let versions = |names: &[&str]| names.iter().map(|name| format!("{name}@1.0.0")).collect::<Vec<_>>();
-        let quick: Quick = Quick::of(&Graph { json: &json, packages: &packages_by_id(&json), roots: &["app"], purpose: Purpose::Run }, &["app"], &OwnTables::default());
+        let quick: Quick = Quick::of(&Graph { json: &json, packages: &packages_by_id(&json), roots: &["app"], also_live: &[], purpose: Purpose::Run }, &["app"], &OwnTables::default());
         assert_eq!(quick.for_player, versions(&["cc", "derive", "syn"]));
         assert_eq!(quick.for_scripts, versions(&["cc", "derive", "plain", "syn"]));
         assert_eq!(quick.for_saves, versions(&["painter"]));

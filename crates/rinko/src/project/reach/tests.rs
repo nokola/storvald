@@ -213,6 +213,21 @@ fn an_edited_body_reaches_nobody_who_names_what_it_calls() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when all code is made again because a macro in a module of tests names the
+/// static: nobody knows what a macro makes of a name.
+#[test]
+fn a_static_reaches_no_module_of_tests() {
+    let program: &str = "#[cfg(test)]\nmod checks;\n\nstatic PAGE: u32 = 3;\n\nfn main() {\n    println!(\"{}\", std::hint::black_box(&PAGE));\n}\n";
+    let folder: PathBuf = folder_with("reach-static", program);
+    std::fs::write(folder.join("src/checks.rs"), "macro_rules! page {\n    () => {\n        super::PAGE\n    };\n}\n\n#[test]\nfn is_three() {\n    assert_eq!(page!(), 3);\n}\n").unwrap();
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = folder.join("src/main.rs");
+    let update: Update = edited.set(&[(path, program.replace("= 3", "= 5"))]);
+    assert_eq!((update.made_count, update.mistakes.len()), (1, 0));
+    edited.compare("another page");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Red when a caller stays as it is though a new start copies something else into
 /// it: a function that is short now, that may take long now, or that calls back.
 #[test]

@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
 
 use rinko_talk::{line_of, of_line};
 
@@ -57,6 +58,10 @@ type <text>, key <key>       such as key Ctrl+S
 at <x>,<y>                   the line of the .gogo file that wrote the box there
 at <file>:<line>             where the boxes of that line of a .gogo file are
 picture <file.png>           the window as it is now";
+
+/// `Settings::compiles_after`: who works on a crate saves it again and again, and
+/// each save makes a build of it useless.
+const TIME_WITHOUT_CHANGES: Duration = Duration::from_secs(180);
 
 /// Does what `args` ask for: the words after the program's name.
 ///
@@ -118,6 +123,10 @@ fn build(settings: &Settings) -> ExitCode {
         children::hold();
         let asks: Receiver<Ask> = asks(of_line, Ask::Quit);
         std::thread::spawn(move || if asks.into_iter().any(|ask| ask == Ask::Quit) { children::end_all() });
+        // It would hold up a start for as long as it takes. What is built by now
+        // stays.
+        let options: Options = settings.options.clone();
+        std::thread::spawn(move || if options.build_folder(&|_| ()).is_ok_and(|folder| folder.until_others_wait().is_ok()) { children::end_all() });
     }
     let built: Result<(), String> = match talks {
         true => session::build(settings, |news| say(line_of(&news))),
@@ -208,6 +217,7 @@ fn settings_of(args: &[String]) -> Option<Settings> {
     let own: &[String] = parts.next()?;
     let mut settings = Settings { program_args: parts.next().unwrap_or_default().to_vec(), skipper: std::env::current_exe().ok(), ends_process: true, ..Settings::default() };
     settings.options.folder = ".".into();
+    settings.compiles_after = Some(TIME_WITHOUT_CHANGES);
     let mut rest = own.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {

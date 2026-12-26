@@ -51,6 +51,16 @@ pub fn target_of(folder: &Path) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from)
 }
 
+/// Has the next start of this project compile its `compiled` crates.
+///
+/// Needed because a test writes them as they were before it ran last: they changed
+/// since they were compiled, and would be live from the start.
+pub fn forget_players(name: &str) {
+    for folder in ["player", "player-without-live"] {
+        _ = std::fs::remove_dir_all(target_of(&folder_of(name)).join("rinko").join(folder).join(name));
+    }
+}
+
 /// The `Cargo.toml` of a crate that belongs to a project.
 pub fn package(name: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")

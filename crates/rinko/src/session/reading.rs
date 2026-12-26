@@ -4,6 +4,8 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
+use rinko_talk::BUILDS_SCRIPTS;
+
 use super::{CANT_READ, Event, News, Opened, READS_AGAIN, Session, news_of};
 use crate::project::{CRATES_REBUILT, LiveTexts, NewCrates, Opening, Project, Start, Update};
 use crate::refusal::or_fault;
@@ -54,6 +56,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let is_newer: bool = project.has_edits() || !changed.is_empty();
         let is_behind: bool = project.is_behind();
         self.project = Some(Opened { project, watch });
+        self.compile_later();
         self.is_kept = goes_on == Some(true) && !is_behind;
         // Those of the old source can be fixed since.
         if !is_newer {
@@ -98,9 +101,19 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             return;
         }
         let question = project.question(self.settings.skipper.as_deref());
+        if !project.going_live().is_empty() {
+            (self.on_news)(News::GoesLive(project.going_live().to_vec()));
+        }
+        // It would have this one wait.
+        self.quiet_compile.put_off(None);
+        let is_for_scripts: bool = !project.has_other_player();
         let (events, on_news) = (self.events.clone(), self.on_news.clone());
         std::thread::spawn(move || {
-            let ask = || question.ask(&|opening| on_news(news_of(opening, true))).map(Box::new);
+            let on_step = |opening: Opening<'_>| match opening {
+                Opening::Step(_) if is_for_scripts => on_news(News::ChangesWait(Some(BUILDS_SCRIPTS.to_string()))),
+                opening => on_news(news_of(opening, true)),
+            };
+            let ask = || question.ask(&on_step).map(Box::new);
             _ = events.send(Event::Crates(or_fault(ask, "Rinko can't read the crates of your project because of a fault in Rinko")));
         });
     }
@@ -113,12 +126,16 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
             self.read_anew(why);
             return Ok(());
         }
-        if mem::take(&mut self.asks_again) && project.has_other_crates_after() {
+        let asks_again: bool = (mem::take(&mut self.asks_again) || project.lacks_scripts()) && project.has_other_crates_after();
+        if asks_again && project.has_other_player() {
             self.ask_cargo();
             return Ok(());
         }
+        self.compile_later();
         self.show()?;
-        if !self.waits_for_left_out {
+        if asks_again {
+            self.ask_cargo();
+        } else if !self.waits_for_left_out {
             (self.on_news)(News::ChangesWait(None));
         }
         Ok(())
@@ -128,6 +145,10 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
     /// with it, once the source has no mistake.
     pub(super) fn read_anew(&mut self, why: String) {
         if self.why_anew.is_none() {
+            if let Some(Opened { project, .. }) = &self.project {
+                self.settings.options.changed = project.changed();
+            }
+            self.quiet_compile.put_off(None);
             self.read_project(None);
             self.why_anew = Some(why);
         }

@@ -58,6 +58,8 @@ struct Outcome {
 fn programs_do_the_same_as_with_rustc() {
     let programs: Vec<Program> = programs();
     assert!(!programs.is_empty(), "no programs");
+    // Once: rustc reads them for one program while another one is written.
+    write_all(&folder_of("with-rustc"), &INCLUDED);
     let expected: Vec<Result<Outcome, String>> = std::thread::scope(|scope| {
         let runs: Vec<_> = programs.iter().map(|program| scope.spawn(|| with_rustc(program))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
@@ -133,10 +135,8 @@ fn with_its_edits(program: Program) -> Vec<Program> {
 
 fn with_rustc(program: &Program) -> Result<Outcome, String> {
     let folder: PathBuf = folder_of("with-rustc");
-    std::fs::create_dir_all(&folder).unwrap();
     let source: PathBuf = folder.join(format!("{}.rs", program.name));
     std::fs::write(&source, &program.text).unwrap();
-    write_all(&folder, &INCLUDED);
     let built: PathBuf = folder.join(format!("{}{}", program.name, std::env::consts::EXE_SUFFIX));
     let rustc = Command::new("rustc").args(["--edition", program.edition, "-A", "warnings", "-o"]).arg(&built).arg(&source).output().unwrap();
     if !rustc.status.success() {

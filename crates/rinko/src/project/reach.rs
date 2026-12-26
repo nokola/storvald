@@ -244,11 +244,13 @@ impl Reach<'_> {
         source.map(|(id, _)| (id, db_text(self.db, id))).filter(move |(_, text)| text.contains(word))
     }
 
-    /// `find`: what in one file is made of `name`.
+    /// `find`: what in one file is made of `name`. Not in a file that the program has
+    /// no code of, such as a module of tests.
     fn in_files<T>(&self, name: &str, search: SearchFor, find: fn(&str, &SourceFile, &str) -> Vec<T>) -> Vec<(FileId, T)> {
         let mut searched = self.searched.0.borrow_mut();
         let mut can_find = |id: FileId| self.edited.contains(&id) || searched.entry(id).or_insert_with(|| NamesFromOutside::of(&parsed(self.db, id))).has(name, search);
-        let files: Vec<(FileId, &str)> = self.files_with(name).filter(|(id, _)| can_find(*id)).collect();
+        let is_code = |id: FileId| Places::of(self.db, self.live, id).is_code();
+        let files: Vec<(FileId, &str)> = self.files_with(name).filter(|(id, _)| can_find(*id) && is_code(*id)).collect();
         let found = files.into_iter().map(|(id, text)| (id, find(name, &parsed(self.db, id), text)));
         found.flat_map(|(id, users)| users.into_iter().map(move |user| (id, user))).collect()
     }

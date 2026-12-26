@@ -6,6 +6,10 @@
 //! caller's, while edits go on, and what comes of it goes into the open
 //! database: what stays the same stays known there, and the running program
 //! can keep its values.
+//!
+//! A compiled crate whose source changes goes live that way (`compiled`). The
+//! program starts again for that once, and the next change in the crate is one
+//! like any other.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +22,9 @@ use super::crates_built::CratesBuilt;
 use super::files::{self, Known, LiveTexts};
 use super::kept::{self, Seen};
 use super::load::{self, Before};
-use super::metadata::{CompiledPackage, Options};
+use super::metadata::{CompiledPackage, Metadata, Options};
+use super::once::listed;
+use super::scripts::Prepared;
 use super::sources::{Sources, db_text, wrong_in_syntax};
 use super::{OnStep, mistakes, prime};
 use crate::symbols::Compiled;
@@ -31,6 +37,10 @@ pub struct Question {
     skipper: Option<PathBuf>,
     /// The player that is known.
     player: Option<Stamp>,
+    /// What the project's build scripts wrote, where a crate goes live and the
+    /// program starts again with that. Whether the crate changes what they write is
+    /// another question: to build them takes longer than all else.
+    prepared: Option<Prepared>,
 }
 
 /// Cargo's answer.
@@ -42,7 +52,10 @@ pub struct NewCrates {
 
 impl Question {
     pub fn ask(&self, on_step: OnStep<'_>) -> Result<NewCrates, String> {
-        let built = CratesBuilt::make(&self.options, self.skipper.as_deref(), true, on_step)?;
+        let built: CratesBuilt = match &self.prepared {
+            Some(prepared) => CratesBuilt::make_with(&self.options, false, on_step, |metadata, player, _| Ok(prepared.clone().with_more_live(metadata, player)))?,
+            None => CratesBuilt::make(&self.options, self.skipper.as_deref(), true, on_step)?,
+        };
         let is_same: bool = Stamp::of(&built.player.program) == self.player;
         let read = || Compiled::read(&built.player.names).map_err(|why| format!("{}: {why}", built.player.names.display()));
         let compiled: Option<Compiled> = if is_same { None } else { Some(read()?) };
@@ -59,8 +72,15 @@ pub struct CratesState {
     others: Vec<PathBuf>,
     /// The player that the last answer gave.
     pub player: Option<Stamp>,
+    /// The packages that go live with the next answer (`going_live`).
+    going_live: Vec<String>,
+    /// See `Sources::lacks_scripts`.
+    lacks_scripts: bool,
     /// A file changed that the answer can depend on.
     may_differ: bool,
+    /// Such a file has the name of a crate that a program was read without. Whether it
+    /// is the program's takes half a second to say: all its files are read for that.
+    may_name_more: bool,
     /// Cargo is asked at this moment, and writes `Cargo.lock` itself.
     is_asked: bool,
     /// The last question had no answer. What was in `Cargo.lock` after it:
@@ -91,12 +111,23 @@ impl Sources {
         if !std::mem::take(&mut self.crates.may_differ) {
             return false;
         }
-        let have_changed: bool = !self.answers.still_holds() || [Some(self.player.note.as_path()), self.prepared.note()].into_iter().flatten().any(|note| !written::files_hold(note));
+        let has_other_player: bool = self.has_other_player();
+        self.crates.may_name_more &= has_other_player;
+        let have_changed: bool = has_other_player || self.prepared.note().is_some_and(|note| !written::files_hold(note));
         if !have_changed && self.crates.failed.take().is_some() {
             // Put back as it was.
             self.take_wrong(&self.manifest(), Vec::new());
         }
         have_changed
+    }
+
+    /// Whether what it has to say can be of more than build scripts and macros.
+    pub fn has_other_player(&self) -> bool {
+        !self.has_same_answer() || !written::files_hold(&self.player.note)
+    }
+
+    fn has_same_answer(&self) -> bool {
+        self.answers.still_holds() && (!self.crates.may_name_more || self.answers.crates.are_unnamed_still())
     }
 
     /// The same after `take_crates`, for what changed while cargo was asked.
@@ -108,7 +139,35 @@ impl Sources {
     /// `skipper`: see `skip_checks`.
     pub fn question(&mut self, skipper: Option<&Path>) -> Question {
         self.crates.is_asked = true;
-        Question { options: self.options.clone(), skipper: skipper.map(Path::to_path_buf), player: self.crates.player }
+        let options = Options { changed: self.metadata.changed(), ..self.options.clone() };
+        self.crates.going_live = self.changed_in_player();
+        if !self.crates.going_live.is_empty() {
+            let next: Vec<String> = Metadata::of(&self.answers.said, &options).map(|next| next.also_live).unwrap_or_default();
+            self.crates.going_live.retain(|name| next.contains(name));
+        }
+        let prepared: Option<Prepared> = (!self.crates.going_live.is_empty() && self.has_same_answer()).then(|| self.prepared.clone());
+        self.crates.lacks_scripts = prepared.is_some();
+        Question { options, skipper: skipper.map(Path::to_path_buf), player: self.crates.player, prepared }
+    }
+
+    /// Whether the last answer left it open whether build scripts have to be built
+    /// again. The next `question` asks that.
+    pub fn lacks_scripts(&self) -> bool {
+        self.crates.lacks_scripts
+    }
+
+    /// The packages that were compiled into the player, whose source changed since,
+    /// and which go live with the answer to the last `question`.
+    pub fn going_live(&self) -> &[String] {
+        &self.crates.going_live
+    }
+
+    /// Those whose source changed since they were compiled into the player.
+    fn changed_in_player(&self) -> Vec<String> {
+        let mut names: Vec<String> = written::changed_in(&self.player.note).iter().filter_map(|file| self.metadata.package_of(file)).collect();
+        names.sort();
+        names.dedup();
+        names
     }
 
     /// Takes cargo's answer in. Returns why the player is another one now, when
@@ -120,6 +179,7 @@ impl Sources {
         let NewCrates { built, compiled } = match answer {
             Ok(new) => new,
             Err(said) => {
+                self.crates.lacks_scripts = false;
                 self.crates.failed = Some(kept::see([self.metadata.workspace_root.join("Cargo.lock")]));
                 self.crates.looked_in = looked_in(&said);
                 self.take_wrong(&self.manifest(), mistakes::of_cargo(&said, &self.options.folder, &self.manifest()));
@@ -130,16 +190,33 @@ impl Sources {
         if built.answers.rust != self.answers.rust {
             return Err("it is built with another Rust now".into());
         }
+        let names: Vec<String> = std::mem::take(&mut self.crates.going_live);
+        let went_live: bool = !names.is_empty();
         let new_player: Option<String> = compiled.map(|compiled| {
             self.compiled = compiled;
-            why_new(&self.metadata.compiled, &built.metadata.compiled)
+            match went_live {
+                true => format!("you changed {}, and your next changes there will show at once", listed(&names)),
+                false => why_new(&self.metadata.compiled, &built.metadata.compiled),
+            }
         });
-        self.crates = CratesState::new(&built);
+        self.crates = CratesState { lacks_scripts: self.crates.lacks_scripts, may_name_more: self.crates.may_name_more, ..CratesState::new(&built) };
+        let is_same_answer: bool = (&built.answers.said, &built.answers.crates) == (&self.answers.said, &self.answers.crates);
+        let has_same_crates: bool = new_player.is_none() && is_same_answer && built.prepared.has_same_settings(&self.prepared);
         let known: Crates = self.crates_read();
         let before: Answers = std::mem::replace(&mut self.answers, built.answers);
-        (self.metadata, self.player, self.prepared) = (built.metadata, built.player, built.prepared);
+        (self.metadata, self.player) = (built.metadata, built.player);
         self.are_answers_new = true;
-        self.put_crates(&known, self.places_after(&before.crates))?;
+        if has_same_crates {
+            // All that is known of the project stays.
+            self.prepared.take_own(built.prepared);
+            self.take_written();
+        } else {
+            self.prepared = built.prepared;
+            // A crate that went live goes by others than it did, and then all code
+            // would be made a second time.
+            let places: Option<Vec<u32>> = if went_live { None } else { self.places_after(&before.crates) };
+            self.put_crates(&known, places)?;
+        }
         // Saved after the scripts had run for this answer. Only the old ones ran
         // for it since.
         let changed: Vec<PathBuf> = self.changed_for_scripts().collect();
@@ -189,17 +266,19 @@ impl Sources {
         let is_toml_or_rust = || matches!(path.extension().and_then(|it| it.to_str()), None | Some("rs" | "toml" | "lock"));
         // Git and editors write into theirs all the time.
         let is_in_hidden = || path.strip_prefix(&self.metadata.workspace_root).unwrap_or(path).iter().filter_map(|part| part.to_str()).any(|part| part.starts_with('.') && part != ".cargo");
+        let may_name_more: bool = self.answers.crates.may_be_named_in(path);
         let counts: bool = match &self.crates.failed {
             _ if name == "Cargo.lock" && self.crates.is_asked => false,
             Some(lock) if name == "Cargo.lock" => kept::changed(lock).is_some(),
             // Whatever cargo missed can be there now: a crate's folder too.
             Some(_) => is_toml_or_rust() && !is_in_hidden(),
-            None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)) || self.answers.crates.may_be_named_in(path),
+            None => matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "rust-toolchain.toml" | "rust-toolchain") || path.parent().is_some_and(|folder| folder.ends_with(".cargo")) || self.crates.named.contains(&files::key(path)) || may_name_more,
         };
         if name.starts_with("rust-toolchain") {
             tools::forget_rustc();
         }
         self.crates.may_differ |= counts;
+        self.crates.may_name_more |= may_name_more;
     }
 
     /// The folders in which something can change that `note_for_crates` waits

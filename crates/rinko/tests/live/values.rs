@@ -101,6 +101,24 @@ fn a_struct_in_a_list_gets_a_field_and_the_game_goes_on() {
     assert!(number_in(&live.until_printed("points =")) > score);
 }
 
+/// Red when the crate that holds the program's values takes no new ones once its
+/// own source is live: each struct with a new field starts the program again.
+#[test]
+fn a_window_that_went_live_keeps_the_values_of_a_changed_struct() {
+    let name: &str = "live-window-changes";
+    let window: PathBuf = folder_of("live-window-of-its-own");
+    forget_players(name);
+    let mut live = Live::start_with(name, GAME, &with_window_in("live-window-of-its-own"));
+    live.until_printed("score =");
+    let text: String = std::fs::read_to_string(window.join("src/lib.rs")).unwrap();
+    write(&window.join("src/lib.rs"), &text.replace("from_millis(5)", "from_millis(6)"));
+    live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { why, .. } if why.starts_with("you changed `window`")));
+    let before: u32 = number_in(&live.until_printed("score ="));
+    let news = live.edit_all(&[("    health: i32,", "    health: i32,\n    armor: u8,"), ("health }", "health, ..Enemy::default() }"), ("score = {} {}", "score = {} armed {}")]);
+    assert!(matches!(news, News::Changed { .. }), "{news:?}");
+    assert!(number_in(&live.until_printed("armed bat of 2")) > before);
+}
+
 /// A new name for a type, saved halfway: the old one is gone from the source,
 /// and code still uses it.
 #[test]

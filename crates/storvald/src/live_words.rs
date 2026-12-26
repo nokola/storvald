@@ -2,7 +2,7 @@
 //! person has to know in a box in the middle, with how to run it, or
 //! over the program's lower edge while it runs. The rest stands beside the tools.
 
-use rinko_talk::BUILDS_THE_CRATES;
+use rinko_talk::{BUILDS_SCRIPTS, BUILDS_THE_CRATES};
 use turbodot::inside::GuestPlace;
 
 use crate::live_run::{Built, Said, Stage, step_in_words};
@@ -112,7 +112,9 @@ pub fn built_ahead(built: Option<Built>) -> String {
 fn what_waits(said: &Said) -> String {
     match &said.changes_wait {
         _ if said.is_behind => "App is not responding. Changes will show once app responds".to_string(),
+        Some(_) if let Some(crates) = listed(&said.goes_live) => format!("App will restart once, so that changes in {crates} show at once"),
         Some(step) if step == BUILDS_THE_CRATES => step_in_words(step),
+        Some(step) if step == BUILDS_SCRIPTS => "What `build.rs` makes of your change will show in a moment".to_string(),
         Some(_) => "Your changes will show in a moment".to_string(),
         None => String::new(),
     }
@@ -192,6 +194,8 @@ mod tests {
         };
         let step = |step: &str| Said { changes_wait: Some(step.to_string()), ..at(Stage::Runs) };
         assert_eq!([waits(at(Stage::Runs)), waits(step("reading your app's source")), waits(step(BUILDS_THE_CRATES))], ["", "Your changes will show in a moment", "Building the crates your app uses…"]);
+        assert_eq!(waits(step(BUILDS_SCRIPTS)), "What `build.rs` makes of your change will show in a moment");
+        assert_eq!(waits(Said { goes_live: vec!["gogo-ui".to_string()], ..step(BUILDS_THE_CRATES) }), "App will restart once, so that changes in `gogo-ui` show at once");
         assert_eq!(waits(Said { is_behind: true, ..step(BUILDS_THE_CRATES) }), "App is not responding. Changes will show once app responds");
     }
 

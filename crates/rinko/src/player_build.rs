@@ -102,6 +102,12 @@ impl PlayerBuilt {
     }
 }
 
+/// The source files of the player in this folder that changed since it was built.
+/// None where no player ever was.
+pub fn changed_since(folder: &Path) -> Vec<PathBuf> {
+    written::changed_in(&folder.join(NOTE))
+}
+
 /// The player's name in cargo. Another one for each player: cargo puts the
 /// finished programs of all of them into one folder, by their names.
 fn name_of(plan: &PlayerPlan) -> String {
@@ -153,7 +159,7 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
         return Ok(built);
     }
     // A build that ends halfway must not be taken for this one.
-    _ = fs::remove_file(&built.note);
+    written::let_lapse(&built.note).map_err(|why| format!("can't write `{}`: {why}", built.note.display()))?;
     let started: SystemTime = SystemTime::now();
     let step_started: Instant = Instant::now();
     // An error: it is built, as if there were none.

@@ -113,6 +113,7 @@ fn live_code_calls_the_c_code_of_a_compiled_crate() {
     let main: String = MAIN.replace("    0.0\n", "    f64::from(counts::up(1))\n");
     let dependencies: &str = "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]\n";
     let manifest: String = package("counts") + CC;
+    forget_players("live-c-code");
     let project = Saved::start_with("live-c-code", &main, dependencies, &[("counts/Cargo.toml", &manifest), ("counts/build.rs", COMPILES_CODE), ("counts/src/counts.c", CODE), ("counts/src/lib.rs", COUNTS)]);
     project.live.until_printed("says = 2");
     project.replace("src/main.rs", "counts::up(1)", "counts::counts_twice(10)");
@@ -120,8 +121,12 @@ fn live_code_calls_the_c_code_of_a_compiled_crate() {
 
     project.replace("counts/src/counts.c", "from * 2", "from * 3");
     let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. }));
-    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why.starts_with("you changed `counts`")), "{news:?}");
     project.live.until_printed("says = 30");
+
+    // It is live now, with its C code.
+    project.replace("counts/src/counts.c", "from * 3", "from * 4");
+    project.until_shown("says = 40");
 }
 
 /// Red when the program can't call it, when its library and its `main` count for

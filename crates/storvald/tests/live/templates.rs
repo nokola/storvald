@@ -349,13 +349,15 @@ fn copy_of(from: &Path, name: &str) -> PathBuf {
 
 /// Writes each file that differs, and leaves the rest as it is. Not
 /// `std::fs::copy`: on Windows the new file gets the old one's time, and a build
-/// script that ran since then is not run for it.
+/// script that ran since then is not run for it. Without what cargo built there.
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the folder can be made");
     for entry in std::fs::read_dir(from).expect("the template is there").flatten() {
         let (from, to): (PathBuf, PathBuf) = (entry.path(), to.join(entry.file_name()));
         if from.is_dir() {
-            copy(&from, &to);
+            if entry.file_name() != "target" {
+                copy(&from, &to);
+            }
             continue;
         }
         let bytes: Vec<u8> = std::fs::read(&from).expect("the file can be read");
@@ -608,6 +610,20 @@ fn storvald_folder() -> PathBuf {
     folder
 }
 
+/// A copy of Storvald's crate and of all of this repository that it uses, so that a
+/// test can save in each of them. Returns the folder of Storvald's crate.
+fn storvald_with_its_crates() -> PathBuf {
+    const CRATES: [&str; 9] = ["gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko", "rinko-player", "rinko-talk", "storvald", "turbodot"];
+    let folders: [PathBuf; 9] = CRATES.map(|name| copy_of(&Path::new("crates").join(name), &format!("repository-crates/crates/{name}")));
+    let folder: &Path = folders[0].ancestors().nth(2).expect("the copy's folder");
+    let whole: String = std::fs::read_to_string(Path::new(REPOSITORY).join("Cargo.toml")).expect("the file is there");
+    let members: String = format!("members = {:?}", CRATES.map(|name| format!("crates/{name}")));
+    let lines: Vec<&str> = whole.lines().filter(|line| !line.starts_with("default-members")).map(|line| if line.starts_with("members") { members.as_str() } else { line }).collect();
+    std::fs::write(folder.join("Cargo.toml"), lines.join("\n")).expect("the file can be written");
+    std::fs::copy(Path::new(REPOSITORY).join("Cargo.lock"), folder.join("Cargo.lock")).expect("the file can be copied");
+    folder.join("crates/storvald")
+}
+
 /// Storvald live in Storvald, with a project open in it. The folders of all it
 /// works with are the test's.
 struct OwnStorvald {
@@ -622,14 +638,16 @@ struct OwnStorvald {
 
 impl OwnStorvald {
     fn run() -> OwnStorvald {
-        OwnStorvald::run_in(storvald_folder())
-    }
-
-    /// Runs the Storvald whose crate is in this folder.
-    fn run_in(folder: PathBuf) -> OwnStorvald {
-        let place: PathBuf = std::path::absolute(Path::new(env!("CARGO_TARGET_TMPDIR")).join("live_storvald")).expect("it is a path");
+        let folder: PathBuf = storvald_folder();
         // As cargo, which its Rinko asks for the place.
         let target: PathBuf = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| folder.join("target"), PathBuf::from);
+        OwnStorvald::run_in(folder, &target)
+    }
+
+    /// Runs the Storvald whose crate is in this folder. `target`: where cargo builds
+    /// it.
+    fn run_in(folder: PathBuf, target: &Path) -> OwnStorvald {
+        let place: PathBuf = std::path::absolute(Path::new(env!("CARGO_TARGET_TMPDIR")).join("live_storvald")).expect("it is a path");
         let (data, project, claude, programs): (PathBuf, PathBuf, PathBuf, PathBuf) = (target.join("rinko/player/storvald/data"), place.join("Moon"), place.join("claude"), place.join("programs"));
         // Of the last run of this test.
         for old in [&data, &place] {
@@ -688,6 +706,40 @@ fn storvald_itself_changes_while_it_runs() {
     live.wait(TIME_TO_CHANGE, |live| live.lines().iter().any(|line| line.starts_with("the hooks hear the input on ")));
     let picture: Picture = live.wait(TIME_TO_CHANGE, |_| true);
     picture.save_png(&Path::new(REPOSITORY).join("target/pictures/live_storvald.png")).expect("the picture is saved");
+    own.check_folders();
+}
+
+/// A save in a crate that cargo compiled for Storvald. It starts again once for that,
+/// with the same project open, and shows the next save there while it runs.
+///
+/// Red when it comes back without its files, or starts again for each save.
+#[test]
+#[ignore = "needs a GPU adapter, a built Rinko, and minutes at its first run"]
+fn storvald_itself_shows_saves_in_gogo() {
+    const ACCESS: &str = "../gogo-ui/src/access.rs";
+    let folder: PathBuf = storvald_with_its_crates();
+    let target: PathBuf = folder.ancestors().nth(2).expect("the copy's folder").join("target");
+    // Then cargo compiles all crates at the start, also after an earlier run of this
+    // test, which saved in one.
+    let _ = std::fs::remove_dir_all(target.join("rinko/player"));
+    let mut own: OwnStorvald = OwnStorvald::run_in(folder, &target);
+    let live: &mut LiveTemplate = &mut own.live;
+    live.ask_until("page", "Moon");
+
+    let saved: Instant = Instant::now();
+    live.edit(ACCESS, "\"{:indent$}{:?}\", \"\", node.role", "\"{:indent$}a {:?}\", \"\", node.role");
+    while !live.ask("page newApp").is_ok_and(|answer| answer.contains("a Button")) {
+        assert!(saved.elapsed() < TIME_TO_START, "{}", live.said());
+    }
+    println!("storvald: the first save in gogo-ui shows after {:.1} s", saved.elapsed().as_secs_f32());
+    assert!(live.started_again().is_some_and(|restarted| restarted.why.contains("`gogo-ui`")), "{}", live.said());
+    live.ask_until("page", "Moon");
+
+    let saved: Instant = Instant::now();
+    live.edit(ACCESS, "{:indent$}a {:?}", "{:indent$}the {:?}");
+    live.ask_until("page newApp", "the Button");
+    println!("storvald: the next one shows after {} ms", saved.elapsed().as_millis());
+    assert_eq!(live.started_again(), None, "it goes on");
     own.check_folders();
 }
 

@@ -69,6 +69,11 @@ static HAS_NEWS: AtomicBool = AtomicBool::new(false);
 /// not start it.
 static PROJECT_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
+/// Notes it, the first time: the project's code may go to work in another one.
+fn note_project_folder() {
+    PROJECT_FOLDER.get_or_init(|| std::env::current_dir().unwrap_or_default());
+}
+
 pub(crate) fn project_folder() -> &'static Path {
     PROJECT_FOLDER.get().map_or(Path::new(""), PathBuf::as_path)
 }
@@ -94,8 +99,7 @@ pub(crate) fn place_in(folder: &Path, file: &str) -> Option<String> {
 /// returns an error the next time: to show it again Rinko starts the program
 /// again.
 pub fn run() -> ! {
-    // Now: the project's code may go to work in another one.
-    let _ = PROJECT_FOLDER.set(std::env::current_dir().unwrap_or_default());
+    note_project_folder();
     let code: i32 = match rinko_player::connect() {
         Some(player) => player.serve(),
         // A live program that starts itself again starts this one.
@@ -142,6 +146,8 @@ pub fn start_live(options: StartOptions, program: Program<LiveApp>, functions: f
 /// not the program.
 fn hear_rinko(waker: &Waker) {
     let Some(player) = rinko_player::connect() else { return };
+    // Nobody calls `run` where TurboDot itself is live.
+    note_project_folder();
     let waker: Waker = waker.clone();
     code_state::let_code_run();
     code_state::wake_with(waker.clone());

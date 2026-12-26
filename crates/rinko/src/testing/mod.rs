@@ -18,7 +18,7 @@ use rinko_talk::Panic;
 
 use crate::memory;
 use crate::player;
-use crate::project::{MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject, cargo_args_of};
+use crate::project::{Changed, MistakeKind, Opening, Options, Test, TestCode, TestUpdate, TestedProject, cargo_args_of};
 use crate::refusal::or_fault;
 use crate::session::{CANT_READ, TIME_TO_REST};
 use crate::watch::{Gathered, Watch};
@@ -75,7 +75,10 @@ pub fn run(mut settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn
     // An editor's texts, which the disk has not.
     let mut unsaved: Vec<(PathBuf, String)> = Vec::new();
     let mut cargo_args: Vec<String> = cargo_args_of(&settings.options.folder);
+    // At the start: nobody compiles for the tests later, as a session does.
+    let mut changed: Changed = Changed::IsCompiled;
     loop {
+        settings.options.changed = changed;
         // `default-features` may have changed.
         let now: Vec<String> = cargo_args_of(&settings.options.folder);
         if now != cargo_args {
@@ -87,6 +90,7 @@ pub fn run(mut settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn
             Ok(project) => project,
             // It was open before: the next save can fix it.
             Err(why) if watch.is_some() => {
+                changed = settings.options.changed.clone();
                 on_news(News::Failed(why));
                 match hears_of_save(&waiting) {
                     true => continue,
@@ -95,6 +99,8 @@ pub fn run(mut settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn
             }
             Err(why) => return Err(why),
         };
+        // From now on a save has one of them go live.
+        changed = project.changed();
         if watch.is_none() && !settings.runs_once {
             let events: Sender<Event> = events.clone();
             watch = Some(Watch::new(move |path| _ = events.send(Event::File(path)))?);

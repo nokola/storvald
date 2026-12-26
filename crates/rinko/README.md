@@ -42,14 +42,16 @@ When your program ends, `rinko run` ends too, with the same exit code.
   compiled = ["my-physics"]
   ```
 
+  Your first save in such a crate starts your program again. From then on it is live like the others. Three minutes after your last save there, Rinko compiles it again in the background, for your next start.
+
   `default-features = false` there leaves your program's default features out while it runs live, and in its tests.
-- **It takes 1 to 4 GB of memory** while your program runs.
+- **It takes 1 to 5 GB of memory** while your program runs.
 
 The other crates are built once for all your projects, in one folder: `rinko --help` says where it is and how large. Rinko deletes what no project used for 30 days, and you can delete the folder at any time. `RINKO_BUILD` names another one; on Windows, give it a short path.
 
 ## `rinko build [folder]`
 
-Builds the crates your project uses ahead of the first start: it lets other programs go first, and runs none of your own code.
+Builds the crates your project uses ahead of the next start: it lets other programs go first, and runs none of your own code.
 
 ## `rinko test [folder] [part of a name]`
 

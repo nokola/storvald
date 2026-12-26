@@ -10,6 +10,7 @@ use rinko_talk::BUILDS_THE_CRATES;
 use serde_json::Value;
 
 use super::answers::Answers;
+use super::compiled::Changed;
 use super::crates::Crates;
 use super::metadata::{self, CargoSaid, Metadata, Options};
 use super::scripts::{self, Prepared};
@@ -51,6 +52,7 @@ pub fn build_ahead(options: &Options, skipper: &Path, on_step: OnStep<'_>) -> Re
         }
     };
     let prepare = |metadata: &Metadata, player: &PlayerBuilt, build_folder: &BuildFolder<'_>| scripts::build_ahead(metadata, options, skipper, player, build_folder);
+    let options = &Options { changed: Changed::IsCompiled, ..options.clone() };
     let CratesBuilt { answers, are_answers_new, metadata, .. } = CratesBuilt::make_with(options, true, &on_step, prepare)?;
     if are_answers_new { answers.keep(&metadata.rinko_folder(), options) } else { Ok(()) }
 }
@@ -93,7 +95,7 @@ impl CratesBuilt {
 
 impl<P> CratesBuilt<P> {
     /// `keeps_lock`: see `ask_and_keep_lock`. `prepare`: comes after the player.
-    fn make_with(options: &Options, keeps_lock: bool, on_step: OnStep<'_>, prepare: impl FnOnce(&Metadata, &PlayerBuilt, &BuildFolder<'_>) -> Result<P, String>) -> Result<CratesBuilt<P>, String> {
+    pub fn make_with(options: &Options, keeps_lock: bool, on_step: OnStep<'_>, prepare: impl FnOnce(&Metadata, &PlayerBuilt, &BuildFolder<'_>) -> Result<P, String>) -> Result<CratesBuilt<P>, String> {
         on_step(Opening::Step(CHECKS_THE_CRATES));
         let started: SystemTime = SystemTime::now();
         let rust: String = tools::rustc_version(&options.folder)?;

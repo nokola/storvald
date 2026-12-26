@@ -12,6 +12,7 @@ pub fn show(news: News) {
         News::ChangesWait(Some(step)) if step == READS_LEFT_OUT => eprintln!("rinko: {step}. Your change shows after that"),
         News::ChangesWait(Some(_)) => {}
         News::ChangesWait(None) => eprintln!("rinko has read your app: every change shows from now on"),
+        News::GoesLive(crates) => eprintln!("rinko: your app will restart once, so that changes in {} show at once", listed(&crates)),
         News::IsBehind(true) => eprintln!("rinko: your app is not responding. Changes will show once your app responds"),
         News::IsBehind(false) => eprintln!("rinko: your app responds again and has your changes"),
         News::Changed { functions, milliseconds } => eprintln!("rinko changed {functions} functions in {milliseconds:.1} ms"),

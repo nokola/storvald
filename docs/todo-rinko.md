@@ -1186,6 +1186,25 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        more); or, Claude's recommendation, keep them live and compile them quietly
        meanwhile, for the Run after that.
        DECIDED 2026-12-25 (the user): "keep it live and compile quietly in the background".
+       BUILT 2026-12-26 (w3), `project/compiled.rs` and `session/quiet_compile.rs`. Storvald
+       in Storvald on a busy PC: the first save in `gogo-ui` shows after 44 to 50 s, with one
+       restart (130 to 170 before), each later one after 0.4 s without. The next **Run**
+       takes changes after 79 s while they are live, after 33 s once compiled again. 4.3 to
+       4.8 GB of memory, 5.6 at most (2.6 to 3.5 today). In the full test run.
+       - DECIDED by Claude: the quiet compile starts 3 minutes after the last save there,
+         and makes way for every other build. When it fails nobody is told: the crates stay
+         live, and their mistakes show in the pane anyway.
+       - A crate with `asm!` or `linkme` in its source is compiled as before.
+       - For the user to read, the pane's new texts: "App will restart once, so that changes
+         in `gogo-ui` show at once"; "What `build.rs` makes of your change will show in a
+         moment"; "App restarted because you changed `gogo-ui`, and your next changes there
+         will show at once."
+       - Found by Claude before it went in: after that restart the live Storvald looked for
+         its data in another folder, so its projects and settings were gone. FIXED:
+         `turbodot::live_data_dir` is one folder for both. Red without it:
+         `templates::storvald_itself_shows_saves_in_gogo`.
+       - LATER: the first save in half the time. Nearly all of it is code made again for
+         functions whose compiled code could stay.
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,

@@ -226,6 +226,34 @@ pub fn live_data_dir() -> Option<PathBuf> {
     if !cfg!(feature = "live") {
         return None;
     }
-    // Rinko's folder for this package's program, which it never empties.
-    Some(std::env::current_exe().ok()?.parent()?.join("data"))
+    live_data_dir_of(&std::env::current_exe().ok()?)
+}
+
+/// `live_data_dir` of the program in this file: `target/rinko/player/<package>/…`,
+/// or `target/rinko/player-without-live/<package>/…` while crates that are compiled
+/// otherwise run live too.
+///
+/// Needed because a save in such a crate starts the program again from the other
+/// folder. Its data has to be there still. Rinko never empties the first folder.
+#[cfg(not(target_os = "android"))]
+fn live_data_dir_of(program: &std::path::Path) -> Option<PathBuf> {
+    let folder: &std::path::Path = program.parent()?;
+    Some(folder.parent()?.with_file_name("player").join(folder.file_name()?).join("data"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Red when a program that runs live comes back without its files because a save
+    /// has Rinko start it from its other folder.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_live_program_has_one_data_folder() {
+        let rinko: PathBuf = ["app", "target", "rinko"].iter().collect();
+        let data: PathBuf = rinko.join("player").join("moon").join("data");
+        for folder in ["player", "player-without-live"] {
+            assert_eq!(live_data_dir_of(&rinko.join(folder).join("moon").join("moon.exe")), Some(data.clone()));
+        }
+    }
 }

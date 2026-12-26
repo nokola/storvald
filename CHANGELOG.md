@@ -4,6 +4,8 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.3
 
+- **Run live** shows each save in a `compiled` crate at once too, instead of having
+  cargo build the crate again each time. Your first save there restarts your app once.
 - **Run live** says so when a macro outside of functions is not there, as with
   `#[derive(Serialize)]` before its `use`, or has no rule for what you give it. The
   text of a `compile_error!` there is told too.

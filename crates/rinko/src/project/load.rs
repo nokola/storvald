@@ -334,11 +334,11 @@ impl Source<'_> {
         let crates: Vec<Crate> = (0..self.crates.all.len()).map(find).collect();
         let mut found = Found { programs: self.crates.programs.iter().map(|at| crates[*at as usize]).collect(), live: Vec::new(), takers: Vec::new(), crates };
         for ((one, &krate), &is_live) in self.crates.all.iter().zip(&found.crates).zip(&self.is_live) {
-            match self.metadata.convert_of(&one.folder()) {
-                _ if is_live => found.live.push(krate),
-                Some(convert) => found.takers.push(Taker { krate, convert: convert.to_string() }),
-                None => {}
+            if is_live {
+                found.live.push(krate);
             }
+            // One that went live holds the program's values too.
+            found.takers.extend(self.metadata.convert_of(&one.folder()).map(|convert| Taker { krate, convert: convert.to_string() }));
         }
         found
     }

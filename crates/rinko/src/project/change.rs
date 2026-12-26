@@ -33,7 +33,7 @@ use parts::{Part, derived, functions_of_derive, has_global_items, has_known_attr
 
 pub use imports::{Taken, has_star, paths_with_star, taken};
 pub use outside::{NamesFromOutside, SearchFor};
-pub use parts::{Block, Parts, has_macro, names_outside, plain};
+pub use parts::{Block, Parts, has_macro, names_file_in_macro, names_outside, plain};
 pub use users::{User, aliases_of, users_of, users_of_static, users_of_type};
 
 /// A file in short: enough to tell what an edit changed. White space and

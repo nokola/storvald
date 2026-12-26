@@ -118,8 +118,9 @@ background = "#0A0D18"
 web = "../../website"
 
 # Storvald runs live too (`crates/rinko`): its own code changes while it runs,
-# and rustc builds the crates beside it, as it does for other projects. It has
-# no Rinko in it then, and uses the one that runs it.
+# and rustc builds the crates beside it, as it does for other projects, up to the
+# first save in one of them. It has no Rinko in it then, and uses the one that runs
+# it.
 [package.metadata.rinko]
 default-features = false
 compiled = ["turbodot", "gogo-edit", "gogo-text", "gogo-ui", "gogo-wgpu", "rinko-player", "rinko-talk"]

@@ -100,6 +100,9 @@ pub struct Said {
     /// What Rinko is at while the program runs already, with the code it had
     /// when it ran last: a change waits until that is done. `None`: it goes in.
     pub changes_wait: Option<String>,
+    /// Compiled crates that a save turns live meanwhile: the program starts again
+    /// for that once.
+    pub goes_live: Vec<String>,
     /// The program got a change a while ago, and has not put it in: it stands
     /// still.
     pub is_behind: bool,
@@ -133,7 +136,7 @@ pub struct Said {
 
 impl Default for Said {
     fn default() -> Said {
-        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, is_behind: false, is_outdated: false, change_ms: None, started_again: None, shows_at_next_start: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), answer: None, version: 0, answer_count: 0 }
+        Said { stage: Stage::Prepares(String::new()), built: None, build_log: VecDeque::new(), has_run: false, runs_since: None, is_stopped: false, needs_rust: false, changes_wait: None, goes_live: Vec::new(), is_behind: false, is_outdated: false, change_ms: None, started_again: None, shows_at_next_start: Vec::new(), mistakes: Vec::new(), is_held: false, panic: None, trouble: None, lines: VecDeque::new(), answer: None, version: 0, answer_count: 0 }
     }
 }
 
@@ -151,6 +154,7 @@ impl Heard for Said {
             News::Started { .. } => self.program_starts(),
             News::StartsAgain { changed, why } => {
                 self.program_starts();
+                self.goes_live.clear();
                 self.started_again = Some(StartedAgain { changed, why });
             }
             News::Changed { milliseconds, .. } => {
@@ -165,7 +169,9 @@ impl Heard for Said {
                 self.change_ms = Some(milliseconds);
             }
             News::ShowsAtNextStart(names) => self.shows_at_next_start = names,
-            News::ChangesWait(step) => self.changes_wait = step,
+            News::ChangesWait(Some(step)) => self.changes_wait = Some(step),
+            News::ChangesWait(None) => (self.changes_wait, self.goes_live) = (None, Vec::new()),
+            News::GoesLive(crates) => self.goes_live = crates,
             News::IsBehind(is_behind) => self.is_behind = is_behind,
             // What is still wrong is said again after it.
             News::Mistakes { mistakes, is_held } => (self.mistakes, self.is_held, self.trouble) = (mistakes, is_held, None),
@@ -552,8 +558,12 @@ mod tests {
         // The program runs all the time.
         let mut waits: Said = said(&[r#"{"started":{"seconds":0.4}}"#, r#"{"changes_wait":"reading your app's source"}"#]);
         assert_eq!((&waits.stage, waits.changes_wait.as_deref()), (&Stage::Runs, Some("reading your app's source")));
+        waits.take(r#"{"goes_live":["gogo-ui"]}"#);
+        assert_eq!(waits.goes_live, ["gogo-ui"]);
         waits.take(r#"{"changes_wait":null}"#);
-        assert_eq!((waits.stage, waits.changes_wait), (Stage::Runs, None));
+        assert_eq!((waits.stage, waits.changes_wait, waits.goes_live), (Stage::Runs, None, Vec::new()));
+        let started: Said = said(&[r#"{"goes_live":["gogo-ui"]}"#, r#"{"starts_again":{"changed":[],"why":"you changed `gogo-ui`"}}"#]);
+        assert!(started.goes_live.is_empty() && started.started_again.is_some());
         let answered: Said = said(&[r#"{"answered":{"is_done":true,"number":7,"text":"ui/a.gogo:1 View"}}"#]);
         assert_eq!((answered.answer, answered.answer_count), (Some(Answer { number: 7, text: "ui/a.gogo:1 View".to_string(), is_done: true }), 1));
         assert!(said(&[r#"{"changed":{"functions":1,"milliseconds":3.2}}"#, r#"{"is_behind":true}"#]).is_behind);

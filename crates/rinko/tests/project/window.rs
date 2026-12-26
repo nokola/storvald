@@ -74,8 +74,13 @@ fn convert_held(name: &str, old: Layout, new: Layout, convert: &mut dyn FnMut(*m
 
 /// The line for the `Cargo.toml` of a program with a window. Writes the crate too.
 pub fn with_window() -> String {
+    with_window_in("live-window")
+}
+
+/// The same with the crate in `folder_of(name)`, for a test that changes it.
+pub fn with_window_in(name: &str) -> String {
     let player: String = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rinko-player").display().to_string();
     let window: String = manifest("window", &format!("rinko-player = {{ path = '{player}' }}\n\n[package.metadata.rinko]\nrun = \"run\"\nconvert = \"convert\"\n"));
-    write_all(&folder_of("live-window"), &[("Cargo.toml", &window), ("src/lib.rs", WINDOW), ("src/memory.rs", include_str!("../live/memory.rs"))]);
-    "window = { path = \"../live-window\" }\n".to_string()
+    write_all(&folder_of(name), &[("Cargo.toml", &window), ("src/lib.rs", WINDOW), ("src/memory.rs", include_str!("../live/memory.rs"))]);
+    format!("window = {{ path = \"../{name}\" }}\n")
 }

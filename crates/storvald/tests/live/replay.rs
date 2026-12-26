@@ -34,8 +34,8 @@ const SAVES_OF_ONE_FILE: usize = 3;
 
 /// The source of Storvald. Only commits that change some of it count.
 const STORVALD: [&str; 2] = ["crates/storvald/src/", "crates/storvald/ui/"];
-/// The source of the crates that it uses. rustc compiles them, and the program
-/// starts again.
+/// The source of the crates that it uses, which rustc compiles. After the first save in
+/// one the program starts again, and has that one live from then on.
 const COMPILED: [&str; 7] = ["crates/gogo-edit/src/", "crates/gogo-text/src/", "crates/gogo-ui/src/", "crates/gogo-wgpu/src/", "crates/rinko-player/src/", "crates/rinko-talk/src/", "crates/turbodot/src/"];
 
 fn is_in(path: &str, folders: &[&str]) -> bool {
@@ -136,9 +136,10 @@ struct Replay {
 impl Replay {
     fn start(folder: PathBuf) -> Replay {
         let begun: Instant = Instant::now();
+        let target: PathBuf = folder.with_file_name("build");
         // SAFETY: as in `LiveTemplate::start`.
-        unsafe { std::env::set_var("CARGO_TARGET_DIR", folder.with_file_name("build")) };
-        let own: OwnStorvald = OwnStorvald::run_in(folder.join("crates/storvald"));
+        unsafe { std::env::set_var("CARGO_TARGET_DIR", &target) };
+        let own: OwnStorvald = OwnStorvald::run_in(folder.join("crates/storvald"), &target);
         let mut replay = Replay { own, folder, heard: Instant::now(), version: 0, message_count: 0, save_count: 0, took: Vec::new(), restarts: Default::default(), has_compiled: false, memory_mb: 0, panic: None, fault: None, wrong: Vec::new() };
         println!("replay: runs after {:.0} s", begun.elapsed().as_secs_f32());
         replay.open_chat();

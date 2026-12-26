@@ -15,6 +15,7 @@ mod left_out;
 mod not_shown;
 mod printed;
 mod program;
+mod quiet_compile;
 mod reading;
 mod show;
 #[cfg(test)]
@@ -43,6 +44,7 @@ pub use rinko_talk::run::{Answer, Ask, News, Question};
 pub use show::show;
 
 use printed::Printed;
+use quiet_compile::QuietCompile;
 
 /// `runs`: a program runs already, with the code it had before.
 fn news_of(opening: Opening<'_>, runs: bool) -> News {
@@ -106,6 +108,11 @@ pub struct Settings {
     /// Whether the program runs as cargo builds it, and no save changes it
     /// (`as_built`).
     pub runs_as_built: bool,
+    /// The source of a compiled crate changed, and the crate is live since. When
+    /// nobody has changed one for this time, it is compiled again for the next
+    /// start (`quiet_compile`). `None`: a `rinko build` does that. The `skipper` has
+    /// to call `program::start` for it.
+    pub compiles_after: Option<Duration>,
 }
 
 /// How long the program may take to save what its user made and end, before the next
@@ -170,7 +177,7 @@ pub fn run(settings: Settings, asks: Option<Receiver<Ask>>, on_news: impl Fn(New
         let events: Sender<Event> = events.clone();
         std::thread::spawn(move || asks.into_iter().all(|ask| events.send(Event::Ask(ask.into())).is_ok()));
     }
-    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, player: None, ended_with: None, printed: Printed::default(), player_count: 0, untaken: None, not_shown: NotShown::default(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
+    let mut session = Session { project: None, settings, events, on_news, door, started, last: None, starts_over: false, is_read_behind: false, why_anew: None, is_asking: false, asks_again: false, is_reading_left_out: false, waits_for_left_out: false, echoes: Vec::new(), questions: Vec::new(), panics: 0, texts: Vec::new(), is_kept: true, is_tidied: false, quiet_compile: QuietCompile::default(), player: None, ended_with: None, printed: Printed::default(), player_count: 0, untaken: None, not_shown: NotShown::default(), has_mistakes: false, after_panic: AfterPanic::NoPanic, program_texts: BTreeMap::new() };
     let texts: Option<LiveTexts> = session.start_last();
     session.read_project(texts);
     let code: Result<i32, String> = session.serve(&waiting);
@@ -237,6 +244,7 @@ struct Session<N> {
     is_kept: bool,
     /// Whether this session has looked after the build folder.
     is_tidied: bool,
+    quiet_compile: QuietCompile,
     player: Option<Player>,
     /// The program ended by itself with this code, and no other has started
     /// since.
@@ -283,7 +291,8 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         let to_rest: Option<Duration> = (!self.is_kept || !self.is_tidied || self.has_left_out_to_read()).then_some(TIME_TO_REST);
         let untaken: Option<&mut Untaken> = self.untaken.as_mut().filter(|untaken| !untaken.is_told);
         let to_take: Option<Duration> = untaken.as_ref().map(|untaken| TIME_TO_TAKE.saturating_sub(untaken.since.elapsed()));
-        let Some(longest) = to_take.into_iter().chain(to_rest).min() else { return Ok(Some(waiting.recv()?)) };
+        let to_compile: Option<Duration> = self.quiet_compile.goes_on_in();
+        let Some(longest) = to_take.into_iter().chain(to_rest).chain(to_compile).min() else { return Ok(Some(waiting.recv()?)) };
         match waiting.recv_timeout(longest) {
             Ok(event) => return Ok(Some(event)),
             Err(RecvTimeoutError::Timeout) => {}
@@ -294,6 +303,7 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 untaken.is_told = true;
                 (self.on_news)(News::IsBehind(true));
             }
+            None if to_compile == Some(longest) => self.quiet_compile.go_on(&self.settings),
             None => {
                 self.keep();
                 self.tidy();
@@ -450,10 +460,20 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
         }
         let has_other_crates: bool = project.has_other_crates();
         let has_edits: bool = project.has_edits();
+        if has_edits && project.has_changed_crate_with(paths) {
+            self.compile_later();
+        }
         if has_other_crates {
             self.ask_cargo();
         }
         has_edits
+    }
+
+    /// Ends the quiet compile, and has it start when nobody changed such a crate for
+    /// a while.
+    fn compile_later(&mut self) {
+        let has_any: bool = self.project.as_ref().is_some_and(|opened| opened.project.has_changed_crates());
+        self.quiet_compile.put_off(self.settings.compiles_after.filter(|_| has_any));
     }
 
     /// Sends the program what changed, and tells what is wrong.

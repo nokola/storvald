@@ -35,6 +35,18 @@ pub fn files_hold(note: &Path) -> bool {
     fs::read_to_string(note).is_ok_and(|text| have_same_times(&text))
 }
 
+/// Has the note hold for nothing any more. `changed_in` finds what it did before.
+pub fn let_lapse(note: &Path) -> io::Result<()> {
+    let Ok(text) = fs::read_to_string(note) else { return Ok(()) };
+    let files: &str = text.split_once('\n').map_or("", |(_, files)| files);
+    fs::write(note, format!("over\n{files}"))
+}
+
+/// The files the note names that changed since. None when it is not there.
+pub fn changed_in(note: &Path) -> Vec<PathBuf> {
+    changed(&fs::read_to_string(note).unwrap_or_default()).map(PathBuf::from).collect()
+}
+
 /// The files the note names. None when it is not there.
 pub fn files_in(note: &Path) -> Vec<PathBuf> {
     let text: String = fs::read_to_string(note).unwrap_or_default();
@@ -43,8 +55,13 @@ pub fn files_in(note: &Path) -> Vec<PathBuf> {
 
 /// `text`: a note.
 fn have_same_times(text: &str) -> bool {
-    let is_same_file = |line: &str| line.split_once(' ').is_some_and(|(time, file)| time_of(Path::new(file)).is_some_and(|now| now.to_string() == time));
-    text.lines().skip(1).all(is_same_file)
+    changed(text).next().is_none()
+}
+
+/// The files that changed since this note was written. `text`: a note.
+fn changed(text: &str) -> impl Iterator<Item = &str> {
+    let files = text.lines().skip(1).filter_map(|line| line.split_once(' '));
+    files.filter(|(time, file)| time_of(Path::new(file)).is_none_or(|now| now.to_string() != *time)).map(|(_, file)| file)
 }
 
 /// What something is, as one number: another one for each. The same in every
@@ -105,8 +122,15 @@ mod tests {
 
         fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
         assert!(!still_holds(&note_file, 7), "the file changed");
+        assert_eq!(changed_in(&note_file), files);
+        let_lapse(&note_file).unwrap();
+        assert_eq!((files_in(&note_file), changed_in(&note_file)), (files.clone(), files.clone()));
         note(&note_file, 7, &files, later).unwrap();
         assert!(!still_holds(&note_file, 7), "the file changed while it was read");
+        note(&note_file, 7, &files, later + Duration::from_secs(1)).unwrap();
+        assert!(still_holds(&note_file, 7));
+        let_lapse(&note_file).unwrap();
+        assert!(!still_holds(&note_file, 7) && changed_in(&note_file).is_empty());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

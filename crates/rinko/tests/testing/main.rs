@@ -536,6 +536,23 @@ fn a_file_that_cargo_can_not_use_ends_no_session() {
     project.until(|news| matches!(news, News::Ran(summary) if summary.passed == 1));
 }
 
+/// Red when every save in such a crate has cargo compile it, and all tests run
+/// again.
+#[test]
+fn a_compiled_crate_goes_live_with_the_first_save_while_its_users_tests_wait() {
+    const LIBRARY: &str = "#[test]\nfn long() {\n    assert_eq!(units::meters(2), 2);\n}\n\n#[test]\nfn adds() {\n    assert_eq!(1 + 1, 2);\n}\n";
+    let units = |factor: u32| format!("pub fn meters(number: u32) -> u32 {{\n    number * {factor}\n}}\n");
+    let cargo: String = manifest("test-compiled", "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n");
+    let mut project = Tested::start("test-compiled", &[("Cargo.toml", &cargo), ("src/lib.rs", LIBRARY), ("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &units(1))], TIME_TO_RUN);
+    assert_eq!(project.round(TIME_TO_START).1.passed, 2);
+    write(&project.folder.join("units/src/lib.rs"), &units(3));
+    let (ended, summary) = project.round(TIME_TO_START);
+    assert_eq!((ended.len(), summary.passed), (2, 1));
+    write(&project.folder.join("units/src/lib.rs"), &units(1));
+    let (ended, summary) = project.round(TIME_TO_RUN);
+    assert_eq!((ended.into_keys().collect::<Vec<_>>(), summary.passed), (vec!["long".to_string()], 1));
+}
+
 /// Windows takes the `a:` of `a::b` for a drive, and rust-analyzer panics at such
 /// a path. Red when that ends the tests, or a comment is enough for it.
 #[test]

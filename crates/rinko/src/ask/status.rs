@@ -99,7 +99,7 @@ impl Status {
             News::Failed(why) => self.failed = Some(why.clone()),
             News::Fault(what) => self.fault = Some(what.clone()),
             News::LostConnection => self.failed = Some("Rinko lost the connection to the program. Ask `start again`".to_string()),
-            News::CargoSays(_) | News::Builds { .. } | News::Printed { .. } | News::Answered(_) => {}
+            News::CargoSays(_) | News::Builds { .. } | News::GoesLive(_) | News::Printed { .. } | News::Answered(_) => {}
         }
     }
 

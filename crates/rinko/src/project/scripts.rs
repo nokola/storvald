@@ -154,7 +154,7 @@ impl Prepared {
             return Ok(prepared);
         }
         let folder: &Path = player.messages.parent().unwrap_or(&metadata.workspace_root);
-        prepared.live_part = LivePart { folders, file: folder.join("scripts.json"), note: folder.join(NOTE), ..LivePart::default() };
+        prepared.live_part = LivePart::of(folders, folder);
         prepared.live_part.made_of = made_of(metadata, options, build_folder);
         if written::still_holds(&prepared.live_part.note, prepared.live_part.made_of) && prepared.read_kept().is_some() {
             return Ok(prepared);
@@ -178,6 +178,21 @@ impl Prepared {
         let sources: Vec<PathBuf> = sources(metadata, &prepared.live_part.folders);
         written::note(&prepared.live_part.note, prepared.live_part.made_of, &sources, started).map_err(|why| why.to_string())?;
         Ok(prepared)
+    }
+
+    /// What a player gets that lacks more of the project's packages (`compiled`)
+    /// before cargo has made the scripts anew for it: it goes on with what they
+    /// wrote. Its note does not hold, because such a package changed: if a script is
+    /// made with one, cargo has work to do.
+    pub fn with_more_live(mut self, metadata: &Metadata, player: &PlayerBuilt) -> Prepared {
+        self.live_part = LivePart::of(folders_with_own(metadata), player.messages.parent().unwrap_or(&metadata.workspace_root));
+        for folder in &self.live_part.folders {
+            if let Some(script) = self.scripts.get_mut(folder).filter(|script| script.watched.is_empty()) {
+                script.watched = watched_by(&script.out_dir, folder);
+                script.ran_for = script.watched_time();
+            }
+        }
+        self
     }
 
     /// A package of the project whose build script did not run, or whose
@@ -245,6 +260,24 @@ impl Prepared {
         if has_run { self.save() } else { Ok(()) }
     }
 
+    /// Whether rustc would be told the same by the project's own scripts, whatever
+    /// else they wrote. Not where the project has macros: one that cargo built
+    /// again has the old one's place.
+    pub fn has_same_settings(&self, other: &Prepared) -> bool {
+        let is_same = |folder: &PathBuf| match (self.scripts.get(folder), other.scripts.get(folder)) {
+            (Some(script), Some(other)) => script.has_same_settings(other),
+            _ => false,
+        };
+        self.live_part.folders == other.live_part.folders && self.live_part.folders.iter().all(is_same) && self.live_part.folders.iter().all(|folder| !self.macros.contains_key(folder))
+    }
+
+    /// Takes the project's own scripts from `new`. What those of other crates wrote
+    /// lies where it did.
+    pub fn take_own(&mut self, mut new: Prepared) {
+        self.scripts.extend(new.live_part.folders.iter().filter_map(|folder| new.scripts.remove_entry(folder)));
+        self.live_part = new.live_part;
+    }
+
     /// The note that says whether cargo has to build the project's own scripts
     /// and macros again. `None`: it has none.
     pub fn note(&self) -> Option<&Path> {
@@ -287,9 +320,16 @@ struct LivePart {
     made_of: u64,
 }
 
+impl LivePart {
+    /// `player`: the folder of the player it is for.
+    fn of(folders: Vec<PathBuf>, player: &Path) -> LivePart {
+        LivePart { folders, file: player.join("scripts.json"), note: player.join(NOTE), made_of: 0 }
+    }
+}
+
 /// What cargo's answer depends on, but for the files in `sources`.
 fn made_of(metadata: &Metadata, options: &Options, build_folder: &BuildFolder<'_>) -> u64 {
-    let Options { purpose, folder, program: _, packages: _, tests_all_live: _, features, cargo_args, builds_in: _ } = options;
+    let Options { purpose, folder, program: _, packages: _, tests_all_live: _, features, cargo_args, changed: _, builds_in: _ } = options;
     written::number_of(&(purpose, folder, features, cargo_args, &metadata.packages, &metadata.quick.for_saves, build_folder.path(), &metadata.rust, include_str!("scripts.rs")))
 }
 
@@ -305,13 +345,14 @@ fn sources(metadata: &Metadata, folders: &[PathBuf]) -> Vec<PathBuf> {
             add_rust_files(folder, &mut sources);
         }
     }
-    metadata.other_folders().for_each(|folder| add_rust_files(folder, &mut sources));
+    metadata.builds_with.iter().for_each(|folder| add_rust_files(folder, &mut sources));
     sources.sort();
     sources.dedup();
     sources
 }
 
-fn add_rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
+/// Those in a folder, but for what cargo and Git keep there.
+pub fn add_rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
     for path in fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
         if path.is_dir() && !is_built(&path) {
             add_rust_files(&path, files);
@@ -386,8 +427,9 @@ fn settings_of(metadata: &Metadata, skips_checks: bool) -> String {
         *lines.entry(name).or_default() += &format!("codegen-units = {units}\n");
     }
     let of_packages = lines.iter().map(|(package, lines)| format!("[profile.dev.package.\"{package}\"]\n{lines}"));
-    let of_all: Option<String> = skips_checks.then(|| "[profile.dev]\ncodegen-units = 255\n".to_owned());
-    of_all.into_iter().chain(of_packages).collect()
+    // Nobody steps through a script, and rustc takes half the time without.
+    let of_all: String = format!("[profile.dev]\ndebug = false\n{}", if skips_checks { "codegen-units = 255\n" } else { "" });
+    [of_all].into_iter().chain(of_packages).collect()
 }
 
 impl Script {
@@ -403,7 +445,7 @@ impl Script {
 
     /// Whether it says the same as `other` to rustc.
     pub fn has_same_settings(&self, other: &Script) -> bool {
-        (&self.cfgs, &self.env, &self.linked, &self.link_folders) == (&other.cfgs, &other.env, &other.linked, &other.link_folders)
+        (&self.out_dir, &self.cfgs, &self.env, &self.linked, &self.link_folders) == (&other.out_dir, &other.cfgs, &other.env, &other.linked, &other.link_folders)
     }
 
     /// Runs the script again, as cargo does. `cfg`: see `Prepared`.

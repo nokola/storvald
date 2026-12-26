@@ -73,10 +73,12 @@ pub fn in_functions<'db>(edit: &Edit<'_, 'db>) -> Vec<HeldValue> {
     found
 }
 
-/// Whether a type of the project has a `dyn` of this trait in it.
+/// Whether a type of the project has a `dyn` of this trait in it. Not one of a
+/// taker, which can be live too.
 fn is_kept_by_project(edit: &Edit<'_, '_>, of: &str) -> bool {
     let world = edit.world;
-    let mut fields = edit.before.values().flat_map(|one| &one.definition.variants).flat_map(|variant| &variant.fields);
+    let of_project = edit.before.values().filter(|one| edit.takers.iter().all(|taker| taker.krate != one.definition.krate));
+    let mut fields = of_project.flat_map(|one| &one.definition.variants).flat_map(|variant| &variant.fields);
     let is_it = |ty: Ty<'_>| match ty.kind() {
         TyKind::Dynamic(bounds, _) => bounds.iter().any(|bound| matches!(bound.skip_binder(), ExistentialPredicate::Trait(it) if world.trait_name(it.def_id.0) == of)),
         _ => false,

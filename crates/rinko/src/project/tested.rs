@@ -18,6 +18,7 @@ use rinko_talk::Panic;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 
+use super::compiled::Changed;
 use super::failed::Failed;
 use super::made::{HeldCode, KeptInstance, Made, in_round, kept};
 use super::metadata::{Options, Purpose};
@@ -190,6 +191,11 @@ impl TestedProject {
             env.push((TESTS.to_string(), self.sources.metadata.file_of_tests(&self.programs()[program]).display().to_string()));
         }
         Ok(env)
+    }
+
+    /// See `Metadata::changed`.
+    pub fn changed(&self) -> Changed {
+        self.sources.metadata.changed()
     }
 
     /// See `Sources::watched`.

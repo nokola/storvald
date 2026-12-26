@@ -293,6 +293,21 @@ pub fn has_macro(item: &SyntaxNode) -> bool {
     unknown_attributes(item).next().is_some() || derived(item).any(|name| functions_of_derive(&name).is_none())
 }
 
+/// Whether a macro in this source gets to see the name of the file, which has a
+/// `.` in it. No other source can take the file in.
+///
+/// The end of the name is enough, such as `".txt"`: a macro can put it together.
+pub fn names_file_in_macro(source: &SyntaxNode, name: &str) -> bool {
+    let ends_it = |word: &str| {
+        let last: &str = word.trim_end_matches(['"', '#']).rsplit(['"', '/', '\\']).next().unwrap_or(word);
+        last.contains('.') && name.ends_with(last)
+    };
+    let is_it = |word: &str| word.contains(name) || ends_it(word);
+    let words = source.descendants_with_tokens().filter_map(NodeOrToken::into_token).filter(|token| !token.kind().is_trivia() && is_it(token.text()));
+    let sees = |node: &SyntaxNode| ast::TokenTree::can_cast(node.kind()) || (ast::Item::can_cast(node.kind()) && has_macro(node));
+    words.filter_map(|word| word.parent()).any(|around| around.ancestors().any(|node| sees(&node)))
+}
+
 /// Every name in the `#[derive]`s of an item. `serde::Serialize` is two.
 pub(super) fn derived(item: &SyntaxNode) -> impl Iterator<Item = String> {
     let derives = item.children().filter_map(ast::Attr::cast).filter(|attr| attr.simple_name().is_some_and(|name| name == "derive"));

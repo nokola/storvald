@@ -1,5 +1,9 @@
 //! `Cargo.toml` and what cargo builds change while the program runs.
 
+use std::time::Instant;
+
+use rinko::session::Settings;
+
 use super::files::{Saved, TIME_TO_ASK};
 use super::*;
 
@@ -148,21 +152,131 @@ fn a_build_script_changes_and_what_it_sets_shows() {
     assert!(mistakes[0].file.ends_with("build.rs") && mistakes[0].line == 2 && mistakes[0].text == "mismatched types", "{mistakes:?}");
 }
 
-/// Such as TurboDot, for who works on it and runs an app with it.
-#[test]
-fn a_crate_that_runs_compiled_is_built_again_when_its_source_changes() {
-    let engine = |word: &str| format!("pub fn word() -> &'static str {{\n    \"{word}\"\n}}\n");
+/// A project that has its crate `units` compiled, such as TurboDot for who works on
+/// it. `change`: what is other than `Live::begin` has it.
+fn with_compiled_units(name: &str, change: impl FnOnce(&mut Settings)) -> Saved {
     let main: String = MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {}\", units::word())");
     let dependencies: &str = "units = { path = \"units\" }\n\n[package.metadata.rinko]\ncompiled = [\"units\"]\n";
-    let project = Saved::start_with("live-engine", &main, dependencies, &[("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &engine("one"))]);
-    project.until_shown("one");
-    project.save("units/src/lib.rs", &engine("two").replace("\"two\"", "2"));
-    let mistakes = project.mistakes();
-    assert!(mistakes[0].file.ends_with("units/src/lib.rs") && mistakes[0].line == 2 && mistakes[0].text == "mismatched types", "{mistakes:?}");
-    project.save("units/src/lib.rs", &engine("two"));
+    Saved { live: Live::begin_with(name, &main, dependencies, change) }
+}
+
+const UNITS: &str = "pub fn word() -> String {\n    format!(\"{} meters\", words::word())\n}\n";
+
+fn words(word: &str) -> String {
+    format!("pub fn word() -> &'static str {{\n    \"{word}\"\n}}\n")
+}
+
+/// Writes `units`, and `words`, which it uses. No player was built with them yet.
+fn write_units(name: &str) {
+    forget_players(name);
+    let units: String = format!("{}\n[dependencies]\nwords = {{ path = \"../words\" }}\n", package("units"));
+    write_all(&folder_of(name), &[("units/Cargo.toml", &units), ("units/src/lib.rs", UNITS), ("words/Cargo.toml", &package("words")), ("words/src/lib.rs", &words("one"))]);
+}
+
+fn until_live(project: &Saved, name: &str) {
+    project.live.until(TIME_TO_ASK, |news| matches!(news, News::GoesLive(names) if *names == [name]));
+}
+
+fn until_started_for(project: &Saved, name: &str) {
     let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::Failed(_)));
-    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
-    project.until_shown("two");
+    assert!(matches!(&news, News::StartsAgain { why, .. } if *why == format!("you changed `{name}`, and your next changes there will show at once")), "{news:?}");
+}
+
+/// Red when each save there has cargo compile the crate, and the program start
+/// again.
+#[test]
+fn a_compiled_crate_goes_live_at_its_first_change_and_stays_so() {
+    let name: &str = "live-compiled";
+    write_units(name);
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.until_shown("one meters");
+
+    project.save("words/src/lib.rs", &words("two").replace("\"two\"", "2"));
+    until_live(&project, "words");
+    let mistakes = project.mistakes();
+    assert!(mistakes.len() == 1 && mistakes[0].file.ends_with("words/src/lib.rs") && mistakes[0].line == 2, "{mistakes:?}");
+    project.save("words/src/lib.rs", &words("two"));
+    until_started_for(&project, "words");
+    let started: u32 = project.until_shown("two meters");
+
+    // What uses it is live too.
+    project.replace("units/src/lib.rs", "meters", "miles");
+    project.until_shown("two miles");
+    project.replace("words/src/lib.rs", "two", "three");
+    assert!(project.until_shown("three miles") > started);
+    drop(project);
+
+    // At the next start too.
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.replace("words/src/lib.rs", "three", "four");
+    project.until_shown("four miles");
+}
+
+/// Red when the crate stays live for ever, or the program starts again for it.
+#[test]
+fn a_crate_that_went_live_is_compiled_quietly_for_the_next_start() {
+    let name: &str = "live-compiled-again";
+    write_units(name);
+    let begin = || with_compiled_units(name, |settings| settings.compiles_after = Some(Duration::from_millis(100)));
+    let project = begin();
+    project.live.until_ready();
+    project.save("words/src/lib.rs", &words("two"));
+    until_started_for(&project, "words");
+    project.until_shown("two meters");
+
+    let note: PathBuf = target_of(&project.live.folder).join("rinko/player").join(name).join("made-of.txt");
+    let changed_at = |path: &Path| std::fs::metadata(path).and_then(|about| about.modified()).unwrap();
+    let source: PathBuf = project.live.folder.join("words/src/lib.rs");
+    let started: Instant = Instant::now();
+    while changed_at(&note) < changed_at(&source) || std::fs::read_to_string(&note).unwrap().starts_with("over") {
+        assert!(started.elapsed() < TIME_TO_ASK, "nobody compiled it");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    project.replace("units/src/lib.rs", "meters", "miles");
+    project.until_shown("two miles");
+    drop(project);
+
+    // `units` is live at the next start, and `words` is not.
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.replace("units/src/lib.rs", "miles", "feet");
+    project.until_shown("two feet");
+    project.save("words/src/lib.rs", &words("three"));
+    until_started_for(&project, "words");
+    project.until_shown("three feet");
+}
+
+/// Red when Rinko makes code of what only rustc can compile.
+#[test]
+fn a_compiled_crate_with_assembly_is_compiled_at_each_change() {
+    let name: &str = "live-assembly";
+    let units = |word: &str| format!("#[inline(never)]\npub fn word() -> &'static str {{\n    // SAFETY: it does nothing.\n    unsafe {{ std::arch::asm!(\"nop\") }};\n    \"{word}\"\n}}\n");
+    forget_players(name);
+    write_all(&folder_of(name), &[("units/Cargo.toml", &package("units")), ("units/src/lib.rs", &units("one"))]);
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    for word in ["two", "three"] {
+        project.save("units/src/lib.rs", &units(word));
+        let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::GoesLive(_) | News::Failed(_)));
+        assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
+        project.until_shown(word);
+    }
+}
+
+/// Red when what a build script writes is made with the crate as it was at the
+/// start.
+#[test]
+fn a_build_script_is_built_again_with_a_live_crate_of_its_own() {
+    let script: &str = "fn main() {\n    let folder = std::path::PathBuf::from(std::env::var(\"OUT_DIR\").unwrap());\n    std::fs::write(folder.join(\"sign.rs\"), format!(\"pub const SIGN: &str = {:?};\\n\", signs::sign())).unwrap();\n    println!(\"cargo::rerun-if-changed=build.rs\");\n}\n";
+    let signs = |sign: &str| format!("pub fn sign() -> &'static str {{\n    \"{sign}\"\n}}\n");
+    let main: String = format!("include!(concat!(env!(\"OUT_DIR\"), \"/sign.rs\"));\n{}", MAIN.replace("println!(\"at = {at}\")", "println!(\"at = {at} {SIGN} {}\", signs::sign())"));
+    let dependencies: &str = "signs = { path = \"signs\" }\n\n[build-dependencies]\nsigns = { path = \"signs\" }\n";
+    let project = Saved::start_with("live-script-crate", &main, dependencies, &[("build.rs", script), ("signs/Cargo.toml", &package("signs")), ("signs/src/lib.rs", &signs("salt"))]);
+    let before: u32 = project.until_shown("salt salt");
+    project.save("signs/src/lib.rs", &signs("foam"));
+    assert!(project.until_shown("foam foam") > before);
 }
 
 /// Red when the new crates get the old source first: it can call what they have

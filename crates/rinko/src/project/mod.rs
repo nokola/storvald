@@ -17,6 +17,7 @@ mod bodies;
 mod c_code;
 mod callers;
 mod change;
+mod compiled;
 mod convert;
 mod crates;
 mod crates_built;
@@ -82,6 +83,7 @@ use values::Planned;
 
 pub use crate::tools::CargoNews;
 pub use again::{CRATES_REBUILT, NewCrates, Question};
+pub use compiled::Changed;
 pub use crates_built::build_ahead;
 pub use files::LiveTexts;
 pub use find_tests::{ShouldPanic, Test};
@@ -236,6 +238,38 @@ impl Project {
     /// See `Sources::has_other_crates_after`.
     pub fn has_other_crates_after(&mut self) -> bool {
         self.sources.has_other_crates_after()
+    }
+
+    /// See `Sources::going_live`.
+    pub fn going_live(&self) -> &[String] {
+        self.sources.going_live()
+    }
+
+    /// Whether one of these files belongs to a crate that is live only because its
+    /// source changed.
+    pub fn has_changed_crate_with(&self, files: &[PathBuf]) -> bool {
+        let metadata = &self.sources.metadata;
+        !metadata.also_live.is_empty() && files.iter().filter_map(|file| metadata.package_of(file)).any(|name| metadata.also_live.contains(&name))
+    }
+
+    /// Whether there is any such crate.
+    pub fn has_changed_crates(&self) -> bool {
+        !self.sources.metadata.also_live.is_empty()
+    }
+
+    /// See `Metadata::changed`.
+    pub fn changed(&self) -> Changed {
+        self.sources.metadata.changed()
+    }
+
+    /// See `Sources::lacks_scripts`.
+    pub fn lacks_scripts(&self) -> bool {
+        self.sources.lacks_scripts()
+    }
+
+    /// See `Sources::has_other_player`.
+    pub fn has_other_player(&self) -> bool {
+        self.sources.has_other_player()
     }
 
     /// See `Sources::question`.

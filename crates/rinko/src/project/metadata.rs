@@ -8,7 +8,9 @@ use std::process::{Command, Output};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+use super::compiled::{Changed, can_run_live, player_folder};
 use super::features;
+use super::files;
 use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id, text};
 use super::manifest;
 use super::own_tables::OwnTables;
@@ -38,6 +40,8 @@ pub struct Options {
     pub features: Vec<String>,
     /// More arguments for cargo, such as `--config`.
     pub cargo_args: Vec<String>,
+    #[doc(hidden)]
+    pub changed: Changed,
     /// The folder the crates are built in. `None`: the one that all projects of
     /// this computer's user share.
     pub builds_in: Option<PathBuf>,
@@ -87,6 +91,12 @@ pub struct Metadata {
     pub workspace_root: PathBuf,
     /// Folders of the packages Rinko makes everything of.
     pub live_folders: Vec<PathBuf>,
+    /// Names of those among them that a `Cargo.toml` asks to have compiled: their
+    /// source changed, or that of a package they use (`compiled`).
+    pub also_live: Vec<String>,
+    /// Folders of the packages of this computer that cargo makes the build scripts
+    /// and macros of those with.
+    pub builds_with: Vec<PathBuf>,
     /// The player's dependencies: everything the live packages use, in the
     /// versions and with the features cargo chose.
     pub compiled: Vec<CompiledPackage>,
@@ -209,8 +219,14 @@ impl Metadata {
         let purpose: Purpose = options.purpose;
         let packages: FxHashMap<&str, Package<'_>> = packages_by_id(json);
         let roots: Vec<&str> = root_packages(json, &packages, options)?;
-        let graph = Graph { json, packages: &packages, roots: &roots, purpose };
-        let live: Vec<&str> = graph.live_packages();
+        let names: Vec<String> = roots.iter().map(|root| text(&packages[root].value["name"])).collect();
+        let target_dir: PathBuf = PathBuf::from(text(&json["target_directory"]));
+        let graph = Graph { json, packages: &packages, roots: &roots, also_live: &[], purpose };
+        let live_anyway: Vec<&str> = graph.live_packages();
+        let changed: Vec<String> = options.changed.names(&player_folder(&rinko_folder_in(&target_dir), purpose, &names, true), |file| package_with(packages.values().map(|one| (&one.folder, one.value)), file));
+        let with_changed: Vec<&str> = Graph { also_live: &changed, ..graph }.live_packages();
+        let can_all_run: bool = with_changed.iter().filter(|id| !live_anyway.contains(id)).all(|id| can_run_live(&packages[id].folder));
+        let live: Vec<&str> = if can_all_run { with_changed } else { live_anyway.clone() };
         let programs: Vec<RootCrate> = match purpose {
             Purpose::Run => vec![targets::program_to_run(packages[roots[0]].value, &features_of(json, roots[0]), options)?],
             Purpose::Test => roots.iter().flat_map(|id| targets::programs_with_tests(packages[id].value, &features_of(json, id))).collect(),
@@ -224,7 +240,7 @@ impl Metadata {
             purpose,
             host: tools::host_of(&rust)?.to_string(),
             rust,
-            packages: roots.iter().map(|root| text(&packages[root].value["name"])).collect(),
+            packages: names,
             package_ids: roots.iter().map(|root| root.to_string()).collect(),
             programs,
             wanted_features,
@@ -234,8 +250,10 @@ impl Metadata {
             uses: live.iter().map(|id| (folder_of(id), uses_of(id))).collect(),
             described: packages.values().map(|package| (package.folder.clone(), package.value.clone())).collect(),
             features: packages.iter().map(|(id, package)| (package.folder.clone(), features_of(json, id))).collect(),
-            target_dir: PathBuf::from(text(&json["target_directory"])),
+            target_dir,
+            also_live: live.iter().filter(|id| !live_anyway.contains(id)).map(|id| text(&packages[id].value["name"])).collect(),
             live_folders: live.iter().map(|id| folder_of(id)).collect(),
+            builds_with: graph.builds_with_here(&live).into_iter().map(folder_of).collect(),
             in_program: graph.whole_program().into_iter().map(folder_of).collect(),
             compiled: graph.used_by(&live).into_iter().map(|id| compiled_package(json, &packages, id)).collect(),
             extra_tables: manifest::extra_tables(&workspace_root)?,
@@ -263,7 +281,17 @@ impl Metadata {
 
     /// Where Rinko keeps what it builds.
     pub fn rinko_folder(&self) -> PathBuf {
-        self.target_dir.join("rinko")
+        rinko_folder_in(&self.target_dir)
+    }
+
+    /// Where the player is that lacks `also_live`.
+    pub fn player_folder(&self) -> PathBuf {
+        player_folder(&self.rinko_folder(), self.purpose, &self.packages, self.also_live.is_empty())
+    }
+
+    /// For another look at the project while its program runs.
+    pub fn changed(&self) -> Changed {
+        Changed::GoesLive { with: self.also_live.clone() }
     }
 
     /// Where a program lies that a test can start: `env!("CARGO_BIN_EXE_…")`.
@@ -330,6 +358,11 @@ impl Metadata {
     /// The packages Rinko makes everything of, as `app@0.1.0`.
     pub fn live_packages(&self) -> Vec<String> {
         self.live_folders.iter().filter_map(|folder| self.described.get(folder)).map(name_and_version).collect()
+    }
+
+    /// The name of the package on this computer that the file belongs to.
+    pub fn package_of(&self, file: &Path) -> Option<String> {
+        package_with(self.described.iter(), file)
     }
 
     /// Whether the package in this folder is on this computer (`local_folders`).
@@ -468,7 +501,7 @@ fn tested_packages<'a>(json: &'a Value, packages: &FxHashMap<&'a str, Package<'a
     if !options.tests_all_live {
         return Ok(named);
     }
-    let live: Vec<&str> = Graph { json, packages, roots: &named, purpose: Purpose::Run }.live_packages();
+    let live: Vec<&str> = Graph { json, packages, roots: &named, also_live: &[], purpose: Purpose::Run }.live_packages();
     Ok(live.into_iter().filter(|id| members.contains(id)).collect())
 }
 
@@ -483,6 +516,18 @@ fn named_packages<'a>(json: &'a Value, members: &[&'a str], packages: &FxHashMap
         Ok(root) => Ok(vec![root]),
         Err(_) => Some(ids(&json["workspace_default_members"])).filter(|all| !all.is_empty()).ok_or_else(|| format!("{} has no package", options.folder.display())),
     }
+}
+
+fn rinko_folder_in(target_dir: &Path) -> PathBuf {
+    target_dir.join("rinko")
+}
+
+/// The name of the package of this computer that has the file. `packages`: with
+/// their folders.
+fn package_with<'p>(packages: impl Iterator<Item = (&'p PathBuf, &'p Value)>, file: &Path) -> Option<String> {
+    let here = packages.filter(|(folder, about)| about["source"].is_null() && files::is_in(file, folder));
+    // One package can lie in the folder of another.
+    here.max_by_key(|(folder, _)| folder.components().count()).map(|(_, about)| text(&about["name"]))
 }
 
 fn ids(list: &Value) -> Vec<&str> {
@@ -523,7 +568,7 @@ fn live_features(json: &Value, options: &Options) -> Result<Vec<String>, String>
     let root: &str = root_package(json, &packages, options)?;
     let declared: Vec<&Value> = packages[root].value["dependencies"].as_array().into_iter().flatten().collect();
     let mut found: Vec<String> = Vec::new();
-    for Dependency { id, .. } in (Graph { json, packages: &packages, roots: &[root], purpose: Purpose::Run }).dependencies(root) {
+    for Dependency { id, .. } in (Graph { json, packages: &packages, roots: &[root], also_live: &[], purpose: Purpose::Run }).dependencies(root) {
         let package: &Value = packages[id].value;
         let wanted: Vec<String> = package["metadata"]["rinko"]["features"].as_array().into_iter().flatten().map(text).collect();
         let Some(line) = declared.iter().find(|line| line["name"] == package["name"]) else { continue };
@@ -552,7 +597,7 @@ fn check_turbodot(json: &Value) -> Result<(), String> {
 fn check_root_has_turbodot(json: &Value, options: &Options) -> Result<(), String> {
     let packages: FxHashMap<&str, Package<'_>> = packages_by_id(json);
     let root: &str = root_package(json, &packages, options)?;
-    let graph = Graph { json, packages: &packages, roots: &[root], purpose: Purpose::Run };
+    let graph = Graph { json, packages: &packages, roots: &[root], also_live: &[], purpose: Purpose::Run };
     let used_by = |id: &str| graph.dependencies(id).into_iter().map(|used| packages[used.id].value).find(|used| used["metadata"]["rinko"]["run"].is_string());
     if used_by(root).is_some() {
         return Ok(());

@@ -9,7 +9,9 @@ use std::cell::RefCell;
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use crate::children;
 use crate::tools::CargoNews;
 use crate::written::number_of;
 
@@ -18,7 +20,7 @@ use crate::written::number_of;
 /// WARNING: a short one on Windows. Microsoft's linker and C compiler open no
 /// file whose path is longer than 260 characters, and cargo's names in a build
 /// folder take up to 150.
-const MOVED_TO: &str = "RINKO_BUILD";
+pub const MOVED_TO: &str = "RINKO_BUILD";
 
 /// What a person who waits for a build is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +86,10 @@ impl<'a> BuildFolder<'a> {
         let wait = || -> io::Result<()> {
             if !self.try_hold()? {
                 (self.on_news)(BuildNews::Waits);
+                let waits: File = self.lock_of_waiting()?;
+                if !children::others_go_first() {
+                    waits.lock_shared()?;
+                }
                 let file: File = self.lock_file()?;
                 file.lock()?;
                 *self.held.borrow_mut() = Some(file);
@@ -91,6 +97,21 @@ impl<'a> BuildFolder<'a> {
             Ok(())
         };
         wait().map_err(|why| format!("can't lock `{}`: {why}", self.path.display()))
+    }
+
+    /// Returns once another Rinko waits in `hold`, but not for one that lets others
+    /// go first itself: a build that nobody waits for ends then.
+    pub fn until_others_wait(&self) -> io::Result<()> {
+        const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(200);
+        let waits: File = self.lock_of_waiting()?;
+        loop {
+            match waits.try_lock() {
+                Ok(()) => waits.unlock()?,
+                Err(TryLockError::WouldBlock) => return Ok(()),
+                Err(TryLockError::Error(why)) => return Err(why),
+            }
+            std::thread::sleep(TIME_BETWEEN_LOOKS);
+        }
     }
 
     /// `hold`, but returns false where that has to wait.
@@ -112,8 +133,17 @@ impl<'a> BuildFolder<'a> {
     }
 
     fn lock_file(&self) -> io::Result<File> {
+        self.file("rinko.lock")
+    }
+
+    /// Those that wait for the folder have it locked.
+    fn lock_of_waiting(&self) -> io::Result<File> {
+        self.file("rinko-waits.lock")
+    }
+
+    fn file(&self, name: &str) -> io::Result<File> {
         fs::create_dir_all(&self.path)?;
-        File::options().create(true).truncate(false).write(true).open(self.path.join("rinko.lock"))
+        File::options().create(true).truncate(false).write(true).open(self.path.join(name))
     }
 }
 
@@ -141,6 +171,8 @@ mod tests {
             move || BuildFolder::at(path, &|_| waits.send(()).unwrap()).hold().unwrap()
         });
         is_waiting.recv().unwrap();
+        // Red when a build that nobody waits for goes on.
+        first.until_others_wait().unwrap();
         assert!(!second.is_finished());
         drop(first);
         second.join().unwrap();

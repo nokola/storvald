@@ -7,6 +7,11 @@ use serde_json::Value;
 
 use super::metadata::Purpose;
 
+/// The crate with the program's connection to Rinko. Never live beside the
+/// program it is compiled into: live code would find a second one, with no
+/// connection.
+pub const PLAYER_CRATE: &str = "rinko-player";
+
 /// One package of `cargo metadata`.
 pub struct Package<'a> {
     pub value: &'a Value,
@@ -46,6 +51,8 @@ pub struct Graph<'g, 'a> {
     pub packages: &'g FxHashMap<&'a str, Package<'a>>,
     /// The packages whose programs run.
     pub roots: &'g [&'a str],
+    /// `Options::also_live`.
+    pub also_live: &'g [String],
     pub purpose: Purpose,
 }
 
@@ -87,6 +94,23 @@ impl<'a> Graph<'_, 'a> {
         self.uses(id).filter(|one| kinds_of(one).any(|kind| kind == "build")).filter_map(|one| one["pkg"].as_str()).collect()
     }
 
+    /// The packages of this computer that the build scripts and macros of `packages`
+    /// are made with. Not the packages whose they are.
+    pub fn builds_with_here(&self, packages: &[&'a str]) -> Vec<&'a str> {
+        let is_macro = |id: &str| self.packages[id].value["targets"].as_array().into_iter().flatten().any(|target| target["kind"][0] == "proc-macro");
+        let runs_with = |id: &str| self.dependencies(id).into_iter().map(|one| one.id);
+        let of_scripts = packages.iter().flat_map(|id| self.build_dependencies(id));
+        let mut left: Vec<&str> = packages.iter().filter(|id| is_macro(id)).flat_map(|id| runs_with(id)).chain(of_scripts).collect();
+        let mut found: Vec<&str> = Vec::new();
+        while let Some(id) = left.pop() {
+            if self.is_here(id) && !found.contains(&id) {
+                found.push(id);
+                left.extend(runs_with(id).chain(self.build_dependencies(id)));
+            }
+        }
+        found
+    }
+
     fn uses(&self, id: &str) -> impl Iterator<Item = &'a Value> {
         let mut nodes = self.json["resolve"]["nodes"].as_array().into_iter().flatten();
         let node: Option<&Value> = nodes.find(|node| node["id"].as_str() == Some(id));
@@ -95,7 +119,12 @@ impl<'a> Graph<'_, 'a> {
 
     /// `from`, and all they use from a folder of this computer.
     fn with_those_here(&self, from: Vec<&'a str>) -> Vec<&'a str> {
-        self.with_all(from, |id| self.packages.get(id).is_some_and(|package| package.value["source"].is_null()))
+        self.with_all(from, |id| self.is_here(id))
+    }
+
+    /// Whether the package is in a folder of this computer.
+    fn is_here(&self, id: &str) -> bool {
+        self.packages.get(id).is_some_and(|package| package.value["source"].is_null())
     }
 
     /// `from`, and all they use that `counts`.
@@ -118,18 +147,22 @@ impl<'a> Graph<'_, 'a> {
     /// compiled, what itself runs live code, and all that those use: rustc's
     /// code calls rustc's code.
     ///
-    /// A package that uses a root is live whatever it says: the two have to
-    /// mean the same crate.
+    /// Whatever that says, a root is live and so is one of `also_live` but for
+    /// `PLAYER_CRATE`, with each package that uses one of them: the two have to mean
+    /// the same crate.
     pub fn live_packages(&self) -> Vec<&'a str> {
         let rinko = |id: &str| &self.packages[id].value["metadata"]["rinko"];
         let lists = self.roots.iter().map(|root| &rinko(root)["compiled"]).chain([&self.json["metadata"]["rinko"]["compiled"]]);
         let asked: FxHashSet<String> = lists.flat_map(|list| list.as_array().into_iter().flatten()).map(text).collect();
-        let uses_root = |id: &'a str| self.with_those_here(vec![id]).iter().any(|one| self.roots.contains(one));
-        let is_compiled = |id: &&'a str| (rinko(id)["run"].is_string() || asked.contains(&text(&self.packages[id].value["name"]))) && !uses_root(id);
+        let name = |id: &str| text(&self.packages[id].value["name"]);
+        let uses = |id: &'a str, is_it: &dyn Fn(&'a str) -> bool| self.with_those_here(vec![id]).into_iter().any(is_it);
+        let uses_root = |id: &'a str| uses(id, &|one| self.roots.contains(&one));
+        let uses_also_live = |id: &'a str| uses(id, &|one| name(one) != PLAYER_CRATE && self.also_live.contains(&name(one)));
+        let is_asked = |id: &&'a str| (rinko(id)["run"].is_string() || name(id) == PLAYER_CRATE || asked.contains(&name(id))) && !uses_root(id);
 
         let all: Vec<&str> = self.with_those_here(self.roots.to_vec());
-        let compiled: Vec<&str> = self.with_those_here(all.iter().copied().filter(is_compiled).collect());
-        all.into_iter().filter(|id| !compiled.contains(id)).collect()
+        let compiled: Vec<&str> = self.with_those_here(all.iter().copied().filter(is_asked).collect());
+        all.into_iter().filter(|id| !compiled.contains(id) || uses_also_live(id)).collect()
     }
 }
 
@@ -167,7 +200,12 @@ pub mod tests {
     }
 
     fn live(answer: &Value, purpose: Purpose) -> Vec<&str> {
-        let mut found: Vec<&str> = Graph { json: answer, packages: &packages_by_id(answer), roots: &["app"], purpose }.live_packages();
+        live_with(&[], answer, purpose)
+    }
+
+    fn live_with<'a>(also_live: &[&str], answer: &'a Value, purpose: Purpose) -> Vec<&'a str> {
+        let also_live: Vec<String> = also_live.iter().map(ToString::to_string).collect();
+        let mut found: Vec<&str> = Graph { json: answer, packages: &packages_by_id(answer), roots: &["app"], also_live: &also_live, purpose }.live_packages();
         found.sort_unstable();
         found
     }
@@ -187,7 +225,7 @@ pub mod tests {
         let mut answer: Value = answer(package("app", &["lib"]));
         let nodes = answer["resolve"]["nodes"].as_array_mut().unwrap();
         nodes.iter_mut().filter(|node| node["id"] == "app").for_each(|node| node["deps"].as_array_mut().unwrap().push(used("far_by_another_name")));
-        let graph = Graph { json: &answer, packages: &packages_by_id(&answer), roots: &["app"], purpose: Purpose::Run };
+        let graph = Graph { json: &answer, packages: &packages_by_id(&answer), roots: &["app"], also_live: &[], purpose: Purpose::Run };
         assert_eq!(graph.used_by(&graph.live_packages()), ["far"]);
     }
 
@@ -198,5 +236,36 @@ pub mod tests {
         let answer: Value = answer(app);
         assert_eq!(live(&answer, Purpose::Run), ["app"]);
         assert_eq!(live(&answer, Purpose::Test), ["app", "bench"]);
+    }
+
+    /// `app` has a build script, made with `words`, and uses `names`, a macro made
+    /// with `tool`. `words` has a build script of its own, made with `tool` too.
+    #[test]
+    fn what_scripts_and_macros_are_made_with_is_found() {
+        let answer: Value = json!({
+            "packages": [package("app", &["bin", "custom-build"]), package("names", &["proc-macro"]), package("words", &["lib", "custom-build"]), package("tool", &["lib"]), package("parts", &["lib"])],
+            "resolve": { "nodes": [uses("app", &[("null", &["names", "parts"]), ("build", &["words"])]), uses("names", &[("null", &["tool"])]), uses("words", &[("build", &["tool"])])] },
+        });
+        let builds_with = |packages: &[&'static str]| {
+            let mut found: Vec<&str> = Graph { json: &answer, packages: &packages_by_id(&answer), roots: &["app"], also_live: &[], purpose: Purpose::Run }.builds_with_here(packages);
+            found.sort_unstable();
+            found.join(" ")
+        };
+        assert_eq!([builds_with(&["app"]), builds_with(&["names"]), builds_with(&["parts"])], ["tool words", "tool", ""]);
+    }
+
+    /// `parts` runs live code, and uses `tool` and `rinko-player`.
+    #[test]
+    fn a_package_that_went_live_has_those_live_that_use_it_and_no_others() {
+        let mut parts: Value = package("parts", &["lib"]);
+        parts["metadata"] = json!({ "rinko": { "run": "run" } });
+        let answer: Value = json!({
+            "packages": [package("app", &["bin"]), parts, package("tool", &["lib"]), package(PLAYER_CRATE, &["lib"])],
+            "resolve": { "nodes": [uses("app", &[("null", &["parts", "tool"])]), uses("parts", &[("null", &["tool", PLAYER_CRATE])])] },
+        });
+        assert_eq!(live(&answer, Purpose::Run), ["app"]);
+        assert_eq!(live_with(&["parts"], &answer, Purpose::Run), ["app", "parts"]);
+        assert_eq!(live_with(&["tool"], &answer, Purpose::Run), ["app", "parts", "tool"]);
+        assert_eq!(live_with(&[PLAYER_CRATE], &answer, Purpose::Run), ["app"]);
     }
 }

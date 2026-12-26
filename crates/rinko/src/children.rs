@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-/// Ends this process and all that it has started since `hold`.
+/// Ends this process and all that it has started since `hold`. No other end of a
+/// Rinko has its exit code, or lack of one.
 pub use system::end_all;
 /// From now on what this process starts ends with it, whatever ends it.
 pub use system::hold;
@@ -35,6 +36,11 @@ pub fn let_others_go_first() {
     LET_OTHERS_GO_FIRST.store(true, Ordering::Relaxed);
 }
 
+/// Whether `let_others_go_first` was called.
+pub fn others_go_first() -> bool {
+    LET_OTHERS_GO_FIRST.load(Ordering::Relaxed)
+}
+
 /// A cargo that lets others go first once it builds.
 pub struct Polite(system::Family);
 
@@ -43,7 +49,7 @@ const TIME_BETWEEN_STEPS: Duration = Duration::from_secs(1);
 impl Polite {
     /// Starts the cargo. `None`: nobody asked for a polite one.
     pub fn start(cargo: &mut Command) -> io::Result<(Child, Option<Polite>)> {
-        if !LET_OTHERS_GO_FIRST.load(Ordering::Relaxed) {
+        if !others_go_first() {
             return Ok((cargo.spawn()?, None));
         }
         let (child, family) = system::Family::start(cargo)?;
@@ -164,7 +170,7 @@ mod system {
     }
 
     pub fn end_all() -> ! {
-        std::process::exit(1)
+        std::process::exit(3)
     }
 
     /// Needed because the cargo that Rinko starts can be rustup's, which starts

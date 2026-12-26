@@ -1,6 +1,7 @@
 //! Changes of the project's files, up to where rust-analyzer has them.
 
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use base_db::{Crate, Env};
 use hir::db::read_included_files;
@@ -8,6 +9,7 @@ use hir_def::nameres::crate_def_map;
 use hir_expand::HirFileId;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use rustc_hash::{FxHashMap, FxHashSet};
+use syntax::ast::AstNode;
 use vfs::FileId;
 
 use super::change::{self, Digest};
@@ -19,6 +21,7 @@ use super::reach::{Edited, Places, Reach};
 use super::redo::Redo;
 use super::scripts::{Prepared, Script};
 use super::sources::{Sources, db_text, parsed};
+use crate::written;
 
 impl Sources {
     /// A file or a folder on disk was written, made, renamed or deleted.
@@ -63,7 +66,8 @@ impl Sources {
             self.take_edit(path, text);
         }
         self.new_bytes.extend(self.loaded.files.new_bytes(|_| true));
-        self.changed_for_scripts().chain(self.answers.changed().map(PathBuf::from)).collect()
+        let of_player: Vec<PathBuf> = written::changed_in(&self.player.note);
+        self.changed_for_scripts().chain(self.answers.changed().map(PathBuf::from)).chain(of_player).collect()
     }
 
     /// What build scripts watch and have not run for, the newest file of each.
@@ -110,6 +114,18 @@ impl Sources {
             self.loaded.libraries.look_again();
         }
         if has_other_settings { self.put_crates(&self.crates_read(), self.left_out.places()) } else { Ok(()) }
+    }
+
+    /// Takes in what the project's build scripts wrote when cargo ran them.
+    pub(super) fn take_written(&mut self) {
+        let scripts: Vec<&Script> = self.metadata.live_folders.iter().filter_map(|folder| self.prepared.scripts.get(folder)).collect();
+        let written: Vec<(PathBuf, String)> = scripts.iter().flat_map(|script| files::texts_in(&script.out_dir, UNIX_EPOCH)).collect();
+        self.new_bytes.extend(self.loaded.files.new_bytes(|file| scripts.iter().any(|script| files::is_in(file, &script.out_dir))));
+        if scripts.iter().any(|script| !script.linked.is_empty()) {
+            self.has_new_c_code = true;
+            self.loaded.libraries.look_again();
+        }
+        written.into_iter().for_each(|(file, text)| self.take_edit(file, Some(text)));
     }
 
     /// Gives rust-analyzer the new texts. Returns what of `made` they can have
@@ -277,17 +293,14 @@ fn places_of_bytes(db: &RootDatabase, files: &Files, live: &[Crate], bytes: &[St
 
 /// Whether some source can have the text of this file in it, by
 /// `include_str!` or a macro of its own. A build script also writes files for
-/// itself.
+/// itself, and the crate that does it can be live and name them.
 ///
 /// `new`: files whose code is new too.
 fn can_take_in(db: &RootDatabase, files: &Files, prepared: &Prepared, path: &Path, new: &[FileId]) -> bool {
-    let Some((name, end)) = path.file_name().and_then(|name| name.to_str()).zip(path.extension().and_then(|end| end.to_str())) else { return true };
-    // Source that puts the name together has the end of it as a whole.
-    let end: String = format!(".{end}\"");
-    let is_in = |text: &str| text.contains(name) || text.contains(&end);
-    let mut texts = files.live().filter(|(id, path)| files::is_rust(path) && !new.contains(id)).map(|(id, _)| db_text(db, id));
+    let Some((name, at)) = path.file_name().and_then(|name| name.to_str()).and_then(|name| Some((name, name.rfind('.')?))) else { return true };
+    let mut sources = files.live().filter(|(id, path)| files::is_rust(path) && !new.contains(id)).map(|(id, _)| id);
     let mut env = prepared.scripts.values().flat_map(|script| &script.env);
-    texts.any(is_in) || env.any(|(_, value)| is_in(value))
+    sources.any(|id| db_text(db, id).contains(&name[at..]) && change::names_file_in_macro(parsed(db, id).syntax(), name)) || env.any(|(_, value)| value.contains(name))
 }
 
 /// What `env!` gives in a file of a live crate.

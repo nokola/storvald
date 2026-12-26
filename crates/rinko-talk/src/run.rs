@@ -25,6 +25,10 @@ pub enum News {
     /// project is read or its crates are built: what that is at. `None`: it is
     /// done.
     ChangesWait(Option<String>),
+    /// These crates of the project were compiled, and their source changed. They
+    /// go live, and the program starts again for that once: the next change in
+    /// them shows as fast as any other.
+    GoesLive(Vec<String>),
     /// Whether the program has not put in what was sent to it a while ago: it
     /// stands still. `false`: it has, after that.
     IsBehind(bool),

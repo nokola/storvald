@@ -23,6 +23,7 @@ use super::answers::Answers;
 use super::change::{Digest, Parts};
 use super::crates_built::CratesBuilt;
 use super::failed::Failed;
+use super::graph::PLAYER_CRATE;
 use super::files::{self, Files, Known, LiveTexts};
 use super::kept::{self, Times};
 use super::load::{self, Before, Loaded};
@@ -429,14 +430,11 @@ pub fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
 /// The player holds everything the project uses but does not own.
 pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
     let is_for_tests: bool = metadata.purpose == Purpose::Test;
-    let folder: String = match (is_for_tests, metadata.packages.as_slice()) {
-        (false, packages) => packages[0].clone(),
-        (true, [only]) => format!("{only}-tests"),
-        (true, _) => "all-tests".to_string(),
-    };
+    let folder: PathBuf = metadata.player_folder();
+    let name = || folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // The player names `rinko-player` itself, and cargo refuses a crate with two
     // names.
-    let (of_player, others): (Vec<_>, Vec<_>) = metadata.compiled.iter().enumerate().partition(|(_, package)| package.package == "rinko-player");
+    let (of_player, others): (Vec<_>, Vec<_>) = metadata.compiled.iter().enumerate().partition(|(_, package)| package.package == PLAYER_CRATE);
     let features: BTreeSet<String> = of_player.into_iter().flat_map(|(_, package)| package.features.iter().cloned()).collect();
     let run = || metadata.compiled.iter().enumerate().find_map(|(at, package)| Some(format!("d{at}::{}", package.run.as_ref()?)));
     Ok(PlayerPlan {
@@ -446,10 +444,10 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         not_in_it: metadata.live_packages(),
         run: if is_for_tests { None } else { run() },
         has_allocator: is_for_tests,
-        name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(|| folder.clone(), |program| program.name.clone()),
+        name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(name, |program| program.name.clone()),
         player_crate_places: metadata.player_crate_places()?,
         player_crate_features: features.into_iter().collect(),
-        folder: metadata.rinko_folder().join("player").join(folder),
+        folder,
     })
 }
 

@@ -137,8 +137,10 @@ pub fn maker_of(options: &Options) -> u64 {
     number_of(&(env!("RINKO_MADE_OF"), player_source::number(), asked(options), cargo_settings::environment()))
 }
 
+/// Not what becomes of changed crates: the program that ran with them shows at the
+/// next start whatever that has.
 fn asked(options: &Options) -> u64 {
-    let Options { purpose, folder, program, packages, tests_all_live, features, cargo_args, builds_in: _ } = options;
+    let Options { purpose, folder, program, packages, tests_all_live, features, cargo_args, changed: _, builds_in: _ } = options;
     number_of(&(purpose, std::path::absolute(folder).ok(), program, packages, tests_all_live, features, cargo_args))
 }
 
