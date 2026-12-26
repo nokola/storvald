@@ -3,5 +3,12 @@ bytes tests/test_bytes_vec_alloc.rs test_bytes_advance	wrong	the test did not st
 bytes tests/test_bytes_vec_alloc.rs test_bytes_into_vec	wrong	the test did not start: the program's `#[global_allocator]` comes too late
 bytes tests/test_bytes_vec_alloc.rs test_bytes_truncate	wrong	the test did not start: the program's `#[global_allocator]` comes too late
 bytes tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance	wrong	the test did not start: the program's `#[global_allocator]` comes too late
+image src/lib.rs codecs::openexr::test::roundtrip_rgb	refused	rust-analyzer stops at 50 types in each other (`recursion_limit`), rustc at 128
+image src/lib.rs codecs::openexr::test::roundtrip_rgba	refused	rust-analyzer stops at 50 types in each other (`recursion_limit`), rustc at 128
+ron tests/254_typetag.rs typetag_usage	not run	`typetag` 0.1 puts implementations into a constant with a name, and rust-analyzer looks into `const _` alone
+ron tests/254_typetag.rs typetag_with_enum	not run	`typetag` 0.1 puts implementations into a constant with a name, and rust-analyzer looks into `const _` alone
+tokio src/lib.rs signal::reusable_box::test::test_different_futures	wrong	an empty future is 1 byte with rustc and 4 in Rinko
+tokio src/lib.rs signal::reusable_box::test::test_different_sizes	wrong	an empty future is 1 byte with rustc and 4 in Rinko
+tokio tests/macros_select.rs many_branches	not run	rust-analyzer stops at 50 types in each other (`recursion_limit`), rustc at 128
 tracing-subscriber src/lib.rs fmt::format::test::pretty::pretty_default	wrong	`file!()` gives the whole path, and cargo's starts at the crate's folder
 tracing-subscriber src/lib.rs fmt::format::test::pretty_default	wrong	`file!()` gives the whole path, and cargo's starts at the crate's folder

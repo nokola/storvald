@@ -15,12 +15,21 @@ use super::crates::Crates;
 
 /// Which of these crates no file names of the program that begins with `root`.
 /// None where it takes in files from anywhere, by `#[path = "…"]` or `include!`.
+///
+/// Each file in a folder beside `root` counts as the program's, because a macro can
+/// make it a module: `automod::dir!("tests/regression")`.
 pub fn unnamed_in(root: &Path, mut crates: Vec<String>) -> Vec<String> {
     let mut files: Vec<PathBuf> = vec![root.to_path_buf()];
+    // Read last: most programs have named all their crates by then.
+    let mut folders: Vec<PathBuf> = root.parent().map(folders_in).unwrap_or_default();
     let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
-    while let Some(file) = files.pop()
-        && !crates.is_empty()
-    {
+    while !crates.is_empty() {
+        let Some(file) = files.pop() else {
+            let Some(folder) = folders.pop() else { break };
+            folders.extend(folders_in(&folder));
+            files.extend(all_in(&folder).filter(|file| file.extension().is_some_and(|end| end == "rs") && seen.insert(file.clone())));
+            continue;
+        };
         let Ok(text) = fs::read_to_string(&file) else { continue };
         if text.contains("path = \"") || text.contains("include!") {
             return Vec::new();
@@ -35,6 +44,18 @@ pub fn unnamed_in(root: &Path, mut crates: Vec<String>) -> Vec<String> {
         }
     }
     crates
+}
+
+fn all_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(folder).into_iter().flatten().flatten().map(|one| one.path())
+}
+
+/// The folders in this one that can hold a program's files. Not cargo's `target`, a
+/// hidden folder, a link or another package: a program that begins in its package's own
+/// folder is beside them.
+fn folders_in(folder: &Path) -> Vec<PathBuf> {
+    let is_hidden = |one: &Path| one.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"."));
+    all_in(folder).filter(|one| one.is_dir() && !one.is_symlink() && !is_hidden(one) && !one.join("CACHEDIR.TAG").exists() && !one.join("Cargo.toml").exists()).collect()
 }
 
 fn words_of(text: &str) -> impl Iterator<Item = &str> {
@@ -65,17 +86,25 @@ impl Crates {
 mod tests {
     use super::*;
 
+    /// Red when a program is read without a crate that it names, which then is a
+    /// mistake in right code.
     #[test]
     fn modules_of_a_program_count_and_other_programs_do_not() {
-        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-unnamed-{}", std::process::id()));
-        fs::create_dir_all(folder.join("deep/part")).unwrap();
+        let place: PathBuf = std::env::temp_dir().join(format!("rinko-unnamed-{}", std::process::id()));
+        let unnamed = |name: &str, files: &[(&str, &str)]| {
+            let folder: PathBuf = place.join(name);
+            for (file, text) in files {
+                let file: PathBuf = folder.join(file);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+            unnamed_in(&folder.join("one.rs"), ["near", "far", "low"].map(str::to_string).to_vec())
+        };
         // Each module names itself too: that is no reason to read it for ever.
-        let files = [("one.rs", "mod shared;\nmod deep;"), ("two.rs", "use far;"), ("shared.rs", "// mod shared\nuse near;"), ("deep/mod.rs", "mod part;"), ("deep/part/mod.rs", "low::down()"), ("three.rs", "#[path = \"x.rs\"]\nmod other;")];
-        files.iter().for_each(|(file, text)| fs::write(folder.join(file), text).unwrap());
-        let unnamed = |root: &str| unnamed_in(&folder.join(root), ["near", "far", "low"].map(str::to_string).to_vec());
-        assert_eq!(unnamed("one.rs"), ["far"]);
-        assert_eq!(unnamed("two.rs"), ["near", "low"]);
-        assert!(unnamed("three.rs").is_empty());
-        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(unnamed("modules", &[("one.rs", "mod shared;\nmod deep;"), ("two.rs", "use far;"), ("shared.rs", "// mod shared\nuse near;"), ("deep/mod.rs", "mod part;"), ("deep/part/mod.rs", "low::down()")]), ["far"]);
+        assert_eq!(unnamed("macro", &[("one.rs", "automod::dir!(\"some\");"), ("some/inner/file.rs", "use near;")]), ["far", "low"]);
+        assert_eq!(unnamed("others", &[("one.rs", "use near;"), ("target/CACHEDIR.TAG", ""), ("target/two.rs", "use far;"), ("other/Cargo.toml", ""), ("other/src/lib.rs", "use low;")]), ["far", "low"]);
+        assert!(unnamed("path", &[("one.rs", "#[path = \"x.rs\"]\nmod other;")]).is_empty());
+        fs::remove_dir_all(&place).unwrap();
     }
 }

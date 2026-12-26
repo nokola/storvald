@@ -200,7 +200,7 @@ def in_rinko(folder, features, jobs):
     env = {**os.environ, "CARGO_TARGET_DIR": str(folder / "target"), "RINKO_BUILD": str(PLACE / "rinko"), "RUST_BACKTRACE": "0"}
     # It ends when nobody can write to it any more, so it gets a pipe.
     said = said_by([str(RINKO), "test", str(folder), "--once", "--talk", "--test-threads", str(jobs), *features], folder, env, subprocess.PIPE, subprocess.DEVNULL)
-    tests, found, troubles = [], {}, []
+    tests, found, troubles, seconds = [], {}, [], {}
     for line in said.splitlines():
         try:
             news = json.loads(line)
@@ -211,6 +211,10 @@ def in_rinko(folder, features, jobs):
         tests = news.get("tests", tests)
         if one := news.get("tested"):
             found[key_of(tests[one["test"]])] = ended(one["outcome"])
+            seconds[tests[one["test"]]["name"]] = one["seconds"]
+        if (one := news.get("ran")) and one["made_seconds"] + one["ran_seconds"] > 60:
+            longest = sorted(seconds, key=seconds.get)[-3:][::-1]
+            print(f"    Slow: made in {one['made_seconds']:.0f} s, ran in {one['ran_seconds']:.0f} s. " + ", ".join(f"{name} {seconds[name]:.0f} s" for name in longest))
         if "failed" in news:
             troubles.append(f"    Rinko says: {news['failed']}")
         for mistake in news.get("mistakes", {}).get("all", []):

@@ -1292,6 +1292,13 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A MISTAKE THAT RINKO NEVER ENDS WITH, found 2026-12-25 (w2): `x = (y, y); y = (x, x);`
     with `x` and `y` of unknown types, a type that holds itself twice. In work (w2),
     before the library bodies, because someone who is typing can meet it.
+  - The crates on Linux, whole run of 2026-12-25 with 0.373.2: of some 14,000 tests eight
+    more than the list had don't pass. Seven have a line with its reason now. The eighth
+    was new that day: `serde_json` makes modules of a folder's files with a macro
+    (`automod::dir!`), and Rinko did not see that they name `serde_derive`. FIXED the same
+    day: each file in a folder beside a program counts as the program's.
+    `tiff` took 481 s in Rinko there and takes 21 on this PC; the script says from now on
+    where a slow run's time goes.
   - STATICS THAT RUN BEFORE `main` don't run in live code, and nothing says so: a program
     with `inventory`, the newer `typetag` or `ctor` finds its registry empty. Found
     2026-12-25 (w1). DECIDED by Claude: Rinko runs them at each start if that stays small,
