@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 7dfb5d4c4e1cb40c1ccb1c8f5ad8d42de8904a22: instructions by function, 7224508 in all.
+# `field_letter_typed` at commit eb4d734482abfd67ee942ae8ce99dbe18d92b4a2: instructions by function, 7224508 in all.
 # A function's own code only: what it calls is counted at the called function.
 552664 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 547012 parley_engine::analysis::analyze_text
