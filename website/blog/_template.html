@@ -18,24 +18,17 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Storvald's icon: a white four-pointed star on a dark square">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="{{site}}style.css">
 </head>
 <body>
-<svg width="0" height="0" style="position: absolute" aria-hidden="true">
-<defs><linearGradient id="sv-streak" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></linearGradient></defs>
-<symbol id="sv-mark" viewBox="0 0 100 100"><path fill="#FFFFFF" fill-rule="evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path></symbol>
-<symbol id="sv-mark-streak" viewBox="0 0 100 100"><use href="#sv-mark"></use><path fill="url(#sv-streak)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></symbol>
-</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="tail" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<symbol id="star" viewBox="262 258 372 386"><path fill="#fff" fill-rule="evenodd" d="M448 269 485 355Q500 390 537 406L622 443 537 480Q500 496 485 531L448 618 411 531Q396 496 360 480L273 443 360 406Q396 390 411 355ZM448 387Q463 430 501 443 463 457 448 500 433 457 394 443 433 430 448 387Z"/><path fill="#fff" d="M381 508Q345 568 329 634C382 592 412 530 381 508Z"/><path fill="url(#tail)" d="M510 362 581 271 524 371Q513 373 510 362Z"/></symbol>
+</defs></svg>
 
-<header style="border-bottom: 2px solid #222B48; background: #0C1020">
-<div class="wrap" style="padding-top: 12px; padding-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
-<a href="{{site}}" class="brand">
-<svg width="36" height="36" aria-hidden="true"><use href="#sv-mark-streak"></use></svg>
-Storvald
-</a>
-<a href="{{site}}blog/" class="toplink" style="margin-left: auto">Blog</a>
-<a href="https://github.com/nokola/storvald" class="toplink">GitHub</a>
-</div>
+<header class="wrap">
+<nav><a class="brand" href="{{site}}"><svg aria-hidden="true"><use href="#star"/></svg>Storvald</a><a href="{{site}}blog/">Blog</a><a href="https://github.com/nokola/storvald">GitHub</a></nav>
 </header>
 
 <main class="wrap">
@@ -44,12 +37,7 @@ Storvald
 </article>
 </main>
 
-<footer style="border-top: 2px solid #222B48">
-<div class="wrap" style="padding-top: 24px; padding-bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: #8C96B8">
-<span style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: #E6EAF5"><svg width="22" height="22" aria-hidden="true"><use href="#sv-mark"></use></svg>Storvald</span>
-<span>storvald.dev</span>
-</div>
-</footer>
+<footer><div class="wrap"><span>Storvald</span><span>storvald.dev</span></div></footer>
 
 </body>
 </html>
