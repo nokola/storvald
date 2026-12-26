@@ -23,7 +23,7 @@ resvg = { version = "0.51.0", default-features = false }
 roxmltree = "0.21.3"
 # `assets why`: the import settings of a program's asset file
 # (`turbodot::import::settings`). gogo's language and the import alone.
-turbodot = { version = "0.7.1", path = "../turbodot", default-features = false, features = ["import"] }
+turbodot = { version = "0.7.2", path = "../turbodot", default-features = false, features = ["import"] }
 # `release`: signs the list of a program's new versions, zips the program, and
 # writes the key's file. The versions TurboDot reads them with.
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
@@ -32,4 +32,4 @@ flate2 = "1.1.11"
 
 # Reads a release as a program out there does.
 [dev-dependencies]
-turbodot = { version = "0.7.1", path = "../turbodot", features = ["updates"] }
+turbodot = { version = "0.7.2", path = "../turbodot", features = ["updates"] }

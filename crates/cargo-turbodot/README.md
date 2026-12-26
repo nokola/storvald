@@ -7,7 +7,7 @@ It also draws the app's icons from one picture and one color: Android's at every
 ## Install it at your TurboDot's version
 
 ```text
-cargo install cargo-turbodot --version 0.7.1
+cargo install cargo-turbodot --version 0.7.2
 cargo install cargo-ndk
 ```
 

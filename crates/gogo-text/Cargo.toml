@@ -15,7 +15,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-gogo-ui = { path = "../gogo-ui", version = "0.7.1" }
+gogo-ui = { path = "../gogo-ui", version = "0.7.2" }
 # The line layout and the font lookup.
 parley = "0.14.0"
 # Draws the letters.

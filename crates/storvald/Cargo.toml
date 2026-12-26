@@ -36,7 +36,7 @@ log = "0.4.34"
 # ConPTY on Windows, a pseudo-terminal elsewhere.
 portable-pty = "0.9.0"
 rinko = { path = "../rinko", optional = true }
-rinko-talk = { path = "../rinko-talk", version = "0.7.1" }
+rinko-talk = { path = "../rinko-talk", version = "0.7.2" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # Finds the lines two texts differ in: what was typed into an open file and
@@ -53,13 +53,13 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 # as a build would.
 # `updates`: finds Storvald's new versions and puts them in its place
 # (`update`).
-turbodot = { path = "../turbodot", version = "0.7.1", features = ["hot-reload", "import", "updates"] }
+turbodot = { path = "../turbodot", version = "0.7.2", features = ["hot-reload", "import", "updates"] }
 
 # The build script compiles the pages in `ui/` (`turbodot::build::pages`).
 # With no feature on, TurboDot builds gogo's language alone; `import`
 # turns the SVG icons the pages name into outlines.
 [build-dependencies]
-turbodot = { path = "../turbodot", version = "0.7.1", default-features = false, features = ["import"] }
+turbodot = { path = "../turbodot", version = "0.7.2", default-features = false, features = ["import"] }
 
 # Lists the programs that run, brings the window of one to the front, and
 # has one end with Storvald (`programs`); puts a saved file in the place of
