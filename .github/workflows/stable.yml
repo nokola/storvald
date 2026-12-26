@@ -4,11 +4,17 @@
 # Every Storvald with "Stable" picked under Updates in its Settings updates
 # from `stable` (docs/todo-updates.md/UP2, UP14).
 #
-# Started by hand: Actions, "stable", "Run workflow".
+# Started by hand: Actions, "stable", "Run workflow". Stops when Windows Defender
+# takes the program for a virus (defender.yml), unless the box is ticked.
 name: stable
 
 on:
   workflow_dispatch:
+    inputs:
+      anyway:
+        description: Publish even if Windows Defender takes it for a virus
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -19,7 +25,12 @@ concurrency:
   queue: max
 
 jobs:
+  defender:
+    uses: ./.github/workflows/defender.yml
+
   stable:
+    needs: defender
+    if: ${{ !cancelled() && (needs.defender.result == 'success' || inputs.anyway) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

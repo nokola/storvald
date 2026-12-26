@@ -1257,5 +1257,9 @@ still at work, and the keeper ends with it.
     The PC still flags it, with 1.467.173.0, also a copy without the mark of a browser's
     download. So either the newer list clears it, or GitHub's says less. To see: the PC
     with the newer list. Then the scan goes into `stable.yml` and `test.yml`, or on the PC.
+  - 2026-12-26: with the list 1.467.178.0 the PC finds nothing in the same file either, so
+    both agree. Microsoft made that list on 2026-12-25 at 15:28, hours before the release:
+    the report did not clear the file, a list one step newer than the PC's did. BUILT: `stable` scans the program first and stops when Defender takes it
+    for a virus, unless "Publish even if" is ticked; a push says it as a note on the run.
   - The website's **Download for Windows** has no file now. The user, 2026-12-26: "maybe we
     keep the index html and change the "Get Storvald" on the bottom to specify the commands".

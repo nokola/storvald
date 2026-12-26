@@ -1,13 +1,14 @@
 # Asks Windows Defender what it says of the Windows program in `pre-release`, and is
 # red when it takes it for a virus (scripts/defender-scan.ps1).
 #
-# Needed before a release becomes `stable`: Defender deleted 0.7.2 from a person's PC
-# minutes after it came out (docs/todo-updates.md/UP19).
+# Run by stable.yml before it publishes. Needed because Defender deleted 0.7.2 from a
+# person's PC minutes after it came out (docs/todo-updates.md/UP19).
 #
 # By hand: Actions, "defender", "Run workflow".
 name: defender
 
 on:
+  workflow_call:
   workflow_dispatch:
   # A change of the scan is tried at once.
   push:
@@ -28,6 +29,4 @@ jobs:
         run: |
           gh release download pre-release --pattern storvald-windows-x64.zip
           Expand-Archive storvald-windows-x64.zip program
-          # As on a person's PC, where Defender asks Microsoft's servers too.
-          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
           ./scripts/defender-scan.ps1 program/storvald.exe

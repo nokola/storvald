@@ -2,7 +2,8 @@
 #
 #     pwsh scripts/defender-scan.ps1 storvald.exe
 #
-# Ends with 1 when it does, and with 2 when Defender can't be asked.
+# Ends with 1 when it does, and with 2 when Defender can't be asked. For GitHub's
+# machines: on a PC, Defender also tells of the file made to test it.
 #
 # Needed because it can take a new program for one, and then deletes it from people's
 # PCs, also while it runs (docs/todo-updates.md/UP19).
@@ -17,6 +18,10 @@ function Read-Verdict($File) {
     (& $scanner -Scan -ScanType 3 -File $File -DisableRemediation) -join "`n"
 }
 
+if ($env:GITHUB_ACTIONS) {
+    # As on a person's PC, where Defender asks Microsoft's servers too.
+    Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
+}
 & $scanner -SignatureUpdate | Out-Null
 $status = Get-MpComputerStatus
 $servers = (& $scanner -ValidateMapsConnection) -join ' '

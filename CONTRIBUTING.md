@@ -136,7 +136,8 @@ it runs `scripts/publish-release.sh`, which makes the release again with:
 
 A push that changes only `crates/storvald/system/` updates its rules
 and skills by itself (`.github/workflows/system.yml`). The **stable** workflow
-copies `pre-release` to `stable` when you run it.
+copies `pre-release` to `stable` when you run it. It stops when Windows Defender
+takes the program for a virus, unless you tick **Publish even if**.
 
 `bash scripts/test-publish.sh` tries all of this on your PC, and sends
 nothing.

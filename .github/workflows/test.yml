@@ -135,6 +135,11 @@ jobs:
           cargo build --release -p storvald
           mkdir -p dist
           cp "${{ matrix.built }}" "dist/${{ matrix.name }}"
+      # A note on the run, and no more: `stable` asks again, and stops there.
+      - if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/defender-scan.ps1 "dist/${{ matrix.name }}"
       - if: steps.crates.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
