@@ -599,7 +599,7 @@ fn a_new_file_comes_with_the_source_that_names_it() {
 /// than what is made of them.
 #[test]
 fn a_file_with_other_bytes_gives_the_code_of_a_new_start() {
-    let program: &str = "include!(\"pages.rs\");\nconst ONE: &[u8] = include_bytes!(\"one.bin\");\nfn icon() -> &'static [u8] {\n    include_bytes!(\"icon.bin\")\n}\nfn first() -> usize {\n    ONE.len()\n}\nfn main() {\n    println!(\"{} {} {} {}\", icon().len(), first(), BUILD.images.len(), IMAGES.len());\n}\n";
+    let program: &str = "include!(\"pages.rs\");\nconst ONE: &[u8] = include_bytes!(\"one.bin\");\nconst LENGTH: usize = include_bytes!(\"one.bin\").len();\nstatic WHOLE: [u8; LENGTH] = *include_bytes!(\"one.bin\");\nfn icon() -> &'static [u8] {\n    include_bytes!(\"icon.bin\")\n}\nfn first() -> usize {\n    ONE.len()\n}\nfn main() {\n    println!(\"{} {} {} {} {}\", icon()[0], first(), WHOLE.len(), BUILD.images.len(), IMAGES.len());\n}\n";
     let pages: &str = "pub struct Build { pub images: &'static [(&'static str, &'static [u8])] }\npub static IMAGES: &[(&str, &[u8])] = &[(\"star\", include_bytes!(\"star.bin\"))];\npub static BUILD: Build = Build { images: IMAGES };\n";
     let folder: PathBuf = folder_with("reach-bytes", program);
     std::fs::write(folder.join("src/pages.rs"), pages).unwrap();

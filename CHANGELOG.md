@@ -7,8 +7,15 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** says so when a macro outside of functions is not there, as with
   `#[derive(Serialize)]` before its `use`, or has no rule for what you give it. The
   text of a `compile_error!` there is told too.
-- **Run live** is quicker with a mistake: the first one after a start of Storvald
-  itself shows after 1.2 s, not 5.6, and right code goes in faster too.
+- **Run live** reads more code as rustc does: the macros of `winapi`, `#[cfg]` at a
+  macro call in a block, a type of your own that has the name of one from
+  `use library::*`, `derive`s of older crates, `*include_bytes!(…)`, an iterator with
+  25 `.chain(…)`, and types as deep in each other as those of `wgpu`.
+- **Run live** says what is wrong with `x = (y, y); y = (x, x);`, and with a macro that
+  calls itself twice. Before, Rinko used up your PC's memory.
+- **Run live** tells a mistake sooner. In Storvald itself: a wrong type after 0.2 s, a
+  renamed function that many files use after 0.3 s, not 1.5. The first mistake after a
+  start shows after 0.4 s, not 5.6, once the app has run for 20 s.
 
 ## 0.7.2
 

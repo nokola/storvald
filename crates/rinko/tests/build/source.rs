@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use base_db::{SourceDatabase as _, SourceRoot, SourceRootId};
 use hir::Crate;
+use hir::db::{read_included_files, set_recursion_limit_of_crates};
 use hir_def::nameres::{DefMap, crate_def_map};
 use hir_def::signatures::{ConstSignature, FunctionSignature, StaticSignature, TraitSignature};
 use hir_def::src::HasSource;
@@ -60,6 +61,8 @@ pub fn load(folder: &Path, target: Option<&str>, computer: Option<&str>) -> (Roo
     let (mut db, mut vfs, macros) = load_cargo::load_workspace_at(folder, &cargo, &config, &|_| {}).unwrap();
     // The macros' server has to live as long as the database asks it.
     std::mem::forget(macros);
+    set_recursion_limit_of_crates(&mut db, true);
+    read_included_files(&mut db);
     let change: ChangeWithProcMacros = fixed_library(&db, &vfs);
     db.apply_change(change);
     let change: ChangeWithProcMacros = with_included(&db, &mut vfs);

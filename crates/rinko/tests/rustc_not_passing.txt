@@ -2,7 +2,6 @@
 abi/custom.rs	refused	Rinko can't run inline assembly at 62:14
 asm/cfg.rs	refused	Rinko can't run inline assembly at 61:9
 asm/x86_64/global_asm_escape.rs	wrong	panics: there is no function in the system's libraries `my_exit` (global_asm_escape.rs:16)
-associated-consts/associated-const-range-match-patterns.rs	refused	does not compile: a pattern is missing here at 16:13
 async-await/async-closures/type-name.rs	refused	Rinko can't run async closures at 9:19
 async-await/async-fn-size-moved-locals.rs	wrong	panics: assertion `left == right` failed |   left: 1025 |  right: 1028 (async-fn-size-moved-locals.rs:113)
 async-await/async-fn-size-uninit-locals.rs	wrong	panics: assertion `left == right` failed |   left: 2 |  right: 8 (async-fn-size-uninit-locals.rs:97)
@@ -30,7 +29,6 @@ macros/macro-include-items.rs	refused	does not compile: a type error at 9:1
 macros/syntax-extension-source-utils.rs	refused	does not compile: a method or an operator the type does not have at 21:13
 non_modrs_mods/non_modrs_mods.rs	refused	does not compile: a call of something that is no function at 8:5
 parser/macro/statement-boundaries.rs	refused	does not compile: a type error at 87:5
-pattern/inc-range-pat.rs	refused	does not compile: a pattern is missing here at 8:13
 privacy/required-pub-in-blocks.rs	refused	does not compile: a type error at 55:1
 rfcs/rfc-2151-raw-identifiers/attr.rs	wrong	panics: assertion `left == right` failed |   left: 16 |  right: 9 (attr.rs:13)
 runtime/stdout-before-main.rs	wrong	prints something else

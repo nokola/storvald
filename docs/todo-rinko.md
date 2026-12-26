@@ -1360,6 +1360,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     0.1 to 0.2 s, a function renamed that 14 files use 0.23 to 0.35 s (1.3 to 1.8 before), a
     field renamed 0.77 to 1.05 s (1.75 to 2.9). Left: a mistake in the first 20 s after a
     start takes 5.4 to 5.9 s when crates were left out.
+  - PUBLISHED 2026-12-26 00:41 (the user pushed and approved): all eleven crates in 0.373.3.
+    SHIPPED 2026-12-26: both patches are in, 3,924 tests pass. The weekly checks run with
+    it at this push, as its lists changed.
+  - In work (w1, 2026-12-26): a save that changes what others call searches for its callers,
+    40 to 170 ms each time, up to twice a save, on one core. Only a simple change counts.
   - HANDED OVER 2026-12-26 00:30: 0.373.3 of the fork (w2), sixteen commits in
     `target/w6/ra` (HEAD `426a49b3d1`), its 2,599 tests green. The user pushes, presses
     **Run workflow** and approves. Then by Claude: w1's patch, then
@@ -1984,18 +1989,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | # | What | State |
   |---|---|---|
   | 1 | `src/lib.rs`: a map, the way of an edit from the file to the running program | <span style='color:lightgreen'>DONE</span> |
-  | 2 | One walker over steps, `steps/visit.rs`, in place of four (`build/visit.rs`, `moves.rs`, `tidy.rs`, `shorten/visit.rs`), with a form that only reads. After the work on `grid`, which changes `shorten/visit.rs` | <span style='color:red'>TODO</span> |
-  | 3 | `build/tidy.rs` and `shorten/jumps.rs`: skipping, joining and ordering blocks once. After 2 | <span style='color:red'>TODO</span> |
+  | 2 | One walker over steps, `steps/visit.rs`, in place of four (`build/visit.rs`, `moves.rs`, `tidy.rs`, `shorten/visit.rs`), with a form that only reads. After the work on `grid`, which changes `shorten/visit.rs` | <span style='color:lightgreen'>DONE</span> |
+  | 3 | `build/tidy.rs` and `shorten/jumps.rs`: skipping, joining and ordering blocks once. After 2 | <span style='color:lightgreen'>DONE</span> |
   | 4 | `session.rs` and `testing/mod.rs`: gathering events and `watch` once, in `watch.rs`; `session/{mod,talk,show}.rs` beside `testing/{mod,talk,show}.rs`. `rinko test` now also waits for another branch to be there whole, as `rinko run` does | <span style='color:lightgreen'>DONE</span> |
   | 5 | One `tools::cargo(name, folder)` for each cargo that Rinko starts, always through `tools::run`, which tries again where the PC had no memory left | <span style='color:lightgreen'>DONE</span> |
   | 6 | `rinko-check` makes each program with the project's own round (`project/whole_program.rs`), so it tests what a project runs | <span style='color:lightgreen'>DONE</span> |
-  | 7 | Working out a number: `BinaryOp::is_comparison()`, and one `low_bytes`. Left: `low_bytes` is in `code/fold.rs` and in `shorten/types.rs`; `ranges.rs` lists the comparisons itself, twice. Other work has `shorten` open | <span style='color:red'>TODO</span> |
+  | 7 | Working out a number: `BinaryOp::is_comparison()`, and one `low_bytes`. Left: `low_bytes` is in `code/fold.rs` and in `shorten/types.rs`; `ranges.rs` lists the comparisons itself, twice. Other work has `shorten` open | <span style='color:lightgreen'>DONE</span> |
   | 8 | `build/bits.rs`: one set of bits for `moves.rs` and `uses.rs` | <span style='color:lightgreen'>DONE</span> |
   | 9 | `written::number_of(&impl Hash)` in place of the same three lines twelve times | <span style='color:lightgreen'>DONE</span> |
   | 10 | `project/made.rs` (754 lines): the store, the round and the digests in three files | <span style='color:lightgreen'>DONE</span>: `made.rs`, `round.rs`, `bodies.rs`, `redo.rs`, `reach.rs` |
   | 11 | `ask.rs` (705 lines): `ask/{mod,door,status,words}.rs` | <span style='color:lightgreen'>DONE</span> |
   | 12 | `project/metadata.rs` (652 lines): the text of the player's `Cargo.toml` in `project/manifest.rs` | <span style='color:lightgreen'>DONE</span> |
-  | 13 | One name for one idea: `plain::Local` -> `Bytes`; the second `Filler` -> `TypeFiller`, `Spot` of `build` -> `OpenPlace`, `Asked` of `project` -> `Answers`, `Kept` of `scripts.rs` -> `LivePart`. Left: `Scope` of a copied function -> `Copied`, and `Asked` of `shorten/separate.rs`, which other work has open | <span style='color:red'>TODO</span> |
+  | 13 | One name for one idea: `plain::Local` -> `Bytes`; the second `Filler` -> `TypeFiller`, `Spot` of `build` -> `OpenPlace`, `Asked` of `project` -> `Answers`, `Kept` of `scripts.rs` -> `LivePart`. Left: `Scope` of a copied function -> `Copied`, and `Asked` of `shorten/separate.rs`, which other work has open | <span style='color:lightgreen'>DONE</span> |
   | 14 | One idea, one name: `started` (not `begun`), `why` (not `error`), `build_folder` (not `cargos`), `rinko_folder` for `target/rinko` (not `own_dir`), `live` for the crates Rinko makes everything of and `local` for those on this computer (not `own`) | <span style='color:lightgreen'>DONE</span> |
   | 15 | `is_no_mangle`, which nobody calls, is deleted | <span style='color:lightgreen'>DONE</span> |
   | 16 | `layouts/types.rs` says why its fields are never read | <span style='color:lightgreen'>DONE</span> |
@@ -2009,7 +2014,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 24 | The crates that a second start leaves out had three names, `part`, `rest` and left out: now `left_out` (`project/left_out.rs`, `session/left_out.rs`, `LeftOut`, `LeftOutWork`) | <span style='color:lightgreen'>DONE</span> |
   | 25 | `Mistake::place()`: when two mistakes are the same, said once in place of twice | <span style='color:lightgreen'>DONE</span> |
   | 26 | `world/used.rs` (393 lines): what code goes by, and `used/find.rs`, which finds it | <span style='color:lightgreen'>DONE</span> |
-  | 27 | `session/mod.rs` (760 lines): starting and hearing the program, and reading the project and its crates, in two files beside it. After the work that has it open | <span style='color:red'>TODO</span> |
+  | 27 | `session/mod.rs` (760 lines): starting and hearing the program, and reading the project and its crates, in two files beside it. After the work that has it open | <span style='color:lightgreen'>DONE</span> |
 
   - Each step first moves code word for word, and changes it after. Nothing
     that Rinko does changes.
@@ -2022,6 +2027,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     `Scope` half of 13 (a copied function is `Copied`). The machine code of 95
     programs is the same before and after. Item 27 is a script that moves
     functions out of `session/mod.rs`, run once w4, w6 and w7 are in.
+    SHIPPED 2026-12-25: `steps/visit.rs`, `steps/jumps.rs`, one `low_bytes`, `Copied`, and
+    `session/{program,reading}.rs`.
   - Found on the way (w5): the same live code runs 1.2 to 1.7 times faster when
     the other half of its core sleeps. Where code lies makes no difference (16
     alignments, near and far). Compare speed tables only from the same moment, or

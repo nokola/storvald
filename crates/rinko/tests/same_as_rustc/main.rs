@@ -34,6 +34,9 @@ use project::{folder_of, manifest, options_of, write_all};
 /// A program that prints this long has a loop that never ends.
 const TIME_TO_END: Duration = Duration::from_secs(20);
 
+/// Files beside each program, for its `include_bytes!`.
+const INCLUDED: [(&str, &str); 2] = [("short.bin", "!0123456789\n"), ("long.bin", "0123456789 0123456789 0123456789\n")];
+
 /// How many made-up programs run.
 const RANDOM: u32 = 4;
 
@@ -60,7 +63,7 @@ fn programs_do_the_same_as_with_rustc() {
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     let mut differ: Vec<String> = Vec::new();
-    for edition in ["2024", "2021", "2018"] {
+    for edition in ["2024", "2021", "2018", "2015"] {
         let mut project: Option<Project> = None;
         for (program, expected) in programs.iter().zip(&expected).filter(|(program, _)| program.edition == edition) {
             let expected: &Outcome = expected.as_ref().unwrap_or_else(|why| panic!("{}: rustc: {why}", program.name));
@@ -97,7 +100,7 @@ fn programs() -> Vec<Program> {
             if text.strip_prefix("//@ rust: 1.").is_some_and(|since| number_at(since) > minor) {
                 continue;
             }
-            let edition: &str = ["2018", "2021"].into_iter().find(|older| text.starts_with(&format!("//@ edition: {older}"))).unwrap_or("2024");
+            let edition: &str = ["2015", "2018", "2021"].into_iter().find(|older| text.starts_with(&format!("//@ edition: {older}"))).unwrap_or("2024");
             found.push(Program { name, text, edition });
         }
     }
@@ -133,6 +136,7 @@ fn with_rustc(program: &Program) -> Result<Outcome, String> {
     std::fs::create_dir_all(&folder).unwrap();
     let source: PathBuf = folder.join(format!("{}.rs", program.name));
     std::fs::write(&source, &program.text).unwrap();
+    write_all(&folder, &INCLUDED);
     let built: PathBuf = folder.join(format!("{}{}", program.name, std::env::consts::EXE_SUFFIX));
     let rustc = Command::new("rustc").args(["--edition", program.edition, "-A", "warnings", "-o"]).arg(&built).arg(&source).output().unwrap();
     if !rustc.status.success() {
@@ -149,6 +153,7 @@ fn project_folder(edition: &str) -> PathBuf {
 fn open(edition: &str) -> Project {
     let folder: PathBuf = project_folder(edition);
     write_all(&folder, &[("Cargo.toml", &manifest(&format!("same-{edition}"), "").replace("2024", edition)), ("src/main.rs", "fn main() {}\n")]);
+    write_all(&folder.join("src"), &INCLUDED);
     let options = options_of(&folder);
     Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|_| {}).unwrap()
 }

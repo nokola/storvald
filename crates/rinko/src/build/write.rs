@@ -18,7 +18,6 @@ impl<'db> Builder<'db> {
     pub fn write(&mut self, to: &Place<'db>, expr: Adjusted) -> Done<()> {
         self.at(expr.id, |builder| match expr.count {
             0 => builder.write_plain(to, expr.id),
-            _ if matches!(builder.store[expr.id], Expr::IncludeBytes) => builder.write_included_as(to, expr),
             count => builder.write_adjusted(to, expr, &builder.adjustments(expr.id)[count - 1].kind),
         })
     }

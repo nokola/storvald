@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use base_db::{Crate, CrateBuilderId, CrateDisplayName, CrateGraphBuilder, CrateWorkspaceData, DependencyBuilder, SourceRoot};
 use cfg::{CfgAtom, CfgDiff, CfgOptions};
+use hir::db::{read_included_files, set_recursion_limit_of_crates};
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use intern::Symbol;
 use paths::AbsPathBuf;
@@ -85,6 +86,8 @@ pub fn load(empty: &Path, programs: &[Program], target: Option<&Triple>) -> Resu
     change.set_roots(vec![SourceRoot::new_local(files.own.clone()), SourceRoot::new_library(files.library.clone())]);
     change.set_crate_graph(graph);
     let mut db = RootDatabase::new(None);
+    set_recursion_limit_of_crates(&mut db, true);
+    read_included_files(&mut db);
     db.apply_change(change);
     let by_file: FxHashMap<FileId, Crate> = base_db::all_crates(&db).iter().map(|krate| (krate.data(&db).root_file_id, *krate)).collect();
     let crates = programs.iter().zip(&programs_text).filter_map(|(program, id)| Some((program.name.clone(), *by_file.get(id)?))).collect();

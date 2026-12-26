@@ -1,8 +1,11 @@
 //! Mistakes that a person makes while they write.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
+
+use tracing::span;
 
 use super::{Edited, MistakeKind, Options, Project, Update, folder_with};
 
@@ -136,6 +139,12 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
 /// As `MISTAKES`: what rustc ends at a limit, or never.
 const ENDLESS: &[(&str, &str, &str, &[&str])] = &[
     (
+        "two types that hold each other twice",
+        "let mut row = made();",
+        "let mut row = made(); let mut one = Default::default(); let mut two = Default::default(); one = (two, two); two = (one, one);",
+        &["22:75 type annotations needed for `fn default<(((((((((_, _), (_, _)), ((_, _), (_, _))), (((_, _), (_, _)), ((_, _), (_, _)))), ((((_, _), (_, _)), ((_, _), (_, _))), (((_, _), (_, _))…`"],
+    ),
+    (
         "a function that calls itself with a larger type",
         "fn main() {",
         "fn grow<T>(of: T, by: u32) { if by > 0 { grow(Some(of), by - 1) } }\nfn main() {\n    grow(1, std::env::args().count() as u32);",
@@ -160,8 +169,55 @@ const ENDLESS: &[(&str, &str, &str, &[&str])] = &[
         &["22:22 a type that gets larger without end: `((((((((((((((((((((u8, u8), (u8, u8)), ((u8, u8), (u8, u8))), (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))), ((((u8, u8), (u8, u8)), ((u8, u8), (u8, …`"],
     ),
     ("a macro among items that calls itself with more each time", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* a); } }\nmore!(a);\nfn main() {", &["22:1 this macro calls itself without end"]),
-    ("a macro that calls itself with twice as much", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* $($t)*) } }\nfn main() {\n    more!(a);", &["23:5 this macro writes more than a program can have"]),
+    ("a macro that calls itself with twice as much", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* $($t)*) } }\nfn main() {\n    more!(a);", &["23:5 this macro calls itself without end", "23:5 this macro writes more than a program can have"]),
+    ("a macro that calls itself twice", "fn main() {", "macro_rules! twice { ($t:tt) => { twice!($t); twice!($t); } }\nfn main() {\n    twice!(a);", &["23:5 this macro calls itself without end"]),
+    ("a macro that calls itself twice by a path", "fn main() {", "#[macro_export]\nmacro_rules! twice { ($t:tt) => { $crate::twice!($t); $crate::twice!($t); } }\ntwice!(a);\nfn main() {", &["23:1 this macro calls itself without end"]),
 ];
+
+thread_local! {
+    /// How many bodies rust-analyzer looked for mistakes in, on this thread.
+    static LOOKED_AT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts them. For all threads: with a subscriber for one thread, `tracing` leaves out
+/// what another test comes to first.
+struct Counts;
+
+impl tracing::Subscriber for Counts {
+    fn enabled(&self, about: &tracing::Metadata<'_>) -> bool {
+        about.name() == "BodyValidationDiagnostic::collect"
+    }
+
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        LOOKED_AT.set(LOOKED_AT.get() + 1);
+        span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+    fn event(&self, _: &tracing::Event<'_>) {}
+
+    fn enter(&self, _: &span::Id) {}
+
+    fn exit(&self, _: &span::Id) {}
+}
+
+/// Red when Rinko has every body of a file looked at to tell of a mistake in one of
+/// them: in a large file that takes longer than all else.
+#[test]
+fn a_mistake_is_told_without_the_other_bodies_of_its_file() {
+    let others: String = (0..50).map(|at| format!("pub fn other_{at}() -> u32 {{ let one = {at}; one }}\n")).collect();
+    let folder: PathBuf = folder_with("reach-one-body", &format!("{PROGRAM}{others}"));
+    let mut edited = Edited::open(&folder);
+    let (path, text): (PathBuf, String) = edited.texts.iter().find(|(path, _)| path.ends_with("main.rs")).unwrap().clone();
+    edited.project.sources.take_edit(path, Some(text.replace("{ of + more }", "{ \"none\" }")));
+    tracing::subscriber::set_global_default(Counts).unwrap();
+    let update: Update = edited.project.update();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((update.mistakes.len(), LOOKED_AT.get()), (1, 1), "{:?}", update.mistakes);
+}
 
 /// Returns what was told otherwise than `mistakes` says.
 fn told_otherwise(folder_name: &str, mistakes: &[(&str, &str, &str, &[&str])]) -> Vec<String> {

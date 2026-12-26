@@ -1,5 +1,4 @@
 # What Rinko does not read right in the crates that Storvald uses, on Windows: `scripts/library-bodies.py`.
-autocfg::mangle{closure}	refused	rust-analyzer reads this wrong: a pattern is missing here, autocfg, line 550
 aws_lc_rs::RandomizedNonceKey::seal_in_place_append_tag	left behind	_4 (nonce): a panic leaves it behind
 aws_lc_rs::RandomizedNonceKey::seal_in_place_separate_tag	left behind	_4 (nonce): a panic leaves it behind
 bytemuck_derive::derive_marker_trait_inner	left behind	_119 (implies_trait): a panic leaves it behind
@@ -66,31 +65,10 @@ fst::StartsWith::accept	left behind	_4: a panic leaves it behind
 fst::StartsWith::start	left behind	_2: a panic leaves it behind
 gpu_allocator::MemoryBlock::new	left behind	_6 (heap): a panic leaves it behind
 icu_locale_core::ShortBoxSlice::remove	left behind	_26: a panic leaves it behind
-icu_properties::_::Baked::SINGLETON_PROPERTY_NAME_LONG_CANONICAL_COMBINING_CLASS_V1	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 172
-icu_properties::_::Baked::SINGLETON_PROPERTY_NAME_SHORT_CANONICAL_COMBINING_CLASS_V1	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 208
-icu_properties::_::Baked::load	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_properties, line 208
-icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_LINE_OVERRIDE_V2	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 74
-icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_SENTENCE_OVERRIDE_V2	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 76
-icu_segmenter::_::Baked::DATA_SEGMENTER_BREAK_SENTENCE_OVERRIDE_V2::VALUES	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 76
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_BREAKALL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA_LOOSE	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_JA_NORMAL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_KEEPALL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_LOOSE	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SEGMENTER_BREAK_LINE_OVERRIDE_V2_UND_NORMAL	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 74
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_GRAPHEME_CLUSTER_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 72
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_LINE_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 66
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_LINE_V3	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 57
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_SENTENCE_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 70
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_BREAK_WORD_V2	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 68
-icu_segmenter::_::Baked::SINGLETON_SEGMENTER_UNIHAN_RADICAL_V1	refused	rust-analyzer reads this wrong: `{ … }` of something that is no struct, icu_segmenter, line 61
-icu_segmenter::_::Baked::load	refused	rust-analyzer reads this wrong: a type that can't be worked out, icu_segmenter, line 76
 ignore::Ignore::add_child_path_with_found_ignore_files	left behind	_41 (custom_ig_matcher): a panic leaves it behind
 ignore::create_gitignore	left behind	_29 (gi): a panic leaves it behind
 itertools::GroupingMap::minmax_by{closure}	left behind	_5: a panic leaves it behind
 itertools::KMergeBy::next	left behind	_7 (result): a panic leaves it behind
-khronos_api::WEBGL_EXT_XML	refused	rust-analyzer reads this wrong: a type that can't be worked out, khronos_api, line 1
 kira::StreamManager::start_stream	left behind	_5 (renderer): a panic leaves it behind
 libm::fma_with_fma	refused	Rinko can't run inline assembly
 libm::fma_with_fma4	refused	Rinko can't run inline assembly
@@ -171,24 +149,6 @@ ra_ap_hir_def::ExprCollector::lower_inline_asm	left behind	_75: a panic leaves i
 ra_ap_hir_def::ExprCollector::lower_type_ref	left behind	_97 (params): a panic leaves it behind
 ra_ap_hir_def::ExprCollector::lower_type_ref{closure}	left behind	_9 (name): a panic leaves it behind
 ra_ap_hir_def::ExprCollector::maybe_collect_expr	left behind	_343 (name): a panic leaves it behind
-ra_ap_hir_def::_::AdtId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 737
-ra_ap_hir_def::_::AdtId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 737
-ra_ap_hir_def::_::AssocItemId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 899
-ra_ap_hir_def::_::AssocItemId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 899
-ra_ap_hir_def::_::AttrDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1095
-ra_ap_hir_def::_::AttrDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1095
-ra_ap_hir_def::_::CallableDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1068
-ra_ap_hir_def::_::CallableDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1068
-ra_ap_hir_def::_::DefWithBodyId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 868
-ra_ap_hir_def::_::DefWithBodyId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 868
-ra_ap_hir_def::_::GenericDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 921
-ra_ap_hir_def::_::GenericDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 921
-ra_ap_hir_def::_::ItemContainerId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 728
-ra_ap_hir_def::_::ItemContainerId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 728
-ra_ap_hir_def::_::MacroId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 746
-ra_ap_hir_def::_::MacroId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 746
-ra_ap_hir_def::_::VariantId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1134
-ra_ap_hir_def::_::VariantId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1134
 ra_ap_hir_def::_::crate_local_def_map_Configuration_::execute::inner_	left behind	_6: a panic leaves it behind
 ra_ap_hir_def::_::file_item_tree_query_Configuration_::execute::inner_	left behind	_54 (item_tree): a panic leaves it behind
 ra_ap_hir_def::lower_function	left behind	_95: a panic leaves it behind
@@ -201,8 +161,6 @@ ra_ap_hir_expand::MacroCallId::expand_speculative	left behind	_70 (attr_arg): a 
 ra_ap_hir_expand::MacroCallId::macro_arg::MacroCallId::macro_arg_	left behind	_29: a panic leaves it behind
 ra_ap_hir_expand::String::to_tokens	left behind	_5: a panic leaves it behind
 ra_ap_hir_expand::VariantShape::from	left behind	_4 (r): a panic leaves it behind
-ra_ap_hir_expand::_::HirFileId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_expand, line 1591
-ra_ap_hir_expand::_::HirFileId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_expand, line 1591
 ra_ap_hir_expand::_::to_tokens	left behind	_5: a panic leaves it behind
 ra_ap_hir_expand::coerce_pointee_expand	left behind	_69: a panic leaves it behind
 ra_ap_hir_expand::coerce_pointee_expand{closure}	left behind	_3: a panic leaves it behind
@@ -221,14 +179,6 @@ ra_ap_hir_ty::MethodResolutionContext::method_autoderef_steps{closure}	left behi
 ra_ap_hir_ty::MethodResolutionContext::probe_op{closure}	left behind	_66: a panic leaves it behind
 ra_ap_hir_ty::PlaceWithOrigin::new_no_projections	left behind	_4: a panic leaves it behind
 ra_ap_hir_ty::SwitchTargets::static_if	left behind	_4: a panic leaves it behind
-ra_ap_hir_ty::_::GeneralConstId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 559
-ra_ap_hir_ty::_::GeneralConstId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 559
-ra_ap_hir_ty::_::InferBodyId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 528
-ra_ap_hir_ty::_::InferBodyId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 528
-ra_ap_hir_ty::_::ItemWithBounds::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 462
-ra_ap_hir_ty::_::ItemWithBounds::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 462
-ra_ap_hir_ty::_::ValueTyDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 1603
-ra_ap_hir_ty::_::ValueTyDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 1603
 ra_ap_hir_ty::render_const_using_debug_impl	left behind	_161: a panic leaves it behind
 ra_ap_ide_db::Definition::name	left behind	_3 (name): a panic leaves it behind
 ra_ap_ide_db::FindUsages::short_associated_function_fast_search::collect_possible_aliases	left behind	_208 (impl_): a panic leaves it behind
@@ -290,9 +240,6 @@ regex_automata::InnerPrefilter::new	left behind	_48: a panic leaves it behind
 regex_automata::new	left behind	_3 (pre): a panic leaves it behind
 regex_syntax::ParserI::pop_group	left behind	_26: a panic leaves it behind
 rfd::async_thread{closure}	left behind	_11: a panic leaves it behind
-ring::Context::new	refused	rust-analyzer reads this wrong: a type error, ring, line 52
-ring::encrypt_iv_xor_block_using_ctr32	refused	rust-analyzer reads this wrong: a type error, ring, line 200
-ring::with_swapped_xi	refused	rust-analyzer reads this wrong: a type error, ring, line 263
 rustls::ExpectCertificate::handle	left behind	_9: a panic leaves it behind
 rustls::ExpectCertificateStatus::handle	left behind	_10: a panic leaves it behind
 rustls::ExpectCompressedCertificate::handle	left behind	_9: a panic leaves it behind
@@ -302,9 +249,7 @@ rustls::KeyScheduleSuite::derive_decrypter	left behind	_3: a panic leaves it beh
 rustls::KeyScheduleSuite::export_keying_material	left behind	_6 (secret): a panic leaves it behind
 rustls::labeled_extract_for_expand	left behind	_6: a panic leaves it behind
 rustversion::RUSTVERSION	refused	rust-analyzer reads this wrong: expected expression, rustversion, line 218
-salsa::EdgeCondvar::wait	refused	rust-analyzer reads this wrong: a type error, salsa, line 571
 salsa::IngredientImpl::execute	left behind	_46: a panic leaves it behind
-salsa::Storage::cancel_others	refused	rust-analyzer reads this wrong: a type error, salsa, line 176
 salsa_macros::DbMacro::add_salsa_view_method	left behind	_6: a panic leaves it behind
 salsa_macros::DbMacro::add_salsa_view_method_impl	left behind	_12: a panic leaves it behind
 salsa_macros::Macro::modify_member	left behind	_636: a panic leaves it behind
@@ -367,13 +312,9 @@ ureq::run	wrong	_99: nobody drops it
 ureq_proto::Call::as_new_call	wrong	_55: nobody drops it
 usvg::Tree::from_str	left behind	_6 (doc): a panic leaves it behind
 vello_common::RootTransforms::new	left behind	_1: a panic leaves it behind
-wasmtime_internal_core::_::wasm_nearest	refused	rust-analyzer reads this wrong: a pattern is missing here, wasmtime_internal_core, line 278
 wgpu::Adapter::request_device{closure}	left behind	_4: a panic leaves it behind
-wgpu::Buffer::as_hal	refused	rust-analyzer reads this wrong: a type that can't be worked out, wgpu, line 297
-wgpu::CoreAdapter::request_device	refused	rust-analyzer reads this wrong: a type error, wgpu, line 915
 wgpu::Instance::enumerate_adapters{closure}	left behind	_3: a panic leaves it behind
 wgpu::Instance::request_adapter{closure}	left behind	_4: a panic leaves it behind
-wgpu::Surface::as_hal	refused	rust-analyzer reads this wrong: a type that can't be worked out, wgpu, line 229
 wgpu::initialize_adapter_from_env_or_default{closure}	left behind	_3: a panic leaves it behind
 wgpu::initialize_adapter_from_env{closure}	left behind	_3: a panic leaves it behind
 wgpu_core::Buffer::destroy	left behind	_61 (bind_groups): a panic leaves it behind
@@ -388,202 +329,6 @@ wgpu_hal::Device::create_render_pipeline	left behind	_277 (raw): a panic leaves 
 wgpu_hal::Device::get_acceleration_structure_build_sizes	left behind	_32: a panic leaves it behind
 wgpu_hal::Instance::init	left behind	_38 (compiler_container): a panic leaves it behind
 wgpu_hal::Surface::configure	left behind	_21 (swap_chain): a panic leaves it behind
-winapi::COMSTAT::fCtsHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fDsrHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fEof	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fReserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fRlsdHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fTxim	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fXoffHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::COMSTAT::fXoffSent	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
-winapi::DCB::fAbortOnError	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fBinary	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fDsrSensitivity	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fDtrControl	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fDummy2	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fErrorChar	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fInX	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fNull	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fOutX	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fOutxCtsFlow	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fOutxDsrFlow	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fParity	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fRtsControl	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DCB::fTXContinueOnXoff	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
-winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::advancedColorEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
-winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::advancedColorSupported	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
-winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
-winapi::DISPLAYCONFIG_PATH_SOURCE_INFO::cloneGroupId	refused	rust-analyzer reads this wrong: a type error, winapi, line 1934
-winapi::DISPLAYCONFIG_PATH_SOURCE_INFO::sourceModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1934
-winapi::DISPLAYCONFIG_PATH_TARGET_INFO::desktopModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1951
-winapi::DISPLAYCONFIG_PATH_TARGET_INFO::targetModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1951
-winapi::DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::enableAdvancedColor	refused	rust-analyzer reads this wrong: a type error, winapi, line 2069
-winapi::DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 2069
-winapi::DISPLAYCONFIG_SET_TARGET_PERSISTENCE::bootPersistenceOn	refused	rust-analyzer reads this wrong: a type error, winapi, line 2036
-winapi::DISPLAYCONFIG_SUPPORT_VIRTUAL_RESOLUTION::disableMonitorVirtualResolution	refused	rust-analyzer reads this wrong: a type error, winapi, line 2043
-winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::edidIdsValid	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
-winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::friendlyNameForced	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
-winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::friendlyNameFromEdid	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
-winapi::DISPLAYCONFIG_VIDEO_SIGNAL_INFO_AdditionalSignalInfo::vSyncFreqDivider	refused	rust-analyzer reads this wrong: a type error, winapi, line 1848
-winapi::DISPLAYCONFIG_VIDEO_SIGNAL_INFO_AdditionalSignalInfo::videoStandard	refused	rust-analyzer reads this wrong: a type error, winapi, line 1848
-winapi::FPO_DATA::cbFrame	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::FPO_DATA::cbProlog	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::FPO_DATA::cbRegs	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::FPO_DATA::fHasSEH	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::FPO_DATA::fUseBP	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::FPO_DATA::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
-winapi::IMAGE_ARCHITECTURE_HEADER::AmaskShift	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
-winapi::IMAGE_ARCHITECTURE_HEADER::AmaskValue	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
-winapi::IMAGE_ARCHITECTURE_HEADER::unused1	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
-winapi::IMAGE_ARCHITECTURE_HEADER::unused2	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::CR	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::Flag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::FrameSize	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::FunctionLength	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::H	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::RegF	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::RegI	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::C	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Flag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::FunctionLength	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::H	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::L	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::R	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Reg	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Ret	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::StackAdjust	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
-winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::ExceptionFlag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
-winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::FuncLen	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
-winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::PrologLen	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
-winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::ThirtyTwoBit	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
-winapi::IMAGE_DELAYLOAD_DESCRIPTOR_Attributes::ReservedAttributes	refused	rust-analyzer reads this wrong: a type error, winapi, line 6606
-winapi::IMAGE_DELAYLOAD_DESCRIPTOR_Attributes::RvaBased	refused	rust-analyzer reads this wrong: a type error, winapi, line 6606
-winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY::DataIsDirectory	refused	rust-analyzer reads this wrong: a type error, winapi, line 6650
-winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY::OffsetToDirectory	refused	rust-analyzer reads this wrong: a type error, winapi, line 6650
-winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY_u_s::NameIsString	refused	rust-analyzer reads this wrong: a type error, winapi, line 6636
-winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY_u_s::NameOffset	refused	rust-analyzer reads this wrong: a type error, winapi, line 6636
-winapi::IMAGE_TLS_DIRECTORY32::Alignment	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
-winapi::IMAGE_TLS_DIRECTORY32::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
-winapi::IMAGE_TLS_DIRECTORY32::Reserved1	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
-winapi::IMAGE_TLS_DIRECTORY64::Alignment	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
-winapi::IMAGE_TLS_DIRECTORY64::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
-winapi::IMAGE_TLS_DIRECTORY64::Reserved1	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
-winapi::IMPORT_OBJECT_HEADER::NameType	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
-winapi::IMPORT_OBJECT_HEADER::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
-winapi::IMPORT_OBJECT_HEADER::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
-winapi::LDT_ENTRY_Bits::BaseHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::BaseMid	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Default_Big	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Dpl	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Granularity	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::LimitHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Pres	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Reserved_0	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Sys	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::LDT_ENTRY_Bits::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
-winapi::MENUBARINFO::fBarFocused	refused	rust-analyzer reads this wrong: a type error, winapi, line 6889
-winapi::MENUBARINFO::fFocused	refused	rust-analyzer reads this wrong: a type error, winapi, line 6889
-winapi::PROCESSOR_IDLESTATE_POLICY_Flags::AllowScaling	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
-winapi::PROCESSOR_IDLESTATE_POLICY_Flags::Disabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
-winapi::PROCESSOR_IDLESTATE_POLICY_Flags::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
-winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::DecreasePolicy	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
-winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::IncreasePolicy	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
-winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::NoDomainAccounting	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
-winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
-winapi::PROCESSOR_POWER_POLICY::DisableCStates	refused	rust-analyzer reads this wrong: a type error, winapi, line 5376
-winapi::PROCESSOR_POWER_POLICY::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5376
-winapi::PROCESSOR_POWER_POLICY_INFO::AllowDemotion	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
-winapi::PROCESSOR_POWER_POLICY_INFO::AllowPromotion	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
-winapi::PROCESSOR_POWER_POLICY_INFO::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
-winapi::PROCESS_MITIGATION_ASLR_POLICY::DisallowStrippedImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
-winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableBottomUpRandomization	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
-winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableForceRelocateImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
-winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableHighEntropy	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
-winapi::PROCESS_MITIGATION_ASLR_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
-winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::MicrosoftSignedOnly	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
-winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::MitigationOptIn	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
-winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
-winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::StoreSignedOnly	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
-winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::AllowSecureProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
-winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::AuditNoChildProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
-winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::NoChildProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
-winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
-winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::EnableControlFlowGuard	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
-winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::EnableExportSuppression	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
-winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
-winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::StrictMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
-winapi::PROCESS_MITIGATION_DEP_POLICY::DisableAtlThunkEmulation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
-winapi::PROCESS_MITIGATION_DEP_POLICY::Enable	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
-winapi::PROCESS_MITIGATION_DEP_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
-winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::AllowRemoteDowngrade	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
-winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::AllowThreadOptOut	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
-winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::ProhibitDynamicCode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
-winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
-winapi::PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY::DisableExtensionPoints	refused	rust-analyzer reads this wrong: a type error, winapi, line 3153
-winapi::PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3153
-winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::AuditNonSystemFontLoading	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
-winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::DisableNonSystemFonts	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
-winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
-winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::NoLowMandatoryLabelImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
-winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::NoRemoteImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
-winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::PreferSystem32Images	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
-winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditExportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditExportAddressFilterPlus	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditImportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopCallerCheck	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopSimExec	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopStackPivot	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableExportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableExportAddressFilterPlus	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableImportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopCallerCheck	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopSimExec	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopStackPivot	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
-winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::HandleExceptionsPermanentlyEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
-winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::RaiseExceptionOnInvalidHandleReference	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
-winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
-winapi::PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY::DisallowWin32kSystemCalls	refused	rust-analyzer reads this wrong: a type error, winapi, line 3144
-winapi::PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3144
-winapi::PROCESS_MITIGATION_SYSTEM_CALL_FILTER_POLICY::FilterId	refused	rust-analyzer reads this wrong: a type error, winapi, line 3215
-winapi::PROCESS_MITIGATION_SYSTEM_CALL_FILTER_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3215
-winapi::RATE_QUOTA_LIMIT::RatePercent	refused	rust-analyzer reads this wrong: a type error, winapi, line 3059
-winapi::RATE_QUOTA_LIMIT::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 3059
-winapi::SCOPE_ID_u_s::Level	refused	rust-analyzer reads this wrong: a type error, winapi, line 306
-winapi::SCOPE_ID_u_s::Zone	refused	rust-analyzer reads this wrong: a type error, winapi, line 306
-winapi::SLIST_HEADER_HeaderX64::Depth	refused	rust-analyzer reads this wrong: a type error, winapi, line 7296
-winapi::SLIST_HEADER_HeaderX64::NextEntry	refused	rust-analyzer reads this wrong: a type error, winapi, line 7300
-winapi::SLIST_HEADER_HeaderX64::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7300
-winapi::SLIST_HEADER_HeaderX64::Sequence	refused	rust-analyzer reads this wrong: a type error, winapi, line 7296
-winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::Allocated	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
-winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::AllocatedToTargetProcess	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
-winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::Parked	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
-winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::RealTime	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
-winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
-winapi::TP_CALLBACK_ENVIRON_V3_u_s::LongFunction	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
-winapi::TP_CALLBACK_ENVIRON_V3_u_s::Persistent	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
-winapi::TP_CALLBACK_ENVIRON_V3_u_s::Private	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
-winapi::UMS_SYSTEM_THREAD_INFORMATION::IsUmsSchedulerThread	refused	rust-analyzer reads this wrong: a type error, winapi, line 559
-winapi::UMS_SYSTEM_THREAD_INFORMATION::IsUmsWorkerThread	refused	rust-analyzer reads this wrong: a type error, winapi, line 559
-winapi::WOW64_ARCHITECTURE_INFORMATION::KernelMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_ARCHITECTURE_INFORMATION::Machine	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_ARCHITECTURE_INFORMATION::Native	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_ARCHITECTURE_INFORMATION::Process	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_ARCHITECTURE_INFORMATION::ReservedZero0	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_ARCHITECTURE_INFORMATION::UserMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
-winapi::WOW64_LDT_ENTRY_Bits::BaseHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::BaseMid	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Default_Big	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Dpl	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Granularity	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::LimitHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Pres	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Reserved_0	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Sys	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::WOW64_LDT_ENTRY_Bits::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
-winapi::XSTATE_CONFIGURATION::CompactionEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 3935
-winapi::XSTATE_CONFIGURATION::OptimizedSave	refused	rust-analyzer reads this wrong: a type error, winapi, line 3935
 windows_core::Event::call	left behind	_3 (delegates): a panic leaves it behind
 windows_implement::implement_core	left behind	_41: a panic leaves it behind
 winit::ActiveEventLoop::create_custom_cursor	left behind	_3 (inner): a panic leaves it behind

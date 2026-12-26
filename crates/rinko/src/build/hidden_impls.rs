@@ -2,9 +2,8 @@
 
 use std::iter::successors;
 
-use hir_def::signatures::ConstSignature;
 use hir_def::src::HasSource;
-use hir_def::{BlockIdLt, DefWithBodyId, ExpressionStoreOwnerId, HasModule, ImplId, Lookup, ModuleIdLt};
+use hir_def::{BlockIdLt, DefWithBodyId, ExpressionStoreOwnerId, HasModule, ImplId, ItemContainerId, Lookup, ModuleIdLt};
 use hir_ty::db::HirDatabase;
 use hir_ty::next_solver::{Ty, TyKind};
 use rustc_type_ir::ExistentialPredicate;
@@ -25,7 +24,8 @@ impl<'db> Builder<'db> {
     pub(super) fn refuse_hidden_impls(&self) -> Done<()> {
         // Those in `const _: () = { … };` count as the module's.
         if let ExpressionStoreOwnerId::Body(DefWithBodyId::ConstId(id)) = self.store_owner
-            && ConstSignature::of(self.db, id).name.is_none()
+            && let ItemContainerId::ModuleId(module) = id.lookup(self.db).container
+            && module.def_map(self.db)[module].scope.consts_with_impls().any(|one| one == id)
         {
             return Ok(());
         }

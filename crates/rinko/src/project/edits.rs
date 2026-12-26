@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use base_db::{Crate, Env};
+use hir::db::read_included_files;
 use hir_def::nameres::crate_def_map;
 use hir_expand::HirFileId;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
@@ -172,6 +173,10 @@ impl Sources {
         }
         if has_other_files {
             change.set_roots(vec![files.live_root()]);
+        }
+        // Their length is in the types of the code that includes them.
+        if !self.new_bytes.is_empty() {
+            read_included_files(db);
         }
         db.apply_change(change);
 

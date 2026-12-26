@@ -152,8 +152,6 @@ pub(crate) struct Builder<'db> {
     pub made: Made<'db>,
     pub promoted: Vec<Steps<'db>>,
     promoted_exprs: FxHashMap<Adjusted, u32>,
-    /// Of the files that `include_bytes!` has put in so far.
-    included_lengths: Vec<u64>,
     /// As `Built::gaps`, with their texts.
     gaps: Vec<(Taker, Box<str>)>,
     /// Whether the person can change this source: a crate of the project.
@@ -297,7 +295,6 @@ impl<'db> Builder<'db> {
             made: Made::new(),
             promoted: Vec::new(),
             promoted_exprs: FxHashMap::default(),
-            included_lengths: Vec::new(),
             gaps: Vec::new(),
             is_local_crate: krate.data(db).origin.is_local(),
             checks_uses: false,
@@ -442,7 +439,6 @@ impl<'db> Builder<'db> {
         let blocks: Vec<Block<'db>> = tidy::tidy(blocks, !cleanups.is_empty()).map_err(|what| self.refuse(what))?;
         let mut steps = Steps { locals, param_count, blocks, flag_count, closures, cleanups, copied: Vec::new() };
         steps.closures.dedup();
-        include::fill_lengths(self.types.interner(), &mut steps, &self.included_lengths);
         self.refuse_unknown_types(&steps)?;
         Ok(steps)
     }

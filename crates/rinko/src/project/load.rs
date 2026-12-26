@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use base_db::{Crate, CrateBuilderId, CrateDisplayName, CrateGraphBuilder, CrateName, CrateOrigin, CrateWorkspaceData, DependencyBuilder, EditionedFileId, Env, ProcMacroLoadingError, SourceDatabase, TargetKind};
 use cfg::{CfgAtom, CfgDiff, CfgOptions};
+use hir::db::{read_included_files, set_recursion_limit_of_crates};
 use hir_expand::proc_macro::ProcMacrosBuilder;
 use ide_db::{ChangeWithProcMacros, RootDatabase};
 use intern::Symbol;
@@ -134,6 +135,8 @@ pub fn load(before: Before, crates: &Crates, metadata: &Metadata, prepared: &Pre
     change.set_proc_macros(loaded_macros);
 
     db.enable_proc_attr_macros();
+    set_recursion_limit_of_crates(&mut db, true);
+    read_included_files(&mut db);
     db.apply_change(change);
 
     let Found { crates, programs, live, takers } = source.find_in(&db);

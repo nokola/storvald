@@ -16,7 +16,6 @@ use ide_db::assists::AssistResolveStrategy;
 use ide_db::Severity;
 use ide_diagnostics::{Diagnostic, DiagnosticsConfig};
 pub use rinko_talk::{Mistake, MistakeKind};
-use rustc_hash::FxHashMap;
 use span::Edition;
 use syntax::{AstNode, SyntaxKind, SyntaxNode, TextRange, TextSize};
 use vfs::FileId;
@@ -55,11 +54,12 @@ pub fn in_syntax(db: &RootDatabase, files: &Files, file: FileId) -> Vec<(TextRan
     found.into_iter().map(|one| (one.range.range, mistake_of(db, files, &one, None))).collect()
 }
 
-/// What rust-analyzer finds wrong in the code of a file.
-fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
+/// What rust-analyzer finds wrong in an item with a body. Not asked of its whole file:
+/// that works out every other body there too.
+fn in_body(db: &RootDatabase, body: DefWithBodyId) -> Vec<Diagnostic> {
     // It compares types there, and panics when no database is attached. A debug
     // build of it also does at a mistake in what a macro of `std` wrote.
-    caught(|| Ok(hir::attach_db(db, || ide_diagnostics::semantic_diagnostics(db, &config(), &AssistResolveStrategy::None, file)))).unwrap_or_default()
+    caught(|| Ok(hir::attach_db(db, || ide_diagnostics::body_diagnostics(db, &config(), &AssistResolveStrategy::None, body.into())))).unwrap_or_default()
 }
 
 /// What to tell about code that could not be made.
@@ -70,7 +70,6 @@ fn in_code(db: &RootDatabase, file: FileId) -> Vec<Diagnostic> {
 /// no such name either.
 pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Failed]) -> Vec<Mistake> {
     let mut mistakes: Vec<Mistake> = Vec::new();
-    let mut of_files: FxHashMap<FileId, Vec<Diagnostic>> = FxHashMap::default();
     let mut names = Names::new(db, live);
     let mut lacks_function: bool = false;
     for one in failed {
@@ -80,10 +79,10 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
             }
             continue;
         };
-        let mut found: Vec<&Diagnostic> = Vec::new();
+        let mut found: Vec<Diagnostic> = Vec::new();
         if one.is_live && one.why.is_mistake {
-            let all: &Vec<Diagnostic> = of_files.entry(file).or_insert_with(|| in_code(db, file));
-            found.extend(all.iter().filter(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range)));
+            found = in_body(db, place);
+            found.retain(|it| it.severity == Severity::Error && it.range.file_id == file && range.contains_range(it.range.range));
         }
         // A type without a trait or a method.
         lacks_function |= found.iter().any(|it| matches!(it.code.as_str(), "E0277" | "E0599"));
@@ -98,7 +97,7 @@ pub fn of_failed(db: &RootDatabase, files: &Files, live: &[Crate], failed: &[&Fa
             let (line, column) = line_and_column(db, file, at);
             mistakes.push(Mistake { file: files.get(file).path.clone(), line, column, text: one.why.what.clone(), function: Some(one.name.clone()), kind: kind_of(&one.why) });
         }
-        mistakes.extend(found.into_iter().map(|it| mistake_of(db, files, it, Some(&one.name))));
+        mistakes.extend(found.iter().map(|it| mistake_of(db, files, it, Some(&one.name))));
         mistakes.extend(lost.into_iter().filter(|it| !it.is_of_use).map(|it| {
             let function: Option<&str> = it.is_own.then_some(one.name.as_str());
             mistake_of_lost(db, files, it, function)
@@ -157,7 +156,6 @@ pub fn of_modules(db: &RootDatabase, files: &Files, live: &[Crate], has_failed: 
     let mut mistakes: Vec<Mistake> = Vec::new();
     let mut wrong_calls: Vec<(FileRange, String)> = Vec::new();
     let file_of = |file: hir_expand::HirFileId| file.file_id().map(|file| file.file_id(db));
-    // Not from `in_code`, which works out every body of the file.
     let unresolved = |file: FileId, node: &SyntaxNode, what: &str| {
         let text: String = with_source(db_text(db, file), node.text_range(), what.to_string());
         mistake_at(db, files, file, node.text_range().start().into(), text)
@@ -305,6 +303,9 @@ fn in_our_words(from: &Diagnostic) -> Option<String> {
     }
     if from.message == "Expand exceed limit" {
         return Some("this macro writes more than a program can have".to_string());
+    }
+    if from.message.ends_with("overflow expanding the original macro") {
+        return Some("this macro calls itself without end".to_string());
     }
     let mut numbers = from.message.split(|one: char| !one.is_ascii_digit()).filter_map(|number| number.parse::<usize>().ok());
     match from.code.as_str() {

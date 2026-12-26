@@ -25,15 +25,15 @@ rinko-talk = { path = "../rinko-talk", version = "0.7.2" }
 # says what is different there, and how to take a newer rust-analyzer.
 base-db = { package = "ra_ap_base_db", version = "=0.0.373" }
 cfg = { package = "ra_ap_cfg", version = "=0.0.373" }
-hir = { package = "rinko-rust-analyzer-hir", version = "=0.373.2" }
-hir-def = { package = "rinko-rust-analyzer-hir-def", version = "=0.373.2" }
-hir-expand = { package = "rinko-rust-analyzer-hir-expand", version = "=0.373.2" }
-hir-ide = { package = "rinko-rust-analyzer-hir-ide", version = "=0.373.2" }
-hir-ty = { package = "rinko-rust-analyzer-hir-ty", version = "=0.373.2" }
-ide-db = { package = "rinko-rust-analyzer-ide-db", version = "=0.373.2" }
-ide-diagnostics = { package = "rinko-rust-analyzer-ide-diagnostics", version = "=0.373.2" }
+hir = { package = "rinko-rust-analyzer-hir", version = "=0.373.3" }
+hir-def = { package = "rinko-rust-analyzer-hir-def", version = "=0.373.3" }
+hir-expand = { package = "rinko-rust-analyzer-hir-expand", version = "=0.373.3" }
+hir-ide = { package = "rinko-rust-analyzer-hir-ide", version = "=0.373.3" }
+hir-ty = { package = "rinko-rust-analyzer-hir-ty", version = "=0.373.3" }
+ide-db = { package = "rinko-rust-analyzer-ide-db", version = "=0.373.3" }
+ide-diagnostics = { package = "rinko-rust-analyzer-ide-diagnostics", version = "=0.373.3" }
 intern = { package = "ra_ap_intern", version = "=0.0.373" }
-load-cargo = { package = "rinko-rust-analyzer-load-cargo", version = "=0.373.2" }
+load-cargo = { package = "rinko-rust-analyzer-load-cargo", version = "=0.373.3" }
 paths = { package = "ra_ap_paths", version = "=0.0.373" }
 proc-macro-api = { package = "ra_ap_proc_macro_api", version = "=0.0.373" }
 project-model = { package = "ra_ap_project_model", version = "=0.0.373" }
@@ -78,6 +78,11 @@ mimalloc = "3.7.3"
 # Where Microsoft's linker and Windows' `.lib` files are. Of `cc`, which others
 # here use already.
 find-msvc-tools = "0.1.18"
+
+[dev-dependencies]
+# rust-analyzer says with it which bodies it looks at, and a test counts them. The
+# version is the one it builds with.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [features]
 # Code for a computer that is not this one: `rinko-check --target`, and the test
