@@ -1,80 +1,148 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Storvald — build quality apps with AI</title>
-<meta name="description" content="Storvald is a free, open source AI-first environment. Build quality apps with AI, preserve intent and decisions, and reduce slop.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storvald — free, open source editor for building apps with AI</title>
+<meta name="description" content="Storvald is a free, open source editor for building Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0A0D18">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://storvald.dev/">
-<meta property="og:title" content="Storvald — build quality apps with AI">
-<meta property="og:description" content="Storvald is a free, open source AI-first environment. Build quality apps with AI, preserve intent and decisions, and reduce slop.">
+<meta property="og:title" content="Storvald — free, open source editor for building apps with AI">
+<meta property="og:description" content="Storvald is a free, open source editor for building Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
 <meta property="og:image" content="https://storvald.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Storvald's icon: a white four-pointed star on a dark square">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--night:#0a0d18;--deep:#0d1020;--panel:#1c1d23;--line:#2b2f40;--ink:#eceefa;--soft:#b3b8d0;--pink:#ff5fae;--sky:#3cc8ff;--blue:#5b8cff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--night);color:var(--ink);font:17px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:auto;padding-inline:clamp(16px,3vw,32px)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(36px,5.2vw,60px);line-height:1.04;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(29px,3.8vw,44px);line-height:1.08;letter-spacing:-.03em;font-weight:700;text-wrap:balance}
+h3{font-size:clamp(23px,2.5vw,30px);line-height:1.15;letter-spacing:-.02em;font-weight:700;text-wrap:balance}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--sky);outline-offset:3px;border-radius:4px}
+.cta{display:inline-flex;align-items:center;min-height:54px;padding:0 26px;background:var(--pink);color:#16060f;font-weight:600;font-size:18px;text-decoration:none;border-radius:4px}
+.cta:hover{background:#ff7dbd}
+img,svg{display:block}
+img{height:auto}
+</style>
 </head>
 <body>
-<svg width="0" height="0" style="position: absolute" aria-hidden="true">
-<defs><linearGradient id="sv-streak" gradientUnits="userSpaceOnUse" x1="65.4" y1="28.4" x2="81.2" y2="5.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></linearGradient></defs>
-<symbol id="sv-mark" viewBox="0 0 100 100"><path fill="#FFFFFF" fill-rule="evenodd" d="M49 5 L57.79 25.75 Q61.5 34.5 70.25 38.21 L91 47 L70.25 55.79 Q61.5 59.5 57.79 68.25 L49 89 L40.21 68.25 Q36.5 59.5 27.75 55.79 L7 47 L27.75 38.21 Q36.5 34.5 40.21 25.75 Z M49 33.4 Q45.5 43.5 36.1 47 Q45.5 50.5 49 60.6 Q52.5 50.5 61.9 47 Q52.5 43.5 49 33.4 Z"></path><path fill="#FFFFFF" d="M33 62.6 C39.5 66.5 35.5 80.5 20.4 92.8 Q24.85 76.93 33 62.6 Z"></path></symbol>
-<symbol id="sv-mark-streak" viewBox="0 0 100 100"><use href="#sv-mark"></use><path fill="url(#sv-streak)" d="M63.75 27.26 Q64.04 30.38 67.05 29.54 L81.69 5.84 L80.71 5.16 Z"></path></symbol>
-</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="tail" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<symbol id="star" viewBox="262 258 372 386"><path fill="#fff" fill-rule="evenodd" d="M448 269 485 355Q500 390 537 406L622 443 537 480Q500 496 485 531L448 618 411 531Q396 496 360 480L273 443 360 406Q396 390 411 355ZM448 387Q463 430 501 443 463 457 448 500 433 457 394 443 433 430 448 387Z"/><path fill="#fff" d="M381 508Q345 568 329 634C382 592 412 530 381 508Z"/><path fill="url(#tail)" d="M510 362 581 271 524 371Q513 373 510 362Z"/></symbol>
+</defs></svg>
 
-<header style="border-bottom: 2px solid #222B48; background: #0C1020">
-<div class="wrap" style="padding-top: 12px; padding-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
-<a href="#top" class="brand">
-<svg width="36" height="36" aria-hidden="true"><use href="#sv-mark-streak"></use></svg>
-Storvald
-</a>
-<a href="blog/" class="toplink" style="margin-left: auto">Blog</a>
-<a href="https://github.com/nokola/storvald" class="toplink">GitHub</a>
+<style>
+nav{display:flex;align-items:center;gap:24px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:21px;text-decoration:none;letter-spacing:-.02em;margin-right:auto}
+.brand svg{width:31px;height:32px}
+nav a:not(.brand){color:var(--soft);text-decoration:none;font-size:16px;padding:10px 0}
+nav a:hover{color:var(--ink)}
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px 64px;align-items:end;padding-block:clamp(20px,3.4vw,44px) 32px}
+.top p{color:var(--soft)}
+.top .what{color:var(--ink);font-size:clamp(20px,2vw,23px);line-height:1.4;font-weight:500;margin-top:18px;max-width:29em;text-wrap:balance}
+.lead{font-size:18px;margin-top:10px;max-width:36em}
+@media(max-width:760px){.top{grid-template-columns:1fr}}
+.get p{margin-top:14px;font-size:16px}
+.get p+p{margin-top:4px}
+</style>
+<header class="wrap">
+<nav><a class="brand" href="#top"><svg aria-hidden="true"><use href="#star"/></svg>Storvald</a><a href="https://storvald.dev/blog/">Blog</a><a href="https://github.com/nokola/storvald">GitHub</a></nav>
+<div class="top" id="top">
+<div><h1>Make the app you keep talking about</h1>
+<p class="what">Storvald is a free, open source editor for building Android and Windows apps with AI.</p>
+<p class="lead">Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.</p></div>
+<div class="get"><a class="cta" href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip">Download for Windows</a>
+<p>Have your first app running in minutes.</p>
+<p>Early release. Needs Claude.</p></div>
 </div>
 </header>
 
 <main>
-<section id="top" aria-label="Intro" class="wrap" style="padding-top: 40px; padding-bottom: 96px; display: flex; flex-direction: column; gap: 40px">
-<div style="display: flex; flex-direction: column; gap: 18px">
-<h1 style="margin: 0; font-weight: 700; font-size: clamp(36px, 5.4vw, 68px); line-height: 1.08; letter-spacing: -0.02em">Build quality apps with <span style="color: #3FD0FF">AI</span></h1>
-<p style="margin: 0; font-size: clamp(18px, 2vw, 22px); line-height: 1.5; color: #C3CAE0">Preserve intent and decisions. Reduce slop. Open source.<br>Read the <a href="blog/source-code-editors-are-dead/">intro notes</a>.</p>
-</div>
-<div class="buttons">
-<a href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip" class="button">Download for Windows</a>
-</div>
-<div class="media">
-<div class="frame">
-<iframe src="https://www.youtube-nocookie.com/embed/r6JfbRNee8k" title="Video: build quality apps with AI in Storvald" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
-</div>
-<a href="storvald1.jpg" class="frame" aria-label="Open the screenshot at full size">
-<img src="storvald1.jpg" width="3838" height="2082" alt="Storvald's window: a project's sessions and todo files on the left, a Rust file in the middle, the app running live on the right">
-</a>
-</div>
+<style>
+.real{padding-bottom:clamp(56px,8vw,104px)}
+.real iframe{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:10px;background:#000}
+</style>
+<section class="wrap real"><iframe src="https://www.youtube-nocookie.com/embed/r6JfbRNee8k" title="Storvald in use" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></section>
+
+<style>
+.made{background:#fff;color:#11131f;padding-block:clamp(56px,8vw,104px)}
+.made .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 48px}
+.made p{color:#454a60;font-size:19px;margin-top:12px;max-width:36em}
+.shots{display:grid;grid-template-columns:285fr 285fr 573fr;gap:16px;margin-top:32px}
+.shots img{width:100%;height:100%;object-fit:cover;border-radius:12px}
+dl{display:grid;grid-template-columns:repeat(4,1fr);gap:20px 32px;margin:32px 0 0}
+dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a60;font-size:16px}
+.play{font-weight:600;color:#c01672;text-underline-offset:4px;display:inline-block;padding:10px 0}
+@media(max-width:760px){.shots{grid-template-columns:1fr 1fr;gap:12px}.shots img:last-child{grid-column:1/-1}dl{grid-template-columns:1fr 1fr}}
+</style>
+<section class="made"><div class="wrap">
+<div class="head"><div><h2>Made with Storvald</h2>
+<p>Fantasia Painter, a painting app for Android. Rebuilt from scratch by one developer.</p></div>
+<a class="play" href="https://play.google.com/store/apps/details?id=com.datcompany.fantasiapainter">Try it on Google Play</a></div>
+<div class="shots"><img src="img/fantasia-smudge.jpg" width="285" height="509" alt="Fantasia Painter’s smudge brush and its settings over a painted sky"><img src="img/fantasia-move.jpg" width="286" height="509" alt="Fantasia Painter’s move tool reshaping a photo of an eye"><img src="img/fantasia-night-sky.jpg" width="573" height="509" alt="A glowing shoreline under the Milky Way, from the app’s Play Store page"></div>
+<dl><div><dt>About 4 weeks</dt><dd>to move it from Unity to Rust</dd></div>
+<div><dt>About 15× faster</dt><dd>to start</dd></div>
+<div><dt>20 or so</dt><dd>new features</dd></div>
+<div><dt>Fewest crashes</dt><dd>it has ever had</dd></div></dl>
+</div></section>
+
+<style>
+.why{padding-block:clamp(56px,8vw,112px);display:grid;gap:clamp(64px,9vw,120px)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px 64px;align-items:center}
+.row p{color:var(--soft);margin-top:12px;max-width:30em}
+.row img{width:100%;border:1px solid var(--line);border-radius:8px}
+.row.flip{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.row.flip>div{order:2}
+.row.flip img{max-width:460px}
+.calls{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px 22px}
+.calls p{color:var(--ink);margin:0 0 14px;max-width:none;font-weight:600}
+.calls div{display:grid;grid-template-columns:1.8fr 1fr;gap:10px 28px;padding:14px 0;border-top:1px solid var(--line);font-size:16px}
+.calls b{display:block;font-size:14px;font-weight:500;color:var(--sky);margin-bottom:2px}.calls small{color:#8f96b3;font-size:13px}
+@media(max-width:480px){.calls div{grid-template-columns:1fr}}
+@media(max-width:860px){.row,.row.flip{grid-template-columns:1fr}.row.flip>div{order:0}}
+</style>
+<section class="wrap why">
+<div class="row"><div><h3>See what AI decided without asking you</h3><p>AI makes a lot of small choices and doesn’t always mention them. Storvald shows you the list, with the other option, so you can change your mind.</p></div>
+<div class="calls"><p>These are the decisions I made while you were away that you haven’t confirmed.</p>
+<div><span><b>What happens now</b>You edit main while an app with a window runs: it goes on, and a button offers “Run again to see your changes”.</span><span><b>The other choice</b>Restart it.</span></div>
+<div><span><b>What happens now</b>A test that runs longer than a minute counts as failed.</span><span><b>The other choice</b>A longer limit.</span></div>
+<small>Shortened from a real Storvald session</small></div></div>
+<div class="row flip"><div><h3>Your decisions survive compaction</h3><p>When a chat gets too long, AI shrinks it to a summary, and details get lost. AI’s built-in memory files are limited in size too, and can lose what you meant over time.</p><p>Storvald keeps your decisions and todos in your project, one file per topic, so there’s room for all of them and AI opens only what it needs. The five files here hold 200 of them.</p></div>
+<img src="img/storvald-todos.jpg" width="835" height="752" alt="Storvald’s todo files, each showing how much is done and what is left"></div>
+<div class="row"><div><h3>Change your app while it’s running</h3><p>Your app runs right next to the chat, and most changes show up without a restart. If the new code has a mistake, the app keeps running on the old code.</p></div>
+<img src="img/storvald-live.jpg" width="817" height="470" alt="An app running live inside Storvald with hot reload on, and a note that changes will show in a moment"></div>
 </section>
 
-<section id="download" aria-label="Download" style="background: #0C1020; border-top: 2px solid #222B48">
-<div class="wrap" style="padding-top: 96px; padding-bottom: 96px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 26px">
-<svg width="104" height="104" aria-hidden="true"><use href="#sv-mark-streak"></use></svg>
-<h2 style="margin: 0; font-weight: 700; font-size: clamp(36px, 5vw, 56px); line-height: 1.05; letter-spacing: -0.02em">Get Storvald</h2>
-<p style="margin: 0; font-size: 18px; color: #C3CAE0">Free and open source. One portable file for Windows.</p>
-<div class="buttons" style="justify-content: center">
-<a href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip" class="button">Download for Windows</a>
-</div>
-</div>
-</section>
+<style>
+.craft{background:#12305a}
+.craft .wrap{display:grid;grid-template-columns:1fr 1fr;gap:48px 72px;padding-block:clamp(56px,7vw,96px)}
+.craft p{color:#d3def2;margin-top:16px;max-width:34em}.craft strong{color:#fff}
+.last{text-align:center;padding-block:clamp(72px,10vw,128px)}
+.last svg{width:92px;height:95px;margin:0 auto 24px}
+.last p{color:var(--soft);margin:14px 0 28px}
+footer{border-top:1px solid var(--line)}
+footer .wrap{display:flex;justify-content:space-between;padding-block:22px;color:var(--soft);font-size:15px}
+@media(max-width:760px){.craft .wrap{grid-template-columns:1fr}}
+</style>
+<section class="craft"><div class="wrap">
+<div><h2>Not a vibe-coding tool</h2><p>You’ll still have to think things through, argue with the AI and change your mind. Getting the details right can take hours, or days, like any craft. End up with an app you and others love using.</p></div>
+<div><h2>What’s in the box</h2><p><strong>TurboDot</strong> is the engine that runs your app. <strong>Gogo</strong> is a simple language for describing its screens. Write the rest in <strong>Rust</strong>.</p><p>Other projects are welcome too. These three get the most help today.</p></div>
+</div></section>
+<section class="last wrap"><svg aria-hidden="true"><use href="#star"/></svg>
+<h2>Get Storvald</h2><p>One portable file for Windows. Free and open source.</p>
+<a class="cta" href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip">Download for Windows</a></section>
 </main>
+<footer><div class="wrap"><span>Storvald</span><span>storvald.dev</span></div></footer>
 
-<footer style="border-top: 2px solid #222B48">
-<div class="wrap" style="padding-top: 24px; padding-bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: #8C96B8">
-<span style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: #E6EAF5"><svg width="22" height="22" aria-hidden="true"><use href="#sv-mark"></use></svg>Storvald</span>
-<span>storvald.dev</span>
-</div>
-</footer>
-
-</body>
-</html>
+</body></html>
