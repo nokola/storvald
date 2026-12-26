@@ -1250,3 +1250,12 @@ still at work, and the keeper ends with it.
     month, or nothing for open source under conditions (UP9); 4. `test.yml` has Defender
     look at the Windows program before it is published, and `stable` stops when it finds
     something. Not: change the program until Defender is quiet.
+  - The user, 2026-12-26: reported to Microsoft, `stable` deleted, "yes, build the defender
+    scan, test on github".
+  - TRIED 2026-12-26 (`defender.yml`, `scripts/defender-scan.ps1`): GitHub's Defender works,
+    asks Microsoft's servers and finds nothing in the same file, with the list 1.467.178.0.
+    The PC still flags it, with 1.467.173.0, also a copy without the mark of a browser's
+    download. So either the newer list clears it, or GitHub's says less. To see: the PC
+    with the newer list. Then the scan goes into `stable.yml` and `test.yml`, or on the PC.
+  - The website's **Download for Windows** has no file now. The user, 2026-12-26: "maybe we
+    keep the index html and change the "Get Storvald" on the bottom to specify the commands".
