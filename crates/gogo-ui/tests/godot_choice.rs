@@ -418,14 +418,38 @@ fn host_with_its_own_when_builds() {
     assert_eq!(res.get(&fx.page, fx.id("a"), prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), "the host's own response applies");
 }
 
-/// `_widget_host_when_tests` 13895-13903 (override-replaces): the host's
-/// own inline `when selected` REPLACES the widget's response for that
-/// state (nearer scope wins, per state) — a's dot stays unlit.
+/// A host's own `when selected`, inline or from a style it wears, and the
+/// widget's in it both show: the plate changes and the dot lights.
+///
+/// Red when a style on the Radio switches the widget's dot off, and nothing says
+/// so. The Godot addon does that (`_widget_host_when_tests` 13895-13903,
+/// override-replaces).
 #[test]
-fn host_inline_when_replaces_the_widget_response() {
-    let src = format!("{HOST_LOOK_HEAD}View v {{\n Column menu spacing=0 {{\n  choice pick value=a {{\n   Radio a 20x20, touch_target=off {{\n    HostLook lookA\n    when selected background=#00FF00FF\n   }}\n   Radio b 20x20, touch_target=off {{ HostLook lookB }}\n  }}\n }}\n}}\n");
-    let fx = Fx::new(&src);
-    assert!(fx.opacity("lookA/dot") < 0.01, "the widget's response is replaced: {}", fx.opacity("lookA/dot"));
+fn a_host_and_its_widget_both_answer_a_state() {
+    let green = Some(Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255]));
+    let page = |plate: &str, radio: &str| format!("{HOST_LOOK_HEAD}{plate}View v {{\n Column menu spacing=0 {{\n  choice pick value=a {{\n   Radio a 20x20, touch_target=off{radio}\n   }}\n   Radio b 20x20, touch_target=off {{ HostLook lookB }}\n  }}\n }}\n}}\n");
+    let inline: String = page("", " {\n    HostLook lookA\n    when selected background=#00FF00FF");
+    let styled: String = page("style Plate background=#000000FF {\n when selected background=#00FF00FF\n}\n", " .Plate {\n    HostLook lookA");
+    for src in [inline, styled] {
+        let mut fx = Fx::new(&src);
+        let background = |fx: &Fx| fx.lay().look().get(&fx.page, fx.id("a"), prop::BACKGROUND);
+        assert_eq!((background(&fx), fx.opacity("lookA/dot") > 0.9), (green, true), "{src}");
+        fx.tap("b", 0.0);
+        assert!(background(&fx) != green && fx.opacity("lookA/dot") < 0.01, "neither once it is not picked: {src}");
+    }
+}
+
+/// Where both write one property of one node, the host's stands, whichever
+/// comes first in the file: the page is nearer than the widget.
+#[test]
+fn a_host_wins_over_its_widget_where_both_write_one_property() {
+    let look: &str = "widget Look for=Radio {\n Row width=fill, background=#000000FF {\n  Circle dot 12x12, opacity=0\n }\n when selected {\n  background=#FF0000FF\n  dot.opacity=1\n }\n}\n";
+    let view: &str = "View v {\n Column menu {\n  choice pick value=a {\n   Radio a 20x20 {\n    Look lookA\n    when selected lookA.background=#00FF00FF\n   }\n   Radio b 20x20 { Look lookB }\n  }\n }\n}\n";
+    for src in [format!("{look}{view}"), format!("{view}{look}")] {
+        let fx = Fx::new(&src);
+        assert_eq!(fx.lay().look().get(&fx.page, fx.id("lookA"), prop::BACKGROUND), Some(Color_Straight_Srgb_4xU8_RGBA([0, 255, 0, 255])), "{src}");
+        assert!(fx.opacity("lookA/dot") > 0.9, "the rest of the widget's stays: {src}");
+    }
 }
 
 /// `_widget_host_when_tests` 13906-13934 (outside-host-err, wrong-host-err,

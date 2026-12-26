@@ -468,9 +468,10 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     choice c { Radio a { RadioLook label="A" }; Radio b { RadioLook label="B" } }
     ```
     A `for=` widget instantiates only as the DIRECT body of its host type — anywhere
-    else is a build error naming the contract. The host's own inline `when` for the
-    same state replaces the widget's response for that state (nearer scope wins, the
-    instance-over-body rule). Widget-scope `when`/`transition` without `for=` is a
+    else is a build error naming the contract. The host's own `when` for the same
+    state, inline or from a style, shows together with the widget's; where both write
+    one property, the host's stands (nearer scope wins, per property; the Godot addon
+    dropped the widget's whole response). Widget-scope `when`/`transition` without `for=` is a
     build error — there is no host state to answer; the one exception is
     `when screen.<word>`, which poses the widget's own body (a seat it names is the
     widget's own). Inside any widget body, `when

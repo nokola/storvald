@@ -21,9 +21,6 @@ style CreateButton background=$accent, font_color=#FFFFFF, font_size=15, padding
 
 // A choice of "Made with": a press anywhere on its plate picks it. `about`
 // stands beside its title, `more` under it.
-//
-// The plate is the widget's, not a style of the Radio: a style's own `when
-// selected` would replace this one, and the mark would not show.
 widget MadeWithLook for=Radio, $title="", $about="", $more="", $more_shows=gone {
     Row plate width=fill, spacing=10, padding=8, padding_left=10, padding_right=10, background=$side, corner_radius=6 {
         Layers mark width=16, height=18, valign=top, padding_top=2 {

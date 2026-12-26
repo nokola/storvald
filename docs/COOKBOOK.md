@@ -6701,8 +6701,10 @@ choice saveLocation {
   trap: the app builds, the dots just never fill).
 - A `for=` widget only instantiates as the direct body of its host type
   (`Radio` here; `Check` and `Button` work the same way).
-- The host can still add its own `when selected` inline; for the same state
-  the host's response replaces the widget's (nearer scope wins).
+- The host can add its own `when selected`, inline or in a style: both show.
+  `Radio btnDefault .Plate { ... }`, where `Plate` has
+  `when selected background=$accent`, colors its plate and fills the dot.
+  Where both write one property, the host's stands (nearer scope wins).
 
 ---
 

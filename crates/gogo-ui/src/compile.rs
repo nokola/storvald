@@ -11745,19 +11745,6 @@ impl<'a> Compiler<'a> {
                 self.error_at(i, "G0078", self.page.nodes[i].line, "an overlay `fill` axis under a hug parent with no non-overlay child — nothing determines the size; give the parent a size or the overlay an exact one");
             }
         }
-        // The host's own `when` replaces a `for=` widget's response for
-        // that state (the shipped `merge_defs`: nearer scope wins, per
-        // state) — collect what each host authored itself, then drop the
-        // widget-sourced whens it overrides.
-        let mut authored: Vec<(NodeId, State)> = Vec::new();
-        for (i, list) in whens.iter().enumerate() {
-            for (j, w) in list.iter().enumerate() {
-                if !w.host && !w.template {
-                    let owner = if of[i][j] == NO_NODE { NodeId::from_index(i) } else { of[i][j] };
-                    authored.push((owner, w.state));
-                }
-            }
-        }
         // Two blocks on ONE condition writing one prop, authored in the
         // same place: the loser would silently vanish (last-wins), so
         // the pair is refused (GPAR94). A style's block under a node's
@@ -11787,22 +11774,30 @@ impl<'a> Compiler<'a> {
         //
         // The order: by the state's rank (`State::priority`); within one
         // rank a widget's default pose first, then what styles carry in
-        // the order the node wears them, then the node's own lines, the
-        // later line last.
+        // the order the node wears them, then what a `for=` widget answers
+        // for the control it is in, then the node's own lines, the later
+        // line last. So a widget and the control it is in both show their
+        // `when selected`; where both write one property, the control's
+        // own line stands.
         for (i, list) in whens.into_iter().enumerate() {
             let first = self.page.whens.len() as u32;
             let mut order: Vec<usize> = (0..list.len()).collect();
             order.sort_by_key(|j| {
                 let w: &WhenTmp = &list[*j];
-                let origin: u8 = if w.template || (w.styled && w.line == 0) { 0 } else if w.styled { 1 } else { 2 };
-                (w.state.priority(), origin, if origin == 2 { w.line } else { 0 })
+                let origin: u8 = if w.template || (w.styled && w.line == 0) {
+                    0
+                } else if w.styled {
+                    1
+                } else if w.host {
+                    2
+                } else {
+                    3
+                };
+                (w.state.priority(), origin, if origin >= 2 { w.line } else { 0 })
             });
             let mut list: Vec<Option<WhenTmp>> = list.into_iter().map(Some).collect();
             for j in order {
                 let Some(w) = list[j].take() else { continue };
-                if w.host && !w.template && authored.contains(&(of[i][j], w.state)) {
-                    continue;
-                }
                 if w.host {
                     self.host_answered.push((of[i][j], w.state));
                 }

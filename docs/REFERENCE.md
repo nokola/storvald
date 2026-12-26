@@ -614,8 +614,9 @@ choice save {
   the widget's body root, not on the host.
 - A `for=` widget instantiates only as the DIRECT body of its host type;
   anywhere else the build fails naming the contract.
-- The host's own inline `when` for the same state replaces the widget's
-  response for that state (nearer scope wins).
+- The host's own `when` for the same state, inline or from a style, shows
+  together with the widget's. Where both write one property, the host's
+  stands (nearer scope wins).
 - Widget-scope `when` on a state without `for=` is a build error (G5001) —
   no host, no state. One `when` is legal there: `when screen.<class>`,
   which poses the widget's own body

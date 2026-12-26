@@ -814,8 +814,10 @@ Changed 2026-08-31 (areas/for= port round — GPAR74/81/90/99, GP39 closed):
   under the child's with cycle/unknown/`for=`-matrix errors.
 - The `for=` widget-host contract (D276) is in: hosts are Button/Radio/
   Check, the five contract breaks refuse, widget-line props bake onto the
-  body root, and a host's own inline `when` REPLACES the widget's
-  response per state (the shipped `merge_defs` overwrite).
+  body root, and a host's own `when` shows together with the widget's
+  for the same state, the host's standing where both write one property
+  (the addon's `merge_defs` dropped the widget's: a style on a Radio
+  switched the dot inside it off, and nothing said so).
 - choice fences: Check inside a choice, an unnamed Radio, `text=` on a
   bodied Radio/Check, `on:change` on a Radio, `widget <built-in name>`.
 - Word-valued props are CLOSED sets (G0057: the visibility triad, fit,

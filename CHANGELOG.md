@@ -31,6 +31,10 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** takes a third less time for a field with another type, and for a
   function with one parameter more.
 
+- **Styles in gogo:** a `Radio`, `Check` or `Button` with a `when selected` in its style
+  no longer switches off the `when selected` of the widget in it. Both show, and where
+  both set one property, the style of the `Radio` wins.
+
 ## 0.7.2
 
 - **Tests** in the **Run live** tab also runs the tests of your workspace's
