@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit da0bf84a9cbe17e700520d017907947f6c408321: instructions by function, 7224508 in all.
+# `field_letter_typed` at commit 92975c98de0a27129c9b477e2ee663b290d34811: instructions by function, 7224672 in all.
 # A function's own code only: what it calls is counted at the called function.
 552664 <parley_engine::shape::shaper::Shaper>::shape_text::<core::iter::sources::from_fn::FromFn<parley::shape::shape_text<()>::{closure#1}>, parley::shape::FontSelector<()>>
 547012 parley_engine::analysis::analyze_text
@@ -95,8 +95,8 @@
 3960 <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&str>
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
+3770 __memcmp_avx2_movbe
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3606 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
