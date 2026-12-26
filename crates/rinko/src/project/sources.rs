@@ -1,7 +1,9 @@
 //! A project's source as it is now, and what was built to run it.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::mem;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -20,7 +22,7 @@ use vfs::FileId;
 use super::{OnStep, Opening};
 use super::again::CratesState;
 use super::answers::Answers;
-use super::change::{Digest, Parts};
+use super::change::{self, Digest, Parts};
 use super::crates_built::CratesBuilt;
 use super::failed::Failed;
 use super::graph::PLAYER_CRATE;
@@ -43,7 +45,7 @@ use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::refusal::Refusal;
 use crate::steps::Span;
 use crate::symbols;
-use crate::world::{Instance, World};
+use crate::world::{Instance, World, is_tested};
 
 pub struct Sources {
     pub options: Options,
@@ -100,7 +102,7 @@ impl Sources {
         // What the program was made of comes first: then the scripts run again for
         // it.
         let built = CratesBuilt::make(options, skipper, texts.is_none(), on_step)?;
-        let crates = CratesState::new(&built);
+        let crates = CratesState::new(&built.player, &built.prepared, &built.metadata);
         let CratesBuilt { answers, are_answers_new, metadata, player, prepared } = built;
         on_step(Opening::Step("reading your app's source"));
         let layouts = Layouts::new(player.folder(), &player.rustc);
@@ -401,8 +403,6 @@ pub fn db_text(db: &RootDatabase, id: FileId) -> &str {
     db.file_text(id).text(db)
 }
 
-/// The function with `range` in its body: where rust-analyzer has it, and how
-/// far `range` is from its start.
 /// The mistakes that keep text from being read as Rust, in all of the project's
 /// modules.
 ///
@@ -416,6 +416,8 @@ pub(super) fn wrong_in_syntax(loaded: &Loaded) -> FxHashMap<FileId, Vec<(TextRan
     wrong.into_iter().map(|id| (id, mistakes::in_syntax(db, files, id))).collect()
 }
 
+/// The function with `range` in its body: where rust-analyzer has it, and how
+/// far `range` is from its start.
 fn function_at(db: &RootDatabase, live: &[Crate], id: FileId, range: TextRange) -> Option<(Vec<ErasedAstId>, Span)> {
     let places = Places::of(db, live, id);
     let functions = Parts::of(&places.tree).functions;
@@ -425,6 +427,29 @@ fn function_at(db: &RootDatabase, live: &[Crate], id: FileId, range: TextRange) 
 
 pub fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
     hir::Semantics::new(db).parse_guess_edition(id)
+}
+
+/// What no program has of a file: what is there for tests, where none of the project's
+/// crates is built with its tests.
+pub fn places_of_tests(db: &RootDatabase, live: &[Crate], id: FileId) -> Vec<TextRange> {
+    let has_tests: bool = live.iter().any(|krate| is_tested(db, *krate));
+    if has_tests { Vec::new() } else { change::places_of_tests(&parsed(db, id), db_text(db, id)) }
+}
+
+/// A file as the program has it: with spaces in the place of `places_of_tests`.
+/// rust-analyzer calls each item in it what it calls the one in `parsed`, but knows none
+/// of its nodes.
+pub fn parsed_in_program(db: &RootDatabase, live: &[Crate], id: FileId) -> SourceFile {
+    change::without(parsed(db, id), &places_of_tests(db, live, id))
+}
+
+/// Its text.
+pub fn text_in_program<'db>(db: &'db RootDatabase, live: &[Crate], id: FileId) -> Cow<'db, str> {
+    let mut text: Cow<'db, str> = db_text(db, id).into();
+    for place in places_of_tests(db, live, id) {
+        text.to_mut().replace_range(Range::<usize>::from(place), &" ".repeat(place.len().into()));
+    }
+    text
 }
 
 /// The player holds everything the project uses but does not own.

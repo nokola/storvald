@@ -49,7 +49,7 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("a module with another name", Work::another_name_of_a_module),
         ("no module", Work::no_module),
     ];
-    let kinds: [(&'static str, Kind<'_>); 26] = [
+    let kinds: [(&'static str, Kind<'_>); 28] = [
         ("a number", Work::another_number),
         ("a number", Work::another_number),
         ("a constant", Work::another_constant),
@@ -76,6 +76,8 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
         ("all names of a module", Work::all_names),
         ("an alias", Work::another_alias),
         ("a lifetime of a type", Work::another_lifetime),
+        ("a type with a name that is there", Work::another_of_the_same_name),
+        ("no type with a name that is there", Work::no_other_of_the_same_name),
     ];
     let chosen: usize = dice.below(kinds.len() + of_files.len());
     let (kind, (mut changes, files)): (&'static str, WithFiles) = match kinds.get(chosen) {
@@ -97,6 +99,9 @@ pub fn pick(texts: &[(PathBuf, String)], number: u32, dice: &mut Dice) -> Option
     }
     (!new.is_empty()).then(|| Edit { kind, what: format!("{kind}: {}", what.join(", ")), new })
 }
+
+/// Of a type by `Work::another_of_the_same_name`.
+const ITS_FIELDS: &str = "(pub u8, ());";
 
 type Kind<'a> = fn(&Work<'a>, &mut Dice) -> Option<Vec<Change>>;
 
@@ -385,6 +390,31 @@ impl<'a> Work<'a> {
         );
         let end = TextRange::empty(self.files[file].syntax().text_range().end());
         Some(vec![(file, after_brace(&body), format!(" _ = std::hint::black_box(format!(\"{{}} {{:?}}\", self::{name}::new(3), self::{name}::new(4)));")), (file, end, text)])
+    }
+
+    /// A type with the name of something else, and maybe a use of it. Of what a file takes
+    /// in all names, it can come before one from elsewhere.
+    fn another_of_the_same_name(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let is_type = |item: &ast::Item| matches!(item, ast::Item::Struct(_) | ast::Item::Enum(_) | ast::Item::Trait(_) | ast::Item::TypeAlias(_) | ast::Item::Module(_));
+        let names: Vec<String> = self.all::<ast::Item>().into_iter().filter(|(_, item)| is_type(item)).filter_map(|(_, item)| Some(item.syntax().children().find_map(ast::Name::cast)?.text().to_string())).collect();
+        let name: &String = dice.pick(&names)?;
+        let (file, body) = self.plain_body(dice)?;
+        let end = TextRange::empty(self.files[file].syntax().text_range().end());
+        let mut changes: Vec<Change> = vec![(file, end, format!("\npub struct {name}{ITS_FIELDS}\n"))];
+        if dice.below(2) == 0 {
+            changes.push((file, after_brace(&body), format!(" _ = std::hint::black_box(self::{name}(3, ()).0);")));
+        }
+        Some(changes)
+    }
+
+    fn no_other_of_the_same_name(&self, dice: &mut Dice) -> Option<Vec<Change>> {
+        let added: Vec<Of<ast::Struct>> = self.all::<ast::Struct>().into_iter().filter(|(_, of)| of.syntax().text().to_string().ends_with(ITS_FIELDS)).collect();
+        let (file, of) = dice.pick(&added)?;
+        let name: String = of.name()?.text().to_string();
+        let used: String = format!(" _ = std::hint::black_box(self::{name}(3, ()).0);");
+        let text: String = self.files[*file].syntax().text().to_string();
+        let uses = text.match_indices(&used).map(|(at, _)| (*file, TextRange::at(TextSize::new(at as u32), TextSize::of(used.as_str())), String::new()));
+        Some(uses.chain([(*file, of.syntax().text_range(), its_lines(of.syntax()))]).collect())
     }
 
     /// One more trait for a type that is there.

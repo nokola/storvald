@@ -214,6 +214,22 @@ fn a_compiled_crate_goes_live_at_its_first_change_and_stays_so() {
     project.until_shown("four miles");
 }
 
+/// Red when code calls a function that only the compiled crate had. It is made while
+/// the program without the crate is built, and nothing in the name of a C function
+/// says whose it is.
+#[test]
+fn a_compiled_crate_with_a_c_function_goes_live() {
+    let name: &str = "live-compiled-c-function";
+    write_units(name);
+    let words = |word: &str| format!("#[unsafe(no_mangle)]\npub extern \"C\" fn rinko_test_length() -> usize {{\n    {word:?}.len()\n}}\n\npub fn word() -> String {{\n    format!(\"{word} {{}}\", rinko_test_length())\n}}\n");
+    write(&folder_of(name).join("words/src/lib.rs"), &words("one"));
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.save("words/src/lib.rs", &words("three"));
+    until_started_for(&project, "words");
+    project.until_shown("three 5 meters");
+}
+
 /// Red when the program runs from another folder once a crate went live: one that
 /// keeps files beside itself comes back without them.
 #[test]

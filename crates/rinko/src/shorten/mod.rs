@@ -50,7 +50,7 @@ use crate::refusal::Refusal;
 use crate::steps::*;
 use crate::world::{Convention, Inlining, Instance, Resolved, Signature, What, World, any_in};
 use jumps::{Before, before_each};
-pub use circles::MadeShort;
+pub use circles::{MadeShort, ReadSteps, circles};
 pub(crate) use loops::{Unrolled, unrolled};
 use circles::Unfinished;
 use locals::{About, about_locals, count_again};

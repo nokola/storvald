@@ -14,7 +14,7 @@ use hir_expand::ErasedAstId;
 use hir_ty::db::HirDatabase;
 use ide_db::RootDatabase;
 use intern::Symbol;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use super::made::{KeptInstance, Made, kept};
 use super::redo::{Origin, Redo};
@@ -189,10 +189,7 @@ pub struct BodiesOf<'a, 'db> {
     pub live: &'a SharedBodies,
     /// Those that this round made.
     pub shorts: &'a Mutex<RoundShorts>,
-    /// Those that some thread has begun with.
-    pub begun: &'a Mutex<FxHashSet<KeptInstance>>,
-    pub instance: Instance<'db>,
-    /// What of the project's source it is made of, as far as that is known.
+    /// What of the project's source was looked at for what is being made.
     pub reads: RefCell<Reads>,
 }
 
@@ -232,23 +229,17 @@ impl<'db> BodiesOf<'_, 'db> {
         found.map(|built| unsafe { mem::transmute::<Arc<Built<'static>>, Arc<Built<'db>>>(built) })
     }
 
-    /// Whether the short steps from before will do. This piece's own code is made
-    /// of all of its steps. Where they are forgotten, its whole circle is made
-    /// again: so the steps are those of the first time.
-    fn has_enough(&self, of: &KeptInstance, short: &KeptShort) -> bool {
-        let mine: KeptInstance = kept(self.instance);
-        let is_in_circle: bool = *of == mine || short.circle.contains(&mine);
-        !is_in_circle || self.made.shorts.get(&mine).is_none_or(|mine| mine.short.is_whole)
-    }
-
     /// Runs `ask` with the short steps of a function, from before or from this
     /// round. `None`: nobody made them yet.
     fn with_short<T>(&self, of: &Instance<'db>, ask: impl FnOnce(Option<&KeptShort>) -> T) -> Option<T> {
         let of: KeptInstance = kept(*of);
-        match self.made.shorts.get(&of).filter(|kept| self.has_enough(&of, kept) && kept.is_current(&of, self.redo)) {
-            Some(kept) => Some(ask(Some(kept))),
-            None => self.shorts.lock().unwrap().get(&of).map(|kept| ask(kept.as_ref())),
+        let before: Option<&KeptShort> = self.made.shorts.get(&of).filter(|kept| kept.is_current(&of, self.redo));
+        if before.is_some_and(|before| before.short.is_whole) {
+            return Some(ask(before));
         }
+        // Where the steps were forgotten, this round may have made them again.
+        let new = self.shorts.lock().unwrap();
+        new.get(&of).map(Option::as_ref).or(before.map(Some)).map(ask)
     }
 
     /// What short steps are made of. `reads`: what was looked at for them.
@@ -270,6 +261,13 @@ impl<'db> BodiesOf<'_, 'db> {
         let is_settled = |one: &Instance<'db>| origin.is_settled() || self.with_short(one, |short| short.is_some_and(|short| short.origin.is_settled())) == Some(true);
         let open = |all: &[Instance<'db>]| all.iter().filter(|one| !is_settled(one)).map(|one| kept(*one)).collect();
         Links { copied: open(&short.copied), uses: open(&short.uses), passed_over: open(&short.passed_over) }
+    }
+
+    /// Says that these functions have no short steps, unless another thread made
+    /// them.
+    pub fn keep_none(&self, all: &[KeptInstance]) {
+        let mut shorts = self.shorts.lock().unwrap();
+        all.iter().for_each(|one| _ = shorts.entry(*one).or_default());
     }
 
     /// Adds what a function that was copied is made of.
@@ -337,8 +335,8 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         }
     }
 
-    fn is_first_at_short(&self, of: &Instance<'db>) -> bool {
-        self.begun.lock().unwrap().insert(kept(*of))
+    fn is_short_new(&self, of: &Instance<'db>) -> bool {
+        self.shorts.lock().unwrap().contains_key(&kept(*of))
     }
 
     fn noting(&self, reads: &mut Reads, work: &mut dyn FnMut()) {

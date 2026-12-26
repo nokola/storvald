@@ -9,24 +9,27 @@
 //!
 //! A compiled crate whose source changes goes live that way (`compiled`). The
 //! program starts again for that once, and the next change in the crate is one
-//! like any other.
+//! like any other. Its code is made while the player without the crate is built:
+//! what that one has is known before (`Compiled::without`).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 
 use base_db::all_crates;
 use rustc_hash::FxHashSet;
 
 use super::answers::Answers;
 use super::crates::Crates;
-use super::crates_built::CratesBuilt;
+use super::crates_built::{CratesBuilt, build_player};
 use super::files::{self, Known, LiveTexts};
 use super::kept::{self, Seen};
 use super::load::{self, Before};
 use super::metadata::{CompiledPackage, Metadata, Options};
 use super::once::listed;
 use super::scripts::Prepared;
-use super::sources::{Sources, db_text, wrong_in_syntax};
+use super::sources::{Sources, db_text, plan_of, wrong_in_syntax};
 use super::{OnStep, mistakes, prime};
+use crate::player_build::{PlayerBuilt, PlayerPlan};
 use crate::symbols::Compiled;
 use crate::tools;
 use crate::written::{self, Stamp};
@@ -37,29 +40,53 @@ pub struct Question {
     skipper: Option<PathBuf>,
     /// The player that is known.
     player: Option<Stamp>,
-    /// What the project's build scripts wrote, where a crate goes live and the
-    /// program starts again with that. Whether the crate changes what they write is
-    /// another question: to build them takes longer than all else.
-    prepared: Option<Prepared>,
+    /// Where a crate goes live and all else is as it was: cargo's last answer, and
+    /// what the project's build scripts wrote. The program starts again with that.
+    /// Whether the crate changes what they write is another question: to build them
+    /// takes longer than all else.
+    known: Option<(Answers, Prepared)>,
 }
 
 /// Cargo's answer.
 pub struct NewCrates {
     built: CratesBuilt,
-    /// Of the new player. `None`: it is still the same one.
+    /// Of the new player. `None`: it is still the same one, or not there yet.
     compiled: Option<Compiled>,
+    /// Brings `CratesBuilt::player` when that is built.
+    player: Option<PlayerToCome>,
 }
 
+pub type PlayerToCome = Receiver<Result<PlayerBuilt, String>>;
+
 impl Question {
-    pub fn ask(&self, on_step: OnStep<'_>) -> Result<NewCrates, String> {
-        let built: CratesBuilt = match &self.prepared {
-            Some(prepared) => CratesBuilt::make_with(&self.options, false, on_step, |metadata, player, _| Ok(prepared.clone().with_more_live(metadata, player)))?,
-            None => CratesBuilt::make(&self.options, self.skipper.as_deref(), true, on_step)?,
+    /// `on_answer` gets the answer as soon as the project can go on with it. This one
+    /// returns when the player is built too: call it on a thread of its own.
+    pub fn ask(&self, on_step: OnStep<'_>, on_answer: impl FnOnce(Result<NewCrates, String>)) {
+        let is_of_this_rust = |answers: &Answers| tools::rustc_version(&self.options.folder).is_ok_and(|rust| rust == answers.rust);
+        let known = self.known.clone().filter(|(answers, _)| is_of_this_rust(answers));
+        let Some((answers, prepared)) = known else { return on_answer(self.ask_cargo(on_step)) };
+        let answer = || {
+            let metadata: Metadata = Metadata::of(&answers.said, &self.options)?;
+            let plan: PlayerPlan = plan_of(&metadata)?;
+            let player: PlayerBuilt = PlayerBuilt::of(&plan, &metadata.rust);
+            let prepared: Prepared = prepared.with_more_live(&metadata, &player);
+            Ok((plan, CratesBuilt { answers, are_answers_new: false, metadata, player, prepared }))
         };
+        let (plan, built) = match answer() {
+            Ok(answer) => answer,
+            Err(why) => return on_answer(Err(why)),
+        };
+        let (to_project, player) = mpsc::channel();
+        on_answer(Ok(NewCrates { built, compiled: None, player: Some(player) }));
+        // An error: nobody waits for it any more.
+        _ = to_project.send(build_player(&plan, &self.options, on_step, |_, _| Ok(())).map(|(player, ())| player));
+    }
+
+    fn ask_cargo(&self, on_step: OnStep<'_>) -> Result<NewCrates, String> {
+        let built: CratesBuilt = CratesBuilt::make(&self.options, self.skipper.as_deref(), true, on_step)?;
         let is_same: bool = Stamp::of(&built.player.program) == self.player;
-        let read = || Compiled::read(&built.player.names).map_err(|why| format!("{}: {why}", built.player.names.display()));
-        let compiled: Option<Compiled> = if is_same { None } else { Some(read()?) };
-        Ok(NewCrates { built, compiled })
+        let compiled: Option<Compiled> = if is_same { None } else { Some(read_names(&built.player)?) };
+        Ok(NewCrates { built, compiled, player: None })
     }
 }
 
@@ -92,11 +119,11 @@ pub struct CratesState {
 }
 
 impl CratesState {
-    pub fn new(built: &CratesBuilt) -> CratesState {
-        let notes = [Some(built.player.note.as_path()), built.prepared.note()].into_iter().flatten();
+    pub fn new(player: &PlayerBuilt, prepared: &Prepared, metadata: &Metadata) -> CratesState {
+        let notes = [Some(player.note.as_path()), prepared.note()].into_iter().flatten();
         let named: Vec<PathBuf> = notes.flat_map(written::files_in).collect();
-        let others = built.metadata.other_folders().filter(|folder| named.iter().any(|file| files::is_in(file, folder)));
-        CratesState { others: others.cloned().collect(), named: named.iter().map(|file| files::key(file)).collect(), player: Stamp::of(&built.player.program), ..CratesState::default() }
+        let others = metadata.other_folders().filter(|folder| named.iter().any(|file| files::is_in(file, folder)));
+        CratesState { others: others.cloned().collect(), named: named.iter().map(|file| files::key(file)).collect(), player: Stamp::of(&player.program), ..CratesState::default() }
     }
 
     /// The files whose times the notes of the last answer hold.
@@ -127,7 +154,7 @@ impl Sources {
     }
 
     fn has_same_answer(&self) -> bool {
-        self.answers.still_holds() && (!self.crates.may_name_more || self.answers.crates.are_unnamed_still())
+        self.answers.still_holds() && (!self.crates.may_name_more || self.answers.crates.name_the_same())
     }
 
     /// The same after `take_crates`, for what changed while cargo was asked.
@@ -145,9 +172,9 @@ impl Sources {
             let next: Vec<String> = Metadata::of(&self.answers.said, &options).map(|next| next.also_live).unwrap_or_default();
             self.crates.going_live.retain(|name| next.contains(name));
         }
-        let prepared: Option<Prepared> = (!self.crates.going_live.is_empty() && self.has_same_answer()).then(|| self.prepared.clone());
-        self.crates.lacks_scripts = prepared.is_some();
-        Question { options, skipper: skipper.map(Path::to_path_buf), player: self.crates.player, prepared }
+        let known = (!self.crates.going_live.is_empty() && self.has_same_answer()).then(|| (self.answers.clone(), self.prepared.clone()));
+        self.crates.lacks_scripts = known.is_some();
+        Question { options, skipper: skipper.map(Path::to_path_buf), player: self.crates.player, known }
     }
 
     /// Whether the last answer left it open whether build scripts have to be built
@@ -171,19 +198,21 @@ impl Sources {
     }
 
     /// Takes cargo's answer in. Returns why the player is another one now, when
-    /// it is: what was made for the old one is of no use then.
+    /// it is: what was made for the old one is of no use then. And the player, when
+    /// it is still to come: `take_player` has to follow before anything else but a
+    /// round.
     ///
     /// An error: the project has to be opened anew.
-    pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<Option<String>, String> {
+    pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<(Option<String>, Option<PlayerToCome>), String> {
         self.crates.is_asked = false;
-        let NewCrates { built, compiled } = match answer {
+        let NewCrates { built, compiled, player: to_come } = match answer {
             Ok(new) => new,
             Err(said) => {
                 self.crates.lacks_scripts = false;
                 self.crates.failed = Some(kept::see([self.metadata.workspace_root.join("Cargo.lock")]));
                 self.crates.looked_in = looked_in(&said);
                 self.take_wrong(&self.manifest(), mistakes::of_cargo(&said, &self.options.folder, &self.manifest()));
-                return Ok(None);
+                return Ok((None, None));
             }
         };
         self.take_wrong(&self.manifest(), Vec::new());
@@ -192,6 +221,7 @@ impl Sources {
         }
         let names: Vec<String> = std::mem::take(&mut self.crates.going_live);
         let went_live: bool = !names.is_empty();
+        let compiled: Option<Compiled> = compiled.or_else(|| to_come.is_some().then(|| self.compiled.without(&crate_names(&built.metadata.live_packages()))));
         let new_player: Option<String> = compiled.map(|compiled| {
             self.compiled = compiled;
             match went_live {
@@ -199,7 +229,7 @@ impl Sources {
                 false => why_new(&self.metadata.compiled, &built.metadata.compiled),
             }
         });
-        self.crates = CratesState { lacks_scripts: self.crates.lacks_scripts, may_name_more: self.crates.may_name_more, ..CratesState::new(&built) };
+        self.crates = CratesState { lacks_scripts: self.crates.lacks_scripts, may_name_more: self.crates.may_name_more, ..CratesState::new(&built.player, &built.prepared, &built.metadata) };
         let is_same_answer: bool = (&built.answers.said, &built.answers.crates) == (&self.answers.said, &self.answers.crates);
         let has_same_crates: bool = new_player.is_none() && is_same_answer && built.prepared.has_same_settings(&self.prepared);
         let known: Crates = self.crates_read();
@@ -221,7 +251,23 @@ impl Sources {
         // for it since.
         let changed: Vec<PathBuf> = self.changed_for_scripts().collect();
         changed.iter().try_for_each(|file| self.file_changed(file))?;
-        Ok(new_player)
+        Ok((new_player, to_come))
+    }
+
+    /// Takes in the player that was still to come. `false`: it has other functions
+    /// than it was taken for, and all code has to be made again.
+    ///
+    /// An error: the project has to be opened anew.
+    pub fn take_player(&mut self, to_come: &PlayerToCome) -> Result<bool, String> {
+        self.player = to_come.recv().map_err(|_| "nobody built the program")??;
+        let compiled: Compiled = read_names(&self.player)?;
+        let is_as_expected: bool = self.compiled == compiled;
+        self.compiled = compiled;
+        let CratesState { others, named, player, .. } = CratesState::new(&self.player, &self.prepared, &self.metadata);
+        // Some of those files may have changed meanwhile.
+        self.crates.may_differ = true;
+        (self.crates.others, self.crates.named, self.crates.player) = (others, named, player);
+        Ok(is_as_expected)
     }
 
     /// Gives rust-analyzer the crates as cargo and the build scripts have them
@@ -287,6 +333,15 @@ impl Sources {
         let others = self.crates.others.iter().map(|folder| (folder.clone(), true));
         others.chain([(self.metadata.workspace_root.clone(), false)]).chain(self.crates.looked_in.iter().cloned()).collect()
     }
+}
+
+fn read_names(player: &PlayerBuilt) -> Result<Compiled, String> {
+    Compiled::read(&player.names).map_err(|why| format!("{}: {why}", player.names.display()))
+}
+
+/// As source names them: `gogo_ui` for `gogo-ui@0.7.2`.
+fn crate_names(packages: &[String]) -> Vec<String> {
+    packages.iter().map(|package| package.split('@').next().unwrap_or_default().replace('-', "_")).collect()
 }
 
 /// Where cargo would find what it says it lacks: the folder of each

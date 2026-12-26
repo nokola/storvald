@@ -113,8 +113,14 @@ impl<N: Fn(News) + Send + Sync + Clone + 'static> Session<N> {
                 Opening::Step(_) if is_for_scripts => on_news(News::ChangesWait(Some(BUILDS_SCRIPTS.to_string()))),
                 opening => on_news(news_of(opening, true)),
             };
-            let ask = || question.ask(&on_step).map(Box::new);
-            _ = events.send(Event::Crates(or_fault(ask, "Rinko can't read the crates of your project because of a fault in Rinko")));
+            let tell = |answer: Result<NewCrates, String>| _ = events.send(Event::Crates(answer.map(Box::new)));
+            let ask = || {
+                question.ask(&on_step, tell);
+                Ok(())
+            };
+            if let Err(why) = or_fault(ask, "Rinko can't read the crates of your project because of a fault in Rinko") {
+                tell(Err(why));
+            }
         });
     }
 

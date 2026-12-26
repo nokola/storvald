@@ -76,9 +76,9 @@ impl Crates {
         !unnamed.is_empty() && fs::read_to_string(file).is_ok_and(|text| words_of(&text).any(|word| unnamed.iter().any(|name| *name == word)))
     }
 
-    /// Whether nobody names those that a program was read without.
-    pub fn are_unnamed_still(&self) -> bool {
-        self.all.iter().all(|one| unnamed_in(Path::new(&one.root_file), one.unnamed.clone()) == one.unnamed)
+    /// Whether each program names the same dev-dependencies as when it was read.
+    pub fn name_the_same(&self) -> bool {
+        self.all.iter().all(|one| unnamed_in(Path::new(&one.root_file), [&one.named[..], &one.unnamed[..]].concat()) == one.unnamed)
     }
 }
 

@@ -17,7 +17,7 @@ use super::scripts::{self, Prepared};
 use super::{OnStep, Opening};
 use super::sources::plan_of;
 use crate::build_folder::{BuildFolder, BuildNews};
-use crate::player_build::{self, PlayerBuilt};
+use crate::player_build::{self, PlayerBuilt, PlayerPlan};
 use crate::tools;
 
 /// `P`: what was made of the project's own build scripts and macros.
@@ -78,6 +78,28 @@ fn ask_and_keep_lock(options: &Options, last: Option<&CargoSaid>, on_step: OnSte
     }
 }
 
+/// Builds the player, and then what `prepare` does in the same folder.
+pub fn build_player<P>(plan: &PlayerPlan, options: &Options, on_step: OnStep<'_>, prepare: impl FnOnce(&PlayerBuilt, &BuildFolder<'_>) -> Result<P, String>) -> Result<(PlayerBuilt, P), String> {
+    let has_waited: Cell<bool> = Cell::new(false);
+    let tells = |news: BuildNews<'_>| match news {
+        BuildNews::Waits => {
+            has_waited.set(true);
+            on_step(Opening::Step("waiting for another project's build to finish"));
+        }
+        BuildNews::Cargo(news) => {
+            if has_waited.take() {
+                on_step(Opening::Step(BUILDS_THE_CRATES));
+            }
+            on_step(Opening::Cargo(news));
+        }
+    };
+    let build_folder = options.build_folder(&tells)?;
+    on_step(Opening::Step(BUILDS_THE_CRATES));
+    let player: PlayerBuilt = player_build::build(plan, &build_folder)?;
+    let prepared: P = prepare(&player, &build_folder)?;
+    Ok((player, prepared))
+}
+
 impl CratesBuilt {
     /// What is as it was at an earlier start is not done again. `runs_scripts`:
     /// also the build scripts whose files alone changed since they ran.
@@ -117,26 +139,7 @@ impl<P> CratesBuilt<P> {
         };
         let (crates, built) = std::thread::scope(|scope| {
             let crates = said.map(|said| scope.spawn(|| Crates::ask(options, &metadata, said, before.as_ref().and_then(Answers::crates_of_same_rust))));
-            let built = (|| {
-                let has_waited: Cell<bool> = Cell::new(false);
-                let tells = |news: BuildNews<'_>| match news {
-                    BuildNews::Waits => {
-                        has_waited.set(true);
-                        on_step(Opening::Step("waiting for another project's build to finish"));
-                    }
-                    BuildNews::Cargo(news) => {
-                        if has_waited.take() {
-                            on_step(Opening::Step(BUILDS_THE_CRATES));
-                        }
-                        on_step(Opening::Cargo(news));
-                    }
-                };
-                let build_folder = options.build_folder(&tells)?;
-                on_step(Opening::Step(BUILDS_THE_CRATES));
-                let player: PlayerBuilt = player_build::build(&plan_of(&metadata)?, &build_folder)?;
-                let prepared: P = prepare(&metadata, &player, &build_folder)?;
-                Ok::<_, String>((player, prepared))
-            })();
+            let built = plan_of(&metadata).and_then(|plan| build_player(&plan, options, on_step, |player, build_folder| prepare(&metadata, player, build_folder)));
             (crates.map(|crates| crates.join().expect("asking for the crates does not panic")), built)
         });
         let (player, prepared) = built?;

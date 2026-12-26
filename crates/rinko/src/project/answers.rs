@@ -61,7 +61,7 @@ impl Answers {
     /// Whether cargo would say the same now.
     pub fn is_up_to_date(&self) -> bool {
         // The crates are in cargo's own folders, which a person can empty.
-        self.changed().is_none() && self.has_same_programs() && self.crates.are_there() && self.crates.are_unnamed_still()
+        self.changed().is_none() && self.has_same_programs() && self.crates.are_there() && self.crates.name_the_same()
     }
 
     /// Its crates, when all but a `Cargo.toml` or a `Cargo.lock` is the same.

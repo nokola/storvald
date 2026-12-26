@@ -39,8 +39,10 @@ pub enum Kind {
 }
 
 /// The compiled functions and statics by their paths.
+#[derive(PartialEq, Eq)]
 pub struct Compiled {
-    /// Lines of a path, a tab and a symbol, sorted.
+    /// Lines of a path, a tab and a symbol, sorted. Another tab, where the line
+    /// before has the same function, made by another crate.
     text: String,
     /// Where each line starts.
     lines: Vec<u32>,
@@ -49,9 +51,32 @@ pub struct Compiled {
 impl Compiled {
     /// Reads the file `write_names` wrote.
     pub fn read(path: &Path) -> io::Result<Compiled> {
-        let text: String = fs::read_to_string(path)?;
+        Ok(Compiled::of(fs::read_to_string(path)?))
+    }
+
+    fn of(text: String) -> Compiled {
         let lines: Vec<u32> = text.split_inclusive('\n').scan(0, |at, line| { let start: u32 = *at; *at += line.len() as u32; Some(start) }).collect();
-        Ok(Compiled { text, lines })
+        Compiled { text, lines }
+    }
+
+    /// What a player has that lacks these crates, and is the same otherwise. By the
+    /// names that source has for them: all versions of each.
+    pub fn without(&self, crates: &[String]) -> Compiled {
+        let names: Vec<String> = crates.iter().map(|name| name_in_symbol(name)).collect();
+        let is_of_one = |symbol: &str| names.iter().any(|name| names_crate(symbol, name));
+        let mut text = String::with_capacity(self.text.len());
+        // The path of a line that is gone, up to the next line that stands alone.
+        let mut gone: Option<&str> = None;
+        for (path, symbol, is_same) in self.lines.iter().map(|line| self.line_at(*line)) {
+            gone = gone.filter(|gone| is_same && *gone == path);
+            if is_of_one(symbol) {
+                gone = if is_same { gone } else { Some(path) };
+                continue;
+            }
+            // The next one takes its place.
+            write_line(&mut text, path, symbol, is_same && gone.take().is_none());
+        }
+        Compiled::of(text)
     }
 
     /// The symbol of a function or a static. `path`: as rustc-demangle writes
@@ -61,24 +86,26 @@ impl Compiled {
     /// `None` too when two have that path: then nobody knows which is meant.
     pub fn find(&self, path: &str) -> Option<&str> {
         let first: usize = self.lines.partition_point(|line| self.line_at(*line).0 < path);
-        let mut found = self.lines[first..].iter().map(|line| self.line_at(*line)).take_while(|(found, _)| *found == path);
-        let (_, symbol) = found.next()?;
-        found.next().is_none().then_some(symbol)
+        let mut found = self.lines[first..].iter().map(|line| self.line_at(*line)).take_while(|(found, ..)| *found == path);
+        let (_, symbol, _) = found.next()?;
+        found.all(|(.., is_same)| is_same).then_some(symbol)
     }
 
-    /// How many there are, those of the same path too.
+    /// How many there are, those of the same path and of other makers too.
     pub fn count(&self) -> usize {
         self.lines.len()
     }
 
     /// Path and symbol of all.
     pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.lines.iter().map(|line| self.line_at(*line))
+        self.lines.iter().map(|line| self.line_at(*line)).map(|(path, symbol, _)| (path, symbol))
     }
 
-    fn line_at(&self, start: u32) -> (&str, &str) {
+    /// Path, symbol, and whether it is the function of the line before.
+    fn line_at(&self, start: u32) -> (&str, &str, bool) {
         let line: &str = &self.text[start as usize..];
-        line[..line.find('\n').unwrap_or(line.len())].split_once('\t').unwrap_or_default()
+        let (path, symbol) = line[..line.find('\n').unwrap_or(line.len())].split_once('\t').unwrap_or_default();
+        symbol.strip_suffix('\t').map_or((path, symbol, false), |symbol| (path, symbol, true))
     }
 }
 
@@ -90,7 +117,7 @@ impl crate::world::Compiled for Compiled {
     fn crate_number(&self, name: &str) -> Option<u64> {
         let start: String = format!("{name}::");
         let first: usize = self.lines.partition_point(|line| self.line_at(*line).0 < start.as_str());
-        let (path, symbol) = self.line_at(*self.lines.get(first)?);
+        let (path, symbol, _) = self.line_at(*self.lines.get(first)?);
         let (name, _) = name.split_once('@').unwrap_or((name, ""));
         path.starts_with(&start).then(|| crate_number_in(symbol, name))?
     }
@@ -103,9 +130,23 @@ pub fn write_names(crates: &[Rlib], path: &Path) -> io::Result<()> {
     lines.retain(|(path, _)| REPLACED.iter().all(|(replaced, _)| replaced != path));
     lines.extend(REPLACED.map(|(path, helper)| (path.to_owned(), helper.into())));
     lines.par_sort_unstable();
-    // Several crates can have made the same function. One of them is enough.
-    lines.dedup_by(|(second_path, second), (first_path, first)| first_path == second_path && without_maker(first, first_path, &versions) == without_maker(second, second_path, &versions));
-    fs::write(path, lines.iter().flat_map(|(path, symbol)| [path, "\t", &**symbol, "\n"]).collect::<String>())
+    lines.dedup();
+    let mut text = String::new();
+    let mut last: (&str, &str) = Default::default();
+    for (path, symbol) in &lines {
+        // Several crates can have made the same function.
+        let is_same: bool = last.0 == path && without_maker(last.1, path, &versions) == without_maker(symbol, path, &versions);
+        write_line(&mut text, path, symbol, is_same);
+        if !is_same {
+            last = (path, symbol);
+        }
+    }
+    fs::write(path, text)
+}
+
+/// `is_same`: see `Compiled::line_at`.
+fn write_line(to: &mut String, path: &str, symbol: &str, is_same: bool) {
+    [path, "\t", symbol, if is_same { "\t\n" } else { "\n" }].into_iter().for_each(|part| to.push_str(part));
 }
 
 /// The version of each crate that has one, by its name and the number rustc
@@ -135,8 +176,23 @@ fn versions_of(crates: &[Rlib]) -> Versions<'_> {
 /// The number `hash` stands for in `_RNvNtCshash_4core9panicking9panic_fmt`:
 /// digits, small and large letters, and `_` after 0, 1 and so on.
 fn crate_number_in(symbol: &str, name: &str) -> Option<u64> {
-    let between: &str = if name.starts_with('_') { "_" } else { "" };
-    let (before, _) = symbol.split_once(&format!("_{}{between}{name}", name.len()))?;
+    let (before, _) = symbol.split_once(&name_in_symbol(name))?;
+    number_before(before)
+}
+
+/// Whether a crate with this `name_in_symbol` has to do with the symbol: the item
+/// is its own, has a type of it, or was made by it.
+fn names_crate(symbol: &str, name: &str) -> bool {
+    symbol.match_indices(name).any(|(at, _)| number_before(&symbol[..at]).is_some())
+}
+
+/// Of a crate: `_4core`.
+fn name_in_symbol(name: &str) -> String {
+    format!("_{}{}{name}", name.len(), if name.starts_with('_') { "_" } else { "" })
+}
+
+/// `before`: the symbol up to the crate's name.
+fn number_before(before: &str) -> Option<u64> {
     let (_, digits) = before.rsplit_once("Cs")?;
     number_behind_s(digits)
 }
@@ -396,6 +452,22 @@ mod tests {
         assert_eq!(compiled.find("zebra"), None);
         assert_eq!(compiled.find("c_name"), Some("c_name"));
         assert_eq!(compiled.find("std::panicking::catch_unwind::cleanup"), Some("rinko_caught"));
+    }
+
+    /// Red when live code calls a function that the player does not have.
+    #[test]
+    fn what_a_crate_made_goes_with_it() {
+        let std = || rlib("std", None, &["_RNvNtCs1_3std2fs4read", "c_name"]);
+        let words = || rlib("word_list", Some("1.0.0"), &["_RNvCs5_9word_list3run", "_RNvNtCs1_3std2fs5writeCs5_9word_list"]);
+        // `app::run`, `Debug` for a type of its own, and two of `std` that it made: one of
+        // them `word_list` made too.
+        let app: Rlib = rlib("app", Some("0.1.0"), &["_RNvCs9_3app3run", "_RNvXs_Cs9_3appNtB4_4TypeNtNtCs1_3std3fmt5Debug3fmt", "_RNvNtCs1_3std2fs4copyCs3_3app", "_RNvNtCs1_3std2fs5writeCs3_3app"]);
+        let whole: Compiled = compiled(&[std(), app, words()]);
+        let expected: Compiled = compiled(&[std(), words()]);
+        assert_eq!(whole.without(&["app".to_string()]).text, expected.text);
+        assert_eq!(expected.find("std::fs::write"), Some("_RNvNtCs1_3std2fs5writeCs5_9word_list"));
+        // `word_list` is not the crate `list`.
+        assert_eq!(whole.without(&["list".to_string(), "gone".to_string()]).text, whole.text);
     }
 
     /// The second version of `twice` has a trait of the first for a type of

@@ -214,7 +214,7 @@ fn a_new_crate_is_read_and_those_left_out_stay_out() {
     std::fs::write(&manifest, std::fs::read_to_string(&manifest).unwrap().replace("[dependencies]\n", "[dependencies]\nchords = { path = \"chords\" }\n")).unwrap();
     project.file_changed(&manifest).unwrap();
     assert!(project.has_other_crates());
-    let answer = project.question(Some(env!("CARGO_BIN_EXE_rinko").as_ref())).ask(&|_| {});
+    let answer = answer_of(&mut project);
     project.take_crates(answer).unwrap();
     project.set_text(&folder.join("src/main.rs"), source.replace("5i32.say()", "chords::chord().pitch"));
     let update: Update = project.update();

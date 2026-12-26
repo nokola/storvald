@@ -1,8 +1,8 @@
 //! What a file takes out of modules, by `use` or by a path.
 
 use rustc_hash::FxHashSet;
-use syntax::{SourceFile, SyntaxNode};
 use syntax::ast::{self, AstNode, HasName};
+use syntax::{SourceFile, SyntaxKind, SyntaxNode, TextSize};
 
 use super::parts::plain;
 
@@ -18,6 +18,29 @@ pub fn has_star(of: &SyntaxNode) -> bool {
 pub fn paths_with_star(file: &SourceFile) -> Vec<String> {
     let trees = file.syntax().descendants().filter_map(ast::Use::cast).filter_map(|of| of.use_tree());
     trees.flat_map(|tree| imported(&tree, "")).filter(|(name, _)| name == ALL).map(|(_, path)| path).collect()
+}
+
+/// The same with less to read, for a file that may have none. `None`: a macro has such a
+/// `use`, and can write it anywhere.
+///
+/// `file`: it has `text`, or spaces in the place of some of it.
+pub fn stars(file: impl FnOnce() -> SourceFile, text: &str) -> Option<Vec<String>> {
+    let before = |at: usize| text[..at].trim_end();
+    let is_of_use = |before: &str| before.ends_with("::") || (before.ends_with(['{', ',']) && before.rsplit(';').next().is_some_and(|since| since.contains("use ")));
+    let mut places = text.match_indices('*').map(|(at, _)| at).filter(|at| is_of_use(before(*at))).peekable();
+    if places.peek().is_none() {
+        return Some(Vec::new());
+    }
+    let file: SourceFile = file();
+    let is_in_macro = |at: usize| {
+        let Some(token) = file.syntax().token_at_offset(TextSize::new(at as u32)).right_biased().filter(|token| token.text() == ALL) else { return false };
+        let Some(around) = token.parent().filter(|around| around.kind() == SyntaxKind::TOKEN_TREE) else { return false };
+        let around: &str = before(around.text_range().start().into());
+        // `mod $name { use super::*; … }`: the names around the call.
+        let is_of_call: bool = around.split_whitespace().nth_back(1) == Some("mod") && before(at).ends_with("use super::");
+        (before(at).ends_with("::") || around.ends_with("::")) && !is_of_call
+    };
+    if places.any(is_in_macro) { None } else { Some(paths_with_star(&file)) }
 }
 
 /// What a file takes out of another module.

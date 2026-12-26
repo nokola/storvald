@@ -140,7 +140,7 @@ fn a_day_with_the_app_template() {
     app.edit("Cargo.toml", "itoa = = \"1\"", "itoa = \"1\"");
     app.wait_for_crates();
     app.wait_until_fixed();
-    assert!(app.started_again().is_some_and(|again| again.why.contains("it uses `itoa` now")), "{}", app.said());
+    assert!(app.started_again().is_some_and(|again| again.why.contains("your app now uses `itoa`")), "{}", app.said());
     app.edit("src/home_page.rs", "\"Pressed 1 time\".to_string()", "format!(\"Pressed {} time\", itoa::Buffer::new().format(1))");
     app.wait(TIME_TO_CHANGE, |live| live.last_change().is_some());
     app.wait_until_fixed();

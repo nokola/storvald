@@ -226,7 +226,7 @@ fn main() {
     write(&cargo_toml, &(manifest(NAME, "") + "\n[features]\nmore = []\n"));
     project.file_changed(&cargo_toml).unwrap();
     assert!(project.has_other_crates());
-    let answer = project.question(Some(env!("CARGO_BIN_EXE_rinko").as_ref())).ask(&|_| {});
+    let answer = answer_of(&mut project);
     write(&folder.join("data/word.txt"), "two");
     project.take_crates(answer).unwrap();
     assert!(project.update().mistakes.is_empty());

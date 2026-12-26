@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rinko::project::{Last, Options};
+use rinko::project::{Last, NewCrates, Options, Project};
 use rinko::session::{self, Ask, News, Settings};
 
 use super::{folder_of, manifest, options_of, write_all};
@@ -146,6 +146,13 @@ fn forget_older_runs(options: &Options) {
     if STARTED.lock().unwrap().insert(options.folder.clone()) {
         Last::forget(options);
     }
+}
+
+/// What cargo says about the project's crates now.
+pub fn answer_of(project: &mut Project) -> Result<NewCrates, String> {
+    let mut answer = None;
+    project.question(Some(env!("CARGO_BIN_EXE_rinko").as_ref())).ask(&|_| {}, |new| answer = Some(new));
+    answer.expect("it has an answer")
 }
 
 /// The number behind the first `=`.

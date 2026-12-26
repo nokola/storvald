@@ -32,9 +32,9 @@ use hashes::{Declared, declared_in, hash_around, hash_of, hash_text, hash_token,
 use imports::{ALL, imported};
 use parts::{Part, derived, functions_of_derive, has_global_items, has_known_attributes, gives_more, is_in_trait, is_of_trait, is_only_named, is_plain_attribute, is_test, is_unknown_attribute, reaches_out, tokens_that_decide, unknown_attributes};
 
-pub use imports::{Taken, has_star, paths_with_star, taken};
+pub use imports::{Taken, has_star, paths_with_star, stars, taken};
 pub use outside::{NamesFromOutside, SearchFor};
-pub use parts::{Block, Parts, has_macro, names_file_in_macro, names_outside, plain};
+pub use parts::{Block, Parts, has_macro, names_file_in_macro, names_outside, places_of_tests, plain, without};
 pub use users::{User, aliases_of, users_of, users_of_one, users_of_static, users_of_type};
 
 /// A file in short: enough to tell what an edit changed. White space and
@@ -207,6 +207,15 @@ struct AliasDigest {
     all: u64,
 }
 
+/// What a file had by a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Had {
+    Item,
+    /// `type Rows = …`, or a `pub use`. Code that has to do with it says so by the name
+    /// alone.
+    Alias,
+}
+
 /// All that changed, where that can be told.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct These {
@@ -238,6 +247,8 @@ pub struct These {
     pub imports: BTreeSet<OtherImport>,
     /// The same for a `use …::*`.
     pub stars: BTreeSet<OtherStar>,
+    /// With one of those: the names that this file has outside of bodies, and had before.
+    pub names_in_both: BTreeSet<String>,
     /// Modules, types, aliases, traits and statics that are new or gone, or that
     /// others can take from here now and could not before.
     pub new_names: BTreeSet<String>,

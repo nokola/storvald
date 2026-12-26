@@ -47,6 +47,7 @@ mod reach;
 mod redo;
 mod round;
 mod scripts;
+mod shorts;
 mod sources;
 mod targets;
 mod tested;
@@ -115,6 +116,9 @@ pub struct Project {
     /// The program that runs can't take what is made now, for this reason: it is of
     /// another player, or of the project as it was read before.
     new_player: Option<String>,
+    /// What the next `update` returns: `take_crates` had to wait for a player, and has
+    /// made it meanwhile.
+    made_ahead: Option<Update>,
     /// The program that runs is from last time and lacks something: until it has
     /// all that the source makes.
     behind: Option<Behind>,
@@ -182,7 +186,7 @@ impl Project {
     /// to come after the first `update`.
     pub fn open_as_it_was(options: &Options, skipper: Option<&Path>, texts: Option<&LiveTexts>, on_step: OnStep<'_>) -> Result<Project, String> {
         let sources: Sources = Sources::open(options, skipper, texts, on_step)?;
-        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, has_mistake: false, new_player: None, behind: None, sources })
+        Ok(Project { made: Made::default(), held: FxHashSet::default(), paths: Paths::new(&sources.loaded.live), owed: Redo::everything(), last_change: 0, is_started: false, has_mistake: false, new_player: None, made_ahead: None, behind: None, sources })
     }
 
     /// The program live code runs in.
@@ -281,8 +285,20 @@ impl Project {
     ///
     /// An error: the project has to be opened anew.
     pub fn take_crates(&mut self, answer: Result<NewCrates, String>) -> Result<(), String> {
-        if let Some(why) = self.sources.take_crates(answer)? {
+        // Nobody asked for that one, and it is not to be lost.
+        if let Some(Update { values: Values::Lost { why, .. }, .. }) = self.made_ahead.take() {
             self.start_again_for(why);
+        }
+        let (new_player, to_come) = self.sources.take_crates(answer)?;
+        if let Some(why) = &new_player {
+            self.start_again_for(why.clone());
+        }
+        if let Some(to_come) = to_come {
+            let update: Option<Update> = self.try_update();
+            match self.sources.take_player(&to_come)? {
+                true => self.made_ahead = update,
+                false => self.start_again_for(new_player.unwrap_or_default()),
+            }
         }
         Ok(())
     }
@@ -303,6 +319,9 @@ impl Project {
 
     /// Makes what the edits since the last call changed.
     pub fn update(&mut self) -> Update {
+        if let Some(update) = self.made_ahead.take() {
+            return update;
+        }
         let started: Instant = Instant::now();
         self.note_behind();
         let mut redo: Redo = mem::take(&mut self.owed);
@@ -489,7 +508,8 @@ impl Project {
 
     /// What a program starts with as the source is now.
     pub fn start(&mut self) -> Result<Start, String> {
-        self.behind = None;
+        // Such a program has all that these two are about.
+        (self.behind, self.made_ahead) = (None, None);
         if self.new_player.take().is_some() {
             // The old program can't be had any more. So the new one starts
             // with the mistakes that kept it back, as one of a first start.

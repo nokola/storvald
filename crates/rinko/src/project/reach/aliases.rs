@@ -10,7 +10,7 @@ use vfs::FileId;
 
 use super::super::change::{self, Parts, These};
 use super::super::files::{self, Files};
-use super::super::sources::{db_text, parsed};
+use super::super::sources::{db_text, parsed_in_program, text_in_program};
 use super::{Edited, Places};
 
 impl Edited {
@@ -40,8 +40,8 @@ impl Edited {
 
     /// Of one file.
     fn add_heads_with(&mut self, db: &RootDatabase, live: &[Crate], id: FileId, name: &str) -> bool {
-        let tree: SourceFile = parsed(db, id);
-        self.aliases.extend(change::aliases_of(name, &tree, db_text(db, id)));
+        let tree: SourceFile = parsed_in_program(db, live, id);
+        self.aliases.extend(change::aliases_of(name, &tree, &text_in_program(db, live, id)));
         let parts = Parts::of(&tree);
         let these: Option<These> = These::of_heads(&BTreeSet::from([name.to_string()]), &parts, &tree);
         if these.as_ref().is_some_and(|these| *these == These::default()) {

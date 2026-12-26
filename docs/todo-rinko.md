@@ -1203,8 +1203,25 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          its data in another folder, so its projects and settings were gone. FIXED:
          `turbodot::live_data_dir` is one folder for both. Red without it:
          `templates::storvald_itself_shows_saves_in_gogo`.
-       - In work (w2, 2026-12-26): the first save in half the time. Nearly all of it is code made again for
-         functions whose compiled code could stay.
+       - The first save in half the time. SHIPPED 2026-12-26 (w2): 14.3 s in Storvald itself, 57.0
+         before, on a PC with other work on it. For 28 of the app's 35 s one thread had worked
+         alone: `main` comes first, and its short steps need those of nearly the whole program.
+         - Now all threads make short steps before the pieces that need them, and none waits for
+           another (`project/shorts.rs`). A start gains by it too: the code of Storvald with all
+           crates compiled takes 4.8 to 6.4 s, 13.4 before.
+         - Cargo is not asked again when a crate goes live. The code is made while the second
+           player is built, by the first one's list of names without what the live crates made;
+           Rinko compares the lists afterwards.
+         - The code is the same to the byte as before. 0.1 GB more memory for a moment.
+         - DECIDED by Claude: crates that somebody edits day after day don't start live. It would
+           need 1.5 GB more, and live code is slower.
+         - LATER: 31 % of the code step makes again what the round before had made, about 4 s.
+         - FOR THE USER, a change of design: every crate of this PC counts as live from the
+           start, function by function. A first save would then mostly need no restart, and
+           values would stay. Open: private functions and statics have no symbol in the compiled
+           program; function pointers and tables in compiled code lead to the old function;
+           rustc does not say which functions it copied into others. Claude's recommendation:
+           not now. 14 s once in a while is good enough for what it would cost.
        - Found 2026-12-26 by the live tries: while TurboDot is live, a new handler in a page or
          a new field of a struct started the app again, and its values were lost: "`turbodot`
          does not use `my_project` itself". SHIPPED 2026-12-26 (w3): the values stay, as long
@@ -1234,8 +1251,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          | A field in a private struct of `gogo-ui` | 26 to 40 s | 0.4 to 0.6 s, 72 |
          | A new `impl Display` | not timed | 1.5 to 2 s, 1,231 |
 
-         In work (w3): an edit of a file of tests still makes all code again, and so does a
-         new type with a name that another file has.
+         An edit of a file of tests made all code again too, and so did a new type with a name
+         that another file has. FIXED 2026-12-26 (w3): 0 pieces for the first; 1 piece and 0.4 to
+         0.8 s for the second, about 30 s before.
+         LATER: a changed `macro_rules!`, or a macro call outside of functions, makes all code
+         of its crate again and of those that use it: 25 to 28 s in `gogo-ui`, 4 to 8 s in
+         `storvald`, and less since all threads make short steps. DECIDED by Claude: not now.
+         13 of the 610 files that the last 150 commits changed had such an edit. Start with the
+         calls: compare what a call expands to before and after.
+       - Found 2026-12-26: a dev-dependency that a test named at the last start, and that no
+         file names any more, still counted at the next one: "type annotations needed" in
+         right code. FIXED the same day (Claude, `Crates::name_the_same`). LATER: while the
+         app runs, taking away the last `use` of one changes nothing until the next start.
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,

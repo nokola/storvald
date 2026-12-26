@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashSet;
 use syntax::ast::{self, AstNode, HasAttrs, HasName, HasVisibility};
-use syntax::{NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, WalkEvent};
+use syntax::{Edition, GreenNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, WalkEvent};
 
 use super::hashes::{Declared, declared_in, tokens_of};
 use super::imports::has_star;
@@ -213,6 +213,40 @@ pub(super) fn is_only_named(function: &ast::Fn) -> bool {
 
 pub(super) fn is_test(function: &ast::Fn) -> bool {
     function.attrs().any(|attr| attr.simple_name().is_some_and(|name| name == "test"))
+}
+
+/// Each item of a file that is there for tests alone: `#[cfg(test)] mod tests { … }`.
+pub fn places_of_tests(file: &SourceFile, text: &str) -> Vec<TextRange> {
+    const FOR_TESTS: &str = "#[cfg(test)]";
+    let mut found: Vec<TextRange> = Vec::new();
+    let is_for_tests = |item: &SyntaxNode| item.children().filter_map(ast::Attr::cast).any(|attr| attr.syntax().text() == FOR_TESTS);
+    let mut lists: Vec<SyntaxNode> = if text.contains(FOR_TESTS) { vec![file.syntax().clone()] } else { Vec::new() };
+    while let Some(list) = lists.pop() {
+        for item in list.children() {
+            if is_for_tests(&item) {
+                found.push(item.text_range());
+            } else if matches!(item.kind(), SyntaxKind::MODULE | SyntaxKind::ITEM_LIST | SyntaxKind::IMPL | SyntaxKind::TRAIT | SyntaxKind::ASSOC_ITEM_LIST) {
+                lists.push(item);
+            }
+        }
+    }
+    found
+}
+
+/// The file with spaces in the place of these items: all else keeps its place.
+///
+/// Not by its text: to read a large file again takes longer than all else after an edit
+/// of one function.
+pub fn without(file: SourceFile, items: &[TextRange]) -> SourceFile {
+    let mut root: SyntaxNode = file.syntax().clone();
+    for place in items {
+        let Some(item) = root.covering_element(*place).into_node() else { continue };
+        let Some(around) = item.parent() else { continue };
+        let spaces: SyntaxNode = SourceFile::parse(&" ".repeat(place.len().into()), Edition::CURRENT).syntax_node();
+        let without: GreenNode = around.green().splice_children(item.index()..=item.index(), spaces.green().children().map(|one| one.to_owned()));
+        root = SyntaxNode::new_root(around.replace_with(without));
+    }
+    SourceFile::cast(root).unwrap_or(file)
 }
 
 /// Also one of a trait, or of an `impl` for one: whatever uses it names it.

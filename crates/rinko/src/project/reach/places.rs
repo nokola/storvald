@@ -7,16 +7,20 @@ use hir_expand::{ErasedAstId, HirFileId, InFile};
 use ide_db::RootDatabase;
 use span::{AstIdMap, AstIdNode, ErasedFileAstId};
 use syntax::ast::{self, AstNode, HasAttrs, HasName};
-use syntax::{SourceFile, SyntaxKind, SyntaxNode};
+use syntax::{AstPtr, SourceFile, SyntaxKind, SyntaxNode};
 use vfs::FileId;
 
 use super::super::change::{self, Block};
+use super::super::sources::parsed_in_program;
 use crate::world::Read;
 
 /// Where rust-analyzer has what is in a file.
 pub struct Places<'db> {
     semantics: hir::Semantics<'db, RootDatabase>,
+    /// `parsed_in_program`
     pub tree: SourceFile,
+    /// The one that `semantics` knows.
+    known_tree: SourceFile,
     ids: &'db AstIdMap,
     /// The file itself, if it is a module, and the macro call of each `include!`
     /// of it. Empty when no code is made of it.
@@ -37,7 +41,11 @@ impl<'db> Places<'db> {
                 }
             }
         }
-        Places { tree: semantics.parse_guess_edition(id), ids: own.ast_id_map(db), semantics, files }
+        Places { tree: parsed_in_program(db, live, id), known_tree: semantics.parse_guess_edition(id), ids: own.ast_id_map(db), semantics, files }
+    }
+
+    fn known<N: AstNode>(&self, item: &N) -> N {
+        AstPtr::new(item).to_node(self.known_tree.syntax())
     }
 
     pub fn is_code(&self) -> bool {
@@ -67,7 +75,10 @@ impl<'db> Places<'db> {
     /// All functions of the trait that an `impl` is of. `None`: rust-analyzer
     /// does not know it.
     pub(super) fn names_in_trait(&self, of: &Block) -> Option<Vec<String>> {
-        let Block::Impl(of) = of else { return None };
+        if let Block::Impl(of) = of { self.functions_of_trait(&self.known(of)) } else { None }
+    }
+
+    fn functions_of_trait(&self, of: &ast::Impl) -> Option<Vec<String>> {
         let of: hir::Trait = self.semantics.to_impl_def(of)?.trait_(self.semantics.db)?;
         Some(functions_of(self.semantics.db, of))
     }
@@ -78,12 +89,12 @@ impl<'db> Places<'db> {
     /// The code itself has to do with the type (`written_for`).
     pub(super) fn names_by_macros(&self, ty: &ast::Adt) -> Option<Vec<String>> {
         let mut names: Vec<String> = Vec::new();
-        let metas = ty.attrs().filter(|attr| attr.simple_name().is_some_and(|name| name == "derive")).filter_map(|attr| attr.meta());
+        let metas = self.known(ty).attrs().filter(|attr| attr.simple_name().is_some_and(|name| name == "derive")).filter_map(|attr| attr.meta());
         for written in metas.filter_map(|meta| self.semantics.expand_derive_macro(&meta)).flatten().flatten() {
             let is_part_of_other = |item: &ast::Item| item.syntax().ancestors().skip(1).any(|around| matches!(around.kind(), SyntaxKind::FN | SyntaxKind::IMPL));
             for item in written.value.descendants().filter_map(ast::Item::cast).filter(|item| !is_part_of_other(item)) {
                 match item {
-                    ast::Item::Impl(of) if of.trait_().is_some() => names.extend(self.names_in_trait(&Block::Impl(of))?),
+                    ast::Item::Impl(of) if of.trait_().is_some() => names.extend(self.functions_of_trait(&of)?),
                     // `const _: () = { impl … }`
                     ast::Item::Const(of) if of.name().is_none() => {}
                     ast::Item::Use(_) | ast::Item::ExternCrate(_) => {}
@@ -97,7 +108,7 @@ impl<'db> Places<'db> {
     /// Whether an attribute of the type is a macro, and none of a `#[derive]`.
     pub(super) fn has_macro(&self, ty: &ast::Adt) -> bool {
         self.files.iter().any(|file| match file {
-            HirFileId::FileId(_) => self.semantics.expand_attr_macro(&ast::Item::from(ty.clone())).is_some(),
+            HirFileId::FileId(_) => self.semantics.expand_attr_macro(&ast::Item::from(self.known(ty))).is_some(),
             // rust-analyzer tells it of modules alone.
             HirFileId::MacroFile(_) => change::has_macro(ty.syntax()),
         })

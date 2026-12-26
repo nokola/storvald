@@ -13,7 +13,7 @@ use syntax::SourceFile;
 use vfs::FileId;
 
 use super::super::change::{self, OtherImport, Taken};
-use super::super::sources::{db_text, parsed};
+use super::super::sources::{db_text, parsed_in_program};
 use super::places::functions_of;
 
 /// Where a `use` of one file changes what names stand for.
@@ -46,7 +46,7 @@ impl Within {
             called.extend(own.iter().filter_map(|id| Some(id.name(db)?.as_str().to_string())));
             for (_, module) in map.modules().filter(|(id, _)| std::iter::successors(Some(*id), |id| map[*id].parent).any(|above| own.contains(&above))) {
                 let Some(of) = module.origin.file_id().map(|of| of.file_id(db)).filter(|of| !within.files.contains(of)) else { continue };
-                let tree: SourceFile = parsed(db, of);
+                let tree: SourceFile = parsed_in_program(db, live, of);
                 let taken: Taken = change::taken(&tree, &called);
                 if imports.iter().any(|one| taken.names.contains(&one.name)) {
                     return None;
@@ -70,7 +70,7 @@ pub(super) fn has_from_star(db: &RootDatabase, live: &[Crate], file: FileId, nam
     if !db_text(db, file).contains('*') {
         return false;
     }
-    let stars: Vec<ModPath> = change::paths_with_star(&parsed(db, file)).iter().map(|path| path_of(path)).collect();
+    let stars: Vec<ModPath> = change::paths_with_star(&parsed_in_program(db, live, file)).iter().map(|path| path_of(path)).collect();
     let name = Name::new_symbol_root(Symbol::intern(name));
     let has = |from: ModuleId, path: &ModPath| match from.resolver(db).resolve_module_path_in_items(db, path).types.map(|of| of.def) {
         Some(ModuleDefId::ModuleId(of)) => !of.def_map(db)[of].scope.get(&name).is_none(),

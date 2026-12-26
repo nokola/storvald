@@ -593,8 +593,8 @@ fn a_save_while_the_project_opens_counts() {
     assert!(std::fs::read_to_string(file).unwrap().contains("SIDES: u32 = 4"));
 }
 
-/// Red when what a dev-dependency implements counts where nobody names it: then a
-/// `u64` can be compared with two types. And when naming it changes nothing.
+/// Red when what a dev-dependency implements counts where nobody names it, or not any
+/// more: then a `u64` can be compared with two types. And when naming it changes nothing.
 #[test]
 fn a_dev_dependency_counts_once_a_file_names_it() {
     let manifest: String = manifest("unnamed", "") + "[dev-dependencies]\nmeasure = { path = \"measure\" }\n";
@@ -611,12 +611,12 @@ fn a_dev_dependency_counts_once_a_file_names_it() {
     let passed = BTreeMap::from([("tests::counts".to_string(), Outcome::Passed)]);
     assert_eq!(project.round(TIME_TO_START).0, passed);
     write(&project.folder.join("src/tests.rs"), "use measure::Meters;\n\n#[test]\nfn counts() {\n    assert_eq!(crate::count(), Meters(3));\n}\n");
-    let mut ran: BTreeMap<String, Outcome> = project.round(TIME_TO_START).0;
-    // A round may have begun with the file still empty.
-    while ran.is_empty() {
-        ran = project.round(TIME_TO_START).0;
-    }
-    assert_eq!(ran, passed);
+    assert_eq!(project.round(TIME_TO_START).0, passed);
+    drop(project);
+
+    // Nobody names it any more, and nobody was there to see it.
+    let mut project = Tested::start("unnamed", &files, TIME_TO_RUN);
+    assert_eq!(project.round(TIME_TO_START).0, passed);
 }
 
 /// Red when what macros are made with counts in a crate that uses some: then a `char`

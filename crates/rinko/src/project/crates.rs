@@ -72,7 +72,9 @@ pub struct CrateFacts {
     /// The folder its macros run in.
     pub folder_of_macros: String,
     pub uses: Vec<Use>,
-    /// What it does not use of its package's dev-dependencies (`unnamed`).
+    /// Its package's dev-dependencies that its files name.
+    pub named: Vec<String>,
+    /// What it does not use of them (`unnamed`).
     pub unnamed: Vec<String>,
 }
 
@@ -91,7 +93,7 @@ pub struct Use {
 
 encoded_structs! {
     Crates { all, programs, rust_folder, library_source, macro_server, data_layout, rust, cfg, env }
-    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses, unnamed }
+    CrateFacts { root_file, edition, name, version, cfg, env, origin, kind, is_test, folder_of_macros, uses, named, unnamed }
     Use { name, which, is_prelude, is_from_rust }
 }
 
@@ -343,9 +345,9 @@ impl Choice<'_> {
         let libraries: FxHashMap<PathBuf, CrateBuilderId> = self.graph.iter().filter(|id| self.is_library(*id)).map(|id| (folder_of(self.graph, id), id)).collect();
         let mut facts: Vec<CrateFacts> = Vec::new();
         while let Some(&node) = nodes.get(facts.len()) {
-            let unnamed: Vec<String> = self.unnamed_of(node);
+            let (named, unnamed): (Vec<String>, Vec<String>) = self.dev_dependencies_of(node);
             let uses = self.uses_of(node, &libraries, &unnamed).into_iter().map(|(name, id, is_prelude, is_from_rust)| Use { name, which: place_of(Node { id, is_test: false }, &mut nodes), is_prelude, is_from_rust });
-            facts.push(self.facts_of(node, uses.collect(), unnamed));
+            facts.push(CrateFacts { named, unnamed, ..self.facts_of(node, uses.collect()) });
         }
         Ok((facts, programs))
     }
@@ -365,15 +367,16 @@ impl Choice<'_> {
         Ok(Node { id, is_test: program.is_test })
     }
 
-    /// See `CrateFacts::unnamed`. Those that a macro of the program can name are not
-    /// among them: `serde_derive` makes code for `serde`.
-    fn unnamed_of(&self, node: Node) -> Vec<String> {
-        let Some(uses) = self.metadata.uses.get(&folder_of(self.graph, node.id)).filter(|_| node.is_test) else { return Vec::new() };
-        let for_tests = uses.iter().filter(|one| one.is_for_tests).map(|one| one.name.clone());
-        let unnamed: Vec<String> = unnamed::unnamed_in(self.root_of(node.id), for_tests.collect());
+    /// `CrateFacts::named` and `CrateFacts::unnamed`. Those that only a macro of the
+    /// program can name are in neither: `serde_derive` makes code for `serde`.
+    fn dev_dependencies_of(&self, node: Node) -> (Vec<String>, Vec<String>) {
+        let Some(uses) = self.metadata.uses.get(&folder_of(self.graph, node.id)).filter(|_| node.is_test) else { return Default::default() };
+        let for_tests: Vec<String> = uses.iter().filter(|one| one.is_for_tests).map(|one| one.name.clone()).collect();
+        let unnamed: Vec<String> = unnamed::unnamed_in(self.root_of(node.id), for_tests.clone());
+        let named_by_files: Vec<String> = for_tests.into_iter().filter(|name| !unnamed.contains(name)).collect();
         let named: Vec<&metadata::Use> = uses.iter().filter(|one| !unnamed.contains(&one.name)).collect();
         let macros = named.into_iter().filter_map(|one| self.metadata.target_source(&one.folder, "proc-macro"));
-        macros.fold(unnamed, |unnamed, root| unnamed::unnamed_in(&root, unnamed))
+        (named_by_files, macros.fold(unnamed, |unnamed, root| unnamed::unnamed_in(&root, unnamed)))
     }
 
     /// The crates that this one uses: by which name, and `Use::is_prelude` and
@@ -404,7 +407,7 @@ impl Choice<'_> {
         }
     }
 
-    fn facts_of(&self, Node { id, is_test }: Node, uses: Vec<Use>, unnamed: Vec<String>) -> CrateFacts {
+    fn facts_of(&self, Node { id, is_test }: Node, uses: Vec<Use>) -> CrateFacts {
         let about = &self.graph[id];
         let folder: PathBuf = folder_of(self.graph, id);
         let mut env: Vec<(String, String)> = Vec::from(about.env.clone());
@@ -434,7 +437,7 @@ impl Choice<'_> {
             is_test,
             folder_of_macros: about.basic.proc_macro_cwd.to_string(),
             uses,
-            unnamed,
+            ..CrateFacts::default()
         }
     }
 

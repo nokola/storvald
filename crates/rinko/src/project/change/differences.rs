@@ -9,7 +9,7 @@ use syntax::SyntaxKind;
 use super::hashes::hash_around;
 use super::imports::ALL;
 use super::parts::{functions_of_derive, plain};
-use super::{BlockDigest, Digest, Import, Key, ModuleDigest, OtherDerives, OtherImport, OtherStar, Seen, These};
+use super::{BlockDigest, Digest, Had, Import, Key, ModuleDigest, OtherDerives, OtherImport, OtherStar, Seen, These};
 
 /// Traits that change what code does which has no name of theirs in it.
 const TRAITS_WITHOUT_A_NAME: [&str; 7] = ["Drop", "Copy", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"];
@@ -31,6 +31,14 @@ impl Digest {
         these.add_constants(self, new, &without_users);
         these.add_types(self, new);
         Some(these)
+    }
+
+    /// What the file declares by this name, or takes from elsewhere.
+    pub fn had(&self, name: &str) -> Option<Had> {
+        if self.aliases.iter().any(|one| one.key.name == name) || self.imports.iter().any(|one| one.is_given_on && one.name == name) {
+            return Some(Had::Alias);
+        }
+        (self.named.iter().any(|one| one.key.name == name) || self.imports.iter().any(|one| one.name == name)).then_some(Had::Item)
     }
 
     /// Whether rust-analyzer calls all that is in both what it called it before.
@@ -150,6 +158,9 @@ impl These {
                 }
                 self.imports.insert(OtherImport { name: name.clone(), path: path.clone(), is_given_on: *is_given_on, attributes: *attributes });
             }
+        }
+        if !self.stars.is_empty() {
+            self.names_in_both = new.names_outside.iter().filter(is_named).cloned().collect();
         }
         Some(())
     }

@@ -1,6 +1,6 @@
 //! What an edit of a `use …::*` reaches.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use base_db::Crate;
 use hir_def::nameres::crate_def_map;
@@ -11,7 +11,6 @@ use hir_expand::mod_path::ModPath;
 use hir_expand::name::Name;
 use ide_db::RootDatabase;
 use rustc_hash::FxHashSet;
-use syntax::SourceFile;
 use vfs::FileId;
 
 use super::super::change::{self, OtherImport, OtherStar, These};
@@ -29,11 +28,9 @@ enum IsSame {
 impl These {
     /// Puts the names that each `use …::*` brings in its place. `None`: that can't
     /// be told.
-    ///
-    /// `tree`: the file's.
-    pub(super) fn with_names_of_stars(mut self, db: &RootDatabase, live: &[Crate], file: FileId, tree: &SourceFile) -> Option<These> {
+    pub(super) fn with_names_of_stars(mut self, db: &RootDatabase, live: &[Crate], file: FileId) -> Option<These> {
         let stars: Vec<OtherStar> = std::mem::take(&mut self.stars).into_iter().collect();
-        let outside: FxHashSet<String> = if stars.is_empty() { FxHashSet::default() } else { change::names_outside(tree) };
+        let outside: BTreeSet<String> = std::mem::take(&mut self.names_in_both);
         for OtherStar { path, is_gone, attributes } in stars {
             for (name, is_same) in names_of(db, live, file, &path)? {
                 let import = OtherImport { path: format!("{path}::{name}"), name: name.clone(), is_given_on: false, attributes };

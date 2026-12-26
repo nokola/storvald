@@ -5,10 +5,12 @@ What changed in Storvald for the people who use it, newest first.
 ## 0.7.3
 
 - **Run live** shows each save in a `compiled` crate at once too, instead of having
-  cargo build the crate again each time. Your first save there restarts your app once.
-- **Run live** shows a new handler, a new `Label` and a field in a `Serialize` type in
-  under a second in a large app too. In Storvald itself each of these took 3 s or more
-  before.
+  cargo build the crate again each time. Your first save there restarts your app once:
+  in Storvald itself after 14 s, and the next saves show after 0.3 s.
+- **Run live** takes your saves sooner after a start of a large app.
+- **Run live** shows a new handler, a new `Label`, a new type and a field in a
+  `Serialize` type in under a second in a large app too, and an edit of your tests
+  makes no code again. In Storvald itself each of these took 3 s or more before.
 - **Run live** says so when a macro outside of functions is not there, as with
   `#[derive(Serialize)]` before its `use`, or has no rule for what you give it. The
   text of a `compile_error!` there is told too.
@@ -31,6 +33,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** takes a third less time for a field with another type, and for a
   function with one parameter more.
 
+- **Tests** no longer tells of "type annotations needed" in right code after you took
+  away the last `use` of a dev-dependency.
 - **Styles in gogo:** a `Radio`, `Check` or `Button` with a `when selected` in its style
   no longer switches off the `when selected` of the widget in it. Both show, and where
   both set one property, the style of the `Radio` wins.

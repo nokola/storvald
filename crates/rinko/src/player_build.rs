@@ -87,6 +87,12 @@ pub struct PlayerBuilt {
 const NOTE: &str = "made-of.txt";
 
 impl PlayerBuilt {
+    /// The one that `build` makes, whether it is there or not. `rustc`: what `rustc
+    /// -vV` says.
+    pub fn of(plan: &PlayerPlan, rustc: &str) -> PlayerBuilt {
+        PlayerBuilt::in_folder(&plan.folder, plan.program.clone(), rustc)
+    }
+
     /// Where the files of a player are, whether it is built or not.
     fn in_folder(folder: &Path, program: PathBuf, rustc: &str) -> PlayerBuilt {
         PlayerBuilt { program, names: folder.join("names.txt"), messages: folder.join("cargo.jsonl"), note: folder.join(NOTE), rustc: rustc.to_string(), steps: Vec::new() }
@@ -149,7 +155,7 @@ pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<Player
     let player_crate: PathBuf = player_source::folder_in(build_folder.path());
     let (manifest, source): (String, String) = (manifest(plan, &name_of(plan), &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt::in_folder(&plan.folder, plan.program.clone(), &rustc);
+    let mut built: PlayerBuilt = PlayerBuilt::of(plan, &rustc);
     let shared = Shared::of(build_folder.path(), made_of(plan, &rustc, &self::manifest(plan, "", &player_crate), &source)?, &built);
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;

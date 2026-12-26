@@ -5,7 +5,6 @@
 //! that was too long to copy is short now. One may take long now. Or one calls
 //! back now, and those of a circle are made together.
 
-use std::hash::Hash;
 use std::mem;
 
 use hir_def::AdtId;
@@ -18,6 +17,7 @@ use super::bodies::KeptShort;
 use super::made::{KeptInstance, Made, in_round};
 use super::round::Round;
 use crate::refusal::caught;
+use crate::shorten::circles;
 use crate::world::{Instance, What, source_of};
 
 /// What the rounds of one edit searched for, and found.
@@ -150,66 +150,4 @@ impl Made {
         }
         found
     }
-}
-
-/// All that lead to each other, among what `from` leads to: each time two or
-/// more. Tarjan's way to find them.
-fn circles<T: Copy + Eq + Hash>(from: Vec<T>, next: impl Fn(T) -> Vec<T>) -> Vec<Vec<T>> {
-    struct Node<T> {
-        of: T,
-        next: Vec<T>,
-        /// The first of the nodes that a way leads to from here.
-        first_reached: usize,
-    }
-    let mut nodes: Vec<Node<T>> = Vec::new();
-    // `None`: all that lead to it are found.
-    let mut numbers: FxHashMap<T, Option<usize>> = FxHashMap::default();
-    let mut path: Vec<usize> = Vec::new();
-    let mut found: Vec<Vec<T>> = Vec::new();
-    for start in from {
-        let mut entered: Option<T> = (!numbers.contains_key(&start)).then_some(start);
-        loop {
-            if let Some(of) = entered.take() {
-                numbers.insert(of, Some(nodes.len()));
-                path.push(nodes.len());
-                nodes.push(Node { of, next: next(of), first_reached: nodes.len() });
-            }
-            let Some(&at) = path.last() else { break };
-            if let Some(one) = nodes[at].next.pop() {
-                match numbers.get(&one) {
-                    None => entered = Some(one),
-                    Some(Some(number)) => nodes[at].first_reached = nodes[at].first_reached.min(*number),
-                    Some(None) => {}
-                }
-                continue;
-            }
-            path.pop();
-            let first_reached: usize = nodes[at].first_reached;
-            if first_reached == at {
-                let circle: Vec<T> = nodes.split_off(at).into_iter().map(|node| node.of).collect();
-                circle.iter().for_each(|one| _ = numbers.insert(*one, None));
-                found.extend((circle.len() > 1).then_some(circle));
-            } else if let Some(&before) = path.last() {
-                nodes[before].first_reached = nodes[before].first_reached.min(first_reached);
-            }
-        }
-    }
-    found
-}
-
-#[test]
-fn circles_are_found_once_each() {
-    let next = |of: u32| match of {
-        1 => vec![2, 5],
-        2 => vec![3],
-        3 => vec![4, 2],
-        4 => vec![2, 6],
-        6 => vec![7, 6],
-        7 => vec![6],
-        _ => Vec::new(),
-    };
-    let mut found: Vec<Vec<u32>> = circles(vec![1, 3, 7], next);
-    found.iter_mut().for_each(|circle| circle.sort_unstable());
-    found.sort_unstable();
-    assert_eq!(found, [vec![2, 3, 4], vec![6, 7]]);
 }

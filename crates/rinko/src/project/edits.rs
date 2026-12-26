@@ -17,10 +17,10 @@ use super::files::{self, Files, TakenIn};
 use super::load::Loaded;
 use super::made::Made;
 use super::mistakes::{self, Mistake};
-use super::reach::{CratesOfFiles, Edited, Places, Reach, with_users};
+use super::reach::{CratesOfFiles, Edited, Reach, with_users};
 use super::redo::Redo;
 use super::scripts::{Prepared, Script};
-use super::sources::{Sources, db_text, parsed};
+use super::sources::{Sources, db_text, parsed, parsed_in_program, places_of_tests};
 use crate::world::CrateSet;
 use crate::written;
 
@@ -161,7 +161,7 @@ impl Sources {
                     self.syntax.remove(&id);
                     absent.remove(&id);
                     match files::is_rust(&path) {
-                        true => deleted.push((id, digest.unwrap_or_else(|| digest_of(db, id)))),
+                        true => deleted.push((id, digest.unwrap_or_else(|| digest_of(db, live, id)))),
                         false => others.push(path),
                     }
                 }
@@ -174,7 +174,7 @@ impl Sources {
             let id: FileId = known.unwrap_or_else(|| files.add(&path, true));
             if files::is_rust(&path) {
                 self.searched.forget(id);
-                edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| digest_of(db, id)))));
+                edited.push((id, before.map(|id| self.digests.remove(&id).unwrap_or_else(|| digest_of(db, live, id)))));
                 let TakenIn { there, absent: missing, bytes } = files::taken_in(&path, &text, &env_of);
                 let new = there.into_iter().chain(files::files_of_modules(&path, &text)).filter(|one| files.find(one).is_none_or(|id| files.is_gone(id)) && !waiting.iter().any(|(path, _)| files::key(path) == files::key(one)));
                 let new: Vec<(PathBuf, Option<String>)> = new.map(|one| (files::read_text(&one), one)).map(|(text, one)| (one, text)).collect();
@@ -200,6 +200,9 @@ impl Sources {
         // Only now: source that came with them can be what names them.
         let new: Vec<FileId> = edited.iter().filter(|(_, old)| old.is_none()).map(|(id, _)| *id).collect();
         let crates_of_files = CratesOfFiles::new(db, live);
+        // As a module of tests: the program has no code of it.
+        let is_no_code = |id: FileId| before.crates_of_files.of(id).is_empty() && crates_of_files.of(id).is_empty();
+        others.extend(edited.iter().map(|(id, _)| *id).chain(deleted.iter().map(|(id, _)| *id)).filter(|id| is_no_code(*id)).map(|id| files.get(id).path.clone()));
         for path in &others {
             let crates: CrateSet = crates_that_take_in(db, files, &self.prepared, path, &new, &crates_of_files);
             if !crates.is_empty() {
@@ -222,16 +225,18 @@ impl Sources {
         let mut is_known: bool = !new_bytes.iter().any(|file| files.is_named_by_macro(Path::new(file)));
         // Of the files that are others now.
         let mut crates: CrateSet = if is_known { CrateSet::default() } else { CrateSet::ALL };
+        // Returns whether the program has or had code of the file.
         let mut note = |id: FileId| {
             let mut of_file: CrateSet = crates_of_files.of(id);
             of_file.add(before.crates_of_files.of(id));
-            // Its text can be in others, in ways that `Places` knows nothing of.
-            crates.add(if of_file.is_empty() { CrateSet::ALL } else { of_file });
+            crates.add(of_file);
+            !of_file.is_empty()
         };
         let places: Vec<(FileId, Vec<u32>)> = if new_bytes.is_empty() { Vec::new() } else { places_of_bytes(db, files, live, &new_bytes) };
         for (id, at) in places {
-            note(id);
-            is_known &= change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));
+            if note(id) {
+                is_known &= change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));
+            }
         }
 
         // Those that another file has a `mod` for now, or has none for any more.
@@ -241,7 +246,7 @@ impl Sources {
         let went = before.modules.iter().filter(|(id, _)| !modules.contains_key(id)).map(|(id, file)| (*id, Some(*file)));
         for (id, gone) in came.chain(went).filter(|(id, _)| is_same(id)) {
             note(id);
-            let digest: &Digest = self.digests.entry(id).or_insert_with(|| digest_of(db, id));
+            let digest: &Digest = self.digests.entry(id).or_insert_with(|| digest_of(db, live, id));
             self.has_other_tests |= digest.has_tests;
             is_known &= match gone {
                 Some(file) => found.add_gone(id, file, digest),
@@ -249,21 +254,22 @@ impl Sources {
             };
         }
         for (id, old) in deleted {
-            note(id);
             self.has_other_tests |= old.has_tests;
-            is_known &= before.modules.get(&id).map_or_else(|| !is_named(db, files, id), |file| found.add_gone(id, *file, &old));
+            if note(id) {
+                is_known &= before.modules.get(&id).is_some_and(|file| found.add_gone(id, *file, &old));
+            }
         }
         let edited_files: Vec<FileId> = edited.iter().map(|(id, _)| *id).collect();
         for (id, old) in edited {
-            note(id);
-            let new: Digest = digest_of(db, id);
+            let new: Digest = digest_of(db, live, id);
             self.has_other_tests |= new.has_tests || old.as_ref().is_some_and(|old| old.has_tests);
-            is_known &= match (old, before.modules.get(&id), modules.contains_key(&id)) {
-                (Some(old), Some(file), false) => found.add_gone(id, *file, &old),
-                (Some(old), Some(_), true) | (Some(old), None, false) => found.add_changed(db, live, id, &old, &new),
-                (None, _, false) if !Places::of(db, live, id).is_code() => !is_named(db, files, id),
-                _ => found.add_changed(db, live, id, &Digest::default(), &new),
-            };
+            if note(id) {
+                is_known &= match (old, before.modules.get(&id), modules.contains_key(&id)) {
+                    (Some(old), Some(file), false) => found.add_gone(id, *file, &old),
+                    (Some(old), Some(_), true) | (Some(old), None, false) => found.add_changed(db, live, id, &old, &new),
+                    _ => found.add_changed(db, live, id, &Digest::default(), &new),
+                };
+            }
             self.digests.insert(id, new);
             let wrong = mistakes::in_syntax(db, files, id);
             match wrong.is_empty() {
@@ -292,16 +298,11 @@ fn modules_of(db: &RootDatabase, live: &[Crate]) -> FxHashMap<FileId, HirFileId>
     modules.filter_map(|(_, module)| module.origin.file_id()).map(|file| (file.file_id(db), file.into())).collect()
 }
 
-/// Whether other source has the name of this file in it, as `include_str!` has.
-fn is_named(db: &RootDatabase, files: &Files, id: FileId) -> bool {
-    let name = files.get(id).path.file_name().and_then(|name| name.to_str());
-    let mut others = files.live().filter(|(other, path)| *other != id && files::is_rust(path)).map(|(other, _)| db_text(db, other));
-    name.is_none_or(|name| others.any(|text| text.contains(name)))
-}
-
-fn digest_of(db: &RootDatabase, id: FileId) -> Digest {
+fn digest_of(db: &RootDatabase, live: &[Crate], id: FileId) -> Digest {
     let file: HirFileId = hir::Semantics::new(db).attach_first_edition(id).into();
-    Digest::of(&parsed(db, id), file.ast_id_map(db))
+    let mut digest: Digest = Digest::of(&parsed_in_program(db, live, id), file.ast_id_map(db));
+    digest.has_tests |= !places_of_tests(db, live, id).is_empty();
+    digest
 }
 
 /// The source files that take in one of `bytes` (`Sources::new_bytes`) by

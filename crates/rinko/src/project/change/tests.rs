@@ -482,3 +482,31 @@ fn only_a_macro_can_take_a_file_in() {
     let put_together = ["const FILE: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/words\", \".txt\"));", "const FILE: &str = include_str!(concat!(\"in/wo\", r#\"rds.txt\"#));"];
     assert_eq!(put_together.map(can), [true; 2]);
 }
+
+#[test]
+fn what_is_there_for_tests_becomes_blank() {
+    let without = |text: &str| without(parse(text), &places_of_tests(&parse(text), text)).syntax().text().to_string();
+    for whole in ["fn one() {}\n#[cfg(not(test))]\nfn two() {}\n", "fn one() { \"#[cfg(test)]\" }"] {
+        assert_eq!(without(whole), whole);
+    }
+    let text: &str = "#[cfg(test)]\nuse a::B;\nimpl Row {\n    #[cfg(test)]\n    fn new() {}\n    fn one() {}\n}\nmod rows {\n    #[cfg(test)] mod tests { fn é() {} }\n}\nfn last() {}\n";
+    let other: String = without(text);
+    assert_eq!(other.split_whitespace().collect::<Vec<&str>>().join(" "), "impl Row { fn one() {} } mod rows { } fn last() {}");
+    assert_eq!(["fn one", "}\nfn last"].map(|part| other.find(part)), ["fn one", "}\nfn last"].map(|part| text.find(part)));
+}
+
+#[test]
+fn a_use_of_all_names_is_found_unless_a_macro_has_it() {
+    let found = |text: &str| stars(|| parse(text), text);
+    for (text, paths) in [
+        ("use a::*;", &["::a"][..]),
+        ("use a::{b, c::*};\nfn one() { use Kind::*; }", &["::a::c", "::Kind"]),
+        ("use a::{self, *};", &["::a"]),
+        ("// `use a::*`\nfn one(of: &mut u32) { *of = 2 * 3; words!(2 * 3, *of) }", &[]),
+    ] {
+        assert_eq!(found(text).as_deref(), Some(&paths.iter().map(|path| path.to_string()).collect::<Vec<String>>()[..]), "{text}");
+    }
+    let of_macro = |inside: &str| found(&format!("macro_rules! all {{\n    ($name:ident) => {{\n        {inside}\n    }};\n}}\n"));
+    assert_eq!(["use a::*;", "use a::{b, *};", "use super::*;", "mod $name { use super::super::*; }"].map(of_macro), [None, None, None, None]);
+    assert_eq!(of_macro("pub mod $name { use super::*; }"), Some(Vec::new()));
+}

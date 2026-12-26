@@ -83,9 +83,8 @@ pub trait Bodies<'db> {
     /// take hundreds of MB.
     fn forget_steps(&self, _of: &Instance<'db>) {}
 
-    /// Whether this is the first thread that asks. The others leave the
-    /// function for later: it may be done by then.
-    fn is_first_at_short(&self, of: &Instance<'db>) -> bool;
+    /// Whether `keep_shorts` got it in this round.
+    fn is_short_new(&self, of: &Instance<'db>) -> bool;
 
     /// Runs `work`, and adds to `reads` what of the project's source it looked
     /// at. That is then no part of what goes on around it.
@@ -143,7 +142,7 @@ pub struct Foreign {
 pub fn make<'db>(world: &World<'db>, target: &Target, bodies: &dyn Bodies<'db>, instance: Instance<'db>) -> Result<Made<'db>, Refusal> {
     let shorten = Shortener::new(world, bodies);
     let alone = || make_steps(world, target, bodies, instance, &shorten.alone(instance)?);
-    let Some(short) = shorten.short(instance) else { return alone() };
+    let Some(short) = shorten.short(instance).filter(|short| short.is_whole) else { return alone() };
     match make_steps(world, target, bodies, instance, &short.steps) {
         // Something in a function that was copied in. Alone it is only refused
         // when it is called.
@@ -207,8 +206,8 @@ impl<'db> Bodies<'db> for NoBodies {
 
     fn keep_shorts(&self, _: Vec<MadeShort<'db>>) {}
 
-    fn is_first_at_short(&self, _: &Instance<'db>) -> bool {
-        true
+    fn is_short_new(&self, _: &Instance<'db>) -> bool {
+        false
     }
 
     fn noting(&self, _: &mut Reads, work: &mut dyn FnMut()) {

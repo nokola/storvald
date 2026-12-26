@@ -3,6 +3,9 @@
 //! It starts at `main` and follows what each piece needs. Following is a look
 //! into a table, so a round over thousands of pieces with one to make takes
 //! about as long as making that one.
+//!
+//! A piece is made of the short steps of its function, and those of what that
+//! one calls. All threads make them first, in the order that `shorts` has.
 
 use std::cell::RefCell;
 use std::mem;
@@ -17,14 +20,16 @@ use rinko_player::message::{Data, Function};
 use rinko_player::name::{Name, NameMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
+use super::bodies::{BodiesOf, BodyNames, KeptShort, RoundShorts, SharedBodies};
 use super::callers::Searches;
 use super::failed::{self, Failed};
 use super::libraries::{Libraries, Needed};
-use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
+use super::made::{self, Instances, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
 use super::redo::{Origin, Redo};
+use super::shorts::{self, OpenShorts};
 use crate::code::{self, Bodies, Foreign, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
+use crate::shorten::{ReadSteps, Shortener};
 use crate::steps::Gap;
 use crate::world::{Compiled, CrateSet, Home, Instance, LiveType, Read, TableShape, Used, What, World, written_for};
 
@@ -104,9 +109,8 @@ impl Made {
             redo,
             bodies: SharedBodies::default(),
             shorts: Mutex::default(),
-            begun: Mutex::default(),
             seen: Mutex::default(),
-            work: Mutex::new(Work { waiting: Vec::new(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
+            work: Mutex::new(Work { waiting: Vec::new(), shorts: OpenShorts::default(), busy: 0, round: Round { redo: redo.clone(), ..Round::default() } }),
             changed: Condvar::new(),
         };
         let roots: Vec<PieceId> = round.ids(roots.iter().map(|root| kept(*root)));
@@ -176,7 +180,6 @@ struct Making<'a> {
     /// The steps of the project's own functions.
     bodies: SharedBodies,
     shorts: Mutex<RoundShorts>,
-    begun: Mutex<FxHashSet<KeptInstance>>,
     /// Only for `Round::used`.
     seen: Mutex<Seen>,
     work: Mutex<Work>,
@@ -192,15 +195,39 @@ struct Seen {
 }
 
 struct Work {
-    /// Those to make.
+    /// Those to make. Their short steps are there.
     waiting: Vec<PieceId>,
-    /// How many threads make a piece now: it can need more.
+    /// The short steps to make, with the pieces that wait for them.
+    shorts: OpenShorts<KeptInstance, ReadSteps<'static>, PieceId>,
+    /// How many threads are at something now: it can lead to more.
     busy: usize,
     round: Round,
 }
 
-/// `shorten` looks into the functions that a function calls, and into those
-/// that they call.
+type Job = shorts::Job<KeptInstance, ReadSteps<'static>>;
+
+enum Next {
+    Piece(PieceId, KeptInstance),
+    Short(Job),
+}
+
+impl Work {
+    /// Pieces come first: a function's steps can be forgotten once it has one.
+    fn next(&mut self, instances: &Mutex<Instances>) -> Option<Next> {
+        match self.waiting.pop() {
+            Some(id) => Some(Next::Piece(id, instances.lock().unwrap().get(id))),
+            None => self.shorts.next().map(Next::Short),
+        }
+    }
+
+    /// How many threads could do something.
+    fn count(&self) -> usize {
+        self.waiting.len() + self.shorts.count()
+    }
+}
+
+/// `shorten` looks into the constants that a function reads, and into the
+/// functions that they call.
 const STACK_BYTES: usize = 64 << 20;
 
 fn start<'scope>(scope: &'scope Scope<'scope, '_>, work: impl FnOnce() + Send + 'scope) {
@@ -210,40 +237,54 @@ fn start<'scope>(scope: &'scope Scope<'scope, '_>, work: impl FnOnce() + Send + 
 impl Making<'_> {
     fn run(&self, db: &RootDatabase) {
         let most: usize = std::thread::available_parallelism().map_or(1, |it| it.get()).saturating_sub(2).max(1);
-        let waiting: usize = self.work.lock().unwrap().waiting.len();
-        if waiting == 0 {
-            return;
-        }
-        // A database of its own for each thread: they share all that is known
-        // already.
-        let (first, others): (RootDatabase, RootDatabase) = (db.clone(), db.clone());
         std::thread::scope(|scope| {
-            start(scope, move || {
-                let mut count: usize = 1;
-                // One for each piece that waits: starting it takes less time
-                // than most pieces do.
-                let mut start_more = |waiting: usize| {
-                    while count < most.min(waiting + 1) {
-                        count += 1;
-                        let db: RootDatabase = others.clone();
-                        start(scope, move || self.work_until_done(db, |_| {}));
-                    }
-                };
-                start_more(waiting - 1);
-                self.work_until_done(first, start_more);
-            });
+            for count in 0..most {
+                if !self.has_work_for_more_than(count) {
+                    break;
+                }
+                // A database of its own for each thread: they share all that is
+                // known already.
+                let db: RootDatabase = db.clone();
+                start(scope, move || self.work_until_done(db));
+            }
         });
     }
 
-    /// Makes one piece after the other. `on_more`: how many wait.
-    fn work_until_done(&self, db: RootDatabase, mut on_more: impl FnMut(usize)) {
+    /// Waits until there is more to do than this many threads can begin with. It takes
+    /// less time to start another one than to do most of it. `false`: everything is
+    /// done.
+    fn has_work_for_more_than(&self, threads: usize) -> bool {
+        let mut work = self.work.lock().unwrap();
+        while work.busy + work.count() <= threads {
+            if work.busy == 0 && work.count() == 0 {
+                return false;
+            }
+            work = self.changed.wait(work).unwrap();
+        }
+        true
+    }
+
+    /// Makes one piece after the other, and the short steps for them.
+    fn work_until_done(&self, db: RootDatabase) {
         hir::attach_db(&db, || {
             let world: World<'_> = World::new(&db, self.source.root, self.source.live.iter().copied(), self.source.compiled);
-            while let Some((id, instance)) = self.next() {
+            let bodies: BodiesOf<'_, '_> = self.bodies_of(&world);
+            let mut shortener = Shortener::new(&world, &bodies);
+            while let Some(next) = self.next() {
                 // A panic past here would leave the other threads waiting for
-                // this piece.
-                let made: Outcome = caught(|| Ok(self.make(&world, id, in_round(instance)))).unwrap_or_else(|why| self.kept_old(id, why));
-                on_more(self.finish(id, made));
+                // this one.
+                match next {
+                    Next::Piece(id, instance) => {
+                        let made: Outcome = caught(|| Ok(self.make(&world, id, in_round(instance)))).unwrap_or_else(|why| self.kept_old(id, why));
+                        self.finish(id, made);
+                    }
+                    Next::Short(job) => {
+                        if !self.make_short(&shortener, &bodies, job) {
+                            // It still believes to be at what it was at.
+                            shortener = Shortener::new(&world, &bodies);
+                        }
+                    }
+                }
             }
             let types: Vec<LiveType<'_>> = world.live_types();
             let tables: Vec<(String, TableShape)> = world.live_tables();
@@ -288,18 +329,32 @@ impl Making<'_> {
             }
             match self.made.piece(next).filter(|_| self.made.is_current(next, self.redo)) {
                 Some(piece) => open.extend(&piece.needs),
+                None if self.has_to_wait(work, next) => {}
                 None => work.waiting.push(next),
             }
         }
     }
 
-    /// The next piece to make.
-    fn next(&self) -> Option<(PieceId, KeptInstance)> {
+    /// Whether the piece's own short steps have to be made first.
+    fn has_to_wait(&self, work: &mut Work, id: PieceId) -> bool {
+        let instance: KeptInstance = self.made.instances.lock().unwrap().get(id);
+        let before: Option<&KeptShort> = self.made.shorts.get(&instance).filter(|before| before.is_current(&instance, self.redo));
+        if before.is_some_and(|before| before.short.is_whole) {
+            return false;
+        }
+        // Where they are forgotten, its whole circle is made again: so they
+        // are those of the first time.
+        before.into_iter().flat_map(|before| &*before.circle).for_each(|one| _ = work.shorts.want(*one));
+        work.shorts.holds_back(id, instance)
+    }
+
+    /// What this thread does next. `None`: everything is done.
+    fn next(&self) -> Option<Next> {
         let mut work = self.work.lock().unwrap();
         loop {
-            if let Some(id) = work.waiting.pop() {
+            if let Some(next) = work.next(&self.made.instances) {
                 work.busy += 1;
-                return Some((id, self.made.instances.lock().unwrap().get(id)));
+                return Some(next);
             }
             if work.busy == 0 {
                 self.changed.notify_all();
@@ -307,6 +362,57 @@ impl Making<'_> {
             }
             work = self.changed.wait(work).unwrap();
         }
+    }
+
+    /// `false`: it panicked. The function has no short steps then: others call it,
+    /// and its own piece says why there is no code.
+    fn make_short<'db>(&self, shortener: &Shortener<'_, 'db>, bodies: &BodiesOf<'_, 'db>, job: Job) -> bool {
+        match job {
+            Job::Read(number, instance) => {
+                let of: Instance<'db> = in_round(instance);
+                let read = || {
+                    // One that asked for a constant has made what that needs.
+                    let steps: Option<ReadSteps<'db>> = (!bodies.is_short_new(&of)).then(|| shortener.read(of));
+                    Ok(steps.map(|steps| {
+                        let uses = steps.uses().iter().map(|used| (kept(*used), bodies.has_short(used))).collect();
+                        (kept_steps(steps), uses)
+                    }))
+                };
+                let read = caught(read);
+                if read.is_err() {
+                    bodies.keep_none(&[instance]);
+                }
+                let is_done: bool = read.is_ok();
+                self.end(|work| work.shorts.note_read(number, read.ok().flatten()));
+                is_done
+            }
+            Job::Finish(first, circle) => {
+                let all: Vec<KeptInstance> = circle.iter().map(|steps| kept(steps.instance)).collect();
+                let finish = || {
+                    shortener.finish(circle.into_iter().map(steps_in_round).collect());
+                    Ok(())
+                };
+                let is_done: bool = caught(finish).is_ok();
+                if !is_done {
+                    bodies.keep_none(&all);
+                }
+                self.end(|work| work.shorts.note_finished(first));
+                is_done
+            }
+        }
+    }
+
+    /// Ends what this thread was at. `note` returns the pieces that waited for it.
+    fn end(&self, note: impl FnOnce(&mut Work) -> Vec<PieceId>) {
+        let mut work = self.work.lock().unwrap();
+        work.busy -= 1;
+        let ready: Vec<PieceId> = note(&mut work);
+        work.waiting.extend(ready);
+        self.changed.notify_all();
+    }
+
+    fn bodies_of<'a, 'db>(&'a self, world: &'a World<'db>) -> BodiesOf<'a, 'db> {
+        BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, reads: RefCell::default() }
     }
 
     /// What becomes of a piece that rust-analyzer panics about. It does when
@@ -329,11 +435,11 @@ impl Making<'_> {
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
             Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some() || (self.source.keeps_old && self.made.is_copied(&kept(*of))), is_needed: false, id, read }
         };
-        let bodies = BodiesOf { world, made: self.made, redo: self.redo, broken: &self.source.broken, live: &self.bodies, shorts: &self.shorts, begun: &self.begun, instance, reads: RefCell::default() };
+        let bodies: BodiesOf<'_, 'db> = self.bodies_of(world);
         let (made, types) = world.noting(|| caught(|| code::make(world, self.source.target, &bodies, instance)));
         types.into_iter().for_each(|ty| Read::Type(ty).add_to(&mut bodies.reads.borrow_mut()));
         let (made, failed): (Option<MadeCode<'db>>, Option<Failed>) = match made {
-            Ok(made) => match old.and_then(|old| lost_copy(&bodies, old, &made)) {
+            Ok(made) => match old.and_then(|old| lost_copy(&bodies, &instance, old, &made)) {
                 Some((of, why)) => (None, Some(failed(&of, why))),
                 None => (Some(made), None),
             },
@@ -342,15 +448,15 @@ impl Making<'_> {
                 (if old.is_none() { stand_in() } else { None }, Some(failed(&instance, why)))
             }
         };
-        let piece: Option<MadePiece> = made.map(|made| self.piece_of(id, &bodies, made, failed.as_ref()));
+        let piece: Option<MadePiece> = made.map(|made| self.piece_of(id, &instance, &bodies, made, failed.as_ref()));
         bodies.forget_steps(&instance);
         Outcome { piece, failed, old_needs: old.map(|old| old.needs.to_vec()).unwrap_or_default() }
     }
 
     /// `failed`: why this code only says that there is none.
-    fn piece_of<'db>(&self, id: PieceId, bodies: &BodiesOf<'_, 'db>, mut made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
+    fn piece_of<'db>(&self, id: PieceId, instance: &Instance<'db>, bodies: &BodiesOf<'_, 'db>, mut made: MadeCode<'db>, failed: Option<&Failed>) -> MadePiece {
         let data: Box<[Name]> = made.data.iter().map(|data| data.name).collect();
-        let origin: Origin = origin_of(bodies, &made);
+        let origin: Origin = origin_of(bodies, instance, &made);
         let is_outside = |foreign: &&Foreign| self.source.compiled.symbol(&foreign.name).is_none();
         let Needed { files, lacks } = self.source.libraries.needed_for(bodies.world, made.foreign.iter().filter(is_outside));
         made.function.libraries = files;
@@ -383,8 +489,7 @@ impl Making<'_> {
         MadePiece { piece, is_new, data: data.map(|(digest, data)| (data, digest)).collect() }
     }
 
-    /// Returns how many pieces wait now.
-    fn finish(&self, id: PieceId, outcome: Outcome) -> usize {
+    fn finish(&self, id: PieceId, outcome: Outcome) {
         let mut work = self.work.lock().unwrap();
         work.busy -= 1;
         work.round.made_count += 1;
@@ -406,7 +511,6 @@ impl Making<'_> {
             None => self.add(&mut work, &outcome.old_needs),
         }
         self.changed.notify_all();
-        work.waiting.len()
     }
 }
 
@@ -425,13 +529,23 @@ struct Outcome {
     old_needs: Vec<PieceId>,
 }
 
+fn kept_steps(of: ReadSteps<'_>) -> ReadSteps<'static> {
+    // SAFETY: as `made::kept`.
+    unsafe { mem::transmute(of) }
+}
+
+fn steps_in_round<'db>(of: ReadSteps<'static>) -> ReadSteps<'db> {
+    // SAFETY: as `made::kept`.
+    unsafe { mem::transmute(of) }
+}
+
 /// What of the project's source a piece is made of. `bodies` noted some of it
 /// while the code was made.
-fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, made: &MadeCode<'db>) -> Origin {
+fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, instance: &Instance<'db>, made: &MadeCode<'db>) -> Origin {
     let world: &World<'db> = bodies.world;
-    let mut origin: Origin = Origin::of(world, &bodies.instance);
+    let mut origin: Origin = Origin::of(world, instance);
     // With all that is copied into it.
-    bodies.add_origin(&mut origin, &bodies.instance);
+    bodies.add_origin(&mut origin, instance);
     bodies.reads.take().into_iter().for_each(|read| read.add_to(&mut origin.reads));
     made.copied.iter().for_each(|one| origin.add_call(world, one));
     for Need::Code(called) in &made.needs {
@@ -450,9 +564,9 @@ fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, made: &MadeCode<'db>) -> Origin {
 ///
 /// Needed because the new version would call it, and there is no older version
 /// of its own to call. The old version still has it as it was.
-fn lost_copy<'db>(bodies: &BodiesOf<'_, 'db>, old: &Piece, made: &MadeCode<'db>) -> Option<(Instance<'db>, Refusal)> {
+fn lost_copy<'db>(bodies: &BodiesOf<'_, 'db>, instance: &Instance<'db>, old: &Piece, made: &MadeCode<'db>) -> Option<(Instance<'db>, Refusal)> {
     let db = bodies.world.db;
     let own = |of: &Instance<'db>| Some(Home::of(db, bodies.world.body_id(of.what)?)?.read(db));
-    let is_copied = |of: &&Instance<'db>| own(of).is_some_and(|read| Some(read) != own(&bodies.instance) && old.origin.reads.contains(&read));
+    let is_copied = |of: &&Instance<'db>| own(of).is_some_and(|read| Some(read) != own(instance) && old.origin.reads.contains(&read));
     made.needs.iter().map(|Need::Code(need)| need).filter(is_copied).find_map(|need| Some((*need, bodies.built(need.what.body()?).err()?)))
 }

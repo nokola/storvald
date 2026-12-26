@@ -254,6 +254,119 @@ fn a_static_reaches_no_module_of_tests() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when all code of a program is made again for a test that somebody writes while
+/// it runs.
+#[test]
+fn an_edit_of_tests_makes_no_code() {
+    let program: &str = "#[cfg(test)]\nmod checks;\n\nfn main() {\n    println!(\"{}\", std::hint::black_box(3));\n}\n\n#[cfg(test)]\nmod tests {\n    struct Row(u32);\n}\n";
+    let checks: &str = "macro_rules! three {\n    () => {\n        3\n    };\n}\n\n#[test]\nfn is_three() {\n    assert_eq!(three!(), 3);\n}\n";
+    let folder: PathBuf = folder_with("reach-edit-of-tests", program);
+    let (main, file): (PathBuf, PathBuf) = (folder.join("src/main.rs"), folder.join("src/checks.rs"));
+    std::fs::write(&file, checks).unwrap();
+    let mut edited = Edited::open(&folder);
+    let in_main: String = program.replace("struct Row(u32);", "struct Row(u32);\n    impl Drop for Row {\n        fn drop(&mut self) {}\n    }\n    macro_rules! four { () => { 4 }; }");
+    for (path, text) in [(&file, Some(checks.replace("        3\n", "        2 + 1\n"))), (&main, Some(in_main)), (&file, None)] {
+        let update: Update = edited.set_files(&[(path.clone(), text)]);
+        assert_eq!((update.made_count, update.mistakes.len()), (0, 0), "{}", path.display());
+        edited.compare("an edit of tests");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when all code is made again for a file that was empty for a moment, as many
+/// programs leave it before they write it.
+#[test]
+fn a_file_that_was_empty_reaches_what_it_did_before() {
+    let (count, calls): (String, String) = forty_functions();
+    let main: String = format!("mod about;\nmod parts;\n\npub struct Rows(pub u32);\n\n{count}\nfn told(page: &mut impl parts::Page<Rows>) -> u32 {{\n    page.show(&mut Rows(9))\n}}\n\nfn main() {{\n    println!(\"{{}}\", {calls}told(&mut about::About::default()));\n}}\n");
+    let parts: &str = "pub trait Page<T> {\n    const WIDE: &'static u32;\n    type Handler;\n    fn show(&mut self, of: &mut T) -> u32;\n}\n\npub static WIDTH: u32 = 7;\n\npub enum Handler {\n    Back,\n}\n";
+    let about: &str = "use crate::Rows;\nuse crate::parts::*;\n\n#[derive(Default)]\npub struct About;\n\nimpl Page<Rows> for About {\n    const WIDE: &'static u32 = &WIDTH;\n    type Handler = Handler;\n\n    fn show(&mut self, of: &mut Rows) -> u32 {\n        of.0 + *Self::WIDE\n    }\n}\n";
+    let folder: PathBuf = folder_with("reach-was-empty", &main);
+    let file: PathBuf = folder.join("src/about.rs");
+    std::fs::write(&file, about).unwrap();
+    std::fs::write(folder.join("src/parts.rs"), parts).unwrap();
+    let mut edited = Edited::open(&folder);
+    assert!(edited.set(&[(file.clone(), String::new())]).is_held);
+    let update: Update = edited.set(&[(file, about.replace("of.0 +", "of.0 -"))]);
+    assert!(update.mistakes.is_empty() && (1..12).contains(&update.made_count), "{update:#?}");
+    edited.compare("a file that was empty");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when a type that is new or gone in one module has code made again that means
+/// something else by its name.
+#[test]
+fn a_type_that_comes_or_goes_reaches_no_other_with_its_name() {
+    let (count, calls): (String, String) = forty_functions();
+    let main: String = format!("mod lists;\nmod sizes;\nmod words;\n\nuse lists::*;\n\nstruct Shown(lists::Row);\n\n{count}\nfn main() {{\n    println!(\"{{}}\", {calls}wide(Shown(Row(3)).0) + sizes::wide() + words::Shape::ALL.len() as u32);\n}}\n");
+    let lists: &str = "pub struct Row(pub u32);\n\n#[inline(never)]\npub fn wide(row: Row) -> u32 {\n    row.0\n}\n";
+    let words: &str = "macro_rules! words {\n    ($name:ident: $($one:ident),+) => {\n        pub enum $name {\n            $($one),+\n        }\n\n        impl $name {\n            pub const ALL: &'static [$name] = &[$($name::$one),+];\n        }\n    };\n}\n\nwords!(Shape: Row, Page);\n";
+    let sizes: &str = "#[inline(never)]\npub fn wide() -> u32 {\n    std::hint::black_box(4)\n}\n";
+    let folder: PathBuf = folder_with("reach-other-with-its-name", &main);
+    for (name, text) in [("lists", lists), ("words", words), ("sizes", sizes)] {
+        std::fs::write(folder.join(format!("src/{name}.rs")), text).unwrap();
+    }
+    let mut edited = Edited::open(&folder);
+    let with_row: String = format!("{sizes}\n#[allow(dead_code)]\npub struct Row(u8);\n");
+    let with_use: String = with_row.replace("black_box(4)", "black_box(Row(4).0 as u32)");
+    for (text, made) in [(with_row.as_str(), 0..1), (sizes, 0..2), (&with_use, 1..3), (&with_row, 1..3), (sizes, 0..2)] {
+        let update: Update = edited.set(&[(folder.join("src/sizes.rs"), text.to_string())]);
+        assert!(update.mistakes.is_empty() && made.contains(&update.made_count), "{made:?}: {update:#?}");
+        edited.compare(text);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when code stays that has something by a path through a `pub use …::*`, and now gets
+/// something else there.
+#[test]
+fn what_moved_to_another_module_is_found_by_a_path() {
+    let main: &str = "mod first;\nmod second;\nmod shown;\n\npub use first::*;\npub use second::*;\n\nfn main() {\n    println!(\"{} {} {} {}\", shown::by_path(), shown::by_use(), shown::of_row(&shown::row()), second());\n}\n";
+    let shown: &str = "use crate::Wide;\n\npub fn by_path() -> usize {\n    size_of::<crate::Wide>()\n}\n\npub fn by_use() -> usize {\n    size_of::<Wide>()\n}\n\npub fn row() -> crate::Row {\n    crate::Row(3)\n}\n\npub fn of_row(row: &crate::Row) -> u32 {\n    row.0 as u32\n}\n";
+    let (first, second): (&str, &str) = ("pub type Wide = u32;\npub struct Row(pub u32);\n", "pub fn second() -> u32 {\n    2\n}\n");
+    let folder: PathBuf = folder_with("reach-moved-by-path", main);
+    let path = |name: &str| folder.join(format!("src/{name}.rs"));
+    for (name, text) in [("first", first), ("second", second), ("shown", shown)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+    let moved: String = format!("{second}{}", first.replace("u32", "u64"));
+    let mut edited = Edited::open(&folder);
+    for in_one in [true, false] {
+        for (of_first, of_second) in [("", moved.as_str()), (first, second)] {
+            let files: [(PathBuf, String); 2] = [(path("first"), of_first.to_string()), (path("second"), of_second.to_string())];
+            let update: Update = if in_one { edited.set(&files) } else { files.map(|file| edited.set(&[file])).into_iter().last().unwrap() };
+            assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
+            edited.compare("what moved");
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when all code is made again because a file that takes in all names of another one
+/// has the name of a new type, or because tests name what was edited.
+#[test]
+fn a_new_type_with_a_name_that_others_have_reaches_who_takes_it() {
+    let program: &str = "mod rows;\nmod sizes;\n\nuse sizes::*;\n\nstruct Shown(Option<u32>, rows::Row);\n\n#[cfg(test)]\nfn wide() -> u32 {\n    WIDE\n}\n\nfn shown() -> usize {\n    size_of::<Shown>() + WIDE\n}\n\nfn main() {\n    println!(\"{}\", shown());\n}\n\n#[cfg(test)]\nmod tests {\n    macro_rules! wide {\n        () => {\n            super::WIDE\n        };\n    }\n}\n";
+    let sizes: &str = "pub const WIDE: usize = 3;\n";
+    let folder: PathBuf = folder_with("reach-common-name", program);
+    std::fs::write(folder.join("src/rows.rs"), "pub struct Row(pub u64);\n").unwrap();
+    std::fs::write(folder.join("src/sizes.rs"), sizes).unwrap();
+    let mut edited = Edited::open(&folder);
+    let mut made_after = |file: &str, text: String| {
+        let update: Update = edited.set(&[(folder.join(file), text)]);
+        assert!(update.mistakes.is_empty(), "{:#?}", update.mistakes);
+        edited.compare(file);
+        update.made_count
+    };
+    assert_eq!(made_after("src/sizes.rs", format!("{sizes}struct Row(u8);\n")), 0);
+    let of_main: [usize; 2] = [made_after("src/sizes.rs", sizes.replace('3', "4")), made_after("src/main.rs", program.replace("+ WIDE", "- WIDE"))];
+    assert!(of_main.iter().all(|made| (1..4).contains(made)), "{of_main:?}");
+    // Here it takes the name from the standard library's.
+    assert!(made_after("src/sizes.rs", format!("{sizes}pub struct Option<T>(pub T);\n")) > 0);
+    assert!(made_after("src/sizes.rs", sizes.to_string()) > 0);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Red when a caller stays as it is though a new start copies something else into
 /// it: a function that is short now, that may take long now, or that calls back.
 #[test]
