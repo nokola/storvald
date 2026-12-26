@@ -1259,6 +1259,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          `storvald`, and less since all threads make short steps. DECIDED by Claude: not now.
          13 of the 610 files that the last 150 commits changed had such an edit. Start with the
          calls: compare what a call expands to before and after.
+       - Out with 0.7.3, 2026-12-26: on crates.io and in `stable` (build 610). Windows Defender
+         found nothing in it.
        - The last 20 commits replayed into a live Storvald, 2026-12-26, with all of the above:
          321 saves in 25 minutes, no wrong picture and no crash, 0.2 s in the middle until a
          change shows, 5.2 GB at most. 12 new starts for crates and `Cargo.toml`, 7 for a value
