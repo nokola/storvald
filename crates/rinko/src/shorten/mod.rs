@@ -136,11 +136,12 @@ impl<'db> Short<'db> {
         Some(Short { steps, copied: Vec::new(), uses: Box::default(), passed_over: Box::default(), is_whole: false, ..*self })
     }
 
-    /// Whether one that passed this function over might copy it now.
+    /// Whether one that passed this function over might copy it now. With more steps than
+    /// before it is still passed over.
     ///
     /// `before`: its steps when that one was made. `None`: it had none.
     pub fn is_new_to_copy(&self, before: Option<&Short<'db>>) -> bool {
-        self.can_be_copied && before.is_none_or(|before| !before.can_be_copied || before.weight != self.weight)
+        self.can_be_copied && before.is_none_or(|before| !before.can_be_copied || self.weight < before.weight)
     }
 }
 

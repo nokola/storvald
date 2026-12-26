@@ -20,13 +20,30 @@ use super::round::Round;
 use crate::refusal::caught;
 use crate::world::{Instance, What, source_of};
 
+/// What the rounds of one edit searched for, and found.
+///
+/// Needed for speed: a search looks at every function, and the second round makes
+/// what the first one made again.
+#[derive(Default)]
+pub struct Searches {
+    /// Whose callers, each with whether it may take long now.
+    waiting: FxHashSet<(KeptInstance, bool)>,
+    /// Which functions can be copied now.
+    to_copy: FxHashSet<KeptInstance>,
+    found: FxHashSet<KeptInstance>,
+}
+
 impl Made {
-    /// Those that the round has to make too. Ask before `keep`.
-    pub fn callers_after(&self, round: &Round) -> FxHashSet<KeptInstance> {
-        let mut callers: FxHashSet<KeptInstance> = self.callers_of_waiting(round);
-        callers.extend(self.callers_that_copy(round));
+    /// Those that the round has to make too, and that no search in `done` found. Ask
+    /// before `keep`.
+    pub fn callers_after(&self, round: &Round, done: &mut Searches) -> FxHashSet<KeptInstance> {
+        let mut callers: FxHashSet<KeptInstance> = self.callers_of_waiting(round, &mut done.waiting);
+        callers.extend(self.callers_that_copy(round, &mut done.to_copy));
         callers.extend(self.in_new_circles(round));
-        self.with_users(callers)
+        callers.retain(|caller| !done.found.contains(caller));
+        let callers: FxHashSet<KeptInstance> = self.with_users(callers);
+        done.found.extend(&callers);
+        callers
     }
 
     /// The short steps that an edit can change.
@@ -71,16 +88,16 @@ impl Made {
 
     /// Of functions that may take long now and did not before, or the other way
     /// round.
-    fn callers_of_waiting(&self, round: &Round) -> FxHashSet<KeptInstance> {
+    fn callers_of_waiting(&self, round: &Round, done: &mut FxHashSet<(KeptInstance, bool)>) -> FxHashSet<KeptInstance> {
         let waits = |of: &KeptInstance| round.shorts[of].as_ref().is_none_or(|new| new.short.waits);
-        let mut open: FxHashMap<KeptInstance, bool> = round.shorts.keys().map(|of| (*of, waits(of))).filter(|(of, now)| self.waited(of).is_some_and(|before| before != *now)).collect();
+        let mut open: FxHashMap<KeptInstance, bool> = round.shorts.keys().map(|of| (*of, waits(of))).filter(|(of, now)| self.waited(of).is_some_and(|before| before != *now)).filter(|one| done.insert(*one)).collect();
         let mut callers: FxHashSet<KeptInstance> = FxHashSet::default();
         while !open.is_empty() {
             let changed: FxHashMap<KeptInstance, bool> = mem::take(&mut open);
             for (caller, (now, before)) in self.find_open(|kept| Some((*kept.links.uses.iter().find_map(|one| changed.get(one))?, kept.short.waits))) {
                 // It may take long because of another call too. Then its callers
                 // are made again for nothing.
-                if callers.insert(caller) && before != now {
+                if callers.insert(caller) && before != now && done.insert((caller, now)) {
                     open.insert(caller, now);
                 }
             }
@@ -89,14 +106,14 @@ impl Made {
     }
 
     /// Of functions that can be copied now, and that were passed over.
-    fn callers_that_copy(&self, round: &Round) -> Vec<KeptInstance> {
+    fn callers_that_copy(&self, round: &Round, done: &mut FxHashSet<KeptInstance>) -> Vec<KeptInstance> {
         let before = |of: &KeptInstance| self.shorts.get(of).map(|kept| &*kept.short);
         let is_new = |(of, new): &(&KeptInstance, &KeptShort)| new.short.is_new_to_copy(before(of));
-        let new: FxHashSet<KeptInstance> = round.shorts.iter().filter_map(|(of, new)| Some((of, new.as_ref()?))).filter(is_new).map(|(of, _)| *of).collect();
+        let new: FxHashSet<KeptInstance> = round.shorts.iter().filter_map(|(of, new)| Some((of, new.as_ref()?))).filter(is_new).map(|(of, _)| *of).filter(|of| done.insert(*of)).collect();
         if new.is_empty() {
             return Vec::new();
         }
-        self.open_shorts().filter(|(_, kept)| kept.links.passed_over.iter().any(|one| new.contains(one))).map(|(caller, _)| *caller).collect()
+        self.find_open(|kept| kept.links.passed_over.iter().any(|one| new.contains(one)).then_some(())).into_iter().map(|(caller, ())| caller).collect()
     }
 
     /// Those in a circle with a function that calls one that it did not call
@@ -112,8 +129,10 @@ impl Made {
             let before: &[KeptInstance] = self.shorts.get(of).map_or(&[], |kept| &kept.links.uses);
             uses(of).iter().any(|one| is_old(one) && !before.contains(one))
         };
-        let from: Vec<KeptInstance> = round.shorts.keys().filter(has_new_use).copied().collect();
-        circles(from, |of| uses(&of).to_vec()).into_iter().flatten().filter(is_old).collect()
+        let from: FxHashSet<KeptInstance> = round.shorts.keys().filter(has_new_use).copied().collect();
+        let all: Vec<Vec<KeptInstance>> = circles(from.iter().copied().collect(), |of| uses(&of).to_vec());
+        // The others were circles before, and stay as they are.
+        all.into_iter().filter(|circle| circle.iter().any(|one| from.contains(one))).flatten().filter(is_old).collect()
     }
 
     /// Those that have one of these copied in too, or are made together with

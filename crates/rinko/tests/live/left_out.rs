@@ -195,7 +195,7 @@ fn a_mistake_long_after_the_start_is_told_at_once() {
         matches!(live.until(TIME_TO_START, |news| matches!(news, News::Mistakes { .. } | News::ChangesWait(Some(_)))), News::Mistakes { .. })
     };
     // They are read in the time that the rest of the computer leaves over.
-    assert!([10, 20, 40].into_iter().any(is_told_after));
+    assert!([10, 20, 40, 120].into_iter().any(is_told_after));
 }
 
 /// Has the crates join that were left out.

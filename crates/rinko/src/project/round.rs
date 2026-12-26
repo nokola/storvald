@@ -18,6 +18,7 @@ use rinko_player::name::{Name, NameMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::bodies::{BodiesOf, BodyNames, RoundShorts, SharedBodies};
+use super::callers::Searches;
 use super::failed::{self, Failed};
 use super::libraries::{Libraries, Needed};
 use super::made::{self, KeptInstance, Made, Piece, PieceId, Types, in_round, kept, kept_type};
@@ -79,13 +80,14 @@ impl Made {
     /// change out.
     pub fn round(&self, db: &RootDatabase, source: &Source<'_>, roots: &[Instance<'_>], redo: &Redo) -> Round {
         let mut redo: Redo = redo.clone();
+        let mut done = Searches::default();
         loop {
             let found: Round = self.round_of(db, source, roots, &redo);
             let is_kept_out: bool = source.keeps_old && found.failed.iter().any(|failed| failed.keeps_out(&redo));
             if redo.is_everything || is_kept_out {
                 return found;
             }
-            let callers: FxHashSet<KeptInstance> = self.callers_after(&found);
+            let callers: FxHashSet<KeptInstance> = self.callers_after(&found, &mut done);
             if callers.is_subset(&redo.callers) {
                 return found;
             }

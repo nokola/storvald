@@ -16,6 +16,8 @@ What changed in Storvald for the people who use it, newest first.
 - **Run live** tells a mistake sooner. In Storvald itself: a wrong type after 0.2 s, a
   renamed function that many files use after 0.3 s, not 1.5. The first mistake after a
   start shows after 0.4 s, not 5.6, once the app has run for 20 s.
+- **Run live** takes a third less time for a field with another type, and for a
+  function with one parameter more.
 
 ## 0.7.2
 

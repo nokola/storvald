@@ -1361,10 +1361,18 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     field renamed 0.77 to 1.05 s (1.75 to 2.9). Left: a mistake in the first 20 s after a
     start takes 5.4 to 5.9 s when crates were left out.
   - PUBLISHED 2026-12-26 00:41 (the user pushed and approved): all eleven crates in 0.373.3.
-    SHIPPED 2026-12-26: both patches are in, 3,924 tests pass. The weekly checks run with
-    it at this push, as its lists changed.
+    SHIPPED 2026-12-26: both patches are in, 3,924 tests pass. On GitHub all is green
+    with it, on the Mac too: tests, the weekly checks (rustc's programs, 71 crates, all
+    library bodies) with the published crates.
+    All 8 live tries pass with its release. In work (w2): whether a start is slower with it.
+    Storvald took changes 85 s after a second start on a busy PC, 35 to 90 s before.
   - In work (w1, 2026-12-26): a save that changes what others call searches for its callers,
     40 to 170 ms each time, up to twice a save, on one core. Only a simple change counts.
+    FOUND: the search takes 4 to 10 ms by now. What it found was made a second time, often
+    for nothing. FIXED 2026-12-26, in Storvald: another type for a field 900 ms, not 1,300; a
+    parameter more for a function used in 15 files 305 ms, not 450; nothing gets slower.
+    2,400 random edits give the code of a new start. LATER: the second round of a save makes
+    all again, not only the new callers; reading a save of 15 files takes 100 ms.
   - HANDED OVER 2026-12-26 00:30: 0.373.3 of the fork (w2), sixteen commits in
     `target/w6/ra` (HEAD `426a49b3d1`), its 2,599 tests green. The user pushes, presses
     **Run workflow** and approves. Then by Claude: w1's patch, then

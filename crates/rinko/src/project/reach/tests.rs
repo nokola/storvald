@@ -238,6 +238,41 @@ fn callers_follow_what_can_be_copied() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when functions that call each other are made again because an edited one
+/// calls them now. Then all that the edit reaches is made twice.
+#[test]
+fn a_new_call_leaves_a_circle_as_it_is() {
+    let program: &str = "#[inline(never)]\nfn is_even(x: u32) -> bool {\n    x == 0 || is_odd(x - 1)\n}\n#[inline(never)]\nfn is_odd(x: u32) -> bool {\n    x != 0 && is_even(x - 1)\n}\n#[inline(never)]\nfn is_small(x: u32) -> bool {\n    x < 7\n}\nfn main() {\n    println!(\"{} {}\", is_even(4), is_small(3));\n}\n";
+    let folder: PathBuf = folder_with("reach-circle", program);
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    let update: Update = edited.set(&[(path, program.replace("x < 7", "x < 7 && is_odd(x)"))]);
+    assert_eq!((update.made_count, update.mistakes.len()), (1, 0));
+    edited.compare("a call of a circle");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when a function with too much code to copy more into it is made again for
+/// each edit of one that it calls, or stays as it is when that one got so short that a
+/// new start copies it.
+#[test]
+fn a_long_caller_is_made_again_only_for_a_shorter_function() {
+    let program = |lines: usize| {
+        let short: String = (0..lines).map(|n| format!("    x = x.rotate_left(3) ^ {n};\n")).collect();
+        let long: String = (0..2000).map(|n| format!("    x = x.rotate_left(5) ^ {n};\n")).collect();
+        format!("fn short(mut x: u32) -> u32 {{\n{short}    x\n}}\n#[inline(never)]\nfn long(mut x: u32) -> u32 {{\n{long}    short(x)\n}}\nfn main() {{\n    println!(\"{{}}\", long(std::env::args().count() as u32));\n}}\n")
+    };
+    let folder: PathBuf = folder_with("reach-long", &program(8));
+    let mut edited = Edited::open(&folder);
+    let path: PathBuf = edited.texts[0].0.clone();
+    for (lines, made) in [(9, 1), (1, 1), (9, 2)] {
+        let update: Update = edited.set(&[(path.clone(), program(lines))]);
+        assert_eq!((update.made_count, update.mistakes.len()), (made, 0), "{lines} lines");
+        edited.compare(&format!("{lines} lines"));
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Whatever thread comes first to one of the functions that call each other.
 #[test]
 fn a_new_start_gives_the_same_code_each_time() {
