@@ -200,7 +200,7 @@ def in_rinko(folder, features, jobs):
     env = {**os.environ, "CARGO_TARGET_DIR": str(folder / "target"), "RINKO_BUILD": str(PLACE / "rinko"), "RUST_BACKTRACE": "0"}
     # It ends when nobody can write to it any more, so it gets a pipe.
     said = said_by([str(RINKO), "test", str(folder), "--once", "--talk", "--test-threads", str(jobs), *features], folder, env, subprocess.PIPE, subprocess.DEVNULL)
-    tests, found = [], {}
+    tests, found, troubles = [], {}, []
     for line in said.splitlines():
         try:
             news = json.loads(line)
@@ -212,9 +212,14 @@ def in_rinko(folder, features, jobs):
         if one := news.get("tested"):
             found[key_of(tests[one["test"]])] = ended(one["outcome"])
         if "failed" in news:
-            print(f"    Rinko says: {news['failed']}")
+            troubles.append(f"    Rinko says: {news['failed']}")
         for mistake in news.get("mistakes", {}).get("all", []):
-            print(f"    Rinko says: {json.dumps(mistake)[:300]}")
+            place = pathlib.Path(mistake["file"])
+            place = place.relative_to(folder) if place.is_relative_to(folder) else place
+            troubles.append(f"    Rinko says: {place.as_posix()}:{mistake['line']}: {mistake['text']}")
+    # Those of a program that cargo can't build either are among them.
+    if troubles:
+        print(known_failures.shown(troubles, 8))
     return {**{key_of(test): ("not run", "") for test in tests}, **found}
 
 
