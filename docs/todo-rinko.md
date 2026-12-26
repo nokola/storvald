@@ -1259,6 +1259,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          `storvald`, and less since all threads make short steps. DECIDED by Claude: not now.
          13 of the 610 files that the last 150 commits changed had such an edit. Start with the
          calls: compare what a call expands to before and after.
+       - The last 20 commits replayed into a live Storvald, 2026-12-26, with all of the above:
+         321 saves in 25 minutes, no wrong picture and no crash, 0.2 s in the middle until a
+         change shows, 5.2 GB at most. 12 new starts for crates and `Cargo.toml`, 7 for a value
+         held in a closure, 3 more.
        - Found 2026-12-26 (Claude): in the live tries Storvald "took changes" 93 to 145 s after
          a start, and nothing on the PC computed for most of that. `status` tried the port of
          each earlier session that had been killed, one after the other, 2 s each on Windows, and

@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-turbodot"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -1463,14 +1463,14 @@ dependencies = [
 
 [[package]]
 name = "gogo-edit"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "unicode-segmentation",
 ]
 
 [[package]]
 name = "gogo-example-window"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "gogo-text",
  "gogo-ui",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-text"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "fontique",
  "gogo-ui",
@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-ui"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "gogo-edit",
  "pulldown-cmark",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "gogo-wgpu"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "bytemuck",
  "gogo-text",
@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "rinko"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -4384,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "rinko-talk"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -4918,7 +4918,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storvald"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "storvald-perf"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "turbodot",
 ]
@@ -5486,7 +5486,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "turbodot"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -5527,21 +5527,21 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-ads"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-backdrop"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-inside"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "pollster",
  "turbodot",
@@ -5550,7 +5550,7 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-notes"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "gogo-text",
  "gogo-wgpu",
@@ -5563,7 +5563,7 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-tour"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -5572,14 +5572,14 @@ dependencies = [
 
 [[package]]
 name = "turbodot-example-widgets"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "turbodot",
 ]
 
 [[package]]
 name = "turbodot-example-world"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "turbodot",
 ]
