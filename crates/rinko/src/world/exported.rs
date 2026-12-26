@@ -34,7 +34,7 @@ impl<'db> World<'db> {
     fn exported(&self) -> &Exported {
         self.exported.get_or_init(|| {
             let mut exported = Exported::default();
-            self.live.iter().for_each(|krate| self.find_exported(*krate, &mut exported));
+            self.live.keys().for_each(|krate| self.find_exported(*krate, &mut exported));
             exported
         })
     }

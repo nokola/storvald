@@ -110,8 +110,10 @@ pub struct Metadata {
     pub own_tables: OwnTables,
     /// Every package's folder, by cargo's id for it.
     pub folders: FxHashMap<String, PathBuf>,
-    /// What each live package's code may name, by its folder: not what only
-    /// its build script uses.
+    /// What the code of each package of this computer may name, by its folder: not
+    /// what only its build script uses.
+    ///
+    /// Of the compiled ones too: `Crates` stay the same when one of them goes live.
     pub uses: FxHashMap<PathBuf, Vec<Use>>,
     /// The packages as cargo described them, by folder.
     described: FxHashMap<PathBuf, Value>,
@@ -248,7 +250,7 @@ impl Metadata {
             quick: Quick::of(&graph, &live, &own_tables),
             own_tables,
             folders: packages.iter().map(|(id, package)| (id.to_string(), package.folder.clone())).collect(),
-            uses: live.iter().map(|id| (folder_of(id), uses_of(id))).collect(),
+            uses: graph.program_here().into_iter().map(|id| (folder_of(id), uses_of(id))).collect(),
             described: packages.values().map(|package| (package.folder.clone(), package.value.clone())).collect(),
             features: packages.iter().map(|(id, package)| (package.folder.clone(), features_of(json, id))).collect(),
             target_dir,

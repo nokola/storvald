@@ -470,6 +470,8 @@ fn sorted<T: Ord>(all: impl IntoIterator<Item = T>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::compiled::Changed;
+    use super::super::metadata::Purpose;
     use super::*;
 
     /// What rust-analyzer knows stays as it is: a project can turn a
@@ -506,6 +508,27 @@ mod tests {
         }
         let again: CargoSaid = CargoSaid::ask(&options, Some(&said), &|_| ()).unwrap().0;
         assert_eq!(again, said);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Red when all code is made again some seconds after a compiled crate went live,
+    /// with the next answer of cargo.
+    #[test]
+    fn a_crate_uses_the_same_live_and_compiled() {
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-crates-live-{}", std::process::id()));
+        let write = |name: &str, more: &str| {
+            std::fs::create_dir_all(folder.join(name).join("src")).unwrap();
+            std::fs::write(folder.join(name).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n{more}")).unwrap();
+            std::fs::write(folder.join(name).join("src/lib.rs"), "").unwrap();
+        };
+        write("app", "[dependencies]\nengine = { path = \"../engine\" }\n[package.metadata.rinko]\ncompiled = [\"engine\"]\n");
+        write("engine", "[dependencies]\nwords = { path = \"../words\" }\nlooks = { path = \"../looks\" }\n[dev-dependencies]\nbench = { path = \"../bench\" }\n");
+        ["words", "looks", "bench"].iter().for_each(|name| write(name, ""));
+        std::fs::write(folder.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"engine\", \"words\", \"looks\", \"bench\"]\n").unwrap();
+        let with = |changed: Changed| Crates::read(&Options { purpose: Purpose::Test, folder: folder.join("app"), changed, ..Options::default() }).unwrap();
+        let ((live, crates_live), (compiled, crates_compiled)) = (with(Changed::GoesLive { with: vec!["engine".to_string()] }), with(Changed::IsCompiled));
+        assert_eq!((live.also_live.as_slice(), compiled.also_live.as_slice()), (["engine".to_string()].as_slice(), [].as_slice()));
+        assert_eq!(crates_live, crates_compiled);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

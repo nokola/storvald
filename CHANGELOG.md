@@ -6,6 +6,9 @@ What changed in Storvald for the people who use it, newest first.
 
 - **Run live** shows each save in a `compiled` crate at once too, instead of having
   cargo build the crate again each time. Your first save there restarts your app once.
+- **Run live** shows a new handler, a new `Label` and a field in a `Serialize` type in
+  under a second in a large app too. In Storvald itself each of these took 3 s or more
+  before.
 - **Run live** says so when a macro outside of functions is not there, as with
   `#[derive(Serialize)]` before its `use`, or has no rule for what you give it. The
   text of a `compile_error!` there is told too.

@@ -350,7 +350,7 @@ impl Project {
             }
             self.catch_up(&mut update);
             self.note_code_of_start(&others, &mut update);
-            if redo.is_everything || redo.reads.iter().any(|read| matches!(read, Read::Type(_))) {
+            if !redo.all_of.is_empty() || redo.reads.iter().any(|read| matches!(read, Read::Type(_))) {
                 self.note_held();
             }
             if !mem::replace(&mut self.is_started, true) {

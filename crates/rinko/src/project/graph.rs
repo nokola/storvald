@@ -90,6 +90,11 @@ impl<'a> Graph<'_, 'a> {
         self.with_all(self.roots.to_vec(), |_| true)
     }
 
+    /// Those of them that are in a folder of this computer.
+    pub fn program_here(&self) -> Vec<&'a str> {
+        self.with_those_here(self.roots.to_vec())
+    }
+
     /// What its build script uses.
     pub fn build_dependencies(&self, id: &str) -> Vec<&'a str> {
         self.uses(id).filter(|one| kinds_of(one).any(|kind| kind == "build")).filter_map(|one| one["pkg"].as_str()).collect()
@@ -161,7 +166,7 @@ impl<'a> Graph<'_, 'a> {
         let uses_also_live = |id: &'a str| uses(id, &|one| name(one) != PLAYER_CRATE && self.also_live.contains(&name(one)));
         let is_asked = |id: &&'a str| (rinko(id)["run"].is_string() || name(id) == PLAYER_CRATE || asked.contains(&name(id))) && !uses_root(id);
 
-        let all: Vec<&str> = self.with_those_here(self.roots.to_vec());
+        let all: Vec<&str> = self.program_here();
         let compiled: Vec<&str> = self.with_those_here(all.iter().copied().filter(is_asked).collect());
         all.into_iter().filter(|id| !compiled.contains(id) || uses_also_live(id)).collect()
     }

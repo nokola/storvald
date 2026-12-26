@@ -15,7 +15,6 @@ use hir_ty::db::HirDatabase;
 use ide_db::RootDatabase;
 use intern::Symbol;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smallvec::SmallVec;
 
 use super::made::{KeptInstance, Made, kept};
 use super::redo::{Origin, Redo};
@@ -94,6 +93,22 @@ pub enum Cause {
     /// uses it says so (`Read::Value`, `Read::Body`), but for the length of an
     /// array.
     Value(Symbol),
+    /// The same for this `const fn`, and none of another one with its name. No
+    /// trait has it.
+    Returned(Symbol, ErasedAstId),
+}
+
+impl Cause {
+    /// The same under another name: `use sizes::narrow as wide;`.
+    pub fn with_name(&self, name: Symbol) -> Cause {
+        match self {
+            Cause::Meaning(_) => Cause::Meaning(name),
+            Cause::Function(_) => Cause::Function(name),
+            Cause::Called(function) => Cause::Called(*function),
+            Cause::Value(_) => Cause::Value(name),
+            Cause::Returned(_, function) => Cause::Returned(name, *function),
+        }
+    }
 }
 
 impl SharedBodies {
@@ -132,7 +147,7 @@ impl SharedBodies {
     }
 }
 
-fn place_of(db: &RootDatabase, id: FunctionId) -> ErasedAstId {
+pub fn place_of(db: &RootDatabase, id: FunctionId) -> ErasedAstId {
     id.lookup(db).id.map(|id| id.erase())
 }
 
@@ -153,7 +168,9 @@ fn cause_of(db: &RootDatabase, of: Home) -> Option<Cause> {
             match has_hidden_type {
                 true if is_of_trait() => Some(Cause::Meaning(name)),
                 true => Some(Cause::Called(place_of(db, id))),
-                false => signature.is_const().then_some(Cause::Value(name)),
+                false if !signature.is_const() => None,
+                false if is_of_trait() => Some(Cause::Value(name)),
+                false => Some(Cause::Returned(name, place_of(db, id))),
             }
         }
         Home::Body(DefWithBodyId::ConstId(id)) => Some(Cause::Value(ConstSignature::of(db, id).name.as_ref()?.symbol().clone())),
@@ -239,7 +256,7 @@ impl<'db> BodiesOf<'_, 'db> {
     fn origin_of(&self, of: &Instance<'db>, reads: Reads, short: &Short<'db>, together: &RoundShorts) -> Origin {
         let mut origin: Origin = Origin::of(self.world, of);
         reads.into_iter().for_each(|read| read.add_to(&mut origin.reads));
-        short.callees().chain(short.copied.iter().copied()).for_each(|one| origin.add_call(self.world.db, &one));
+        short.callees().chain(short.copied.iter().copied()).for_each(|one| origin.add_call(self.world, &one));
         for one in &short.copied {
             match together.get(&kept(*one)) {
                 Some(short) => short.iter().for_each(|short| origin.add(&short.origin)),
@@ -250,7 +267,7 @@ impl<'db> BodiesOf<'_, 'db> {
     }
 
     fn links_of(&self, short: &Short<'db>, origin: &Origin) -> Links {
-        let is_settled = |one: &Instance<'db>| origin.is_settled || self.with_short(one, |short| short.is_some_and(|short| short.origin.is_settled)) == Some(true);
+        let is_settled = |one: &Instance<'db>| origin.is_settled() || self.with_short(one, |short| short.is_some_and(|short| short.origin.is_settled())) == Some(true);
         let open = |all: &[Instance<'db>]| all.iter().filter(|one| !is_settled(one)).map(|one| kept(*one)).collect();
         Links { copied: open(&short.copied), uses: open(&short.uses), passed_over: open(&short.passed_over) }
     }
@@ -302,7 +319,7 @@ impl<'db> Bodies<'db> for BodiesOf<'_, 'db> {
         }
         if !circle.is_empty() {
             // An edit of one can change what is copied into any other.
-            let mut origin = Origin { reads: Reads::default(), trait_names: SmallVec::new(), is_settled: true };
+            let mut origin = Origin::default();
             all.values().flatten().for_each(|one| origin.add(&one.origin));
             all.values_mut().flatten().for_each(|one| one.origin = origin.clone());
         }

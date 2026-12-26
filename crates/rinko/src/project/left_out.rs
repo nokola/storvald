@@ -119,7 +119,7 @@ impl Sources {
         let old: FxHashMap<&str, bool> = (0..).zip(&old.all).map(|(place, one)| (one.root_file.as_str(), places.contains(&place))).collect();
         let new: &[CrateFacts] = &self.answers.crates.all;
         let mut is_read: Vec<bool> = new.iter().map(|one| old.get(one.root_file.as_str()).copied().unwrap_or(true)).collect();
-        let is_live = |one: &CrateFacts| self.metadata.uses.contains_key(&one.folder());
+        let is_live = |one: &CrateFacts| self.metadata.live_folders.contains(&one.folder());
         for used in new.iter().filter(|one| is_live(one) || !old.contains_key(one.root_file.as_str())).flat_map(|one| &one.uses) {
             is_read[used.which as usize] = true;
         }

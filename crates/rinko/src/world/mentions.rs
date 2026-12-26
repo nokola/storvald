@@ -16,7 +16,7 @@ use rustc_type_ir::inherent::{BoundExistentialPredicates as _, IntoKind};
 use rustc_type_ir::{TypeSuperVisitable, TypeVisitable, TypeVisitor};
 use smallvec::SmallVec;
 
-use super::{CoroutineId, Instance, What, World, source_of, written_for};
+use super::{CoroutineId, CrateSet, Instance, What, World, source_of, written_for};
 
 /// Something of the project's own source that code is made of: an edit of it
 /// changes the code. By its place, which is the same in every crate that a file
@@ -95,8 +95,8 @@ pub struct Mentions {
     /// The functions they name, and the bodies whose closures and `async`
     /// blocks they name: an edit there can change what the closure holds.
     pub reads: Reads,
-    /// Whether they name anything of the project's own crates.
-    pub has_live: bool,
+    /// The project's own crates that they name anything of.
+    pub crates: CrateSet,
 }
 
 impl<'db> Instance<'db> {
@@ -195,9 +195,9 @@ struct Walk<'a, 'db> {
 impl<'db> Walk<'_, 'db> {
     /// Returns whether the crate is the project's.
     fn of_crate(&mut self, krate: Crate) -> bool {
-        let is_live: bool = self.world.is_live(krate);
-        self.found.has_live |= is_live;
-        is_live
+        let own: CrateSet = self.world.set_of(krate);
+        self.found.crates.add(own);
+        !own.is_empty()
     }
 
     fn closure(&mut self, owner: InferBodyId<'db>) {

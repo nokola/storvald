@@ -1220,9 +1220,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          2026-12-26 (w3): a crate with another `rinko-player` than Rinko's stays compiled.
          LATER: Rinko reads its own `rinko-player` in place of the project's, and the rule
          goes.
-       - In work (w3): with TurboDot live, a change of a type that a macro reads, such as a
-         new handler or a field under `#[derive(Serialize)]`, shows after 16 to 19 s in the
-         app template. All 13,383 pieces of code are made again, and 51 differ.
+       - Found 2026-12-26: with TurboDot or gogo live, a change of a type that a macro reads
+         made all code again: 16 to 19 s in the app template, 26 to 40 s in Storvald itself.
+         FIXED 2026-12-26 (w3): each piece of code knows which of the project's crates it has
+         to do with (`world/live_crates.rs`, `CrateSet`), and an edit reaches only the crate it
+         is in and those that use it. In Storvald with `gogo-ui` live, before and after:
+
+         | Save | Before | After |
+         |---|---|---|
+         | A new handler in a `.gogo` page | 26 to 38 s, 23,002 pieces | 0.6 to 1.0 s, 33 |
+         | A new `Label` there | 26 to 36 s | 0.3 to 0.4 s, 9 |
+         | A field in a `Serialize` struct | 25 to 37 s | 0.25 s, 102 |
+         | A field in a private struct of `gogo-ui` | 26 to 40 s | 0.4 to 0.6 s, 72 |
+         | A new `impl Display` | not timed | 1.5 to 2 s, 1,231 |
+
+         In work (w3): an edit of a file of tests still makes all code again, and so does a
+         new type with a name that another file has.
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,

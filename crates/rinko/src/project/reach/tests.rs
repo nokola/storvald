@@ -7,6 +7,7 @@
 
 mod edits;
 mod gone;
+mod many_crates;
 mod mistaken;
 mod other_meaning;
 #[path = "../../../tests/random/mod.rs"]
@@ -19,12 +20,16 @@ use std::time::Duration;
 
 use rinko_player::message::{self, Data, Function};
 use rustc_hash::FxHashMap;
+use vfs::FileId;
 
 use super::super::files;
-use super::super::made::{Made, digest_of_data, digest_of_function};
+use super::super::load::Loaded;
+use super::super::made::{Made, Piece, digest_of_data, digest_of_function};
 use super::super::redo::Redo;
 use super::super::sources::db_text;
 use super::super::{MistakeKind, Options, Project, Update, Values};
+use super::{CratesOfFiles, with_users};
+use crate::world::CrateSet;
 use edits::{Dice, Edit};
 
 const PROGRAM: &str = include_str!("tests/program.rs");
@@ -107,6 +112,27 @@ impl Edited {
         if !wrong.is_empty() {
             let is_same: bool = (0..5).all(|_| self.code_of_new_start() == wants);
             panic!("after {after}{}: {wrong:#?}", if is_same { "" } else { " (new starts differ too)" });
+        }
+        self.check_crates();
+    }
+
+    /// An edit of what a piece is made of has to do with a crate that the piece has to
+    /// do with. Else the edit would pass over it.
+    fn check_crates(&self) {
+        let Loaded { db, live, .. } = &self.project.sources.loaded;
+        let crates_of_files = CratesOfFiles::new(db, live);
+        let mut known: FxHashMap<FileId, CrateSet> = FxHashMap::default();
+        for (_, Piece { origin, function, .. }) in self.project.made.all() {
+            for read in &origin.reads {
+                let file: FileId = read.place().file_id.original_file_respecting_includes(db).file_id(db);
+                let edited: CrateSet = *known.entry(file).or_insert_with(|| with_users(db, live, crates_of_files.of(file)));
+                let path: &Path = &self.project.sources.loaded.files.get(file).path;
+                // Of a compiled crate, which nobody edits.
+                if edited.is_empty() {
+                    continue;
+                }
+                assert!(edited.has_one_of(origin.crates), "`{}`, of {:?}, is made of {read:?} in `{}`, which reaches {edited:?}", function.name, origin.crates, path.display());
+            }
         }
     }
 

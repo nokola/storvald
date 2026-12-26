@@ -18,7 +18,9 @@ impl Edited {
     ///
     /// Needed because the alias is no place in the code that is made: a function's
     /// parameter has the type itself.
-    pub fn add_users_of_aliases(&mut self, db: &RootDatabase, live: &[Crate], files: &Files) -> bool {
+    ///
+    /// `is_reached`: whether a file can have to do with the edit at all.
+    pub fn add_users_of_aliases(&mut self, db: &RootDatabase, live: &[Crate], files: &Files, is_reached: impl Fn(FileId) -> bool) -> bool {
         let mut seen: FxHashSet<String> = FxHashSet::default();
         while let Some(name) = self.aliases.pop() {
             if !seen.insert(name.clone()) {
@@ -28,7 +30,7 @@ impl Edited {
             // with its size.
             self.function_names.push(name.clone());
             self.type_names.push(name.clone());
-            let source: Vec<FileId> = files.live().filter(|(id, path)| files::is_rust(path) && db_text(db, *id).contains(&name)).map(|(id, _)| id).collect();
+            let source: Vec<FileId> = files.live().filter(|(id, path)| files::is_rust(path) && is_reached(*id) && db_text(db, *id).contains(&name)).map(|(id, _)| id).collect();
             if !source.into_iter().all(|id| self.add_heads_with(db, live, id, &name)) {
                 return false;
             }
@@ -45,8 +47,6 @@ impl Edited {
         if these.as_ref().is_some_and(|these| *these == These::default()) {
             return true;
         }
-        let places = Places::of(db, live, id);
-        // Such as a file of tests, which is another program.
-        !places.is_code() || these.is_some_and(|these| self.add_parts(db, live, id, &places, &parts, these))
+        these.is_some_and(|these| self.add_parts(db, live, id, &Places::of(db, live, id), &parts, these))
     }
 }

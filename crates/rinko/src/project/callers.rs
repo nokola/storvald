@@ -36,25 +36,28 @@ pub struct Searches {
 impl Made {
     /// Those that the round has to make too, and that no search in `done` found. Ask
     /// before `keep`.
+    ///
+    /// Not those that have to do with a crate of which the round made all.
     pub fn callers_after(&self, round: &Round, done: &mut Searches) -> FxHashSet<KeptInstance> {
         let mut callers: FxHashSet<KeptInstance> = self.callers_of_waiting(round, &mut done.waiting);
         callers.extend(self.callers_that_copy(round, &mut done.to_copy));
         callers.extend(self.in_new_circles(round));
         callers.retain(|caller| !done.found.contains(caller));
-        let callers: FxHashSet<KeptInstance> = self.with_users(callers);
+        let mut callers: FxHashSet<KeptInstance> = self.with_users(callers);
+        callers.retain(|caller| self.shorts.get(caller).is_none_or(|kept| !kept.origin.crates.has_one_of(round.redo.all_of)));
         done.found.extend(&callers);
         callers
     }
 
     /// The short steps that an edit can change.
-    fn open_shorts(&self) -> impl Iterator<Item = (&KeptInstance, &KeptShort)> {
-        self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled)
+    pub(super) fn open_shorts(&self) -> impl Iterator<Item = (&KeptInstance, &KeptShort)> {
+        self.shorts.iter().filter(|(_, kept)| !kept.origin.is_settled())
     }
 
     /// Those of `open_shorts` that `find` returns something for, on all cores: there are
     /// 40,000 in a large project.
     fn find_open<T: Send>(&self, find: impl Fn(&KeptShort) -> Option<T> + Sync) -> Vec<(KeptInstance, T)> {
-        self.shorts.par_iter().filter(|(_, kept)| !kept.origin.is_settled).filter_map(|(of, kept)| Some((*of, find(kept)?))).collect()
+        self.shorts.par_iter().filter(|(_, kept)| !kept.origin.is_settled()).filter_map(|(of, kept)| Some((*of, find(kept)?))).collect()
     }
 
     /// Whether a function has this one copied in, and an edit can change it.
@@ -79,7 +82,7 @@ impl Made {
             let mut users: FxHashSet<KeptInstance> = self.open_shorts().filter(|(of, kept)| names_it(of) || kept.links.uses.iter().any(&mut names_it)).map(|(of, _)| *of).collect();
             // An address is only looked up for the code.
             let instances = self.instances.lock().unwrap();
-            let open = self.all().filter(|(_, piece)| !piece.origin.is_settled);
+            let open = self.all().filter(|(_, piece)| !piece.origin.is_settled());
             users.extend(open.filter(|(_, piece)| piece.needs.iter().any(|need| names_it(&instances.get(*need)))).map(|(id, _)| instances.get(id)));
             users
         });
@@ -121,7 +124,7 @@ impl Made {
     fn in_new_circles(&self, round: &Round) -> Vec<KeptInstance> {
         let short_of = |of: &KeptInstance| -> Option<&KeptShort> {
             let kept: Option<&KeptShort> = round.shorts.get(of).map_or_else(|| self.shorts.get(of), Option::as_ref);
-            kept.filter(|kept| !kept.origin.is_settled)
+            kept.filter(|kept| !kept.origin.is_settled())
         };
         let uses = |of: &KeptInstance| -> &[KeptInstance] { short_of(of).map_or(&[], |kept| &kept.links.uses) };
         let is_old = |of: &KeptInstance| !round.shorts.contains_key(of) && short_of(of).is_some();

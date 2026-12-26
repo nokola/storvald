@@ -80,9 +80,11 @@ impl Project {
     /// Needed because the program has it in a list by now, often behind a `dyn`, and in
     /// which one nobody knows.
     fn has_values_before_main(&self, redo: &Redo) -> bool {
-        let is_changed = |read: &Read| matches!(read, Read::Type(_)) && (redo.is_everything || redo.reads.contains(read));
         let is_value = |id: &PieceId| matches!(self.made.instance(*id).what, What::Static(_) | What::Const(_) | What::Promoted { .. });
-        self.made.only_before_main().iter().filter(|id| is_value(id)).filter_map(|id| self.made.piece(*id)).any(|piece| piece.origin.reads.iter().any(is_changed))
+        self.made.only_before_main().iter().filter(|id| is_value(id)).filter_map(|id| self.made.piece(*id)).any(|piece| {
+            let is_all: bool = redo.all_of.has_one_of(piece.origin.crates);
+            piece.origin.reads.iter().any(|read| matches!(read, Read::Type(_)) && (is_all || redo.reads.contains(read)))
+        })
     }
 
     /// Adds to `change`, the project's new code, what converts the values.

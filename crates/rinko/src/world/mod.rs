@@ -49,7 +49,7 @@ use hir_ty::next_solver::infer::{DbInternerInferExt, InferCtxt};
 use hir_ty::next_solver::{Const, DbInterner, EarlyBinder, GenericArgs, ParamEnv, Ty, TypingEnv, TypingMode};
 use hir_ty::ParamEnvAndCrate;
 use rustc_layout::TargetDataLayout;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use rustc_type_ir::{TypeFoldable, TypeVisitableExt as _};
 
 use crate::refusal::Refusal;
@@ -66,7 +66,7 @@ pub use known::ResolvedStatic;
 pub use layout::TypeLayout;
 pub use layout_query::{FieldIndex, Layout, VariantIndex};
 pub use linked::{Linked, LinkedAt, LinkedKind, linked_by, linked_in};
-pub use live_crates::is_tested;
+pub use live_crates::{CrateSet, is_tested};
 pub use mentions::{Home, Mentions, Read, Reads, any_in};
 pub use sections::{InSection, name_in_source};
 pub use shapes::{FieldShape, LiveType, Shape, VariantShape};
@@ -94,7 +94,7 @@ pub struct World<'db> {
     /// Functions and statics rustc compiled into the player, by name.
     compiled: &'db dyn Compiled,
     /// Crates Rinko makes everything of: the project's own.
-    live: FxHashSet<Crate>,
+    live: FxHashMap<Crate, CrateSet>,
     layouts: RefCell<FxHashMap<Ty<'db>, Result<TypeLayout<'db>, Refusal>>>,
     effects: RefCell<FxHashMap<Ty<'db>, (bool, Inside)>>,
     /// Of structs, enums and unions.
@@ -130,7 +130,7 @@ pub trait Compiled {
 impl<'db> World<'db> {
     pub fn new(db: &'db dyn HirDatabase, krate: Crate, live: impl IntoIterator<Item = Crate>, compiled: &'db dyn Compiled) -> World<'db> {
         let interner: DbInterner<'db> = DbInterner::new_with(db, krate);
-        let live: FxHashSet<Crate> = live.into_iter().collect();
+        let live: FxHashMap<Crate, CrateSet> = live.into_iter().enumerate().map(|(place, krate)| (krate, CrateSet::of(place))).collect();
         World {
             db,
             krate,
@@ -138,7 +138,7 @@ impl<'db> World<'db> {
             infcx: interner.infer_ctxt().build(TypingMode::PostAnalysis),
             data_layout: layout_query::data_layout_of(db, krate),
             compiled,
-            live_names: live_crates::names_of(db, &live),
+            live_names: live_crates::names_of(db, live.keys().copied()),
             live,
             layouts: RefCell::default(),
             effects: RefCell::default(),
@@ -176,7 +176,12 @@ impl<'db> World<'db> {
     }
 
     pub fn is_live(&self, krate: Crate) -> bool {
-        self.live.contains(&krate)
+        self.live.contains_key(&krate)
+    }
+
+    /// The crate alone. None where it is not the project's.
+    pub fn set_of(&self, krate: Crate) -> CrateSet {
+        self.live.get(&krate).copied().unwrap_or_default()
     }
 
     /// `value` with `args` for the type parameters it names, associated types

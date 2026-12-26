@@ -252,7 +252,8 @@ impl TestedProject {
             self.owed = redo;
             return TestUpdate { mistakes: self.sources.mistakes_before(outside, broken), is_held: true, took: started.elapsed(), ..update };
         }
-        if mem::take(&mut self.sources.has_other_tests) || redo.is_everything {
+        let is_all_of_some: bool = !redo.all_of.is_empty();
+        if mem::take(&mut self.sources.has_other_tests) || is_all_of_some {
             let (tests, roots) = self.sources.find_tests();
             update.has_new_tests = tests != self.tests;
             let is_another_list: bool = !tests.iter().map(|test| (test.program, &test.name)).eq(self.tests.iter().map(|test| (test.program, &test.name)));
@@ -262,7 +263,7 @@ impl TestedProject {
             (self.tests, self.roots) = (tests, roots);
             self.keeper = self.sources.find_keeper().map(|keeper| (keeper, self.sources.in_world(|world| world.name(&in_round(keeper))).to_string()));
         }
-        if redo.is_everything {
+        if is_all_of_some {
             self.allocators = self.find_allocators();
         }
         let mut failed: Vec<Failed> = Vec::new();
@@ -274,7 +275,7 @@ impl TestedProject {
             self.start_themselves.extend(start_themselves);
             changed.extend(self.take_round(&Redo::default(), &broken, &mut update, &mut failed));
         }
-        if redo.is_everything {
+        if is_all_of_some {
             self.made_mut().forget_unread_data();
         }
         update.mistakes = self.sources.with_gaps(self.sources.mistakes_of(Vec::new(), &broken, &failed.iter().collect::<Vec<_>>()), &self.made);

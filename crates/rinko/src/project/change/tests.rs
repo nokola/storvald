@@ -104,7 +104,7 @@ fn another_parameter_or_result_changes_what_calls_that_function() {
 
 #[test]
 fn what_others_see_of_a_body_changes_its_name() {
-    assert_eq!(changed(GAME, &GAME.replace("{ 10 }", "{ 11 }")), with_values(&[1], &[], &["best"]));
+    assert_eq!(changed(GAME, &GAME.replace("{ 10 }", "{ 11 }")), Some(These { functions: vec![1], returned: vec![1], ..These::default() }));
     assert_eq!(changed(GAME, &GAME.replace("0..3", "0..4")), in_another_way(&[2], &[], &[2]));
 }
 
@@ -449,9 +449,11 @@ fn a_name_reaches_what_is_made_of_it() {
     assert_eq!(with("const PAD: f32 = 1.0; fn show() { draw(PAD) } use sizes::PAD; struct Sizes { PAD: f32 }"), []);
     assert_eq!(with("const WIDE: f32 = PAD * 2.0; use sizes::PAD as SPACE;"), [User::Value("WIDE".to_string()), User::Alias("SPACE".to_string())]);
     assert_eq!(with("impl Wide for Row { const WIDE: f32 = PAD; }"), [User::Value("WIDE".to_string())]);
-    assert!(matches!(with("static ALL: f32 = PAD;").as_slice(), [User::Static(_)]));
+    for a_static in ["static ALL: f32 = PAD;", "fn show() { static ALL: f32 = PAD; }"] {
+        assert!(matches!(with(a_static).as_slice(), [User::Static(_)]), "{a_static}");
+    }
     assert_eq!(with("fn show() { const WIDE: f32 = PAD; fn one() { PAD } }"), [User::Value("WIDE".to_string())]);
-    for anything in ["struct Row { cells: [u8; PAD] }", "fn show() { static ALL: f32 = PAD; }", "fn show() { struct Row { cells: [u8; PAD] } }", "fn row() -> [u8; PAD] { todo!() }", "static ALL: [u8; PAD] = todo!();", "macro_rules! pad { () => { PAD } }", "#[serde(default = \"PAD\")] struct Row;"] {
+    for anything in ["struct Row { cells: [u8; PAD] }", "fn show() { struct Row { cells: [u8; PAD] } }", "fn row() -> [u8; PAD] { todo!() }", "static ALL: [u8; PAD] = todo!();", "macro_rules! pad { () => { PAD } }", "#[serde(default = \"PAD\")] struct Row;"] {
         assert_eq!(with(anything), [User::Anything], "{anything}");
     }
 }

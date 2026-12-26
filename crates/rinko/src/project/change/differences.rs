@@ -181,7 +181,10 @@ impl These {
             } else if has_other_head || (new.seen == Seen::Type && has_other_body) {
                 self.called.push(at);
             } else if new.seen == Seen::Value && has_other_body {
-                self.value_names.insert(name);
+                match new.is_for_trait {
+                    true => _ = self.value_names.insert(name),
+                    false => self.returned.push(at),
+                }
             }
             self.functions.push(at);
         }

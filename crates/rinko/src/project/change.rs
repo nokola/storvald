@@ -7,7 +7,8 @@
 //! has to do with its type; another `#[derive]` reaches what calls its functions
 //! for the type; a static that starts with another value reaches what gets its
 //! own value from it; a new module reaches the code that names it (`reach`). Any
-//! other edit, such as one of a macro, can reach anything.
+//! other edit, such as one of a macro, can reach anything of its crate and of those
+//! that use it.
 
 mod differences;
 mod hashes;
@@ -34,7 +35,7 @@ use parts::{Part, derived, functions_of_derive, has_global_items, has_known_attr
 pub use imports::{Taken, has_star, paths_with_star, taken};
 pub use outside::{NamesFromOutside, SearchFor};
 pub use parts::{Block, Parts, has_macro, names_file_in_macro, names_outside, plain};
-pub use users::{User, aliases_of, users_of, users_of_static, users_of_type};
+pub use users::{User, aliases_of, users_of, users_of_one, users_of_static, users_of_type};
 
 /// A file in short: enough to tell what an edit changed. White space and
 /// comments count only inside of functions.
@@ -227,8 +228,11 @@ pub struct These {
     /// Functions, by place, with other parameters, that return another type, or
     /// one that nobody has written out: `impl Trait`.
     pub called: Vec<usize>,
-    /// Constants with another value, and `const fn`s that can return another.
+    /// Constants with another value, and `const fn`s of traits that can return
+    /// another.
     pub value_names: BTreeSet<String>,
+    /// The other `const fn`s that can return another value, by place.
+    pub returned: Vec<usize>,
     /// Names that a `use` brings now and did not before, or the other way
     /// round: they stand for something else in this module.
     pub imports: BTreeSet<OtherImport>,

@@ -26,7 +26,7 @@ use super::redo::{Origin, Redo};
 use crate::code::{self, Bodies, Foreign, Made as MadeCode, Need, Target};
 use crate::refusal::{Refusal, caught};
 use crate::steps::Gap;
-use crate::world::{Compiled, Home, Instance, LiveType, Read, TableShape, Used, What, World, written_for};
+use crate::world::{Compiled, CrateSet, Home, Instance, LiveType, Read, TableShape, Used, What, World, written_for};
 
 /// The project's source as one round sees it.
 pub struct Source<'a> {
@@ -84,7 +84,7 @@ impl Made {
         loop {
             let found: Round = self.round_of(db, source, roots, &redo);
             let is_kept_out: bool = source.keeps_old && found.failed.iter().any(|failed| failed.keeps_out(&redo));
-            if redo.is_everything || is_kept_out {
+            if redo.all_of == CrateSet::ALL || is_kept_out {
                 return found;
             }
             let callers: FxHashSet<KeptInstance> = self.callers_after(&found, &mut done);
@@ -325,7 +325,7 @@ impl Making<'_> {
         let failed = |of: &Instance<'db>, why: Refusal| {
             let body = world.body_id(of.what);
             // What comes with a `#[derive]` has no body.
-            let is_live: bool = body.map_or_else(|| world.mentions(of).has_live, |body| world.is_live(world.crate_of_body(body)));
+            let is_live: bool = body.map_or_else(|| !world.mentions(of).crates.is_empty(), |body| world.is_live(world.crate_of_body(body)));
             let read: Option<Read> = body.filter(|_| is_live).and_then(|body| Some(Home::of(world.db, body)?.read(world.db)));
             Failed { name: world.shown_name(of), why, place: failed::live_place(world, of), is_live, has_old: old.is_some() || (self.source.keeps_old && self.made.is_copied(&kept(*of))), is_needed: false, id, read }
         };
@@ -433,9 +433,9 @@ fn origin_of<'db>(bodies: &BodiesOf<'_, 'db>, made: &MadeCode<'db>) -> Origin {
     // With all that is copied into it.
     bodies.add_origin(&mut origin, &bodies.instance);
     bodies.reads.take().into_iter().for_each(|read| read.add_to(&mut origin.reads));
-    made.copied.iter().for_each(|one| origin.add_call(world.db, one));
+    made.copied.iter().for_each(|one| origin.add_call(world, one));
     for Need::Code(called) in &made.needs {
-        origin.add_call(world.db, called);
+        origin.add_call(world, called);
         // One that a `#[derive]` made can be called in another way after an
         // edit of the type.
         if let What::Function(id) = called.what {

@@ -5,18 +5,47 @@
 //! library, a library and the same built with its tests, `tests/all.rs` of two
 //! packages. Each has functions of its own, and no two functions of a player
 //! may share a name.
+//!
+//! And which of them something has to do with (`CrateSet`).
 
 use base_db::{Crate, TargetKind};
 use cfg::CfgAtom;
 use hir_ty::db::HirDatabase;
 use intern::Symbol;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
+
+/// Some of the project's own crates: a bit for each, by its place among them
+/// (`World::new`). All from the 64th on share one, and so each of those stands for
+/// all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CrateSet(u64);
+
+impl CrateSet {
+    pub const ALL: CrateSet = CrateSet(u64::MAX);
+
+    /// `place`: among the project's own crates.
+    pub fn of(place: usize) -> CrateSet {
+        CrateSet(1 << place.min(u64::BITS as usize - 1))
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn has_one_of(self, others: CrateSet) -> bool {
+        self.0 & others.0 != 0
+    }
+
+    pub fn add(&mut self, others: CrateSet) {
+        self.0 |= others.0;
+    }
+}
 
 /// The name of each live crate: its own, with more behind it where another has
 /// that one too.
-pub fn names_of(db: &dyn HirDatabase, live: &FxHashSet<Crate>) -> FxHashMap<Crate, String> {
+pub fn names_of(db: &dyn HirDatabase, live: impl IntoIterator<Item = Crate>) -> FxHashMap<Crate, String> {
     let mut by_name: FxHashMap<String, Vec<Crate>> = FxHashMap::default();
-    for &krate in live {
+    for krate in live {
         by_name.entry(short_name(db, krate)).or_default().push(krate);
     }
     let mut names: FxHashMap<Crate, String> = FxHashMap::default();

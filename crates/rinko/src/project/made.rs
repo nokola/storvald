@@ -9,6 +9,7 @@ use base_db::Crate;
 use hir_def::StaticId;
 use hir_expand::ErasedAstId;
 use hir_ty::next_solver::Ty;
+use ide_db::RootDatabase;
 use rinko_player::message::{self, AtPanic, Data, DropAtPanic, Function, Link};
 use rinko_player::name::{Name, NameMap, NameSet};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -20,7 +21,7 @@ use super::redo::{Origin, Redo};
 use super::round::Round;
 use crate::code::{self, Boxed};
 use crate::steps::Gap;
-use crate::world::{Instance, LiveType, Read, StartLine, TableShape, What, World};
+use crate::world::{CrateSet, Home, Instance, LiveType, Read, StartLine, TableShape, What, World};
 
 #[derive(Default)]
 pub struct Made {
@@ -243,22 +244,36 @@ impl Made {
         self.all().filter_map(|(id, piece)| Some((program_of(id)?, piece))).collect()
     }
 
-    /// The functions of all pieces that `redo` changes.
+    /// The functions of all pieces that `redo` changes, but for those that stay what they
+    /// are: `Id::new` in a function that reads another field.
     ///
     /// Not the constants: a piece has the value of each one it uses in it.
-    pub fn functions_with(&self, redo: &Redo) -> impl Iterator<Item = Read> {
-        let pieces = self.all().filter(|(id, piece)| self.is_changed(*id, piece, redo));
-        pieces.flat_map(|(_, piece)| &piece.origin.reads).copied().filter(|read| matches!(read, Read::Body(_)))
+    pub fn functions_with(&self, db: &RootDatabase, redo: &Redo) -> FxHashSet<Read> {
+        let changed = self.all().filter(|(id, piece)| self.is_changed(*id, piece, redo));
+        let mut found: FxHashSet<Read> = changed.flat_map(|(_, piece)| &piece.origin.reads).copied().filter(|read| matches!(read, Read::Body(_))).collect();
+        // Whether one of those made of its own source changes. One that is copied into all that
+        // call it has short steps alone.
+        let mut own: FxHashMap<Read, bool> = FxHashMap::default();
+        let mut note = |of: KeptInstance, is_changed: bool| {
+            let home: Option<Read> = of.what.body().and_then(|body| Home::of(db, body.owner(db))).map(|home| home.read(db));
+            if let Some(read) = home.filter(|read| found.contains(read)) {
+                *own.entry(read).or_default() |= is_changed;
+            }
+        };
+        self.all().filter(|(_, piece)| !piece.origin.is_settled()).for_each(|(id, piece)| note(self.instance(id), self.is_changed(id, piece, redo)));
+        self.open_shorts().for_each(|(of, short)| note(*of, !short.is_current(of, redo)));
+        found.retain(|read| own.get(read).copied().unwrap_or(true));
+        found
     }
 
     /// Whether this one stays as it is.
     pub fn is_current(&self, id: PieceId, redo: &Redo) -> bool {
-        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled || !(piece.is_old || piece.is_refused || piece.is_alone || !piece.lacks.is_empty())))
+        self.piece(id).is_some_and(|piece| !self.is_changed(id, piece, redo) && (piece.origin.is_settled() || !(piece.is_old || piece.is_refused || piece.is_alone || !piece.lacks.is_empty())))
     }
 
     fn is_changed(&self, id: PieceId, piece: &Piece, redo: &Redo) -> bool {
         // Most rounds go through all pieces, and nearly all of those settled.
-        !piece.origin.is_settled && redo.changes(&self.instances.lock().unwrap().get(id), &piece.origin)
+        !piece.origin.is_settled() && redo.changes(&self.instances.lock().unwrap().get(id), &piece.origin)
     }
 
     /// Whether a call of this function might take long when those that call it
@@ -308,7 +323,7 @@ impl Made {
         // of its field can.
         for failed in &round.failed {
             let of: KeptInstance = self.instances.get_mut().unwrap().get(failed.id);
-            if self.shorts.get(&of).is_some_and(|kept| !kept.origin.is_settled) && let Some(kept) = self.shorts.remove(&of) {
+            if self.shorts.get(&of).is_some_and(|kept| !kept.origin.is_settled()) && let Some(kept) = self.shorts.remove(&of) {
                 self.waited.insert(of, kept.short.waits);
             }
         }
@@ -317,7 +332,7 @@ impl Made {
             let order: usize = self.data.get(&one.name).map_or(self.data.len(), |old| old.order);
             self.data.insert(one.name, KnownData { words: words_in(&one, &self.words), data: one, digest, order });
         }
-        if round.redo.is_everything {
+        if round.redo.all_of == CrateSet::ALL {
             self.types_in_source.clear();
         }
         self.types_in_source.extend(round.types.keys().cloned());

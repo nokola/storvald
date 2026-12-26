@@ -39,6 +39,14 @@ pub fn users_of(name: &str, file: &SourceFile, text: &str) -> Vec<User> {
     users_with(user_of, name, file, text)
 }
 
+/// As `users_of`, for one of many functions with this name. `is_another`: whether
+/// the name stands for another one there.
+pub fn users_of_one(name: &str, file: &SourceFile, text: &str, is_another: impl Fn(&SyntaxToken) -> bool) -> Vec<User> {
+    let mut outermost = Outermost::default();
+    let users = places_of(name, file, text).map(|token| (user_of(&token, &mut outermost), token));
+    users.filter(|(user, token)| *user != User::Nothing && !is_another(token)).map(|(user, _)| user).collect()
+}
+
 /// The other names that a `use` gives a function with this name.
 pub fn aliases_of(name: &str, file: &SourceFile, text: &str) -> Vec<String> {
     places_of(name, file, text).filter_map(|token| other_name(&token).flatten()).collect()
@@ -176,8 +184,7 @@ fn user_outside(token: &SyntaxToken) -> User {
     if is_new_name || has_around(token, SyntaxKind::USE) {
         return User::Nothing;
     }
-    // One in a function has a name that a static outside can have too.
-    let around: Option<ast::Static> = token.parent_ancestors().find_map(ast::Static::cast).filter(|_| !has_around(token, SyntaxKind::FN));
+    let around: Option<ast::Static> = token.parent_ancestors().find_map(ast::Static::cast);
     let value = around.filter(|of| is_plain_static(of) && is_within(token, of.body().as_ref().map(AstNode::syntax)));
     value.map_or(User::Anything, User::Static)
 }

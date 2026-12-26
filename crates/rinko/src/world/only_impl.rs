@@ -38,7 +38,7 @@ impl<'db> World<'db> {
     /// in it the source does not compile.
     pub(super) fn lacks_function(&self, of: TraitId, id: FunctionId, args: GenericArgs<'db>) -> Refusal {
         let instance: Instance<'db> = Instance::new(What::Function(id), args);
-        let is_of_project: bool = self.is_live(of.krate(self.db)) || self.mentions(&instance).has_live;
+        let is_of_project: bool = self.is_live(of.krate(self.db)) || !self.mentions(&instance).crates.is_empty();
         let Some(wanted) = self.wanted_trait(of, args).filter(|_| is_of_project) else {
             return Refusal::anywhere(format!("`{}`: no code for it was found", self.shown_name(&instance)));
         };
