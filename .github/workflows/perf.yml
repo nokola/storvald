@@ -18,6 +18,8 @@ name: perf
 on:
   push:
     branches: [main]
+    # As in test.yml.
+    paths-ignore: ['website/*.html', 'website/*.css', 'website/blog/**', 'docs/todo-*.md']
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:

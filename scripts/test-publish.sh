@@ -239,7 +239,7 @@ cat > "$place/bin/gh" <<'GH'
 #!/bin/sh
 # `gh run list` and `gh run view`, as wait-for-tests.sh calls them.
 case "$2" in
-    list) echo "5 $STATUS" ;;
+    list) [ "$STATUS" = none ] || echo "5 $STATUS" ;;
     view) printf '%b' "$JOBS" ;;
 esac
 GH
@@ -250,6 +250,8 @@ have_passed() {
 passed="success test (windows-latest)\nsuccess packages\nfailure publish\ncancelled build-mac (macos-latest)\n"
 have_passed completed "$passed" || { cat "$place/said.txt"; fail "a Mac there was none of holds it up"; }
 if have_passed in_progress "$passed"; then fail "it does not wait"; fi
+if NOT_THERE=1 have_passed none "$passed"; then fail "a commit without a run of the tests passes"; fi
+grep -q 'No tests ran' "$place/said.txt" || fail "it does not say that no tests ran"
 if have_passed completed "${passed}failure test (ubuntu-latest)\n"; then fail "a red test does not stop it"; fi
 grep -q 'failure test (ubuntu-latest)' "$place/said.txt" || fail "it does not say which"
 if have_passed completed "${passed}cancelled test (ubuntu-latest)\n"; then fail "a test that did not run does not stop it"; fi

@@ -9,7 +9,12 @@ name: test
 on:
   push:
     branches: [main]
+    # Files that no test and no program reads: website.yml sends the website.
+    paths-ignore: &only-read ['website/*.html', 'website/*.css', 'website/blog/**', 'docs/todo-*.md']
   pull_request:
+    paths-ignore: *only-read
+  # For a commit that got no run by the lines above, before its crates are published.
+  workflow_dispatch:
 
 jobs:
   test:
