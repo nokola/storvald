@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit c63a82a1999e0c895cd810413dd0dddc46ec69e6: instructions by function, 197921890 in all.
+# `long_line_letter_typed` at commit fff2c9f6f87c155ac8b08d4c7e7026df2bad0a10: instructions by function, 197921890 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
