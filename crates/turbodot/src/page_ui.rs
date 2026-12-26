@@ -777,6 +777,17 @@ impl PageUi {
         self.runtime.set_opened(&self.page, tree, key, on)
     }
 
+    /// Selects all text of the `Input` or the `Document` of this page that has
+    /// the keyboard (`Host::focus` gives it).
+    ///
+    /// Needed by a field that opens with old words in it, as a search does: the
+    /// next key typed takes their place.
+    ///
+    /// Returns false when neither has the keyboard.
+    pub fn select_all(&mut self) -> bool {
+        self.input.select_all(&self.page, &mut self.runtime)
+    }
+
     /// Selects the letters `letters` of the `Input` of this page that has the
     /// keyboard, caret after the last one (`Host::focus` gives it).
     ///

@@ -2363,8 +2363,7 @@ impl PageStack {
     /// Selects all the text of the field that has the keyboard.
     pub fn select_all_focused(&mut self) {
         if let Some(id) = self.focused() {
-            let page: &mut PageUi = self.get_mut(id);
-            page.input.select_all(&page.page, &mut page.runtime);
+            self.get_mut(id).select_all();
         }
     }
 

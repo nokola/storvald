@@ -463,6 +463,38 @@ fn code_that_selects_all_shows_no_handles() {
     }
 }
 
+/// Red when a finger's handles come back for what a key selects after it.
+#[test]
+fn a_key_that_selects_after_a_finger_shows_no_handles() {
+    let mut fx = Fx::new();
+    let field = fx.page.find("field").unwrap();
+    fx.tap("field", 0.0);
+    "hello world".chars().for_each(|letter| _ = fx.key(Key::Char(letter)));
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 40.0, 7);
+    fx.tick(0.6);
+    fx.point(Phase::Up, at_char(8), Epx(18.0), 40.7, 7);
+    assert!(fx.rt.sel_handles, "a finger selected");
+    fx.point(Phase::Down, at_char(2), Epx(18.0), 45.0, MOUSE_ID);
+    fx.point(Phase::Up, at_char(2), Epx(18.0), 45.1, MOUSE_ID);
+    fx.mods = Mods::SHIFT;
+    fx.key(Key::Right);
+    assert_eq!((fx.rt.selection, fx.rt.sel_handles), (Some((field, 2, 3)), false));
+}
+
+/// A phone's keyboard tells what is selected as it heard it: a finger's
+/// selection keeps its handles.
+#[test]
+fn a_keyboard_that_repeats_the_selection_keeps_its_handles() {
+    let mut fx = Fx::new();
+    let field = fx.page.find("field").unwrap();
+    fx.tap("field", 0.0);
+    "hello world".chars().for_each(|letter| _ = fx.key(Key::Char(letter)));
+    fx.point(Phase::Down, at_char(8), Epx(18.0), 40.0, 7);
+    fx.tick(0.6);
+    fx.input.ime_replace(&mut fx.page, &mut fx.rt, "hello world", 6, 11);
+    assert_eq!((fx.rt.selection, fx.rt.sel_handles), (Some((field, 6, 11)), true));
+}
+
 /// Code selects a part of a field's text: what is typed takes its place and
 /// the rest stays.
 #[test]

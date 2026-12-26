@@ -1432,6 +1432,19 @@ fn text_value(page: &Page, rt: &Runtime, node: NodeId) -> Value {
     rt.writes.iter().rev().find(|(n, p)| *n == node && p.key == PropKey::Text).map(|(_, p)| p.value).or_else(|| page.prop(node, PropKey::Text)).unwrap_or(Value::VText { text: NO_STR, key: NO_KEY })
 }
 
+/// The fixed end of what is selected in a field.
+///
+/// Needed so whoever selects says at once whether a finger did: kept apart from
+/// the selection, that outlived it, and the next one, of a key or of code, had a
+/// finger's handles.
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    /// In chars into the field's text.
+    at: usize,
+    /// A finger's selection, with two handles to drag (`Runtime::sel_handles`).
+    has_handles: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Input {
     /// The input behaviors (GP53): gogo's own, then the host's.
@@ -1492,10 +1505,10 @@ pub struct Input {
     field: Option<(NodeId, Box<TextEdit>)>,
     /// The caret, in CHARS into the field's text.
     caret: usize,
-    /// The selection's FIXED end, in chars — `None` = nothing selected.
+    /// The selection's FIXED end — `None` = nothing selected.
     /// The caret is always the moving end (Shift+arrows, a mouse drag),
     /// so extending and shrinking need no cases: one anchor, one mover.
-    anchor: Option<usize>,
+    anchor: Option<Anchor>,
     /// The row a range starts from under `select=many`: the List or the
     /// Tree, and the key of the row picked last there by a tap, a click,
     /// Enter or Space. A click or an arrow with Shift picks from it to
@@ -1531,9 +1544,6 @@ pub struct Input {
     /// The grabbed selection handle mid-drag (`true` = the HI end);
     /// `None` between grabs.
     drag_handle: Option<bool>,
-    /// The live selection was born of touch (long-press, double-tap,
-    /// the bar's All) — published as `Runtime::sel_handles`.
-    touch_sel: bool,
     /// How many presses in a row (`follows_text_press`) landed on one place of
     /// a Document: 1 selects a letter's place, 2 a word, 3 a block.
     clicks: u8,
@@ -3289,7 +3299,7 @@ impl Input {
     fn edit_of(&mut self, page: &Page, rt: &Runtime, f: NodeId) -> &mut TextEdit {
         let text: &str = input_text(page, rt, f);
         let caret: Caret = {
-            let (head, anchor): (usize, usize) = (byte_of(text, self.caret), byte_of(text, self.anchor.unwrap_or(self.caret)));
+            let (head, anchor): (usize, usize) = (byte_of(text, self.caret), byte_of(text, self.anchor.map_or(self.caret, |anchor| anchor.at)));
             caret_of(SourceByte(anchor), SourceByte(head))
         };
         if !self.field.as_ref().is_some_and(|(node, edit)| *node == f && edit.text() == text) {
@@ -3318,7 +3328,7 @@ impl Input {
         if is_changed {
             rt.set_text(page, f, edit.text());
         }
-        (self.caret, self.anchor) = (head, (anchor != head).then_some(anchor));
+        (self.caret, self.anchor) = (head, (anchor != head).then_some(Anchor { at: anchor, has_handles: false }));
         self.publish(rt, f);
         rt.dirty = true;
         if is_changed {
@@ -3451,7 +3461,8 @@ impl Input {
             None => len,
         };
         self.goal_x = goal;
-        self.anchor = if mods.shift { self.anchor.map(|anchor| anchor.min(len)).or(Some(caret)).filter(|anchor| *anchor != to) } else { None };
+        let from: usize = self.anchor.map_or(caret, |anchor| anchor.at.min(len));
+        self.anchor = (mods.shift && from != to).then_some(Anchor { at: from, has_handles: false });
         self.caret = to;
         self.publish(rt, f);
         rt.dirty = true;
@@ -4042,7 +4053,7 @@ impl Input {
     /// The selected span ordered (lo, hi) in chars; `None` = nothing
     /// selected (a collapsed anchor counts as nothing).
     fn selection(&self) -> Option<(usize, usize)> {
-        let a = self.anchor?;
+        let a: usize = self.anchor?.at;
         if a == self.caret {
             return None;
         }
@@ -4142,7 +4153,7 @@ impl Input {
     fn publish(&self, rt: &mut Runtime, f: NodeId) {
         rt.caret = Some((f, self.caret as u32));
         rt.selection = self.selection().map(|(lo, hi)| (f, lo as u32, hi as u32));
-        rt.sel_handles = self.touch_sel && rt.selection.is_some();
+        rt.sel_handles = rt.selection.is_some() && self.anchor.is_some_and(|anchor| anchor.has_handles);
         rt.composed = self.field.as_ref().filter(|(node, _)| *node == f).and_then(|(_, edit)| {
             let composed: Range<SourceByte> = edit.composed()?;
             let (lo, hi): (usize, usize) = (letters_before(edit.text(), composed.start), letters_before(edit.text(), composed.end));
@@ -4193,8 +4204,11 @@ impl Input {
         let len = new.chars().count();
         self.caret = end.min(len);
         // The IME's span becomes the selection (a keyboard's own
-        // long-press select shows in the field).
-        self.anchor = Some(start.min(len)).filter(|a| *a != self.caret);
+        // long-press select shows in the field). A finger's keeps its
+        // handles: the IME tells what it was told.
+        let at: usize = start.min(len);
+        let has_handles: bool = self.anchor.is_some_and(|anchor| anchor.has_handles);
+        self.anchor = (at != self.caret).then_some(Anchor { at, has_handles });
         self.publish(rt, f);
         rt.dirty = true;
         if new != input_text(page, rt, f) {
@@ -4711,9 +4725,8 @@ impl Input {
         }
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return false };
         let len = input_text(page, rt, f).chars().count();
-        self.anchor = (len > 0).then_some(0);
+        self.anchor = (len > 0).then_some(Anchor { at: 0, has_handles: rt.edit_bar == Some(f) });
         self.caret = len;
-        self.touch_sel = rt.edit_bar == Some(f);
         self.publish(rt, f);
         rt.dirty = true;
         true
@@ -4730,9 +4743,8 @@ impl Input {
         let Some(f) = self.focus.filter(|f| page.nodes[*f].kind == Kind::Input) else { return false };
         let len: usize = input_text(page, rt, f).chars().count();
         let (from, to): (usize, usize) = (letters.start.min(len), letters.end.min(len));
-        self.anchor = (from < to).then_some(from);
+        self.anchor = (from < to).then_some(Anchor { at: from, has_handles: false });
         self.caret = to;
-        self.touch_sel = false;
         self.publish(rt, f);
         rt.dirty = true;
         true
@@ -5136,9 +5148,8 @@ impl Input {
                     let idx = index_under(page, rt, res, rects, measure, node, t.at);
                     if self.follows_text_press(rt, node, &t) {
                         let (lo, hi) = word_at(input_text(page, rt, node), idx);
-                        self.anchor = (lo != hi).then_some(lo);
+                        self.anchor = (lo != hi).then_some(Anchor { at: lo, has_handles: t.id != MOUSE_ID });
                         self.caret = hi;
-                        self.touch_sel = t.id != MOUSE_ID;
                     } else {
                         self.caret = idx;
                         self.anchor = None;
@@ -5351,7 +5362,7 @@ impl Input {
                         let hi_end = self.drag_handle == Some(true);
                         let text: &str = input_text(page, rt, p.node);
                         let (fixed, moved) = if hi_end { (lo, idx.max(letter_after(text, lo))) } else { (hi, idx.min(whole_letter(text, hi - 1))) };
-                        self.anchor = Some(fixed);
+                        self.anchor = Some(Anchor { at: fixed, has_handles: true });
                         self.caret = moved;
                         self.publish(rt, p.node);
                         rt.dirty = true;
@@ -5362,15 +5373,9 @@ impl Input {
                     // FINGER pans the Scroll instead — its selection
                     // door is the long-press (step 3). A drag-born
                     // selection shows no handles.
-                    self.touch_sel = false;
-                    let idx = index_under(page, rt, res, rects, measure, p.node, t.at);
-                    if self.anchor.is_none() {
-                        self.anchor = Some(self.caret);
-                    }
-                    self.caret = idx;
-                    if self.anchor == Some(idx) {
-                        self.anchor = None;
-                    }
+                    let from: usize = self.anchor.map_or(self.caret, |anchor| anchor.at);
+                    self.caret = index_under(page, rt, res, rects, measure, p.node, t.at);
+                    self.anchor = (from != self.caret).then_some(Anchor { at: from, has_handles: false });
                     self.publish(rt, p.node);
                     rt.dirty = true;
                 } else if p.kind == Kind::Document && !p.panning && self.selecting == Some(p.id) {
@@ -5747,9 +5752,8 @@ impl Input {
             self.hold += dt;
             if before < LONG_PRESS_S && self.hold >= LONG_PRESS_S {
                 let (lo, hi) = word_at(input_text(page, rt, p.node), self.press_index);
-                self.anchor = (lo != hi).then_some(lo);
+                self.anchor = (lo != hi).then_some(Anchor { at: lo, has_handles: true });
                 self.caret = hi;
-                self.touch_sel = true;
                 self.publish(rt, p.node);
                 rt.edit_bar = Some(p.node);
                 rt.dirty = true;

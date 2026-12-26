@@ -206,7 +206,7 @@ impl FindBar {
         self.look_again(host, doc);
         if self.search.as_mut().is_some_and(|search| std::mem::take(&mut search.is_focus_due)) {
             host.focus(self.names.text);
-            host.ui.input.select_all(&host.ui.page, &mut host.ui.runtime);
+            host.ui.select_all();
         }
     }
 
