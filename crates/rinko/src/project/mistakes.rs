@@ -23,7 +23,7 @@ use super::failed::Failed;
 use super::files::{Absent, Files};
 use super::libraries::Lack;
 use super::sources::parsed;
-use crate::refusal::{self, Refusal, caught, lacks_trait, other_argument_count};
+use crate::refusal::{self, Refusal, caught, cut, lacks_trait, other_argument_count};
 use crate::steps::Gap;
 use crate::world::{start_of, start_of_item};
 use names::{Lost, Names};
@@ -270,12 +270,15 @@ fn in_our_words(from: &Diagnostic) -> Option<String> {
     if let Some(sign) = without_start(&from.message).strip_prefix("expected ").and_then(sign_of) {
         return Some(format!("expected `{sign}`"));
     }
+    if from.message == "Expand exceed limit" {
+        return Some("this macro writes more than a program can have".to_string());
+    }
     let mut numbers = from.message.split(|one: char| !one.is_ascii_digit()).filter_map(|number| number.parse::<usize>().ok());
     match from.code.as_str() {
         "E0057" | "E0061" => Some(other_argument_count(numbers.next()?, numbers.next()?)),
         "E0277" => Some(lacks_trait(from.message.split('`').nth(1)?)),
         "E0282" => Some(match from.message.split('`').nth(1) {
-            Some(ty) => format!("type annotations needed for `{}`", ty.replace("{unknown}", "_")),
+            Some(ty) => format!("type annotations needed for `{}`", cut(&ty.replace("{unknown}", "_"))),
             None => "type annotations needed".to_string(),
         }),
         _ => None,
@@ -319,11 +322,20 @@ fn with_word(db: &RootDatabase, from: &Diagnostic) -> String {
         let list: Vec<&str> = list.lines().map(|line| line.trim_start_matches("- ")).filter(|line| !line.is_empty()).collect();
         return format!("{what} {}", list.join(", "));
     }
-    let message: &str = without_start(&from.message);
+    let message: String = with_cut_types(without_start(&from.message));
     match text.get(from.range.range.start().into()..from.range.range.end().into()) {
         Some(word) if !message.contains('`') && !word.trim().is_empty() && word.len() <= LONGEST && !word.contains('\n') => format!("{message}: `{word}`"),
-        _ => message.to_string(),
+        _ => message,
     }
+}
+
+/// rust-analyzer writes a type out, however many others it names.
+fn with_cut_types(message: &str) -> String {
+    if let Some((wanted, found)) = message.strip_prefix("expected ").and_then(|types| types.split_once(", found ")) {
+        return format!("expected {}, found {}", cut(wanted), cut(found));
+    }
+    let parts = message.split('`').enumerate().map(|(at, part)| if at % 2 == 1 { cut(part) } else { part.to_string() });
+    parts.collect::<Vec<String>>().join("`")
 }
 
 pub fn line_and_column(db: &RootDatabase, file: FileId, at: u32) -> (u32, u32) {

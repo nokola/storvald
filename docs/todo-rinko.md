@@ -1289,9 +1289,20 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     mistake.
   - Left: all library bodies (`RINKO_SWEEP`) with a list and parts (w2,
     `target/w2/STATE.md`).
+    BUILT 2026-12-25: `scripts/library-bodies.py`, on Windows, 6 minutes on this PC. Its
+    list has 736 lines: 490 functions refused, 243 where a panic leaves a value behind, 3
+    wrong. Next: the refused ones by cause, those that rust-analyzer reads wrong first.
   - A MISTAKE THAT RINKO NEVER ENDS WITH, found 2026-12-25 (w2): `x = (y, y); y = (x, x);`
     with `x` and `y` of unknown types, a type that holds itself twice. In work (w2),
     before the library bodies, because someone who is typing can meet it.
+    FIXED in part 2026-12-25 (`world/endless.rs`): a function, struct or constant with a
+    larger type each time, and a macro that doubles what it is given, are told at once.
+    The example itself needs the fork's 0.373.3, where a goal of the trait solver with over
+    1000 unknown types is refused. rustc 1.101 does not end with it either. Of 33 such
+    programs 9 have no end with 0.373.2, 2 with 0.373.3, where the app itself loops.
+    DECIDED by Claude: 0.7.2 goes out with 0.373.2. 0.373.3 comes after it and takes in
+    what else waits for a version: `recursion_limit` as a number that Rinko sets, and
+    implementations in a constant with a name. In work (w2).
   - The crates on Linux, whole run of 2026-12-25 with 0.373.2: of some 14,000 tests eight
     more than the list had don't pass. Seven have a line with its reason now. The eighth
     was new that day: `serde_json` makes modules of a folder's files with a macro
@@ -1310,6 +1321,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     when something else fails, and when something of the list passes.
   - The user's blog post on how Rinko is tested says that GitHub does this. Tell the
     user when it is true.
+    TOLD 2026-12-25: the weekly run is green, rustc's programs and the crates' tests, at
+    `55e624c5`. The post's words are the user's to change.
   - The post (`website/blog/rinko`) went live 2026-12-25 with two sentences ahead of
     the code: "Every push runs all this" (true once this item is done, as "once a
     week"), and `rand` under "bugs, now fixed" (true with the fork's 0.373.1).

@@ -106,7 +106,8 @@ fn add_scopes<'db>(db: &'db RootDatabase, map: &DefMap, before: &str, found: &mu
                 ModuleDefId::ConstId(id) => add(db, AssocItemId::from(id), before, found),
                 ModuleDefId::StaticId(id) => {
                     let name: String = format!("{before}{}", StaticSignature::of(db, id).name.as_str());
-                    found.push(Body { name, key: BodyKey::Static(id) });
+                    // One of an `extern` block has no value here.
+                    found.extend(Some(Body { name, key: BodyKey::Static(id) }).filter(|body| has_body(db, body_id(body.key))));
                 }
                 ModuleDefId::TraitId(id) => {
                     let name: String = format!("{before}{}::", TraitSignature::of(db, id).name.as_str());

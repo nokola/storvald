@@ -158,25 +158,19 @@ crate:
 
 ### How do I check a new rust-analyzer or a new Rust in Rinko?
 
-Rinko reads code with rust-analyzer. Where rust-analyzer finds a mistake in a
-crate that rustc compiled, it reads that crate wrong, and Rinko refuses the
-function. List them all, in Storvald's crates and in `core`, `alloc` and `std`:
-
-`RINKO_SWEEP="crates/storvald;target/sweep" cargo test --release -p rinko --test build sweep -- --ignored --nocapture`
-
-Each line that says "rust-analyzer reads this wrong" is one to fix in our fork.
-
-Two more checks compare Rinko with rustc. GitHub runs them once a week:
+Three checks compare Rinko with rustc. GitHub runs them once a week:
 
 - `python3 scripts/rustc-tests.py`: rustc's own small programs, about 2500
 - `python3 scripts/crates-tests.py`: the tests of 71 crates from crates.io. For one
   of them: `python3 scripts/crates-tests.py regex`
+- `python3 scripts/library-bodies.py`: whether Rinko can read all code of the crates
+  that Storvald uses, and of Rust's library. Where its list says "rust-analyzer reads
+  this wrong", the fault is in our fork
 
-What does not pass today is in `crates/rinko/tests/rustc_not_passing.txt` and
-`crates_not_passing.txt`. A run is red when such a list is not true any more: fix
-the fault, or change the list with `--write`.
+What does not pass today is in `crates/rinko/tests/*_not_passing.txt`. A run is red when
+such a list is not true any more: fix the fault, or change the list with `--write`.
 
-A third one saves Storvald's last 20 commits, file by file, into a Storvald that runs
+Another one saves Storvald's last 20 commits, file by file, into a Storvald that runs
 live. It takes an hour or more, so GitHub runs it once a week too:
 
 `REPLAY_COMMITS=20 cargo test -p storvald --no-default-features --test live -- replay --include-ignored --nocapture`

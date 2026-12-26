@@ -212,6 +212,7 @@ impl<'a, 'db> Shortener<'a, 'db> {
     /// Reads a function's steps, and puts in what its type parameters stand
     /// for.
     fn begin(&self, instance: Instance<'db>) -> Result<Short<'db>, Refusal> {
+        self.world.refuse_endless_type(&instance)?;
         let signature: Signature<'db> = self.world.signature(&instance)?;
         let mut steps: Steps<'db> = match instance.what.body() {
             Some(key) => {

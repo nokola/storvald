@@ -9,6 +9,7 @@ mod allocator;
 mod compiled_statics;
 mod definition;
 mod effects;
+mod endless;
 mod exported;
 mod fill;
 mod futures;

@@ -53,9 +53,13 @@ impl<'db> Spans<'db> {
         self.source_map.macro_calls().any(|(known, _)| known.file_id == file && known.value == AstPtr::new(call))
     }
 
-    /// What each macro in the code wrote.
-    pub fn written_by_macros(&self) -> impl Iterator<Item = HirFileId> {
-        self.source_map.macro_calls().map(|(_, call)| call.into())
+    /// The macros in the code, and those that they call.
+    pub fn macro_calls(&self) -> impl Iterator<Item = MacroCallId> {
+        self.source_map.macro_calls().map(|(_, call)| call)
+    }
+
+    pub fn of_macro(&self, call: MacroCallId) -> Span {
+        self.at(written_at(self.db, call).range.start())
     }
 
     /// `None`: a macro wrote this part, and no person.
@@ -151,7 +155,7 @@ impl<'db> Spans<'db> {
         if let Some(known) = self.macros.get(&maker) {
             return *known;
         }
-        let span: Span = self.at(written_at(self.db, maker).range.start());
+        let span: Span = self.of_macro(maker);
         self.macros.insert(maker, span);
         span
     }

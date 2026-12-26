@@ -1,5 +1,6 @@
 """What does not pass today, in a file: a line for each, with its name, what becomes
-of it and why, and a tab between. Used by `rustc-tests.py` and `crates-tests.py`.
+of it and why, and a tab between. Used by `rustc-tests.py`,
+`crates-tests.py` and `library-bodies.py`.
 
 `failed`: {name: (what became of it, why)}. `tried`: says of a name whether this run
 was to run it.

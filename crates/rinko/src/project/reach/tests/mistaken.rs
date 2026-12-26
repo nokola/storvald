@@ -1,6 +1,8 @@
 //! Mistakes that a person makes while they write.
 
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use super::{Edited, MistakeKind, Options, Project, Update, folder_with};
 
@@ -112,6 +114,7 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
     ("a new function with a type that is not there", "kept(), row.area()", "{ fn one() -> usize { let all: Vec<Rwo> = Vec::new(); all.len() } one() }, row.area()", &["25:94 no such type in this scope: `Rwo`"]),
     ("a new type with a field of a type that is not there", "kept(), row.area()", "{ struct Tree { next: Option<Rwo> } fn one(_: Tree) {} one(Tree { next: None }); 1 }, row.area()", &["25:88 no such type in this scope: `Rwo`"]),
     ("a macro with something else in it", "{ of + more }", "{ println!(\"a\" \"b\"); of + more }", &["11:39 expected `)`"]),
+    ("a macro without a rule for what it is given", "fn main() {", "macro_rules! one { (a) => { 1 } }\nfn main() {\n    let _one = one!(b);", &["23:21 unexpected token in input: `b`"]),
     ("a macro that is not there, in what another is given", "{ of + more }", "{ assert!({ prinln!(\"a\"); true }); of + more }", &["11:49 unresolved macro `prinln!`"]),
     ("a macro that is not there, for its value", "{ of + more }", "{ formt!(\"a\").len() as u32 + of + more }", &["11:39 unresolved macro `formt!`"]),
     ("a match of another type", "Kind::Low => 0,", "0 => 0,", &["16:43 expected Kind, found i32: `0`"]),
@@ -120,13 +123,42 @@ const MISTAKES: &[(&str, &str, &str, &[&str])] = &[
     ("an Rc for another thread", "kept(), row.area()", "{ let one = std::rc::Rc::new(1); std::thread::spawn(move || *one).join().unwrap() }, row.area()", &["25:92 `Rc<i32>` doesn't implement `Send`"]),
 ];
 
-#[test]
-fn a_change_with_a_mistake_waits_and_says_why() {
-    let folder: PathBuf = folder_with("reach-mistaken", PROGRAM);
+/// As `MISTAKES`: what rustc ends at a limit, or never.
+const ENDLESS: &[(&str, &str, &str, &[&str])] = &[
+    (
+        "a function that calls itself with a larger type",
+        "fn main() {",
+        "fn grow<T>(of: T, by: u32) { if by > 0 { grow(Some(of), by - 1) } }\nfn main() {\n    grow(1, std::env::args().count() as u32);",
+        &["21:1 a type that gets larger without end: `Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Opt…`"],
+    ),
+    (
+        "a function that calls itself with a type of twice the size",
+        "fn main() {",
+        "fn grow<T: Copy>(of: T, by: u32) { if by > 0 { grow((of, of), by - 1) } }\nfn main() {\n    grow(1, std::env::args().count() as u32);",
+        &["21:1 a type that gets larger without end: `((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32…`"],
+    ),
+    (
+        "a type with a larger one of its own kind in it",
+        "fn main() {",
+        "struct Grows<T>(T, Option<Box<Grows<(T, T)>>>);\nfn main() {\n    let one = Grows(1, None); println!(\"{}\", one.0);",
+        &["22:1 a type that gets larger without end: `Option<Box<Grows<(((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32,…`"],
+    ),
+    (
+        "a constant that is made of the one of a larger type",
+        "fn main() {",
+        "trait Deep { const AT: usize; }\nimpl<T> Deep for T { const AT: usize = <(T, T) as Deep>::AT + 1; }\nfn main() {\n    println!(\"{}\", <u8 as Deep>::AT);",
+        &["22:22 a type that gets larger without end: `((((((((((((((((((((u8, u8), (u8, u8)), ((u8, u8), (u8, u8))), (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))), ((((u8, u8), (u8, u8)), ((u8, u8), (u8, …`"],
+    ),
+    ("a macro that calls itself with twice as much", "fn main() {", "macro_rules! more { ($($t:tt)*) => { more!($($t)* $($t)*) } }\nfn main() {\n    more!(a);", &["23:5 this macro writes more than a program can have"]),
+];
+
+/// Returns what was told otherwise than `mistakes` says.
+fn told_otherwise(folder_name: &str, mistakes: &[(&str, &str, &str, &[&str])]) -> Vec<String> {
+    let folder: PathBuf = folder_with(folder_name, PROGRAM);
     let mut edited = Edited::open(&folder);
     let path: PathBuf = edited.texts.iter().find(|(path, _)| path.ends_with("main.rs")).unwrap().0.clone();
     let mut wrong: Vec<String> = Vec::new();
-    for (what, old, new, told) in MISTAKES {
+    for (what, old, new, told) in mistakes {
         assert_eq!(PROGRAM.matches(old).count(), 1, "{what}: {old}");
         let update: Update = edited.set(&[(path.clone(), PROGRAM.replace(old, new))]);
         let found: Vec<String> = update.mistakes.iter().map(|one| format!("{}:{} {}", one.line, one.column, one.text)).collect();
@@ -138,6 +170,22 @@ fn a_change_with_a_mistake_waits_and_says_why() {
         assert!(fixed.mistakes.is_empty(), "{what}: {:?}", fixed.mistakes);
     }
     std::fs::remove_dir_all(&folder).unwrap();
+    wrong
+}
+
+#[test]
+fn a_change_with_a_mistake_waits_and_says_why() {
+    let wrong: Vec<String> = told_otherwise("reach-mistaken", MISTAKES);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Red when a limit is missing: then Rinko works at one of them until its memory is full.
+#[test]
+fn a_mistake_without_end_is_told_soon() {
+    let (tell, told) = mpsc::channel();
+    std::thread::spawn(move || tell.send(told_otherwise("reach-endless", ENDLESS)));
+    // Ten seconds on a PC with nothing else to do, and over a minute beside all tests.
+    let wrong: Vec<String> = told.recv_timeout(Duration::from_secs(240)).expect("Rinko comes to an end with each of them");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

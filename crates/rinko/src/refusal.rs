@@ -68,6 +68,14 @@ pub fn no_file(path: &Path) -> String {
     format!("there is no file `{}`", path.display())
 }
 
+/// The start of a type's or a function's name, as long as a person reads.
+///
+/// Needed because a mistake can be about a type that names thousands of others.
+pub fn cut(name: &str) -> String {
+    const LONGEST: usize = 150;
+    name.char_indices().nth(LONGEST).map_or_else(|| name.to_string(), |(end, _)| format!("{}…", &name[..end]))
+}
+
 /// How many arguments a function takes, and how many it got.
 pub fn other_argument_count(takes: usize, given: usize) -> String {
     let (many, were): (&str, &str) = (if takes == 1 { "" } else { "s" }, if given == 1 { "was" } else { "were" });
@@ -90,7 +98,7 @@ pub fn lacks_trait(wanted: &str) -> String {
     let is = |text: &str, name: &str| text.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('<'));
     if is(of, "FromResidual") {
         return match is(ty, "Result") || is(ty, "Option") {
-            true => format!("`?` gives something else here than this function returns: `{ty}`"),
+            true => format!("`?` gives something else here than this function returns: `{}`", cut(ty)),
             false => "`?` works only in a function that returns `Result` or `Option`".to_string(),
         };
     }
@@ -104,7 +112,7 @@ pub fn lacks_trait(wanted: &str) -> String {
     while let Some(to) = ty.strip_prefix('&').filter(|_| matches!(of, "Debug" | "Display")) {
         ty = to.strip_prefix("mut ").unwrap_or(to);
     }
-    format!("`{ty}` doesn't implement `{of}`")
+    format!("`{}` doesn't implement `{}`", cut(ty), cut(of))
 }
 
 impl fmt::Display for Refusal {
@@ -181,6 +189,7 @@ fn what_is_wrong_is_said_as_rustc_does() {
     assert_eq!(other_argument_count(1, 0), "this function takes 1 argument, but 0 were given");
     assert_eq!(other_argument_count(0, 1), "this function takes 0 arguments, but 1 was given");
     assert_eq!(lacks_trait("Moon: Debug"), "`Moon` doesn't implement `Debug`");
+    assert_eq!(lacks_trait(&format!("{}: Debug", "€".repeat(200))), format!("`{}…` doesn't implement `Debug`", "€".repeat(150)));
     assert_eq!(lacks_trait("&&mut Moon: Debug"), "`Moon` doesn't implement `Debug`");
     assert_eq!(lacks_trait("&Moon: Iterator"), "`&Moon` doesn't implement `Iterator`");
     assert_eq!(lacks_trait("fn area(&Row, u32) -> u32: Fn<(&Row,)>"), "`area` is used as a function with other parameters than it has");

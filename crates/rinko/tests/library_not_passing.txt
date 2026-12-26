@@ -1,0 +1,737 @@
+# What Rinko does not read right in the crates that Storvald uses, on Windows: `scripts/library-bodies.py`.
+autocfg::mangle{closure}	refused	rust-analyzer reads this wrong: a pattern is missing here, autocfg, line 550
+aws_lc_rs::RandomizedNonceKey::seal_in_place_append_tag	left behind	_4 (nonce): a panic leaves it behind
+aws_lc_rs::RandomizedNonceKey::seal_in_place_separate_tag	left behind	_4 (nonce): a panic leaves it behind
+bytemuck_derive::derive_marker_trait_inner	left behind	_119 (implies_trait): a panic leaves it behind
+bytemuck_derive::generate_assert_no_padding	left behind	_39 (size_sum): a panic leaves it behind
+bytemuck_derive::generate_checked_bit_pattern_enum_without_fields	left behind	_22 (check): a panic leaves it behind
+cc::ActiveJobServer::acquire{closure}	left behind	_3: a panic leaves it behind
+cc::ActiveJobTokenServer::acquire{closure}	left behind	_3: a panic leaves it behind
+cc::Build::get_base_archiver_variant	left behind	_29 (tool): a panic leaves it behind
+cc::Build::is_flag_supported_inner	left behind	_61 (compiler): a panic leaves it behind
+cc::Build::msvc_macro_assembler	left behind	_26: a panic leaves it behind
+cc::run_commands_in_parallel{closure}	left behind	_21: a panic leaves it behind
+codespan_reporting::RichDiagnostic::render	left behind	_273 (labeled_file): a panic leaves it behind
+concurrent_queue::full_fence	refused	Rinko can't run inline assembly
+core::AsyncDrop::drop{closure}	refused	rust-analyzer reads this wrong: something is missing here, core, line 30
+core::IntoBounds::intersect	left behind	_9 (start): a panic leaves it behind
+core::__cpuid_count	refused	Rinko can't run inline assembly
+core::__readeflags	refused	Rinko can't run inline assembly
+core::__writeeflags	refused	Rinko can't run inline assembly
+core::_bittest	refused	Rinko can't run inline assembly
+core::_bittest64	refused	Rinko can't run inline assembly
+core::_bittestandcomplement	refused	Rinko can't run inline assembly
+core::_bittestandcomplement64	refused	Rinko can't run inline assembly
+core::_bittestandreset	refused	Rinko can't run inline assembly
+core::_bittestandreset64	refused	Rinko can't run inline assembly
+core::_bittestandset	refused	Rinko can't run inline assembly
+core::_bittestandset64	refused	Rinko can't run inline assembly
+core::_mm256_stream_load_si256	refused	Rinko can't run inline assembly
+core::_mm256_stream_pd	refused	Rinko can't run inline assembly
+core::_mm256_stream_ps	refused	Rinko can't run inline assembly
+core::_mm256_stream_si256	refused	Rinko can't run inline assembly
+core::_mm512_stream_load_si512	refused	Rinko can't run inline assembly
+core::_mm512_stream_pd	refused	Rinko can't run inline assembly
+core::_mm512_stream_ps	refused	Rinko can't run inline assembly
+core::_mm512_stream_si512	refused	Rinko can't run inline assembly
+core::_mm_mask_load_sd	refused	Rinko can't run inline assembly
+core::_mm_mask_load_sh	refused	Rinko can't run inline assembly
+core::_mm_mask_load_ss	refused	Rinko can't run inline assembly
+core::_mm_mask_store_sd	refused	Rinko can't run inline assembly
+core::_mm_mask_store_sh	refused	Rinko can't run inline assembly
+core::_mm_mask_store_ss	refused	Rinko can't run inline assembly
+core::_mm_maskz_load_sd	refused	Rinko can't run inline assembly
+core::_mm_maskz_load_sh	refused	Rinko can't run inline assembly
+core::_mm_maskz_load_ss	refused	Rinko can't run inline assembly
+core::_mm_stream_load_si128	refused	Rinko can't run inline assembly
+core::_mm_stream_pd	refused	Rinko can't run inline assembly
+core::_mm_stream_ps	refused	Rinko can't run inline assembly
+core::_mm_stream_sd	refused	Rinko can't run inline assembly
+core::_mm_stream_si128	refused	Rinko can't run inline assembly
+core::_mm_stream_si32	refused	Rinko can't run inline assembly
+core::_mm_stream_si64	refused	Rinko can't run inline assembly
+core::_mm_stream_ss	refused	Rinko can't run inline assembly
+cpal::Device::ensure_future_audio_client	left behind	_22 (audio_client): a panic leaves it behind
+cpal::activate_audio_interface_sync	refused	Rinko can't run `impl ::core::convert::From<CompletionHandler:: < > > for ::windows_core::IUnknown` inside of a function
+cranelift_codegen::ABIArg::reg	left behind	_5: a panic leaves it behind
+cranelift_codegen::ABIArg::stack	left behind	_5: a panic leaves it behind
+cranelift_codegen::BlockLoweringOrder::group_loops	left behind	_89 (stack): a panic leaves it behind
+cranelift_codegen::InstDataEtorIter::new	left behind	_40: a panic leaves it behind
+cranelift_codegen::ScopedHashMap::with_capacity	left behind	_3: a panic leaves it behind
+cranelift_codegen::X64ABIMachineSpec::gen_memcpy	left behind	_40: a panic leaves it behind
+cranelift_codegen::compile	left behind	_30 (vcode): a panic leaves it behind
+derive_where::PartialEq::build_signature	left behind	_6 (body): a panic leaves it behind
+derive_where::build_discriminant_order	left behind	_28 (discriminant): a panic leaves it behind
+derive_where::build_ord_signature	left behind	_336 (body_else): a panic leaves it behind
+fst::StartsWith::accept	left behind	_4: a panic leaves it behind
+fst::StartsWith::start	left behind	_2: a panic leaves it behind
+gpu_allocator::MemoryBlock::new	left behind	_6 (heap): a panic leaves it behind
+icu_locale_core::ShortBoxSlice::remove	left behind	_26: a panic leaves it behind
+icu_locale_fallback::LocaleFallbackerBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_locale_fallback, line 220
+icu_normalizer::CanonicalCombiningClassMapBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 553
+icu_normalizer::CanonicalCompositionBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 70
+icu_normalizer::CanonicalDecompositionBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 215
+icu_normalizer::CanonicalDecompositionBorrowed::new::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 222
+icu_normalizer::ComposingNormalizerBorrowed::new_nfc	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2446
+icu_normalizer::ComposingNormalizerBorrowed::new_nfkc	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2459
+icu_normalizer::ComposingNormalizerBorrowed::new_uts46	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 2472
+icu_normalizer::DecomposingNormalizerBorrowed::new_nfd	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1679
+icu_normalizer::DecomposingNormalizerBorrowed::new_nfd::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1686
+icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1706
+icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1730
+icu_normalizer::DecomposingNormalizerBorrowed::new_uts46_decomposed	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1757
+icu_normalizer::DecomposingNormalizerBorrowed::new_uts46_decomposed::_	refused	rust-analyzer reads this wrong: a type error, icu_normalizer, line 1776
+icu_properties::Alnum::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1567
+icu_properties::Alphabetic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1578
+icu_properties::AsciiHexDigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1544
+icu_properties::BasicEmoji::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2942
+icu_properties::BidiClass::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
+icu_properties::BidiClass::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
+icu_properties::BidiClass::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 835
+icu_properties::BidiControl::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1602
+icu_properties::BidiMirrored::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1625
+icu_properties::BidiMirroringGlyph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 27
+icu_properties::Blank::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1649
+icu_properties::Block::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
+icu_properties::Block::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
+icu_properties::Block::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 843
+icu_properties::CanonicalCombiningClass::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 929
+icu_properties::CaseIgnorable::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1681
+icu_properties::CaseSensitive::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2695
+icu_properties::Cased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1659
+icu_properties::ChangesWhenCasefolded::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1715
+icu_properties::ChangesWhenCasemapped::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1737
+icu_properties::ChangesWhenLowercased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1769
+icu_properties::ChangesWhenNfkcCasefolded::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1747
+icu_properties::ChangesWhenTitlecased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1791
+icu_properties::ChangesWhenUppercased::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1813
+icu_properties::Dash::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1835
+icu_properties::DefaultIgnorableCodePoint::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1884
+icu_properties::Deprecated::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1859
+icu_properties::Diacritic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1911
+icu_properties::EastAsianWidth::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
+icu_properties::EastAsianWidth::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
+icu_properties::EastAsianWidth::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 889
+icu_properties::Emoji::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2002
+icu_properties::EmojiComponent::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1955
+icu_properties::EmojiModifier::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1980
+icu_properties::EmojiModifierBase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1933
+icu_properties::EmojiPresentation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2024
+icu_properties::ExtendedPictographic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2070
+icu_properties::Extender::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2046
+icu_properties::FullCompositionExclusion::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 1703
+icu_properties::GeneralCategory::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
+icu_properties::GeneralCategory::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
+icu_properties::GeneralCategory::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 859
+icu_properties::GeneralCategoryGroup::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 867
+icu_properties::Graph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2093
+icu_properties::GraphemeBase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2105
+icu_properties::GraphemeClusterBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
+icu_properties::GraphemeClusterBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
+icu_properties::GraphemeClusterBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 905
+icu_properties::GraphemeExtend::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2131
+icu_properties::GraphemeLink::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2157
+icu_properties::HangulSyllableType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
+icu_properties::HangulSyllableType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
+icu_properties::HangulSyllableType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 881
+icu_properties::HexDigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2169
+icu_properties::Hyphen::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2195
+icu_properties::IdCompatMathContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2207
+icu_properties::IdCompatMathStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2216
+icu_properties::IdContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2225
+icu_properties::IdStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2277
+icu_properties::Ideographic::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2255
+icu_properties::IdsBinaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2306
+icu_properties::IdsTrinaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2327
+icu_properties::IdsUnaryOperator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2351
+icu_properties::IndicConjunctBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
+icu_properties::IndicConjunctBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
+icu_properties::IndicConjunctBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 947
+icu_properties::IndicSyllabicCategory::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
+icu_properties::IndicSyllabicCategory::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
+icu_properties::IndicSyllabicCategory::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 939
+icu_properties::JoinControl::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2360
+icu_properties::JoiningGroup::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
+icu_properties::JoiningGroup::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
+icu_properties::JoiningGroup::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 955
+icu_properties::JoiningType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
+icu_properties::JoiningType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
+icu_properties::JoiningType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 963
+icu_properties::LineBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 945
+icu_properties::LineBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 897
+icu_properties::LineBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 897
+icu_properties::LogicalOrderException::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2383
+icu_properties::Lowercase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2404
+icu_properties::Math::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2425
+icu_properties::ModifierCombiningMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2450
+icu_properties::NfcInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2481
+icu_properties::NfdInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2491
+icu_properties::NfkcInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2501
+icu_properties::NfkdInert::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2511
+icu_properties::NoncharacterCodePoint::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2459
+icu_properties::NumericType::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
+icu_properties::NumericType::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
+icu_properties::NumericType::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 851
+icu_properties::PatternSyntax::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2521
+icu_properties::PatternWhiteSpace::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2547
+icu_properties::PrependedConcatenationMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2574
+icu_properties::Print::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2584
+icu_properties::QuotationMark::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2595
+icu_properties::Radical::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2617
+icu_properties::RegionalIndicator::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2638
+icu_properties::Script::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
+icu_properties::Script::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
+icu_properties::Script::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 873
+icu_properties::ScriptWithExtensionsBorrowed::new	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 685
+icu_properties::SegmentStarter::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2684
+icu_properties::SentenceBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
+icu_properties::SentenceBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
+icu_properties::SentenceBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 921
+icu_properties::SentenceTerminal::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2706
+icu_properties::SoftDotted::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2660
+icu_properties::TerminalPunctuation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2730
+icu_properties::UnifiedIdeograph::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2754
+icu_properties::Uppercase::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2776
+icu_properties::VariationSelector::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2797
+icu_properties::VerticalOrientation::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
+icu_properties::VerticalOrientation::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
+icu_properties::VerticalOrientation::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 971
+icu_properties::WhiteSpace::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2821
+icu_properties::WordBreak::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
+icu_properties::WordBreak::SINGLETON_LONG	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
+icu_properties::WordBreak::SINGLETON_SHORT	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 913
+icu_properties::Xdigit::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2845
+icu_properties::XidContinue::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2856
+icu_properties::XidStart::SINGLETON	refused	rust-analyzer reads this wrong: a type error, icu_properties, line 2884
+icu_segmenter::ComplexPayloadsBorrowed::with_japanese_dictionary	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterDictionaryAutoV2>`, icu_segmenter, line 243
+icu_segmenter::ComplexPayloadsBorrowed::with_southeast_asian_dictionaries	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterDictionaryExtendedV2>`, icu_segmenter, line 254
+icu_segmenter::GraphemeClusterSegmenter::new	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 189
+icu_segmenter::LineSegmenter::new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 452
+icu_segmenter::SentenceSegmenter::new	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 213
+icu_segmenter::SentenceSegmenter::try_new	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakSentenceV1>`, icu_segmenter, line 236
+icu_segmenter::WordSegmenter::new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: a type error, icu_segmenter, line 487
+icu_segmenter::WordSegmenter::try_new_dictionary	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakWordV1>`, icu_segmenter, line 465
+icu_segmenter::WordSegmenter::try_new_for_non_complex_scripts	refused	rust-analyzer reads this wrong: `Baked` doesn't implement `DataProvider<SegmenterBreakWordV1>`, icu_segmenter, line 510
+ignore::Ignore::add_child_path_with_found_ignore_files	left behind	_41 (custom_ig_matcher): a panic leaves it behind
+ignore::create_gitignore	left behind	_29 (gi): a panic leaves it behind
+itertools::GroupingMap::minmax_by{closure}	left behind	_5: a panic leaves it behind
+itertools::KMergeBy::next	left behind	_7 (result): a panic leaves it behind
+khronos_api::WEBGL_EXT_XML	refused	rust-analyzer reads this wrong: a type that can't be worked out, khronos_api, line 1
+kira::StreamManager::start_stream	left behind	_5 (renderer): a panic leaves it behind
+libm::fma_with_fma	refused	Rinko can't run inline assembly
+libm::fma_with_fma4	refused	Rinko can't run inline assembly
+libm::fmaf_with_fma	refused	Rinko can't run inline assembly
+libm::fmaf_with_fma4	refused	Rinko can't run inline assembly
+libm::sqrt	refused	Rinko can't run inline assembly
+libm::sqrtf	refused	Rinko can't run inline assembly
+macro_rules_attribute_proc_macro::CollectVec::vec	refused	Rinko can't run `impl CollectVec for T` inside of a function
+macro_rules_attribute_proc_macro::derive	refused	rust-analyzer reads this wrong: a type error, macro_rules_attribute_proc_macro, line 82
+macro_rules_attribute_proc_macro::macro_rules_attribute	refused	rust-analyzer reads this wrong: a type error, macro_rules_attribute_proc_macro, line 14
+macro_rules_attribute_proc_macro::macro_rules_derive	refused	rust-analyzer reads this wrong: a type error, macro_rules_attribute_proc_macro, line 55
+macro_rules_attribute_proc_macro::parse_path_error	refused	rust-analyzer reads this wrong: a type error, macro_rules_attribute_proc_macro, line 191
+notify::PollWatcher::run{closure}	left behind	_27 (scan_res): a panic leaves it behind
+polling::Poller::delete	left behind	_3 (source): a panic leaves it behind
+polling::Poller::modify	left behind	_12 (source): a panic leaves it behind
+polling::Poller::modify_waitable	left behind	_12 (source): a panic leaves it behind
+polling::Poller::remove_waitable	left behind	_3 (source): a panic leaves it behind
+portable_atomic::AtomicI16::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI16::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI32::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI32::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI64::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI64::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI8::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicI8::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicIsize::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicIsize::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU16::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU16::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU32::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU32::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU64::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU64::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU8::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicU8::not	refused	Rinko can't run inline assembly
+portable_atomic::AtomicUsize::neg	refused	Rinko can't run inline assembly
+portable_atomic::AtomicUsize::not	refused	Rinko can't run inline assembly
+portable_atomic::__cpuid	refused	Rinko can't run inline assembly
+portable_atomic::_atomic_load_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::_atomic_load_vmovdqa	refused	Rinko can't run inline assembly
+portable_atomic::_atomic_store_vmovdqa	refused	Rinko can't run inline assembly
+portable_atomic::atomic_add_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_and_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_max_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_min_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_nand_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_neg_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_not_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_or_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_sub_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_swap_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_umax_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_umin_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::atomic_xor_cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::cmpxchg16b	refused	Rinko can't run inline assembly
+portable_atomic::fence	refused	Rinko can't run inline assembly
+ra_ap_cfg::CfgExpr::parse_from_ast	left behind	_4 (atom): a panic leaves it behind
+ra_ap_cfg::next_cfg_expr	left behind	_2 (name): a panic leaves it behind
+ra_ap_hir::AnyDiagnostic::inference_diagnostic	left behind	_537 (path): a panic leaves it behind
+ra_ap_hir::AnyDiagnostic::path_diagnostic	left behind	_3: a panic leaves it behind
+ra_ap_hir::AnyDiagnostic::ty_diagnostic	left behind	_4: a panic leaves it behind
+ra_ap_hir::DiagnosticsCollector::collect_module	left behind	_4: a panic leaves it behind
+ra_ap_hir::Param::source	left behind	_26: a panic leaves it behind
+ra_ap_hir::SemanticsImpl::descend_into_macros_impl	left behind	_75: a panic leaves it behind
+ra_ap_hir::SemanticsImpl::descend_into_macros_impl{closure}	left behind	_111: a panic leaves it behind
+ra_ap_hir::SourceAnalyzer::resolve_await_to_poll	left behind	_26: a panic leaves it behind
+ra_ap_hir::SourceToDefCtx::container_to_def	left behind	_208: a panic leaves it behind
+ra_ap_hir::macro_call_to_macro_id	left behind	_42 (node): a panic leaves it behind
+ra_ap_hir::path_generics_source_to_ast	left behind	_3: a panic leaves it behind
+ra_ap_hir_def::AttrFlags::derive_info::_::derive_info_Configuration_::execute::inner_{closure}	left behind	_33 (helpers): a panic leaves it behind
+ra_ap_hir_def::DefCollector::resolve_import	left behind	_5: a panic leaves it behind
+ra_ap_hir_def::ExprCollector::collect_format_args	left behind	_20: a panic leaves it behind
+ra_ap_hir_def::ExprCollector::collect_format_args{closure}	left behind	_8: a panic leaves it behind
+ra_ap_hir_def::ExprCollector::collect_pat	left behind	_4 (pattern): a panic leaves it behind
+ra_ap_hir_def::ExprCollector::lower_generic_args_from_fn_path	left behind	_36 (bindings): a panic leaves it behind
+ra_ap_hir_def::ExprCollector::lower_generic_args{closure}	left behind	_20 (bounds): a panic leaves it behind
+ra_ap_hir_def::ExprCollector::lower_inline_asm	left behind	_75: a panic leaves it behind
+ra_ap_hir_def::ExprCollector::lower_type_ref	left behind	_97 (params): a panic leaves it behind
+ra_ap_hir_def::ExprCollector::lower_type_ref{closure}	left behind	_9 (name): a panic leaves it behind
+ra_ap_hir_def::ExprCollector::maybe_collect_expr	left behind	_343 (name): a panic leaves it behind
+ra_ap_hir_def::_::AdtId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 737
+ra_ap_hir_def::_::AdtId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 737
+ra_ap_hir_def::_::AssocItemId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 899
+ra_ap_hir_def::_::AssocItemId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 899
+ra_ap_hir_def::_::AttrDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1095
+ra_ap_hir_def::_::AttrDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1095
+ra_ap_hir_def::_::CallableDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1068
+ra_ap_hir_def::_::CallableDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1068
+ra_ap_hir_def::_::DefWithBodyId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 868
+ra_ap_hir_def::_::DefWithBodyId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 868
+ra_ap_hir_def::_::GenericDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 921
+ra_ap_hir_def::_::GenericDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 921
+ra_ap_hir_def::_::ItemContainerId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 728
+ra_ap_hir_def::_::ItemContainerId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 728
+ra_ap_hir_def::_::MacroId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 746
+ra_ap_hir_def::_::MacroId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 746
+ra_ap_hir_def::_::VariantId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1134
+ra_ap_hir_def::_::VariantId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_def, line 1134
+ra_ap_hir_def::_::crate_local_def_map_Configuration_::execute::inner_	left behind	_6: a panic leaves it behind
+ra_ap_hir_def::_::file_item_tree_query_Configuration_::execute::inner_	left behind	_54 (item_tree): a panic leaves it behind
+ra_ap_hir_def::lower_function	left behind	_95: a panic leaves it behind
+ra_ap_hir_def::lower_path	left behind	_197: a panic leaves it behind
+ra_ap_hir_def::macro_call_as_call_id	left behind	_24 (res): a panic leaves it behind
+ra_ap_hir_def::next_doc_expr	left behind	_2 (name): a panic leaves it behind
+ra_ap_hir_expand::ExpansionInfo::map_range_up_once	left behind	_19: a panic leaves it behind
+ra_ap_hir_expand::InFileWrapper::decl_macro_expander::InFileWrapper::decl_macro_expander_	left behind	_59: a panic leaves it behind
+ra_ap_hir_expand::MacroCallId::expand_speculative	left behind	_70 (attr_arg): a panic leaves it behind
+ra_ap_hir_expand::MacroCallId::macro_arg::MacroCallId::macro_arg_	left behind	_29: a panic leaves it behind
+ra_ap_hir_expand::String::to_tokens	left behind	_5: a panic leaves it behind
+ra_ap_hir_expand::VariantShape::from	left behind	_4 (r): a panic leaves it behind
+ra_ap_hir_expand::_::HirFileId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_expand, line 1591
+ra_ap_hir_expand::_::HirFileId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_expand, line 1591
+ra_ap_hir_expand::_::to_tokens	left behind	_5: a panic leaves it behind
+ra_ap_hir_expand::coerce_pointee_expand	left behind	_69: a panic leaves it behind
+ra_ap_hir_expand::coerce_pointee_expand{closure}	left behind	_3: a panic leaves it behind
+ra_ap_hir_expand::compile_error_expand	left behind	_5 (err): a panic leaves it behind
+ra_ap_hir_expand::convert_path	left behind	_87 (name): a panic leaves it behind
+ra_ap_hir_expand::eager_macro_recur	left behind	_134: a panic leaves it behind
+ra_ap_hir_expand::parse_adt_from_syntax	left behind	_81 (where_clause): a panic leaves it behind
+ra_ap_hir_expand::parse_adt_from_syntax{closure}	left behind	_3 (name): a panic leaves it behind
+ra_ap_hir_ide::DeclValidator::validate_enum_variant_fields	left behind	_116 (field): a panic leaves it behind
+ra_ap_hir_ide::DeclValidator::validate_enum_variants	left behind	_113 (variant): a panic leaves it behind
+ra_ap_hir_ide::DeclValidator::validate_struct_fields	left behind	_116 (field): a panic leaves it behind
+ra_ap_hir_ide::DeclValidator::validate_union_fields	left behind	_110 (field): a panic leaves it behind
+ra_ap_hir_ty::Evaluator::exec_intrinsic	left behind	_692: a panic leaves it behind
+ra_ap_hir_ty::InferenceContext::analyze_closure	left behind	_233: a panic leaves it behind
+ra_ap_hir_ty::MethodResolutionContext::method_autoderef_steps{closure}	left behind	_68: a panic leaves it behind
+ra_ap_hir_ty::MethodResolutionContext::probe_op{closure}	left behind	_66: a panic leaves it behind
+ra_ap_hir_ty::PlaceWithOrigin::new_no_projections	left behind	_4: a panic leaves it behind
+ra_ap_hir_ty::SwitchTargets::static_if	left behind	_4: a panic leaves it behind
+ra_ap_hir_ty::_::GeneralConstId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 559
+ra_ap_hir_ty::_::GeneralConstId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 559
+ra_ap_hir_ty::_::InferBodyId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 528
+ra_ap_hir_ty::_::InferBodyId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 528
+ra_ap_hir_ty::_::ItemWithBounds::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 462
+ra_ap_hir_ty::_::ItemWithBounds::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 462
+ra_ap_hir_ty::_::ValueTyDefId::LEAF_TYPE_IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 1603
+ra_ap_hir_ty::_::ValueTyDefId::LEAF_TYPE_IDS::__IDS	refused	rust-analyzer reads this wrong: a type that can't be worked out, ra_ap_hir_ty, line 1603
+ra_ap_hir_ty::render_const_using_debug_impl	left behind	_161: a panic leaves it behind
+ra_ap_ide_db::Definition::name	left behind	_3 (name): a panic leaves it behind
+ra_ap_ide_db::FindUsages::short_associated_function_fast_search::collect_possible_aliases	left behind	_208 (impl_): a panic leaves it behind
+ra_ap_ide_db::filter_candidates_by_after_path{closure}	left behind	_3 (items): a panic leaves it behind
+ra_ap_ide_db::find_loops	left behind	_11 (lbl): a panic leaves it behind
+ra_ap_ide_db::into_comma	left behind	_2 (token): a panic leaves it behind
+ra_ap_ide_db::items_with_name	left behind	_6: a panic leaves it behind
+ra_ap_ide_db::line_index::_::InternedFileId::new	refused	rust-analyzer reads this wrong: `(FileId,)` doesn't implement `HashEqLike<StructKey<'_, T0>>`, ra_ap_ide_db, line 259
+ra_ap_ide_db::parallel_prime_caches	left behind	_99: a panic leaves it behind
+ra_ap_ide_db::path_import_candidate	left behind	_10: a panic leaves it behind
+ra_ap_ide_db::split_prefix	left behind	_24 (suffix): a panic leaves it behind
+ra_ap_ide_diagnostics::assoc_func_fix	left behind	_149 (args): a panic leaves it behind
+ra_ap_ide_diagnostics::build_lints_map{closure}	left behind	_6: a panic leaves it behind
+ra_ap_ide_diagnostics::field_fix	left behind	_45 (suggested_type): a panic leaves it behind
+ra_ap_ide_diagnostics::fixes	left behind	_122 (field_expr): a panic leaves it behind
+ra_ap_ide_diagnostics::invalid_args_range{closure}	left behind	_6: a panic leaves it behind
+ra_ap_ide_diagnostics::lint_groups	left behind	_39: a panic leaves it behind
+ra_ap_ide_diagnostics::make_fixes	left behind	_18 (items): a panic leaves it behind
+ra_ap_ide_diagnostics::missing_record_expr_field_fixes	left behind	_39 (record_fields): a panic leaves it behind
+ra_ap_ide_diagnostics::unresolved_field{closure}	left behind	_8: a panic leaves it behind
+ra_ap_ide_diagnostics::unresolved_method{closure}	left behind	_8: a panic leaves it behind
+ra_ap_load_cargo::load_workspace_into_db	left behind	_226 (proc_macros): a panic leaves it behind
+ra_ap_mbe::expect_fragment	left behind	_44 (err): a panic leaves it behind
+ra_ap_mbe::match_loop	left behind	_14 (cur_items): a panic leaves it behind
+ra_ap_mbe::match_loop_inner	left behind	_252 (error): a panic leaves it behind
+ra_ap_mbe::next_op	left behind	_5 (res): a panic leaves it behind
+ra_ap_mbe::parse_metavar_expr	left behind	_26 (op): a panic leaves it behind
+ra_ap_project_model::FetchMetadata::new	left behind	_138: a panic leaves it behind
+ra_ap_project_model::ProjectWorkspace::load_inner	left behind	_4 (res): a panic leaves it behind
+ra_ap_project_model::project_json_to_crate_graph{closure}	left behind	_75: a panic leaves it behind
+ra_ap_rustc_abi::LayoutCalculator::layout_of_enum	left behind	_478 (best_layout): a panic leaves it behind
+ra_ap_rustc_abi::layout	left behind	_98: a panic leaves it behind
+ra_ap_rustc_pattern_analysis::Matrix::new	left behind	_9: a panic leaves it behind
+ra_ap_rustc_pattern_analysis::PatStack::from_pattern	left behind	_2: a panic leaves it behind
+ra_ap_rustc_pattern_analysis::PlaceInfo::split_column_ctors	left behind	_64: a panic leaves it behind
+ra_ap_rustc_type_ir::RegionConstraint::canonical_form{closure}	left behind	_7 (canonical): a panic leaves it behind
+ra_ap_rustc_type_ir::TypeWalker::new	left behind	_2: a panic leaves it behind
+ra_ap_span::AstIdMap::from_source	wrong	_10 (res): it was dropped after _10 (res).2 had moved (b28)
+ra_ap_stdx::ThinMap::into_iter	left behind	_2 (repr): a panic leaves it behind
+ra_ap_syntax::AssocItemList::add_items	left behind	_9: a panic leaves it behind
+ra_ap_syntax::Expr::trailing_brace	left behind	_3 (rhs): a panic leaves it behind
+ra_ap_syntax::HasAttrs::inner_attributes_node	left behind	_4: a panic leaves it behind
+ra_ap_syntax::PathSegment::kind	left behind	_2 (res): a panic leaves it behind
+ra_ap_syntax::SyntaxEditor::add_generic_param	left behind	_99 (position): a panic leaves it behind
+ra_ap_syntax::TreeState::apply	left behind	_11: a panic leaves it behind
+ra_ap_syntax::TreeStore::prepare_element	left behind	_9: a panic leaves it behind
+ra_ap_syntax::UseTree::split_prefix_with_editor	left behind	_29 (suffix): a panic leaves it behind
+ra_ap_syntax::VariantList::add_variant	left behind	_8: a panic leaves it behind
+ra_ap_syntax::add_record_fields	left behind	_27 (position): a panic leaves it behind
+ra_ap_syntax::into_comma	left behind	_2 (token): a panic leaves it behind
+ra_ap_syntax::next_non_trivia_token	left behind	_4: a panic leaves it behind
+ra_ap_syntax::previous_non_trivia_token	left behind	_4: a panic leaves it behind
+ra_ap_syntax_bridge::convert_tokens	left behind	_133 (leaf): a panic leaves it behind
+ra_ap_syntax_bridge::prettify_macro_expansion	left behind	_328: a panic leaves it behind
+ra_ap_test_fixture::ChangeFixture::parse_with_proc_macros	left behind	_21: a panic leaves it behind
+ra_ap_tt::Literal::new	left behind	_5 (text_and_suffix): a panic leaves it behind
+read_fonts::IntSet::iter_ranges_invertible	left behind	_3 (u32_iter): a panic leaves it behind
+regex_automata::InnerPrefilter::new	left behind	_48: a panic leaves it behind
+regex_automata::new	left behind	_3 (pre): a panic leaves it behind
+regex_syntax::ParserI::pop_group	left behind	_26: a panic leaves it behind
+rfd::async_thread{closure}	left behind	_11: a panic leaves it behind
+ring::Context::new	refused	rust-analyzer reads this wrong: a type error, ring, line 52
+ring::encrypt_iv_xor_block_using_ctr32	refused	rust-analyzer reads this wrong: a type error, ring, line 200
+ring::with_swapped_xi	refused	rust-analyzer reads this wrong: a type error, ring, line 263
+rustls::ExpectCertificate::handle	left behind	_9: a panic leaves it behind
+rustls::ExpectCertificateStatus::handle	left behind	_10: a panic leaves it behind
+rustls::ExpectCompressedCertificate::handle	left behind	_9: a panic leaves it behind
+rustls::ExpectNewTicket::handle	left behind	_9: a panic leaves it behind
+rustls::KeyLogFileInner::new	left behind	_13 (file): a panic leaves it behind
+rustls::KeyScheduleSuite::derive_decrypter	left behind	_3: a panic leaves it behind
+rustls::KeyScheduleSuite::export_keying_material	left behind	_6 (secret): a panic leaves it behind
+rustls::labeled_extract_for_expand	left behind	_6: a panic leaves it behind
+salsa::EdgeCondvar::wait	refused	rust-analyzer reads this wrong: a type error, salsa, line 571
+salsa::IngredientImpl::execute	left behind	_46: a panic leaves it behind
+salsa::Storage::cancel_others	refused	rust-analyzer reads this wrong: a type error, salsa, line 176
+salsa_macros::DbMacro::add_salsa_view_method	left behind	_6: a panic leaves it behind
+salsa_macros::DbMacro::add_salsa_view_method_impl	left behind	_12: a panic leaves it behind
+salsa_macros::Macro::modify_member	left behind	_636: a panic leaves it behind
+salsa_macros::Macro::update_return_type	left behind	_61: a panic leaves it behind
+salsa_macros::SalsaStruct::deserialize_fn{closure}	left behind	_4: a panic leaves it behind
+salsa_macros::SalsaStruct::serialize_fn{closure}	left behind	_4: a panic leaves it behind
+salsa_macros::output_ty	left behind	_5: a panic leaves it behind
+salsa_macros::parse_manual_retention_proof{closure}	left behind	_29 (proof): a panic leaves it behind
+serde_derive::build_generics	left behind	_18 (generics): a panic leaves it behind
+serde_derive::deserialize	left behind	_162 (arm): a panic leaves it behind
+serde_derive::deserialize_identifier	left behind	_267 (visit_other): a panic leaves it behind
+serde_derive::deserialize_map{closure}	left behind	_8 (visit): a panic leaves it behind
+serde_derive::deserialize_newtype_struct	left behind	_12 (value): a panic leaves it behind
+serde_derive::deserialize_seq{closure}	left behind	_21 (visit): a panic leaves it behind
+serde_derive::expand_derive_deserialize	left behind	_42 (impl_block): a panic leaves it behind
+serde_derive::expand_derive_serialize	left behind	_40 (impl_block): a panic leaves it behind
+serde_derive::serialize_adjacently_tagged_variant	left behind	_52: a panic leaves it behind
+serde_derive::serialize_struct_visitor	left behind	_44 (ser): a panic leaves it behind
+serde_derive::serialize_tuple_struct_visitor	left behind	_70: a panic leaves it behind
+skrifa::LocatedState::of_outlines{closure}	left behind	_4 (styles): a panic leaves it behind
+skrifa::ScalerFont::configure	left behind	_14: a panic leaves it behind
+smol_str::SmolStrBuilder::finish	left behind	_2: a panic leaves it behind
+std::File::acquire_lock	left behind	_19 (final_result): a panic leaves it behind
+std::child_pipe	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 88
+std::is_verbatim	refused	rust-analyzer reads this wrong: a type that can't be worked out, std, line 56
+std::is_verbatim::UTF16	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 56
+std::is_verbatim::UTF16_LEN	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 56
+std::lazy_load_module	refused	rust-analyzer reads this wrong: a type error, std, line 159
+std::make_dirp	refused	rust-analyzer reads this wrong: a type that can't be worked out, std, line 956
+std::make_dirp::UTF16	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 967
+std::make_dirp::UTF16_LEN	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 967
+std::msys_tty_on::UTF16	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 105
+std::msys_tty_on::UTF16_LEN	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 105
+std::msys_tty_on{closure}	refused	rust-analyzer reads this wrong: a type that can't be worked out, std, line 104
+std::msys_tty_on{closure}{closure}	refused	rust-analyzer reads this wrong: a type that can't be worked out, std, line 105
+std::remove_dir_all_iterative	refused	rust-analyzer reads this wrong: a call of something that is no function, std, line 184
+std::remove_dir_all_recursive	left behind	_17 (result): a panic leaves it behind
+syn::ForeignItem::parse	left behind	_28: a panic leaves it behind
+syn::TraitItem::parse	left behind	_36: a panic leaves it behind
+syn::TraitItemFn::parse	left behind	_24: a panic leaves it behind
+syn::ambig_ty	left behind	_264 (first): a panic leaves it behind
+syn::fold	left behind	_29: a panic leaves it behind
+syn::parse_rest_of_item	left behind	_19: a panic leaves it behind
+thiserror_impl::impl_enum	left behind	_209 (display_impl): a panic leaves it behind
+thiserror_impl::impl_enum{closure}	left behind	_4 (display): a panic leaves it behind
+thiserror_impl::impl_struct	left behind	_9 (source_body): a panic leaves it behind
+thiserror_impl::impl_struct{closure}	left behind	_9 (body): a panic leaves it behind
+thiserror_impl::parse_token_expr	left behind	_200 (token): a panic leaves it behind
+tiff::Image::create_reader	left behind	_26: a panic leaves it behind
+toml::ValueDeserializer::deserialize_any	left behind	_4: a panic leaves it behind
+tracing_attributes::AsyncInfo::gen_async	left behind	_24: a panic leaves it behind
+tracing_attributes::Field::parse	left behind	_26 (name): a panic leaves it behind
+tracing_attributes::gen_block	left behind	_69 (err_event): a panic leaves it behind
+tracing_attributes::param_names	left behind	_4: a panic leaves it behind
+ureq::ConnectionPool::shutdown	left behind	_4: a panic leaves it behind
+ureq::TcpTransport::await_input	left behind	_43: a panic leaves it behind
+ureq::TcpTransport::transmit_output	left behind	_32: a panic leaves it behind
+ureq::call_run	left behind	_227 (ret): a panic leaves it behind
+ureq::run	wrong	_99: nobody drops it
+ureq_proto::Call::as_new_call	wrong	_55: nobody drops it
+usvg::Tree::from_str	left behind	_6 (doc): a panic leaves it behind
+vello_common::RootTransforms::new	left behind	_1: a panic leaves it behind
+wasmtime_internal_core::_::wasm_nearest	refused	rust-analyzer reads this wrong: a pattern is missing here, wasmtime_internal_core, line 278
+wgpu::Adapter::request_device{closure}	left behind	_4: a panic leaves it behind
+wgpu::Buffer::as_hal	refused	rust-analyzer reads this wrong: a type that can't be worked out, wgpu, line 297
+wgpu::CoreAdapter::request_device	refused	rust-analyzer reads this wrong: a type error, wgpu, line 915
+wgpu::Instance::enumerate_adapters{closure}	left behind	_3: a panic leaves it behind
+wgpu::Instance::request_adapter{closure}	left behind	_4: a panic leaves it behind
+wgpu::Surface::as_hal	refused	rust-analyzer reads this wrong: a type that can't be worked out, wgpu, line 229
+wgpu::initialize_adapter_from_env_or_default{closure}	left behind	_3: a panic leaves it behind
+wgpu::initialize_adapter_from_env{closure}	left behind	_3: a panic leaves it behind
+wgpu_core::Buffer::destroy	left behind	_61 (bind_groups): a panic leaves it behind
+wgpu_core::Queue::compact_blas	left behind	_35: a panic leaves it behind
+wgpu_core::Queue::present_with_damage	left behind	_6: a panic leaves it behind
+wgpu_core::Surface::get_current_texture_inner	left behind	_37: a panic leaves it behind
+wgpu_core::Texture::destroy	left behind	_61 (bind_groups): a panic leaves it behind
+wgpu_core::encode_render_pass	left behind	_34: a panic leaves it behind
+wgpu_hal::CommandEncoder::build_acceleration_structures	left behind	_55: a panic leaves it behind
+wgpu_hal::Device::create_bind_group	left behind	_329 (sampler_index_buffer): a panic leaves it behind
+wgpu_hal::Device::create_render_pipeline	left behind	_277 (raw): a panic leaves it behind
+wgpu_hal::Device::get_acceleration_structure_build_sizes	left behind	_32: a panic leaves it behind
+wgpu_hal::Instance::init	left behind	_38 (compiler_container): a panic leaves it behind
+wgpu_hal::Surface::configure	left behind	_21 (swap_chain): a panic leaves it behind
+winapi::COMSTAT::fCtsHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fDsrHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fEof	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fReserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fRlsdHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fTxim	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fXoffHold	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::COMSTAT::fXoffSent	refused	rust-analyzer reads this wrong: a type error, winapi, line 157
+winapi::DCB::fAbortOnError	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fBinary	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fDsrSensitivity	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fDtrControl	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fDummy2	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fErrorChar	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fInX	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fNull	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fOutX	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fOutxCtsFlow	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fOutxDsrFlow	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fParity	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fRtsControl	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DCB::fTXContinueOnXoff	refused	rust-analyzer reads this wrong: a type error, winapi, line 192
+winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::advancedColorEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
+winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::advancedColorSupported	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
+winapi::DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 2060
+winapi::DISPLAYCONFIG_PATH_SOURCE_INFO::cloneGroupId	refused	rust-analyzer reads this wrong: a type error, winapi, line 1934
+winapi::DISPLAYCONFIG_PATH_SOURCE_INFO::sourceModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1934
+winapi::DISPLAYCONFIG_PATH_TARGET_INFO::desktopModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1951
+winapi::DISPLAYCONFIG_PATH_TARGET_INFO::targetModeInfoIdx	refused	rust-analyzer reads this wrong: a type error, winapi, line 1951
+winapi::DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::enableAdvancedColor	refused	rust-analyzer reads this wrong: a type error, winapi, line 2069
+winapi::DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 2069
+winapi::DISPLAYCONFIG_SET_TARGET_PERSISTENCE::bootPersistenceOn	refused	rust-analyzer reads this wrong: a type error, winapi, line 2036
+winapi::DISPLAYCONFIG_SUPPORT_VIRTUAL_RESOLUTION::disableMonitorVirtualResolution	refused	rust-analyzer reads this wrong: a type error, winapi, line 2043
+winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::edidIdsValid	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
+winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::friendlyNameForced	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
+winapi::DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS::friendlyNameFromEdid	refused	rust-analyzer reads this wrong: a type error, winapi, line 2003
+winapi::DISPLAYCONFIG_VIDEO_SIGNAL_INFO_AdditionalSignalInfo::vSyncFreqDivider	refused	rust-analyzer reads this wrong: a type error, winapi, line 1848
+winapi::DISPLAYCONFIG_VIDEO_SIGNAL_INFO_AdditionalSignalInfo::videoStandard	refused	rust-analyzer reads this wrong: a type error, winapi, line 1848
+winapi::FPO_DATA::cbFrame	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::FPO_DATA::cbProlog	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::FPO_DATA::cbRegs	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::FPO_DATA::fHasSEH	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::FPO_DATA::fUseBP	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::FPO_DATA::reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7022
+winapi::IMAGE_ARCHITECTURE_HEADER::AmaskShift	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
+winapi::IMAGE_ARCHITECTURE_HEADER::AmaskValue	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
+winapi::IMAGE_ARCHITECTURE_HEADER::unused1	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
+winapi::IMAGE_ARCHITECTURE_HEADER::unused2	refused	rust-analyzer reads this wrong: a type error, winapi, line 7094
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::CR	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::Flag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::FrameSize	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::FunctionLength	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::H	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::RegF	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM64_RUNTIME_FUNCTION_ENTRY::RegI	refused	rust-analyzer reads this wrong: a type error, winapi, line 6923
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::C	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Flag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::FunctionLength	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::H	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::L	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::R	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Reg	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::Ret	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_ARM_RUNTIME_FUNCTION_ENTRY::StackAdjust	refused	rust-analyzer reads this wrong: a type error, winapi, line 6907
+winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::ExceptionFlag	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
+winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::FuncLen	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
+winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::PrologLen	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
+winapi::IMAGE_CE_RUNTIME_FUNCTION_ENTRY::ThirtyTwoBit	refused	rust-analyzer reads this wrong: a type error, winapi, line 6896
+winapi::IMAGE_DELAYLOAD_DESCRIPTOR_Attributes::ReservedAttributes	refused	rust-analyzer reads this wrong: a type error, winapi, line 6606
+winapi::IMAGE_DELAYLOAD_DESCRIPTOR_Attributes::RvaBased	refused	rust-analyzer reads this wrong: a type error, winapi, line 6606
+winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY::DataIsDirectory	refused	rust-analyzer reads this wrong: a type error, winapi, line 6650
+winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY::OffsetToDirectory	refused	rust-analyzer reads this wrong: a type error, winapi, line 6650
+winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY_u_s::NameIsString	refused	rust-analyzer reads this wrong: a type error, winapi, line 6636
+winapi::IMAGE_RESOURCE_DIRECTORY_ENTRY_u_s::NameOffset	refused	rust-analyzer reads this wrong: a type error, winapi, line 6636
+winapi::IMAGE_TLS_DIRECTORY32::Alignment	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
+winapi::IMAGE_TLS_DIRECTORY32::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
+winapi::IMAGE_TLS_DIRECTORY32::Reserved1	refused	rust-analyzer reads this wrong: a type error, winapi, line 6540
+winapi::IMAGE_TLS_DIRECTORY64::Alignment	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
+winapi::IMAGE_TLS_DIRECTORY64::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
+winapi::IMAGE_TLS_DIRECTORY64::Reserved1	refused	rust-analyzer reads this wrong: a type error, winapi, line 6526
+winapi::IMPORT_OBJECT_HEADER::NameType	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
+winapi::IMPORT_OBJECT_HEADER::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
+winapi::IMPORT_OBJECT_HEADER::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 7122
+winapi::LDT_ENTRY_Bits::BaseHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::BaseMid	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Default_Big	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Dpl	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Granularity	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::LimitHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Pres	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Reserved_0	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Sys	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::LDT_ENTRY_Bits::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 1275
+winapi::MENUBARINFO::fBarFocused	refused	rust-analyzer reads this wrong: a type error, winapi, line 6889
+winapi::MENUBARINFO::fFocused	refused	rust-analyzer reads this wrong: a type error, winapi, line 6889
+winapi::PROCESSOR_IDLESTATE_POLICY_Flags::AllowScaling	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
+winapi::PROCESSOR_IDLESTATE_POLICY_Flags::Disabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
+winapi::PROCESSOR_IDLESTATE_POLICY_Flags::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5336
+winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::DecreasePolicy	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
+winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::IncreasePolicy	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
+winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::NoDomainAccounting	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
+winapi::PROCESSOR_PERFSTATE_POLICY_u_Flags::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5384
+winapi::PROCESSOR_POWER_POLICY::DisableCStates	refused	rust-analyzer reads this wrong: a type error, winapi, line 5376
+winapi::PROCESSOR_POWER_POLICY::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5376
+winapi::PROCESSOR_POWER_POLICY_INFO::AllowDemotion	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
+winapi::PROCESSOR_POWER_POLICY_INFO::AllowPromotion	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
+winapi::PROCESSOR_POWER_POLICY_INFO::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 5362
+winapi::PROCESS_MITIGATION_ASLR_POLICY::DisallowStrippedImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
+winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableBottomUpRandomization	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
+winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableForceRelocateImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
+winapi::PROCESS_MITIGATION_ASLR_POLICY::EnableHighEntropy	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
+winapi::PROCESS_MITIGATION_ASLR_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3113
+winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::MicrosoftSignedOnly	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
+winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::MitigationOptIn	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
+winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
+winapi::PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::StoreSignedOnly	refused	rust-analyzer reads this wrong: a type error, winapi, line 3183
+winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::AllowSecureProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
+winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::AuditNoChildProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
+winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::NoChildProcessCreation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
+winapi::PROCESS_MITIGATION_CHILD_PROCESS_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3243
+winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::EnableControlFlowGuard	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
+winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::EnableExportSuppression	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
+winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
+winapi::PROCESS_MITIGATION_CONTROL_FLOW_GUARD_POLICY::StrictMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3172
+winapi::PROCESS_MITIGATION_DEP_POLICY::DisableAtlThunkEmulation	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
+winapi::PROCESS_MITIGATION_DEP_POLICY::Enable	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
+winapi::PROCESS_MITIGATION_DEP_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3125
+winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::AllowRemoteDowngrade	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
+winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::AllowThreadOptOut	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
+winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::ProhibitDynamicCode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
+winapi::PROCESS_MITIGATION_DYNAMIC_CODE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3162
+winapi::PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY::DisableExtensionPoints	refused	rust-analyzer reads this wrong: a type error, winapi, line 3153
+winapi::PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3153
+winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::AuditNonSystemFontLoading	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
+winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::DisableNonSystemFonts	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
+winapi::PROCESS_MITIGATION_FONT_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3194
+winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::NoLowMandatoryLabelImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
+winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::NoRemoteImages	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
+winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::PreferSystem32Images	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
+winapi::PROCESS_MITIGATION_IMAGE_LOAD_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3203
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditExportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditExportAddressFilterPlus	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditImportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopCallerCheck	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopSimExec	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::AuditRopStackPivot	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableExportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableExportAddressFilterPlus	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableImportAddressFilter	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopCallerCheck	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopSimExec	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::EnableRopStackPivot	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_PAYLOAD_RESTRICTION_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3224
+winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::HandleExceptionsPermanentlyEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
+winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::RaiseExceptionOnInvalidHandleReference	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
+winapi::PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3134
+winapi::PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY::DisallowWin32kSystemCalls	refused	rust-analyzer reads this wrong: a type error, winapi, line 3144
+winapi::PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3144
+winapi::PROCESS_MITIGATION_SYSTEM_CALL_FILTER_POLICY::FilterId	refused	rust-analyzer reads this wrong: a type error, winapi, line 3215
+winapi::PROCESS_MITIGATION_SYSTEM_CALL_FILTER_POLICY::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3215
+winapi::RATE_QUOTA_LIMIT::RatePercent	refused	rust-analyzer reads this wrong: a type error, winapi, line 3059
+winapi::RATE_QUOTA_LIMIT::Reserved0	refused	rust-analyzer reads this wrong: a type error, winapi, line 3059
+winapi::SCOPE_ID_u_s::Level	refused	rust-analyzer reads this wrong: a type error, winapi, line 306
+winapi::SCOPE_ID_u_s::Zone	refused	rust-analyzer reads this wrong: a type error, winapi, line 306
+winapi::SLIST_HEADER_HeaderX64::Depth	refused	rust-analyzer reads this wrong: a type error, winapi, line 7296
+winapi::SLIST_HEADER_HeaderX64::NextEntry	refused	rust-analyzer reads this wrong: a type error, winapi, line 7300
+winapi::SLIST_HEADER_HeaderX64::Reserved	refused	rust-analyzer reads this wrong: a type error, winapi, line 7300
+winapi::SLIST_HEADER_HeaderX64::Sequence	refused	rust-analyzer reads this wrong: a type error, winapi, line 7296
+winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::Allocated	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
+winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::AllocatedToTargetProcess	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
+winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::Parked	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
+winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::RealTime	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
+winapi::SYSTEM_CPU_SET_INFORMATION_CpuSet::ReservedFlags	refused	rust-analyzer reads this wrong: a type error, winapi, line 3797
+winapi::TP_CALLBACK_ENVIRON_V3_u_s::LongFunction	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
+winapi::TP_CALLBACK_ENVIRON_V3_u_s::Persistent	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
+winapi::TP_CALLBACK_ENVIRON_V3_u_s::Private	refused	rust-analyzer reads this wrong: a type error, winapi, line 8578
+winapi::UMS_SYSTEM_THREAD_INFORMATION::IsUmsSchedulerThread	refused	rust-analyzer reads this wrong: a type error, winapi, line 559
+winapi::UMS_SYSTEM_THREAD_INFORMATION::IsUmsWorkerThread	refused	rust-analyzer reads this wrong: a type error, winapi, line 559
+winapi::WOW64_ARCHITECTURE_INFORMATION::KernelMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_ARCHITECTURE_INFORMATION::Machine	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_ARCHITECTURE_INFORMATION::Native	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_ARCHITECTURE_INFORMATION::Process	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_ARCHITECTURE_INFORMATION::ReservedZero0	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_ARCHITECTURE_INFORMATION::UserMode	refused	rust-analyzer reads this wrong: a type error, winapi, line 3028
+winapi::WOW64_LDT_ENTRY_Bits::BaseHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::BaseMid	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Default_Big	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Dpl	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Granularity	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::LimitHi	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Pres	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Reserved_0	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Sys	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::WOW64_LDT_ENTRY_Bits::Type	refused	rust-analyzer reads this wrong: a type error, winapi, line 1580
+winapi::XSTATE_CONFIGURATION::CompactionEnabled	refused	rust-analyzer reads this wrong: a type error, winapi, line 3935
+winapi::XSTATE_CONFIGURATION::OptimizedSave	refused	rust-analyzer reads this wrong: a type error, winapi, line 3935
+windows_core::Event::call	left behind	_3 (delegates): a panic leaves it behind
+windows_implement::implement_core	left behind	_41: a panic leaves it behind
+winit::ActiveEventLoop::create_custom_cursor	left behind	_3 (inner): a panic leaves it behind
+winit::EventLoop::pump_events{closure}	left behind	_3 (event): a panic leaves it behind
+winit::EventLoop::run_on_demand{closure}	left behind	_3 (event): a panic leaves it behind
+winit::PartialKeyEventInfo::finalize	left behind	_33 (logical_key): a panic leaves it behind
+winit::PartialKeyEventInfo::from_message	left behind	_54 (key_without_modifiers): a panic leaves it behind
+winnow::till_line_ending_	left behind	_2 (res): a panic leaves it behind
+xml::PullParser::outside_tag	left behind	_98 (next_event): a panic leaves it behind
+zerocopy_derive::Ctx::cfg_compile_error	left behind	_81 (invariant): a panic leaves it behind
+zerocopy_derive::ImplBlockBuilder::build	left behind	_53 (self_bounds): a panic leaves it behind
+zerocopy_derive::derive_as_bytes	refused	rust-analyzer reads this wrong: a type error, zerocopy_derive, line 274
+zerocopy_derive::derive_enum	left behind	_101 (variants_union): a panic leaves it behind
+zerocopy_derive::derive_from_zeroes	refused	rust-analyzer reads this wrong: a type error, zerocopy_derive, line 266
+zerocopy_derive::derive_into_bytes_union	left behind	_3 (cfg_compile_error): a panic leaves it behind
+zerocopy_derive::derive_is_safe	left behind	_25 (projections): a panic leaves it behind
+zerocopy_derive::derive_is_safe{closure}	left behind	_31 (pattern): a panic leaves it behind
+zerocopy_derive::derive_known_layout_for_repr_c_struct	left behind	_43 (inner_extras): a panic leaves it behind
+zerocopy_derive::derive_try_from_bytes_struct	left behind	_4 (extras): a panic leaves it behind
+zerocopy_derive::derive_try_from_bytes_union	left behind	_12 (extras): a panic leaves it behind
+zeroize::optimization_barrier	refused	Rinko can't run inline assembly
+zerovec_derive::make_varule_impl	left behind	_1544 (maybe_multi_getters): a panic leaves it behind
+zmij::Pow10SignificandTable::get_unchecked	refused	Rinko can't run inline assembly
+zmij::to_bcd8	refused	Rinko can't run inline assembly
+zmij::to_decimal	refused	Rinko can't run inline assembly
+zmij::write	refused	Rinko can't run inline assembly

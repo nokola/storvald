@@ -37,6 +37,9 @@ const HOLDS_MEMORY: [(&str, &str); 16] = [
     ("hashbrown", "RawIntoIter"),
 ];
 
+/// No program needs more in one type.
+const MOST_TYPES: usize = 1000;
+
 /// Whether something else can tell that a value of this type was not dropped.
 /// `true` where that is not known: `dyn`, a type parameter, an `async` block.
 ///
@@ -52,6 +55,13 @@ pub fn has_effect_when_dropped<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, 
 /// `seen`: types met so far. One that is in itself adds nothing.
 fn has_effect<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>, seen: &mut FxHashSet<Ty<'db>>) -> bool {
     let ty: Ty<'db> = structurally_normalize_ty(infcx, ty, env);
+    if !seen.insert(ty) {
+        return false;
+    }
+    // `struct Grows<T>(Option<Box<Grows<(T, T)>>>)`: each has another one in it.
+    if seen.len() > MOST_TYPES {
+        return true;
+    }
     let db = infcx.interner.db;
     let mut has = |ty: Ty<'db>| has_effect(infcx, env, ty, seen);
     match ty.kind() {
@@ -62,10 +72,6 @@ fn has_effect<'db>(infcx: &InferCtxt<'db>, env: ParamEnv<'db>, ty: Ty<'db>, seen
         TyKind::Array(item, _) | TyKind::Slice(item) | TyKind::Pat(item, _) => has(item),
         TyKind::Closure(_, args) => has(args.as_closure().tupled_upvars_ty()),
         TyKind::Adt(adt, args) => {
-            if !seen.insert(ty) {
-                return false;
-            }
-            let mut has = |ty: Ty<'db>| has_effect(infcx, env, ty, seen);
             let variants: Vec<VariantId> = match adt.def_id() {
                 // Nothing drops what these hold.
                 AdtId::StructId(id) if StructSignature::of(db, id).flags.intersects(StructFlags::IS_MANUALLY_DROP | StructFlags::IS_PHANTOM_DATA) => return false,

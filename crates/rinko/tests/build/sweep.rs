@@ -30,6 +30,8 @@ struct Count {
 /// Needs `RINKO_SWEEP`: the project's folder, where its scripts are built, and the
 /// crates to look at, with `;` between them. No crate: all that are not the
 /// project's own, and `core`, `alloc` and `std`.
+///
+/// `RINKO_SWEEP_LIST`: a file for all that is wrong.
 #[test]
 #[ignore = "takes a minute, and a project"]
 fn sweep() {
@@ -47,6 +49,9 @@ fn sweep() {
     });
     // Without them rust-analyzer reads on, and would find nothing wrong.
     assert!(krates.iter().any(|(_, krate)| krate.origin(&db).is_lib()) || !names.is_empty(), "`cargo metadata` gives no crates in {}", folder.display());
+    if let Some(name) = names.iter().find(|name| krates.iter().all(|(known, _)| known != *name)) {
+        panic!("{} uses no crate `{name}`", folder.display());
+    }
     let mut all: BTreeMap<String, Count> = BTreeMap::new();
     for (name, krate) in krates {
         let count: usize = hir::attach_db(&db, || bodies(&db, krate).len());
@@ -67,6 +72,9 @@ fn sweep() {
                 sum.refused.entry(why).or_default().append(&mut who);
             }
         }
+    }
+    if let Ok(list) = std::env::var("RINKO_SWEEP_LIST") {
+        std::fs::write(root.join(list), list_of(&all)).unwrap();
     }
     let mut refused: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, count) in &all {
@@ -97,6 +105,22 @@ fn sweep() {
             println!("FAULT {name}::{fault}");
         }
     }
+}
+
+/// A line for each body with something wrong: its name, what became of it and why, as
+/// `scripts/known_failures.py` reads it. Of two bodies with one name only one has a line.
+fn list_of(all: &BTreeMap<String, Count>) -> String {
+    let mut lines: BTreeMap<String, (&str, String)> = BTreeMap::new();
+    let mut add = |name: String, kind: &'static str, why: &str| _ = lines.insert(name, (kind, why.split_whitespace().collect::<Vec<&str>>().join(" ")));
+    for (name, count) in all {
+        for (who, why) in count.faults.iter().filter_map(|fault| fault.split_once(": ")) {
+            add(format!("{name}::{who}"), if why.ends_with("a panic leaves it behind") { "left behind" } else { "wrong" }, why);
+        }
+        for (why, who) in &count.refused {
+            who.iter().for_each(|who| add(format!("{name}::{who}"), if why.starts_with("PANIC") { "panicked" } else { "refused" }, why));
+        }
+    }
+    lines.iter().map(|(name, (kind, why))| format!("{name}\t{kind}\t{why}\n")).collect()
 }
 
 /// Not a crate that Rust's own library brings: rust-analyzer reads those without

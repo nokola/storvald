@@ -5,6 +5,7 @@
 //! a mistake the change waits until the source compiles.
 
 use hir_def::hir::{Array, Expr, ExprId, Statement};
+use hir_def::nameres::crate_def_map;
 use hir_def::src::HasSource;
 use hir_def::{ExpressionStoreOwnerId, FunctionId, HasModule, Lookup, TraitId};
 use hir_expand::HirFileId;
@@ -17,7 +18,7 @@ use syntax::ast::{self, AstNode};
 use syntax::{SyntaxKind, SyntaxNode, WalkEvent};
 
 use super::{Builder, Done};
-use crate::refusal::{Refusal, lacks_trait, other_argument_count};
+use crate::refusal::{Refusal, cut, lacks_trait, other_argument_count};
 use crate::steps::Span;
 
 /// The module that Rinko writes itself, to carry the program's values over to
@@ -53,7 +54,25 @@ impl<'db> Builder<'db> {
         let all: Vec<(Option<Span>, String)> = infer.diagnostics().iter().filter(|one| is_mistake(one) && !(is_written && is_private(one))).filter_map(|one| self.told(one)).collect();
         // The first in the source, and before those that have no place.
         let first = all.into_iter().min_by_key(|(at, _)| at.map_or(u32::MAX, |at| at.start));
-        first.map_or(Ok(()), |(at, what)| Err(Refusal::mistake(what, at.unwrap_or_default())))
+        let first = first.map(|(at, what)| (at.unwrap_or_default(), what)).or_else(|| self.wrong_macro());
+        first.map_or(Ok(()), |(at, what)| Err(Refusal::mistake(what, at)))
+    }
+
+    /// A macro that has no rule for what it is given, or that calls itself without end.
+    ///
+    /// Needed because rust-analyzer goes on as if such a macro wrote nothing.
+    fn wrong_macro(&self) -> Option<(Span, String)> {
+        let db = self.db;
+        let deepest: u32 = crate_def_map(db, self.store_owner.krate(db)).recursion_limit();
+        self.spans.macro_calls().find_map(|call| {
+            let what: String = match HirFileId::from(call).macro_expansion_depth(db) > deepest {
+                true => "this macro calls itself without end".to_string(),
+                // One in what it wrote does not count: rust-analyzer can't read
+                // `offset_of!(Row, 0.1 .1)`.
+                false => call.parse_macro_expansion_error(db)?.err?.render_to_string(db).message,
+            };
+            Some((self.spans.of_macro(call), what))
+        })
     }
 
     /// Refuses a library's body that rust-analyzer finds something wrong in.
@@ -66,7 +85,7 @@ impl<'db> Builder<'db> {
         let sized: Option<TraitId> = self.types.interner().lang_items().Sized;
         let is_wrong = |one: &&InferenceDiagnostic| is_mistake(one) && !(sized.is_some() && trait_it_lacks(db, one) == sized);
         let of_types = infer.diagnostics().iter().filter(is_wrong).find_map(|one| self.told(one));
-        let found = of_types.or_else(|| Some((None, self.spans.written_by_macros().find_map(|file| syntax_error(db, file))?)));
+        let found = of_types.or_else(|| Some((None, self.spans.macro_calls().find_map(|call| syntax_error(db, call.into()))?)));
         found.map_or(Ok(()), |(at, what)| Err(self.mistake_at(what, at.unwrap_or_default())))
     }
 
@@ -106,8 +125,7 @@ impl<'db> Builder<'db> {
         let source = function.lookup(self.db).source(self.db);
         self.refuse_lost_in(source.file_id, source.value.syntax())?;
         // `assert!({ bail!("no file"); true })`: in what another macro is given.
-        let macros: Vec<HirFileId> = self.spans.written_by_macros().collect();
-        macros.into_iter().try_for_each(|file| self.refuse_lost_in(file, &file.parse_or_expand(self.db)))
+        self.spans.macro_calls().map(HirFileId::from).try_for_each(|file| self.refuse_lost_in(file, &file.parse_or_expand(self.db)))
     }
 
     fn refuse_lost_in(&self, file: HirFileId, code: &SyntaxNode) -> Done<()> {
@@ -174,7 +192,7 @@ impl<'db> Builder<'db> {
     }
 
     pub(super) fn shown_type(&self, ty: Ty<'db>) -> String {
-        ty.display(self.db, self.display_target()).to_string()
+        cut(&ty.display(self.db, self.display_target()).to_string())
     }
 
     fn display_target(&self) -> DisplayTarget {

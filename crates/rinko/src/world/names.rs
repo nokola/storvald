@@ -22,6 +22,7 @@ use rustc_type_ir::inherent::GenericArgs as _;
 use super::places::Places;
 use super::spell::{Speller, Spelling};
 use super::{Instance, What, World, live_crates};
+use crate::refusal::cut;
 
 #[derive(Default)]
 pub(super) struct Names<'db> {
@@ -52,7 +53,7 @@ impl<'db> World<'db> {
 
     /// The name for a message.
     pub fn shown_name(&self, instance: &Instance<'db>) -> String {
-        without_marks(&self.name(instance))
+        cut(&without_marks(&self.name(instance)))
     }
 
     fn make_name(&self, instance: &Instance<'db>) -> String {
@@ -105,7 +106,7 @@ impl<'db> World<'db> {
 
     /// `Vec<Row>`, without the crates and modules they are in.
     pub fn short_name(&self, ty: Ty<'db>) -> String {
-        ty.display(self.db, DisplayTarget::from_crate(self.db, self.krate)).to_string()
+        cut(&ty.display(self.db, DisplayTarget::from_crate(self.db, self.krate)).to_string())
     }
 
     /// The same for two types only if they are one, but for lifetimes that no
