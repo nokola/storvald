@@ -611,7 +611,12 @@ fn a_dev_dependency_counts_once_a_file_names_it() {
     let passed = BTreeMap::from([("tests::counts".to_string(), Outcome::Passed)]);
     assert_eq!(project.round(TIME_TO_START).0, passed);
     write(&project.folder.join("src/tests.rs"), "use measure::Meters;\n\n#[test]\nfn counts() {\n    assert_eq!(crate::count(), Meters(3));\n}\n");
-    assert_eq!(project.round(TIME_TO_START).0, passed);
+    let mut ran: BTreeMap<String, Outcome> = project.round(TIME_TO_START).0;
+    // A round may have begun with the file still empty.
+    while ran.is_empty() {
+        ran = project.round(TIME_TO_START).0;
+    }
+    assert_eq!(ran, passed);
 }
 
 /// Red when what macros are made with counts in a crate that uses some: then a `char`

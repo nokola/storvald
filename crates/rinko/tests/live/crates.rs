@@ -235,8 +235,7 @@ fn a_program_finds_what_lies_beside_it_after_a_compiled_crate_goes_live() {
 fn a_crate_that_went_live_is_compiled_quietly_for_the_next_start() {
     let name: &str = "live-compiled-again";
     write_units(name);
-    let begin = || with_compiled_units(name, |settings| settings.compiles_after = Some(Duration::from_millis(100)));
-    let project = begin();
+    let project = with_compiled_units(name, |settings| settings.compiles_after = Some(Duration::from_millis(100)));
     project.live.until_ready();
     project.save("words/src/lib.rs", &words("two"));
     until_started_for(&project, "words");
@@ -244,20 +243,25 @@ fn a_crate_that_went_live_is_compiled_quietly_for_the_next_start() {
 
     let note: PathBuf = target_of(&project.live.folder).join("rinko/player").join(name).join("made-of.txt");
     let changed_at = |path: &Path| std::fs::metadata(path).and_then(|about| about.modified()).unwrap();
-    let source: PathBuf = project.live.folder.join("words/src/lib.rs");
-    let started: Instant = Instant::now();
-    while changed_at(&note) < changed_at(&source) || std::fs::read_to_string(&note).unwrap().starts_with("over") {
-        assert!(started.elapsed() < TIME_TO_ASK, "nobody compiled it");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let until_compiled = |source: &str| {
+        let (source, started): (PathBuf, Instant) = (folder_of(name).join(source), Instant::now());
+        while changed_at(&note) < changed_at(&source) || std::fs::read_to_string(&note).unwrap().starts_with("over") {
+            assert!(started.elapsed() < TIME_TO_ASK, "nobody compiled it");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    until_compiled("words/src/lib.rs");
     project.replace("units/src/lib.rs", "meters", "miles");
     project.until_shown("two miles");
+    // One that ends halfway leaves both live at the next start.
+    until_compiled("units/src/lib.rs");
     drop(project);
 
     // `units` is live at the next start, and `words` is not.
+    write(&folder_of(name).join("units/src/lib.rs"), &UNITS.replace("meters", "yards"));
     let project = with_compiled_units(name, |_| {});
     project.live.until_ready();
-    project.replace("units/src/lib.rs", "miles", "feet");
+    project.replace("units/src/lib.rs", "yards", "feet");
     project.until_shown("two feet");
     project.save("words/src/lib.rs", &words("three"));
     until_started_for(&project, "words");
