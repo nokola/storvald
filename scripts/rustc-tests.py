@@ -1,7 +1,10 @@
 """Runs rustc's own small programs with Rinko: those of its `tests/ui` that have to
 run and end well, about 2500.
 
-    python3 scripts/rustc-tests.py [words in the name] [--jobs 4] [--from <folder>] [--write]
+    python3 scripts/rustc-tests.py [words in the name] [--jobs 4] [--from <folder>] [--live] [--write]
+
+`--live`: Rinko runs a Rinko, and that one the programs. The largest program there is to
+try it on, and any wrong value in it shows as another list.
 
 Exits with 1 when one does not pass that `crates/rinko/tests/rustc_not_passing.txt`
 lacks, and when one of that file passes: so the file stays true. It is for Linux:
@@ -24,7 +27,8 @@ KNOWN = ROOT / "crates/rinko/tests/rustc_not_passing.txt"
 ABOUT = "# rustc's own programs that Rinko does not run right, on Linux: `scripts/rustc-tests.py`.\n"
 TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 PLACE = TARGET / "rustc-tests"
-CHECK = TARGET / "release" / ("rinko-check.exe" if os.name == "nt" else "rinko-check")
+RELEASE = TARGET / "release"
+END = ".exe" if os.name == "nt" else ""
 
 
 def programs():
@@ -47,6 +51,7 @@ def main():
     asked.add_argument("words", nargs="*")
     asked.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     asked.add_argument("--from", dest="folder")
+    asked.add_argument("--live", action="store_true")
     asked.add_argument("--write", action="store_true")
     asked = asked.parse_args()
 
@@ -54,9 +59,11 @@ def main():
     PLACE.mkdir(parents=True, exist_ok=True)
     found = PLACE / "list.txt"
     found.unlink(missing_ok=True)
-    subprocess.run(["cargo", "build", "--release", "-p", "rinko", "--bin", "rinko-check"], cwd=ROOT, check=True)
+    program = "rinko" if asked.live else "rinko-check"
+    subprocess.run(["cargo", "build", "--release", "-p", "rinko", "--bin", program], cwd=ROOT, check=True)
+    check = [str(RELEASE / (program + END)), *(["run", str(ROOT / "crates/rinko"), "--bin", "rinko-check", "--"] if asked.live else [])]
     # It ends with 1 when any program does not pass: what counts is the list.
-    subprocess.run([str(CHECK), str(folder), *asked.words, "--checked", "--jobs", str(asked.jobs), "--list", str(found)], cwd=ROOT)
+    subprocess.run([*check, str(folder), *asked.words, "--checked", "--jobs", str(asked.jobs), "--list", str(found)], cwd=ROOT)
     if not found.exists():
         sys.exit("rinko-check wrote no list")
 

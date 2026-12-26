@@ -161,12 +161,14 @@ crate:
 
 Three checks compare Rinko with rustc. GitHub runs them once a week:
 
-- `python3 scripts/rustc-tests.py`: rustc's own small programs, about 2500
+- `python3 scripts/rustc-tests.py`: rustc's own small programs, about 2500. With
+  `--live` Rinko runs a Rinko that runs them
 - `python3 scripts/crates-tests.py`: the tests of 71 crates from crates.io. For one
   of them: `python3 scripts/crates-tests.py regex`
-- `python3 scripts/library-bodies.py`: whether Rinko can read all code of the crates
-  that Storvald uses, and of Rust's library. Where its list says "rust-analyzer reads
-  this wrong", the fault is in our fork
+- `python3 scripts/library-bodies.py`: whether Rinko can read all code of Storvald, of
+  the crates that it uses and of Rust's library, and make all code of a Storvald with
+  Rinko in it. Where its list says "rust-analyzer reads this wrong", the fault is in our
+  fork
 
 What does not pass today is in `crates/rinko/tests/*_not_passing.txt`. A run is red when
 such a list is not true any more: fix the fault, or change the list with `--write`.

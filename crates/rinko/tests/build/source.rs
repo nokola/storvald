@@ -42,13 +42,14 @@ static SOURCE: LazyLock<Mutex<Source>> = LazyLock::new(|| {
     Mutex::new(Source { db, file })
 });
 
-/// `target`: where the project's build scripts and macros are built. `None`:
-/// it has none. `computer`: the one it is for, and `None` for this one.
+/// `target`: where the project's build scripts and macros are built, and then its tests
+/// are read too. `None`: it has none. `computer`: the one it is for, and `None` for this one.
 pub fn load(folder: &Path, target: Option<&str>, computer: Option<&str>) -> (RootDatabase, vfs::Vfs) {
     let cargo = CargoConfig {
         sysroot: Some(RustLibSource::Discover),
         target: computer.map(str::to_string),
         target_dir_config: target.map_or(TargetDirectoryConfig::None, |target| TargetDirectoryConfig::Directory(target.into())),
+        set_test: target.is_some(),
         ..CargoConfig::default()
     };
     let config = LoadCargoConfig {
@@ -83,13 +84,17 @@ fn fixed_library(db: &RootDatabase, vfs: &vfs::Vfs) -> ChangeWithProcMacros {
 }
 
 /// The files that code takes in and that don't end with `.rs`: `include!("names.rs.data")`.
+/// And those of modules outside of the package: `#[path = "../../docs/tour.rs"]`.
 ///
-/// Needed because rust-analyzer reads only those that do, and takes another for empty.
-/// Rinko itself reads each file that code names.
+/// Needed because rust-analyzer reads only the others, and takes these for empty. Rinko
+/// itself reads each file that code names.
 fn with_included(db: &RootDatabase, vfs: &mut vfs::Vfs) -> ChangeWithProcMacros {
     let named = |(id, path): (vfs::FileId, &vfs::VfsPath)| -> Vec<(SourceRootId, vfs::VfsPath)> {
-        let names = db.file_text(id).text(db).split("include!(\"").skip(1).filter_map(|rest| rest.split_once("\")")).map(|(name, _)| name);
-        let paths = names.filter(|name| !name.ends_with(".rs")).filter_map(|name| path.parent()?.join(name));
+        let text: &str = db.file_text(id).text(db);
+        let after = |before: &'static str| text.split(before).skip(1).filter_map(|rest| rest.split_once('"')).map(|(name, _)| name);
+        // Windows takes the `a:` of `a::b` for a drive.
+        let names = after("include!(\"").chain(after("#[path = \"")).filter(|name| !name.contains(':'));
+        let paths = names.filter_map(|name| path.parent()?.join(name)).filter(|path| vfs.file_id(path).is_none());
         paths.map(|path| (db.file_source_root(id).source_root_id(db), path)).collect()
     };
     let included: Vec<(SourceRootId, vfs::VfsPath)> = vfs.iter().flat_map(named).collect();

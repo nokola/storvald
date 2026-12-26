@@ -323,6 +323,7 @@ impl Project {
         }
         let mut round: Round = self.sources.round(&self.made, &self.roots(), &redo, &broken, true);
         update.made_count = round.made_count;
+        self.sources.loaded.files.add_included(round.names.values().flat_map(|names| &names.files));
         // Not of what only code from before needs, while a change waits: rust-analyzer
         // panics about what the source has no more.
         round.failed.iter().filter(|failed| failed.is_needed).for_each(|failed| failed.why.keep_fault());

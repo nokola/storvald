@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::mem;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use base_db::Crate;
@@ -73,6 +74,8 @@ pub struct BodyNames {
     pub functions: Vec<ErasedAstId>,
     /// Where the types are written that it has to do with.
     pub types: Vec<ErasedAstId>,
+    /// See `steps::Names`.
+    pub files: Vec<PathBuf>,
     /// What changes with it, if others can depend on what it does.
     pub own: Option<Cause>,
 }
@@ -117,14 +120,14 @@ impl SharedBodies {
         let known = self.known.into_inner().unwrap().into_iter();
         known.filter_map(|(key, built)| {
             let home: Home = Home::of(db, key.owner(db))?;
-            let Names { all, in_lengths, functions, types } = built.as_ref().map(|built| built.names.clone()).unwrap_or_default();
+            let Names { all, in_lengths, functions, types, files } = built.as_ref().map(|built| built.names.clone()).unwrap_or_default();
             let gaps: Vec<Gap> = built.map(|built| built.gaps.to_vec()).unwrap_or_default();
             let functions = functions.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| place_of(db, id));
             let types = types.into_iter().filter(|id| live.contains(&id.krate(db))).map(|id| source_of(db, id));
             // An old piece can ask for a function that no source has any more:
             // rust-analyzer panics about that.
             let own: Option<Cause> = caught(|| Ok(cause_of(db, home))).ok().flatten();
-            Some((home.read(db), BodyNames { all: all.into_vec(), in_lengths: in_lengths.into_vec(), functions: functions.collect(), types: types.collect(), own }, gaps))
+            Some((home.read(db), BodyNames { all: all.into_vec(), in_lengths: in_lengths.into_vec(), functions: functions.collect(), types: types.collect(), files: files.into_vec(), own }, gaps))
         })
     }
 }

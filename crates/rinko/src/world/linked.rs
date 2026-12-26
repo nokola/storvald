@@ -12,6 +12,7 @@ use syntax::ast::{self, AstNode, AstToken, HasAttrs};
 use syntax::{NodeOrToken, SyntaxKind, SyntaxToken};
 
 use super::locations::written_place;
+use super::sections::modules_in_order;
 
 /// A library as `#[link(name = "…")]` names it, or a build script's
 /// `cargo::rustc-link-lib`.
@@ -84,7 +85,7 @@ pub fn linked_by(db: &dyn HirDatabase, block: ExternBlockId) -> Vec<LinkedAt> {
 /// function: `#[link(name = "foo")] extern {}`.
 #[salsa::tracked(returns(ref))]
 pub fn linked_in(db: &dyn HirDatabase, krate: Crate) -> Vec<LinkedAt> {
-    crate_def_map(db, krate).modules().flat_map(|(_, module)| module.scope.extern_blocks()).flat_map(|block| linked_by(db, block)).collect()
+    modules_in_order(crate_def_map(db, krate)).into_iter().flat_map(|module| module.scope.extern_blocks()).flat_map(|block| linked_by(db, block)).collect()
 }
 
 /// `(name = "foo", kind = "static", modifiers = "+verbatim")`. `None`: it has no

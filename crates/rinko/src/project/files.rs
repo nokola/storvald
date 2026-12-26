@@ -1,5 +1,6 @@
 //! The project's source files, and the numbers rust-analyzer knows them by.
 
+use std::cell::LazyCell;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -20,11 +21,13 @@ use crate::written::Stamp;
 pub struct Files {
     by_path: FxHashMap<String, FileId>,
     all: Vec<File>,
-    /// Files that `include_bytes!` names, by `key`, each as it was when it was
-    /// looked at last. `None`: it is not there.
+    /// Files that `include_bytes!` names, and those of `named_by_macro`, by `key`: each
+    /// as it was when it was looked at last. `None`: it is not there.
     taken_in: FxHashMap<String, Option<Stamp>>,
     /// Files that live source names and that were not there, by `key`.
     awaited: FxHashSet<String>,
+    /// Those of `taken_in` whose names only a macro knows: `pages/` and `$name`.
+    named_by_macro: FxHashSet<String>,
     /// How many files there were when rust-analyzer got the library's.
     told: usize,
 }
@@ -138,15 +141,31 @@ impl Files {
         known.chain(new).collect()
     }
 
-    /// Live source names the file, and it was not there.
+    /// Live source names the file, and rust-analyzer was not given it.
     pub fn is_awaited(&self, path: &Path) -> bool {
-        self.awaited.contains(&key(path))
+        self.awaited.contains(&key(path)) || self.is_named_by_macro(path)
+    }
+
+    /// Code takes the file in, and no source says where.
+    pub fn is_named_by_macro(&self, path: &Path) -> bool {
+        self.named_by_macro.contains(&key(path))
     }
 
     /// WARNING: for a file of `include_bytes!`, `add_taken_in` too.
     pub fn add_awaited(&mut self, absent: &Absent) {
         if !absent.is_bytes {
             self.awaited.insert(key(&absent.path));
+        }
+    }
+
+    /// Notes those of these files that the source itself did not name. Code takes them
+    /// all in.
+    pub fn add_included<'a>(&mut self, paths: impl IntoIterator<Item = &'a PathBuf>) {
+        for path in paths {
+            if self.find(path).is_none() && !self.taken_in.contains_key(&key(path)) {
+                self.named_by_macro.insert(key(path));
+                self.add_taken_in([path]);
+            }
         }
     }
 
@@ -492,31 +511,34 @@ fn path_attribute(words: &str) -> Option<&str> {
     words.split(']').next()?.split(',').find_map(|part| part.trim_start().strip_prefix("path"))
 }
 
-/// `"text"`, or `concat!(env!("NAME"), "text")`.
+/// `"text"`, or `concat!(env!("NAME"), "text")`. `None`: only a macro knows a part of
+/// it (`$name`). `Files::add_included` gets such a file.
 fn path_in(words: &str, env: impl FnOnce() -> Env) -> Option<String> {
-    if let Some(rest) = words.strip_prefix('"') {
-        return Some(rest[..rest.find('"')?].to_string());
+    Some(text_at(words, &LazyCell::new(env))?.0)
+}
+
+/// What a text, an `env!` or a `concat!` at the start of `words` gives, and what
+/// follows it.
+fn text_at<'a, F: FnOnce() -> Env>(words: &'a str, env: &LazyCell<Env, F>) -> Option<(String, &'a str)> {
+    if let Some(name) = words.strip_prefix("env!(") {
+        let (name, rest) = text_at(name.trim_start(), env)?;
+        return Some((env.get(&name)?, rest.split_once(')')?.1));
     }
-    let inner: &str = words.strip_prefix("concat!")?.split_once(')').map(|_| words)?;
-    let end: usize = inner.find("))").map_or(inner.len(), |it| it.max(inner.rfind(')').unwrap_or(0).min(400)));
-    let env: Env = env();
-    let mut path = String::new();
-    let mut rest: &str = &inner[..end];
-    while let Some(open) = rest.find('"') {
-        let close: usize = open + 1 + rest[open + 1..].find('"')?;
-        let word: &str = &rest[open + 1..close];
-        let is_name: bool = rest[..open].trim_end().ends_with("env!(");
-        path.push_str(&match is_name {
-            true => env.get(word)?,
-            false => word.to_string(),
-        });
-        rest = &rest[close + 1..];
-        // The `concat!` ends at its own bracket.
-        if !is_name && rest.trim_start().trim_start_matches(',').trim_start().starts_with(')') {
-            break;
+    if let Some(mut rest) = words.strip_prefix("concat!(") {
+        let mut whole = String::new();
+        loop {
+            rest = rest.trim_start_matches(|one: char| one.is_whitespace() || one == ',');
+            if let Some(rest) = rest.strip_prefix(')') {
+                return Some((whole, rest));
+            }
+            let (part, after) = text_at(rest, env)?;
+            whole.push_str(&part);
+            rest = after;
         }
     }
-    Some(path)
+    // `r#"text"#` too.
+    let (text, rest) = words.trim_start_matches(['r', '#']).strip_prefix('"')?.split_once('"')?;
+    Some((text.to_string(), rest.trim_start_matches('#')))
 }
 
 #[cfg(test)]
@@ -534,7 +556,12 @@ mod tests {
         assert_eq!(path_in("\"../a.md\");", env).as_deref(), Some("../a.md"));
         assert_eq!(path_in("concat!(env!(\"OUT_DIR\"), \"/set.rs\"));\nlet x = \"no\";", env).as_deref(), Some("D:/out/set.rs"));
         assert_eq!(path_in("concat!(env!(\"NOT_SET\"), \"/set.rs\"))", env), None);
-        assert_eq!(path_in("$path)", env), None);
+        assert_eq!(path_in("concat!(\"in/\", r#\"a\"#,\n \".md\",))", env).as_deref(), Some("in/a.md"));
+        assert_eq!(path_in("env!(\"OUT_DIR\", \"no script ran\"))", env).as_deref(), Some("D:/out"));
+        // Red when a file is missing whose name is `../.md`.
+        for of_macro in ["$path)", "concat!(\"../\", $name, \".md\"))", "concat!(stringify!($name), \".md\"))"] {
+            assert_eq!(path_in(of_macro, env), None, "{of_macro}");
+        }
     }
 
     #[test]

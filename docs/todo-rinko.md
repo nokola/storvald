@@ -1203,7 +1203,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          its data in another folder, so its projects and settings were gone. FIXED:
          `turbodot::live_data_dir` is one folder for both. Red without it:
          `templates::storvald_itself_shows_saves_in_gogo`.
-       - LATER: the first save in half the time. Nearly all of it is code made again for
+       - In work (w2, 2026-12-26): the first save in half the time. Nearly all of it is code made again for
          functions whose compiled code could stay.
        - Found 2026-12-26 by the live tries: while TurboDot is live, a new handler in a page or
          a new field of a struct started the app again, and its values were lost: "`turbodot`
@@ -1408,8 +1408,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     same second start of Storvald took 145 s beside a full test run: compare processor time,
     not the clock. LATER, with the fork's next version: the solver's limit is read at each
     question, which costs 1 %.
-  - In work (w2, 2026-12-26): mistakes that are none in Rinko's own source, when Storvald runs
-    live with its feature `rinko` (off there by itself). The same code can be in an app.
+  - Found 2026-12-26: mistakes that are none in Rinko's own source, when Storvald runs live
+    with its feature `rinko` (off there by itself). The same code can be in an app. SHIPPED
+    2026-12-26 (w2): 42 false mistakes before, 0 now, all causes in Rinko and none in the fork.
+    - A macro that writes a derive's function (`synstructure`); closures numbered in another
+      order than rustc's; `include_str!` of a file whose name a macro puts together (an empty
+      text, and nothing said); two types with `impl<T: Shape> Cache<T, T::Key>` shared their
+      functions' statics; what runs before `main` came in another order at each start, so
+      an app with `#[ctor]` in several modules read all crates again at each second start.
+    - Rinko can run a Rinko now: it runs rustc's 2,543 programs with the same list. Its own
+      check each week: `rustc-tests.py --live`. `library-bodies.py` reads Storvald's own
+      crates too, and makes all code of a Storvald with Rinko in it.
+    - Not slower: 12.1 s of processor time for the app's second start, 12.7 before.
+    - `cargo test --release -p gogo-ui` compiles and passes again.
+    - LATER: 110 functions in other people's crates are refused. By how many apps use each
+      crate, fix those that people can meet. And with the fork's next version, `include_str!`
+      of such a file where its length is part of a type.
   - In work (w1, 2026-12-26): a save that changes what others call searches for its callers,
     40 to 170 ms each time, up to twice a save, on one core. Only a simple change counts.
     FOUND: the search takes 4 to 10 ms by now. What it found was made a second time, often

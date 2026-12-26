@@ -12,8 +12,9 @@ use hir_ty::next_solver::infer::InferCtxt;
 use hir_ty::next_solver::infer::traits::ObligationCause;
 use hir_ty::next_solver::obligation_ctxt::ObligationCtxt;
 use hir_ty::next_solver::util::clauses_as_obligations;
-use hir_ty::next_solver::{AliasTy, AnyImplId, GenericArgs, ParamEnv, TraitRef, Ty, Unnormalized};
+use hir_ty::next_solver::{AliasTy, AnyImplId, GenericArgs, ParamEnv, TraitRef, Ty, TyKind, Unnormalized};
 use hir_ty::{GenericPredicates, Span};
+use rustc_type_ir::inherent::IntoKind as _;
 use rustc_type_ir::{AliasTyKind, Interner as _, TypeVisitableExt as _};
 
 /// The item of an `impl` of `of` that `is_it` says yes to: the one of the most
@@ -30,6 +31,10 @@ pub fn find_item<'db>(
     let count: usize = hir_def::hir::generics::GenericParams::of(db, of.into()).len();
     let (trait_args, own_args) = args.as_slice().split_at_checked(count)?;
     let trait_ref = TraitRef::new_from_args(infcx.interner, of.into(), GenericArgs::new_from_slice(trait_args));
+    // No `impl` is known of `T`, and rust-analyzer panics when asked for one.
+    if let TyKind::Param(_) = trait_ref.self_ty().kind() {
+        return None;
+    }
     let mut best: Option<(ImplId, AssocItemId, GenericArgs<'db>)> = None;
     infcx.interner.for_each_relevant_impl(of.into(), trait_ref.self_ty(), |id| {
         let AnyImplId::ImplId(id) = id else { return };

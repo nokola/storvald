@@ -42,15 +42,15 @@ mod used;
 use std::cell::{OnceCell, RefCell};
 
 use base_db::Crate;
-use hir_def::{EnumVariantId, FunctionId};
+use hir_def::{EnumVariantId, FunctionId, ImplId};
 use hir_def::lang_item::LangItems;
 use hir_ty::db::{DropGlue, HirDatabase, InternedClosureId};
 use hir_ty::next_solver::infer::{DbInternerInferExt, InferCtxt};
-use hir_ty::next_solver::{Const, DbInterner, GenericArgs, ParamEnv, Ty, TypingEnv, TypingMode};
+use hir_ty::next_solver::{Const, DbInterner, EarlyBinder, GenericArgs, ParamEnv, Ty, TypingEnv, TypingMode};
 use hir_ty::ParamEnvAndCrate;
 use rustc_layout::TargetDataLayout;
 use rustc_hash::{FxHashMap, FxHashSet};
-use rustc_type_ir::TypeFoldable;
+use rustc_type_ir::{TypeFoldable, TypeVisitableExt as _};
 
 use crate::refusal::Refusal;
 
@@ -184,6 +184,21 @@ impl<'db> World<'db> {
     /// differ in lifetimes alone are one function.
     pub fn fill<T: TypeFoldable<DbInterner<'db>>>(&self, value: T, args: GenericArgs<'db>) -> Result<T, Refusal> {
         fill::fill(&self.infcx, self.env, &self.aliases, value, args)
+    }
+
+    /// The type or the trait of an `impl`, as `fill`. Where `args` are its own
+    /// parameters, `T::Key` in it is what the `impl` says of `T`, or stays.
+    ///
+    /// Needed for the names of items in its functions: they are the same for every `T`.
+    fn fill_in_impl<T: TypeFoldable<DbInterner<'db>>>(&self, of: ImplId, header: EarlyBinder<'db, T>, args: GenericArgs<'db>) -> T {
+        let bare: T = header.clone().skip_binder();
+        let filled = if args.has_param() {
+            let own_env = ParamEnvAndCrate { param_env: self.db.trait_environment(of.into()), krate: self.krate };
+            fill::fill(&self.infcx, own_env, &fill::Aliases::default(), bare, args)
+        } else {
+            self.fill(bare, args)
+        };
+        filled.unwrap_or_else(|_| header.instantiate(self.interner(), args).skip_norm_wip())
     }
 
     pub fn is_copy(&self, ty: Ty<'db>) -> bool {

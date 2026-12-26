@@ -3,7 +3,7 @@
 //! One in a generic function exists once, whatever the types: so its name has
 //! `_` for each type parameter. It says nothing of the block it is in either,
 //! and where a function has several of one name, rustc numbers them in the order
-//! it comes to them.
+//! it comes to them (`Turn`), as it does closures.
 
 use base_db::SourceDatabase;
 use hir_def::expr_store::Body;
@@ -11,7 +11,7 @@ use hir_def::signatures::{ConstSignature, FunctionSignature, StaticSignature};
 use hir_def::{BlockIdLt, ItemContainerId, Lookup, ModuleDefId, StaticId};
 use hir_expand::{AstId, HirFileId};
 use hir_expand::name::Name;
-use syntax::AstNode;
+use syntax::{AstNode, TextRange};
 
 use super::World;
 use super::spell::Spelling;
@@ -22,10 +22,10 @@ pub fn numbered(path: String, number: u64) -> String {
     if number == 0 { path } else { format!("{path}#{number}") }
 }
 
-/// When rustc comes to an item: what a file says comes before what the macros
-/// in it make, and they come in their order. A step for each macro the item is
-/// made by, and one in the last one's text.
-type Turn = Vec<(IsMacro, u32)>;
+/// When rustc comes to an item or a closure: what a file says comes before what the
+/// macros in it make, and they come in their order. A step for each macro it is made
+/// by, and one in the last one's text.
+pub(super) type Turn = Vec<(IsMacro, u32)>;
 type IsMacro = bool;
 
 impl<'db> World<'db> {
@@ -63,8 +63,11 @@ fn turn_of_value(db: &dyn SourceDatabase, item: ModuleDefId, name: &Name) -> Opt
 }
 
 fn turn_of<N: AstNode>(db: &dyn SourceDatabase, item: AstId<N>) -> Turn {
-    let mut turn: Turn = vec![(false, item.to_ptr(db).text_range().start().into())];
-    let mut file: HirFileId = item.file_id;
+    turn_at(db, item.file_id, item.to_ptr(db).text_range())
+}
+
+pub(super) fn turn_at(db: &dyn SourceDatabase, mut file: HirFileId, range: TextRange) -> Turn {
+    let mut turn: Turn = vec![(false, range.start().into())];
     while let Some(call) = file.macro_file() {
         let call = call.call_node(db);
         turn.push((true, call.value.text_range().start().into()));

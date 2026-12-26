@@ -128,6 +128,7 @@ impl Made {
             known.in_lengths.extend(names.in_lengths);
             known.functions.extend(names.functions);
             known.types.extend(names.types);
+            known.files.extend(names.files);
             known.own = names.own;
             // A closure has the gaps of the function it is in.
             if !gaps.is_empty() {

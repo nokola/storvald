@@ -4,7 +4,7 @@
 //! Needed for each new version of rust-analyzer or of Rust: rustc has compiled these
 //! crates, so what is wrong there is read wrong.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ use base_db::{CrateOrigin, LangCrateOrigin};
 use hir::Crate;
 use ide_db::RootDatabase;
 use rayon::prelude::*;
+use rinko::project::{Changed, Mistake, Options, Project};
 
 use super::source::{Body, bodies, build_all, load};
 
@@ -27,9 +28,12 @@ struct Count {
     times: Vec<(Duration, Duration, String)>,
 }
 
+/// How a fault ends that costs memory after a panic, and changes nothing that a program does.
+const LEFT_BEHIND: &str = "a panic leaves it behind";
+
 /// Needs `RINKO_SWEEP`: the project's folder, where its scripts are built, and the
-/// crates to look at, with `;` between them. No crate: all that are not the
-/// project's own, and `core`, `alloc` and `std`.
+/// crates to look at, with `;` between them. No crate: the project's own, all that it
+/// uses, and `core`, `alloc` and `std`.
 ///
 /// `RINKO_SWEEP_LIST`: a file for all that is wrong.
 #[test]
@@ -45,7 +49,7 @@ fn sweep() {
     let (db, _vfs) = load(&folder, target.to_str(), None);
     let krates: Vec<(String, Crate)> = hir::attach_db(&db, || {
         let named = Crate::all(&db).into_iter().filter_map(|krate| Some((krate.display_name(&db)?.to_string(), krate)));
-        named.filter(|(name, krate)| if names.is_empty() { is_library(krate.origin(&db)) } else { names.contains(&name.as_str()) }).collect()
+        named.filter(|(name, krate)| if names.is_empty() { is_whole(krate.origin(&db)) } else { names.contains(&name.as_str()) }).collect()
     });
     // Without them rust-analyzer reads on, and would find nothing wrong.
     assert!(krates.iter().any(|(_, krate)| krate.origin(&db).is_lib()) || !names.is_empty(), "`cargo metadata` gives no crates in {}", folder.display());
@@ -71,6 +75,10 @@ fn sweep() {
             for (why, mut who) in count.refused {
                 sum.refused.entry(why).or_default().append(&mut who);
             }
+        }
+        // In code that changes each day the list would have to change with it.
+        if krate.origin(&db).is_local() {
+            sum.faults.retain(|fault| !fault.ends_with(LEFT_BEHIND));
         }
     }
     if let Ok(list) = std::env::var("RINKO_SWEEP_LIST") {
@@ -107,6 +115,47 @@ fn sweep() {
     }
 }
 
+/// Opens the project as `rinko run` does, but with each crate of this repository live and
+/// with the features that it has by default, and makes all code that its program needs.
+/// Nothing runs. `RINKO_SWEEP`: as for `sweep`. `RINKO_SWEEP_LIST` gets all mistakes that
+/// Rinko would tell.
+///
+/// Needed beside `sweep`, which reads the source as rust-analyzer does by itself and makes
+/// no code: a macro that is missing when Rinko reads it, and a static that has another
+/// name in rustc's symbols, show only here.
+#[test]
+#[ignore = "compiles a whole project's crates: minutes"]
+fn live() {
+    let asked: String = std::env::var("RINKO_SWEEP").expect("RINKO_SWEEP");
+    let (folder, target): (&str, &str) = asked.split_once(';').unwrap();
+    let root: &Path = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+    let own = std::fs::read_dir(root.join("crates")).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    // Not where the person's own program keeps what it was made of.
+    let target: PathBuf = root.join(target);
+    let options = Options {
+        folder: root.join(folder),
+        cargo_args: vec!["--config".to_string(), format!("build.target-dir={:?}", target.join("live").display().to_string())],
+        changed: Changed::GoesLive { with: own.collect() },
+        builds_in: Some(target.join("crates")),
+        ..Options::default()
+    };
+    let started = Instant::now();
+    let mut project: Project = Project::open(&options, Some(Path::new(env!("CARGO_BIN_EXE_rinko"))), &|step| println!("{:6.1?} {step}", started.elapsed())).unwrap();
+    let update = project.update();
+    println!("{:6.1?} {} pieces made", started.elapsed(), update.made_count);
+    let line_of = |one: &Mistake| {
+        let file = one.file.strip_prefix(root).unwrap_or(&one.file).display().to_string().replace('\\', "/");
+        format!("live::{file}::{}\trefused\t{}\n", one.function.as_deref().unwrap_or_default(), one.text.split_whitespace().collect::<Vec<&str>>().join(" "))
+    };
+    let lines: BTreeSet<String> = update.mistakes.iter().map(line_of).collect();
+    // To free it takes most of a minute.
+    std::mem::forget(project);
+    lines.iter().for_each(|line| print!("{line}"));
+    if let Ok(list) = std::env::var("RINKO_SWEEP_LIST") {
+        std::fs::write(root.join(list), lines.into_iter().collect::<String>()).unwrap();
+    }
+}
+
 /// A line for each body with something wrong: its name, what became of it and why, as
 /// `scripts/known_failures.py` reads it. Of two bodies with one name only one has a line.
 fn list_of(all: &BTreeMap<String, Count>) -> String {
@@ -114,7 +163,7 @@ fn list_of(all: &BTreeMap<String, Count>) -> String {
     let mut add = |name: String, kind: &'static str, why: &str| _ = lines.insert(name, (kind, why.split_whitespace().collect::<Vec<&str>>().join(" ")));
     for (name, count) in all {
         for (who, why) in count.faults.iter().filter_map(|fault| fault.split_once(": ")) {
-            add(format!("{name}::{who}"), if why.ends_with("a panic leaves it behind") { "left behind" } else { "wrong" }, why);
+            add(format!("{name}::{who}"), if why.ends_with(LEFT_BEHIND) { "left behind" } else { "wrong" }, why);
         }
         for (why, who) in &count.refused {
             who.iter().for_each(|who| add(format!("{name}::{who}"), if why.starts_with("PANIC") { "panicked" } else { "refused" }, why));
@@ -125,8 +174,8 @@ fn list_of(all: &BTreeMap<String, Count>) -> String {
 
 /// Not a crate that Rust's own library brings: rust-analyzer reads those without
 /// the crates that they use.
-fn is_library(origin: CrateOrigin) -> bool {
-    matches!(origin, CrateOrigin::Library { .. } | CrateOrigin::Lang(LangCrateOrigin::Core | LangCrateOrigin::Alloc | LangCrateOrigin::Std))
+fn is_whole(origin: CrateOrigin) -> bool {
+    matches!(origin, CrateOrigin::Local { .. } | CrateOrigin::Library { .. } | CrateOrigin::Lang(LangCrateOrigin::Core | LangCrateOrigin::Alloc | LangCrateOrigin::Std))
 }
 
 fn build_chunk(db: &RootDatabase, krate: Crate, from: usize, only: Option<&str>) -> Count {

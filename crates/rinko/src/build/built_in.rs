@@ -1,8 +1,8 @@
 //! What `line!()`, `file!()`, `module_path!()` and others give.
 //!
 //! rust-analyzer needs only their types, and has a stand-in for each value: 0
-//! for every line. A literal that one of these macros made gets its real value
-//! here.
+//! for every line, and no text for some files. A literal that one of these macros
+//! made gets its real value here.
 
 use hir_def::hir::{ExprId, Literal};
 use hir_def::{FunctionId, HasModule, ModuleIdLt};
@@ -51,6 +51,7 @@ impl<'db> Builder<'db> {
                 _ => None,
             },
             MacroDefKind::BuiltInEager(_, EagerExpander::Concat) => self.concat(call).map(Given::Text),
+            MacroDefKind::BuiltInEager(_, EagerExpander::IncludeStr) => self.text_not_given(call)?.ok().map(Given::Text),
             _ => None,
         }
     }

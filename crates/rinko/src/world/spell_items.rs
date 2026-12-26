@@ -42,8 +42,8 @@ impl<'db> Speller<'_, 'db> {
             ItemContainerId::ExternBlockId(block) => self.module(block.module(self.world.db)),
             ItemContainerId::ImplId(id) => {
                 let db = self.world.db;
-                let this: Option<Ty<'db>> = self.world.fill(db.impl_self_ty(id).instantiate_identity().skip_norm_wip(), args).ok();
-                let of: Option<TraitRef<'db>> = db.impl_trait(id).and_then(|of| self.world.fill(of.instantiate_identity().skip_norm_wip(), args).ok());
+                let this: Ty<'db> = self.world.fill_in_impl(id, db.impl_self_ty(id), args);
+                let of: Option<TraitRef<'db>> = db.impl_trait(id).map(|of| self.world.fill_in_impl(id, of, args));
                 self.impl_(id, this, of);
             }
             ItemContainerId::TraitId(id) => {
@@ -60,9 +60,9 @@ impl<'db> Speller<'_, 'db> {
     }
 
     /// `<u8 as Clone>`.
-    fn impl_(&mut self, id: ImplId, this: Option<Ty<'db>>, of: Option<TraitRef<'db>>) {
+    fn impl_(&mut self, id: ImplId, this: Ty<'db>, of: Option<TraitRef<'db>>) {
         let is_elsewhere: bool = self.is_type_name() && !self.is_beside(id, this, of);
-        let is_bare: bool = self.is_type_name() && !is_elsewhere && of.is_none() && this.is_some_and(|this| matches!(this.kind(), TyKind::Adt(..) | TyKind::Foreign(_)));
+        let is_bare: bool = self.is_type_name() && !is_elsewhere && of.is_none() && matches!(this.kind(), TyKind::Adt(..) | TyKind::Foreign(_));
         if is_elsewhere {
             self.module(id.module(self.world.db));
             self.text("::");
@@ -72,7 +72,7 @@ impl<'db> Speller<'_, 'db> {
             (_, true) => "<impl ",
             _ => "<",
         });
-        if let Some(this) = this.filter(|_| !is_elsewhere) {
+        if !is_elsewhere {
             self.ty(this);
         }
         if let Some(of) = of {
@@ -81,7 +81,7 @@ impl<'db> Speller<'_, 'db> {
             self.args(of.args, 1, Some(of.def_id.0.into()), false);
             self.text(if is_elsewhere { " for " } else { "" });
         }
-        if let Some(this) = this.filter(|_| is_elsewhere) {
+        if is_elsewhere {
             self.ty(this);
         }
         self.text(if is_bare { "" } else { ">" });
@@ -89,10 +89,10 @@ impl<'db> Speller<'_, 'db> {
 
     /// Whether the `impl` is in the module of its type or its trait. One that
     /// is not has its own module in what `type_name` answers.
-    fn is_beside(&self, id: ImplId, this: Option<Ty<'db>>, of: Option<TraitRef<'db>>) -> bool {
+    fn is_beside(&self, id: ImplId, this: Ty<'db>, of: Option<TraitRef<'db>>) -> bool {
         let db = self.world.db;
         let module: ModuleIdLt<'db> = id.module(db);
-        of.is_some_and(|of| of.def_id.0.module(db) == module) || this.and_then(|this| self.module_of_type(this)) == Some(module)
+        of.is_some_and(|of| of.def_id.0.module(db) == module) || self.module_of_type(this) == Some(module)
     }
 
     fn module_of_type(&self, ty: Ty<'db>) -> Option<ModuleIdLt<'db>> {

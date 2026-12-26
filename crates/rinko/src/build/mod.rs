@@ -51,6 +51,7 @@ mod values;
 mod write;
 
 use std::mem;
+use std::path::PathBuf;
 
 use hir_def::expr_store::{Body, ExpressionStore};
 use hir_def::hir::{BindingId, Expr, ExprId, Pat, PatId};
@@ -93,7 +94,8 @@ pub fn build_with<'db>(db: &'db dyn HirDatabase, of: BodyKey<'db>, checks_all: b
     builder.checks_uses = builder.is_local_crate || checks_all;
     builder.refuse_hidden_impls()?;
     builder.refuse_errors()?;
-    let names: Names = if builder.is_local_crate { named::names_in(builder.store, builder.infer, db) } else { Names::default() };
+    let files: Box<[PathBuf]> = builder.included_files()?;
+    let names: Names = if builder.is_local_crate { Names { files, ..named::names_in(builder.store, builder.infer, db) } } else { Names::default() };
     let gaps: Box<[Gap]> = builder.find_gaps();
     match of {
         BodyKey::Coroutine(id) => {

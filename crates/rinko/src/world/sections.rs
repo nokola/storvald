@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 
 use base_db::Crate;
 use hir_def::expr_store::Body;
-use hir_def::nameres::{DefMap, crate_def_map};
+use hir_def::nameres::{DefMap, ModuleData, crate_def_map};
 use hir_def::signatures::StaticSignature;
 use hir_def::src::HasSource;
 use hir_def::{AssocItemId, DefWithBodyId, HasModule, Lookup, ModuleDefId, StaticId};
@@ -50,7 +50,7 @@ fn in_sections_of(db: &dyn HirDatabase, krate: Crate) -> Vec<InSection> {
 }
 
 fn find_in(db: &dyn HirDatabase, map: &DefMap, found: &mut Vec<InSection>) {
-    for (_, module) in map.modules() {
+    for module in modules_in_order(map) {
         for item in module.scope.declarations() {
             match item {
                 ModuleDefId::StaticId(id) => {
@@ -66,6 +66,22 @@ fn find_in(db: &dyn HirDatabase, map: &DefMap, found: &mut Vec<InSection>) {
         module.scope.unnamed_consts().for_each(|id| find_in_body(db, id.into(), id.lookup(db).id, found));
         module.scope.impls().for_each(|id| find_in_functions(db, &id.impl_items(db).items, found));
     }
+}
+
+/// The modules of a crate or a block, by their names, each after the one it is in.
+///
+/// Needed because rust-analyzer has them in another order at each start. What runs before
+/// `main` would be other code than that of the last start then, and all crates be read.
+pub(super) fn modules_in_order(map: &DefMap) -> Vec<&ModuleData> {
+    let mut modules: Vec<&ModuleData> = vec![&map[map.root_module_id()]];
+    let mut next: usize = 0;
+    while let Some(module) = modules.get(next) {
+        let mut inner: Vec<(&Name, &ModuleData)> = module.children.iter().map(|(name, id)| (name, &map[*id])).collect();
+        inner.sort_by_key(|(name, _)| *name);
+        modules.extend(inner.into_iter().map(|(_, module)| module));
+        next += 1;
+    }
+    modules
 }
 
 /// Of a trait or an `impl`.

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 
 use base_db::Crate;
-use hir_def::expr_store::{Body, ExpressionStore};
+use hir_def::expr_store::Body;
 use hir_def::nameres::DefMap;
 use hir_def::signatures::{EnumSignature, StructSignature, UnionSignature};
 use hir_def::{AdtId, AssocItemId, BlockIdLt, DefWithBodyId, EnumVariantId, ExpressionStoreOwnerId, HasModule, Lookup, ModuleDefId, ModuleIdLt, StaticId, TraitId};
@@ -205,7 +205,7 @@ impl<'db> World<'db> {
     }
 
     pub(super) fn places(&self, of: ExpressionStoreOwnerId) -> Rc<Places> {
-        self.names.places.borrow_mut().entry(of).or_insert_with(|| Rc::new(Places::of(ExpressionStore::of(self.db, of)))).clone()
+        self.names.places.borrow_mut().entry(of).or_insert_with(|| Rc::new(Places::of(self.db, of))).clone()
     }
 
     fn learn_block_owners(&self, module: ModuleIdLt<'db>) {

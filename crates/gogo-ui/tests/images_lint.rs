@@ -17,6 +17,7 @@ fn a_sealed_table_takes_host_pictures_and_known_files() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "unembedded_image")]
 fn a_sealed_table_refuses_an_unembedded_file() {
     let mut images = Images::from_names(["res://assets/icons/eraser.png"]);

@@ -52,7 +52,7 @@ pub(super) fn names_in<'db>(store: &ExpressionStore, infer: &InferenceResult<'db
         in_lengths.names.extend(written.names.iter().cloned());
     }
     found.names.extend(written.names);
-    Names { all: found.names.into_iter().collect(), in_lengths: in_lengths.names.into_iter().collect(), functions: functions_in(store, infer, db), types: types_in(infer, db) }
+    Names { all: found.names.into_iter().collect(), in_lengths: in_lengths.names.into_iter().collect(), functions: functions_in(store, infer, db), types: types_in(infer, db), files: Box::default() }
 }
 
 /// The arguments that are generic parameters of the function in truth.

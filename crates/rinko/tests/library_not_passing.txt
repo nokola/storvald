@@ -1,4 +1,4 @@
-# What Rinko does not read right in the crates that Storvald uses, on Windows: `scripts/library-bodies.py`.
+# What Rinko does not read right in Storvald and the crates that it uses, on Windows: `scripts/library-bodies.py`.
 aws_lc_rs::RandomizedNonceKey::seal_in_place_append_tag	left behind	_4 (nonce): a panic leaves it behind
 aws_lc_rs::RandomizedNonceKey::seal_in_place_separate_tag	left behind	_4 (nonce): a panic leaves it behind
 bytemuck_derive::derive_marker_trait_inner	left behind	_119 (implies_trait): a panic leaves it behind

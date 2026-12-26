@@ -251,8 +251,8 @@ fn a_change_with_a_mistake_waits_and_says_why() {
 fn a_mistake_without_end_is_told_soon() {
     let (tell, told) = mpsc::channel();
     std::thread::spawn(move || tell.send(told_otherwise("reach-endless", ENDLESS)));
-    // Ten seconds on a PC with nothing else to do, and over a minute beside all tests.
-    let wrong: Vec<String> = told.recv_timeout(Duration::from_secs(240)).expect("Rinko comes to an end with each of them");
+    // Ten seconds on a PC with nothing else to do, and over four minutes beside all tests.
+    let wrong: Vec<String> = told.recv_timeout(Duration::from_secs(600)).expect("Rinko comes to an end with each of them");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

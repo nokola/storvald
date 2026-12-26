@@ -13,6 +13,8 @@ pub mod jumps;
 mod path;
 pub mod visit;
 
+use std::path::PathBuf;
+
 use hir_def::{AdtId, EnumVariantId, FunctionId, StaticId, VariantId};
 use hir_ty::next_solver::{Const, GenericArgs, StoredTy, Ty};
 use intern::Symbol;
@@ -435,6 +437,8 @@ pub struct Names {
     /// The project's types that its expressions, patterns and variables have,
     /// however deep.
     pub types: Box<[AdtId]>,
+    /// The files that it takes in: `include_str!`, `include_bytes!`.
+    pub files: Box<[PathBuf]>,
 }
 
 #[derive(Clone, Debug)]

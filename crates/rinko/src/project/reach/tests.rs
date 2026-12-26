@@ -668,6 +668,52 @@ fn a_file_with_other_bytes_gives_the_code_of_a_new_start() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Red when that is in another order at each start: then the code is not that of the last
+/// start, and all crates are read for it.
+#[test]
+fn what_runs_before_main_is_in_one_order() {
+    let section: &str = match () {
+        () if cfg!(windows) => ".CRT$XCU",
+        () if cfg!(target_os = "macos") => "__DATA,__mod_init_func",
+        () => ".init_array",
+    };
+    let module = |name: &str| format!("mod {name} {{\n    extern \"C\" fn run() {{}}\n    #[used]\n    #[unsafe(link_section = {section:?})]\n    static RUN: extern \"C\" fn() = run;\n}}\n");
+    let program: String = ["f", "b", "e", "a", "d", "c"].map(module).concat() + "fn main() {}\n";
+    let folder: PathBuf = folder_with("reach-before-main", &program);
+    let update: Update = Project::open(&Options::of_test(&folder), None, &|_| {}).unwrap().update();
+    let change = update.change.unwrap();
+    let before = change.functions.iter().find(|one| one.name.as_str().starts_with("before main")).unwrap();
+    let called: Vec<&str> = before.links.iter().filter_map(|link| if let message::Target::Data(name) = &link.to { name.as_str().rsplit("::").nth(1) } else { None }).collect();
+    assert_eq!(called, ["a", "b", "c", "d", "e", "f"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Red when the text of such a file is empty, when `../words/.txt` is missing, or when
+/// code keeps the text that a file had.
+#[test]
+fn a_macro_puts_the_name_of_a_file_together() {
+    let program: &str = "macro_rules! words {\n    ($name:literal) => {\n        include_str!(concat!(\"../words/\", $name, \".txt\"))\n    };\n}\nmacro_rules! bytes {\n    ($name:ident) => {\n        include_bytes!(concat!(\"../words/\", stringify!($name), \".bin\"))\n    };\n}\nconst MOON: &str = words!(\"moon\");\nfn sun() -> &'static str {\n    words!(\"sun\")\n}\nfn star() -> &'static [u8] {\n    bytes!(star)\n}\nfn main() {\n    println!(\"{MOON} {} {:?}\", sun(), star());\n}\n";
+    let folder: PathBuf = folder_with("reach-put-together", program);
+    std::fs::create_dir_all(folder.join("words")).unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(folder.join("words").join(name), bytes).unwrap();
+    ["moon.txt", "sun.txt", "star.bin"].iter().for_each(|name| write(name, name.as_bytes()));
+    let mut edited = Edited::open(&folder);
+    let has_text = |update: &Update, text: &[u8]| update.change.iter().flat_map(|change| &change.data).any(|data| data.bytes.windows(text.len()).any(|bytes| bytes == text));
+    for (name, bytes) in [("moon.txt", b"round".as_slice()), ("sun.txt", b"warm"), ("star.bin", b"\xff\xfe"), ("star.bin", b"\xfd\xfe"), ("sun.txt", b"hot")] {
+        write(name, bytes);
+        edited.project.file_changed(&folder.join("words").join(name)).unwrap();
+        assert!(edited.project.has_edits(), "{name}");
+        let update: Update = edited.set(&[]);
+        assert!(update.mistakes.is_empty() && has_text(&update, bytes), "{name}: {:?}", update.mistakes);
+        edited.compare(name);
+    }
+    std::fs::remove_file(folder.join("words/moon.txt")).unwrap();
+    let update: Update = Project::open(&Options::of_test(&folder), None, &|_| {}).unwrap().update();
+    let [mistake] = &update.mistakes[..] else { panic!("{:#?}", update.mistakes) };
+    assert!(mistake.line == 11 && mistake.text.starts_with("there is no file `") && mistake.text.ends_with("moon.txt`"), "{mistake:?}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// `RINKO_TEST_PROJECT`: its folder. No file of it is written.
 #[test]
 #[ignore = "takes a project of your own"]

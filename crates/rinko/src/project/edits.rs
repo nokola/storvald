@@ -198,7 +198,7 @@ impl Sources {
 
         // Only now: source that came with them can be what names them.
         let new: Vec<FileId> = edited.iter().filter(|(_, old)| old.is_none()).map(|(id, _)| *id).collect();
-        if others.iter().any(|path| can_take_in(db, files, &self.prepared, path, &new)) {
+        if others.iter().any(|path| files.is_named_by_macro(path) || can_take_in(db, files, &self.prepared, path, &new)) {
             redo = Redo::everything();
         }
         if std::mem::take(&mut self.has_new_c_code) {
@@ -213,9 +213,8 @@ impl Sources {
     fn reach_of(&mut self, edited: Vec<(FileId, Option<Digest>)>, deleted: Vec<(FileId, Digest)>, modules_before: &FxHashMap<FileId, HirFileId>, made: &Made) -> Redo {
         let Loaded { db, files, live, .. } = &self.loaded;
         let mut found = Edited::default();
-        let mut is_known: bool = true;
-
         let new_bytes: Vec<String> = std::mem::take(&mut self.new_bytes);
+        let mut is_known: bool = !new_bytes.iter().any(|file| files.is_named_by_macro(Path::new(file)));
         let places: Vec<(FileId, Vec<u32>)> = if new_bytes.is_empty() { Vec::new() } else { places_of_bytes(db, files, live, &new_bytes) };
         for (id, at) in places {
             is_known &= change::at_macros(db_text(db, id), &at).is_some_and(|these| found.add(db, live, id, these));

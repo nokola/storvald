@@ -13,6 +13,13 @@ What changed in Storvald for the people who use it, newest first.
   macro call in a block, a type of your own that has the name of one from
   `use library::*`, `derive`s of older crates, `*include_bytes!(…)`, an iterator with
   25 `.chain(…)`, and types as deep in each other as those of `wgpu`.
+- **Run live** gives `include_str!` its text where a macro puts the file's name
+  together, as in `include_str!(concat!("pages/", $name, ".txt"))`, and shows each save
+  of that file.
+- **Run live** no longer mixes up statics of two types whose `impl`s name `T::Key`, or
+  of closures in generic functions.
+- **Run live** starts sooner the second time in apps with `#[ctor]` or
+  `inventory::submit!` in several modules.
 - **Run live** says what is wrong with `x = (y, y); y = (x, x);`, and with a macro that
   calls itself twice. Before, Rinko used up your PC's memory.
 - **Run live** tells a mistake sooner. In Storvald itself: a wrong type after 0.2 s, a

@@ -128,7 +128,8 @@ impl<'a, 'db> Speller<'a, 'db> {
                 self.ty(of);
                 _ = write!(self.out, ") is {range:?}");
             }
-            TyKind::Param(_) if self.spelling != Spelling::Identity => self.text("_"),
+            // `T` and `T::Key`.
+            TyKind::Param(_) | TyKind::Alias(_) if self.spelling != Spelling::Identity => self.text("_"),
             // None of these is left once the type parameters are filled in.
             _ => _ = write!(self.out, "{ty:?}"),
         }
@@ -280,7 +281,7 @@ impl<'a, 'db> Speller<'a, 'db> {
         let defaults = self.world.db.generic_defaults(of);
         let all: &[GenericArg<'db>] = args.as_slice();
         let is_default = |index: usize| {
-            let default = defaults.get(index).and_then(|default| self.world.fill(default.skip_binder(), args).ok());
+            let default = defaults.get(index).map(|default| self.world.fill(default.skip_binder(), args).unwrap_or_else(|_| default.instantiate(self.world.interner(), args).skip_norm_wip()));
             default.is_some_and(|default| default == all[index])
         };
         (0..all.len()).rev().find(|index| !is_default(*index)).map_or(0, |last| last + 1)

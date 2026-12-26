@@ -309,8 +309,15 @@ struct Node {
     is_test: bool,
 }
 
+/// A crate whose own macro writes the function of a `#[derive]`:
+/// `decl_derive!([Trace] => derive_trace)`.
+///
+/// Needed because rust-analyzer finds a crate's procedural macros by their functions:
+/// without the one that writes them the crate has none, and nobody has a `Trace`.
+const WRITES_MACROS: &str = "synstructure";
+
 /// Chooses the crates that end up in the programs, out of all that cargo names:
-/// no build scripts, nothing that only a procedural macro uses.
+/// no build scripts, nothing that only a procedural macro uses but `WRITES_MACROS`.
 struct Choice<'a> {
     graph: &'a CrateGraphBuilder,
     /// The file each crate begins with, by `root_file_id`.
@@ -387,7 +394,7 @@ impl Choice<'_> {
         let all = all.filter(|(name, _, _, is_from_rust)| names_macros || !is_from_rust || name != "proc_macro");
         let folder: PathBuf = folder_of(self.graph, node.id);
         match self.metadata.uses.get(&folder).filter(|_| !is_macro) {
-            None => all.filter(|(.., is_from_rust)| *is_from_rust || !is_macro).collect(),
+            None => all.filter(|(name, .., is_from_rust)| *is_from_rust || !is_macro || name == WRITES_MACROS).collect(),
             // rust-analyzer has what cargo names for the whole workspace.
             Some(uses) => {
                 let is_own_library = |id: CrateBuilderId| !self.is_library(node.id) && folder_of(self.graph, id) == folder;

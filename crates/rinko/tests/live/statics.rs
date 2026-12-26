@@ -26,12 +26,20 @@ pub fn four<T>(_: T) -> [u32; 4] {
     [first, second, written, count!()]
 }
 
-pub fn in_closures<T: Copy>(_: T) -> [u32; 2] {
+macro_rules! count_in_closure {
+    () => {
+        (|| count!())()
+    };
+}
+
+/// So do the macros' closures.
+pub fn in_closures<T: Copy>(_: T) -> [u32; 3] {
+    let written = count_in_closure!();
     let two = || {
         count!();
         count!()
     };
-    [(|| count!())(), two() + two()]
+    [(|| count!())(), two() + two(), written]
 }
 
 pub struct Kept<T, const N: usize>(pub [T; N]);
@@ -92,7 +100,7 @@ fn live_and_compiled_code_share_the_statics_in_generic_functions() {
     // Not `start_with`: the program of this test's last run has printed all it
     // prints before the project is read.
     let live = Live::begin("live-statics", PROGRAM, "counts = { path = \"counts\" }\n\n[package.metadata.rinko]\ncompiled = [\"counts\"]");
-    for counts in ["[1, 2, 100, 1] [1, 3] [1, 1, 1]", "[2, 4, 101, 2] [2, 7] [2, 2, 2]", "[3, 6, 102, 3] [3, 11] [3, 3, 3]"] {
+    for counts in ["[1, 2, 100, 1] [1, 3, 1] [1, 1, 1]", "[2, 4, 101, 2] [2, 7, 2] [2, 2, 2]", "[3, 6, 102, 3] [3, 11, 3] [3, 3, 3]"] {
         let printed: News = live.until(TIME_TO_START, |news| matches!(news, News::Printed { .. }));
         assert!(matches!(&printed, News::Printed { line, .. } if *line == format!("counts = {counts}")), "{printed:?}");
     }

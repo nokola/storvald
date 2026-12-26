@@ -2,6 +2,8 @@
 
 use std::any::TypeId;
 use std::fmt::Debug;
+use std::marker::PhantomData;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// The constructor of `Counter` is for `aes` alone, and the type for `aead`.
 mod aead {
@@ -123,8 +125,41 @@ fn sum_of_many() -> u32 {
     all.map(|one| one * 2).sum()
 }
 
+trait Shape {
+    type Key;
+}
+
+impl Shape for First {
+    type Key = u8;
+}
+
+struct Cache<T: Shape, K = <T as Shape>::Key>(PhantomData<(T, K)>);
+struct Index<T, K>(PhantomData<(T, K)>);
+
+/// Another `HITS` and another `step` than those of `Index`.
+impl<T: Shape> Cache<T> {
+    fn hits() -> u32 {
+        static HITS: AtomicU32 = AtomicU32::new(10);
+        fn step() -> u32 {
+            1
+        }
+        HITS.fetch_add(step(), Relaxed)
+    }
+}
+
+impl<T: Shape> Index<T, T::Key> {
+    fn hits() -> u32 {
+        static HITS: AtomicU32 = AtomicU32::new(100);
+        fn step() -> u32 {
+            7
+        }
+        HITS.fetch_add(step(), Relaxed)
+    }
+}
+
 fn main() {
     println!("{} {}", aead::sum(4), waiting::all());
+    println!("{} {}", Cache::<First>::hits() + Cache::<First>::hits(), Index::<First, u8>::hits() + Index::<First, u8>::hits());
     println!("{:?} {:?} {}", First.shown(), Second.shown(), Second.own());
     println!("{} {} {}", TWICE.len(), TWICE[0] == TWICE[2], TWICE[0] == TWICE[1]);
     println!("{} {} {}", sign(3.0), sign(-3.0), sign(2.0));

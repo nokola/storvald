@@ -6712,7 +6712,7 @@ mod tests {
     fn touch_on_a_forgotten_frame_ends_the_press_in_release() {
         let mut fx = Fx::new("View v { Button b width=100, height=40, halign=left, valign=top, on:release=let_go }");
         let b = fx.page.find("b").unwrap();
-        fx.touch(Phase::Down, 10.0, 10.0, 0.0);
+        fx.touch(Phase::Down, Epx(10.0), Epx(10.0), 0.0);
         assert!(fx.rt.has(b, HELD));
         let mut kept = fx.lay();
         kept.clear();

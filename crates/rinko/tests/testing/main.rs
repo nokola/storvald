@@ -647,6 +647,25 @@ fn a_macro_can_give_a_negative_number() {
     assert_eq!(ended, BTreeMap::from([("is_seven_below_zero".to_string(), Outcome::Passed)]));
 }
 
+/// Red when nobody has a `#[derive(Named)]` whose function a macro wrote, as those of
+/// the crate `synstructure` do.
+#[test]
+fn a_macro_writes_the_function_of_a_derive() {
+    const WRITES: &str = "#[macro_export]\nmacro_rules! decl_derive {\n    ([$name:ident] => $write:path) => {\n        #[proc_macro_derive($name)]\n        #[allow(non_snake_case)]\n        pub fn $name(item: proc_macro::TokenStream) -> proc_macro::TokenStream {\n            $write(item)\n        }\n    };\n}\n";
+    const NAMES: &str = "use proc_macro::TokenStream;\nuse synstructure::decl_derive;\n\ndecl_derive!([Named] => add_name);\n\nfn add_name(_: TokenStream) -> TokenStream {\n    \"impl Row { fn name(&self) -> &'static str { \\\"Row\\\" } }\".parse().unwrap()\n}\n";
+    let names: String = package("names") + "[lib]\nproc-macro = true\n[dependencies]\nsynstructure = { path = \"../synstructure\" }\n";
+    let files: [(&str, &str); 6] = [
+        ("Cargo.toml", &manifest("written_derive", "names = { path = \"names\" }\n")),
+        ("synstructure/Cargo.toml", &package("synstructure")),
+        ("synstructure/src/lib.rs", WRITES),
+        ("names/Cargo.toml", &names),
+        ("names/src/lib.rs", NAMES),
+        ("src/lib.rs", "#[derive(names::Named)]\npub struct Row;\n\n#[test]\nfn has_a_name() {\n    assert_eq!(Row.name(), \"Row\");\n}\n"),
+    ];
+    let (ended, _) = Tested::start("written_derive", &files, TIME_TO_RUN).round(TIME_TO_START);
+    assert_eq!(ended, BTreeMap::from([("has_a_name".to_string(), Outcome::Passed)]));
+}
+
 /// Red when names in what a macro wrote are looked up in another crate than its own:
 /// a library is one crate with its tests and one without.
 #[test]

@@ -329,6 +329,6 @@ fn a_code_written_seat_inside_the_moved_node_stops_a_debug_build() {
 #[test]
 #[cfg(not(debug_assertions))]
 fn a_code_written_seat_that_cannot_be_taken_leaves_the_node_at_home() {
-    assert_eq!(seat_from_code("plain").x, 0.0);
-    assert_eq!(seat_from_code("inner").x, 0.0);
+    assert_eq!(seat_from_code("plain").x, Epx::ZERO);
+    assert_eq!(seat_from_code("inner").x, Epx::ZERO);
 }
