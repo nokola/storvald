@@ -2,7 +2,6 @@
 //!
 //! Follows `cast.rs` of rustc_codegen_cranelift (MIT or Apache-2.0).
 
-use cranelift_codegen::ir::condcodes::FloatCC;
 use cranelift_codegen::ir::{InstBuilder, Type, Value, types};
 use hir_def::{CallableDefId, Lookup};
 use hir_ty::next_solver::{Ty, TyKind};
@@ -14,8 +13,8 @@ use rustc_type_ir::inherent::IntoKind;
 use super::held::Held;
 use super::maker::{Done, Maker};
 use super::number::is_signed;
+use super::pointer::Pointer;
 use super::shape::Shape;
-use super::target::CRules;
 use crate::steps::{Cast, Operand};
 use crate::world::{Instance, Resolved, TypeLayout, What};
 
@@ -66,13 +65,13 @@ impl<'db> Maker<'_, 'db> {
             (true, true) => self.int_as(value, from_signed, to),
             (true, false) if from == types::I128 => {
                 let name: &str = match (from_signed, to == types::F32) {
-                    (true, true) => "__floattisf",
-                    (true, false) => "__floattidf",
-                    (false, true) => "__floatuntisf",
-                    (false, false) => "__floatuntidf",
+                    (true, true) => "rinko_i128_as_f32",
+                    (true, false) => "rinko_i128_as_f64",
+                    (false, true) => "rinko_u128_as_f32",
+                    (false, false) => "rinko_u128_as_f64",
                 };
-                let value: Value = if self.target.rules == CRules::WindowsX64 { self.by_address(value) } else { value };
-                self.call_foreign_with(name, to, value)
+                let number: Value = self.by_address(value);
+                self.call_foreign(name, &[to], &[number])[0]
             }
             (true, false) => {
                 // The processor converts numbers of 32 and 64 bits.
@@ -82,14 +81,10 @@ impl<'db> Maker<'_, 'db> {
                     false => self.bcx.ins().fcvt_from_uint(to, value),
                 }
             }
-            (false, true) => self.float_as_int(value, to, to_signed),
+            (false, true) => self.float_as_int(value, to, to_signed)?,
             (false, false) if to == types::F64 => self.bcx.ins().fpromote(to, value),
             (false, false) => self.bcx.ins().fdemote(to, value),
         })
-    }
-
-    fn call_foreign_with(&mut self, name: &str, returns: Type, value: Value) -> Value {
-        self.call_foreign(name, &[returns], &[value])[0]
     }
 
     pub fn int_as(&mut self, value: Value, is_signed: bool, to: Type) -> Value {
@@ -108,28 +103,20 @@ impl<'db> Maker<'_, 'db> {
 
     /// Too large becomes the largest, too small the smallest, and "not a
     /// number" 0.
-    fn float_as_int(&mut self, value: Value, to: Type, is_signed: bool) -> Value {
+    fn float_as_int(&mut self, value: Value, to: Type, is_signed: bool) -> Done<Value> {
         if to == types::I128 {
-            let is_short: bool = self.type_of(value) == types::F32;
-            let name: &str = match (is_signed, is_short) {
-                (true, true) => "__fixsfti",
-                (true, false) => "__fixdfti",
-                (false, true) => "__fixunssfti",
-                (false, false) => "__fixunsdfti",
-            };
-            let is_windows: bool = self.target.rules == CRules::WindowsX64;
-            let returned: Value = self.call_foreign_with(name, if is_windows { types::I64X2 } else { types::I128 }, value);
-            let converted: Value = self.as_type(returned, types::I128);
-            // The functions leave "not a number" open.
-            let is_number: Value = self.bcx.ins().fcmp(FloatCC::Equal, value, value);
-            let zero: Value = self.int(types::I128, 0);
-            return self.bcx.ins().select(is_number, converted, zero);
+            // Each `f32` is an `f64` too.
+            let value: Value = if self.type_of(value) == types::F32 { self.bcx.ins().fpromote(types::F64, value) } else { value };
+            let number: Pointer = self.stack_space(16, 16)?;
+            let address: Value = number.address(self);
+            self.call_foreign(if is_signed { "rinko_f64_as_i128" } else { "rinko_f64_as_u128" }, &[], &[value, address]);
+            return Ok(number.load(self, types::I128));
         }
         if to.bits() >= 32 {
-            return match is_signed {
+            return Ok(match is_signed {
                 true => self.bcx.ins().fcvt_to_sint_sat(to, value),
                 false => self.bcx.ins().fcvt_to_uint_sat(to, value),
-            };
+            });
         }
         let bits: u32 = to.bits();
         let (value, smallest, largest): (Value, i64, i64) = match is_signed {
@@ -145,7 +132,7 @@ impl<'db> Maker<'_, 'db> {
             }
             false => self.bcx.ins().umin(value, largest),
         };
-        self.bcx.ins().ireduce(to, limited)
+        Ok(self.bcx.ins().ireduce(to, limited))
     }
 
     fn pointer_as(&mut self, from: &Held<'db>, to: TypeLayout<'db>) -> Done<Held<'db>> {

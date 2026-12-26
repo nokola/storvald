@@ -58,7 +58,7 @@ fn programs_do_the_same_as_with_rustc() {
         let runs: Vec<_> = programs.iter().map(|program| scope.spawn(|| with_rustc(program))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
-    let mut differ: Vec<&str> = Vec::new();
+    let mut differ: Vec<String> = Vec::new();
     for edition in ["2024", "2021", "2018"] {
         let mut project: Option<Project> = None;
         for (program, expected) in programs.iter().zip(&expected).filter(|(program, _)| program.edition == edition) {
@@ -71,17 +71,15 @@ fn programs_do_the_same_as_with_rustc() {
             match got.unwrap_or_else(|_| Err("Rinko itself panicked".into())) {
                 Ok(got) if got == *expected => println!("same    {} ({took:.1?})", program.name),
                 Ok(got) => {
-                    println!("DIFFERS {}\n{}", program.name, difference(expected, &got));
-                    differ.push(&program.name);
+                    differ.push(format!("{}\n{}", program.name, difference(expected, &got)));
                 }
                 Err(why) => {
-                    println!("FAILED  {}\n{why}", program.name);
-                    differ.push(&program.name);
+                    differ.push(format!("{}\n{why}", program.name));
                 }
             }
         }
     }
-    assert!(differ.is_empty(), "{} of {} are not the same: {}", differ.len(), programs.len(), differ.join(", "));
+    assert!(differ.is_empty(), "{} of {} are not the same:\n{}", differ.len(), programs.len(), differ.join("\n"));
 }
 
 fn programs() -> Vec<Program> {

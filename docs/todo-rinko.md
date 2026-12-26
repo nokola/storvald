@@ -1269,16 +1269,21 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     2. The type of `x` in `-x` and `!x` can be known later (rust#159744).
     3. Found with the crates' tests, a WRONG VALUE: a negative number that a procedural
        macro makes as one literal was read as 0 (`offset!(-1)` of `time`).
-    HANDED OVER 2026-12-25 15:20: four commits in `target/w6/ra` (HEAD `98750853ab`). The
-    user pushes and approves on GitHub. Then by Claude: w2's patch for Rinko, all tests,
-    push. 0.7.2 waits for it, and for w1's fixes.
+    4. With 1.101 the free functions of `std::os` were missing (`symlink`, `chown`,
+       `symlink_dir`): a new built-in attribute, `#[rustdoc_skip_body]`.
+    HANDED OVER 2026-12-25 16:40: six commits in `target/w6/ra` (HEAD `5a176e9455`). The
+    first run on GitHub was red for rust-analyzer's own slow tests, off there now. The
+    user, away until later, pushes, presses **Run workflow** and approves. Then by Claude:
+    w2's patch for Rinko, all tests, push. 0.7.2 waits for it, and for w1's fixes.
+    LATER, 0.373.3: the solver's `recursion_limit` (an iterator of 25 `.chain(…)` is
+    refused); 128 fills the stack in one of rust-analyzer's tests.
   - The replay has a workflow of its own, `replay.yml`. It hung twice at the start,
     because `ask_in` in `crates/rinko/src/ask/mod.rs` deleted a session's file when the
     answer took more than 2 s, and nobody could ask that session any more. The same
     happened to Claude with a person's running app. FIXED 2026-12-25: the file stays
-    while somebody listens on the port, and an ask waits 10 s. The final version of the
-    test (`tests/live/replay.rs`) has never run from start to end: GitHub's first run is
-    the first.
+    while somebody listens on the port, and an ask waits 10 s. GitHub's first run,
+    2026-12-25, is green, in 81 minutes: 20 commits, no crash, no old code, no false
+    mistake.
   - Left: all library bodies (`RINKO_SWEEP`) with a list and parts (w2,
     `target/w2/STATE.md`).
   - What does not pass today is a list with reasons in the repository. A run is red

@@ -37,6 +37,12 @@ pub fn find(name: &str) -> Option<Found> {
         "rinko_thread_local" => rinko_thread_local as *const (),
         "rinko_stopped" => stop::rinko_stopped as *const (),
         "rinko_refused" => rinko_refused as *const (),
+        "rinko_i128_as_f32" => rinko_i128_as_f32 as *const (),
+        "rinko_i128_as_f64" => rinko_i128_as_f64 as *const (),
+        "rinko_u128_as_f32" => rinko_u128_as_f32 as *const (),
+        "rinko_u128_as_f64" => rinko_u128_as_f64 as *const (),
+        "rinko_f64_as_i128" => rinko_f64_as_i128 as *const (),
+        "rinko_f64_as_u128" => rinko_f64_as_u128 as *const (),
         #[cfg(all(unix, target_arch = "x86_64"))]
         "rinko_call_with_floats" => rinko_call_with_floats as *const (),
         "memcpy" => memcpy as *const (),
@@ -69,6 +75,38 @@ unsafe extern "C" {
     fn pthread_atfork(before: Option<unsafe extern "C" fn()>, in_parent: Option<unsafe extern "C" fn()>, in_child: Option<unsafe extern "C" fn()>) -> c_int;
     fn atexit(at_end: extern "C" fn()) -> c_int;
     fn at_quick_exit(at_end: extern "C" fn()) -> c_int;
+}
+
+// ---- numbers of 128 bits from and to floats
+//
+// Needed because the C functions for that differ. For a float that is too large
+// those of Linux's libgcc give any number, where Rust gives the largest. And each
+// system hands an `i128` over in another way: so it goes by its address here.
+//
+// SAFETY, for all six: live code gives the address of one on its stack.
+
+unsafe extern "C" fn rinko_i128_as_f32(number: *const i128) -> f32 {
+    unsafe { *number as f32 }
+}
+
+unsafe extern "C" fn rinko_i128_as_f64(number: *const i128) -> f64 {
+    unsafe { *number as f64 }
+}
+
+unsafe extern "C" fn rinko_u128_as_f32(number: *const u128) -> f32 {
+    unsafe { *number as f32 }
+}
+
+unsafe extern "C" fn rinko_u128_as_f64(number: *const u128) -> f64 {
+    unsafe { *number as f64 }
+}
+
+unsafe extern "C" fn rinko_f64_as_i128(number: f64, to: *mut i128) {
+    unsafe { *to = number as i128 }
+}
+
+unsafe extern "C" fn rinko_f64_as_u128(number: f64, to: *mut u128) {
+    unsafe { *to = number as u128 }
 }
 
 // ---- memory: the program's own allocator, so that a value made by live code

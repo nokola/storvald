@@ -1,5 +1,5 @@
-//! Numbers of 128 bits from and to floats: C's functions do that, and each system
-//! hands them such a number in another way.
+//! Numbers of 128 bits from and to floats. The C functions for that differ between
+//! systems.
 
 use std::hint::black_box;
 
