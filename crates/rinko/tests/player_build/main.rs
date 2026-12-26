@@ -107,7 +107,8 @@ fn try_player(plan: &PlayerPlan) -> Compiled {
 
 fn plan(name: &str, dependencies: &[&str]) -> PlayerPlan {
     let folder: PathBuf = folder_of(name);
-    PlayerPlan { name: name.to_owned(), dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
+    let program: PathBuf = folder.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+    PlayerPlan { program, dependencies: dependencies.iter().map(|line| (*line).to_owned()).collect(), folder, ..PlayerPlan::default() }
 }
 
 /// In the folder that all tests share.
@@ -258,8 +259,8 @@ fn a_second_project_compiles_nothing_but_its_program() {
 #[test]
 fn a_project_takes_the_player_of_another_that_is_made_of_the_same() {
     let mut plans: [PlayerPlan; 2] = [plan_with_runner("takes_1"), plan("takes_2", &[])];
-    let folder: PathBuf = plans[1].folder.clone();
-    plans[1] = PlayerPlan { name: "takes_2".to_string(), folder, ..plans[0].clone() };
+    let PlayerPlan { program, folder, .. } = plans[1].clone();
+    plans[1] = PlayerPlan { program, folder, ..plans[0].clone() };
     let build = |plan: &PlayerPlan| player_build::build(plan, &BuildFolder::at(folder_of("takes_build"), &|_| ())).unwrap();
     for round in 0..2 {
         write_runner(&plans[0], 3 + round);

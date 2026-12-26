@@ -6,6 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use super::metadata::Purpose;
+use crate::player_source;
 
 /// The crate with the program's connection to Rinko. Never live beside the
 /// program it is compiled into: live code would find a second one, with no
@@ -164,6 +165,16 @@ impl<'a> Graph<'_, 'a> {
         let compiled: Vec<&str> = self.with_those_here(all.iter().copied().filter(is_asked).collect());
         all.into_iter().filter(|id| !compiled.contains(id) || uses_also_live(id)).collect()
     }
+
+    /// Whether the package uses a `PLAYER_CRATE` that is not the one Rinko brings.
+    ///
+    /// Such a package can't be live. Cargo compiles it with Rinko's, which the player
+    /// has. Live code is made for the one that it names: it would find none of its
+    /// functions in the player, or others than it expects.
+    pub fn uses_other_player_crate(&self, id: &str) -> bool {
+        let used = self.dependencies(id).into_iter().map(|one| &self.packages[one.id]);
+        used.filter(|one| one.value["name"] == PLAYER_CRATE).any(|one| !player_source::is_same(&text(&one.value["version"]), &one.folder))
+    }
 }
 
 /// `null` for a dependency of the package's own code, `dev` or `build`.
@@ -267,5 +278,27 @@ pub mod tests {
         assert_eq!(live_with(&["parts"], &answer, Purpose::Run), ["app", "parts"]);
         assert_eq!(live_with(&["tool"], &answer, Purpose::Run), ["app", "parts", "tool"]);
         assert_eq!(live_with(&[PLAYER_CRATE], &answer, Purpose::Run), ["app"]);
+    }
+
+    /// Red when `parts` goes live with a `rinko-player` that the player does not have:
+    /// the program ends at its start.
+    #[test]
+    fn a_package_with_another_player_crate_is_known() {
+        let own: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name(PLAYER_CRATE);
+        let folder: PathBuf = std::env::temp_dir().join(format!("rinko-other-player-{}", std::process::id()));
+        player_source::write(&folder).unwrap();
+        let has_other = |version: &str, folder: &Path| {
+            let mut player: Value = package(PLAYER_CRATE, &["lib"]);
+            (player["version"], player["manifest_path"]) = (json!(version), json!(folder.join("Cargo.toml")));
+            let answer: Value = json!({ "packages": [package("parts", &["lib"]), package("tool", &["lib"]), player], "resolve": { "nodes": [uses("parts", &[("null", &["tool", PLAYER_CRATE])])] } });
+            let packages = packages_by_id(&answer);
+            let graph = Graph { json: &answer, packages: &packages, roots: &["parts"], also_live: &[], purpose: Purpose::Run };
+            ["parts", "tool"].map(|id| graph.uses_other_player_crate(id))
+        };
+        let version: &str = player_source::version();
+        assert_eq!([has_other(version, &own), has_other(version, &folder), has_other("0.1.1", &own)], [[false, false], [false, false], [true, false]]);
+        std::fs::write(folder.join("src/connection.rs"), "").unwrap();
+        assert_eq!(has_other(version, &folder), [true, false]);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -5,6 +5,7 @@
 //! the first start of a project, although the second one of a template has all
 //! that the first one has.
 
+use std::env::consts::EXE_EXTENSION;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io};
@@ -50,7 +51,8 @@ impl Shared {
     pub fn of(build_folder: &Path, made_of: u64, built: &PlayerBuilt) -> Shared {
         let number: u64 = number_of(&(made_of, cargo_settings::number_for(built.folder())));
         let folder: PathBuf = build_folder.join(FOLDER).join(format!("{number:016x}"));
-        Shared { number, files: PlayerBuilt::in_folder(&folder, "player", &built.rustc) }
+        let program: PathBuf = folder.join("player").with_extension(EXE_EXTENSION);
+        Shared { number, files: PlayerBuilt::in_folder(&folder, program, &built.rustc) }
     }
 
     /// Has the project get this player as its own. Returns the source files it is

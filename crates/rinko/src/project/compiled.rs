@@ -8,12 +8,16 @@
 //! by `rinko build`, or quietly by a session (`session::quiet_compile`).
 //!
 //! But cargo compiles all of them, each time, where one has code that Rinko can't
-//! run (`can_run_live`): that may be why a `Cargo.toml` asks for it.
+//! run (`can_run_live`): that may be why a `Cargo.toml` asks for it. So it does
+//! where one uses another `rinko-player` than Rinko's own
+//! (`Graph::uses_other_player_crate`).
 //!
-//! So a project can have two players, each in a folder of its own. The first has
-//! all of these crates compiled, and its note says which changed since. The
-//! second lacks those that are live.
+//! So a project can have two players, each with a folder for its files. The first
+//! has all of these crates compiled, and its note says which changed since. The
+//! second lacks those that are live. The programs of both lie in the folder of the
+//! first (`player_program`).
 
+use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -63,9 +67,9 @@ pub fn can_run_live(package: &Path) -> bool {
     files.par_iter().all(has_none)
 }
 
-/// The folder of a project's player, in `Metadata::rinko_folder`. `packages`: whose
-/// programs run. `has_all`: whether it has all crates that a `Cargo.toml` asks to
-/// have compiled.
+/// The folder for the files of a project's player, in `Metadata::rinko_folder`.
+/// `packages`: whose programs run. `has_all`: whether it has all crates that a
+/// `Cargo.toml` asks to have compiled.
 pub fn player_folder(rinko_folder: &Path, purpose: Purpose, packages: &[String], has_all: bool) -> PathBuf {
     let name: String = match (purpose, packages) {
         (Purpose::Run, packages) => packages[0].clone(),
@@ -73,6 +77,17 @@ pub fn player_folder(rinko_folder: &Path, purpose: Purpose, packages: &[String],
         (Purpose::Test, _) => "all-tests".to_string(),
     };
     rinko_folder.join(if has_all { "player" } else { "player-without-live" }).join(name)
+}
+
+/// The player's program itself. `folder`: `player_folder` of the one that has all.
+/// `name`: a person sees it among the programs that run.
+///
+/// In one folder for both players, because a program may keep files beside itself
+/// (`current_exe`): it finds them when a save has it start again as the other
+/// player. Under two names, because Windows lets nobody write the file of a program
+/// that runs.
+pub fn player_program(folder: &Path, name: &str, has_all: bool) -> PathBuf {
+    folder.join(format!("{name}{}{EXE_SUFFIX}", if has_all { "" } else { ".live" }))
 }
 
 #[cfg(test)]

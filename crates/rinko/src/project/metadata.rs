@@ -1,6 +1,7 @@
 //! What cargo knows about the project: which crates are its own, and which
 //! dependencies the player has to hold.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -8,7 +9,7 @@ use std::process::{Command, Output};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
-use super::compiled::{Changed, can_run_live, player_folder};
+use super::compiled::{Changed, can_run_live, player_folder, player_program};
 use super::features;
 use super::files;
 use super::graph::{Dependency, Graph, Package, name_and_version, packages_by_id, text};
@@ -225,7 +226,7 @@ impl Metadata {
         let live_anyway: Vec<&str> = graph.live_packages();
         let changed: Vec<String> = options.changed.names(&player_folder(&rinko_folder_in(&target_dir), purpose, &names, true), |file| package_with(packages.values().map(|one| (&one.folder, one.value)), file));
         let with_changed: Vec<&str> = Graph { also_live: &changed, ..graph }.live_packages();
-        let can_all_run: bool = with_changed.iter().filter(|id| !live_anyway.contains(id)).all(|id| can_run_live(&packages[id].folder));
+        let can_all_run: bool = with_changed.iter().filter(|id| !live_anyway.contains(id)).all(|id| !graph.uses_other_player_crate(id) && can_run_live(&packages[id].folder));
         let live: Vec<&str> = if can_all_run { with_changed } else { live_anyway.clone() };
         let programs: Vec<RootCrate> = match purpose {
             Purpose::Run => vec![targets::program_to_run(packages[roots[0]].value, &features_of(json, roots[0]), options)?],
@@ -284,9 +285,19 @@ impl Metadata {
         rinko_folder_in(&self.target_dir)
     }
 
-    /// Where the player is that lacks `also_live`.
+    /// Where the files are of the player that lacks `also_live`.
     pub fn player_folder(&self) -> PathBuf {
         player_folder(&self.rinko_folder(), self.purpose, &self.packages, self.also_live.is_empty())
+    }
+
+    /// Where the program of that player lies.
+    pub fn player_program(&self) -> PathBuf {
+        let folder: PathBuf = player_folder(&self.rinko_folder(), self.purpose, &self.packages, true);
+        let name: Cow<'_, str> = match (self.purpose, self.programs.first()) {
+            (Purpose::Run, Some(program)) => program.name.as_str().into(),
+            _ => folder.file_name().unwrap_or_default().to_string_lossy(),
+        };
+        player_program(&folder, &name, self.also_live.is_empty())
     }
 
     /// For another look at the project while its program runs.

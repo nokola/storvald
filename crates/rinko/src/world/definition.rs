@@ -16,7 +16,7 @@ use span::Edition;
 use super::World;
 
 /// A struct, a union or an enum with its type arguments filled in.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition<'db> {
     pub ty: Ty<'db>,
     pub id: AdtId,
@@ -37,7 +37,7 @@ pub enum DefinitionKind {
     Enum,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Variant<'db> {
     /// As source writes it: `r#in`. Empty for a struct.
     pub name: String,
@@ -48,7 +48,7 @@ pub struct Variant<'db> {
     pub fields: Vec<Field<'db>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field<'db> {
     /// As source writes it. Of a tuple: `0`.
     pub name: String,

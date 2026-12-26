@@ -11,6 +11,14 @@ use crate::world::{LiveType, World, any_in};
 
 pub struct Changed<'a, 'db> {
     world: &'a World<'db>,
+    /// Whether the edit left the types and traits of the takers' own source as they
+    /// were. Then those types are not among `before`: Rinko knows as little of them
+    /// as if rustc had compiled the takers.
+    ///
+    /// Needed because a taker holds the project's values in types of its own, such as
+    /// a `Plain<HomePage>`. It takes the new `HomePage` and puts one around it itself,
+    /// and its source can't name what is in the project.
+    pub are_takers_same: bool,
     before: FxHashMap<Ty<'db>, &'a LiveType<'db>>,
     /// The types whose values look different now, and those with such a value
     /// in them, however deep.
@@ -28,9 +36,12 @@ pub struct Changed<'a, 'db> {
 impl<'a, 'db> Changed<'a, 'db> {
     pub fn of(edit: &Edit<'a, 'db>) -> Changed<'a, 'db> {
         let in_source: FxHashSet<AdtId> = declared(edit);
+        let of_takers: Vec<Crate> = crates_of_takers(edit);
+        let are_takers_same: bool = are_declared_as_before(edit, &of_takers);
+        let before: FxHashMap<Ty<'db>, &'a LiveType<'db>> = edit.before.values().filter(|one| !are_takers_same || !of_takers.contains(&one.definition.krate)).map(|one| (one.definition.ty, one)).collect();
         let mut gone: FxHashSet<Ty<'db>> = FxHashSet::default();
         let mut types: FxHashSet<Ty<'db>> = FxHashSet::default();
-        for one in edit.before.values() {
+        for one in before.values() {
             let ty: Ty<'db> = one.definition.ty;
             let is_same: bool = match edit.now.get(&one.name) {
                 Some(now) => {
@@ -52,12 +63,17 @@ impl<'a, 'db> Changed<'a, 'db> {
                 types.insert(ty);
             }
         }
-        add_around(edit, &mut types, |_| false);
+        add_around(&before, &mut types, |_| false);
         let mut with_table: FxHashSet<Ty<'db>> = FxHashSet::default();
         if !edit.traits.is_empty() {
-            add_around(edit, &mut with_table, |part| edit.world.has_table_of(part, edit.traits));
+            add_around(&before, &mut with_table, |part| edit.world.has_table_of(part, edit.traits));
         }
-        Changed { world: edit.world, before: edit.before.values().map(|one| (one.definition.ty, one)).collect(), types, gone, traits: edit.traits, with_table }
+        Changed { world: edit.world, are_takers_same, before, types, gone, traits: edit.traits, with_table }
+    }
+
+    /// The types it knows of, as they were.
+    pub fn known(&self) -> impl Iterator<Item = &'a LiveType<'db>> {
+        self.before.values().copied()
     }
 
     pub fn types(&self) -> impl Iterator<Item = &'a LiveType<'db>> {
@@ -127,16 +143,37 @@ impl<'a, 'db> Changed<'a, 'db> {
 
 /// Adds the types that have one of `types` in a field, or one that `is_it` says
 /// yes to, and those that have such a type, and so on.
-fn add_around<'db>(edit: &Edit<'_, 'db>, types: &mut FxHashSet<Ty<'db>>, is_it: impl Fn(Ty<'db>) -> bool) {
+fn add_around<'db>(before: &FxHashMap<Ty<'db>, &LiveType<'db>>, types: &mut FxHashSet<Ty<'db>>, is_it: impl Fn(Ty<'db>) -> bool) {
     loop {
         let has_one = |ty: Ty<'db>| any_in(ty, &mut |part| types.contains(&part) || is_it(part));
-        let around = edit.before.values().map(|one| &one.definition).filter(|one| !types.contains(&one.ty));
+        let around = before.values().map(|one| &one.definition).filter(|one| !types.contains(&one.ty));
         let more: Vec<Ty<'db>> = around.filter(|one| one.variants.iter().flat_map(|variant| &variant.fields).any(|field| has_one(field.ty))).map(|one| one.ty).collect();
         if more.is_empty() {
             return;
         }
         types.extend(more);
     }
+}
+
+/// The takers, and the crates of the project that they use.
+fn crates_of_takers(edit: &Edit<'_, '_>) -> Vec<Crate> {
+    let mut found: Vec<Crate> = edit.takers.iter().map(|taker| taker.krate).collect();
+    let mut at: usize = 0;
+    while let Some(krate) = found.get(at).copied() {
+        let used = krate.data(edit.world.db).dependencies.iter().map(|one| one.crate_id);
+        let new: Vec<Crate> = used.filter(|one| edit.live.contains(one) && !found.contains(one)).collect();
+        found.extend(new);
+        at += 1;
+    }
+    found
+}
+
+/// Whether the source of these crates declares its types and traits as it did. A type
+/// that no new code asks for counts as the same.
+fn are_declared_as_before(edit: &Edit<'_, '_>, crates: &[Crate]) -> bool {
+    let is_same = |one: &LiveType<'_>| edit.now.get(&one.name).is_none_or(|now| now.definition == one.definition);
+    let is_theirs = |of_trait: &String| crates.iter().any(|krate| of_trait.strip_prefix(&edit.world.crate_name(*krate)).is_some_and(|rest| rest.starts_with("::")));
+    edit.before.values().filter(|one| crates.contains(&one.definition.krate)).all(is_same) && !edit.traits.iter().any(is_theirs)
 }
 
 /// Every struct, union and enum the project declares now, but for those

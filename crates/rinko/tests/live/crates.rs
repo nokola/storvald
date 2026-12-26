@@ -214,6 +214,22 @@ fn a_compiled_crate_goes_live_at_its_first_change_and_stays_so() {
     project.until_shown("four miles");
 }
 
+/// Red when the program runs from another folder once a crate went live: one that
+/// keeps files beside itself comes back without them.
+#[test]
+fn a_program_finds_what_lies_beside_it_after_a_compiled_crate_goes_live() {
+    let name: &str = "live-compiled-beside";
+    write_units(name);
+    write(&target_of(&folder_of(name)).join("rinko/player").join(name).join("kept.txt"), "kept");
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.replace("src/main.rs", "units::word()", "units::word() + \" \" + &std::fs::read_to_string(std::env::current_exe().unwrap().with_file_name(\"kept.txt\")).unwrap()");
+    project.until_shown("one meters kept");
+    project.save("words/src/lib.rs", &words("two"));
+    until_started_for(&project, "words");
+    project.until_shown("two meters kept");
+}
+
 /// Red when the crate stays live for ever, or the program starts again for it.
 #[test]
 fn a_crate_that_went_live_is_compiled_quietly_for_the_next_start() {
@@ -263,6 +279,24 @@ fn a_compiled_crate_with_assembly_is_compiled_at_each_change() {
         assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
         project.until_shown(word);
     }
+}
+
+/// Red when such a crate goes live: it names functions that the program does not have,
+/// which holds Rinko's own `rinko-player`.
+#[test]
+fn a_crate_with_another_player_crate_is_compiled_at_each_change() {
+    let name: &str = "live-other-player";
+    let units = |word: &str| format!("pub fn word() -> &'static str {{\n    if rinko_player::connect().is_some() {{ \"{word}\" }} else {{ \"alone\" }}\n}}\n");
+    let old_player: String = package("rinko-player").replace("0.1.0", "0.0.9");
+    forget_players(name);
+    write_all(&folder_of(name), &[("units/Cargo.toml", &format!("{}\n[dependencies]\nrinko-player = {{ path = \"../player\" }}\n", package("units"))), ("units/src/lib.rs", &units("one")), ("player/Cargo.toml", &old_player), ("player/src/lib.rs", "pub fn connect() -> Option<()> {\n    None\n}\n")]);
+    let project = with_compiled_units(name, |_| {});
+    project.live.until_ready();
+    project.until_shown("one");
+    project.save("units/src/lib.rs", &units("two"));
+    let news = project.live.until(TIME_TO_START, |news| matches!(news, News::StartsAgain { .. } | News::GoesLive(_) | News::Failed(_)));
+    assert!(matches!(&news, News::StartsAgain { why, .. } if why == "the crates your app uses were rebuilt"), "{news:?}");
+    project.until_shown("two");
 }
 
 /// Red when what a build script writes is made with the crate as it was at the

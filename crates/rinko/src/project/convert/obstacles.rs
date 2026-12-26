@@ -33,14 +33,14 @@ fn in_statics<'db>(edit: &Edit<'_, 'db>, changed: &Changed<'_, 'db>) -> Result<(
 
 /// Behind a `Box<dyn Trait>`, a value's type is known to nobody any more.
 ///
-/// The takers know what they hold themselves: what is behind a trait of theirs,
-/// and what their own source puts there. Of a closure or a future they know
-/// nothing.
+/// The takers know what they hold themselves, unless their own types changed: what
+/// is behind a trait of theirs, and what their own source puts there. Of a closure or
+/// a future they know nothing.
 fn in_boxes<'db>(edit: &Edit<'_, 'db>, changed: &Changed<'_, 'db>) -> Result<(), GiveUp> {
     for boxed in edit.boxed {
         let Boxed { ty, of, by } = boxed;
-        let is_taker = |krate: &Crate| edit.takers.iter().any(|taker| taker.krate == *krate);
-        let is_behind_theirs: bool = of.as_ref().is_some_and(|(krate, name)| is_taker(krate) && !is_kept_by_project(edit, name));
+        let is_taker = |krate: &Crate| changed.are_takers_same && edit.takers.iter().any(|taker| taker.krate == *krate);
+        let is_behind_theirs: bool = of.as_ref().is_some_and(|(krate, name)| is_taker(krate) && !is_kept_by_project(edit, changed, name));
         let has_code = || any_in(*ty, &mut |part| matches!(part.kind(), TyKind::Closure(..) | TyKind::Coroutine(..)));
         let is_taken: bool = is_behind_theirs || (by.as_ref().is_some_and(is_taker) && !has_code());
         if changed.is_held_in(*ty) && !is_taken {
@@ -73,12 +73,10 @@ pub fn in_functions<'db>(edit: &Edit<'_, 'db>) -> Vec<HeldValue> {
     found
 }
 
-/// Whether a type of the project has a `dyn` of this trait in it. Not one of a
-/// taker, which can be live too.
-fn is_kept_by_project(edit: &Edit<'_, '_>, of: &str) -> bool {
+/// Whether a type of the project has a `dyn` of this trait in it.
+fn is_kept_by_project(edit: &Edit<'_, '_>, changed: &Changed<'_, '_>, of: &str) -> bool {
     let world = edit.world;
-    let of_project = edit.before.values().filter(|one| edit.takers.iter().all(|taker| taker.krate != one.definition.krate));
-    let mut fields = of_project.flat_map(|one| &one.definition.variants).flat_map(|variant| &variant.fields);
+    let mut fields = changed.known().flat_map(|one| &one.definition.variants).flat_map(|variant| &variant.fields);
     let is_it = |ty: Ty<'_>| match ty.kind() {
         TyKind::Dynamic(bounds, _) => bounds.iter().any(|bound| matches!(bound.skip_binder(), ExistentialPredicate::Trait(it) if world.trait_name(it.def_id.0) == of)),
         _ => false,

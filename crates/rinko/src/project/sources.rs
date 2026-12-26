@@ -103,7 +103,7 @@ impl Sources {
         let crates = CratesState::new(&built);
         let CratesBuilt { answers, are_answers_new, metadata, player, prepared } = built;
         on_step(Opening::Step("reading your app's source"));
-        let layouts = Layouts::new(player.program.parent().unwrap_or(&metadata.workspace_root), &player.rustc);
+        let layouts = Layouts::new(player.folder(), &player.rustc);
         let layout_types: Option<PathBuf> = layouts.ask()?;
         let places: Option<Vec<u32>> = texts.and_then(|_| answers.needed_for(&player.program)).map(<[u32]>::to_vec);
         let crates_read = answers.crates.only(places.as_deref());
@@ -430,8 +430,6 @@ pub fn parsed(db: &RootDatabase, id: FileId) -> SourceFile {
 /// The player holds everything the project uses but does not own.
 pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
     let is_for_tests: bool = metadata.purpose == Purpose::Test;
-    let folder: PathBuf = metadata.player_folder();
-    let name = || folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // The player names `rinko-player` itself, and cargo refuses a crate with two
     // names.
     let (of_player, others): (Vec<_>, Vec<_>) = metadata.compiled.iter().enumerate().partition(|(_, package)| package.package == PLAYER_CRATE);
@@ -444,10 +442,10 @@ pub fn plan_of(metadata: &Metadata) -> Result<PlayerPlan, String> {
         not_in_it: metadata.live_packages(),
         run: if is_for_tests { None } else { run() },
         has_allocator: is_for_tests,
-        name: metadata.programs.first().filter(|_| !is_for_tests).map_or_else(name, |program| program.name.clone()),
         player_crate_places: metadata.player_crate_places()?,
         player_crate_features: features.into_iter().collect(),
-        folder,
+        program: metadata.player_program(),
+        folder: metadata.player_folder(),
     })
 }
 

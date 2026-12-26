@@ -88,7 +88,7 @@ impl<'a, 'db> Functions<'a, 'db> {
     fn is_same_type(&self, old: Ty<'db>, new: Ty<'db>) -> bool {
         let (TyKind::Adt(old_adt, _), TyKind::Adt(new_adt, _)) = (old.kind(), new.kind()) else { return false };
         let world = self.edit.world;
-        world.is_live_adt(old) && world.is_live_adt(new) && (old_adt.def_id() == new_adt.def_id() || self.is_renamed(old, new))
+        self.changed.before(old).is_some() && world.is_live_adt(new) && (old_adt.def_id() == new_adt.def_id() || self.is_renamed(old, new))
     }
 
     /// A new name in the same place, where the old one is gone, and the two

@@ -58,10 +58,11 @@ pub struct PlayerPlan {
     /// Whether the program takes its memory from the project's own
     /// `#[global_allocator]`, when it has one.
     pub has_allocator: bool,
-    /// What the finished program is called: a person sees it among the programs
+    /// Where the finished program goes. A person sees its name among the programs
     /// that run on the computer.
-    pub name: String,
-    /// Where the player's source goes, and the finished program.
+    pub program: PathBuf,
+    /// Where the player's source goes, and what `PlayerBuilt` names beside the
+    /// program.
     pub folder: PathBuf,
 }
 
@@ -87,12 +88,12 @@ const NOTE: &str = "made-of.txt";
 
 impl PlayerBuilt {
     /// Where the files of a player are, whether it is built or not.
-    fn in_folder(folder: &Path, name: &str, rustc: &str) -> PlayerBuilt {
-        let program: PathBuf = folder.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+    fn in_folder(folder: &Path, program: PathBuf, rustc: &str) -> PlayerBuilt {
         PlayerBuilt { program, names: folder.join("names.txt"), messages: folder.join("cargo.jsonl"), note: folder.join(NOTE), rustc: rustc.to_string(), steps: Vec::new() }
     }
 
-    fn folder(&self) -> &Path {
+    /// `PlayerPlan::folder`.
+    pub fn folder(&self) -> &Path {
         self.note.parent().unwrap_or(&self.note)
     }
 
@@ -140,13 +141,15 @@ pub fn quick_settings(packages: &[String]) -> String {
 /// Builds the player, unless the one in `plan.folder` was made of the same.
 /// `build_folder`: where cargo works.
 pub fn build(plan: &PlayerPlan, build_folder: &BuildFolder<'_>) -> Result<PlayerBuilt, String> {
-    fs::create_dir_all(&plan.folder).map_err(|why| format!("can't make `{}`: {why}", plan.folder.display()))?;
+    for folder in [Some(plan.folder.as_path()), plan.program.parent()].into_iter().flatten() {
+        fs::create_dir_all(folder).map_err(|why| format!("can't make `{}`: {why}", folder.display()))?;
+    }
     let rustc: String = tools::rustc_version(&plan.folder)?;
     let host: &str = tools::host_of(&rustc)?;
     let player_crate: PathBuf = player_source::folder_in(build_folder.path());
     let (manifest, source): (String, String) = (manifest(plan, &name_of(plan), &player_crate), source(plan));
     let file = |name: &str| plan.folder.join(name);
-    let mut built: PlayerBuilt = PlayerBuilt::in_folder(&plan.folder, &plan.name, &rustc);
+    let mut built: PlayerBuilt = PlayerBuilt::in_folder(&plan.folder, plan.program.clone(), &rustc);
     let shared = Shared::of(build_folder.path(), made_of(plan, &rustc, &self::manifest(plan, "", &player_crate), &source)?, &built);
 
     let made_of: u64 = made_of(plan, &rustc, &manifest, &source)?;

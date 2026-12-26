@@ -117,7 +117,7 @@ fn check(args: &Args) -> Result<bool, String> {
 
     let (player, compiled, target): (Option<PathBuf>, Compiled, Target) = match &args.target {
         None => {
-            let player: PlayerBuilt = player_build::build(&PlayerPlan { name: "player".to_string(), folder: own.join("player"), ..PlayerPlan::default() }, &BuildFolder::at(own.join("build"), &|_| ()))?;
+            let player: PlayerBuilt = player_build::build(&PlayerPlan { program: own.join("player/player").with_extension(std::env::consts::EXE_EXTENSION), folder: own.join("player"), ..PlayerPlan::default() }, &BuildFolder::at(own.join("build"), &|_| ()))?;
             (Some(player.program), Compiled::read(&player.names).map_err(|why| why.to_string())?, Target::host(args.options)?)
         }
         Some(target) => (None, compiled_for(target, &own)?, Target::of(target.clone(), args.options)?),

@@ -18,12 +18,12 @@ impl Live {
         self.until_news()
     }
 
-    /// What the session says next, but for lines, that all is well, and that a part
-    /// shows at the next start. On a busy computer the program can take many
-    /// seconds to put a change in, and that is said too.
+    /// What the session says next, but for lines, that all is well, that it takes
+    /// changes, and that a part shows at the next start. On a busy computer the program
+    /// can take many seconds to put a change in, and that is said too.
     pub fn until_news(&self) -> News {
         self.until(TIME_TO_CHANGE, |news| match news {
-            News::Printed { .. } | News::IsBehind(_) | News::ShowsAtNextStart(_) => false,
+            News::Printed { .. } | News::ChangesWait(None) | News::IsBehind(_) | News::ShowsAtNextStart(_) => false,
             News::Mistakes { mistakes, .. } => !mistakes.is_empty(),
             _ => true,
         })
@@ -116,7 +116,15 @@ fn a_window_that_went_live_keeps_the_values_of_a_changed_struct() {
     let before: u32 = number_in(&live.until_printed("score ="));
     let news = live.edit_all(&[("    health: i32,", "    health: i32,\n    armor: u8,"), ("health }", "health, ..Enemy::default() }"), ("score = {} {}", "score = {} armed {}")]);
     assert!(matches!(news, News::Changed { .. }), "{news:?}");
-    assert!(number_in(&live.until_printed("armed bat of 2")) > before);
+    let score: u32 = number_in(&live.until_printed("armed bat of 2"));
+    assert!(score > before);
+
+    // Nobody makes a new value of a type that is the window's own.
+    let text: String = std::fs::read_to_string(window.join("src/lib.rs")).unwrap();
+    write(&window.join("src/lib.rs"), &text.replace("    others: Vec<A>,", "    others: Vec<A>,\n    frames: u32,").replace("others: Vec::new()", "others: Vec::new(), frames: 0"));
+    let news = live.until_news();
+    assert!(matches!(&news, News::StartsAgain { changed, .. } if changed.iter().any(|name| name.contains("Around"))), "{news:?}");
+    live.until_it_starts_again("armed bat of 2", score);
 }
 
 /// A new name for a type, saved halfway: the old one is gone from the source,

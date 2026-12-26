@@ -51,6 +51,13 @@ fn files_of_crate() -> impl Iterator<Item = (&'static str, String)> {
     SOURCE.iter().map(|(path, text)| (*path, if *path == "Cargo.toml" { manifest_alone(text) } else { text.to_string() }))
 }
 
+/// Whether the crate of this version in this folder has the same source, whatever its
+/// lines end with. Of its `Cargo.toml` nothing but the version counts.
+pub fn is_same(version: &str, folder: &Path) -> bool {
+    let has = |(path, text): &(&str, &str)| *path == "Cargo.toml" || fs::read_to_string(folder.join(path)).is_ok_and(|own| own.lines().eq(text.lines()));
+    version == self::version() && SOURCE.iter().all(has)
+}
+
 /// The crate's own version.
 pub fn version() -> &'static str {
     let (_, manifest) = SOURCE[0];

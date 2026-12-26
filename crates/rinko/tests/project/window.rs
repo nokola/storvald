@@ -16,11 +16,36 @@ pub trait App: 'static {
     fn frame(&mut self);
 }
 
+/// As TurboDot holds a page: in a type of its own, which nobody can tell from
+/// outside.
+struct Around<A> {
+    app: A,
+    others: Vec<A>,
+}
+
+trait Shown {
+    fn frame(&mut self);
+    fn app(&mut self) -> *mut u8;
+}
+
+impl<A: App> Shown for Around<A> {
+    fn frame(&mut self) {
+        self.others.clear();
+        self.app.frame();
+    }
+
+    fn app(&mut self) -> *mut u8 {
+        (&raw mut self.app).cast()
+    }
+}
+
 struct Held {
     name: &'static str,
-    layout: Layout,
-    value: *mut u8,
-    frame: fn(*mut u8),
+    /// Of the program's value, and of what is around it.
+    layouts: [Layout; 2],
+    shown: Box<dyn Shown>,
+    /// Takes a `Box` of the program's value.
+    around: unsafe fn(*mut u8) -> Box<dyn Shown>,
 }
 
 thread_local! {
@@ -32,10 +57,10 @@ pub fn run() -> ! {
 }
 
 pub fn start<A: App>(app: A) {
-    fn frame<A: App>(value: *mut u8) {
-        unsafe { (*value.cast::<A>()).frame() }
+    unsafe fn around<A: App>(app: *mut u8) -> Box<dyn Shown> {
+        Box::new(Around { app: *unsafe { Box::from_raw(app.cast::<A>()) }, others: Vec::new() })
     }
-    start_held(Held { name: std::any::type_name::<A>(), layout: Layout::new::<A>(), value: Box::into_raw(Box::new(app)).cast(), frame: frame::<A> });
+    start_held(Held { name: std::any::type_name::<A>(), layouts: [Layout::new::<A>(), Layout::new::<Around<A>>()], shown: Box::new(Around { app, others: Vec::new() }), around: around::<A> });
 }
 
 fn start_held(held: Held) {
@@ -43,8 +68,8 @@ fn start_held(held: Held) {
     let player = rinko_player::connect().expect("Rinko starts this program");
     player.on_waiting(|| {});
     while !player.apply_waiting().shall_quit {
-        let (value, frame) = HELD.with_borrow(|held| held.as_ref().map(|held| (held.value, held.frame)).unwrap());
-        frame(value);
+        let shown: *mut dyn Shown = HELD.with_borrow_mut(|held| &raw mut *held.as_mut().unwrap().shown);
+        unsafe { (*shown).frame() };
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -59,14 +84,15 @@ pub unsafe fn convert<Old: 'static, New: 'static>(name: &str, convert: fn(Old) -
 fn convert_held(name: &str, old: Layout, new: Layout, convert: &mut dyn FnMut(*mut u8) -> *mut u8) -> bool {
     HELD.with_borrow_mut(|held| {
         let Some(held) = held.as_mut().filter(|held| held.name == name) else { return true };
-        if held.layout != old {
+        let [app, whole] = held.layouts;
+        if app != old {
             return false;
         }
-        let value: *mut u8 = convert(held.value);
-        if old.size() > 0 {
-            unsafe { dealloc(held.value, old) };
-        }
-        (held.value, held.layout) = (value, new);
+        let value: *mut u8 = convert(held.shown.app());
+        let shown = std::mem::replace(&mut held.shown, unsafe { (held.around)(value) });
+        held.layouts = [new, Layout::for_value(&*held.shown)];
+        // What was in it is in the new one.
+        unsafe { dealloc(Box::into_raw(shown).cast(), whole) };
         true
     })
 }

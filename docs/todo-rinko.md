@@ -1190,7 +1190,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        in Storvald on a busy PC: the first save in `gogo-ui` shows after 44 to 50 s, with one
        restart (130 to 170 before), each later one after 0.4 s without. The next **Run**
        takes changes after 79 s while they are live, after 33 s once compiled again. 4.3 to
-       4.8 GB of memory, 5.6 at most (2.6 to 3.5 today). In the full test run.
+       4.8 GB of memory, 5.6 at most (2.6 to 3.5 today). SHIPPED 2026-12-26: 3,937 tests pass.
        - DECIDED by Claude: the quiet compile starts 3 minutes after the last save there,
          and makes way for every other build. When it fails nobody is told: the crates stay
          live, and their mistakes show in the pane anyway.
@@ -1205,6 +1205,24 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
          `templates::storvald_itself_shows_saves_in_gogo`.
        - LATER: the first save in half the time. Nearly all of it is code made again for
          functions whose compiled code could stay.
+       - Found 2026-12-26 by the live tries: while TurboDot is live, a new handler in a page or
+         a new field of a struct started the app again, and its values were lost: "`turbodot`
+         does not use `my_project` itself". SHIPPED 2026-12-26 (w3): the values stay, as long
+         as the edit leaves the types and traits of TurboDot's own source as they were.
+       - Six commits replayed into a live Storvald, 2026-12-26: 54 saves, one start for each
+         of `turbodot`, `gogo-ui` and `rinko-talk`, two for a value held in a closure; 0.7 s
+         in the middle, 5.1 GB at most. The older commits still lost the data folder, as
+         TurboDot 0.7.2 on crates.io would. SHIPPED 2026-12-26 (w3): the programs of both
+         players lie in one folder (`<name>.exe`, `<name>.live.exe`), so what an app keeps
+         beside itself is found with every TurboDot. TurboDot's own fix is out again.
+       - GitHub's replay from 20 commits back, 2026-12-26: a TurboDot whose `rinko-player`
+         was older than Rinko's (0.1.1) went live, and the app ended at its start. SHIPPED
+         2026-12-26 (w3): a crate with another `rinko-player` than Rinko's stays compiled.
+         LATER: Rinko reads its own `rinko-player` in place of the project's, and the rule
+         goes.
+       - In work (w3): with TurboDot live, a change of a type that a macro reads, such as a
+         new handler or a field under `#[derive(Serialize)]`, shows after 16 to 19 s in the
+         app template. All 13,383 pieces of code are made again, and 51 differ.
   6. The user, 2026-12-25: "when I run FanRust, why don't I get a Run Live option?"
      Storvald looks for a `Cargo.toml` only in the folder that is open, and FanRust's
      is one folder down. FanRust has three programs too (`fanrust-desktop`, `parity`,
@@ -1383,8 +1401,15 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     SHIPPED 2026-12-26: both patches are in, 3,924 tests pass. On GitHub all is green
     with it, on the Mac too: tests, the weekly checks (rustc's programs, 71 crates, all
     library bodies) with the published crates.
-    All 8 live tries pass with its release. In work (w2): whether a start is slower with it.
-    Storvald took changes 85 s after a second start on a busy PC, 35 to 90 s before.
+    All 8 live tries pass with its release.
+  - Start times, measured 2026-12-26 (w2), old and new in turns. Not slower with 0.373.3:
+    -1 to +2 % of processor time. On a quiet PC until changes are taken: the app template 10 s
+    at its first start with the crates built, 8 s at the second; Storvald 20 s at both. The
+    same second start of Storvald took 145 s beside a full test run: compare processor time,
+    not the clock. LATER, with the fork's next version: the solver's limit is read at each
+    question, which costs 1 %.
+  - In work (w2, 2026-12-26): mistakes that are none in Rinko's own source, when Storvald runs
+    live with its feature `rinko` (off there by itself). The same code can be in an app.
   - In work (w1, 2026-12-26): a save that changes what others call searches for its callers,
     40 to 170 ms each time, up to twice a save, on one core. Only a simple change counts.
     FOUND: the search takes 4 to 10 ms by now. What it found was made a second time, often
