@@ -1,0 +1,31 @@
+# Asks Windows Defender what it says of the Windows program in `pre-release`, and is
+# red when it takes it for a virus (scripts/defender-scan.ps1).
+#
+# Needed before a release becomes `stable`: Defender deleted 0.7.2 from a person's PC
+# minutes after it came out (docs/todo-updates.md/UP19).
+#
+# By hand: Actions, "defender", "Run workflow".
+name: defender
+
+on:
+  workflow_dispatch:
+  # A change of the scan is tried at once.
+  push:
+    branches: [main]
+    paths: [.github/workflows/defender.yml, scripts/defender-scan.ps1]
+
+permissions:
+  contents: read
+
+jobs:
+  defender:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download pre-release --pattern storvald-windows-x64.zip
+          Expand-Archive storvald-windows-x64.zip program
+          ./scripts/defender-scan.ps1 program/storvald.exe

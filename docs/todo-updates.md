@@ -74,6 +74,7 @@ started again.
 | UP16: The rules and skills count 1, 2, 3, and only when one changes | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-20 | DESIGN | rules a person took back return at the next push, with the same text |
 | UP17: Auto-build on or off, a Build button, and builds that wait for Claude | P2 | <span style='color:lightgreen'>DONE</span> 2026-12-21 | DESIGN | Storvald builds itself while Claude's own tests run, and each `.gogo` save that shows already starts a build too |
 | UP18: Claude publishes the crates, and the user approves each time | P2 | <span style='color:lightgreen'>DONE</span>. Built 2026-12-24 | DESIGN | each new version of TurboDot waits until the user has typed the commands |
+| UP19: Windows Defender takes `storvald.exe` for a Trojan and deletes it while it runs | P1 | <span style='color:red'>TODO</span> | - | Storvald is gone from the folder, with everything that ran in it |
 
 ## The points
 
@@ -1231,3 +1232,21 @@ second process, the keeper, which runs them. When Storvald restarts, the new
 window reconnects to the keeper and carries on with every terminal, even
 mid-line. When you close Storvald for good, it first asks if something is
 still at work, and the keeper ends with it.
+
+- P1 · <span style='color:red'>TODO</span> · **UP19: Windows Defender takes `storvald.exe` for a Trojan and deletes it while it runs.**
+  The user, 2026-12-25, with `stable` 0.7.2 (build 592) from the website, minutes after
+  its release: "storvald.exe just deleted itself while running".
+  - What it was: Defender's `Trojan:Script/Wacatac.H!ml`. `!ml` is a guess of its machine
+    learning, no known virus. It put the file into quarantine. The zip is flagged when
+    nothing runs, too.
+  - Why it is most likely a false alarm: the download is byte for byte what GitHub built
+    and signed (SHA-256 `f96e5113…`), and the same scanner finds nothing in a build of
+    this PC with the same crates at the same checksums, from five commits earlier: the
+    icon, the version number and the website are all that lies between. The program is new,
+    not signed with a certificate, starts other programs, and has a compiler in it.
+  - An update would be hit in the same way, and then a person has no Storvald any more.
+  - PROPOSED to the user 2026-12-25: 1. report it to Microsoft as a false alarm; 2. take
+    `stable` down until it is cleared; 3. a certificate, which costs about 10 dollars a
+    month, or nothing for open source under conditions (UP9); 4. `test.yml` has Defender
+    look at the Windows program before it is published, and `stable` stops when it finds
+    something. Not: change the program until Defender is quiet.
