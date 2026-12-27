@@ -88,11 +88,11 @@ sub-line.
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
-| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:red'>TODO</span> 2026-12-27 the user: "B sounds good" (`order=` on a slot's `each` line); the words for the opposite orders proposed, not ruled on |
+| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27: `order=` on a slot's `each` line, `order=reversed(<order>)`, and `right_left`; not built yet |
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
 | PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
-| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>TODO</span> designed 2026-12-27; the user: "looks good", with two questions (a `$` name, italic files) answered and not ruled on |
+| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27: `$roboto = font_family { … }`, rows by weight and `<weight>_italic`, `font_weight=`, `bold=true` deleted; not built yet |
 | PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
@@ -1832,7 +1832,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     does; `each page_strip` takes the place of `each page_item` in a
     slot, not both.
 
-- <span style='color:red'>TODO</span> **PT47: the other order on Back.**
+- <span style='color:deepskyblue'>DECIDED</span> **PT47: the other order on Back.**
   The demo plays `blinds`, `louvers` and `tiles` last strip first on
   Back: what came in from the left goes out to the left. A block has
   one `order=`, for its four slots.
@@ -1875,6 +1875,15 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     another name, and `right_left` is added as the same for
     `left_right`: the two pairs a person looks for by name. The
     block's own `order=` stays, for a slot that writes none.
+  - DECIDED 2026-12-27 (the user): "I like the reversed(order) -
+    implement". What to build: `order=` on a slot's `each` line
+    (`each page_item order=…`, `each page_strip columns=8, order=…`),
+    over the block's own; `order=reversed(<order>)` for each of the
+    seven, on a block's line and on an `each` line (`random` stays
+    random; `from_tap` reversed is the farthest first;
+    `pressed_item=last` still holds); the new word `right_left`.
+    `blinds`, `louvers` and `tiles` in the tour then play Back from
+    the other end, as the demo does.
 
 - <span style='color:lightgreen'>DONE</span> **PT48: a pressed tile does not lean.**
   In the demo a tile leans away under the finger while it is held
@@ -1964,7 +1973,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     take the new curve as they are (the user's word), with no
     `exponent=2`.
 
-- <span style='color:red'>TODO</span> **PT51: a font family with weights.**
+- <span style='color:deepskyblue'>DECIDED</span> **PT51: a font family with weights.**
   `font=` names one file. The lab's look writes
   `font="res://../../assets/Fonts/Roboto Light.ttf"` in seven styles
   and `Roboto Medium.ttf` in two. `bold=true` takes a variable file's
@@ -2055,6 +2064,36 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       off, where a weight is one of nine.
     - A row's name is not a number: a weight between two names is
       for a variable file, which is one row.
+  - DECIDED 2026-12-27 (the user): "sounds good, imlement $roboto"
+    and, of the italic rows, "sounds good - imlpement". What to
+    build, whole:
+    - `$name = font_family { <row> = "<path>" … }` at the top of a
+      file, as any `$name = value`; a `theme <variant>` may give the
+      name another family. Rows: `thin`, `extra_light`, `light`,
+      `regular`, `medium`, `semibold`, `bold`, `extra_bold`, `black`
+      (100 to 900), each also with `_italic`, and `italic` (regular,
+      italic). Any other row name is an error that lists them.
+    - `font=` takes `$name` (a family), or one file's path as today.
+    - `font_weight=` (the nine names, or a number 1 to 1000) on what
+      takes `font=`: a Label, a `Run`, a style, `theme`, a `when`.
+      The file with that weight, else the nearest as CSS picks it
+      (lighter first at 400 and under, heavier first above). One
+      variable file: its weight axis. Asked 600 or more where the
+      nearest file is under 600: that file drawn thicker.
+    - `italic=true` stays: the family's italic rows by weight; none:
+      the upright file skewed; a variable file: its slant or italic
+      axis.
+    - `bold=true` is deleted. An old `bold=` is an error that names
+      `font_weight=bold`. `**bold**` in a Markdown text is
+      `font_weight=bold` of the Label's family.
+    - A box a `when` turns to another weight keeps the room of its
+      text in each weight its `when`s can show, as for bold today.
+    - Rust: `FontWeight(u16)` with the nine names as consts;
+      `FontKey::styled(FontWeight, is_italic)`;
+      `TextEngine::add_family_face(family, weight, is_italic, bytes)`.
+    - The tour's lab look, the docs (spec, REFERENCE, cookbook,
+      cards, changelog) and FanRust's files that say `bold` in Rust
+      (`FontKey::styled`, seven calls) move with it.
 
 - <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
   `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
