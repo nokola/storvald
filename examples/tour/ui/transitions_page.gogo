@@ -7,20 +7,8 @@ uses "look.gogo"
 uses "lab_look.gogo"
 
 View transitionsRoot background=$back {
-    Layers width=fill, height=fill {
-        // The stage. `src/transitions.rs` shows the start page in it; a
-        // page opened from one opens over it, in the box.
-        //
-        // First in the file, so under the two bars: a box that turns in
-        // 3D may be drawn past the sides of its page, and the bars are
-        // drawn over what sticks out.
-        ChildPage stage width=fill, height=fill, margin_left=200, margin_top=44, open_pages_inside=true
-        Row titleBar width=fill, height=44, valign=top, margin_left=200, padding=12, spacing=12, background=$back {
-            // Where the person is: `start > people > Anna`.
-            Label path text="start", font_color=$ink, width=fill
-            Label now text="feather", font_color=$dim
-        }
-        Column sideBar width=200, height=fill, halign=left, padding=14, spacing=10, background=#101114 {
+    Row width=fill, height=fill {
+        Column sideBar width=200, height=fill, padding=14, spacing=10, background=#101114 {
             Label brand text="turnstile lab", font_size=20, font_color=$ink
             Label about text="Pick how a page comes and goes. Then open things on the right.", font_color=$dim, wrap=true, width=fill
             // The effect every page of the stage comes and goes by.
@@ -56,6 +44,20 @@ View transitionsRoot background=$back {
                 Button back .Plain text="Back"
                 Button home .Plain text="Home"
             }
+        }
+        Column width=fill, height=fill {
+            Row titleBar width=fill, padding=12, spacing=12 {
+                // Where the person is: `start > people > Anna`.
+                Label path text="start", font_color=$ink, width=fill
+                Label now text="feather", font_color=$dim
+            }
+            // The stage. `src/transitions.rs` shows the start page in it; a
+            // page opened from one opens over it, in the box.
+            //
+            // `clip_contents=true`: a box that turns in 3D is drawn past
+            // the sides of its page. The stage cuts its pages at its own
+            // sides, so no letter lands on the two bars.
+            ChildPage stage width=fill, height=fill, clip_contents=true, open_pages_inside=true
         }
     }
 }

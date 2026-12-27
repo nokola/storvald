@@ -750,6 +750,28 @@ mod tests {
         assert_eq!(program.live_page_count(), 2, "the lab and its start page: the pages between are freed");
     }
 
+    /// The stage says `clip_contents=true`: what a page of it draws is cut
+    /// at the stage's sides, also the picture that flies above the pages.
+    ///
+    /// Red when a box does not cut its pages: a title that turns in 3D is
+    /// drawn over the bar on top of the stage.
+    #[test]
+    fn the_stage_cuts_a_page_that_turns() {
+        let mut program: Program<AppState> = lab_on_people();
+        let stage: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.stage);
+        let is_cut = |list: &Vec<Draw>| -> bool { list.first() == Some(&Draw::ClipPush(stage)) && list.last() == Some(&Draw::ClipPop) };
+        let clara: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 2);
+        tap_in_stage(&mut program, clara, 3.0);
+        frame(&mut program, 0.2);
+        let lists: Vec<Vec<Draw>> = program.lists_for_renderer();
+        let turning: Vec<&Vec<Draw>> = lists.iter().filter(|list| list.iter().any(|draw| matches!(draw, Draw::TurnPush { .. }))).collect();
+        assert!(!turning.is_empty() && turning.iter().all(|list| is_cut(list)), "the rows that turn away are cut at the stage's sides");
+        let held: Vec<Draw> = drawn_above::<PeoplePage>(&mut program);
+        assert!(lists.iter().any(|list| is_cut(list) && list[1..list.len() - 1] == held[..]), "and so is the picture held above the pages");
+        // The lab's own page is in no box: nothing cuts it.
+        assert!(!is_cut(&lists[0]));
+    }
+
     /// `continuum`: the picture of the row that was pressed stays lit
     /// while the other rows turn away. Then it flies to the big picture
     /// of the page that opens, which carries the same `page_shared_as=`
@@ -773,7 +795,7 @@ mod tests {
         assert!(program.is_drawn::<PeoplePage>() && !program.is_drawn::<PersonPage>(), "the people page goes first");
         let held: Vec<Draw> = drawn_above::<PeoplePage>(&mut program);
         assert!(!held.is_empty() && !held.iter().any(|draw| matches!(draw, Draw::TurnPush { .. })), "the pressed picture is drawn above its page, not turned");
-        assert!(program.lists_for_renderer().contains(&held), "and reaches the renderer");
+        assert!(program.lists_for_renderer().iter().any(|list| list.len() == held.len() + 2 && list[1..=held.len()] == held[..]), "and reaches the renderer, cut at the stage's sides");
         // The row's own picture: the one box its page holds above the rest.
         let mut lifted: Vec<NodeId> = Vec::new();
         program.with_page::<PeoplePage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
@@ -791,7 +813,8 @@ mod tests {
         assert!((comes.1 * 120.0 - leaves.1 * 36.0).abs() < 0.01, "as large as each other: {comes:?} {leaves:?}");
         assert!((comes.2 + leaves.2 - 1.0).abs() < 0.001, "one fades in as the other fades out: {comes:?} {leaves:?}");
         let lists: Vec<Vec<Draw>> = program.lists_for_renderer();
-        assert!(lists.contains(&drawn_above::<PersonPage>(&mut program)) && lists.contains(&drawn_above::<PeoplePage>(&mut program)), "both reach the renderer");
+        let is_listed = |above: Vec<Draw>| -> bool { lists.iter().any(|list| list.len() == above.len() + 2 && list[1..=above.len()] == above[..]) };
+        assert!(is_listed(drawn_above::<PersonPage>(&mut program)) && is_listed(drawn_above::<PeoplePage>(&mut program)), "both reach the renderer");
         let_the_turn_end(&mut program);
         assert_eq!(pose::<PersonPage>(&mut program, big), (0.0, 1.0, 1.0), "the big picture is in place, solid");
         assert!(drawn_above::<PersonPage>(&mut program).is_empty() && !program.is_drawn::<PeoplePage>(), "a box of its page again, over the people page at rest");
@@ -931,6 +954,34 @@ mod tests {
         // Clara's green, a little darker: one picture fades in as the
         // other fades out, and the two do not add up to a solid one.
         assert!(green > 100 && green > red + 30 && blue < 60, "Clara's green at {x}, {y}: {red} {green} {blue}");
+    }
+
+    /// The stage cuts a title that turns at its own top side: the pixels
+    /// of the bar above the stage stay the bar's, while the rows just
+    /// under that side show the title.
+    ///
+    /// Red when the cut turns with the box it cuts: letters of a turning
+    /// page are drawn over the bar on top.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_turned_title_stays_under_the_bar_on_top() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = lab_on_people();
+        let clara: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 2);
+        tap_in_stage(&mut program, clara, 3.0);
+        // The person's name comes in turned about the page's left side,
+        // and stands taller than its page then.
+        for _ in 0..36 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let stage: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.stage);
+        let picture = gpu.draw_program(&mut program).expect("the page is drawn");
+        let (left, top): (u32, u32) = (stage.x.0 as u32, stage.y.0 as u32);
+        // How many pixels of rows `rows`, over the title, differ from
+        // the bar's own color, read far to the right in the same row.
+        let drawn_in = |rows: std::ops::Range<u32>| -> usize { rows.flat_map(|y| (left + 20..left + 120).map(move |x| (x, y))).filter(|(x, y)| picture.at(*x, *y) != picture.at(left + 400, *y)).count() };
+        assert!(drawn_in(top + 2..top + 20) > 20, "the title's letters show just under the stage's top side");
+        assert_eq!(drawn_in(top - 8..top), 0, "and none over the bar above it");
     }
 
     /// Leaves pictures of the lab at `target/pictures/lab_*.png`, for a

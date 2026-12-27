@@ -116,6 +116,9 @@ View home {
 - **Empty until set.** The page's code sets the child page when it
   wants it and removes it when it is done. Until then the box draws
   nothing, takes no touch, and nothing of the child page is made.
+- **`clip_contents=true`** cuts what the box's pages draw at the box's
+  sides. Write it where a `page_transition` turns the pages in 3D beside
+  a bar: a box that turns is drawn past the sides of its page.
 - **`open_pages_inside=true`** keeps the pages that the child page opens
   in the box as well, so a title bar or a strip of tabs beside the box
   stays in reach. Without it they cover the whole window.
@@ -3444,6 +3447,8 @@ Panel frame 120x60, clip_contents=true, background=panel {
 ```
 
 A `Scroll`, a `List` and a `Document` cut what they hold already. A long text has `clip_text=`.
+
+On a `ChildPage` line the box cuts the pages it shows at its own sides: a page that a `page_transition` turns in 3D is drawn past them.
 
 <!-- property clip_text, step clip_text -->
 Where a Label's text is cut when it is too long for its box. `end` cuts it at the edge. `path` keeps the name of a file and takes folders out of the middle: `art/…/hero.png`.
@@ -6988,11 +6993,11 @@ View peoplePage page_transition=feather, background=#17181C {
   the same way: the page under it in the box plays its `forward_exit`,
   and the new one waits for it where that slot says
   `wait_for_completion=true`.
-- A box that turns may be drawn past the sides of its page. In a
-  window nobody sees that. Beside a box of pages, write the bars after
-  the box in the file (in a `Layers`), each with a `background=`: they
-  are drawn over what sticks out. The tour's `transitions_page.gogo`
-  does.
+- A box that turns may be drawn past the sides of its page. The window
+  cuts a page that covers it. For pages in a box, write
+  `clip_contents=true` on the `ChildPage` line: the box cuts its pages
+  at its own sides, and no letter lands on the bar beside it. The
+  tour's `transitions_page.gogo` does.
 - A `Surface` with `draw=gpu` in a box that turns stops a debug build:
   the program's own draw calls cannot be turned. Leave that box
   unmarked, or move the whole page with `translate` and `opacity`.

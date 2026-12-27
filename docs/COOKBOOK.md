@@ -1922,11 +1922,11 @@ View peoplePage page_transition=feather, background=#17181C {
   the same way: the page under it in the box plays its `forward_exit`,
   and the new one waits for it where that slot says
   `wait_for_completion=true`.
-- A box that turns may be drawn past the sides of its page. In a
-  window nobody sees that. Beside a box of pages, write the bars after
-  the box in the file (in a `Layers`), each with a `background=`: they
-  are drawn over what sticks out. The tour's `transitions_page.gogo`
-  does.
+- A box that turns may be drawn past the sides of its page. The window
+  cuts a page that covers it. For pages in a box, write
+  `clip_contents=true` on the `ChildPage` line: the box cuts its pages
+  at its own sides, and no letter lands on the bar beside it. The
+  tour's `transitions_page.gogo` does.
 - A `Surface` with `draw=gpu` in a box that turns stops a debug build:
   the program's own draw calls cannot be turned. Leave that box
   unmarked, or move the whole page with `translate` and `opacity`.

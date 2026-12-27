@@ -2688,6 +2688,12 @@ View home {
   the window all the same. Without the word a page opens over the whole
   window. See COOKBOOK, "How do I keep a title bar or a tab bar in reach
   while pages open?".
+- **`clip_contents=true`**: the box cuts what its pages draw at its own
+  sides, as the window cuts a page that covers it. Needed where a
+  `page_transition` turns a page in 3D beside a bar: a box that turns is
+  drawn past the sides of its page. The cut stays straight on the
+  screen while the page's boxes turn. A menu of such a page is cut too.
+  Without the word a child page is drawn whole.
 - **A size of its own.** On TurboDot,
   `host.ui.set_child_page_size(NAMES.page, Some(SizeEpx::new(412.0, 915.0)))`
   lays the child page out at 412 by 915, as on a phone of that size:

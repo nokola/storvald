@@ -79,11 +79,11 @@ sub-line.
 | PT34 | A page opened in a box plays the whole transition: the page under it exits, the new one waits, a shared item flies | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
 | PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:lightgreen'>DONE</span> 2026-12-27; not built: the sliders speed, stagger, depth, and replay (PT41) |
 | PT36 | PT13's build check: a `page_shared_as=` label on one page of a program only does not build | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
-| PT37 | One effect picked for many pages needs a list of nine lines a page: each page's module has its own `PageTransition` enum | <span style='color:red'>TODO</span> the user's word |
-| PT38 | A box of pages does not cut what its turning pages draw past its sides | <span style='color:red'>TODO</span> the user's word |
-| PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:red'>TODO</span> the user's word |
+| PT37 | One effect picked for many pages needs a list of nine lines a page: each page's module has its own `PageTransition` enum | <span style='color:red'>TODO</span> explained with examples 2026-12-27; the user's word |
+| PT38 | A box of pages does not cut what its turning pages draw past its sides | <span style='color:lightgreen'>DONE</span> 2026-12-27: `clip_contents=true` on the `ChildPage` line |
+| PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27 (the user): left until a program needs it |
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
-| PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:red'>TODO</span> the user's word |
+| PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 
 ## Built so far (2026-12-27)
 
@@ -1085,7 +1085,22 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   writes one enum for a file of blocks (`ui::turnstile::PageTransition`)
   that every page using the file takes. Claude's pick: (c), the name is
   checked at build and written once.
-- <span style='color:red'>TODO</span> **PT38: a box of pages does not cut its turning
+  - 2026-12-27 (the user): "Explain with examples". Today, for a people
+    page and a person page that both use `turnstile.gogo`:
+    `host.ui.set_page_transition(ui::people_page::PageTransition::Feather)`
+    on one and `ui::person_page::PageTransition::Feather` on the other.
+    A program that keeps its pick in one value (`app.effect`) writes,
+    for each page, `match app.effect { Effect::Feather =>
+    ui::people_page::PageTransition::Feather, … }`. With (b):
+    `host.ui.set_page_transition_named("feather")` on every page; the
+    word "fether" builds and fails when the page opens. With (c):
+    `host.ui.set_page_transition(ui::turnstile::PageTransition::Feather)`
+    on every page that uses the file, so `app.effect` is that enum and
+    each page writes `host.ui.set_page_transition(app.effect)`. A page
+    that does not use the file stops a debug build with a line that
+    names the page and the block. A block written in the page's own
+    file keeps the page's own enum.
+- <span style='color:lightgreen'>DONE</span> **PT38: a box of pages does not cut its turning
   pages.** Found in the lab's pictures. A box that turns in 3D is drawn
   past the sides of its page. The window cuts a page that covers it; a
   `ChildPage` box cuts nothing, so a title that turns was drawn over the
@@ -1096,7 +1111,25 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   box's pages at its sides, a menu of such a page too; (c) the box cuts
   its pages only while one of them plays a slot. Claude's pick: (b), the
   word exists and says what it does.
-- <span style='color:red'>TODO</span> **PT39: a page that opens another copy of itself.**
+  - 2026-12-27 (the user): "Fix".
+  - SHIPPED (2026-12-27): (b). Three parts:
+    - gogo: `clip_contents=` is legal on a `ChildPage` line (it was
+      refused, G2002).
+    - TurboDot: each list of a page in such a box, and what the page
+      draws above every page, is handed to the renderer between
+      `ClipPush(box)` and `ClipPop` (`Program::box_cut_of`).
+    - gogo-wgpu: the clips a list opens with frame the list and stay
+      straight on the screen while a box of the list turns
+      (`DrawLists`). Until now every clip in force turned with the box
+      (the edge of a list must), so the cut around a page turned with
+      its title and cut nothing: the list was cut and the picture was
+      not. The screen of a page laid out at a size of its own is such a
+      frame too.
+    The lab's bars are plain boxes beside the stage again. Checks:
+    `the_stage_cuts_a_page_that_turns` (the lists) and, on pixels,
+    `a_turned_title_stays_under_the_bar_on_top` (needs a GPU); each red
+    without its part.
+- <span style='color:deepskyblue'>DECIDED</span> **PT39: a page that opens another copy of itself.**
   PT36's check counts the pages that carry a label. A person's page that
   opens another person's page, with the photo flying, carries the label
   in one file: it does not build. USER SEES: the build's line "is on
@@ -1104,6 +1137,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   needs it; (b) a top-of-file line beside `allow untranslated`, such as
   `allow page_shared_on_one_page`. Claude's pick: (a), with (b) the day
   it is needed.
+  - DECIDED 2026-12-27 (the user): "Ok": (a).
 - <span style='color:orange'>LATER</span> **PT40: the item that flies is
   darker halfway.** One box fades in as the other fades out, and two
   half-clear boxes do not add up to a solid one: at the middle of the
@@ -1117,6 +1151,36 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   are read from the file, and no call plays a page's transition again
   in place. Each would be a new call of the engine that only a lab
   needs. Claude's pick: leave them out.
+  - 2026-12-27 (the user): "Lets design it". PROPOSED (Claude), four
+    parts, of which one is new in the engine and one in the language:
+    - **Speed, for the whole program.** `MotionSetting` gets a fourth
+      value: `MotionSetting::AtSpeed(0.5)` plays at half speed, `On` is
+      `AtSpeed(1.0)`. For page transitions it scales the slot's whole
+      clock: each `duration=`, `offset=`, `stagger_by=` and the flight.
+      For the other anims, each anim's clock, as `speed=` on an anim's
+      line does. The lab's bar gets a slider, 0.1 to 2. Not only a
+      lab's: slow motion is how a transition is tuned by eye, and a
+      settings page may offer "faster animations". Android's "Animator
+      duration scale" is such a number: `OsPreferred` could follow it
+      later (PT31). Other shape: a field
+      `MotionSettings::page_transition_speed`; then `OsPreferred` and a
+      speed can be had together.
+    - **Depth: a word of the block.** The camera of a turn is fixed
+      today: 57 degrees of view, Windows Phone's (`SWING_FOV_DEG`).
+      PROPOSED: `field_of_view=57` on the `page_transition` line, in
+      degrees: a smaller number is a camera farther away and a flatter
+      turn. No slider in the lab: see the next part.
+    - **Stagger: no slider.** It is `stagger_by=` in the file. The tour
+      follows its `ui/` files while its window is open (hot reload): a
+      person changes the number in `turnstile.gogo`, saves, and plays
+      the move again. The same goes for `field_of_view=`. Not tried yet
+      on a block's number.
+    - **Replay: the lab's own code.** A "Replay" button: the page on top
+      goes back and opens again in one step. The first move ends at
+      once, as when a person goes on while pages move, and the open
+      plays. Each page of the stage says how to open it again. No new
+      call of the engine. A Back cannot be played again: its page is
+      freed.
 
 ## From the demo
 

@@ -7,3 +7,5 @@ Panel frame 120x60, clip_contents=true, background=panel {
 ```
 
 A `Scroll`, a `List` and a `Document` cut what they hold already. A long text has `clip_text=`.
+
+On a `ChildPage` line the box cuts the pages it shows at its own sides: a page that a `page_transition` turns in 3D is drawn past them.

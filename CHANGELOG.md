@@ -17,7 +17,8 @@ What changed in Storvald for the people who use it, newest first.
   `tiles`, `zipper`, `domino`, `flap`. The tour's "Transitions" page is a lab for them: a bar picks
   the effect, and the pages of a small phone (tiles, people, messages, photos, settings, a long
   list) open by it in a box beside the bar. A page opened in a box (`open_pages_inside=true`)
-  plays the whole transition, as one that covers the window does. In Storvald's
+  plays the whole transition, as one that covers the window does, and `clip_contents=true` on
+  the `ChildPage` line cuts its pages at the box's sides while they turn. In Storvald's
   editor Ctrl+click on `slide` of `page_transition=slide` goes to the block, and the blocks' names
   are offered after `page_transition=`.
   **Breaking:** `on:uncover` is gone, and a root's `on:show` and `on:hide` no longer play when

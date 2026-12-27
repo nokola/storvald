@@ -143,6 +143,8 @@ painting) is in REFERENCE.md, "Host API".
   page's own file names a page: not a widget, not a row of a `repeat`
   (G7023, G7024). `open_pages_inside=true` keeps the pages that the
   box's page opens in the box, in place of over the window.
+  `clip_contents=true` cuts what the box's pages draw at the box's
+  sides (engine-read, as `open_pages_inside`).
 
   ```gogo
   View home {

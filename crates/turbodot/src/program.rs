@@ -5978,6 +5978,7 @@ impl<A> Program<A> {
     /// Allocates nothing.
     fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let page: &'a PageUi = self.stack.get(id);
+        let cut: Option<RectEpx> = self.box_cut_of(id);
         let mut listed_to: usize = 0;
         // Where the child page listed last sits: end of its box's
         // commands, then its place in `child_order`.
@@ -6001,12 +6002,12 @@ impl<A> Program<A> {
                 .filter(|(place, _)| last.is_none_or(|last| *place > last))
                 .min_by_key(|(place, _)| *place);
             let Some((place, child)) = next else { break };
-            self.list_part(page, listed_to..place.0, f);
+            self.list_draws(page, &page.draws[listed_to..place.0], cut, f);
             listed_to = place.0;
             self.list_page_with_children(child, f);
             last = Some(place);
         }
-        self.list_part(page, listed_to..page.draws.len(), f);
+        self.list_draws(page, &page.draws[listed_to..], cut, f);
         // The mark of a tab that is dragged, over the child pages too: a
         // pane is often one.
         if let Some(mark) = page.runtime.drop_mark(&page.page) {
@@ -6020,19 +6021,41 @@ impl<A> Program<A> {
         }
     }
 
-    /// Hands `f` commands `part` of `page`'s list, moved and faded as
-    /// page's pose says.
-    fn list_part<'a>(&'a self, page: &'a PageUi, part: std::ops::Range<usize>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
-        self.list_draws(page, &page.draws[part], f);
+    /// Where the boxes around child page `id` cut what it draws, in the
+    /// window's epx: each box that says `clip_contents=true`, from its
+    /// own up, cuts at its sides. `None`: no box around it cuts, or it
+    /// is no child page.
+    ///
+    /// Needed because a child page fills its box and no more, until a
+    /// `page_transition` turns it in 3D: a box that turns is drawn past
+    /// the sides of its page, over the bar beside the box. The window
+    /// cuts a page that covers it; a box cuts only when its file says so,
+    /// because a menu of its page may hang over the box's side.
+    fn box_cut_of(&self, id: PageId) -> Option<RectEpx> {
+        let (parent, node): (PageId, NodeId) = self.parent_of.get(id.index()).copied().flatten()?;
+        // Kept off screen: in no box.
+        if node == NO_NODE {
+            return None;
+        }
+        let around: Option<RectEpx> = self.box_cut_of(parent);
+        let box_page: &PageUi = self.stack.get(parent);
+        let is_cut: bool = box_page.runtime.resolved().get(&box_page.page, node, prop::CLIP_CONTENTS).unwrap_or(false);
+        // The box's rectangle is what the page lays out in. A page
+        // drawn smaller in its box is cut by its own screen.
+        let own: Option<RectEpx> = self.stack.get(id).viewport.filter(|_| is_cut);
+        match (around, own) {
+            (Some(around), Some(own)) => Some(around.intersect(&own)),
+            (around, own) => around.or(own),
+        }
     }
 
     /// Hands `f` commands `draws` of `page`, moved and faded as page's
-    /// pose says.
-    fn list_draws<'a>(&'a self, page: &'a PageUi, draws: &[Draw], f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+    /// pose says, and cut at `cut` (`box_cut_of`).
+    fn list_draws<'a>(&'a self, page: &'a PageUi, draws: &[Draw], cut: Option<RectEpx>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         if draws.is_empty() {
             return;
         }
-        if page.pose.is_none() && page.fit.is_none() {
+        if page.pose.is_none() && page.fit.is_none() && cut.is_none() {
             f(draws, &page.page);
             return;
         }
@@ -6042,9 +6065,13 @@ impl<A> Program<A> {
         // screen, as on a device. Each part of its list is clipped by
         // itself: the CPU's first frame ends a clip with the list it
         // starts in.
+        posed.extend(cut.map(Draw::ClipPush));
         posed.extend(page.screen.map(Draw::ClipPush));
         posed.extend(draws.iter().map(|draw| page.shown_draw(draw)));
         if page.screen.is_some() {
+            posed.push(Draw::ClipPop);
+        }
+        if cut.is_some() {
             posed.push(Draw::ClipPop);
         }
         f(posed.as_slice(), &page.page);
@@ -6086,7 +6113,9 @@ impl<A> gogo_wgpu::DrawLists for Program<A> {
         // page to the next showed on neither while it flew.
         for id in &self.stack.order {
             let page: &'a PageUi = self.stack.get(*id);
-            self.list_draws(page, &page.top_draws, f);
+            if !page.top_draws.is_empty() {
+                self.list_draws(page, &page.top_draws, self.box_cut_of(*id), f);
+            }
         }
     }
 }

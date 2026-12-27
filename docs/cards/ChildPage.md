@@ -26,6 +26,9 @@ View home {
 - **Empty until set.** The page's code sets the child page when it
   wants it and removes it when it is done. Until then the box draws
   nothing, takes no touch, and nothing of the child page is made.
+- **`clip_contents=true`** cuts what the box's pages draw at the box's
+  sides. Write it where a `page_transition` turns the pages in 3D beside
+  a bar: a box that turns is drawn past the sides of its page.
 - **`open_pages_inside=true`** keeps the pages that the child page opens
   in the box as well, so a title bar or a strip of tabs beside the box
   stays in reach. Without it they cover the whole window.

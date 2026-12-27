@@ -55,6 +55,12 @@ pub enum Warmed {
 ///
 /// A page outlives the walk (it lives in the host); a list may be a copy
 /// made for the call (a page drawn mid-slide).
+///
+/// The clips a list opens with, before any other command, frame it: the
+/// screen of a page laid out at a size of its own, the box a child page
+/// is in. A box of the list that a page transition turns in 3D is cut
+/// at the frame as the screen shows it; every other clip turns with the
+/// box (`Draw::TurnPush`).
 pub trait DrawLists {
     fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a Page));
 }
@@ -1469,6 +1475,11 @@ impl UiRenderer {
         let mut is_in_surface: bool = false;
         let mut resume: usize = 0;
         let mut mark: Option<(NodeId, Epx, Epx, f32)> = None;
+        // The list's frame: the clips it opens with, before any other
+        // command (`DrawLists`). It stays straight on the screen while a
+        // box of the list turns.
+        let mut list_frame: Option<[u32; 4]> = None;
+        let mut is_list_start: bool = true;
         // Indexed: a Gradient entry owns the stop records after it.
         let mut i: usize = 0;
         loop {
@@ -1476,6 +1487,8 @@ impl UiRenderer {
         while i < draws.len() {
             let d = &draws[i];
             i += 1;
+            let is_frame_clip: bool = is_list_start && matches!(d, Draw::ClipPush(_));
+            is_list_start = is_frame_clip;
             // What code wrote for a Surface is no UI of gogo's.
             if self.no_ui && !is_in_surface && !self.drawn_without_ui(d) {
                 continue;
@@ -1924,6 +1937,9 @@ impl UiRenderer {
                     }
                     clips.push(clip);
                     current = Some(clip);
+                    if is_frame_clip {
+                        list_frame = current;
+                    }
                 }
                 Draw::ClipPop => {
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
@@ -1972,13 +1988,16 @@ impl UiRenderer {
                     if *is_clip_turned {
                         // What cut the node at rest turns with it: the
                         // scissor's box goes into each quad's mask slot
-                        // (`TurnedClip`), and the scissor lets the whole
-                        // screen through.
+                        // (`TurnedClip`), and the scissor lets through
+                        // the list's frame, else the whole screen. The
+                        // frame does not turn: it is the window's edge
+                        // for the list, the sides of the box its page
+                        // is in.
                         self.close_batch(&mut batch_first, current, current_tex, current_pixel);
-                        let outer: Option<TurnedClip> = current.map(|c: [u32; 4]| TurnedClip { rect: [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32], rot: NO_ROT });
+                        let outer: Option<TurnedClip> = current.filter(|c: &[u32; 4]| Some(*c) != list_frame).map(|c: [u32; 4]| TurnedClip { rect: [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32], rot: NO_ROT });
                         self.has_turned_clip |= outer.is_some();
                         turned.push(outer);
-                        let whole: [u32; 4] = [0, 0, screen.w, screen.h];
+                        let whole: [u32; 4] = list_frame.unwrap_or([0, 0, screen.w, screen.h]);
                         clips.push(whole);
                         current = Some(whole);
                         turned_clip_depth += 1;

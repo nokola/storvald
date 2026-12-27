@@ -2064,7 +2064,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A line: its stack says how long it is, `thickness=` how thick.
         Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
         // The child page has the look: the box says where it goes.
-        Kind::ChildPage => &[BOX, &[PropKey::PageFile, PropKey::OpenPagesInside]],
+        Kind::ChildPage => &[BOX, &[PropKey::PageFile, PropKey::OpenPagesInside, PropKey::ClipContents]],
         // Structure words: their line takes clauses or one size word, no
         // properties (`gap 8`, `repeat … as $item`, `skip`, `empty { }`).
         Kind::Repeat | Kind::Gap | Kind::Skip | Kind::Empty => &[],
