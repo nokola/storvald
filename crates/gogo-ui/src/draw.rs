@@ -446,22 +446,74 @@ fn own_turn_focal(rect: RectEpx) -> Epx {
     swing_focal(rect.h.max(rect.w))
 }
 
-/// How node `id` is seen when an anim turns it in 3D or moves it in
-/// depth: its motion with the depth worked into its size and place, and
-/// the `Draw::TurnPush` its draw list takes when it turns.
-/// `motion`: the node's motion as anims have it. `base`: its box before
-/// that motion. `pivot`: its `pivot=`, as shares of that box.
+/// The one camera of a page whose `page_transition` plays, and where
+/// its block puts the hinge of what it turns.
 ///
-/// - A lane of a `page_transition` (`PAGE_TURN_BIT`): the camera is in
-///   front of the page's center, one for every item. The hinge is the
-///   block's `pivot_page=` point of the page, its `pivot_item=` point
-///   of the node's box, or the node's own pivot, `pivot_depth=` behind
-///   the page. For a node the block mirrors (`PAGE_MIRROR_BIT`) the
-///   block's point is on the other side: as far from the right edge as
-///   it is from the left for the others.
+/// Needed in one piece because two things are seen by it: the boxes of
+/// the page (the draw walk) and the strips of the page's picture
+/// (`Runtime::page_strip_draws`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PageCamera {
+    /// The page's box. The camera is in front of its center.
+    pub page: RectEpx,
+    /// The block's `pivot_page=` or `pivot_item=`.
+    pub item_pivot: ItemPivot,
+    /// How wide the camera sees, in degrees. 0: `SWING_FOV_DEG`.
+    pub field_of_view_deg: f32,
+    /// The block's `pivot_depth=`, in widths of the page.
+    pub pivot_depth: f32,
+    /// The block's `back_side=hidden`.
+    pub hides_back_side: bool,
+    /// The block's point is on the other side for this box
+    /// (`every_other_item=mirrored`).
+    pub is_mirrored: bool,
+}
+
+/// How node `id` is seen when an anim turns it in 3D or moves it in
+/// depth (`seen_by`). `motion`: the node's motion as anims have it.
+/// `base`: its box before that motion. `pivot`: its `pivot=`, as shares
+/// of that box.
+///
+/// - A lane of a `page_transition` (`PAGE_TURN_BIT`): seen by the
+///   page's camera (`PageCamera`).
 /// - Any other `rotate.x`, `rotate.y` or `translate.z`: the camera is in
 ///   front of the node's center, the hinge is the node's pivot.
 /// - The `tap_pulse` turnstile: a door on the node's left edge.
+fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::anim::Motion, base: RectEpx, pivot: (f32, f32)) -> Option<(crate::anim::Motion, Option<Draw>)> {
+    if motion.rotate_x == 0.0 && motion.rotate_y == 0.0 && motion.translate_z == Epx::ZERO {
+        return Some((motion, None));
+    }
+    let owned: u16 = res.anim_owned.get(id.index()).copied().unwrap_or(0);
+    if owned & crate::anim::Channel::Swing.bit() != 0 {
+        let rect: RectEpx = moved(base, &motion, pivot);
+        let center: PointEpx = rect.center();
+        return Some((motion, Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false })));
+    }
+    let camera: Option<PageCamera> = rects.first().filter(|_| owned & crate::anim::PAGE_TURN_BIT != 0).map(|page| PageCamera {
+        page: *page,
+        item_pivot: res.page_item_pivot,
+        field_of_view_deg: res.page_field_of_view_deg,
+        pivot_depth: res.page_pivot_depth,
+        hides_back_side: res.page_hides_back_side,
+        is_mirrored: owned & crate::anim::PAGE_MIRROR_BIT != 0,
+    });
+    seen_by(camera.as_ref(), motion, base, pivot)
+}
+
+/// How a box is seen when its motion turns it in 3D or moves it in
+/// depth: the motion with the depth worked into its size and place, and
+/// the `Draw::TurnPush` its draw list takes when it turns.
+/// `motion`: the box's motion. `base`: the box before that motion.
+/// `pivot`: its `pivot=`, as shares of that box.
+///
+/// - `camera` given: the camera is in front of the page's center, one
+///   for every box. The hinge is the block's `pivot_page=` point of the
+///   page, its `pivot_item=` point of the box, or the box's own pivot,
+///   `pivot_depth=` behind the page. For a box the block mirrors the
+///   block's point is on the other side: as far from the right edge as
+///   it is from the left for the others.
+/// - No `camera`: the camera is in front of the box's center, the hinge
+///   is the box's pivot.
 ///
 /// Needed in one place because depth takes no part of the renderer: a
 /// box `toward` nearer a camera `focal` away is the same picture as the
@@ -470,45 +522,38 @@ fn own_turn_focal(rect: RectEpx) -> Epx {
 /// the box moved to the side and away by what the turn about the far
 /// hinge adds.
 ///
-/// Returns the motion unchanged and no turn for a node flat on the
-/// screen. Returns `None` for a node that is not drawn: an item of a
-/// page whose block says `back_side=hidden`, when the camera sees it
-/// from behind.
-fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::anim::Motion, base: RectEpx, pivot: (f32, f32)) -> Option<(crate::anim::Motion, Option<Draw>)> {
+/// Returns the motion unchanged and no turn for a box flat on the
+/// screen. Returns `None` for a box that is not drawn: `camera` hides
+/// the back side, and sees the box from behind.
+pub(crate) fn seen_by(camera: Option<&PageCamera>, motion: crate::anim::Motion, base: RectEpx, pivot: (f32, f32)) -> Option<(crate::anim::Motion, Option<Draw>)> {
     let turns: bool = motion.rotate_x != 0.0 || motion.rotate_y != 0.0;
     if !turns && motion.translate_z == Epx::ZERO {
         return Some((motion, None));
     }
     let rect: RectEpx = moved(base, &motion, pivot);
-    let center: PointEpx = rect.center();
-    let owned: u16 = res.anim_owned.get(id.index()).copied().unwrap_or(0);
-    if owned & crate::anim::Channel::Swing.bit() != 0 {
-        return Some((motion, Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false })));
-    }
     let own_hinge: PointEpx = PointEpx { x: rect.x + rect.w * pivot.0, y: rect.y + rect.h * pivot.1 };
-    let is_in_page_transition: bool = owned & crate::anim::PAGE_TURN_BIT != 0;
-    let (hinge, eye, focal, hinge_depth): (PointEpx, PointEpx, Epx, Epx) = match rects.first().filter(|_| is_in_page_transition) {
-        Some(page_rect) => {
-            let is_mirrored: bool = owned & crate::anim::PAGE_MIRROR_BIT != 0;
-            let across = |x: f32| -> f32 { if is_mirrored { 1.0 - x } else { x } };
-            let hinge: PointEpx = match res.page_item_pivot {
+    let (hinge, eye, focal, hinge_depth): (PointEpx, PointEpx, Epx, Epx) = match camera {
+        Some(camera) => {
+            let across = |x: f32| -> f32 { if camera.is_mirrored { 1.0 - x } else { x } };
+            let hinge: PointEpx = match camera.item_pivot {
                 ItemPivot::Own => own_hinge,
-                ItemPivot::OfPage(x, y) => PointEpx { x: page_rect.x + page_rect.w * across(x), y: page_rect.y + page_rect.h * y },
+                ItemPivot::OfPage(x, y) => PointEpx { x: camera.page.x + camera.page.w * across(x), y: camera.page.y + camera.page.h * y },
                 ItemPivot::OfItem(x, y) => PointEpx { x: rect.x + rect.w * across(x), y: rect.y + rect.h * y },
             };
             // A look made before any slot played has no number yet.
-            let field_of_view_deg: f32 = if res.page_field_of_view_deg > 0.0 { res.page_field_of_view_deg } else { SWING_FOV_DEG };
-            (hinge, page_rect.center(), focal_for(page_rect.h, field_of_view_deg), page_rect.w * res.page_pivot_depth)
+            let field_of_view_deg: f32 = if camera.field_of_view_deg > 0.0 { camera.field_of_view_deg } else { SWING_FOV_DEG };
+            (hinge, camera.page.center(), focal_for(camera.page.h, field_of_view_deg), camera.page.w * camera.pivot_depth)
         }
-        None => (own_hinge, center, own_turn_focal(rect), Epx::ZERO),
+        None => (own_hinge, rect.center(), own_turn_focal(rect), Epx::ZERO),
     };
+    let is_clip_turned: bool = camera.is_some();
     // What the turn about a hinge `hinge_depth` behind the box adds to
     // the turn about the hinge on it: the box goes to the side, and
     // away. The signs are the vertex stage's (gogo-wgpu `vs_main`).
     let ((sin_y, cos_y), (sin_x, cos_x)): ((f32, f32), (f32, f32)) = (motion.rotate_y.to_radians().sin_cos(), motion.rotate_x.to_radians().sin_cos());
     let (aside, down): (Epx, Epx) = (hinge_depth * sin_y, hinge_depth * (-cos_y * sin_x));
     let toward: Epx = motion.translate_z - hinge_depth * (1.0 - cos_y * cos_x);
-    if is_in_page_transition && res.page_hides_back_side {
+    if camera.is_some_and(|camera| camera.hides_back_side) {
         // The turned box faces (sin_y, -cos_y sin_x, -cos_y cos_x):
         // across, down, away. The camera sees its front while the line
         // from the box's hinge to the camera goes the way the box faces.
@@ -518,7 +563,7 @@ fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::a
         }
     }
     if toward == Epx::ZERO && aside == Epx::ZERO && down == Epx::ZERO {
-        let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition };
+        let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned };
         return Some((motion, turns.then_some(push)));
     }
     // A box that reached the camera is not drawn larger than twenty
@@ -532,7 +577,7 @@ fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::a
     let held_seen: PointEpx = seen(PointEpx { x: held.x + motion.translate.x, y: held.y + motion.translate.y });
     let folded = crate::anim::Motion { scale: [motion.scale[0] * larger, motion.scale[1] * larger], translate: PointEpx { x: held_seen.x - held.x, y: held_seen.y - held.y }, translate_z: Epx::ZERO, ..motion };
     let hinge: PointEpx = seen(hinge);
-    let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition };
+    let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned };
     Some((folded, turns.then_some(push)))
 }
 
@@ -2069,7 +2114,7 @@ impl Xform {
 
 /// The node's own rect under its motion channels — scale holds the
 /// `pivot=` point still (default the center).
-fn moved(r: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> RectEpx {
+pub(crate) fn moved(r: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> RectEpx {
     let w: Epx = r.w * m.scale[0];
     let h: Epx = r.h * m.scale[1];
     RectEpx { x: r.x + (r.w - w) * pivot.0 + m.translate.x, y: r.y + (r.h - h) * pivot.1 + m.translate.y, w, h }

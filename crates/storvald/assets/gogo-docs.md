@@ -2406,6 +2406,7 @@ View page page_transition=slide {
 - `forward_enter` plays when the page opens, `forward_exit` when another page opens over it, `back_exit` when Back takes it away, `back_enter` when the page over it has left.
 - Write all four. A slot that does nothing is `forward_exit { }`.
 - A step names no node and moves the whole page. `each page_item { }` moves each box marked `page_item=true`.
+- `each page_strip columns=8 { }` in the place of `each page_item` cuts a picture of the page into eight strips side by side and moves each; `rows=6` cuts it into six, one under another.
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.
 
@@ -7026,10 +7027,10 @@ View listPage page_transition=rows, background=#17181C {
   in any order. A `page_item` inside another does not build.
 
 <!-- question How do I turn a page in and out, as on Windows Phone? -->
-Eleven such transitions are written out in
+Thirteen such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
 `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
-`zipper`, `domino`, `flap`, `burst` and `revolve`.
+`zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds` and `louvers`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -7111,6 +7112,16 @@ View peoplePage page_transition=feather, background=#17181C {
   away from where the person pressed, as `burst` does, and
   `offset=0.0004 * $item.distance_from_tap` starts each item later the
   further it is from the press, as a wave.
+- `each page_strip columns=8 { … }` in the place of `each page_item`
+  cuts a picture of the page into eight strips side by side, and its
+  steps move each strip: `blinds`. `rows=6` cuts it into six, one under
+  another: `louvers`. The picture is made once, when the slot starts.
+  What changes on the page while the slot plays is not seen in it, and
+  neither is what a child page or a `Surface draw=gpu` draws: give
+  such a page another transition.
+- For a strip of the page that comes to start as its twin of the page
+  that goes ends, no exit waits, and the enter's line starts later by
+  the exit's time: `each page_strip columns=8, offset=0.28 { … }`.
 - Code picks another block of the page:
   `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens

@@ -282,6 +282,28 @@ fn flight_between(node: RectEpx, pivot: (f32, f32), own: RectEpx, other: RectEpx
 /// the page that comes back, so page stays on screen after the slot.
 /// Then it is left as the slot's last step has it too: put back, its
 /// items would show again under the item that flies.
+/// A slot's `each page_strip` while it plays, and after an exit slot's
+/// end until the page's slots rest: the page is shown as a picture of
+/// itself, cut into strips that the slot's steps move.
+///
+/// Needed apart from the players of the page's nodes because a strip
+/// is no node: its motion is kept here, by the strip's place.
+struct StripPlay {
+    slot: PageSlot,
+    /// Plays the slot's steps on the strips. Strip `at` stands at
+    /// `at + 1` of the two lists below, as a node would.
+    player: Player,
+    /// What the player wrote for each strip. The first is not used.
+    layer: Vec<Motion>,
+    /// The page's box, then each strip's.
+    rects: Vec<RectEpx>,
+    /// The picture of the page host made, and its size in pixels. None
+    /// until host hands one: the page is drawn as it is till then.
+    picture: Option<(ImageKey, WholeSizePx)>,
+    /// The slot's last step is over.
+    has_ended: bool,
+}
+
 fn page_slot_finish(slot: PageSlot, stays_for_flight: bool) -> Finish {
     if slot == PageSlot::BackExit && !stays_for_flight { Finish::PutBack } else { Finish::Nothing }
 }
@@ -1406,6 +1428,9 @@ pub struct Runtime {
     page_slot_props: Vec<(NodeId, PropKey)>,
     /// How many slots the page played: the seed of `order=random`.
     page_slot_plays: u32,
+    /// The slot that shows the page as strips of its picture
+    /// (`each page_strip`), while it does.
+    page_strip_play: Option<StripPlay>,
     /// The items the slot that plays shows as the mirror image of the
     /// others (`every_other_item=mirrored`).
     page_items_mirrored: Vec<NodeId>,
@@ -1880,6 +1905,7 @@ impl Runtime {
             os_motion: OsMotion::Full,
             anims_waiting_for_motion: Vec::new(),
             page_slot_plays: 0,
+            page_strip_play: None,
             page_items: Vec::new(),
         };
         // A List with a template a layout shows the template of the
@@ -2086,6 +2112,8 @@ impl Runtime {
             page_slot_lanes: _,
             page_slot_props: _,
             page_slot_plays: _,
+            // The strips are of the page as it was.
+            page_strip_play: _,
             page_items_mirrored: _,
             // Reset: a flight is between two pages as they were.
             page_shared_picked: _,
@@ -3598,6 +3626,9 @@ impl Runtime {
         if self.pending_page_slot.is_some_and(|(pending, _)| pending == slot) || self.pending_page_flights.is_some_and(|(pending, _)| pending == slot) {
             return true;
         }
+        if self.page_strip_play.as_ref().is_some_and(|play| play.slot == slot && !play.has_ended) {
+            return true;
+        }
         self.page_transition(page).is_some_and(|transition| {
             let plan: &PageSlotPlan = transition.slot(slot);
             [plan.page_anim, plan.item_anim, plan.fly.map_or(NO_STR, |fly| fly.anim)].into_iter().any(|anim| anim != NO_STR && self.is_playing_id(anim))
@@ -3621,6 +3652,10 @@ impl Runtime {
             player.elapsed = player.length();
             is_any_ended = true;
         }
+        if let Some(play) = self.page_strip_play.as_mut().filter(|play| !play.has_ended) {
+            play.player.elapsed = play.player.length();
+            is_any_ended = true;
+        }
         if is_any_ended {
             // No time passes: each other player stays where it is.
             self.tick(page, 0.0);
@@ -3638,6 +3673,10 @@ impl Runtime {
         self.page_shared_flight = NO_STR;
         self.pending_page_flights = None;
         self.page_items_mirrored.clear();
+        // The page is drawn as it is again.
+        if self.page_strip_play.take().is_some() {
+            self.dirty = true;
+        }
         if self.page_slot_anims.is_empty() {
             return;
         }
@@ -3740,6 +3779,14 @@ impl Runtime {
         if plan.item_anim == NO_STR || rects.is_empty() || !has_lines {
             return;
         }
+        if !plan.strips.is_none() {
+            // With page transitions off the page is shown as it is: a
+            // strip has no look of its own to fade.
+            if lines == SlotLines::All {
+                self.play_page_strips(page, transition, slot, pressed_at, rects[0]);
+            }
+            return;
+        }
         let root: NodeId = NodeId::new(0);
         let mut items: Vec<(NodeId, f32)> = std::mem::take(&mut self.page_items);
         items.clear();
@@ -3755,9 +3802,24 @@ impl Runtime {
             return;
         }
         order_page_items(&mut items, rects, transition.order, pressed_at, self.page_slot_plays);
-        // Each starts `stagger_by` after the one before, and the last no
-        // later than `stagger_max_total`.
-        let gaps: f32 = (items.len() - 1) as f32;
+        self.stagger_page_items(&mut items, plan, transition);
+        let is_every_other_item_mirrored: bool = transition.is_every_other_item_mirrored && lines == SlotLines::All;
+        self.page_items_mirrored.clear();
+        if is_every_other_item_mirrored {
+            self.page_items_mirrored.extend(items.iter().skip(1).step_by(2).map(|(item, _)| *item));
+        }
+        let finish: Finish = self.page_slot_finish(slot);
+        self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, lines, is_every_other_item_mirrored, finish, rects);
+        self.page_items = items;
+        self.note_page_slot_lanes(plan.item_anim);
+    }
+
+    /// Writes each item's start into `items`, which are in the order
+    /// they play: each starts the slot's `stagger_by` after the one
+    /// before, and the last no later than the block's
+    /// `stagger_max_total`.
+    fn stagger_page_items(&self, items: &mut [(NodeId, f32)], plan: &PageSlotPlan, transition: &PageTransition) {
+        let gaps: f32 = items.len().saturating_sub(1) as f32;
         // A tool's scale stretches both, so a stagger at its cap grows
         // too.
         let scale: f32 = self.page_transition_tuning.stagger_scale.max(0.0);
@@ -3769,15 +3831,114 @@ impl Runtime {
         for (place, item) in items.iter_mut().enumerate() {
             item.1 = place as f32 * gap;
         }
-        let is_every_other_item_mirrored: bool = transition.is_every_other_item_mirrored && lines == SlotLines::All;
-        self.page_items_mirrored.clear();
-        if is_every_other_item_mirrored {
-            self.page_items_mirrored.extend(items.iter().skip(1).step_by(2).map(|(item, _)| *item));
+    }
+
+    /// Starts `slot`'s `each page_strip`: the page, whose box is
+    /// `page_box`, is cut into the strips the slot says, and the slot's
+    /// steps play on each, in the block's `order=` and `stagger_by=`
+    /// apart.
+    ///
+    /// The page is drawn as it is until host hands a picture of it
+    /// (`page_strips_want_picture`, `set_page_strip_picture`), and from
+    /// then on as that picture's strips (`page_strip_draws`).
+    fn play_page_strips(&mut self, page: &Page, transition: &PageTransition, slot: PageSlot, pressed_at: Option<PointEpx>, page_box: RectEpx) {
+        let plan: &PageSlotPlan = transition.slot(slot);
+        let count: usize = plan.strips.count();
+        let mut rects: Vec<RectEpx> = Vec::with_capacity(count + 1);
+        rects.push(page_box);
+        rects.extend((0..count).map(|at| plan.strips.rect(page_box, at)));
+        // A strip stands in the lists as a node would, after the page.
+        let mut items: Vec<(NodeId, f32)> = (1..=count).map(|at| (NodeId::from_index(at), 0.0)).collect();
+        order_page_items(&mut items, &rects, transition.order, pressed_at, self.page_slot_plays);
+        self.stagger_page_items(&mut items, plan, transition);
+        let mut layer: Vec<Motion> = vec![Motion::IDENTITY; count + 1];
+        let live: Vec<Motion> = layer.clone();
+        let scene = crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays };
+        let player = Player::for_items(page, plan.item_anim, &items, scene, SlotLines::All, transition.is_every_other_item_mirrored, &mut layer, &live, &[], Finish::Nothing, &rects, None);
+        // No picture yet, though a play before this one had one: the
+        // page may have changed since, while another page covered it.
+        self.page_strip_play = Some(StripPlay { slot, player, layer, rects, picture: None, has_ended: false });
+        self.dirty = true;
+    }
+
+    /// True while a slot shows the page as strips and has no picture of
+    /// the page yet: host draws the page into a texture, as it is at
+    /// rest, and hands it over with `set_page_strip_picture`, before it
+    /// draws the frame.
+    pub fn page_strips_want_picture(&self) -> bool {
+        self.page_strip_play.as_ref().is_some_and(|play| play.picture.is_none())
+    }
+
+    /// True while a slot shows the page as strips of its picture, and
+    /// after an exit slot's end until the page's slots rest. Host keeps
+    /// the picture for as long.
+    pub fn has_page_strips(&self) -> bool {
+        self.page_strip_play.is_some()
+    }
+
+    /// Hands the picture of the page that its strips are cut from:
+    /// `picture` shows the whole page as it is at rest, `size` pixels
+    /// large. Does nothing when no slot shows strips.
+    pub fn set_page_strip_picture(&mut self, picture: ImageKey, size: WholeSizePx) {
+        if let Some(play) = &mut self.page_strip_play {
+            play.picture = Some((picture, size));
+            self.dirty = true;
         }
-        let finish: Finish = self.page_slot_finish(slot);
-        self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, lines, is_every_other_item_mirrored, finish, rects);
-        self.page_items = items;
-        self.note_page_slot_lanes(plan.item_anim);
+    }
+
+    /// Host's picture of the page is gone (a new renderer): the strips
+    /// want one again.
+    pub fn forget_page_strip_picture(&mut self) {
+        if let Some(play) = &mut self.page_strip_play {
+            play.picture = None;
+            self.dirty = true;
+        }
+    }
+
+    /// What host draws in the page's place while a slot shows the page
+    /// as strips of its picture: one `Draw::Image` for each strip that
+    /// shows, with the part of the picture it holds, moved, turned,
+    /// faded and darkened as the slot's steps have it.
+    ///
+    /// Empties `out` first. Returns true when `out` is what host draws
+    /// in the page's place, though it may be empty: the strips of a
+    /// page that comes are not to be seen until each is due. Returns
+    /// false when no slot shows strips, or host has handed no picture
+    /// yet: host then draws the page's own list.
+    ///
+    /// A strip is turned about its own middle, or about the block's
+    /// `pivot_page=` or `pivot_item=` point, under the page's camera,
+    /// as a `page_item` is. A step's 2D `rotate` is not read.
+    pub fn page_strip_draws(&self, page: &Page, out: &mut Vec<Draw>) -> bool {
+        out.clear();
+        let Some(play) = &self.page_strip_play else { return false };
+        let (Some((picture, size)), Some(transition)) = (play.picture, self.page_transition(page)) else { return false };
+        let page_box: RectEpx = play.rects[0];
+        if page_box.w <= Epx::ZERO || page_box.h <= Epx::ZERO {
+            return false;
+        }
+        let camera = crate::draw::PageCamera { page: page_box, item_pivot: transition.item_pivot, field_of_view_deg: self.page_field_of_view_deg(transition), pivot_depth: transition.pivot_depth, hides_back_side: transition.is_back_side_hidden, is_mirrored: false };
+        // Pixels of the picture for each epx of the page.
+        let (across, down): (f32, f32) = (size.w as f32 / page_box.w.0, size.h as f32 / page_box.h.0);
+        const MIDDLE: (f32, f32) = (0.5, 0.5);
+        for at in 1..play.rects.len() {
+            let base: RectEpx = play.rects[at];
+            let written: Motion = play.layer[at];
+            let (alpha, light): (f32, f32) = (written.opacity.clamp(0.0, 1.0), written.brightness.clamp(0.0, 1.0));
+            if alpha <= 0.0 {
+                continue;
+            }
+            let Some((motion, turn)) = crate::draw::seen_by(Some(&camera), written, base, MIDDLE) else { continue };
+            let rect: RectEpx = crate::draw::moved(base, &motion, MIDDLE);
+            let shade: u8 = (light * 255.0).round() as u8;
+            let window: [f32; 4] = [(base.x - page_box.x).0 * across, (base.y - page_box.y).0 * down, base.w.0 * across, base.h.0 * down];
+            out.extend(turn);
+            out.push(Draw::Image { rect, image: picture, tint: Color_Straight_Srgb_4xU8_RGBA([shade, shade, shade, (alpha * 255.0).round() as u8]), fit: crate::draw::Fit::Distort, window: Some(window), sampling: crate::draw::Sampling::Smooth });
+            if turn.is_some() {
+                out.push(Draw::TurnPop);
+            }
+        }
+        true
     }
 
     /// Adds to `items` each box at and under `node` that is marked
@@ -6385,7 +6546,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_clock_standing()) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_clock_standing()) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving() || self.page_strip_play.as_ref().is_some_and(|play| !play.has_ended)
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -6487,6 +6648,19 @@ impl Runtime {
             } else {
                 ended.push(players.remove(at));
             }
+        }
+        // The strips of a page's picture: no node's lane, so their
+        // player writes a list of its own.
+        if let Some(play) = self.page_strip_play.as_mut().filter(|play| !play.has_ended) {
+            play.has_ended = !play.player.tick(slot_dt, &mut play.layer, &mut self.prop_anim);
+            moving = true;
+            self.dirty = true;
+        }
+        // A page that came in as strips is drawn as it is from here on.
+        // One that went stays as its last step has it until its slots
+        // rest.
+        if self.page_strip_play.as_ref().is_some_and(|play| play.has_ended && !play.slot.is_exit()) {
+            self.page_strip_play = None;
         }
         self.are_picture_motion_ends_new = false;
         // A play that moves only lanes host draws itself changes no

@@ -3172,18 +3172,60 @@ pub struct SharedFly {
     pub easing: StrId,
 }
 
+/// How a slot's `each page_strip` cuts the page: `columns=8` into
+/// strips side by side, `rows=6` into strips one under another. One of
+/// the two is written, and the other is 0. Both 0: the slot has no
+/// `each page_strip`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageStrips {
+    pub columns: u8,
+    pub rows: u8,
+}
+
+impl PageStrips {
+    /// A slot with no `each page_strip`.
+    pub const NONE: PageStrips = PageStrips { columns: 0, rows: 0 };
+    /// The most strips a slot cuts a page into.
+    pub const MOST: u8 = 32;
+
+    pub fn is_none(self) -> bool {
+        self.columns == 0 && self.rows == 0
+    }
+
+    /// How many strips there are.
+    pub fn count(self) -> usize {
+        usize::from(self.columns.max(self.rows))
+    }
+
+    /// The box of strip `at` of a page whose box is `page`: the first
+    /// is the leftmost column, or the top row.
+    pub fn rect(self, page: RectEpx, at: usize) -> RectEpx {
+        let (at, count): (f32, f32) = (at as f32, self.count().max(1) as f32);
+        if self.columns > 0 {
+            RectEpx { x: page.x + page.w * (at / count), y: page.y, w: page.w / count, h: page.h }
+        } else {
+            RectEpx { x: page.x, y: page.y + page.h * (at / count), w: page.w, h: page.h / count }
+        }
+    }
+}
+
 /// One slot of a `page_transition`, as compiled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageSlotPlan {
     /// Anim of slot's bare steps, which move the whole page: tracks on
     /// the page's root in `Page::anims`. `NO_STR`: slot has none.
     pub page_anim: StrId,
-    /// Anim of slot's `each page_item` body. `NO_STR`: slot has none.
+    /// Anim of slot's `each page_item` body, or of its `each page_strip`
+    /// body when `strips` says so. `NO_STR`: slot has none.
     ///
     /// Its tracks are in `Page::anims` on the page's root, which stands
     /// in for an item: which boxes are items, and in what order, is
     /// known when the slot plays (`Runtime::play_page_slot`).
     pub item_anim: StrId,
+    /// `each page_strip columns=` or `rows=`: `item_anim` moves strips of
+    /// a picture of the page, not its boxes. `PageStrips::NONE`: it
+    /// moves the boxes marked `page_item=true`.
+    pub strips: PageStrips,
     /// Seconds between one item's start and the next one's.
     pub stagger_by: f32,
     /// `each page_shared_item { fly … }`, when slot has one.
@@ -3195,7 +3237,7 @@ pub struct PageSlotPlan {
 
 impl PageSlotPlan {
     /// Slot that moves nothing: `forward_exit { }`.
-    pub const EMPTY: PageSlotPlan = PageSlotPlan { page_anim: NO_STR, item_anim: NO_STR, stagger_by: 0.0, fly: None, must_complete_first: false };
+    pub const EMPTY: PageSlotPlan = PageSlotPlan { page_anim: NO_STR, item_anim: NO_STR, strips: PageStrips::NONE, stagger_by: 0.0, fly: None, must_complete_first: false };
 
     /// True for a slot that moves nothing.
     pub fn is_empty(&self) -> bool {

@@ -338,3 +338,72 @@ page_transition revolve pivot_page=0.5x0.5, pivot_depth=0.5, back_side=hidden {
         and translate.z to=-90, duration=0.41, easing=sine_in_out, autoreverse=true
     }
 }
+
+// The page is cut into eight strips side by side, and each one turns
+// over to show the next page on its back. `each page_strip` moves
+// strips of a picture of the page, made once when the slot starts.
+// No exit waits: a strip of the page that comes starts 0.28 s later
+// than the strip of the page that goes, which is edge-on by then.
+page_transition blinds order=left_right, stagger_by=0.04 {
+    forward_enter {
+        each page_strip columns=8, offset=0.28 {
+            rotate.y from=-90, to=0, duration=0.28, easing=quad_out
+            and brightness from=0.4, to=1, duration=0.28, easing=quad_out
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+    forward_exit {
+        each page_strip columns=8 {
+            rotate.y to=90, duration=0.28, easing=quad_in
+            and brightness to=0.4, duration=0.28, easing=quad_in
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_exit {
+        each page_strip columns=8 {
+            rotate.y to=-90, duration=0.28, easing=quad_in
+            and brightness to=0.4, duration=0.28, easing=quad_in
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_enter {
+        each page_strip columns=8, offset=0.28 {
+            rotate.y from=90, to=0, duration=0.28, easing=quad_out
+            and brightness from=0.4, to=1, duration=0.28, easing=quad_out
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+}
+
+// `blinds` in rows: six strips one under another tilt open from the
+// top down, like a shutter.
+page_transition louvers order=top_down, stagger_by=0.045 {
+    forward_enter {
+        each page_strip rows=6, offset=0.28 {
+            rotate.x from=-90, to=0, duration=0.28, easing=quad_out
+            and brightness from=0.4, to=1, duration=0.28, easing=quad_out
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+    forward_exit {
+        each page_strip rows=6 {
+            rotate.x to=90, duration=0.28, easing=quad_in
+            and brightness to=0.4, duration=0.28, easing=quad_in
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_exit {
+        each page_strip rows=6 {
+            rotate.x to=-90, duration=0.28, easing=quad_in
+            and brightness to=0.4, duration=0.28, easing=quad_in
+            and opacity to=0, duration=0.01, offset=0.27
+        }
+    }
+    back_enter {
+        each page_strip rows=6, offset=0.28 {
+            rotate.x from=90, to=0, duration=0.28, easing=quad_out
+            and brightness from=0.4, to=1, duration=0.28, easing=quad_out
+            and opacity from=0, to=1, duration=0.01
+        }
+    }
+}

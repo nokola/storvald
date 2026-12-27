@@ -945,6 +945,18 @@ pub struct PageUi {
     pub kept: KeptFrame,
     /// The last frame's draw commands, in paint order.
     pub draws: Vec<Draw>,
+    /// What is drawn in the page's place while a slot of its
+    /// `page_transition` shows it as strips of its picture
+    /// (`each page_strip`): one command for each strip that shows.
+    /// Read only while `is_drawn_as_strips`.
+    pub strip_draws: Vec<Draw>,
+    /// `strip_draws` is drawn in the page's place: a slot shows the page
+    /// as strips, and their picture is made. `strip_draws` may be empty
+    /// then: the strips of a page that comes show as each is due.
+    pub is_drawn_as_strips: bool,
+    /// The picture of the page its strips are cut from, while the
+    /// renderer holds it.
+    pub(crate) strip_picture: Option<ImageKey>,
     /// A node that is painted above this page's child pages, with
     /// everything inside it. `None` = the whole page is painted below
     /// them.
@@ -1120,6 +1132,9 @@ impl PageUi {
             input: Input::new(),
             kept: KeptFrame::default(),
             draws: Vec::new(),
+            strip_draws: Vec::new(),
+            is_drawn_as_strips: false,
+            strip_picture: None,
             above_children: None,
             top_draws: Vec::new(),
             laid_out_for: (WholeSizePx::new(0, 0), PxPerEpx(0.0), None),
@@ -1219,6 +1234,7 @@ impl PageUi {
             self.top_draws.clear();
         }
         self.kept.frame_retained(&mut self.runtime, &mut self.page, viewport, &measure, &mut self.draws, top.map(|top| (top, &mut self.top_draws)));
+        self.is_drawn_as_strips = self.runtime.page_strip_draws(&self.page, &mut self.strip_draws);
         // The box a tool asked about, told by the layout that placed it.
         self.size_story = self.explained.filter(|node| node.index() < self.page.nodes.len()).map(|node| gogo_ui::size_story(&self.page, self.kept.look(), viewport, &measure, node));
         self.is_layout_new = true;

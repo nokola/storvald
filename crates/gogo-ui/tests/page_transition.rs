@@ -842,6 +842,143 @@ fn back_side_hidden_draws_no_page_seen_from_behind() {
     assert!(messages("page_transition cube back_side=maybe { forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { } }\nView v page_transition=cube { }").contains("G4009: `back_side=` takes `hidden` or `shown`"));
 }
 
+/// A page 400 by 800 whose `forward_exit` turns four strips of it away,
+/// left to right and 0.1 s apart, and darkens them; its `forward_enter`
+/// turns six rows in.
+const BLINDS: &str = "page_transition blinds order=left_right, stagger_by=0.1 {
+        forward_exit { each page_strip columns=4 {
+            rotate.y to=90, duration=0.2, easing=linear
+            and brightness to=0.5, duration=0.2, easing=linear
+        } }
+        forward_enter { each page_strip rows=6 { rotate.x from=-90, to=0, duration=0.2, easing=linear } }
+        back_exit { }\n back_enter { }
+    }
+    View v page_transition=blinds, background=#FF0000 { }";
+
+/// The strips of a draw list: each one's box, the part of the picture
+/// it shows, and its tint.
+fn strips(draws: &[Draw]) -> Vec<(RectEpx, [f32; 4], [u8; 4])> {
+    draws.iter().filter_map(|d| if let Draw::Image { rect, window: Some(window), tint, .. } = d { Some((*rect, *window, tint.0)) } else { None }).collect()
+}
+
+/// `each page_strip columns=4` shows the page as a picture of itself,
+/// cut into four strips that the slot's steps move one after another.
+/// Host makes the picture when the runtime asks, and draws
+/// `page_strip_draws` in the page's place.
+///
+/// Red when the strips show the whole picture each, turn about the
+/// page's middle and not their own, or all start at once.
+#[test]
+fn each_page_strip_shows_the_page_as_strips_of_its_picture() {
+    let mut fx = Fx::new(BLINDS);
+    fx.frame();
+    let mut shown: Vec<Draw> = Vec::new();
+    assert!(!fx.rt.has_page_strips() && !fx.rt.page_strips_want_picture());
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    assert!(fx.rt.page_strips_want_picture(), "host is asked for a picture of the page");
+    assert!(!fx.rt.page_strip_draws(&fx.page, &mut shown) && shown.is_empty(), "the page is drawn as it is until host has the picture");
+    // A picture at two pixels for each epx.
+    let picture = gogo_ui::ImageKey::new(7);
+    fx.rt.set_page_strip_picture(picture, gogo_ui::WholeSizePx::new(800, 1600));
+    assert!(!fx.rt.page_strips_want_picture() && fx.rt.has_page_strips());
+    fx.tick(0.1);
+    assert!(fx.rt.page_strip_draws(&fx.page, &mut shown), "the strips are drawn in the page's place");
+    let found = strips(&shown);
+    assert_eq!(found.len(), 4);
+    assert!(shown.iter().all(|d| !matches!(d, Draw::Image { image, .. } if *image != picture)));
+    // Half of the first strip's 0.2 s: 45 degrees, and three quarters as
+    // light. The second starts now, the others wait.
+    assert_eq!(found[0], (RectEpx::new(0.0, 0.0, 100.0, 800.0), [0.0, 0.0, 200.0, 1600.0], [191, 191, 191, 255]));
+    assert_eq!(found[1], (RectEpx::new(100.0, 0.0, 100.0, 800.0), [200.0, 0.0, 200.0, 1600.0], [255, 255, 255, 255]));
+    assert_eq!(found[3].0, RectEpx::new(300.0, 0.0, 100.0, 800.0));
+    let turned = turns(&shown);
+    let [(angle, hinge, eye, _, _)] = turned[..] else { panic!("one strip turns: {turned:?}") };
+    assert!(near(angle, 45.0), "{angle}");
+    assert_eq!((hinge, eye), ((Epx(50.0), Epx(400.0)), (Epx(200.0), Epx(400.0))), "about the strip's own middle, under the page's camera");
+    assert!(matches!(shown[..], [Draw::TurnPush { .. }, Draw::Image { .. }, Draw::TurnPop, Draw::Image { .. }, Draw::Image { .. }, Draw::Image { .. }]), "{shown:?}");
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+    // The fourth strip starts at 0.3 s and ends at 0.5 s.
+    fx.tick(0.3);
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+    fx.tick(0.15);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+    fx.rt.page_strip_draws(&fx.page, &mut shown);
+    assert!(fx.rt.has_page_strips() && turns(&shown).len() == 4 && turns(&shown).iter().all(|turn| near(turn.0, 90.0)), "a page that left stays as its last step has it");
+    // The next slot asks for a picture of its own: the page may have
+    // changed while another page covered it.
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    assert!(fx.rt.page_strips_want_picture() && !fx.rt.page_strip_draws(&fx.page, &mut shown), "a new play, a new picture");
+    fx.rt.rest_page_slots();
+    assert!(!fx.rt.page_strip_draws(&fx.page, &mut shown) && !fx.rt.has_page_strips() && shown.is_empty(), "at rest the page is drawn as it is");
+}
+
+/// `rows=6` cuts the page into strips one under another, top first. A
+/// page that came in as strips is drawn as it is once the slot ends.
+///
+/// Red when the page stays a picture after it is in place: nothing on
+/// it would change or take a press's look.
+#[test]
+fn page_strips_in_rows_end_with_the_page_as_it_is() {
+    let mut fx = Fx::new(BLINDS);
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.rt.set_page_strip_picture(gogo_ui::ImageKey::new(7), gogo_ui::WholeSizePx::new(400, 800));
+    fx.tick(0.05);
+    let mut shown: Vec<Draw> = Vec::new();
+    fx.rt.page_strip_draws(&fx.page, &mut shown);
+    let found = strips(&shown);
+    assert_eq!(found.len(), 6);
+    let (first, second) = (found[0], found[1]);
+    assert!(near_rect(first.0, RectEpx::new(0.0, 0.0, 400.0, 800.0 / 6.0)) && near_rect(second.0, RectEpx::new(0.0, 800.0 / 6.0, 400.0, 800.0 / 6.0)), "{first:?} {second:?}");
+    assert!((second.1[1] - 800.0 / 6.0).abs() < 0.01 && second.1[2] == 400.0, "the second row's part of the picture: {:?}", second.1);
+    fx.tick(2.0);
+    assert!(!fx.rt.page_strip_draws(&fx.page, &mut shown) && !fx.rt.has_page_strips() && shown.is_empty());
+}
+
+/// A strip that is not to be seen is not drawn, and the page is still
+/// shown as its strips: host draws nothing in its place. Here every
+/// strip starts at no opacity, as those of a page that comes do while
+/// the page that goes still turns.
+///
+/// Red when host is told to draw the page's own list: the page that
+/// comes would stand whole over the one that turns away.
+#[test]
+fn a_page_whose_strips_are_all_hidden_is_still_drawn_as_strips() {
+    let mut fx = Fx::new("page_transition blinds {
+            forward_enter { each page_strip columns=4, offset=0.3 { opacity from=0, to=1, duration=0.1, easing=linear } }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=blinds, background=#FF0000 { }");
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.rt.set_page_strip_picture(gogo_ui::ImageKey::new(7), gogo_ui::WholeSizePx::new(400, 800));
+    fx.tick(0.1);
+    let mut shown: Vec<Draw> = vec![Draw::TurnPop];
+    assert!(fx.rt.page_strip_draws(&fx.page, &mut shown), "shown as strips");
+    assert!(shown.is_empty(), "and none of them is to be seen yet: {shown:?}");
+    fx.tick(0.25);
+    assert!(fx.rt.page_strip_draws(&fx.page, &mut shown) && strips(&shown).len() == 4);
+}
+
+/// With page transitions off a page is not shown as strips: it is
+/// drawn as it is. And the words of `each page_strip` are checked.
+#[test]
+fn page_strips_with_transitions_off_and_their_words() {
+    let mut fx = Fx::new(BLINDS);
+    fx.frame();
+    fx.rt.set_motion(&fx.page, gogo_ui::anim::MotionSettings { page_transitions: gogo_ui::anim::MotionSetting::Off, other_anims: gogo_ui::anim::MotionSetting::On }, gogo_ui::anim::OsMotion::Full);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    assert!(!fx.rt.has_page_strips() && !fx.rt.page_strips_want_picture());
+
+    let block = |each: &str| format!("page_transition blinds {{ forward_exit {{ {each} }}\n forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\nView v page_transition=blinds {{ }}");
+    assert!(codes(&block("each page_strip columns=8 { rotate.y to=90, duration=0.2 }")).is_empty());
+    assert!(codes(&block("each page_strip rows=2 as $strip { rotate.x to=10 * $strip.index, duration=0.2 }")).is_empty(), "{}", messages(&block("each page_strip rows=2 as $strip { rotate.x to=10 * $strip.index, duration=0.2 }")));
+    for wrong in ["each page_strip { rotate.y to=90, duration=0.2 }", "each page_strip columns=8, rows=6 { rotate.y to=90, duration=0.2 }", "each page_strip columns=1 { rotate.y to=90, duration=0.2 }", "each page_strip columns=2.5 { rotate.y to=90, duration=0.2 }", "each page_strip columns=33 { rotate.y to=90, duration=0.2 }"] {
+        assert!(messages(&block(wrong)).contains("G4010: `each page_strip` says how the page is cut"), "{wrong}: {}", messages(&block(wrong)));
+    }
+    assert!(messages(&block("each page_item { opacity to=0, duration=0.2 }\n and each page_strip columns=4 { rotate.y to=90, duration=0.2 }")).contains("G4010: a slot takes one `each page_item` or one `each page_strip`"));
+}
+
 /// `translate.z` in an anim of the page's own comes toward a camera in
 /// front of the box's own middle: the box grows about its middle.
 /// `pivot_depth=` takes a number from 0 to 10.

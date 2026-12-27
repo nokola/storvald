@@ -25,5 +25,6 @@ View page page_transition=slide {
 - `forward_enter` plays when the page opens, `forward_exit` when another page opens over it, `back_exit` when Back takes it away, `back_enter` when the page over it has left.
 - Write all four. A slot that does nothing is `forward_exit { }`.
 - A step names no node and moves the whole page. `each page_item { }` moves each box marked `page_item=true`.
+- `each page_strip columns=8 { }` in the place of `each page_item` cuts a picture of the page into eight strips side by side and moves each; `rows=6` cuts it into six, one under another.
 - `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
 - Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.

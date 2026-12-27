@@ -17,7 +17,7 @@ pub(crate) const KEYWORDS: &[&str] = &[
     // Lines that are not nodes.
     "when", "transition", "anim", "repeat", "uses", "widget", "control", "style", "theme", "text_theme", "atlas", "slice", "arrangement", "allow", "layout", "choice", "empty", "key", "page", "backdrop", "template", "page_transition",
     // The slots of a `page_transition`, and what its `each` names.
-    "forward_enter", "forward_exit", "back_enter", "back_exit", "page_item", "page_shared_item", "fly",
+    "forward_enter", "forward_exit", "back_enter", "back_exit", "page_item", "page_shared_item", "page_strip", "fly",
     // Lines of a widget body.
     "slot", "seat", "gap", "row", "skip", "script", "behavior", "keys", "signal", "state", "state_builtin", "code",
     // Clause and step words.

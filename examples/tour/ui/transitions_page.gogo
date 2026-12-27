@@ -10,11 +10,11 @@ View transitionsRoot background=$back {
     Row width=fill, height=fill {
         Column sideBar width=200, height=fill, padding=14, spacing=10, background=#101114 {
             Label brand text="turnstile lab", font_size=20, font_color=$ink
-            Label about text="Pick how a page comes and goes. Then open things on the right.", font_color=$dim, wrap=true, width=fill
+            Label about text="Pick how a page comes and goes.", font_color=$dim, wrap=true, width=fill
             // The effect every page of the stage comes and goes by.
             Tabs effectTabs width=fill, height=hug, on:change=EffectPicked {
                 template Tab $title="" {
-                    Label title text=$title, font_color=$ink, padding=7
+                    Label title text=$title, font_color=$ink, padding=5
                     when selected background=$accent
                 }
                 layout Column spacing=2 {
@@ -29,6 +29,8 @@ View transitionsRoot background=$back {
                     Tab flap title="flap"
                     Tab burst title="burst"
                     Tab revolve title="revolve"
+                    Tab blinds title="blinds"
+                    Tab louvers title="louvers"
                 }
             }
             // On: each page that opens comes by another effect.
@@ -42,16 +44,16 @@ View transitionsRoot background=$back {
                 Toggle motion
                 Label motionWord text="Page transitions", font_color=$ink, valign=center
             }
-            Row spacing=8 {
-                Button back .Plain text="Back"
-                Button home .Plain text="Home"
-            }
         }
         Column width=fill, height=fill {
             Row titleBar width=fill, padding=12, spacing=12 {
+                // Up here, not under the list of effects: the list fills
+                // the bar on the left to its bottom.
+                Button back .Plain text="Back"
+                Button home .Plain text="Home"
                 // Where the person is: `start > people > Anna`.
-                Label path text="start", font_color=$ink, width=fill
-                Label now text="feather", font_color=$dim
+                Label path text="start", font_color=$ink, width=fill, valign=center
+                Label now text="feather", font_color=$dim, valign=center
             }
             // How the effects play, for a person who does not open
             // `turnstile.gogo`. Each slider turns a number of every effect,

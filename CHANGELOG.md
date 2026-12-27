@@ -20,6 +20,11 @@ What changed in Storvald for the people who use it, newest first.
   line puts the point its items turn about behind the page, so `pivot_page=0.5x0.5,
   pivot_depth=0.5` turns two pages as faces of one cube. `back_side=hidden` beside it draws no
   face that the camera sees from behind.
+- **`each page_strip` moves strips of a picture of the page.** `each page_strip columns=8 { … }`
+  in a slot of a `page_transition`, in the place of `each page_item`: the page is shown as a
+  picture of itself, cut into eight strips side by side (`rows=6`: one under another), and the
+  steps move each strip. `blinds` and `louvers` in `examples/tour/ui/turnstile.gogo` are written
+  with it.
 - **`brightness=` darkens a box and all in it.** 0 is black, 1 as written; the box stays solid.
   It is a property, a `when` state and a step of an anim, as `opacity=` is.
 - **A page says how it comes and goes in a `page_transition` block.** The block has four slots:
@@ -31,9 +36,9 @@ What changed in Storvald for the people who use it, newest first.
   hinges a page's items on its left edge, as a Windows Phone page turns. `pivot_item=0.5x1` hinges
   each item on its own bottom edge, and `every_other_item=mirrored` plays the mirror image, left to
   right, for every second item. `field_of_view=90` is how wide the camera sees the boxes that
-  turn: a wide one turns deep. Eleven such transitions are written out in
+  turn: a wide one turns deep. Thirteen such transitions are written out in
   `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`,
-  `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`. The tour's "Transitions" page is a lab for them: a bar picks
+  `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. The tour's "Transitions" page is a lab for them: a bar picks
   the effect, and the pages of a small phone (tiles, people, messages, photos, settings, a long
   list) open by it in a box beside the bar. Three sliders play every effect faster or slower,
   with its items further apart, and under a wider or narrower camera, and "Replay" plays the last

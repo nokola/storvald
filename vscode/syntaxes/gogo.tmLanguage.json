@@ -152,7 +152,7 @@
     },
     "clause-keyword": {
       "comment": "Words that delimit without a comma: `repeat x as $b by $b.id`, `slot p by $value in $min..$max`, anim lanes `and`/`then`/`play`/`each`/`group`/`delay`, and in a `page_transition` what an `each` names (`page_item`, `page_shared_item`) and `fly`. `page_item=true` on a node is a property: the `=` rules it out here.",
-      "match": "\\b(as|by|in|and|then|play|each|group|delay|page_item|page_shared_item|fly)\\b(?!\\s*[=(:])",
+      "match": "\\b(as|by|in|and|then|play|each|group|delay|page_item|page_shared_item|page_strip|fly)\\b(?!\\s*[=(:])",
       "captures": {
         "1": { "name": "keyword.control.gogo" }
       }

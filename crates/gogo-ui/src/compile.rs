@@ -604,8 +604,12 @@ struct SlotBuild {
     is_in_each: bool,
     /// Anim the body of `each page_item` compiles into.
     item_anim: StrId,
-    /// True once the slot wrote its `each page_item`.
+    /// True once the slot wrote its `each page_item` or its
+    /// `each page_strip`.
     has_items: bool,
+    /// What the slot's `each page_strip` says; `PageStrips::NONE` with
+    /// none.
+    strips: PageStrips,
     /// `stagger_by=` of the `each page_item`, else the block's header's.
     stagger_by: f32,
     /// The slot's `each page_shared_item { fly … }`.
@@ -5173,7 +5177,7 @@ impl Compiler<'_> {
         let item_anim: StrId = self.intern(&format!("page_transition {name} {} each page_item", slot.word()));
         let decls: Vec<(String, AstNode)> = Vec::new();
         let (mut compiled, mut stack): (Vec<bool>, Vec<String>) = (Vec::new(), Vec::new());
-        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, stagger_by, fly: None }), item: None };
+        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, strips: PageStrips::NONE, stagger_by, fly: None }), item: None };
         let scopes: Vec<&AstNode> = vec![block, slot_node];
         self.anim_chain(page_anim, "", &slot_node.children, &scopes, 0.0, &mut st);
         self.flush_deferred(page_anim, "", &mut st);
@@ -5182,7 +5186,7 @@ impl Compiler<'_> {
         self.double_pin_check(item_anim, slot_node.line);
         let has_page_steps: bool = self.page.anims.iter().any(|t| t.anim == page_anim);
         let has_item_steps: bool = self.page.anims.iter().any(|t| t.anim == item_anim);
-        PageSlotPlan { page_anim: if has_page_steps { page_anim } else { NO_STR }, item_anim: if has_item_steps { item_anim } else { NO_STR }, stagger_by: built.stagger_by, fly: built.fly, must_complete_first }
+        PageSlotPlan { page_anim: if has_page_steps { page_anim } else { NO_STR }, item_anim: if has_item_steps { item_anim } else { NO_STR }, strips: if has_item_steps { built.strips } else { PageStrips::NONE }, stagger_by: built.stagger_by, fly: built.fly, must_complete_first }
     }
 
     /// Compiles an `each` line of a slot of a `page_transition`:
@@ -5331,13 +5335,30 @@ impl Compiler<'_> {
         let num = |key: &str| step.props.iter().find(|p| p.key == key).and_then(|p| p.value.as_num());
         let start: f32 = (cluster_start + num("offset").unwrap_or(0.0)).max(0.0);
         match (target, step.styles.is_empty()) {
-            (Some("page_item"), true) => {
-                self.anim_line_words(step, "an `each page_item`", &["stagger_by", "duration_each", "offset"], true, "`stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+            (Some(each @ ("page_item" | "page_strip")), true) => {
+                let is_strips: bool = each == "page_strip";
+                if is_strips {
+                    self.anim_line_words(step, "an `each page_strip`", &["columns", "rows", "stagger_by", "duration_each", "offset"], true, "`columns=` or `rows=`, `stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+                } else {
+                    self.anim_line_words(step, "an `each page_item`", &["stagger_by", "duration_each", "offset"], true, "`stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+                }
                 if slot.has_items {
-                    self.error_in(step.origin, "G4010", step.line, "a slot takes one `each page_item` — put the steps of both in one");
+                    self.error_in(step.origin, "G4010", step.line, "a slot takes one `each page_item` or one `each page_strip` — the page moves as its boxes or as strips of its picture, not both");
                     return (start, false);
                 }
                 slot.has_items = true;
+                if is_strips {
+                    // A whole number of strips, two at the least.
+                    let strips_of = |written: Option<f32>| written.filter(|count| count.fract() == 0.0 && (2.0..=f32::from(PageStrips::MOST)).contains(count)).map(|count| count as u8);
+                    slot.strips = match (num("columns"), num("rows")) {
+                        (columns @ Some(_), None) if strips_of(columns).is_some() => PageStrips { columns: strips_of(columns).unwrap_or(0), rows: 0 },
+                        (None, rows @ Some(_)) if strips_of(rows).is_some() => PageStrips { columns: 0, rows: strips_of(rows).unwrap_or(0) },
+                        _ => {
+                            self.error_in(step.origin, "G4010", step.line, format!("`each page_strip` says how the page is cut: `columns=8` into strips side by side, or `rows=6` into strips one under another — one of the two, a whole number from 2 to {}", PageStrips::MOST));
+                            return (start, false);
+                        }
+                    };
+                }
                 if let Some(written) = num("stagger_by") {
                     slot.stagger_by = written.max(0.0);
                 }
@@ -5351,7 +5372,7 @@ impl Compiler<'_> {
                 // can be moved for all of them.
                 let no_motion_word: Option<String> = self.page.anims[first_track..].iter().map(|t| self.page.str(t.channel)).find(|word| Channel::parse(word).is_none()).map(str::to_string);
                 if let Some(word) = no_motion_word {
-                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `translate.z`, `scale`, `rotate`, `rotate.x`, `rotate.y`, `opacity`"));
+                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each {each}` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `translate.z`, `scale`, `rotate`, `rotate.x`, `rotate.y`, `opacity`"));
                     self.page.anims.truncate(first_track);
                 }
                 st.slot = Some(slot);
@@ -5397,7 +5418,7 @@ impl Compiler<'_> {
                 (start + duration, false)
             }
             _ => {
-                self.error_in(step.origin, "G4010", step.line, "an `each` of a slot names `page_item` or `page_shared_item` — a `page_transition` belongs to no page, so it names no node and no style; a bare step moves the whole page");
+                self.error_in(step.origin, "G4010", step.line, "an `each` of a slot names `page_item`, `page_strip` or `page_shared_item` — a `page_transition` belongs to no page, so it names no node and no style; a bare step moves the whole page");
                 (start, false)
             }
         }

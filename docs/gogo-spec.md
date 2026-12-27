@@ -1795,6 +1795,21 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     when the slot starts. No `then` follows a step whose `offset=` is
     such a calculation. An `each` of an `anim` takes `as` too, and
     knows `index` and `count`, at the build.
+  - `each page_strip columns=8 { … }` in the place of `each page_item`
+    shows the page as a picture of itself, cut into that many strips
+    side by side (`rows=6`: one under another; a whole number from 2 to
+    32), and its steps move each strip, in the block's `order=` and
+    `stagger_by=` apart (G4010). A slot takes one of the two. The
+    picture is made once, when the slot starts, of the page as it is
+    at rest: nothing on the page changes in it while the slot plays,
+    and what a child page or a `Surface draw=gpu` draws is not in it.
+    A page that came in is drawn as it is once the slot ends. A strip
+    turns about its own middle, or the block's `pivot_page=` or
+    `pivot_item=` point; `as $strip` names it, as an item. With page
+    transitions off the page is drawn as it is. A host that draws
+    pages itself makes the picture when `Runtime::page_strips_want_picture`
+    says so, hands it over (`set_page_strip_picture`) and draws
+    `page_strip_draws` in the page's place; TurboDot does.
   - The items are found when the slot plays: the marked boxes that are
     on screen, rows of a `repeat` among them. A page with no mark is
     one item, its root. A `page_item` inside another is refused

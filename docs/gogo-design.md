@@ -1375,6 +1375,16 @@ emulator-verified):
   quad sends to the GPU stays as it was. `back_side=hidden` is decided
   there too: the walk draws no node whose front faces away from the
   camera.
+- **A page's strips are a picture, made by the host** (2026-12-27).
+  `each page_strip` moves no node: the runtime keeps one motion for
+  each strip (`StripPlay`), played by the same `Player` that plays
+  `each page_item`, with a strip standing in the lists as a node
+  would. The host draws the page once into a texture when the runtime
+  asks (`page_strips_want_picture`), and from then on draws
+  `page_strip_draws` in the page's place: one `Draw::Image` for each
+  strip, with its part of the picture as the `window`. So a frame of
+  `blinds` costs eight quads, where a copy of the page for each strip
+  would cost eight pages. The renderer has no new command.
 - **`brightness=` darkens commands, not pixels** (2026-12-27). The draw
   walk multiplies the colors of the commands a box and the boxes in it
   made (`Draw::darken`), once they are in the list. A run under a

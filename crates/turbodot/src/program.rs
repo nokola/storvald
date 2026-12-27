@@ -4150,6 +4150,9 @@ impl<A: App> Program<A> {
             for picture in page_ui.picture_textures.iter_mut() {
                 picture.is_new = true;
             }
+            // A new renderer has no picture of the page for its strips.
+            page_ui.strip_picture = None;
+            page_ui.runtime.forget_page_strip_picture();
         }
     }
 
@@ -4297,6 +4300,34 @@ impl<A: App> Program<A> {
             if page_ui.runtime.dirty && self.size != SizeEpx::ZERO {
                 let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
                 page_ui.relayout(size_px, self.px_per_epx, &self.assets);
+            }
+            // A slot shows the page as strips of its picture
+            // (`each page_strip`): the picture, drawn once, of the page
+            // as it is at rest. Made here, before the frame is drawn, so
+            // no frame shows the page whole in between.
+            if page_ui.runtime.page_strips_want_picture() && page_ui.kept.is_laid_out() && self.size != SizeEpx::ZERO {
+                let px_per_epx: PxPerEpx = page_ui.laid_out_px_per_epx();
+                let place: RectEpx = page_ui.viewport.unwrap_or(RectEpx { x: gogo_ui::Epx::ZERO, y: gogo_ui::Epx::ZERO, w: self.size.w, h: self.size.h });
+                let picture_px: WholeSizePx = (SizeEpx { w: place.w, h: place.h } * px_per_epx).to_whole().at_least_one();
+                // Named by page: the next page in this place takes the
+                // key over.
+                let key: ImageKey = self.assets.images.intern(&format!("turbodot://page/{}/strips", id.index()));
+                let placement = crate::pages::TexturePlacement { px_per_epx, origin_epx: gogo_ui::PointEpx { x: place.x, y: place.y }, size_px: picture_px, turn: None };
+                let tile: gogo_wgpu::Tex_Tile_Premul_Srgb_4xU8_RGBA = page_ui.draw_to_texture_with_by_id(renderer, &gpu.device, &gpu.queue, &self.assets, NodeId::new(0), placement);
+                let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
+                // The tile's colors are multiplied by alpha and the
+                // renderer reads a picture's as not multiplied: the same
+                // for a page with a background, which is solid.
+                renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&tile.RGBA));
+                self.assets.images.set_size(key, picture_px);
+                page_ui.strip_picture = Some(key);
+                page_ui.runtime.set_page_strip_picture(key, picture_px);
+                let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
+                page_ui.relayout(size_px, self.px_per_epx, &self.assets);
+            } else if let Some(key) = page_ui.strip_picture.filter(|_| !page_ui.runtime.has_page_strips()) {
+                let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
+                renderer.release_external_image(&gpu.device, external);
+                page_ui.strip_picture = None;
             }
         }
         self.carry_out_requests();
@@ -5152,7 +5183,7 @@ impl<A: App> Program<A> {
         self.code_pictures_to_release.extend(page_ui.code_pictures.iter().filter_map(|picture| picture.key));
         #[cfg(feature = "gpu")]
         {
-            self.pictures_to_release.extend(page_ui.picture_textures.iter().filter_map(|picture| picture.key).chain(page_ui.cleared_pictures.1.iter().copied()));
+            self.pictures_to_release.extend(page_ui.picture_textures.iter().filter_map(|picture| picture.key).chain(page_ui.cleared_pictures.1.iter().copied()).chain(page_ui.strip_picture));
             self.code_pictures_to_release.extend(page_ui.cleared_pictures.0.iter().copied());
         }
     }
@@ -6003,6 +6034,12 @@ impl<A> Program<A> {
     fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let page: &'a PageUi = self.stack.get(id);
         let cut: Option<RectEpx> = self.box_cut_of(id);
+        // A slot shows the page as strips of its picture: they are drawn
+        // in its place. Its child pages are not in that picture.
+        if page.is_drawn_as_strips {
+            self.list_draws(page, &page.strip_draws, cut, f);
+            return;
+        }
         let mut listed_to: usize = 0;
         // Where the child page listed last sits: end of its box's
         // commands, then its place in `child_order`.

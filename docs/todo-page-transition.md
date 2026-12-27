@@ -54,7 +54,7 @@ sub-line.
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
-| PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
+| PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:lightgreen'>DONE</span> 2026-12-27: built as PT46, `each page_strip` |
 | PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the flight (2026-12-26), the animation box, the build check (PT36), and it reaches the screen (PT33) |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
@@ -84,11 +84,11 @@ sub-line.
 | PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27 (the user): left until a program needs it |
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
 | PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:lightgreen'>DONE</span> 2026-12-27: sliders for speed, stagger and field of view, and "Replay" |
-| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> the user (2026-12-27): build all; `burst` and `revolve` built, `blinds` and `louvers` wait for PT46 |
+| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:lightgreen'>DONE</span> 2026-12-27: all four are in `turnstile.gogo` and the lab |
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
-| PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
 
@@ -476,8 +476,10 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     transition plays (the texture step of PT12).
   - USER SEES, if left: such a Surface stays upright while the item around
     it turns.
+  - 2026-12-27: not built with PT46. The picture a page's strips are
+    cut from leaves the Surface out, for the reason PT46 gives.
 
-- <span style='color:orange'>LATER</span> **PT12: strips by texture.**
+- <span style='color:lightgreen'>DONE</span> **PT12: strips by texture.**
   `blinds` and `louvers` cut the page into 5 to 14 slats, each on its own
   axis. A row that crosses a slat's border belongs to two slats, and a
   quad carries one turn. So each page is drawn once into a texture, then
@@ -1263,7 +1265,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `replay_opens_the_page_on_top_again`; each red with its line
     broken. Looked at as pictures (`target/pictures/lab_tuned_*.png`,
     `lab_replay_*.png`), not in a window.
-- <span style='color:red'>TODO</span> **PT42: four effects of the demo are not built.**
+- <span style='color:lightgreen'>DONE</span> **PT42: four effects of the demo are not built.**
   The demo has thirteen effects, `turnstile.gogo` nine. PT7 planned
   `blinds` and `louvers` after PT12 and left `burst` and `revolve` out.
   USER SEES: no `burst`, `revolve`, `blinds` or `louvers` in the lab's
@@ -1314,7 +1316,19 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `ripple` still starts its items by their place in the order from
     the press, not by the distance: the cookbook has the line for a
     true wave (`offset=0.0004 * $item.distance_from_tap`).
-    `blinds` and `louvers` wait for PT46.
+  - SHIPPED (2026-12-27): `blinds` (`each page_strip columns=8`) and
+    `louvers` (`rows=6`) are in `turnstile.gogo`, with a tab each in
+    the lab: thirteen effects, as the demo has. No exit of the two
+    waits, and the enter's line starts 0.28 s later, so a strip of the
+    page that comes starts as its twin of the page that goes is
+    edge-on. Checks: `the_strip_effects_end_without_a_renderer`,
+    `blinds_shows_a_page_as_strips_of_its_picture` (the tour, the
+    second with a GPU); pictures `target/pictures/lab_blinds_*.png`
+    and `lab_louvers_*.png` looked at. Not seen in a window by a
+    person.
+  - The lab's bar on the left holds thirteen tabs now: "Back" and
+    "Home" moved to the bar above the stage, and the text under the
+    title is one sentence, so the bar fits a window 600 high.
 - <span style='color:lightgreen'>DONE</span> **PT43: a step's number that depends on its item.**
   How the demo is built: an effect is two functions, one for a page that
   leaves and one for a page that comes. Each is called once for each
@@ -1547,7 +1561,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     of an SVG that do not take the Image's `color=`. USER SEES: a
     drawing or such a picture in a darkened box stays light.
   - PT40 (the flying item darker half way) is not built with it.
-- <span style='color:red'>TODO</span> **PT46: a box drawn once into a picture.** How the demo
+- <span style='color:lightgreen'>DONE</span> **PT46: a box drawn once into a picture.** How the demo
   is built: for `blinds` and `louvers` it copies the whole page once for
   each strip and cuts each copy to its strip: the page is drawn 6 to 14
   times a frame. The user ruled the texture way (PT12). The general
@@ -1561,6 +1575,54 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   (or `rows=`) in a slot, and PT11. Later uses of the same piece: a
   blur behind a dialog, a page shown small in a list of pages, a box
   that is costly to draw and seldom changes.
+  - DECIDED 2026-12-27 (the user): "go with as $item and
+    direction_from_tap, build all,also alpha()".
+  - SHIPPED (2026-12-27): `each page_strip columns=8 { … }` or
+    `rows=6`, in a slot, in the place of `each page_item`: a whole
+    number from 2 to 32, one of the two words (G4010). The runtime
+    keeps a motion for each strip (`StripPlay`) and plays the slot's
+    steps on them with the player of `each page_item`, so `order=`,
+    `stagger_by=`, `as $strip` and the calculations work as for items.
+    The host makes the picture: `Runtime::page_strips_want_picture`,
+    `set_page_strip_picture(key, size)`, `page_strip_draws(page, out)`
+    (true: draw `out` in the page's place), `has_page_strips`,
+    `forget_page_strip_picture`. TurboDot draws the page once into a
+    texture before the frame is drawn and lets it go when the page's
+    slots rest (`PageUi::strip_draws`, `is_drawn_as_strips`). The
+    renderer has no new command: a strip is a `Draw::Image` with its
+    part of the picture as the `window`.
+    Checks: `each_page_strip_shows_the_page_as_strips_of_its_picture`,
+    `page_strips_in_rows_end_with_the_page_as_it_is`,
+    `a_page_whose_strips_are_all_hidden_is_still_drawn_as_strips`,
+    `page_strips_with_transitions_off_and_their_words` (gogo-ui), and
+    the two of PT42 in the tour.
+  - Found in the lab's pictures and fixed: a page whose strips were
+    all still hidden (the page that comes, before its strips are due)
+    was drawn whole over the page that turned away.
+  - Limits, each a thing a person can see:
+    - Nothing on the page changes in the picture while the slot plays
+      (a caret, a spinner, a video).
+    - What a child page or a `Surface draw=gpu` draws is not in the
+      picture: the strips show the page without it.
+    - The picture's colors are right for a page with a solid
+      background. A page with none shows darker edges where it is half
+      clear: the texture holds colors multiplied by alpha, and a
+      picture is read as not multiplied.
+    - With page transitions off the page is drawn as it is: a strip
+      has no fade of its own.
+    - A step's 2D `rotate` is not read for a strip.
+  - <span style='color:orange'>LATER</span> PT46.1: the same piece for any box (a blur behind a
+    dialog, a page shown small). No program asks for it yet.
+  - PT11 is its own item and is not built: it needs a
+    `Surface draw=gpu` drawn into a texture of the picture's format,
+    and the pipelines a page makes for its Surface are made for the
+    screen's format: a change to what a page's own drawing code is
+    handed, to be designed with the user.
+  - Claude's choices for the user to veto: the words `columns=` and
+    `rows=` (a Grid's `cols=` is a list of widths, another thing); the
+    count is written, not worked out from the page's width as the demo
+    does; `each page_strip` takes the place of `each page_item` in a
+    slot, not both.
 
 ## From the demo
 

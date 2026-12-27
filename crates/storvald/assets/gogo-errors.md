@@ -2139,8 +2139,10 @@ View page page_transition=slide {
 
 A slot holds steps with no node's name, which move the whole page, and
 one `each page_item { … }`, which moves each box marked
-`page_item=true` by itself. An enter slot also takes one
-`each page_shared_item { fly … }`.
+`page_item=true` by itself. In its place a slot takes one
+`each page_strip columns=8 { … }` (or `rows=6`), which moves strips of
+a picture of the page: one of the two words, a whole number from 2 to
+32. An enter slot also takes one `each page_shared_item { fly … }`.
 
 A `page_transition` belongs to no page: many pages name the same block.
 So a step cannot name a node, an `each` cannot name a style, and a slot

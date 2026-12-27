@@ -15,7 +15,7 @@ use crate::ui::{lab_accent_page, lab_conversation_page, lab_long_list_page, lab_
 /// One of the effects: a tab of the bar's list.
 pub use crate::ui::transitions_page::EffectTab as Effect;
 
-const EFFECTS: [Effect; 11] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap, Effect::Burst, Effect::Revolve];
+const EFFECTS: [Effect; 13] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap, Effect::Burst, Effect::Revolve, Effect::Blinds, Effect::Louvers];
 
 /// The effect's name, as `turnstile.gogo` writes its block.
 pub fn name_of(effect: Effect) -> &'static str {
@@ -116,6 +116,8 @@ fn block_of(effect: Effect) -> Block {
         Effect::Flap => Block::Flap,
         Effect::Burst => Block::Burst,
         Effect::Revolve => Block::Revolve,
+        Effect::Blinds => Block::Blinds,
+        Effect::Louvers => Block::Louvers,
     }
 }
 
@@ -990,6 +992,84 @@ mod tests {
         assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "in place, flat");
     }
 
+    /// How many strips of its picture the live page `P` is drawn as.
+    fn strips_of<P: 'static>(program: &mut Program<AppState>) -> usize {
+        let mut strips: usize = 0;
+        program.with_page::<P>(|_, host| strips = if host.ui.is_drawn_as_strips { host.ui.strip_draws.iter().filter(|draw| matches!(draw, Draw::Image { .. })).count() } else { 0 });
+        strips
+    }
+
+    /// `blinds` and `louvers` play with no renderer too: the pages are
+    /// then drawn as they are, and the turn ends when its strips would.
+    ///
+    /// Red when a page waits for a picture that nobody makes.
+    #[test]
+    fn the_strip_effects_end_without_a_renderer() {
+        let mut program: Program<AppState> = lab();
+        for (tab, effect, name) in [(NAMES.blinds, Effect::Blinds, "blinds"), (NAMES.louvers, Effect::Louvers, "louvers")] {
+            program.tap(tab, 1.0);
+            frame(&mut program, 0.016);
+            assert_eq!((program.app().lab.effect, program.ui().text_of(NAMES.now)), (effect, Some(name)));
+            tap_in_stage(&mut program, lab_start_page::NAMES.settings, 2.0);
+            frame(&mut program, 0.1);
+            assert!(program.is_drawn::<SettingsPage>() && program.is_page_arriving_or_leaving(), "{name}: both pages are on screen as the strips turn");
+            assert_eq!((strips_of::<StartPage>(&mut program), strips_of::<SettingsPage>(&mut program)), (0, 0), "{name}: no picture, no strips");
+            let_the_turn_end(&mut program);
+            assert!(!program.is_page_arriving_or_leaving(), "{name}");
+            assert!(program.back());
+            let_the_turn_end(&mut program);
+            assert!(program.child_page::<StartPage>(NAMES.stage).is_some(), "{name}");
+        }
+    }
+
+    /// `blinds` shows the page that leaves as eight strips of a picture
+    /// of it, and the page that comes the same. In the first instant the
+    /// strips have not turned, and the stage looks as the page did.
+    /// Once the page that comes is in place it is drawn as it is.
+    ///
+    /// Red when the strips show the wrong part of the picture, or the
+    /// picture is of the wrong place: the stage is a box in the window,
+    /// not the window.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn blinds_shows_a_page_as_strips_of_its_picture() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.blinds, 1.0);
+        frame(&mut program, 0.016);
+        let whole = gpu.draw_program(&mut program).expect("the page is drawn");
+        let stage: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.stage);
+        // The page's title, which no press changes: the tile pressed
+        // below shows its pressed look in the picture.
+        let title: RectEpx = { let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page"); let rect: RectEpx = ui.layout().expect("laid out").rect(lab_start_page::NAMES.title); RectEpx { x: ui.to_window(PointEpx { x: rect.x, y: rect.y }).x, y: ui.to_window(PointEpx { x: rect.x, y: rect.y }).y, ..rect } };
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 2.0);
+        frame(&mut program, 0.001);
+        let cut = gpu.draw_program(&mut program).expect("the page is drawn");
+        assert_eq!(strips_of::<StartPage>(&mut program), 8);
+        let (mut same, mut lit): (usize, usize) = (0, 0);
+        for y in title.y.0 as u32..(title.y + title.h).0 as u32 {
+            for x in title.x.0 as u32..(title.x + title.w).0 as u32 {
+                let (before, after): ([u8; 4], [u8; 4]) = (whole.at(x, y), cut.at(x, y));
+                same += usize::from(before.iter().zip(after).all(|(before, after)| before.abs_diff(after) < 16));
+                lit += usize::from(after[0] > 120);
+            }
+        }
+        let all: usize = (title.w.0 as usize) * (title.h.0 as usize);
+        assert!(same * 100 >= all * 97, "the title is where it was: {same} of {all} pixels");
+        assert!(lit > 40, "and its letters are in the picture: {lit} light pixels");
+        assert!(title.x >= stage.x && title.y >= stage.y, "{title:?} {stage:?}");
+        // Half way: the strips of the page that comes turn in.
+        for _ in 0..24 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        gpu.draw_program(&mut program).expect("the page is drawn");
+        let coming: usize = strips_of::<SettingsPage>(&mut program);
+        assert!((1..=8).contains(&coming), "the page that comes is strips too, those that are due: {coming}");
+        let_the_turn_end(&mut program);
+        gpu.draw_program(&mut program).expect("the page is drawn");
+        assert_eq!(strips_of::<SettingsPage>(&mut program), 0, "in place, the page is drawn as it is");
+    }
+
     /// With "Shuffle effects" on, each page that opens comes by another
     /// effect than the one before, and the bar shows which.
     #[test]
@@ -1314,8 +1394,9 @@ mod tests {
             let_the_turn_end(&mut program);
         }
 
-        // `burst` from a press on a tile, and back; `revolve` the same.
-        for (tab, name) in [(NAMES.burst, "burst"), (NAMES.revolve, "revolve")] {
+        // `burst` from a press on a tile, and back; `revolve` and the
+        // two that cut the page into strips the same.
+        for (tab, name) in [(NAMES.burst, "burst"), (NAMES.revolve, "revolve"), (NAMES.blinds, "blinds"), (NAMES.louvers, "louvers")] {
             program.tap(tab, 10.2);
             frame(&mut program, 0.016);
             tap_in_stage(&mut program, lab_start_page::NAMES.people, 10.4);

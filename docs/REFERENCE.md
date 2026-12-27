@@ -5282,6 +5282,9 @@ What `on:` takes:
   larger.
   `every_other_item=mirrored` plays each slot as its mirror image,
   left to right, for the second item, the fourth and so on.
+  `each page_strip columns=8 { … }` (or `rows=6`) in the place of
+  `each page_item` moves strips of a picture of the page, made once
+  when the slot starts.
   `wait_for_completion=true` on an exit slot holds the other page back
   until the slot ends. A host plays a slot with
   `Runtime::play_page_slot`; TurboDot does at each open and Back.
