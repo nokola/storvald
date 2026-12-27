@@ -13,11 +13,21 @@
 Gogo UI is published and in production use. TurboDot and Storvald are in development: TurboDot is on
 crates.io, and its API changes between versions.
 
-## Run the examples
+## Getting Started
+
+Build Storvald from code, on Windows, Linux or macOS:
 
 ```text
 git clone https://github.com/nokola/storvald
 cd storvald
+cargo run --release -p storvald
+```
+
+### Run the examples
+
+In the same folder:
+
+```text
 cargo run --example tour
 ```
 
