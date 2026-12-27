@@ -1,4 +1,4 @@
-# `dock_drop` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 2104901 in all.
+# `dock_drop` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 2104903 in all.
 # A function's own code only: what it calls is counted at the called function.
 705510 <gogo_ui::runtime::Runtime>::play_action
 228046 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -221,10 +221,10 @@
 24 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 24 <gogo_ui::dock::Part>::find::<<gogo_ui::runtime::Runtime>::dock_tabs::{closure#0}::{closure#0}>::{closure#0}
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
+22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <gogo_ui::runtime::Runtime>::set_prop_by_id
 22 <turbodot::pages::PageStack>::get_mut
 21 __rustc::__rust_alloc
-20 <gogo_ui::runtime::Runtime>::build_sentences
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 19 <gogo_ui::runtime::Runtime>::follow_layouts
 19 <gogo_ui::runtime::Runtime>::page_strip_draws

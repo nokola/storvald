@@ -1,4 +1,4 @@
-# `long_line_letter_typed` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 198005408 in all.
+# `long_line_letter_typed` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 198005403 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
@@ -56,7 +56,7 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124079 __memcmp_avx2_movbe
+124072 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
 113018 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
@@ -358,7 +358,7 @@
 63 <icu_segmenter::grapheme::GraphemeClusterSegmenterBorrowed>::segment_str
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 62 systrim.constprop.0
-60 0x0000000005256680
+60 0x0000000005257680
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 gogo_ui::draw::shows_a_part
 58 <gogo_ui::runtime::Runtime>::root_pose
@@ -454,7 +454,7 @@
 22 <gogo_text::TextEngine>::lay_out
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key
-20 <gogo_ui::runtime::Runtime>::build_sentences
+22 <gogo_ui::runtime::Runtime>::build_sentences
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 20 <parley::resolve::ResolveContext>::features
 20 __glibc_morecore

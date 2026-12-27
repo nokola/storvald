@@ -1,4 +1,4 @@
-# `leave_and_come_back` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 113254 in all.
+# `leave_and_come_back` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 113260 in all.
 # A function's own code only: what it calls is counted at the called function.
 10414 _int_free_merge_chunk
 9197 <gogo_ui::runtime::Runtime>::tick
@@ -101,10 +101,10 @@
 72 gogo_ui::layout::sym_diff_nodes
 71 <turbodot::program::Program<storvald_perf::AppState>>::start_enter
 69 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
+66 <gogo_ui::runtime::Runtime>::build_sentences
 66 core::ptr::drop_glue::<gogo_ui::layout::LookCopy>
 64 <gogo_ui::anim::Player>::resolve_pending_percent
 63 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
-60 <gogo_ui::runtime::Runtime>::build_sentences
 57 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 57 <gogo_ui::runtime::Runtime>::follow_layouts
 57 <gogo_ui::runtime::Runtime>::page_strip_draws

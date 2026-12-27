@@ -1,4 +1,4 @@
-# `many_carets_down` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 3369086231 in all.
+# `many_carets_down` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 3369086233 in all.
 # A function's own code only: what it calls is counted at the called function.
 332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
@@ -219,7 +219,7 @@
 3562 <gogo_ui::document::DocumentView>::mark
 3471 <parley_engine::shape::data::ShapedCluster>::graphemes_overlapped
 3347 <gogo_ui::page::Page>::kind_default::{closure#0}
-3344 0x0000000005256680
+3344 0x0000000005257680
 3292 __rustc::__rust_dealloc
 2782 <gogo_ui::page::Page>::prop_by_id
 2469 __rustc::__rust_alloc
@@ -360,7 +360,7 @@
 23 <gogo_ui::input::Input>::key_for_menus
 22 <gogo_ui::input::Input>::tabs_key
 22 <gogo_ui::input::Input>::takes_every_key
-20 <gogo_ui::runtime::Runtime>::build_sentences
+22 <gogo_ui::runtime::Runtime>::build_sentences
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 19 <alloc::vec::Vec<gogo_edit::edit::ClosedPair>>::retain::<<gogo_edit::edit::TextEdit>::forget_left_pairs::{closure#0}>
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>

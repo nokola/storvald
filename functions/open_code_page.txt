@@ -1,9 +1,9 @@
-# `open_code_page` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 127154686 in all.
+# `open_code_page` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 127126505 in all.
 # A function's own code only: what it calls is counted at the called function.
 54398831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-13576989 __memcmp_avx2_movbe
+13548806 __memcmp_avx2_movbe
 5517163 __memcpy_avx_unaligned_erms
 3801521 <gogo_ui::document::DocumentView>::lay_out
 3240414 core::slice::memchr::memchr_aligned
@@ -225,7 +225,7 @@
 461 <read_fonts::model::font::tables::Tables>::new::<read_fonts::model::font::source::Source>
 460 <parley::resolve::ResolveContext>::resolve_entire_style_set::<()>
 459 <fontique::font::FontInfo>::synthesis
-454 0x0000000005256680
+454 0x0000000005257680
 454 <harfrust::ot::lookup::build::Source>::coverage_cache
 450 <fontique::collection::query::QueryState>::clear
 442 <fontique::source_cache::SourceCache>::get
@@ -650,10 +650,10 @@
 23 <std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::initialize<<std::sync::once_lock::OnceLock<read_fonts::model::font::cache::TableCache<read_fonts::model::font::cache::MetricsTable>>>::get_or_init<<read_fonts::model::font::SharedFont>::h_metric_records::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
 23 gogo_ui::runtime::copy_repeat_rows
 22 <gogo_ui::layout::Lay>::narrow_panes
+22 <gogo_ui::runtime::Runtime>::build_sentences
 21 <read_fonts::tables::gpos::PairPosFormat1>::pair_set_offsets_byte_range
 21 gogo_ui::runtime::read_edits
 20 <fontique::collection::query::Query as core::ops::drop::Drop>::drop
-20 <gogo_ui::runtime::Runtime>::build_sentences
 20 <harfrust::buffer::Buffer>::set_post_context
 20 <harfrust::buffer::Buffer>::set_pre_context
 20 <hashbrown::map::HashMap<fontique::source::SourceId, fontique::source_cache::Entry<linebender_resource_handle::blob::Blob<u8>>>>::retain::<<fontique::source_cache::SourceCache>::prune::{closure#0}>

@@ -1,4 +1,4 @@
-# `scroll_step` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 3399609 in all.
+# `scroll_step` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 3399611 in all.
 # A function's own code only: what it calls is counted at the called function.
 717185 gogo_ui::draw::walk'2
 636904 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -117,9 +117,9 @@
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
+22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 20 <gogo_ui::page::Page>::kind_default
-20 <gogo_ui::runtime::Runtime>::build_sentences
 20 <gogo_ui::scroll_bar::ScrollBars>::is_moving
 20 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 19 <gogo_ui::runtime::Runtime>::follow_layouts

@@ -1,4 +1,4 @@
-# `splitter_drag_step` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 7829287 in all.
+# `splitter_drag_step` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 7829282 in all.
 # A function's own code only: what it calls is counted at the called function.
 1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
 1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -95,8 +95,8 @@
 395 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone_from
 366 <gogo_ui::runtime::Runtime>::tick
 360 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<()>
-336 __memcmp_avx2_movbe
 329 <gogo_ui::input::Input>::drag_splitter
+329 __memcmp_avx2_movbe
 317 <parley::layout::line_break::BreakLines<u16>>::reset_line
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 302 gogo_ui::input::panes_of
@@ -204,11 +204,11 @@
 24 gogo_ui::layout::sym_diff_nodes
 23 <gogo_ui::runtime::Runtime>::set_prop_by_id
 23 gogo_ui::placement::size_of
+22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
 22 clock_gettime@@GLIBC_2.17
 21 <gogo_ui::page::Page>::names_no_handler
 21 gogo_ui::layout::diff_pairs::<gogo_ui::scroll_bar::BarLook>
-20 <gogo_ui::runtime::Runtime>::build_sentences
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts
 19 <gogo_ui::runtime::Runtime>::page_strip_draws

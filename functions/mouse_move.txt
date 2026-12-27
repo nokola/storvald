@@ -1,4 +1,4 @@
-# `mouse_move` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 119164 in all.
+# `mouse_move` at commit c78ebb9ae8ebe75d1b56e15e7ded6884f90fad31: instructions by function, 119166 in all.
 # A function's own code only: what it calls is counted at the called function.
 16976 gogo_ui::runtime::resolve_into
 16180 gogo_ui::draw::walk'2
@@ -115,8 +115,8 @@
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 gogo_ui::layout::sym_diff_nodes
 23 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, gogo_ui::page::Value)>, gogo_ui::runtime::resolve_into::{closure#41}>, gogo_ui::runtime::resolve_into::{closure#42}>>>::from_iter
+22 <gogo_ui::runtime::Runtime>::build_sentences
 22 <turbodot::pages::PageStack>::get_mut
-20 <gogo_ui::runtime::Runtime>::build_sentences
 20 <turbodot::pages::PageUi>::hit
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts
