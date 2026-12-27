@@ -1969,6 +1969,31 @@ may be written above or below the line that names it.
 A widget's own anim is not visible from outside the widget: `play(pop)`
 on a page cannot start the `pop` a widget declares.
 
+## G4005 — an anim with `for=`, which plays an Image's picture
+
+`anim think for=spark` plays the motion that the picture of the Image
+`spark` holds: an SVG with CSS `@keyframes`. The anim has no lines of
+its own, and its header takes `repeat=forever` and `speed=`.
+
+```gogo
+anim think for=spark
+View page {
+    Image spark 48x48, source="res://pictures/spark.svg", on:show=play(think)
+}
+```
+
+The message says which of these the line broke:
+
+- `for=` names a node that is not an Image. A Panel has no picture to
+  play.
+- The anim has a body. Lines in it would move the page's boxes on the
+  picture's clock: write a second anim for them.
+- The header has `easing=`, `duration_each=` or `autoreverse=`. The
+  picture's file holds its own times and curves.
+- Another anim names it in a `play` step. How long the picture plays is
+  in its file, which the page's build does not read, so a chain cannot
+  wait for it. Play it by itself.
+
 ## G5001 — widget naming / `for=` host contract
 
 A widget cannot wear a built-in kind's name (`widget Slider` — the

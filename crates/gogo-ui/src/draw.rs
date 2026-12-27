@@ -24,6 +24,7 @@
 use crate::anim::Motion;
 use crate::frame::Frame;
 use crate::drop_down::{ARROW_EPX, ARROW_GAP, ARROW_LINE, ROW_MARK_EPX, ROW_MARK_LINE};
+use crate::outlines::motion::Seconds;
 use crate::layout::{CHECK_BOX_EPX, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
@@ -149,7 +150,27 @@ pub enum Draw {
     /// indexes its texture slots by it. `window` is the texture rectangle
     /// shown (`window=`, texture pixels; `None` = all of it) — the fit
     /// maps that rectangle, not the whole texture, into `rect`.
+    ///
+    /// A `Draw::PictureLook` right before it says more for a picture made
+    /// of outlines.
     Image { rect: RectEpx, image: ImageKey, tint: Color_Straight_Srgb_4xU8_RGBA, fit: Fit, window: Option<[f32; 4]>, sampling: Sampling },
+    /// What the `Draw::Image` right after this one shows of a picture
+    /// made of outlines (an SVG): the color of its `currentColor` shapes
+    /// and where its motion is. It draws nothing by itself. An Image with
+    /// none before it shows its picture at rest
+    /// (`PictureLook::AT_REST`).
+    ///
+    /// Needed as a command of its own because few Images have a color or
+    /// play, and a `Draw` stays 48 bytes without the two in every Image.
+    ///
+    /// With a color here, the Image's `tint` holds that color too: a
+    /// renderer takes only the alpha of `tint` for a picture made of
+    /// outlines, and all of `tint` for a picture of pixels (a PNG),
+    /// which has no `currentColor`.
+    ///
+    /// WARNING: it is for the very next command alone. A renderer that
+    /// skips that Image forgets the look with it.
+    PictureLook { look: PictureLook },
     /// A gradient over `rect`, drawn ONCE: the `stops` entries right after
     /// this one in the list are its [`Draw::GradientStop`]s, positions
     /// non-decreasing along the run (0..1). The renderer keeps the stops
@@ -261,6 +282,7 @@ impl Draw {
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: mv(rect), color: fade(color), border: *border, border_color: fade(border_color) },
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: mv(rect), mark: *mark, color: fade(color), thickness: *thickness },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
+            Draw::PictureLook { look } => Draw::PictureLook { look: *look },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
             Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: mv(rect), text: *text, key: *key, font_size: *font_size, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
@@ -303,6 +325,7 @@ impl Draw {
             Draw::Circle { rect, color, border, border_color } => Draw::Circle { rect: r(rect), color: *color, border: *border * scale, border_color: *border_color },
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: r(rect), mark: *mark, color: *color, thickness: *thickness * scale },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
+            Draw::PictureLook { look } => Draw::PictureLook { look: *look },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
             Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
@@ -734,6 +757,32 @@ fn push_slice(out: &mut Vec<Draw>, rect: RectEpx, s: &ImageSlice, tint: Color_St
     }
     let window: [f32; 4] = [sx + (x0 - qx).0 / kx, sy + (y0 - qy).0 / ky, (x1 - x0).0 / kx, (y1 - y0).0 / ky];
     push_shown(out, Draw::Image { rect: RectEpx { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, image: s.picture, tint, fit: Fit::Distort, window: Some(window), sampling });
+}
+
+/// What an `Image` shows of a picture that is made of outlines (an SVG),
+/// beyond the file: the color of its `currentColor` shapes, and where its
+/// motion is.
+///
+/// Needed in a draw because a renderer draws such a picture's pixels
+/// itself, at the size the box shows it: the color and the time are part
+/// of which pixels it draws.
+///
+/// A picture of pixels (a PNG) has neither: its `Image`'s `color=` is in
+/// the draw's `tint`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PictureLook {
+    /// The `Image`'s `color=`, opaque: what the picture's shapes drawn
+    /// in `currentColor` show. `None` is black, as an SVG shows where
+    /// nothing gives it a color.
+    pub current_color: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    /// Where the picture's motion is (`PropKey::PictureTime`), or `None`
+    /// for the picture at rest, as it shows while nothing plays it.
+    pub time: Option<Seconds>,
+}
+
+impl PictureLook {
+    /// A picture at rest, its `currentColor` shapes black.
+    pub const AT_REST: PictureLook = PictureLook { current_color: None, time: None };
 }
 
 pub(crate) fn mul_alpha(c: Color_Straight_Srgb_4xU8_RGBA, opacity: f32) -> Color_Straight_Srgb_4xU8_RGBA {
@@ -1494,7 +1543,15 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     Some(slice) => push_slice(out, rect, slice, tint, fit, sampling),
                     None => {
                         let window: Option<[f32; 4]> = res.window(page, id);
-                        push_shown(out, Draw::Image { rect, image: src, tint, fit, window, sampling });
+                        let look = PictureLook {
+                            current_color: res.color(page, id, PropKey::Color).map(|c| Color_Straight_Srgb_4xU8_RGBA([c.0[0], c.0[1], c.0[2], 255])),
+                            time: res.prop_as_written(page, id, PropKey::PictureTime).and_then(|v| v.as_num()).map(Seconds),
+                        };
+                        let image = Draw::Image { rect, image: src, tint, fit, window, sampling };
+                        if look != PictureLook::AT_REST && !image.draws_nothing() {
+                            out.push(Draw::PictureLook { look });
+                        }
+                        push_shown(out, image);
                     }
                 }
             }

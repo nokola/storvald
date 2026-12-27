@@ -15,11 +15,13 @@
 //! `docs/asset-errors.md`, and the line of the file they are about.
 
 pub mod settings;
+mod svg_motion;
 
 use std::io::Read;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::{Circle, Command, Fill, Group, LinearGradient, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Verb};
+use gogo_ui::outlines::motion::{Affine, Motion, MotionTrack, Part, PartId, PartPose, Pose, Seconds, TrackKeys, affine_of_steps};
+use gogo_ui::outlines::{Circle, Command, Fill, Group, LinearGradient, MAX_KEYS, MAX_NESTING, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use usvg::tiny_skia_path::{self, PathSegment};
 use usvg::{Node, Transform};
@@ -44,6 +46,12 @@ pub const CODES: &[(&str, &str)] = &[
     ("A0008", "a clip shape made of shapes that overlap"),
     ("A0009", "an SVG read by a program built without the import"),
     ("A0010", "a PNG or JPEG file with no picture in it"),
+    ("A0011", "an SVG's own animation elements, which the import does not read"),
+    ("A0012", "a value of an SVG's CSS animation the import does not read"),
+    ("A0013", "keyframes that change a property the import does not move"),
+    ("A0014", "an animation that names keyframes the SVG does not have"),
+    ("A0015", "an animation on an element that is not drawn where it is written"),
+    ("A0016", "more parts, tracks or keys than a picture may have"),
     ("A0101", "an `assets.toml` that is not TOML"),
     ("A0102", "a name in `assets.toml` that is no setting"),
     ("A0103", "a setting's value it does not take"),
@@ -54,25 +62,94 @@ pub const CODES: &[(&str, &str)] = &[
 
 /// An SVG file read into outlines: the shapes it draws, filled, with
 /// every style, unit and transform worked out, in the picture's own
-/// pixels.
+/// pixels. An element that a CSS animation moves becomes a part, its
+/// shapes in its own space, with the tracks that move it.
 ///
 /// Refuses, with the line of the element: an SVG filter, text, a picture
 /// inside the SVG, a mask, a pattern, a blend mode, and a clip shape
-/// made of shapes that overlap. Each would draw wrong or not at all.
+/// made of shapes that overlap. Each would draw wrong or not at all. And
+/// animation the import does not read (`svg_motion::plan`), which would
+/// show still.
 ///
 /// Returns the outlines, or the first error: a `Diagnostic` with an `A`
 /// code and the SVG's line (0 when it has none), its file not named. A
 /// caller names it (`Diagnostic::in_file`).
 pub fn svg_outlines(svg: &[u8]) -> Result<Outlines, Diagnostic> {
+    read_svg(svg).map(|read| read.outlines)
+}
+
+/// What `read_svg` makes of an SVG.
+struct ReadSvg {
+    outlines: Outlines,
+    plan: svg_motion::Plan,
+    /// For each part of `plan`, the part of `outlines` it became. `None`:
+    /// the element is not drawn (`display: none`), so it is no part.
+    part_ids: Vec<Option<PartId>>,
+}
+
+/// An SVG with its motion stopped at `time`: the SVG's own text, each
+/// element that moves given the transform and the opacity it has then,
+/// and no animation left in it.
+///
+/// Needed to check the import against another renderer: `resvg` draws no
+/// animation, but it draws this text, and the pixels must be the ones
+/// gogo draws for the SVG's outlines at that time.
+///
+/// Returns the text, or the import's error for the SVG.
+pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
+    let ReadSvg { outlines, plan, part_ids } = read_svg(svg)?;
+    // Each part where its own transform is written, not in the picture.
+    let mut motion: Motion = outlines.motion;
+    for part in &mut motion.parts {
+        part.to_parent = Affine::IDENTITY;
+    }
+    let mut pose: Pose = Pose::default();
+    motion.pose_at(time, &mut pose);
+    let mut text: String = plan.text;
+    for (planned, id) in part_ids.iter().enumerate() {
+        let PartPose { transform: Affine([a, b, c, d, e, f]), opacity } = id.and_then(|id| pose.parts.get(id.index()).copied()).unwrap_or(PartPose { transform: Affine::IDENTITY, opacity: 1.0 });
+        text = text.replacen(&format!("<g id=\"{}\">", svg_motion::marker(planned)), &format!("<g transform=\"matrix({a} {b} {c} {d} {e} {f})\" opacity=\"{opacity}\">"), 1);
+    }
+    if let Some([r, g, b]) = plan.current_color {
+        text = text.replacen(&format!(" color=\"#{r:02x}{g:02x}{b:02x}\""), "", 1);
+    }
+    Ok(text)
+}
+
+fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
     let text: &str = std::str::from_utf8(svg).map_err(|_| Diagnostic::error("A0001", 0, "the file is not UTF-8 text, so it is not an SVG"))?;
     let document: roxmltree::Document = roxmltree::Document::parse(text).map_err(|e| Diagnostic::error("A0001", e.pos().row, format!("the file is not an SVG the import can read: {e}")))?;
     refuse_what_is_not_drawn(&document, false)?;
-    let tree: usvg::Tree = usvg::Tree::from_str(text, &usvg::Options::default(), &usvg::Resolvers::default()).map_err(|e| Diagnostic::error("A0001", 0, format!("the file is not an SVG the import can read: {e}")))?;
-    let lines = Lines { document: &document };
-    let mut commands: Vec<Command> = Vec::new();
-    group_commands(tree.root(), Transform::identity(), &lines, &mut commands)?;
+    let plan: svg_motion::Plan = svg_motion::plan(text, &document)?;
+    let tree: usvg::Tree = usvg::Tree::from_str(&plan.text, &usvg::Options::default(), &usvg::Resolvers::default()).map_err(|e| Diagnostic::error("A0001", 0, format!("the file is not an SVG the import can read: {e}")))?;
     let size = tree.size();
-    Ok(Outlines { size: [size.width(), size.height()], commands })
+    // The view box's own width and height: what a `transform-origin` in
+    // percent is a share of.
+    let view_box: Option<Vec<f32>> = document.root_element().attribute("viewBox").map(|v| v.split([' ', ',']).filter_map(|n| n.trim().parse().ok()).collect());
+    let view_size: [f32; 2] = match view_box.as_deref() {
+        Some([_, _, w, h]) => [*w, *h],
+        _ => [size.width(), size.height()],
+    };
+    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()] };
+    walk.group(tree.root(), Transform::identity(), Transform::identity())?;
+    let Walk { commands, motion, part_ids, .. } = walk;
+    let (mut open, mut deepest): (usize, usize) = (0, 0);
+    for command in &commands {
+        match command {
+            Command::Group(_) | Command::Part(_) => open += 1,
+            Command::End => open -= 1,
+            Command::Fill(_) | Command::Pixels(_) => {}
+        }
+        deepest = deepest.max(open);
+    }
+    let most_keys: usize = motion.tracks.iter().map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.len(), TrackKeys::PartOpacity(_, keys) => keys.len() }).max().unwrap_or(0);
+    let most_steps: usize = motion.tracks.iter().filter_map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.iter().map(|k| k.value.len()).max(), TrackKeys::PartOpacity(..) => None }).max().unwrap_or(0);
+    for (what, count, most) in [("groups and animated elements inside each other", deepest, MAX_NESTING), ("animated properties", motion.tracks.len(), MAX_TRACKS), ("keyframes in one animation", most_keys, MAX_KEYS), ("functions in one `transform`", most_steps, MAX_STEPS)] {
+        if count > most {
+            return Err(Diagnostic::error("A0016", 0, format!("{count} {what}: a picture holds {most} at most")));
+        }
+    }
+    Ok(ReadSvg { outlines: Outlines { size: [size.width(), size.height()], commands, motion }, plan, part_ids })
 }
 
 /// What a program carries for the picture file `file`, read from the
@@ -247,7 +324,7 @@ pub fn svg_kept_as_picture(svg: &[u8], scales: &[f32]) -> Result<Outlines, Diagn
         sizes.push(Pixels { size: [w, h], rgba: pixmap.take() });
     }
     sizes.sort_by_key(|p| p.size[0]);
-    Ok(Outlines { size: [size.width(), size.height()], commands: vec![Command::Pixels(sizes)] })
+    Ok(Outlines::still([size.width(), size.height()], vec![Command::Pixels(sizes)]))
 }
 
 /// Finds an element's line in the SVG's text, by its `id`.
@@ -313,91 +390,154 @@ fn refuse_what_is_not_drawn(document: &roxmltree::Document, is_picture: bool) ->
     Ok(())
 }
 
-/// The commands that draw `group` and what it holds. `transform`: from
-/// the group's parent to the picture's pixels.
-fn group_commands(group: &usvg::Group, transform: Transform, lines: &Lines, out: &mut Vec<Command>) -> Result<(), Diagnostic> {
-    let transform: Transform = transform.pre_concat(group.transform());
-    if !group.filters().is_empty() {
-        return Err(Diagnostic::error("A0002", lines.of_id(group.id()), "an SVG filter is not drawn yet"));
-    }
-    if group.mask().is_some() {
-        return Err(Diagnostic::error("A0005", lines.of_id(group.id()), "a mask is not drawn"));
-    }
-    if group.blend_mode() != usvg::BlendMode::Normal {
-        return Err(Diagnostic::error("A0007", lines.of_id(group.id()), "a blend mode is not drawn"));
-    }
-    // A group is drawn on its own, then shown through its opacity and
-    // clip, only when it has either: otherwise its shapes are drawn
-    // straight onto the picture, which is the same and costs nothing.
-    let opacity: f32 = group.opacity().get();
-    let mut ends: usize = 0;
-    if let Some(clip) = group.clip_path() {
-        // A clip shape can be clipped itself: each is a group of its own,
-        // and the picture shows inside both.
-        let mut next: Option<&usvg::ClipPath> = Some(clip);
-        while let Some(clip) = next {
-            let shape: Shape = clip_shape(clip, transform, lines)?;
-            out.push(Command::Group(Group { opacity: 1.0, clip: Some(shape) }));
-            ends += 1;
-            next = clip.clip_path();
-        }
-    }
-    if opacity < 1.0 {
-        out.push(Command::Group(Group { opacity, clip: None }));
-        ends += 1;
-    }
-    for node in group.children() {
-        match node {
-            Node::Group(g) => group_commands(g, transform, lines, out)?,
-            Node::Path(path) => path_commands(path, transform, lines, out)?,
-            Node::Image(image) => return Err(Diagnostic::error("A0004", lines.of_id(image.id()), "a picture inside an SVG is not drawn")),
-            Node::Text(text) => return Err(Diagnostic::error("A0003", lines.of_id(text.id()), "an SVG's text is not drawn — turn it into outlines in your editor")),
-        }
-    }
-    out.extend(std::iter::repeat_n(Command::End, ends));
-    Ok(())
+/// usvg's transform as outlines carry one.
+fn affine(t: Transform) -> Affine {
+    Affine([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty])
 }
 
-/// The commands that draw one path: its fill and its stroke, in the
-/// order its `paint-order` says, the stroke as the shape it covers.
-fn path_commands(path: &usvg::Path, transform: Transform, lines: &Lines, out: &mut Vec<Command>) -> Result<(), Diagnostic> {
-    if !path.is_visible() {
-        return Ok(());
+/// Turns usvg's tree of an SVG into commands, and the elements that move
+/// into parts with their tracks.
+struct Walk<'a, 'input> {
+    lines: Lines<'a, 'input>,
+    plan: &'a svg_motion::Plan,
+    /// The color `currentColor` reads as in the tree
+    /// (`svg_motion::Plan::current_color`).
+    current_color: Option<usvg::Color>,
+    /// The width and height of the SVG's view box.
+    view_size: [f32; 2],
+    commands: Vec<Command>,
+    motion: Motion,
+    /// `ReadSvg::part_ids`.
+    part_ids: Vec<Option<PartId>>,
+}
+
+impl Walk<'_, '_> {
+    /// The commands that draw `group` and what it holds. `transform`:
+    /// from the group's parent to the space its shapes are kept in, the
+    /// picture's pixels or the part around it. `to_picture`: from the
+    /// group's parent to the picture's pixels with every part at rest,
+    /// for how fine a stroke's outline is made.
+    fn group(&mut self, group: &usvg::Group, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        if let Some((at, planned)) = svg_motion::part_of_marker(group.id()).and_then(|at| Some((at, self.plan.parts.get(at)?))) {
+            self.part_ids[at] = Some(PartId(self.motion.parts.len() as u16));
+            return self.part(group, planned, transform, to_picture);
+        }
+        let transform: Transform = transform.pre_concat(group.transform());
+        let to_picture: Transform = to_picture.pre_concat(group.transform());
+        if !group.filters().is_empty() {
+            return Err(Diagnostic::error("A0002", self.lines.of_id(group.id()), "an SVG filter is not drawn yet"));
+        }
+        if group.mask().is_some() {
+            return Err(Diagnostic::error("A0005", self.lines.of_id(group.id()), "a mask is not drawn"));
+        }
+        if group.blend_mode() != usvg::BlendMode::Normal {
+            return Err(Diagnostic::error("A0007", self.lines.of_id(group.id()), "a blend mode is not drawn"));
+        }
+        // A group is drawn on its own, then shown through its opacity and
+        // clip, only when it has either: otherwise its shapes are drawn
+        // straight onto the picture, which is the same and costs nothing.
+        let opacity: f32 = group.opacity().get();
+        let mut ends: usize = 0;
+        if let Some(clip) = group.clip_path() {
+            // A clip shape can be clipped itself: each is a group of its own,
+            // and the picture shows inside both.
+            let mut next: Option<&usvg::ClipPath> = Some(clip);
+            while let Some(clip) = next {
+                let shape: Shape = clip_shape(clip, transform, &self.lines)?;
+                self.commands.push(Command::Group(Group { opacity: 1.0, clip: Some(shape) }));
+                ends += 1;
+                next = clip.clip_path();
+            }
+        }
+        if opacity < 1.0 {
+            self.commands.push(Command::Group(Group { opacity, clip: None }));
+            ends += 1;
+        }
+        self.children(group, transform, to_picture)?;
+        self.commands.extend(std::iter::repeat_n(Command::End, ends));
+        Ok(())
     }
-    let crisp: bool = !path.rendering_mode().use_shape_antialiasing();
-    let line = || lines.of_id(path.id());
-    let fill = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
-        let Some(fill) = path.fill() else { return Ok(()) };
-        let bounds = path.data().bounds();
-        // As resvg: a fill with no area draws nothing.
-        if bounds.width() == 0.0 || bounds.height() == 0.0 {
+
+    fn children(&mut self, group: &usvg::Group, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        for node in group.children() {
+            match node {
+                Node::Group(g) => self.group(g, transform, to_picture)?,
+                Node::Path(path) => self.path(path, transform, to_picture)?,
+                Node::Image(image) => return Err(Diagnostic::error("A0004", self.lines.of_id(image.id()), "a picture inside an SVG is not drawn")),
+                Node::Text(text) => return Err(Diagnostic::error("A0003", self.lines.of_id(text.id()), "an SVG's text is not drawn — turn it into outlines in your editor")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The commands of an element that moves: `group` is the `<g>` the
+    /// plan put around it. Its shapes are kept in the space the element's
+    /// own transform is written in, and `transform` becomes the part's
+    /// way to the space around it.
+    fn part(&mut self, group: &usvg::Group, planned: &svg_motion::PlannedPart, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        if self.motion.parts.len() >= MAX_PARTS {
+            return Err(Diagnostic::error("A0016", planned.line, format!("more than {MAX_PARTS} animated elements: a picture holds {MAX_PARTS} at most")));
+        }
+        // `None`: an element that draws nothing has no box.
+        let own_box: Option<[f32; 4]> = group.bounding_box().map(|b| [b.x(), b.y(), b.width(), b.height()]);
+        let origin: [f32; 2] = planned.origin.point(self.view_size, own_box);
+        let id = PartId(self.motion.parts.len() as u16);
+        self.motion.parts.push(Part { id: planned.id.clone(), to_parent: affine(transform), origin, rest_transform: Affine::about(origin, affine_of_steps(&planned.rest_steps)), rest_opacity: planned.rest_opacity });
+        for track in &planned.tracks {
+            let keys: TrackKeys = match &track.keys {
+                svg_motion::PlannedKeys::Transform(keys) => TrackKeys::PartTransform(id, keys.clone()),
+                svg_motion::PlannedKeys::Opacity(keys) => TrackKeys::PartOpacity(id, keys.clone()),
+            };
+            self.motion.tracks.push(MotionTrack { timing: track.timing, keys });
+        }
+        self.commands.push(Command::Part(id));
+        self.children(group, Transform::identity(), to_picture)?;
+        self.commands.push(Command::End);
+        Ok(())
+    }
+
+    /// The commands that draw one path: its fill and its stroke, in the
+    /// order its `paint-order` says, the stroke as the shape it covers.
+    fn path(&mut self, path: &usvg::Path, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        if !path.is_visible() {
             return Ok(());
         }
-        let paint: Paint = paint(fill.paint(), fill.opacity().get(), transform, line)?;
-        let shape = Shape { path: outline_path(path.data(), transform), even_odd: fill.rule() == usvg::FillRule::EvenOdd, crisp };
-        out.push(Command::Fill(Fill { shape, paint }));
-        Ok(())
-    };
-    let stroke = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
-        let Some(stroke) = path.stroke() else { return Ok(()) };
-        let paint: Paint = paint(stroke.paint(), stroke.opacity().get(), transform, line)?;
-        let mut how: tiny_skia_path::Stroke = stroke.to_tiny_skia();
-        let detail: f32 = tiny_skia_path::PathStroker::compute_resolution_scale(&transform) * STROKE_DETAIL;
-        let dashed: Option<tiny_skia_path::Path> = match how.dash.take() {
-            Some(dash) => path.data().dash(&dash, detail),
-            None => None,
+        let crisp: bool = !path.rendering_mode().use_shape_antialiasing();
+        let (lines, current_color) = (&self.lines, self.current_color);
+        let line = || lines.of_id(path.id());
+        let fill = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
+            let Some(fill) = path.fill() else { return Ok(()) };
+            let bounds = path.data().bounds();
+            // As resvg: a fill with no area draws nothing.
+            if bounds.width() == 0.0 || bounds.height() == 0.0 {
+                return Ok(());
+            }
+            let paint: Paint = paint(fill.paint(), fill.opacity().get(), transform, current_color, line)?;
+            let shape = Shape { path: outline_path(path.data(), transform), even_odd: fill.rule() == usvg::FillRule::EvenOdd, crisp };
+            out.push(Command::Fill(Fill { shape, paint }));
+            Ok(())
         };
-        let data: &tiny_skia_path::Path = dashed.as_ref().unwrap_or(path.data());
-        let Some(covered) = data.stroke(&how, detail) else { return Ok(()) };
-        out.push(Command::Fill(Fill { shape: Shape { path: outline_path(&covered, transform), even_odd: false, crisp }, paint }));
-        Ok(())
-    };
-    if path.paint_order() == usvg::PaintOrder::FillAndStroke {
-        fill(out)?;
-        stroke(out)
-    } else {
-        stroke(out)?;
-        fill(out)
+        let stroke = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
+            let Some(stroke) = path.stroke() else { return Ok(()) };
+            let paint: Paint = paint(stroke.paint(), stroke.opacity().get(), transform, current_color, line)?;
+            let mut how: tiny_skia_path::Stroke = stroke.to_tiny_skia();
+            let detail: f32 = tiny_skia_path::PathStroker::compute_resolution_scale(&to_picture) * STROKE_DETAIL;
+            let dashed: Option<tiny_skia_path::Path> = match how.dash.take() {
+                Some(dash) => path.data().dash(&dash, detail),
+                None => None,
+            };
+            let data: &tiny_skia_path::Path = dashed.as_ref().unwrap_or(path.data());
+            let Some(covered) = data.stroke(&how, detail) else { return Ok(()) };
+            out.push(Command::Fill(Fill { shape: Shape { path: outline_path(&covered, transform), even_odd: false, crisp }, paint }));
+            Ok(())
+        };
+        if path.paint_order() == usvg::PaintOrder::FillAndStroke {
+            fill(&mut self.commands)?;
+            stroke(&mut self.commands)
+        } else {
+            stroke(&mut self.commands)?;
+            fill(&mut self.commands)
+        }
     }
 }
 
@@ -495,25 +635,31 @@ fn color(c: usvg::Color, alpha: f32) -> Color_Straight_Srgb_4xU8_RGBA {
 }
 
 /// A usvg paint as outlines' paint, `opacity` (the fill's or the
-/// stroke's) in its colors. `transform`: the path's, to the picture's
-/// pixels.
-fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform, line: impl Fn() -> u32) -> Result<Paint, Diagnostic> {
+/// stroke's) in its colors. `transform`: the path's, to the space its
+/// shape is kept in. `current_color`: the color that stands for
+/// `currentColor` in the tree.
+fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform, current_color: Option<usvg::Color>, line: impl Fn() -> u32) -> Result<Paint, Diagnostic> {
     match paint {
+        usvg::Paint::Color(c) if Some(*c) == current_color => Ok(Paint::Current { opacity: opacity.clamp(0.0, 1.0) }),
         usvg::Paint::Color(c) => Ok(Paint::Solid(color(*c, opacity))),
-        usvg::Paint::LinearGradient(g) => Ok(Paint::Linear(LinearGradient { start: [g.x1(), g.y1()], end: [g.x2(), g.y2()], stops: stops(g, opacity, transform) })),
-        usvg::Paint::RadialGradient(g) => Ok(Paint::Radial(RadialGradient { focal: Circle { center: [g.fx(), g.fy()], radius: g.fr().get() }, outer: Circle { center: [g.cx(), g.cy()], radius: g.r().get() }, stops: stops(g, opacity, transform) })),
+        usvg::Paint::LinearGradient(g) => Ok(Paint::Linear(LinearGradient { start: [g.x1(), g.y1()], end: [g.x2(), g.y2()], stops: stops(g, opacity, transform, current_color) })),
+        usvg::Paint::RadialGradient(g) => Ok(Paint::Radial(RadialGradient { focal: Circle { center: [g.fx(), g.fy()], radius: g.fr().get() }, outer: Circle { center: [g.cx(), g.cy()], radius: g.r().get() }, stops: stops(g, opacity, transform, current_color) })),
         usvg::Paint::Pattern(_) => Err(Diagnostic::error("A0006", line(), "a pattern paint is not drawn — keep this SVG as a picture (`svg = \"picture\"` in `assets.toml`)")),
     }
 }
 
-fn stops(gradient: &usvg::BaseGradient, opacity: f32, transform: Transform) -> Stops {
+fn stops(gradient: &usvg::BaseGradient, opacity: f32, transform: Transform, current_color: Option<usvg::Color>) -> Stops {
     let t: Transform = transform.pre_concat(gradient.transform());
     let past_ends: PastEnds = match gradient.spread_method() {
         usvg::SpreadMethod::Pad => PastEnds::Pad,
         usvg::SpreadMethod::Reflect => PastEnds::Reflect,
         usvg::SpreadMethod::Repeat => PastEnds::Repeat,
     };
-    let stops = gradient.stops().iter().map(|s| (s.offset().get(), color(s.color(), s.opacity().get() * opacity))).collect();
+    // A stop in `currentColor` is black: a gradient's colors are fixed in
+    // the outlines, and black is what `currentColor` is with no color
+    // given.
+    let stop_color = |c: usvg::Color| if Some(c) == current_color { usvg::Color::black() } else { c };
+    let stops = gradient.stops().iter().map(|s| (s.offset().get(), color(stop_color(s.color()), s.opacity().get() * opacity))).collect();
     Stops { transform: [t.sx, t.ky, t.kx, t.sy, t.tx, t.ty], past_ends, stops }
 }
 
@@ -626,12 +772,64 @@ mod tests {
         assert!(!code.contains("wind") && !code.contains("icon.svg"), "a sound's settings are not used, and an eager picture in no group needs no line: {code}");
     }
 
+    /// An element a CSS animation moves is a part: its shapes stay in the
+    /// space its own transform is written in, and the transforms around
+    /// it are the part's way out.
+    #[test]
+    fn an_element_that_moves_is_a_part_in_its_own_space() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10" width="40" height="20"><style>@keyframes turn{to{transform:rotate(90deg)}}@keyframes fade{50%{opacity:0}}</style>
+<g transform="translate(5 0)"><rect id="arm" x="1" y="2" width="4" height="4" fill="red" style="animation:turn 2s linear infinite;transform-origin:3px 4px"/></g>
+<circle cx="15" cy="5" r="2" opacity="0.5" style="animation:fade 1s 3"/></svg>"##;
+        let outlines = svg_outlines(svg).expect("reads");
+        let kinds: Vec<&str> = outlines.commands.iter().map(|c| match c {
+            Command::Part(_) => "part",
+            Command::Fill(_) => "fill",
+            Command::End => "end",
+            Command::Group(_) | Command::Pixels(_) => "other",
+        }).collect();
+        assert_eq!(kinds, ["part", "fill", "end", "part", "fill", "end"]);
+        let [arm, dot] = outlines.motion.parts.as_slice() else { panic!("two parts: {:?}", outlines.motion.parts) };
+        assert_eq!(arm.id, "arm");
+        // The view box is drawn at twice its size, and the `<g>` moves 5.
+        assert_eq!(arm.to_parent, Affine([2.0, 0.0, 0.0, 2.0, 10.0, 0.0]));
+        assert_eq!(arm.origin, [3.0, 4.0]);
+        let Command::Fill(fill) = &outlines.commands[1] else { panic!("the rect") };
+        assert_eq!(fill.shape.path.points[0], [1.0, 2.0], "the rect's corner as the SVG writes it");
+        assert_eq!(dot.rest_opacity, 0.5, "the opacity the element has while its track gives none");
+        let Command::Fill(fill) = &outlines.commands[4] else { panic!("the circle") };
+        assert_eq!(fill.paint, Paint::Solid(Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255])), "the circle's own opacity is the part's, not its fill's");
+        assert_eq!(outlines.motion.tracks.len(), 2);
+        assert_eq!(outlines.motion_end(), Some(gogo_ui::outlines::MotionEnd::Loops { from: Seconds(3.0), every: Seconds(2.0) }), "the arm turns without end, a turn each 2 s; the dot's three fades end at 3 s");
+        // A quarter of the way: the arm has turned 22.5 degrees about (3, 4).
+        let mut pose = gogo_ui::outlines::motion::Pose::default();
+        outlines.motion.pose_at(gogo_ui::outlines::motion::Seconds(0.5), &mut pose);
+        let turned = Affine::translate(10.0, 0.0).times(Affine::scale(2.0, 2.0)).times(Affine::about([3.0, 4.0], Affine::rotate(22.5)));
+        assert!(pose.parts[0].transform.0.iter().zip(turned.0.iter()).all(|(a, b)| (a - b).abs() < 1e-4), "{:?} is not {turned:?}", pose.parts[0].transform);
+        assert_eq!(pose.parts[1].opacity, 0.0, "half a second in, the dot is at its 50% key");
+        outlines.motion.pose_at(gogo_ui::outlines::motion::Seconds(3.5), &mut pose);
+        assert_eq!(pose.parts[1].opacity, 0.5, "after its three runs the dot is as the SVG draws it at rest");
+        assert_eq!(Outlines::from_bytes(&outlines.to_bytes()), Ok(outlines));
+    }
+
+    /// A shape drawn in `currentColor` takes the page's color; one the SVG
+    /// gives a color keeps it, and so does every shape of an SVG that sets
+    /// `color` itself.
+    #[test]
+    fn current_color_is_the_pages_unless_the_svg_sets_it() {
+        let paints = |svg: &[u8]| -> Vec<Paint> { svg_outlines(svg).expect("reads").commands.into_iter().filter_map(|c| if let Command::Fill(fill) = c { Some(fill.paint) } else { None }).collect() };
+        let red = Paint::Solid(Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]));
+        assert_eq!(paints(br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4" fill="currentColor" fill-opacity="0.5"/><rect width="4" height="4" fill="red"/></svg>"##), [Paint::Current { opacity: 0.5 }, red.clone()]);
+        assert_eq!(paints(br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" color="red"><rect width="4" height="4" fill="currentColor"/></svg>"##), [red]);
+        assert_eq!(paints(br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="4"/></svg>"##), [Paint::Solid(Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 255]))], "a fill nobody wrote is black, not `currentColor`");
+    }
+
     #[test]
     fn a_clipped_see_through_group_is_two_groups() {
         let outlines = svg_outlines(br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><clipPath id="c"><circle cx="8" cy="8" r="6"/></clipPath></defs><g clip-path="url(#c)" opacity="0.5"><rect width="16" height="16" fill="blue"/></g></svg>"##).expect("reads");
         let kinds: Vec<&str> = outlines.commands.iter().map(|c| match c {
             Command::Group(g) if g.clip.is_some() => "clip",
             Command::Group(_) => "opacity",
+            Command::Part(_) => "part",
             Command::Fill(_) => "fill",
             Command::End => "end",
             Command::Pixels(_) => "pixels",

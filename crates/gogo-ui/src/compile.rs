@@ -4894,8 +4894,14 @@ impl<'a> Compiler<'a> {
         let full = if scope.is_empty() { name.clone() } else { format!("{scope}/{name}") };
         let anim = self.intern(&full);
         let mut head = AnimHead { anim, repeat: false, speed: 1.0 };
+        // `anim think for=spark`: the anim plays the motion its Image's
+        // picture holds.
+        let picture_of: Option<AstProp> = n.props.iter().find(|p| p.key == "for").cloned();
         for p in &n.props {
             match p.key.as_str() {
+                "for" => {}
+                "duration_each" | "easing" | "autoreverse" if picture_of.is_some() => self.error_in(p.origin, "G4005", p.line, format!("`{}=` on an anim with `for=` — the picture's file holds its own times and curves; the header takes `repeat=forever` and `speed=`", p.key)),
+                other if picture_of.is_some() && EASING_PARAM_KEYS.contains(&other) => self.error_in(p.origin, "G4005", p.line, format!("`{other}=` on an anim with `for=` — the picture's file holds its own times and curves; the header takes `repeat=forever` and `speed=`")),
                 "repeat" => match p.value.as_ident() {
                     Some("forever") => head.repeat = true,
                     _ => self.error_in(p.origin, "G0066", p.line, "`repeat=` takes `forever` — a one-shot anim just omits it"),
@@ -4908,7 +4914,7 @@ impl<'a> Compiler<'a> {
                 "delay" => self.error_in(p.origin, "G0066", p.line, "`delay=` was retired — a pause in the chain is its own step (`then delay=0.3`), a shift is `offset=`"),
                 "duration_each" | "easing" | "autoreverse" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
-                other => self.error_in(p.origin, "G0066", p.line, format!("an anim header takes `repeat=forever`, `speed=`, `duration_each=`, `easing=` (+ its parameters), `autoreverse=` — not `{other}`")),
+                other => self.error_in(p.origin, "G0066", p.line, format!("an anim header takes `repeat=forever`, `speed=`, `duration_each=`, `easing=` (+ its parameters), `autoreverse=`, and `for=` with the name of an Image whose picture it plays — not `{other}`")),
             }
         }
         if n.props.iter().any(|p| p.key == "easing") {
@@ -4916,6 +4922,10 @@ impl<'a> Compiler<'a> {
             self.easing_spec(&props, n.line);
         }
         self.page.anim_heads.push(head);
+        if let Some(of) = picture_of {
+            self.picture_anim(anim, scope, n, &of);
+            return;
+        }
         stack.push(full);
         {
             let mut st = AnimSt { decls, compiled: &mut *compiled, stack: &mut *stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: None };
@@ -4925,6 +4935,43 @@ impl<'a> Compiler<'a> {
         }
         stack.pop();
         self.double_pin_check(anim, n.line);
+    }
+
+    /// Compiles `anim <name> for=<image>`: one track, the clock of the
+    /// Image's picture (`PICTURE_TIME_LANE`), which a play runs for as
+    /// long as the picture's file says.
+    ///
+    /// Needed because the motion is in the picture's file, which a
+    /// page's compile never reads: the anim names who plays, and the
+    /// runtime learns the length from its host.
+    ///
+    /// Refused: a `for=` that names no Image, and lines in the anim's
+    /// body, which would move the page's boxes on the picture's clock.
+    fn picture_anim(&mut self, anim: StrId, scope: &str, n: &AstNode, of: &AstProp) {
+        let Some(node_name) = of.value.as_ident().map(str::to_string) else {
+            self.error_in(of.origin, "G4005", of.line, "`for=` takes the name of an Image: `anim think for=spark`");
+            return;
+        };
+        if !n.children.is_empty() {
+            self.error_in(n.origin, "G4005", n.line, format!("an anim with `for=` has no lines of its own — it plays the motion in `{node_name}`'s picture; to move a box of the page too, write a second anim"));
+        }
+        let found: Option<NodeId> = if scope.is_empty() {
+            self.page.find(&node_name).or_else(|| self.root_aliases.get(&node_name).and_then(|t| self.page.find(t)))
+        } else {
+            let scoped = format!("{scope}/{node_name}");
+            self.page.find(&scoped).or_else(|| self.root_aliases.get(&scoped).and_then(|t| self.page.find(t))).or_else(|| self.page.find(&node_name))
+        };
+        let Some(node) = found else {
+            self.error_in(of.origin, "G0060", of.line, format!("`for={node_name}`: no node named `{node_name}`"));
+            return;
+        };
+        let kind: Kind = self.page.nodes[node].kind;
+        if kind != Kind::Image {
+            self.error_in(of.origin, "G4005", of.line, format!("`for={node_name}`: `{node_name}` is a {} — an anim with `for=` plays the motion in an Image's picture", kind_name(kind)));
+            return;
+        }
+        let channel: StrId = self.intern(crate::anim::PICTURE_TIME_LANE);
+        self.page.anims.push(AnimTrack { anim, node, channel, from: Some(Value::VNum(0.0)), to: Value::VNum(0.0), start: 0.0, duration: 0.0, easing: NO_STR, current: false, autoreverse: false, from_percent: false, to_percent: false });
     }
 
     /// Emits the parked `after=` groups once their anchors have ends,
@@ -5299,7 +5346,11 @@ impl<'a> Compiler<'a> {
                                     }
                                     let played = self.intern(&full);
                                     let head = self.page.anim_heads.iter().find(|h| h.anim == played).map(|h| (h.repeat, h.speed));
-                                    if head.map(|(r, _)| r).unwrap_or(false) {
+                                    let picture_lane: StrId = self.intern(crate::anim::PICTURE_TIME_LANE);
+                                    if self.page.anims.iter().any(|t| t.anim == played && t.channel == picture_lane) {
+                                        self.error_in(step.origin, "G4005", step.line, format!("`play {pname}`: `{pname}` plays a picture for as long as the picture's file says — it can't be a step in a chain; play it by itself (`on:tap=play({pname})`)"));
+                                        cluster_start
+                                    } else if head.map(|(r, _)| r).unwrap_or(false) {
                                         self.error_in(step.origin, "G0062", step.line, format!("`play {pname}`: a `repeat=forever` anim never completes — it can't be a step in a chain"));
                                         cluster_start
                                     } else {

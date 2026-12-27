@@ -1,4 +1,4 @@
-# SVG animations — small animated SVGs played by gogo, from the file a chat writes to what a phone draws (2026-12-24)
+# SVG animations — small animated SVGs played by gogo, from the file a chat writes to what a phone draws (2026-12-24, refreshed 2026-12-26)
 
 This file exists because a design talk with the user on 2026-12-24 asked
 how small animated SVGs ("thinking" animations made in a Claude chat)
@@ -14,6 +14,9 @@ animations the user handed over (not in this repository), counted with
 text searches. A second session answered the same question without
 seeing this repository; its ideas are merged in and marked. Nothing was
 built, run or measured: every cost in this file is a guess until timed.
+
+Refreshed 2026-12-26, in a session that built it: see "What is built"
+below for what exists, what was run, and what was not.
 
 Sources of truth: the user's words quoted below;
 [todo-assets.md](todo-assets.md) (AS9 blur, AS11 GPU vectors, AS12 art
@@ -304,12 +307,12 @@ says so.
 | id | scope | status |
 |---|---|---|
 | SA1 | **Count what the real animations use**, to fix what the import must read | <span style='color:lightgreen'>DONE</span> 2026-12-24: 69 files counted, table above |
-| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE |
+| SA2 | **One timing that picks the way to draw**: one drawing of the set, drawn whole by `vello_cpu` at phone size, each frame, on the OnePlus and on a PC; and a look at a turned picture of a part beside the redrawn one | <span style='color:red'>TODO</span> DEVICE. Not run: no phone run and no timing on a PC yet |
 | SA3 | **The user's picks** SA-P1 to SA-P9 | <span style='color:lightgreen'>DONE</span> 2026-12-24: all nine decided as proposed; later that day SA-P2 (`Drawing`) was cut for one control, `Image`; SA-P10 is open |
-| SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:red'>TODO</span> |
-| SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span> |
-| SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:red'>TODO</span> |
-| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:red'>TODO</span> |
+| SA4 | **The profile**: one short text of what the import reads and what it refuses, which also goes into the chat that writes the SVGs. The warning for a written `source=` whose file has motion that no `anim … for=` plays, and codes for animation the import does not read | <span style='color:red'>TODO</span>: the profile is in `assets.md` ("An SVG that moves"), the codes are A0011 to A0016 with their entries; the warning is not built |
+| SA5 | **Outlines version 2**: lengths and "may skip" marks, parts as a tree with each part's own transform and fixed point, strokes kept as strokes where a part needs them, a motion section. Laid out so a Lottie file fits too (SA-P13): shape numbers as lanes; trim start, end and offset; a curve for each key; a tree of parents; the time in which a layer shows. With AS9 (blur) if both are ready, so the bytes change once | <span style='color:red'>TODO</span>: version 2 is built with records, parts, tracks for a part's transform and opacity, limits, and how long the motion lasts in the first bytes. Not built: strokes kept as strokes, tracks for shape numbers, trim and color, the time in which a layer shows, blur |
+| SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:lightgreen'>DONE</span> 2026-12-26: 121 of 123 files import (`crates/turbodot/tests/svg_motion.rs`); `caption-thief.svg` has `<text>` (A0003), `untangling.svg` waits for SA8 (A0013). `steps()` and `cubic-bezier()` are read too |
+| SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:red'>TODO</span>: built and checked but for the count of allocations. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock |
 | SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:red'>TODO</span> |
 | SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span> |
 | SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:orange'>LATER</span> |
@@ -326,6 +329,78 @@ says so.
 | SA16 | A Rust builder (`ui.anim(…).size(…)`) and a second compiler beside `turbodot::import` (the second session) | <span style='color:gray'>CUT</span>: a gogo page is a `.gogo` file; the importer and its bytes exist |
 | SA17 | Shader shapes picked by the import for circles and arcs | <span style='color:gray'>CUT</span> for this set: its shapes are free paths (SA1) |
 | SA18 | **The Lottie reader** (was SA13.5): a Lottie file read onto the outlines bytes SA5 made ready for it: shape layers, parents, fills, strokes, trim, keys with their curves. Refused with a code: expressions, mattes, merged paths, time remap, text, pictures. Check: about ten real Lottie files from the user, and something that draws one pose to compare with | <span style='color:orange'>LATER</span>: a step of its own, outside the one build (the user, 2026-12-24) |
+
+## What is built (2026-12-26)
+
+Checked by tests that ran green on a Windows PC with a GPU (Vulkan):
+
+- **The bytes** (`crates/gogo-ui/src/outlines.rs`, `outlines/motion.rs`):
+  version 2. After `GGOL`, the version and the size come 9 bytes that
+  say how long the motion lasts (`MotionEnd`: ends at a time, repeats
+  from a time on each so many seconds, or never repeats), then records:
+  a kind, a mark "may skip", a length, the payload. A reader that does
+  not know a kind skips it when marked, and refuses the picture when
+  not. Tracks are marked: a reader that skips them shows the picture
+  still.
+- **The import** (`crates/turbodot/src/import/svg_motion.rs`): reads the
+  CSS, wraps each element that moves in a group of its own before
+  `usvg` reads the file, and gives the root a color no shape of the file
+  has, so a `currentColor` paint is told from a written one.
+- **Drawing** (`crates/gogo-text/src/outline_pictures.rs`): a picture
+  with a time is a big glyph of its own, drawn again in place when the
+  time differs, and its texture written again
+  (`gogo-wgpu`, `SentBigGlyph`). At rest it is in the color atlas, as
+  before.
+- **The language**: `anim <name> for=<Image>` (G4005), `color=` on an
+  `Image`, `prop::PICTURE_TIME` for code.
+- **Checks**: `svg_motion.rs` draws each of the 121 files at five times
+  and compares with `resvg` drawing the same pose as a still SVG;
+  `crates/gogo-ui/tests/picture_anim.rs` (ten tests: the clock, the end
+  the host says, `speed=`, `repeat=forever`, a hidden Image, another
+  `source=`, what is refused); `draws_a_page.rs`
+  `a_picture_that_plays_is_drawn_again_at_each_time`, on the GPU, which
+  goes red when the texture is not written again.
+
+Names Claude decided (the user reviews them at the end):
+`Seconds`, `Affine`, `PartId`, `Part`, `PartPose`, `Pose`,
+`TransformStep`, `KeyEasing`, `StepPlace`, `Direction`
+(`Forward`, `Backward`, `ThereAndBack`, `BackAndThere`), `Outside`
+(`Rest`, `HoldEnd`, `HoldStart`, `HoldBoth`), `Timing`, `Key`,
+`TrackKeys`, `MotionTrack`, `Motion`, `MotionEnd` (`At`, `Loops`,
+`Never`), `Command::Part`, `Paint::Current`, `OutlinesError::NewerRecord`,
+`Outlines::still`, `PictureLook`, `Draw::PictureLook`, `OutlineDrawer`,
+`PropKey::PictureTime`, `prop::PICTURE_TIME`,
+`Runtime::set_picture_motion_ends`, `PictureClock`, `svg_still_at`,
+codes A0011 to A0016 and G4005.
+
+Where it differs from the picks:
+
+- **SA-P4, second sentence.** A drawing with `currentColor` alone is not
+  kept as coverage in one channel: its pixels are drawn in the color,
+  and kept under the color. Two colors of one icon at one size are two
+  entries of the atlas.
+- **SA-P5.** The whole picture is redrawn, also for a picture whose
+  still parts are most of it.
+- **A picture with no color given shows `currentColor` as black**, as a
+  browser does, where a page's text color might be expected.
+- **The first frame, which the CPU draws, shows a playing picture at
+  rest.** The motion starts with the first frame of the GPU.
+- **A gradient stop in `currentColor` is black.**
+- **`submarine.svg`** is one row of pixels darker than `resvg` where two
+  lines lie on each other: `vello_cpu` adds their cover.
+- **A moving SVG that no anim plays** shows at rest with no warning yet
+  (SA4).
+
+What changed for a program that builds these crates:
+
+- `gogo_ui::outlines::Outlines` has the field `motion`; `VERSION` is 2,
+  and bytes of version 1 are refused: a build makes them again.
+- `gogo_ui::Draw` has the variant `PictureLook`.
+- `gogo_text::outline_pixels` is `OutlineDrawer::pixels`;
+  `TextEngine::outline_quad` takes a `PictureLook`; `BigGlyph` has the
+  field `version`.
+- `color=` on an `Image` whose picture is an SVG no longer multiplies
+  its pixels: it is the picture's `currentColor`.
 
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 
@@ -350,7 +425,10 @@ table above stays the order inside that one build. What changes:
 
 ## Not checked, not measured
 
-- No time or size in this file is measured.
+- No time or size in this file is measured. That holds on 2026-12-26
+  too: what a redraw costs, on a PC or a phone, was not timed.
+- Nothing was run on a phone, and nothing was looked at in a window: the
+  checks read pixels back from the GPU.
 - Whether `usvg` keeps a group that only a `style=` marks as animated,
   and how it reads `transform-origin` and an inner `<svg>`. The animated
   elements of the set have no `id`.

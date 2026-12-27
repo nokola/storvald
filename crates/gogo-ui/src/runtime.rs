@@ -9,7 +9,8 @@ use crate::prop::{Bars, PropValue};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::anim::{Channel, Easing, Finish, Motion, Player, Tween, get_pval, lerp_value, prop_lane};
+use crate::anim::{Channel, Easing, Finish, Motion, PictureClock, Player, Tween, get_pval, lerp_value, track_lane};
+use crate::outlines::MotionEnd;
 use crate::blocks::SourceByte;
 use crate::document::edit::{DocumentRows, Editing};
 use crate::document::{SelectAsk, Selection};
@@ -1117,6 +1118,12 @@ pub struct Runtime {
     /// row's bar would slide from what the item before it said.
     instant_rows: Vec<(u32, u32)>,
     pub players: Vec<Player>,
+    /// How long the motion of each picture that moves lasts, as the host
+    /// said (`set_picture_motion_ends`); `None` until it does.
+    picture_motion_ends: Option<Vec<(ImageKey, MotionEnd)>>,
+    /// `picture_motion_ends` was set since the last `tick`: the clocks
+    /// that play start again there.
+    are_picture_motion_ends_new: bool,
     /// The ANIM LAYER: per node, what players wrote. Only the channels a
     /// player owns (or `held` keeps) reach the picture — `resolve`
     /// composes them over the `when` ladder.
@@ -1612,6 +1619,8 @@ impl Runtime {
             follow_text: String::new(),
             shown: vec![Motion::IDENTITY; page.nodes.len()],
             players: Vec::new(),
+            picture_motion_ends: None,
+            are_picture_motion_ends_new: false,
             state_anims: Vec::new(),
             finished: Vec::new(),
             spare_players: Vec::new(),
@@ -1916,6 +1925,9 @@ impl Runtime {
             layout_follow: _,
             follow_text: _,
             state_anims: _,
+            // Carried: the host's pictures are the same ones.
+            picture_motion_ends,
+            are_picture_motion_ends_new: _,
             finished: _,
             spare_players: _,
             ended_players: _,
@@ -1969,6 +1981,7 @@ impl Runtime {
         rt.epx_per_dp = *epx_per_dp;
         rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
+        rt.picture_motion_ends = picture_motion_ends.clone();
         // A node the file gained starts as the file says.
         if numbers.are_same() {
             rt.scroll[..scroll.len()].copy_from_slice(scroll);
@@ -2540,7 +2553,7 @@ impl Runtime {
         // owned lanes over the ladder), and it runs only when this anim
         // has prop lanes at all.
         let mut plive: Vec<(NodeId, PropKey, Value)> = Vec::new();
-        let lanes: Vec<(NodeId, PropKey, bool)> = page.anims.iter().filter(|t| t.anim == anim).filter_map(|t| { let w = page.str(t.channel); if Channel::parse(w).is_some() { None } else { prop_lane(w).map(|(k, a)| (t.node, k, a)) } }).collect();
+        let lanes: Vec<(NodeId, PropKey, bool)> = page.anims.iter().filter(|t| t.anim == anim).filter_map(|t| { let w = page.str(t.channel); if Channel::parse(w).is_some() { None } else { track_lane(w).map(|(k, a)| (t.node, k, a)) } }).collect();
         if !lanes.is_empty() {
             let r = resolve_as_written(page, self);
             for (node, key, alpha) in lanes {
@@ -5380,6 +5393,60 @@ impl Runtime {
         }
     }
 
+    /// Tells this runtime how long the motion of each picture that moves
+    /// lasts: `ends` holds every such picture a page may show, and a
+    /// picture not in it has no motion.
+    ///
+    /// Needed because an `anim … for=` plays a picture for as long as
+    /// the picture's file says, and only the host reads files
+    /// (`outlines::Outlines::motion_end_of`).
+    ///
+    /// Call it before the first `tick`, and again when a picture's file
+    /// changes: the clocks that play start again from their beginning.
+    /// Until the first call, a play of a picture waits and asks for no
+    /// frame.
+    pub fn set_picture_motion_ends(&mut self, ends: impl Iterator<Item = (ImageKey, MotionEnd)>) {
+        let list: &mut Vec<(ImageKey, MotionEnd)> = self.picture_motion_ends.get_or_insert_with(Vec::new);
+        list.clear();
+        list.extend(ends);
+        self.are_picture_motion_ends_new = true;
+    }
+
+    /// Whether the clock of a picture on `node` runs: the host said how
+    /// long pictures last, and `node` and every node it sits in are
+    /// visible in the last look.
+    fn is_picture_played(&self, page: &Page, node: NodeId) -> bool {
+        if self.picture_motion_ends.is_none() {
+            return false;
+        }
+        let mut n: NodeId = node;
+        while n != NO_NODE && n.index() < page.nodes.len() {
+            let visibility: Option<Visibility> = self.resolved.prop_as_written(page, n, PropKey::Visibility).and_then(|v| PropValue::from_value(v, page, PropKey::Visibility));
+            if visibility.is_some_and(|v| v != Visibility::Visible) {
+                return false;
+            }
+            n = self.placed_parent(page, n);
+        }
+        true
+    }
+
+    /// Before a tick of `player`, which plays `picture`: starts its
+    /// clock for the picture its Image shows now, when that is another
+    /// one than the clock was started for (or the host gave new lengths),
+    /// and notes whether the Image is on screen.
+    fn follow_picture(&mut self, page: &Page, player: &mut Player, picture: PictureClock) {
+        player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+        let Some(ends) = &self.picture_motion_ends else { return };
+        let source: ImageKey = match self.resolved.prop_as_written(page, picture.node, PropKey::Source) {
+            Some(Value::VImage(key)) => key,
+            _ => NO_IMAGE,
+        };
+        if source != picture.source || self.are_picture_motion_ends_new {
+            let end: Option<MotionEnd> = ends.iter().find(|(key, _)| *key == source).map(|(_, end)| *end);
+            player.start_picture(source, end, &mut self.prop_anim);
+        }
+    }
+
     /// Advances tweens and players by `dt` seconds; true while anything moves.
     /// Is any motion pump armed — a `when`/arrangement glide, a driven
     /// slot's glide, a tween, an anim player, a tap pulse, a flip not
@@ -5391,7 +5458,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || !self.players.is_empty() || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_picture_off_screen) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving()
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -5471,18 +5538,23 @@ impl Runtime {
         let mut players = std::mem::take(&mut self.players);
         let mut at: usize = 0;
         while at < players.len() {
-            if players[at].tick(dt, &mut self.motion, &mut self.prop_anim) {
+            if let Some(picture) = players[at].picture {
+                self.follow_picture(page, &mut players[at], picture);
+            }
+            // A picture off screen: its clock stands.
+            if players[at].is_picture_off_screen || players[at].tick(dt, &mut self.motion, &mut self.prop_anim) {
                 at += 1;
             } else {
                 ended.push(players.remove(at));
             }
         }
+        self.are_picture_motion_ends_new = false;
         // A play that moves only lanes host draws itself changes no
         // node's look: page is not resolved and drawn again for it. One
         // that ends and puts its lanes back does: what was written on
         // the root shows again.
-        let is_look_moving: bool = moving || players.iter().any(|p| !self.is_root_pose_only(&p.owns, &p.owns_props)) || ended.iter().any(|p| p.finish != Finish::Nothing || !self.is_root_pose_only(&p.owns, &p.owns_props));
-        moving |= !players.is_empty() || !ended.is_empty();
+        let is_look_moving: bool = moving || players.iter().any(|p| !p.is_picture_off_screen && !self.is_root_pose_only(&p.owns, &p.owns_props)) || ended.iter().any(|p| p.finish != Finish::Nothing || !self.is_root_pose_only(&p.owns, &p.owns_props));
+        moving |= players.iter().any(|p| !p.is_picture_off_screen) || !ended.is_empty();
         self.players = players;
         for p in &ended {
             let f: Finish = p.finish;
@@ -9474,6 +9546,15 @@ impl Runtime {
         let mut r: Resolved = std::mem::take(&mut self.resolved);
         resolve_into(page, self, &mut r);
         self.resolved = r;
+        // With this frame's look: an Image shown in this frame plays
+        // from this frame on, and `is_moving` asks for the next.
+        let mut players: Vec<Player> = std::mem::take(&mut self.players);
+        for player in &mut players {
+            if let Some(picture) = player.picture {
+                player.is_picture_off_screen = !self.is_picture_played(page, picture.node);
+            }
+        }
+        self.players = players;
         &self.resolved
     }
 

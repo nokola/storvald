@@ -365,6 +365,8 @@ Image logo source="res://icon.svg", width=44, height=44
 - **All of the picture shows**, in the middle of the box. `fit=` says otherwise.
 - **Its size** is what you write. `width=hug` and `height=hug` take the picture's own, `aspect=natural` its shape. In a `Column`, an Image with no size is as wide as the Column and as high as its shape asks.
 - **`loading=lazy`** shows the page first, and the picture once it is ready. For a page of many pictures.
+- **`color=`** is what an SVG's `currentColor` shapes show: one icon file in any color.
+- **An SVG that moves** is played by an anim: `anim think for=spark`, then `on:show=play(think)` on the Image.
 - A picture that code makes goes into a `Surface draw=picture`.
 
 <!-- line Input -->
@@ -7800,6 +7802,49 @@ Image star source="res://assets/icons/star.svg", width=48, height=48
   `svg = "picture"` in an `assets.toml`.
 
 More: [SVGs are drawn as outlines](https://github.com/nokola/storvald/blob/main/docs/assets.md#svgs-are-drawn-as-outlines).
+
+<!-- question How do I play an SVG that moves (a spinner)? -->
+Name the Image in an `anim` with `for=`, and play it:
+
+```gogo
+anim think for=spark
+View page {
+    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+}
+```
+
+- **The motion is the SVG's**: CSS `@keyframes` in its `<style>` that
+  move `transform` and `opacity`. The anim has no lines of its own.
+- **`on:show=play(think)`** starts it when the page shows. From code:
+  `rt.play(&page, Anim::Think, Finish::Nothing)`, and
+  `rt.stop(Anim::Think, true)` puts the picture back at rest.
+- **`anim think for=spark, repeat=forever`** starts a picture that ends
+  again. One whose CSS says `infinite` needs no `repeat`. `speed=2`
+  plays it twice as fast.
+- **Hidden, it costs nothing**: the clock stands and no frame is drawn.
+- **Keep it small.** A picture that plays is drawn again each frame, at
+  the size shown: a 48 epx spinner is cheap, a full-screen one is not.
+
+More: [An SVG that moves](https://github.com/nokola/storvald/blob/main/docs/assets.md#an-svg-that-moves).
+
+<!-- question How do I show one icon in many colors? -->
+Draw it in `currentColor`, and give the Image a `color=`:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path d="M12 3l9 18H3z" fill="none" stroke="currentColor" stroke-width="2"/>
+</svg>
+```
+
+```gogo
+Row tools spacing=8 {
+    Image warn 24x24, source="res://assets/icons/warn.svg", color=#E51400
+    Image note 24x24, source="res://assets/icons/warn.svg", color=accent
+}
+```
+
+A shape with a color of its own keeps it. With no `color=`, the
+`currentColor` shapes are black.
 
 <!-- question How do I name a picture or a sound in Rust? -->
 Put a file named `assets.toml` at the top of the crate's `assets/`

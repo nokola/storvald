@@ -224,6 +224,7 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G3008", "one timing per property — a second property rule, or a timed state-change rule over a `when` that sets it"),
     ("G4003", "two writers on one property"),
     ("G4004", "unknown anim"),
+    ("G4005", "an anim with `for=`, which plays an Image's picture: what it names, and what its line takes"),
     ("G5001", "widget naming / `for=` host contract"),
     ("G5002", "unknown style"),
     ("G5003", "widget cycle"),

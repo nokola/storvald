@@ -139,6 +139,9 @@ impl UiAssets {
         if let Some((key, _)) = built.fonts.first() {
             text.set_default_face(key);
         }
+        if !changed.is_empty() {
+            self.note_picture_files_changed();
+        }
         changed
     }
 }

@@ -308,7 +308,7 @@ pub const BIG_GLYPH_KEPT_BYTES: usize = 4 * 1024 * 1024;
 /// The font-key style suffix (`"Title#bold"`) is gogo vocabulary: the
 /// app spells it, this engine reads it.
 pub use gogo_ui::font_style::{split_style, styled_key};
-pub use outline_pictures::{OUTLINES_MAX_PX, OutlineWork, OutlinesBytes, outline_pixels};
+pub use outline_pictures::{OUTLINES_MAX_PX, OutlineDrawer, OutlineWork, OutlinesBytes};
 
 /// A face's vertical metrics in font units, read from the file at load.
 #[derive(Clone, Copy, Debug)]
@@ -573,6 +573,10 @@ pub struct BigGlyph<'a> {
     pub is_color: bool,
     /// Rows from the top, `width` texels each.
     pub texels: &'a [u8],
+    /// Counts the times the engine drew the texels anew in place, which
+    /// it does for a picture that plays. A renderer that wrote the texels
+    /// of another count into the glyph's texture writes them again.
+    pub version: u32,
 }
 
 /// A big glyph as the engine keeps it.
@@ -582,6 +586,8 @@ struct KeptBigGlyph {
     height: u32,
     is_color: bool,
     texels: Vec<u8>,
+    /// `BigGlyph::version`.
+    version: u32,
     /// `TextEngine::big_glyph_clock` when a text last shaped the glyph.
     shaped_at: u64,
 }
@@ -1423,7 +1429,7 @@ impl TextEngine {
     /// and for another engine's id. An id out of a quad shaped since the
     /// last `start_frame` always has its raster.
     pub fn big_glyph(&self, id: BigGlyphId) -> Option<BigGlyph<'_>> {
-        self.big_glyphs.get(&id).map(|kept| BigGlyph { width: kept.width, height: kept.height, is_color: kept.is_color, texels: &kept.texels })
+        self.big_glyphs.get(&id).map(|kept| BigGlyph { width: kept.width, height: kept.height, is_color: kept.is_color, texels: &kept.texels, version: kept.version })
     }
 
     /// Starts a frame. A renderer calls it once a frame, before it shapes
@@ -1732,7 +1738,7 @@ impl TextEngine {
         let id: BigGlyphId = BigGlyphId::next();
         self.big_glyph_clock += 1;
         self.big_glyph_bytes += bordered.len();
-        self.big_glyphs.insert(id, KeptBigGlyph { width, height, is_color, texels: bordered, shaped_at: self.big_glyph_clock });
+        self.big_glyphs.insert(id, KeptBigGlyph { width, height, is_color, texels: bordered, version: 0, shaped_at: self.big_glyph_clock });
         let (width, height): (f32, f32) = (width as f32, height as f32);
         Slot { u0: 1.0 / width, v0: 1.0 / height, u1: (w + 1) as f32 / width, v1: (h + 1) as f32 / height, left, top, width: w, height: h, color: is_color, page: 0, big_glyph: Some(id) }
     }

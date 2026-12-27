@@ -106,6 +106,71 @@ The file is empty, was cut short, or is another kind of file with the ending
 `.png`, `.jpg` or `.jpeg`. Save it again from the program that made it, or
 name it after what it is.
 
+## A0011 — an SVG's own animation elements, which the import does not read
+
+The SVG moves with `<animate>`, `<animateTransform>`, `<animateMotion>` or
+`<set>`. The import reads an SVG's animation as CSS: `@keyframes` in a
+`<style>`, and `animation` on what moves.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <style>@keyframes turn { to { transform: rotate(360deg) } }</style>
+  <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2"
+        style="animation: turn 1s linear infinite; transform-origin: 12px 12px"/>
+</svg>
+```
+
+Write the motion that way, or remove the elements for a still picture.
+
+## A0012 — a value of an SVG's CSS animation the import does not read
+
+The message names the value. What the import reads:
+
+- `animation` and its longhands: a name, times in `s` or `ms`, a count or
+  `infinite`, `normal`, `reverse`, `alternate`, `alternate-reverse`,
+  `none`, `forwards`, `backwards`, `both`, and the curves `linear`,
+  `ease`, `ease-in`, `ease-out`, `ease-in-out`, `cubic-bezier(…)`,
+  `steps(…)`, `step-start`, `step-end`. Not `paused`.
+- `transform`: `translate`, `translateX`, `translateY`, `scale`, `scaleX`,
+  `scaleY`, `rotate`, `skewX`, `skewY`, `matrix`, with lengths in `px` or
+  no unit and angles in `deg`, `rad`, `grad` or `turn`.
+- `transform-origin`: lengths, percentages and `left`, `center`, `right`,
+  `top`, `bottom`. `transform-box`: `view-box` or `fill-box`.
+- `opacity`: a number or a percentage.
+- A rule's selector, when the rule holds an `animation`: a tag, `.class`,
+  `#id`, and those inside each other (`g .dot`, `g > path`). Not
+  `:hover`, not `[attribute]`.
+
+## A0013 — keyframes that change a property the import does not move
+
+The import moves an element's `transform` and `opacity`. The `@keyframes`
+the message names change another property, such as `fill` or
+`stroke-dashoffset`. Remove that property from the keyframes, or show the
+motion with `transform` and `opacity`.
+
+## A0014 — an animation that names keyframes the SVG does not have
+
+`animation: spin 1s` with no `@keyframes spin` in the SVG's `<style>`.
+Usually a typo in one of the two names, or keyframes left in a CSS file
+of the web page the SVG came from: an SVG file carries its own.
+
+## A0015 — an animation on an element that is not drawn where it is written
+
+The import moves an element that is drawn in its place in the file. It
+refuses an `animation`:
+
+- on the `<svg>` itself: put what moves in a `<g>` and animate that;
+- inside `<defs>`, `<clipPath>`, `<mask>`, `<pattern>`, `<marker>` or
+  `<symbol>`: animate the element that uses it.
+
+## A0016 — more parts, tracks or keys than a picture may have
+
+A picture holds at most 1024 elements that move, 4096 animations on
+them, 4096 keyframes in one animation, and 32 functions in one
+`transform`. The message says which count is over. A file past these
+is most often an export of every frame as its own element: export the
+motion as keyframes instead.
+
 ## A0101 — an `assets.toml` that is not TOML
 
 The file can't be read as TOML: a quote not closed, a table named twice,

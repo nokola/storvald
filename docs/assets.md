@@ -216,6 +216,51 @@ clip made of shapes that overlap (A0008). Each one says what to do:
 flatten it in your editor, or keep the SVG as a picture with
 `svg = "picture"`.
 
+## An SVG that moves
+
+An SVG with CSS animation keeps its motion through the import. A page
+plays it with an anim that names its Image:
+
+```gogo
+anim think for=spark
+View page {
+    Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+}
+```
+
+What the import reads:
+
+- `@keyframes` in the SVG's `<style>` that change `transform` and
+  `opacity`, and `animation` (or its longhands) on an element, in its
+  `style` or in a rule for a tag, `.class` or `#id`.
+- Each animation's length, delay (below zero too), count or `infinite`,
+  direction, fill mode, and curve: `linear`, the `ease` family,
+  `cubic-bezier(…)`, `steps(…)`.
+- `transform-origin`, and `transform-box: fill-box`.
+- `currentColor`: the Image's `color=`.
+
+What it refuses, each with a code, the file and the line: SVG's own
+animation elements (A0011), a value it does not read (A0012), keyframes
+that change another property, such as `fill` or `stroke-dashoffset`
+(A0013), a name with no `@keyframes` (A0014), and an animation on the
+`<svg>` itself or inside `<defs>` (A0015).
+
+Each element that moves becomes a part of the picture, and the program
+draws the whole picture again each frame it plays, at the size shown.
+Small pictures are cheap. Nothing is drawn while the Image is hidden or
+the anim is not playing.
+
+**Asking a chat or a tool for such an SVG?** Give it these lines:
+
+```text
+One SVG file, no script, no <text>, no filter, no mask, no <image>.
+width, height and viewBox on the <svg>.
+Lines and shapes in currentColor.
+Motion as CSS in a <style>: @keyframes that change transform and opacity only,
+and animation on the element that moves. No <animate> elements.
+transform-origin in px on each element that turns or grows.
+```
+
 ## Load groups load a level's art together
 
 A forest level has 80 pictures. The first frame that shows the forest

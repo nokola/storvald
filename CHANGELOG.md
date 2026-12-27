@@ -2,6 +2,14 @@
 
 What changed in Storvald for the people who use it, newest first.
 
+## 0.7.4
+
+- **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
+  animation in the SVG of the `Image` named `spark`: `@keyframes` that move
+  `transform` and `opacity`. `repeat=forever` and `speed=` go on the anim's line.
+- **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:
+  one icon file shows in any color.
+
 ## 0.7.3
 
 - **Run live** shows each save in a `compiled` crate at once too, instead of having

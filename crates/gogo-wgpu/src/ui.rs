@@ -248,6 +248,19 @@ struct HeldAtlas {
     sent: Vec<AtlasSent>,
 }
 
+/// A big glyph this renderer has a texture for: the slot of the texture,
+/// and the `gogo_text::BigGlyph::version` whose texels the texture holds
+/// (or is about to, after `sync_atlas`).
+///
+/// Needed because a picture that plays is drawn anew into the same big
+/// glyph each frame: without the version, the texture would keep the
+/// picture's first frame.
+#[derive(Clone, Copy)]
+struct SentBigGlyph {
+    slot: TexId,
+    version: u32,
+}
+
 struct Batch {
     first: u32,
     count: u32,
@@ -475,7 +488,7 @@ pub struct UiRenderer {
     /// The texture slot of each big glyph of the text engine that this
     /// renderer has drawn (`gogo_text::BigGlyph`): a texture of its own,
     /// held until the engine drops the glyph (`free_dropped_big_glyphs`).
-    big_glyphs: HashMap<BigGlyphId, TexId>,
+    big_glyphs: HashMap<BigGlyphId, SentBigGlyph>,
     /// Big glyphs whose texture the frame's walk made: `sync_atlas`
     /// writes their texels. Kept between frames so a frame with a new
     /// big glyph allocates nothing for the list once warm.
@@ -1000,15 +1013,22 @@ impl UiRenderer {
     /// glyphs only in `start_frame`, which `prepare_pages` calls before
     /// the walk.
     fn big_glyph_slot(&mut self, device: &wgpu::Device, text: &TextEngine, id: BigGlyphId) -> Option<TexId> {
-        if let Some(slot) = self.big_glyphs.get(&id) {
-            return Some(*slot);
+        if let Some(sent) = self.big_glyphs.get_mut(&id) {
+            // A picture that plays is drawn anew into the same glyph:
+            // its texels go to the texture again.
+            let version: u32 = text.big_glyph(id).map_or(sent.version, |glyph| glyph.version);
+            if version != sent.version {
+                sent.version = version;
+                self.big_glyphs_to_send.push(id);
+            }
+            return Some(sent.slot);
         }
         let glyph: BigGlyph = text.big_glyph(id)?;
         let format = if glyph.is_color { wgpu::TextureFormat::Rgba8Unorm } else { wgpu::TextureFormat::R8Unorm };
         let (tex, mut entry) = self.make_texture(device, glyph.width, glyph.height, format);
         entry.texture = Some(tex);
         let slot: TexId = self.take_slot(entry);
-        self.big_glyphs.insert(id, slot);
+        self.big_glyphs.insert(id, SentBigGlyph { slot, version: glyph.version });
         self.big_glyphs_to_send.push(id);
         Some(slot)
     }
@@ -1025,11 +1045,11 @@ impl UiRenderer {
             return;
         }
         // The table steps out of self while its slots are freed.
-        let mut big_glyphs: HashMap<BigGlyphId, TexId> = std::mem::take(&mut self.big_glyphs);
-        big_glyphs.retain(|id, slot| {
+        let mut big_glyphs: HashMap<BigGlyphId, SentBigGlyph> = std::mem::take(&mut self.big_glyphs);
+        big_glyphs.retain(|id, sent| {
             let is_kept: bool = text.big_glyph(*id).is_some();
             if !is_kept {
-                self.free_slot(device, *slot);
+                self.free_slot(device, sent.slot);
             }
             is_kept
         });
@@ -1152,8 +1172,8 @@ impl UiRenderer {
         // with its capacity.
         let mut to_send: Vec<BigGlyphId> = std::mem::take(&mut self.big_glyphs_to_send);
         for id in to_send.drain(..) {
-            let (Some(glyph), Some(slot)) = (text.big_glyph(id), self.big_glyphs.get(&id)) else { continue };
-            if let Some(tex) = &self.textures[*slot as usize].texture {
+            let (Some(glyph), Some(sent)) = (text.big_glyph(id), self.big_glyphs.get(&id)) else { continue };
+            if let Some(tex) = &self.textures[sent.slot as usize].texture {
                 Self::write(queue, tex, glyph.texels, glyph.width, glyph.height, if glyph.is_color { 4 } else { 1 });
                 self.atlas_texels_written += u64::from(glyph.width) * u64::from(glyph.height);
             }
@@ -1516,6 +1536,8 @@ impl UiRenderer {
                 // A stop without its Gradient ahead of it (never emitted
                 // by the draw pass; skipped, not drawn).
                 Draw::GradientStop { .. } => {}
+                // Read by the Image after it.
+                Draw::PictureLook { .. } => {}
                 Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font, clip } => {
                     let text_start: Option<Instant> = text_is_timed.then(Instant::now);
                     let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
@@ -1766,7 +1788,9 @@ impl UiRenderer {
                 Draw::Image { rect, image, tint, fit, .. } if text.has_outlines(*image) => {
                     // A picture made of outlines: its pixels are made at
                     // the size shown, into the color atlas, and drawn as
-                    // an emoji is (`TextEngine::outline_quad`).
+                    // an emoji is (`TextEngine::outline_quad`). One that
+                    // plays has a texture of its own, drawn anew when
+                    // its time moves.
                     let r = px_box(rect);
                     if self.cull && Self::quad_is_outside(&r, &rot, &swing, current, screen) {
                         self.culled += 1;
@@ -1774,7 +1798,13 @@ impl UiRenderer {
                     }
                     let Some(size) = text.outlines_size(*image) else { continue };
                     let (whole, shown) = fit.place(r, size);
-                    let Some(glyph) = text.outline_quad(*image, whole) else { continue };
+                    // The command right before an Image may say more of
+                    // its picture (`Draw::PictureLook`).
+                    let look: gogo_ui::PictureLook = match i.checked_sub(2).map(|before| &draws[before]) {
+                        Some(Draw::PictureLook { look }) => *look,
+                        _ => gogo_ui::PictureLook::AT_REST,
+                    };
+                    let Some(glyph) = text.outline_quad(*image, whole, look) else { continue };
                     let Some((tex, _, _)) = self.glyph_source(device, text, &glyph, [1.0; 4]) else { continue };
                     if current_tex != tex || current_pixel {
                         self.close_batch(&mut batch_first, current, current_tex, current_pixel);
@@ -1782,7 +1812,10 @@ impl UiRenderer {
                         current_pixel = false;
                     }
                     let (rect, uv) = glyph.shown_part(shown);
-                    self.push_quad(current, Quad { rect, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
+                    // A picture with a color of its own drew that color
+                    // into its pixels: only the fade is left to apply.
+                    let fade: [f32; 4] = if look.current_color.is_some() { [1.0, 1.0, 1.0, tint.to_f32()[3]] } else { tint.to_f32() };
+                    self.push_quad(current, Quad { rect, color: fade, border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, swing, eye });
                 }
                 Draw::Image { rect, image, tint, fit, window, sampling } => {
                     let Some(tex) = self.slot(*image) else {

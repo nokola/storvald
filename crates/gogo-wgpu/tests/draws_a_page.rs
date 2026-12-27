@@ -984,6 +984,82 @@ fn the_texture_of_a_big_glyph_the_engine_dropped_is_freed() {
     assert!(last.as_chunks::<4>().0.iter().filter(|pixel| **pixel == [255; 4]).count() > 4000, "and the letter is drawn");
 }
 
+/// A picture whose square goes 30 pixels to the right in 2 seconds, in
+/// the color its page gives it (`currentColor`), 40 x 20.
+fn sliding_square() -> Vec<u8> {
+    use gogo_ui::outlines::motion::{Affine, Direction, Key, KeyEasing, Motion, MotionTrack, Outside, Part, PartId, Seconds, Timing, TrackKeys, TransformStep};
+    use gogo_ui::outlines::{Command, Fill, Outlines, Paint, Path, Shape, Verb};
+    let square = Fill {
+        shape: Shape { path: Path { verbs: vec![Verb::Move, Verb::Line, Verb::Line, Verb::Line, Verb::Close], points: vec![[0.0, 5.0], [10.0, 5.0], [10.0, 15.0], [0.0, 15.0]] }, even_odd: false, crisp: false },
+        paint: Paint::Current { opacity: 1.0 },
+    };
+    let slide = MotionTrack {
+        timing: Timing { length: Seconds(2.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd },
+        keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 0.0)] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(30.0, 0.0)] }]),
+    };
+    let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };
+    Outlines { size: [40.0, 20.0], commands: vec![Command::Part(PartId(0)), Command::Fill(square), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] } }.to_bytes()
+}
+
+/// A picture that plays shows each time its draw names, in the color its
+/// draw names, from one texture that the renderer writes again.
+///
+/// Needed because the text engine draws such a picture anew into the
+/// same pixels each frame (`gogo_text::BigGlyph::version`): a renderer
+/// that sent them once would show the picture's first frame for as long
+/// as it plays.
+///
+/// Red when the square stays where the first frame drew it, when it is
+/// not in the Image's color, or when each time takes a texture more.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_picture_that_plays_is_drawn_again_at_each_time() {
+    use gogo_ui::outlines::motion::Seconds;
+    use gogo_ui::{Fit, PictureLook, Sampling};
+    const GREEN: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([20, 250, 20, 255]);
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let key: ImageKey = ImageKey::new(0);
+    text.borrow_mut().set_outlines(key, gogo_text::OutlinesBytes::Read(sliding_square().into()));
+    let compiled: Compiled = compile(PAGE, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let image = |tint: Color_Straight_Srgb_4xU8_RGBA| Draw::Image { rect: RectEpx::new(0.0, 0.0, 40.0, 20.0), image: key, tint, fit: Fit::Distort, window: None, sampling: Sampling::Smooth };
+    let mut slots: Vec<usize> = Vec::new();
+    let mut drawn = |draws: &[Draw]| -> Vec<u8> {
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+        slots.push(ui.debug_texture_slot_count());
+        read_back(&device, &queue, &tile)
+    };
+    let at = |pixels: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    let playing = |seconds: f32| [Draw::PictureLook { look: PictureLook { current_color: Some(GREEN), time: Some(Seconds(seconds)) } }, image(GREEN)];
+
+    let pixels: Vec<u8> = drawn(&playing(0.0));
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), (GREEN.0, [0; 4]), "at its start the square is at the left, in the Image's color");
+    let pixels: Vec<u8> = drawn(&playing(1.0));
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 20, 10), at(&pixels, 35, 10)), ([0; 4], GREEN.0, [0; 4]), "half way");
+    let pixels: Vec<u8> = drawn(&playing(2.0));
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), ([0; 4], GREEN.0), "at its end the square is at the right");
+    // Half see-through: the fade is the tint's alpha, the color stays.
+    let faded: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([20, 250, 20, 128]);
+    let pixels: Vec<u8> = drawn(&[Draw::PictureLook { look: PictureLook { current_color: Some(GREEN), time: Some(Seconds(2.0)) } }, image(faded)]);
+    let [red, green, blue, alpha] = at(&pixels, 35, 10);
+    assert!(red.abs_diff(10) <= 1 && green.abs_diff(125) <= 1 && blue.abs_diff(10) <= 1 && alpha == 128, "the color at half: ({red}, {green}, {blue}, {alpha})");
+    drop(drawn);
+    assert_eq!(slots[1..], [slots[0]; 3], "one texture, written again: {slots:?}");
+
+    // With no look before it, the picture is at rest: the square where
+    // the file draws it, black as an SVG with no color given.
+    let white: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255; 4]);
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &[image(white)], &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+    let pixels: Vec<u8> = read_back(&device, &queue, &tile);
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), ([0, 0, 0, 255], [0; 4]));
+}
+
 /// Two boxes that share an edge leave no row and no column between them
 /// part open, wherever the edge falls inside a pixel. A box thinner than
 /// half a pixel is still drawn.

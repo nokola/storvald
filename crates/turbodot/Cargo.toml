@@ -11,7 +11,7 @@ readme = "../../README.md"
 # first three draw text with a font from `assets/Fonts` at the top of the
 # repository, the fourth reads every crate's folder, the last two read
 # Storvald's icons and `docs/`.
-exclude = ["tests/pages.rs", "tests/allocations.rs", "tests/script_fonts.rs", "tests/no_build_scripts.rs", "tests/svg_pixels.rs", "tests/asset_errors.rs"]
+exclude = ["tests/pages.rs", "tests/allocations.rs", "tests/script_fonts.rs", "tests/no_build_scripts.rs", "tests/svg_pixels.rs", "tests/asset_errors.rs", "tests/svg_motion.rs", "tests/svg_motion"]
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -131,6 +131,13 @@ path = "tests/no_build_scripts.rs"
 name = "asset_errors"
 path = "tests/asset_errors.rs"
 required-features = ["import"]
+
+# Alone: needs the import, and reads the example animations in
+# `tests/svg_motion` from the repository.
+[[test]]
+name = "svg_motion"
+path = "tests/svg_motion.rs"
+required-features = ["import", "ui"]
 
 # Alone: needs the import, and reads Storvald's icons from the repository.
 [[test]]

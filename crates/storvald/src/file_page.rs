@@ -239,7 +239,7 @@ fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<(WholeSizePx, Vec<u8>), turbod
     let [w, h] = outlines.size;
     let scale: f32 = (SVG_SHOWN_PX / w.max(h).max(1.0)).clamp(1.0, 64.0);
     let size: WholeSizePx = WholeSizePx::new(((w * scale).round() as u32).clamp(1, 4096), ((h * scale).round() as u32).clamp(1, 4096));
-    let mut rgba: Vec<u8> = turbodot::pictures::outline_pixels(&mut None, &mut None, &outlines, size.w, size.h);
+    let mut rgba: Vec<u8> = turbodot::pictures::OutlineDrawer::default().pixels(&outlines, size.w, size.h, turbodot::pictures::PictureLook::AT_REST).to_vec();
     // `set_picture` takes straight color; the drawing is premultiplied.
     for pixel in rgba.as_chunks_mut::<4>().0 {
         let a: u32 = u32::from(pixel[3]);

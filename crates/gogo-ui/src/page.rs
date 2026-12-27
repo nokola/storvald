@@ -1245,6 +1245,15 @@ pub enum PropKey {
     /// canvas past 21 px per texel (shipped DisableImageFilteringLimitEpx:
     /// "precise pixel drawing when zoomed far in").
     Sampling,
+    /// Where the motion of an Image's picture is, in seconds on the
+    /// picture's own clock (`outlines::motion::Seconds`). Not set, the
+    /// picture shows at rest.
+    ///
+    /// Needed so an `anim … for=` that plays a picture, and a program's
+    /// code (`prop::PICTURE_TIME`), say which moment an Image draws.
+    ///
+    /// No file writes it: it has no word.
+    PictureTime,
     TextHalign,
     TextValign,
     Wrap,
@@ -1985,7 +1994,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],
-        Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling]],
+        Kind::Image => &[BOX, PLATE, &[PropKey::Source, PropKey::Fit, PropKey::Loading, PropKey::Release, PropKey::Window, PropKey::Sampling, PropKey::Color]],
         // The three picture words are a `draw=picture` Surface's alone,
         // `clip_contents=` a `draw=commands` one's: the compiler refuses
         // each beside another `draw=`. A `draw=gpu` Surface takes none.

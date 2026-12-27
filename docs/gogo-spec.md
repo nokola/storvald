@@ -1589,6 +1589,26 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   the NEAREST enclosing scope that sets it (line, then groups at any
   depth, then the header). A line with `key` children can't also take
   `duration=` (keys own the timeline).
+- **`anim <name> for=<Image>`** plays the motion the Image's picture
+  holds: an SVG's CSS `@keyframes`, which TurboDot's import reads
+  ([assets.md](assets.md#an-svg-that-moves)). `for=` names what a thing
+  is for, as on `style` and `widget`: one keyword, one meaning. Such an
+  anim has no body, and its header takes `repeat=forever` and `speed=`
+  alone: the file holds the times and curves, and lines of a body would
+  move the page's boxes on the picture's clock (G4005, as a `for=` that
+  names another kind of node).
+  - How long it plays is the file's: to its last animation's end, or
+    until it is stopped when one is `infinite`. `repeat=forever` starts a
+    picture that ends again.
+  - Until an anim plays it, and after `stop` with `restore`, the picture
+    shows at rest: as the SVG draws with no animation.
+  - Another `source=` on the Image while it plays starts that picture's
+    motion from its beginning. A picture with no motion ends the play at
+    once, and the anim is in `take_finished`.
+  - While the Image is not visible the clock stands, and the anim asks
+    for no frame.
+  - It can't be a `play` step: a chain's times are fixed when the page
+    is built, and the page's build does not read the picture.
 - **The connective law**: the first step stands alone; every later step
   carries `and`/`then` — or, on a `group` line, `after=<group>` INSTEAD
   (one placement per step; a connective plus a reference is an error,

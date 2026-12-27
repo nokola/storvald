@@ -40,7 +40,7 @@ fn compare(svg: &str, scale: f32) -> (u8, u8) {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("a size");
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height()), &mut pixmap.as_mut());
     let outlines: Outlines = svg_outlines(svg.as_bytes()).expect("the import reads it");
-    let ours: Vec<u8> = gogo_text::outline_pixels(&mut None, &mut None, &outlines, w, h);
+    let ours: Vec<u8> = gogo_text::OutlineDrawer::default().pixels(&outlines, w, h, gogo_ui::PictureLook::AT_REST).to_vec();
     let theirs: &[u8] = pixmap.data();
     // `TURBODOT_SVG_PIXELS_OUT=<folder>`: both pictures as PNG files, to
     // look at a difference.

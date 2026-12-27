@@ -26,11 +26,12 @@ use gogo_ui::{ImageKey, Images, Kind, PropKey, Value, WholeSizePx};
 
 use crate::pages::{ImageTable, PictureFile};
 
-/// The pixels of a picture made of outlines at a size: what a tool that
-/// shows an SVG as a picture of its own draws (Storvald, an SVG opened as
-/// a file). Pages draw outlines through the text engine, sized to their
-/// boxes.
-pub use gogo_text::outline_pixels;
+/// Draws the pixels of a picture made of outlines at a size: what a tool
+/// that shows an SVG as a picture of its own uses (Storvald, an SVG
+/// opened as a file). Pages draw outlines through the text engine, sized
+/// to their boxes.
+pub use gogo_text::OutlineDrawer;
+pub use gogo_ui::PictureLook;
 
 /// Picture table of a program at its start: every picture the build
 /// holds, with its file bytes still to decode, its size read from the

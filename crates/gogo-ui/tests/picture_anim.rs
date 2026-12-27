@@ -1,0 +1,232 @@
+//! `anim <name> for=<Image>`: the anim plays the motion that the Image's
+//! picture holds. The clock it writes (`PropKey::PictureTime`) reaches
+//! the Image's draw; how long it runs comes from the host; an Image off
+//! screen asks for no frame; another picture on the Image starts the
+//! clock again; and the lines the compiler refuses.
+use gogo_ui::anim::Finish;
+use gogo_ui::draw::{Draw, PictureLook, draw};
+use gogo_ui::layout::{FixedAdvance, RectEpx};
+use gogo_ui::outlines::MotionEnd;
+use gogo_ui::outlines::motion::Seconds;
+use gogo_ui::page::{ImageKey, NodeId, PropKey, StrId, Value};
+use gogo_ui::prop;
+use gogo_ui::runtime::{Runtime, resolve_animated};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, KeptFrame, Page, compile};
+
+const PAGE: &str = "anim think for=spark\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\" } }";
+
+struct Fx {
+    page: Page,
+    rt: Runtime,
+    spark: NodeId,
+    think: StrId,
+}
+
+impl Fx {
+    fn new(src: &str) -> Fx {
+        let c = compile(src, &|_| None);
+        assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+        let page: Page = c.page;
+        let rt = Runtime::new(&page);
+        let spark: NodeId = page.find("spark").expect("the Image");
+        let think: StrId = page.intern_lookup("think");
+        Fx { page, rt, spark, think }
+    }
+
+    /// The picture a node's `source=` names in the file.
+    fn picture(&self, node: NodeId) -> ImageKey {
+        match self.page.prop(node, PropKey::Source) {
+            Some(Value::VImage(key)) => key,
+            other => panic!("no picture: {other:?}"),
+        }
+    }
+
+    /// One frame: the anims move by `dt`, and the look is made.
+    ///
+    /// Returns whether the page asks for another frame.
+    fn frame(&mut self, dt: f32) -> bool {
+        let is_moving: bool = self.rt.tick(&mut self.page, dt);
+        resolve_animated(&self.page, &mut self.rt);
+        is_moving | self.rt.is_moving()
+    }
+
+    /// What the Image's draw says of its picture, and the draw's tint.
+    fn look(&mut self) -> (PictureLook, Color_Straight_Srgb_4xU8_RGBA) {
+        let resolved = resolve_animated(&self.page, &mut self.rt);
+        let kept = KeptFrame::fresh(&self.page, resolved, RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+        let draws: Vec<Draw> = draw(&self.page, kept.frame());
+        let at: usize = draws.iter().position(|d| matches!(d, Draw::Image { .. })).expect("an Image draw");
+        let Draw::Image { tint, .. } = draws[at] else { unreachable!() };
+        // The look is the command right before its Image, when it has one.
+        let look: PictureLook = match at.checked_sub(1).map(|before| &draws[before]) {
+            Some(Draw::PictureLook { look }) => *look,
+            _ => PictureLook::AT_REST,
+        };
+        assert_eq!(draws.iter().filter(|d| matches!(d, Draw::PictureLook { .. })).count(), usize::from(look != PictureLook::AT_REST), "a look comes only with its Image: {draws:?}");
+        (look, tint)
+    }
+
+    fn time(&mut self) -> Option<f32> {
+        self.look().0.time.map(|seconds| seconds.0)
+    }
+
+    fn play(&mut self) {
+        self.rt.play_id(&self.page, self.think, Finish::Nothing);
+    }
+}
+
+fn near(a: Option<f32>, b: f32) -> bool {
+    a.is_some_and(|a| (a - b).abs() < 1e-4)
+}
+
+fn codes(src: &str) -> Vec<String> {
+    compile(src, &|_| None).diags.iter().map(|d| d.code.clone()).collect()
+}
+
+#[test]
+fn a_play_runs_the_pictures_clock_to_the_end_the_host_said() {
+    let mut fx = Fx::new(PAGE);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::At(Seconds(2.0)))].into_iter());
+    assert_eq!(fx.time(), None, "nothing plays: the picture is at rest");
+    fx.play();
+    assert!(fx.frame(0.5));
+    assert!(near(fx.time(), 0.5), "{:?}", fx.time());
+    assert!(fx.frame(1.0));
+    assert!(near(fx.time(), 1.5), "the clock is in the picture's own seconds: {:?}", fx.time());
+    fx.frame(1.0);
+    assert!(near(fx.time(), 2.0), "past the end the picture stays at its end: {:?}", fx.time());
+    assert_eq!(fx.rt.take_finished(), vec![fx.think]);
+    assert!(!fx.frame(0.1), "ended: no frame is asked for");
+    assert!(near(fx.time(), 2.0));
+}
+
+#[test]
+fn a_stop_that_restores_shows_the_picture_at_rest() {
+    let mut fx = Fx::new(PAGE);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::Never)].into_iter());
+    fx.play();
+    fx.frame(0.25);
+    assert!(near(fx.time(), 0.25));
+    fx.rt.stop_id(fx.think, true);
+    assert_eq!(fx.time(), None);
+    assert!(!fx.frame(0.1));
+}
+
+#[test]
+fn speed_and_repeat_are_the_headers() {
+    let mut fx = Fx::new("anim think for=spark, speed=2, repeat=forever\nView v { Image spark 40x40, source=\"res://spark.svg\" }");
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::At(Seconds(2.0)))].into_iter());
+    fx.play();
+    fx.frame(0.5);
+    assert!(near(fx.time(), 1.0), "twice as fast: {:?}", fx.time());
+    assert!(fx.frame(0.75), "a picture that ends starts again with `repeat=forever`");
+    assert!(near(fx.time(), 0.5), "{:?}", fx.time());
+}
+
+#[test]
+fn a_picture_that_loops_keeps_a_small_clock() {
+    let mut fx = Fx::new(PAGE);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::Loops { from: Seconds(0.5), every: Seconds(1.0) })].into_iter());
+    fx.play();
+    let mut clock: f32 = 0.0;
+    for _ in 0..100 {
+        assert!(fx.frame(0.25));
+        clock += 0.25;
+        let time: f32 = fx.time().expect("it plays");
+        assert!(time < 2.75, "the clock goes back by the loop: {time}");
+        assert!(((clock - time) % 1.0).abs() < 1e-4, "and only by whole loops: {time} at {clock}");
+    }
+}
+
+#[test]
+fn an_image_off_screen_asks_for_no_frame() {
+    let mut fx = Fx::new(PAGE);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    let panel: NodeId = fx.page.find("box").expect("the Panel");
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::Never)].into_iter());
+    fx.play();
+    assert!(fx.frame(0.25));
+    fx.rt.set_visible(&mut fx.page, panel, false);
+    // The frame that hides the Panel still moved the clock, before the
+    // look said the Panel is gone.
+    fx.frame(0.25);
+    assert!(!fx.frame(0.25), "the Panel around the Image is gone");
+    assert!(!fx.frame(0.25));
+    fx.rt.set_visible(&mut fx.page, panel, true);
+    assert!(fx.frame(0.25), "shown again: the frame that shows it asks for the next");
+    fx.frame(0.25);
+    assert!(near(fx.time(), 0.75), "the clock stood while the Image was gone: {:?}", fx.time());
+}
+
+#[test]
+fn a_play_waits_for_the_host_to_say_how_long_pictures_last() {
+    let mut fx = Fx::new(PAGE);
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    fx.play();
+    assert!(!fx.frame(0.25), "nobody said how long: the play waits and asks for nothing");
+    assert!(fx.rt.take_finished().is_empty());
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::At(Seconds(1.0)))].into_iter());
+    assert!(fx.frame(0.25));
+    assert!(near(fx.time(), 0.25));
+}
+
+#[test]
+fn another_picture_on_the_image_starts_its_motion_from_the_beginning() {
+    let mut fx = Fx::new("anim think for=spark\nView v { Image spark 40x40, source=\"res://spark.svg\"; Image other 40x40, source=\"res://other.svg\"; Image still 40x40, source=\"res://still.png\" }");
+    let spark_svg: ImageKey = fx.picture(fx.spark);
+    let other_svg: ImageKey = fx.picture(fx.page.find("other").expect("an Image"));
+    let still_png: ImageKey = fx.picture(fx.page.find("still").expect("an Image"));
+    fx.rt.set_picture_motion_ends([(spark_svg, MotionEnd::Never), (other_svg, MotionEnd::At(Seconds(3.0)))].into_iter());
+    fx.play();
+    fx.frame(0.5);
+    fx.frame(0.5);
+    assert!(near(fx.time(), 1.0));
+    fx.rt.set_prop(fx.spark, prop::SOURCE, other_svg);
+    fx.frame(0.25);
+    fx.frame(0.25);
+    assert!(near(fx.time(), 0.25), "the frame after the write starts the new picture: {:?}", fx.time());
+    fx.frame(3.0);
+    assert_eq!(fx.rt.take_finished(), vec![fx.think], "the new picture's end is the play's");
+    // A picture with no motion: a play of it ends at once.
+    fx.rt.set_prop(fx.spark, prop::SOURCE, still_png);
+    fx.frame(0.1);
+    fx.play();
+    fx.frame(0.1);
+    assert_eq!(fx.rt.take_finished(), vec![fx.think]);
+    assert!(!fx.frame(0.1));
+}
+
+#[test]
+fn code_shows_a_moment_of_a_picture() {
+    let mut fx = Fx::new(PAGE);
+    fx.rt.set_prop(fx.spark, prop::PICTURE_TIME, Seconds(1.25));
+    assert!(near(fx.time(), 1.25));
+    fx.rt.clear_prop(fx.spark, PropKey::PictureTime);
+    assert_eq!(fx.time(), None);
+}
+
+#[test]
+fn color_on_an_image_is_its_pictures_current_color() {
+    let mut fx = Fx::new("View v { Image spark 40x40, source=\"res://spark.svg\", color=#3366CC80, opacity=0.5 }");
+    let (look, tint) = fx.look();
+    assert_eq!(look.current_color, Some(Color_Straight_Srgb_4xU8_RGBA([0x33, 0x66, 0xCC, 255])), "the color, opaque");
+    assert_eq!(tint, Color_Straight_Srgb_4xU8_RGBA([0x33, 0x66, 0xCC, 0x40]), "the tint holds the color and both fades");
+    let mut plain = Fx::new("View v { Image spark 40x40, source=\"res://spark.svg\" }");
+    assert_eq!(plain.look().0, PictureLook::AT_REST);
+}
+
+#[test]
+fn what_an_anim_for_a_picture_refuses() {
+    let image: &str = "View v { Image spark 40x40, source=\"res://spark.svg\"; Panel box }";
+    assert_eq!(codes(&format!("anim think for=box\n{image}")), ["G4005"], "a Panel has no picture");
+    assert_eq!(codes(&format!("anim think for=nobody\n{image}")), ["G0060"]);
+    assert_eq!(codes(&format!("anim think for=spark {{ box.opacity to=0, duration=1 }}\n{image}")), ["G4005"], "lines of its own");
+    assert_eq!(codes(&format!("anim think for=spark, easing=cubic_out\n{image}")), ["G4005"], "the file holds its curves");
+    assert_eq!(codes(&format!("anim think for=spark, duration_each=2\n{image}")), ["G4005"]);
+    assert_eq!(codes(&format!("anim think for=spark\nanim both {{ play think\n then box.opacity to=0, duration=1 }}\n{image}")), ["G4005"], "a step in a chain");
+    assert_eq!(codes(&format!("anim think for=spark, speed=2, repeat=forever\n{image}")), Vec::<String>::new());
+}

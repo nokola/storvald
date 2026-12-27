@@ -397,6 +397,40 @@ pub fn prop_lane(word: &str) -> Option<(PropKey, bool)> {
     PropKey::from_word(w).map(|k| (k, alpha_only))
 }
 
+/// The channel word of the one track an `anim … for=` compiles to: the
+/// clock of its Image's picture (`PropKey::PictureTime`).
+///
+/// Needed apart from the words of `prop_lane` because no file writes this
+/// lane: the compiler writes it for the anim's header.
+pub const PICTURE_TIME_LANE: &str = "picture_time";
+
+/// How long a picture that never ends plays, as a track's length: longer
+/// than any program runs.
+const PICTURE_NEVER_ENDS_SECONDS: f32 = 1.0e9;
+
+/// The prop lane a compiled track's channel word names: what `prop_lane`
+/// reads, and the clock of a picture.
+pub fn track_lane(word: &str) -> Option<(PropKey, bool)> {
+    if word == PICTURE_TIME_LANE {
+        return Some((PropKey::PictureTime, false));
+    }
+    prop_lane(word)
+}
+
+/// The picture a player plays (`anim … for=`): which Image, which
+/// picture it showed when its clock started, and when the clock goes
+/// back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PictureClock {
+    pub node: NodeId,
+    /// The picture the clock was started for. Another one on the Image
+    /// starts the clock again (`Player::start_picture`).
+    pub source: ImageKey,
+    /// `(from, every)` of `outlines::MotionEnd::Loops`: past
+    /// `from + 2 * every`, the clock goes back by `every`.
+    loops: Option<(f32, f32)>,
+}
+
 /// Writes one prop-lane layer entry (find-or-push) — the prop analog of
 /// `Motion::set`.
 pub fn set_pval(vals: &mut Vec<(NodeId, PropKey, Value)>, node: NodeId, key: PropKey, v: Value) {
@@ -521,6 +555,14 @@ pub struct Player {
     /// Set by `stop`: the next `tick` reports the player done without
     /// writing (a stop is not a finish — `finish` does not run).
     pub stopped: bool,
+    /// The picture this player plays (`anim … for=`), if it plays one.
+    pub picture: Option<PictureClock>,
+    /// The Image of `picture` is not on screen: the clock stands, and
+    /// the player asks for no frame (`Runtime::tick`).
+    ///
+    /// Needed because most pictures that move never end: one on a page
+    /// part that is hidden would keep a whole program drawing.
+    pub is_picture_off_screen: bool,
 }
 
 impl Player {
@@ -566,7 +608,7 @@ impl Player {
             let easing = if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
             let word = page.str(t.channel);
             let Some(channels) = Channel::parse(word) else {
-                let Some((key, _)) = prop_lane(word) else { continue };
+                let Some((key, _)) = track_lane(word) else { continue };
                 let dv = |v: Value| crate::runtime::deref(page, variant, v).for_key(key);
                 let shown = get_pval(plive, t.node, key).unwrap_or(if key.is_color() && !word.ends_with(".a") { Value::VColor(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT) } else { Value::VNum(0.0).for_key(key) });
                 let base_held = pheld.iter().any(|h| h.0 == t.node && h.1 == key);
@@ -636,7 +678,40 @@ impl Player {
             }
         }
         let total = tracks.iter().map(Track::end).chain(ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
-        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: head.map(|h| h.repeat).unwrap_or(false), speed: head.map(|h| h.speed).unwrap_or(1.0).max(0.001), stopped: false }
+        let picture: Option<PictureClock> = ptracks.iter().find(|t| t.key == PropKey::PictureTime).map(|t| PictureClock { node: t.node, source: NO_IMAGE, loops: None });
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: head.map(|h| h.repeat).unwrap_or(false), speed: head.map(|h| h.speed).unwrap_or(1.0).max(0.001), stopped: false, picture, is_picture_off_screen: false }
+    }
+
+    /// Starts the clock of the picture this player plays at its
+    /// beginning, for the picture `source` whose motion lasts `end`
+    /// (`None`: a picture with no motion, which a play ends at once).
+    ///
+    /// Needed because how long a picture's motion lasts is in the
+    /// picture's file, which a page's compile never reads: a play learns
+    /// it here, and again when the Image shows another picture.
+    ///
+    /// Does nothing for a player of an anim that plays no picture.
+    pub fn start_picture(&mut self, source: ImageKey, end: Option<crate::outlines::MotionEnd>, pvals: &mut Vec<(NodeId, PropKey, Value)>) {
+        use crate::outlines::MotionEnd;
+        let Some(picture) = &mut self.picture else { return };
+        let (length, loops): (f32, Option<(f32, f32)>) = match end {
+            None => (0.0, None),
+            Some(MotionEnd::At(end)) => (end.0.max(0.0), None),
+            Some(MotionEnd::Loops { from, every }) => (PICTURE_NEVER_ENDS_SECONDS, Some((from.0, every.0))),
+            Some(MotionEnd::Never) => (PICTURE_NEVER_ENDS_SECONDS, None),
+        };
+        picture.source = source;
+        picture.loops = loops;
+        let node: NodeId = picture.node;
+        for track in self.ptracks.iter_mut().filter(|t| t.key == PropKey::PictureTime) {
+            track.to = Value::VNum(length);
+            track.duration = length;
+        }
+        self.elapsed = 0.0;
+        self.total = self.tracks.iter().map(Track::end).chain(self.ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
+        if self.owns_props.contains(&(node, PropKey::PictureTime)) {
+            set_pval(pvals, node, PropKey::PictureTime, Value::VNum(0.0));
+        }
     }
 
     pub fn length(&self) -> f32 {
@@ -701,6 +776,14 @@ impl Player {
         let base = self.ptracks.iter().find(|t| t.node == node && t.key == key).map(|t| (t.base, t.base_held));
         self.ptracks.retain(|t| !(t.node == node && t.key == key));
         self.owns_props.retain(|o| *o != (node, key));
+        // A picture's clock has no end of its own to keep: a player
+        // that gave its clock away would otherwise stay for as long as a
+        // picture that never ends.
+        if key == PropKey::PictureTime && self.picture.is_some_and(|picture| picture.node == node) {
+            self.picture = None;
+            self.is_picture_off_screen = false;
+            self.total = self.tracks.iter().map(Track::end).chain(self.ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
+        }
         base
     }
 
@@ -752,6 +835,10 @@ impl Player {
             let local = t - track.start;
             let value = if track.duration <= 0.0 {
                 track.to
+            } else if track.key == PropKey::PictureTime {
+                // A clock: the seconds themselves, not a share of the
+                // way to a number of years.
+                Value::VNum(local.min(track.duration))
             } else if track.autoreverse && local > track.duration {
                 let back = ((local - track.duration) / track.duration).min(1.0);
                 lerp_value(track.to, from, track.easing.apply(back))
@@ -790,6 +877,11 @@ impl Player {
             return false;
         }
         self.elapsed += dt * self.speed;
+        if let Some(PictureClock { loops: Some((from, every)), .. }) = self.picture
+            && self.elapsed >= from + 2.0 * every
+        {
+            self.elapsed -= every;
+        }
         let total = self.length();
         if self.repeat && total > 0.0 {
             let t = self.elapsed % total;

@@ -40,6 +40,7 @@
 use std::marker::PhantomData;
 
 pub use crate::draw::{Fit, GradientKind, Sampling};
+pub use crate::outlines::motion::Seconds;
 pub use crate::page::Visibility;
 use crate::page::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, NodeId, Page, PropKey, Value};
 use crate::runtime::Resolved;
@@ -156,6 +157,20 @@ impl PropValue for f32 {
     #[inline]
     fn from_value(value: Value, _page: &Page, _key: PropKey) -> Option<f32> {
         value.as_num()
+    }
+}
+
+/// A time on a picture's own clock (`PICTURE_TIME`): stored as a plain
+/// number of seconds.
+impl PropValue for Seconds {
+    #[inline]
+    fn into_value(self) -> Value {
+        Value::VNum(self.0)
+    }
+
+    #[inline]
+    fn from_value(value: Value, _page: &Page, _key: PropKey) -> Option<Seconds> {
+        value.as_num().map(Seconds)
     }
 }
 
@@ -682,6 +697,15 @@ keys! {
 /// Needed apart from `FROM` because the file's word `from=` holds a
 /// point of the box on a Gradient and an angle on an Arc.
 pub const ARC_FROM: Key<f32> = Key::new(PropKey::From);
+
+/// Where the motion of an Image's picture is, on the picture's own clock.
+/// Cleared (`Runtime::clear_prop`), the picture shows at rest.
+///
+/// Needed so code shows a moment of a picture: a slider that goes through
+/// a picture's motion, a picture stopped at its last moment.
+///
+/// An `anim … for=` that plays the Image writes over it while it plays.
+pub const PICTURE_TIME: Key<Seconds> = Key::new(PropKey::PictureTime);
 
 /// The color of a gradient's stop `n`, counted from 1 (`stop3.color`).
 #[inline]

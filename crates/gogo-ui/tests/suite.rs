@@ -95,6 +95,7 @@ mod page_block;
 mod parity_batch1;
 mod parity_batch2;
 mod parity_batch3;
+mod picture_anim;
 mod pictures_in_text;
 mod pivot;
 mod placement_and_code_writes;

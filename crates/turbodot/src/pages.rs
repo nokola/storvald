@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gogo_text::{EpxMeasure, TextEngine};
-use gogo_ui::outlines::Outlines;
+use gogo_ui::outlines::{MotionEnd, Outlines};
 use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{Refused, Reloader};
 use gogo_ui::{ArrangementId, Buttons, Color_Straight_Srgb_4xU8_RGBA, Draw, Event, EventList, ImageKey, Images, Input, KeptFrame, Key, Kind, Locale, MOUSE_ID, Mods, NodeId, NodeName, Orientation, Page, Phase, PropKey, RectEpx, Resolved, Runtime, ScreenClass, Touch, Value, boxes_at, hit, input_boxes, resolve, shows_itself};
@@ -411,6 +411,15 @@ pub struct UiAssets {
     pub text: RefCell<TextEngine>,
     /// Every picture the pages name or code shows.
     pub images: ImageTable,
+    /// How long the motion of each picture that moves lasts, from the
+    /// start of its outlines (`Outlines::motion_end_of`): what every
+    /// page's runtime plays an `anim … for=` by.
+    picture_motion_ends: Vec<(ImageKey, MotionEnd)>,
+    /// Goes up each time `picture_motion_ends` is made again. A page
+    /// that last saw another number takes the list
+    /// (`PageUi::picture_motion_ends_seen`). Starts at 1: a page starts
+    /// at 0, with no list.
+    picture_motion_ends_version: u32,
     /// The pictures texts name by address (Markdown's `![words](address)`):
     /// found for layout, loaded on a thread.
     pub(crate) text_pictures: crate::text_pictures::TextPictures,
@@ -433,6 +442,18 @@ pub struct UiAssets {
     /// Program's ad service, which layout asks for a banner's size.
     #[cfg(feature = "ads")]
     pub(crate) ads: crate::ads::Ads,
+}
+
+/// How long the motion of each picture of `images` that moves lasts.
+///
+/// Needed because a page's runtime plays a picture (`anim … for=`) for
+/// as long as the picture's file says, and only the first bytes of each
+/// file are read for it here, not its shapes.
+fn motion_ends(images: &ImageTable) -> Vec<(ImageKey, MotionEnd)> {
+    images
+        .outlines()
+        .filter_map(|(key, file)| Some((key, Outlines::motion_end_of(file).ok()??)))
+        .collect()
 }
 
 /// A picture file's bytes as the text engine keeps outlines: neither is
@@ -468,9 +489,12 @@ impl UiAssets {
         for (key, file) in images.outlines() {
             text.set_outlines(key, outlines_bytes(file));
         }
+        let picture_motion_ends: Vec<(ImageKey, MotionEnd)> = motion_ends(&images);
         UiAssets {
             text: RefCell::new(text),
             images,
+            picture_motion_ends,
+            picture_motion_ends_version: 1,
             text_pictures: crate::text_pictures::TextPictures::default(),
             locale: None,
             layout_news: std::cell::Cell::new(0),
@@ -489,7 +513,21 @@ impl UiAssets {
             let bytes: gogo_text::OutlinesBytes = outlines_bytes(file);
             self.text.get_mut().set_outlines(key, bytes);
         }
+        if is_new {
+            self.note_picture_files_changed();
+        }
         key
+    }
+
+    /// Reads again how long each picture's motion lasts, after a picture
+    /// file came or changed. Every page takes the new list at its next
+    /// frame, and the pictures that play start again.
+    pub(crate) fn note_picture_files_changed(&mut self) {
+        let ends: Vec<(ImageKey, MotionEnd)> = motion_ends(&self.images);
+        if ends != self.picture_motion_ends {
+            self.picture_motion_ends = ends;
+            self.picture_motion_ends_version += 1;
+        }
     }
 
     /// Takes what layouts since the last call left a frame to do:
@@ -974,6 +1012,9 @@ pub struct PageUi {
     /// `written_releasable` of the layout being made, swapped in at its
     /// end: kept, so a layout allocates nothing.
     written_releasable_next: Vec<ImageKey>,
+    /// `UiAssets::picture_motion_ends_version` of the list this page's
+    /// runtime has; 0 before it has any.
+    picture_motion_ends_seen: u32,
     /// Textures page's code handed over (`set_picture_texture`), one per
     /// Surface.
     #[cfg(feature = "gpu")]
@@ -1082,6 +1123,7 @@ impl PageUi {
             has_own_theme_variant: false,
             written_releasable: Vec::new(),
             written_releasable_next: Vec::new(),
+            picture_motion_ends_seen: 0,
             #[cfg(feature = "gpu")]
             picture_textures: Vec::new(),
             #[cfg(feature = "gpu")]
@@ -1202,6 +1244,12 @@ impl PageUi {
     /// Returns true while something still moves.
     pub fn frame(&mut self, dt: f32, size: WholeSizePx, px_per_epx: PxPerEpx, platform: &PagePlatform, assets: &UiAssets) -> bool {
         platform.apply(&self.page, &mut self.runtime);
+        // Before the anims move: a play of a picture runs for as long as
+        // the picture's file says.
+        if self.picture_motion_ends_seen != assets.picture_motion_ends_version {
+            self.picture_motion_ends_seen = assets.picture_motion_ends_version;
+            self.runtime.set_picture_motion_ends(assets.picture_motion_ends.iter().copied());
+        }
         let mut is_moving: bool = self.runtime.tick(&mut self.page, dt);
         if self.kept.is_laid_out() {
             is_moving |= self.input.tick(&self.page, &mut self.runtime, self.kept.frame(), dt);

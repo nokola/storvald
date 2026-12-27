@@ -418,7 +418,16 @@ impl CpuRenderer {
                     let r: [f32; 4] = area_px_box(rect, scale);
                     let Some(size) = text.outlines_size(*image) else { continue };
                     let (whole, shown) = fit.place(r, size);
-                    let Some(glyph) = text.outline_quad(*image, whole) else { continue };
+                    // At rest: a picture at a time has pixels of its
+                    // own, as a big letter has, and this frame draws
+                    // none of those. A picture that plays shows its
+                    // motion from the first frame the GPU draws.
+                    let look: gogo_ui::PictureLook = match i.checked_sub(2).map(|before| &draws[before]) {
+                        Some(Draw::PictureLook { look }) => *look,
+                        _ => gogo_ui::PictureLook::AT_REST,
+                    };
+                    let at_rest = gogo_ui::PictureLook { time: None, ..look };
+                    let Some(glyph) = text.outline_quad(*image, whole, at_rest) else { continue };
                     if glyph.big_glyph.is_some() {
                         self.facts.not_drawn.big_letters += 1;
                         continue;
@@ -427,7 +436,10 @@ impl CpuRenderer {
                     let quad: GlyphQuad = GlyphQuad { x: Px(x.round()), y: Px(y.round()), w: Px(w.round()), h: Px(h.round()), uv, ..glyph };
                     let clip: [i32; 4] = self.clip();
                     self.waiting_boxes.push([i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
-                    self.add_letter(quad, tint.0, clip, true);
+                    // A picture with a color of its own drew that color
+                    // into its pixels: only the fade is left to apply.
+                    let fade: [u8; 4] = if look.current_color.is_some() { [255, 255, 255, tint.0[3]] } else { tint.0 };
+                    self.add_letter(quad, fade, clip, true);
                 }
                 Draw::Image { .. } => self.facts.not_drawn.pictures += 1,
                 Draw::Mark { rect, mark, color, thickness } => {
@@ -440,7 +452,7 @@ impl CpuRenderer {
                 Draw::Caret { .. } | Draw::Selection { .. } | Draw::SelHandles { .. } => self.facts.not_drawn.carets_and_selections += 1,
                 Draw::Surface { .. } | Draw::GpuSurface { .. } => self.facts.not_drawn.surfaces += 1,
                 // Handled before this match.
-                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::SwingPush { .. } | Draw::SwingPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
+                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::SwingPush { .. } | Draw::SwingPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
             }
         }
         // A list that ends inside a clip must not clip the next page.

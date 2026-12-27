@@ -2206,6 +2206,13 @@ The rules, per axis:
   filter, text or a picture inside is refused with an `A` code
   (`docs/asset-errors.md`); `svg = "picture"` in an `assets.toml` keeps
   it as pixels made at the build instead ([assets.md](assets.md)).
+- `color=` is what the SVG's `currentColor` shapes show, so one icon
+  file takes any color, a palette word included. Shapes with a color of
+  their own keep it. With no `color=` they are black. On a picture of
+  pixels (a PNG) `color=` multiplies every pixel. The color's alpha
+  fades the whole picture, as `opacity=` does.
+- An SVG that moves shows at rest until an anim plays it:
+  `anim think for=spark` (see Animations).
 - `source=` also takes an **atlas slice** — `animals[12]`, `toolbar.play`,
   `bubble` (see Directives → Atlases). A slice lays out, fits and
   `loading=lazy`-decodes as its own picture would; the file behind it
@@ -4790,6 +4797,32 @@ anim appear duration_each=0.2 {                  // each: who / when / what
   by NAME (a `then`-chain can't make it read as the anim's total), plus
   `easing=` and `autoreverse=`. Plain `duration=` on any header refuses,
   teaching `duration_each=`.
+- **`anim <name> for=<Image>`** plays the motion in the Image's picture:
+  an SVG's CSS `@keyframes`
+  ([assets.md](assets.md#an-svg-that-moves)). No body; the header takes
+  `repeat=forever` and `speed=` alone (G4005).
+
+  ```gogo
+  anim think for=spark
+  View page {
+      Image spark 48x48, source="res://assets/spark.svg", color=#D97757, on:show=play(think)
+  }
+  ```
+
+  - It plays as long as the file says: to its last animation's end, or
+    until stopped when one is `infinite`. `repeat=forever` starts a
+    picture that ends again.
+  - Not played, or stopped with `restore`, the picture shows at rest: as
+    the SVG draws with no animation.
+  - Another `source=` on the Image while it plays starts that picture
+    from its beginning. A picture with no motion ends the play at once
+    (`take_finished` names the anim).
+  - While the Image is not visible, the clock stands and no frame is
+    asked for.
+  - It can't be a `play` step of another anim.
+  - From code, `prop::PICTURE_TIME` shows one moment:
+    `rt.set_prop(spark, prop::PICTURE_TIME, Seconds(1.5))`; cleared, the
+    picture is at rest again. A playing anim writes over it.
 - **`after=<group>`** goes on a `group` line only (on a property line it
   is a build error, G0062) and starts that group when the named group's
   chain completes —
