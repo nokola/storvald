@@ -77,10 +77,10 @@ sub-line.
 
 ## Built so far (2026-12-26)
 
-Checked by `python scripts/test-all.py` on a PC. FanRust pins the block and
-its slots (`525c69a`, FanRust D357): on a phone a slide costs what it did.
-The turn words and the effects (PT8, PT7) are not pinned there yet, and no
-turn was seen on a phone.
+Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
+(`6acbf4f`, FanRust D358) and writes none of the new words: on a phone a
+slide costs what it did. No turn, no fade and no flight was seen on a
+phone, or on a screen: the checks read numbers and draw lists.
 
 | id | Built | The check that goes red without it |
 |---|---|---|
@@ -752,6 +752,16 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   `leave_and_come_back` -2.9 %, `compile_controls_page` -1.9 %. The job
   was red before this change too (`e19992e`, `f5a862f`). USER SEES:
   nothing measured on a phone moved (FanRust D357).
+  - 2026-12-26, at `6acbf4f` against `525c69a` (the turn, less motion and
+    the flight): `slide_frame` +1.1 % (33 instructions), `leave_and_come_back`
+    +1.0 %, `open_controls_page` +0.8 %, `still_frame` +0.4 % (9
+    instructions), `text_change` +0.3 %, `slider_drag_step` +0.2 %,
+    `compile_controls_page` +0.2 %; down: `color_code` -0.4 %,
+    `open_list_page_again` -0.3 %. Not looked into function by function.
+    Likely each frame's new questions: whether the program plays anims
+    (`Runtime::tick`), whether a flight is over, whether two pages are
+    paired (`Program::frame`). On the phone a slide costs what it did
+    (FanRust D358).
 - <span style='color:red'>TODO</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one
