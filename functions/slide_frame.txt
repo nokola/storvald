@@ -1,13 +1,13 @@
-# `slide_frame` at commit 86d0c29ffe788df5c2b61a7750feb59dddf295f5: instructions by function, 3043 in all.
+# `slide_frame` at commit 0e3820101f83942392a906261d945dea7900b4f1: instructions by function, 3059 in all.
 # A function's own code only: what it calls is counted at the called function.
-412 <gogo_ui::runtime::Runtime>::tick
+411 <gogo_ui::runtime::Runtime>::tick
 394 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 219 <gogo_ui::input::Input>::tell_kept
 204 <gogo_ui::input::Input>::tick
 174 <gogo_ui::runtime::Runtime>::is_hook_playing_by_id
 170 <turbodot::pages::PageUi>::frame
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-118 <gogo_ui::anim::Player>::apply_at
+129 <gogo_ui::anim::Player>::apply_at
 98 <gogo_ui::runtime::Runtime>::root_pose
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
@@ -18,9 +18,9 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 52 <gogo_ui::runtime::Runtime>::is_moving
+50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::runtime::Runtime>::set_screen
-44 <gogo_ui::anim::Easing>::apply
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
 42 <turbodot::pages::PageUi>::root_pose

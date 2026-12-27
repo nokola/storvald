@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit 86d0c29ffe788df5c2b61a7750feb59dddf295f5: instructions by function, 7256401 in all.
+# `field_letter_typed` at commit 0e3820101f83942392a906261d945dea7900b4f1: instructions by function, 7256407 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -96,7 +96,7 @@
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3595 __memcmp_avx2_movbe
+3602 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -163,7 +163,7 @@
 1344 <parley::resolve::ResolveContext>::resolve_variations
 1344 <read_fonts::model::font::Font>::style_metrics
 1344 core::ptr::drop_glue::<parley::style::TextStyle<()>>
-1335 gogo_ui::runtime::resolve_into
+1334 gogo_ui::runtime::resolve_into
 1302 <harfrust::buffer::Buffer>::new
 1260 <parley_engine::analysis::Analysis>::itemize
 1260 core::ptr::drop_glue::<core::option::Option<icu_segmenter::complex::ComplexPayload>>
@@ -387,7 +387,7 @@
 5 alloc_perturb
 4 gogo_edit::letters::snap
 3 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::pictures_serial
-2 0x0000000005214680
+2 0x0000000005216680
 2 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::needs_frames
 2 <turbodot::pages::PageMeasure as gogo_ui::layout::TextMeasure>::identity
 1 <turbodot::page::Plain<storvald_perf::pages::DockPage, storvald_perf::ui::dock_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::frame

@@ -1,7 +1,7 @@
-# `start_program` at commit 86d0c29ffe788df5c2b61a7750feb59dddf295f5: instructions by function, 813244 in all.
+# `start_program` at commit 0e3820101f83942392a906261d945dea7900b4f1: instructions by function, 813291 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-107538 __memcpy_avx_unaligned_erms
+107586 __memcpy_avx_unaligned_erms
 28323 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -44,7 +44,7 @@
 3037 gogo_text::parley_parts::place_line::<()>
 3016 fontique::collection::query::load_bucket
 2945 harfrust::ot::lookup::build::build_lookup_at
-2901 gogo_ui::runtime::resolve_into
+2900 gogo_ui::runtime::resolve_into
 2865 harfrust::ot::layout::substitute_start_with_digest
 2772 <harfrust::buffer::Buffer>::push
 2472 harfrust::normalize::normalize
@@ -530,7 +530,7 @@
 35 <read_fonts::model::font::tables::Tables>::gsub_data
 35 <read_fonts::tables::gsub::MultipleSubstFormat1>::sequence_offsets_byte_range
 35 <turbodot::pages::PageStack>::next_selects
-34 0x0000000005214680
+34 0x0000000005216680
 34 <swash::metrics::GlyphMetrics>::advance_width
 34 alloc::rcs::arc::arcinner_layout_for_value_layout
 34 core::ptr::drop_glue::<gogo_ui::tree::PlacedTree>
