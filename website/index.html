@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Storvald — free, open source editor for building apps with AI</title>
-<meta name="description" content="Storvald is a free, open source editor for building Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
+<meta name="description" content="Storvald is a free, open source editor for building fast, native Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://storvald.dev/">
 <meta property="og:title" content="Storvald — free, open source editor for building apps with AI">
-<meta property="og:description" content="Storvald is a free, open source editor for building Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
+<meta property="og:description" content="Storvald is a free, open source editor for building fast, native Android and Windows apps with AI. Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.">
 <meta property="og:image" content="https://storvald.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -48,8 +48,9 @@ h3{font-size:clamp(23px,2.5vw,30px);line-height:1.15;letter-spacing:-.02em;font-
 <nav><a class="brand" href="#top"><svg aria-hidden="true"><use href="#star"/></svg>Storvald</a><a href="https://storvald.dev/blog/">Blog</a><a href="https://github.com/nokola/storvald">GitHub</a></nav>
 <div class="top" id="top">
 <div><h1>Make the app you keep talking about</h1>
-<p class="what">Storvald is a free, open source editor for building Android and Windows apps with AI.</p>
-<p class="lead">Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.</p></div>
+<p class="what">Storvald is a free, open source editor for building fast, native Android and Windows apps with AI.</p>
+<p class="lead">Unlike legacy code editors, it keeps track of your decisions and todos, even when there are hundreds. So you don’t have to re-explain to AI, or wonder what you forgot.</p>
+<p class="lead">Build in Rust and see your changes while the app runs. Web, Godot and other projects work too.</p></div>
 <div class="get"><a class="cta" href="https://github.com/nokola/storvald/releases/download/stable/storvald-windows-x64.zip">Download for Windows</a>
 <p>Have your first app running in minutes.</p>
 <p>Early release. Needs Claude.</p></div>
@@ -89,6 +90,7 @@ dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a6
 .why{padding-block:clamp(56px,8vw,112px);display:grid;gap:clamp(64px,9vw,120px)}
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px 64px;align-items:center}
 .row p{color:var(--soft);margin-top:12px;max-width:30em}
+.row h3+.sub{color:var(--sky);font-weight:600;margin-top:6px}
 .row img{width:100%;border:1px solid var(--line);border-radius:8px}
 .row.flip{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.row.flip>div{order:2}
 .row.flip img{max-width:460px}
@@ -107,7 +109,7 @@ dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a6
 <small>Shortened from a real Storvald session</small></div></div>
 <div class="row flip"><div><h3>Your decisions survive compaction</h3><p>When a chat gets too long, AI shrinks it to a summary, and details get lost. AI’s built-in memory files are limited in size too, and can lose what you meant over time.</p><p>Storvald keeps your decisions and todos in your project, one file per topic, so there’s room for all of them and AI opens only what it needs. The five files here hold 200 of them.</p></div>
 <img src="img/storvald-todos.jpg" width="835" height="752" alt="Storvald’s todo files, each showing how much is done and what is left"></div>
-<div class="row"><div><h3>Change your app while it’s running</h3><p>Your app runs right next to the chat, and most changes show up without a restart. If the new code has a mistake, the app keeps running on the old code.</p></div>
+<div class="row"><div><h3>Change your app while it’s running</h3><p class="sub">Even in Rust</p><p>Rust makes fast apps, but you usually wait for a build after each change, then click your way back to where you were.</p><p>In Storvald, your app runs right next to the chat. Most changes show up in a fraction of a second, and you stay on the same page. If the new code has a mistake, the app keeps running on the old code.</p></div>
 <img src="img/storvald-live.jpg" width="817" height="470" alt="An app running live inside Storvald with hot reload on, and a note that changes will show in a moment"></div>
 </section>
 
@@ -125,7 +127,7 @@ dt{font-weight:700;font-size:21px;letter-spacing:-.02em}dd{margin:0;color:#454a6
 </style>
 <section class="craft"><div class="wrap">
 <div><h2>Not a vibe-coding tool</h2><p>You’ll still have to think things through, argue with the AI and change your mind. Getting the details right can take hours, or days, like any craft. End up with an app you and others love using.</p></div>
-<div><h2>What’s in the box</h2><p><strong>TurboDot</strong> is the engine that runs your app. <strong>Gogo</strong> is a simple language for describing its screens. Write the rest in <strong>Rust</strong>.</p><p>Other projects are welcome too. These three get the most help today.</p></div>
+<div><h2>Fast native apps, built in Rust</h2><p><strong>TurboDot</strong> is the engine that runs your app. <strong>Gogo</strong> is a simple language for describing its screens. Write the rest in <strong>Rust</strong>. Your finished app is real machine code, with no browser inside.</p><p>Prefer something else? Start a project with HTML and JavaScript, Svelte, Godot or Unreal. Hot reload is for Rust apps today.</p></div>
 </div></section>
 <section class="last wrap" id="get"><svg aria-hidden="true"><use href="#star"/></svg>
 <h2>Get Storvald</h2><p>One portable file for Windows. Free and open source.</p>
