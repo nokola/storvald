@@ -1,10 +1,10 @@
-# `open_controls_page` at commit 50aa14c93d74d718876e4b403e93d76d8e368be0: instructions by function, 141874 in all.
+# `open_controls_page` at commit 75b249aa1e6a2f90eb0e007155c9e2f3baf9a857: instructions by function, 142201 in all.
 # A function's own code only: what it calls is counted at the called function.
-70177 __memcpy_avx_unaligned_erms
+70345 __memcpy_avx_unaligned_erms
 7456 <alloc::vec::Vec<bool> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<bool, core::iter::adapters::map::Map<core::ops::range::Range<usize>, gogo_ui::runtime::static_nodes::{closure#0}>>>::from_iter
-5683 _int_malloc
+5663 _int_malloc
+5247 <gogo_ui::runtime::Runtime>::new
 5206 <alloc::vec::Vec<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>> as alloc::vec::spec_extend::SpecExtend<turbodot::page::NameUse<storvald_perf::ui::controls_page::Handler>, core::iter::adapters::map::Map<core::slice::iter::Iter<alloc::borrow::Cow<str>>, <turbodot::page::HandlerTable<storvald_perf::ui::controls_page::Handler>>::read::{closure#0}>>>::spec_extend
-5013 <gogo_ui::runtime::Runtime>::new
 4454 <gogo_ui::page::Page>::kind_default::{closure#0}
 3533 __memset_avx2_unaligned_erms
 3531 <gogo_ui::runtime::Watchers>::extend
@@ -23,17 +23,17 @@
 686 <gogo_ui::runtime::Runtime>::play_entrances
 668 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 616 <gogo_ui::runtime::Resolved>::gone_by_id
-590 __memcmp_avx2_movbe
-589 <gogo_ui::input::Input>::touch_press
 581 gogo_ui::draw::drawn_rect
+580 <gogo_ui::input::Input>::touch_press
 576 gogo_ui::draw::is_drawn_at
+550 __memcmp_avx2_movbe
 507 gogo_ui::draw::moved_rects
-491 gogo_ui::anim::add_motion_tracks
+503 gogo_ui::anim::add_motion_tracks
 468 gogo_ui::draw::clips
 458 <gogo_ui::input::Input>::tell_kept
 384 gogo_ui::draw::hit_walk::<false, false>
 380 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
-363 <gogo_ui::input::Input>::touch
+362 <gogo_ui::input::Input>::touch
 336 <alloc::raw_vec::RawVec<char>>::grow_one
 334 <turbodot::program::Program<storvald_perf::AppState>>::make
 318 gogo_ui::draw::hit_under_splitters
@@ -44,7 +44,7 @@
 231 <turbodot::pages::PageStack>::get
 231 <turbodot::pages::PageUi>::new
 214 <turbodot::program::Program<storvald_perf::AppState>>::call::<(), for<'a, 'b, 'c> fn(&'a mut dyn turbodot::page::PageObject<storvald_perf::AppState> + 'a, &'b mut turbodot::page::Host<'c, storvald_perf::AppState>)>
-199 <gogo_ui::input::Input>::grant
+200 <gogo_ui::input::Input>::grant
 191 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 188 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 180 gogo_ui::draw::shows_a_part
@@ -64,14 +64,14 @@
 106 <turbodot::program::Program<storvald_perf::AppState>>::start_way
 106 gogo_ui::input::bar_at
 100 <turbodot::pages::PageStack>::order_top
+99 gogo_ui::draw::hit_reaching
 98 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(gogo_ui::page::NodeId, gogo_ui::page::PropKey, bool), core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::AnimTrack>, <gogo_ui::runtime::Runtime>::start_player::{closure#0}>, <gogo_ui::runtime::Runtime>::start_player::{closure#1}>>>::from_iter
 94 <gogo_ui::anim::Channel>::parse
 93 <turbodot::program::Program<storvald_perf::AppState>>::open
-93 gogo_ui::draw::hit_reaching
 88 <turbodot::pages::PageStack>::one_and_other_slots
 87 <turbodot::program::Program<storvald_perf::AppState>>::tap::<gogo_ui::page::NodeId>
+85 <gogo_ui::input::Input>::push_event
 85 <turbodot::page::Plain<storvald_perf::pages::FirstPage, storvald_perf::ui::first_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::handle
-80 <gogo_ui::input::Input>::push_event
 73 <gogo_ui::runtime::Runtime>::live_motion
 73 realloc
 72 <gogo_ui::input::Input>::follow_runtime
@@ -90,8 +90,8 @@
 50 <gogo_ui::runtime::Runtime>::page_shared_fly
 48 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 48 __cxa_thread_atexit_impl
+47 <gogo_ui::input::Input>::raise_double_click
 47 __rustc::__rust_no_alloc_shim_is_unstable_v2
-45 <gogo_ui::input::Input>::raise_double_click
 45 <turbodot::program::Program<storvald_perf::AppState>>::start_enter
 42 <gogo_ui::input::Input>::take_bar
 42 <turbodot::page::Nav<storvald_perf::AppState>>::go::<storvald_perf::pages::ControlsPage, turbodot::page::AsPage>
@@ -110,7 +110,6 @@
 30 <gogo_ui::page::Page>::names_no_handler
 30 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 29 <turbodot::program::Program<storvald_perf::AppState>>::drop_focus_with_children
-28 <gogo_ui::input::Input>::release
 28 <gogo_ui::input::Input>::start_autorepeat
 28 pthread_mutex_unlock@@GLIBC_2.2.5
 27 calloc
@@ -126,9 +125,9 @@
 24 <alloc::raw_vec::RawVec<turbodot::page::KeptOffScreen>>::grow_one
 24 <alloc::raw_vec::RawVec<turbodot::page::Request<storvald_perf::AppState>>>::grow_one
 24 <alloc::vec::into_iter::IntoIter<(turbodot::pages::PageId, gogo_ui::input::EventList)> as core::ops::drop::Drop>::drop
+24 <gogo_ui::input::Input>::release
 24 _int_free_maybe_trim
 24 turbodot::page::open_run_url::<storvald_perf::AppState>
-23 <gogo_ui::input::Input>::tell_dock_use
 23 <gogo_ui::runtime::Runtime>::rest_page_slots
 21 <gogo_ui::runtime::Runtime>::note_dock_use
 20 <gogo_ui::input::Input>::blur
@@ -149,14 +148,13 @@
 4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::plays_entrances
 4 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::title_bar
 4 __rustc::__rust_dealloc
-4 gogo_ui::input::menu::is_in_open_menu
 3 <<turbodot::program::Program<storvald_perf::AppState>>::put_asleep::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <<turbodot::program::Program<storvald_perf::AppState>>::tell_box_shown::{closure#0} as core::ops::function::FnOnce<(&mut dyn turbodot::page::PageObject<storvald_perf::AppState>, &mut turbodot::page::Host<storvald_perf::AppState>)>>::call_once
 3 <turbodot::device_facts::FixedDeviceFacts as turbodot::device_facts::DeviceFacts>::double_click_time
 3 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::new_signals_to_hear
-2 0x000000000524a430
-2 0x000000000524a4c0
-2 0x000000000524a680
+2 0x0000000005247430
+2 0x00000000052474c0
+2 0x0000000005247680
 2 <turbodot::page::Plain<storvald_perf::pages::ControlsPage, storvald_perf::ui::controls_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::open_page
 2 <turbodot::page::Plain<storvald_perf::pages::ListPage, storvald_perf::ui::list_page::Handler> as turbodot::page::PageObject<storvald_perf::AppState>>::left
 2 gogo_ui::draw::hit
