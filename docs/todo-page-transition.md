@@ -75,10 +75,10 @@ sub-line.
 | PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:lightgreen'>DONE</span> 2026-12-27: a slot plays its `opacity` lines alone |
 | PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
 
-## Built so far (2026-12-26)
+## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`6acbf4f`, FanRust D358) and writes none of the new words: on a phone a
+(`d463371`, FanRust D359) and writes none of the new words: on a phone a
 slide costs what it did. No turn, no fade and no flight was seen on a
 phone, or on a screen: the checks read numbers and draw lists.
 
@@ -811,7 +811,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (`Runtime::tick`), whether a flight is over, whether two pages are
     paired (`Program::frame`). On the phone a slide costs what it did
     (FanRust D358).
-- <span style='color:red'>TODO</span> **PT27: `zipper` and `domino`.** The
+  - 2026-12-27, at `d463371` against `f0f0b31` (PT13's box, PT22, PT24,
+    PT27, PT30): up `color_code` +0.8 %, `many_carets_down` +0.2 %,
+    `open_code_page` +0.2 %; every other count within 0.15 %, the
+    frame of a slide and the still frame among them. Not looked into.
+    The three color a code page's words; on that road this change adds
+    one arm to `WordInLine::find`. On the phone a start and a slide
+    cost what they did (FanRust D359).
+- <span style='color:lightgreen'>DONE</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one
   `pivot_page=` and no word for "every other item" or for an item's own
@@ -874,7 +881,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   (`PagePose` has no turn): its draw list is walked each frame. FanRust
   uses neither today.
 
-- <span style='color:red'>TODO</span> **PT30: what a page plays with page
+- <span style='color:lightgreen'>DONE</span> **PT30: what a page plays with page
   transitions off.** PT10 says "plays its `opacity` lanes alone", and the
   user's word was "cross-fade". Built (Claude's call): a fixed fade.
   A page that names a `page_transition` fades in at `forward_enter` and
