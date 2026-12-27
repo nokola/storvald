@@ -1,21 +1,21 @@
-# `first_frame_of_list_page_again` at commit e19992eedf8575e8cfb2f7bc3190fd2df2c83711: instructions by function, 8352371 in all.
+# `first_frame_of_list_page_again` at commit f5a862f3fbd9323186eaf74c17056e580070d4d7: instructions by function, 8347622 in all.
 # A function's own code only: what it calls is counted at the called function.
 1483471 <gogo_ui::page::Page>::kind_default::{closure#0}
 1232915 <gogo_ui::runtime::Resolved>::override_of_by_id
 1016423 <gogo_ui::page::Page>::prop_by_id
 894444 <gogo_ui::runtime::Resolved>::prop_as_written
-706326 gogo_ui::draw::walk'2
+705719 gogo_ui::draw::walk'2
 272673 <gogo_ui::runtime::Resolved>::written_from
 236945 __memcpy_avx_unaligned_erms
 182261 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 176866 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 163307 gogo_ui::runtime::resolve_into
 131283 <gogo_ui::layout::Lay>::size_at_flag'2
-111503 <gogo_ui::layout::Lay>::place_stack'2
+111001 <gogo_ui::layout::Lay>::place_stack'2
 109789 <gogo_ui::runtime::Resolved>::gone_by_id
 83110 _int_malloc
-82228 <gogo_ui::layout::Lay>::stack_min'2
-81999 <gogo_ui::layout::Lay>::stack_min
+80410 <gogo_ui::layout::Lay>::stack_min'2
+80199 <gogo_ui::layout::Lay>::stack_min
 77004 <gogo_ui::layout::Lay>::inner_inset
 69513 <gogo_ui::runtime::Resolved>::kind_default_of
 63973 <gogo_ui::layout::Lay>::content_min'2
@@ -85,7 +85,7 @@
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 2760 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 2376 _int_free_maybe_trim
-1720 gogo_ui::draw::walk
+1719 gogo_ui::draw::walk
 1683 _int_free_chunk
 1632 <gogo_ui::draw::DrawCache>::emit
 1585 gogo_ui::runtime::settle_seats
@@ -93,7 +93,7 @@
 1485 __rustc::__rust_alloc
 1284 <turbodot::pages::PageUi>::relayout
 1046 <alloc::vec::Vec<gogo_ui::page::NodeId> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<gogo_ui::page::NodeId, core::iter::adapters::map::Map<core::slice::iter::Iter<u32>, gogo_ui::runtime::resolve_into::{closure#9}>>>::from_iter
-743 <gogo_ui::layout::Lay>::place_stack
+732 <gogo_ui::layout::Lay>::place_stack
 720 <alloc::raw_vec::RawVec<char>>::grow_one
 520 __rustc::__rust_realloc
 495 __rustc::__rust_no_alloc_shim_is_unstable_v2
@@ -104,7 +104,7 @@
 384 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::anim::Motion>>::grow_one
 384 <alloc::raw_vec::RawVec<gogo_ui::page::Placement>>::grow_one
-338 <gogo_ui::draw::DrawCache>::patch
+340 <gogo_ui::draw::DrawCache>::patch
 336 <alloc::raw_vec::RawVec<bool>>::grow_one
 254 <gogo_ui::runtime::Runtime>::resolve_retained
 244 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
@@ -121,7 +121,7 @@
 170 <gogo_ui::tree::PlacedTree as core::clone::Clone>::clone_from
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 168 <alloc::raw_vec::RawVec<gogo_ui::page::When>>::grow_one
-166 0x000000000521b680
+166 0x0000000005218680
 166 gogo_ui::runtime::kind_visual_default
 157 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 153 <gogo_ui::runtime::Runtime>::compose_motion
@@ -134,8 +134,8 @@
 129 <gogo_ui::anim::Player>::apply_at
 128 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 127 <gogo_ui::runtime::Runtime>::glide_in_place
-118 <gogo_ui::layout::LookCopy>::diff
 115 <gogo_ui::draw::DrawCache>::run
+114 <gogo_ui::layout::LookCopy>::diff
 111 <gogo_ui::input::Input>::tell_kept
 111 __memcmp_avx2_movbe
 107 <gogo_ui::frame::KeptFrame>::frame_retained
@@ -155,8 +155,8 @@
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 61 gogo_ui::runtime::find_rule
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
-58 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 52 <gogo_ui::runtime::Runtime>::is_moving
+50 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 50 <gogo_ui::anim::Easing>::apply
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 48 <alloc::raw_vec::RawVec<gogo_ui::atlas::Json>>::grow_one
