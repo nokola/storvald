@@ -289,11 +289,49 @@ struct Batch {
     gpu_surface: Option<u32>,
 }
 
-/// What draws a `draw=gpu` Surface's own pictures into a pass, at its
-/// place: the code's draw, which `render_with` calls at the Surface's
-/// turn, and `render_surface_pictures` for a Surface shown by its
-/// picture.
-pub type GpuDraw<'d> = dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>) + 'd;
+/// What draws a `draw=gpu` Surface's own pictures, at its place: the
+/// code's draw, which `render_with` calls at the Surface's turn, and
+/// `render_surface_pictures` for a Surface shown by its picture. The
+/// code asks the target for its pass when it has something to draw
+/// (`SurfaceTarget::pass`).
+pub type GpuDraw<'d> = dyn FnMut(&SurfacePlace, &mut SurfaceTarget<'_, '_>) + 'd;
+
+/// Where the code of a `draw=gpu` Surface draws this frame: it hands
+/// out the pass to draw in (`pass`).
+///
+/// Needed because a Surface that is turned, faded or darkened is drawn
+/// into a texture of its own, in a pass of its own, and code with
+/// nothing to draw must not pay for either: the texture is made and the
+/// pass begun when the code first asks for the pass. Code that returns
+/// without asking costs nothing, and the frame leaves the Surface out.
+pub struct SurfaceTarget<'t, 'p>(Target<'t, 'p>);
+
+// One lives on the stack for the length of one call of the code: a
+// box around the pass would allocate in each frame of a fade.
+#[allow(clippy::large_enum_variant)]
+enum Target<'t, 'p> {
+    /// The pass the pages are drawn in, begun already.
+    Begun(&'t mut wgpu::RenderPass<'p>),
+    /// The Surface's own picture, `at` in `UiRenderer::surface_pictures`;
+    /// `pass` is `None` until the code asks for it.
+    Picture { ui: &'t mut UiRenderer, device: &'t wgpu::Device, encoder: &'t mut wgpu::CommandEncoder, at: usize, pass: Option<wgpu::RenderPass<'p>> },
+}
+
+impl<'p> SurfaceTarget<'_, 'p> {
+    /// The pass to draw the Surface in, with the viewport on the
+    /// Surface's rectangle and the scissor on the part of it that shows
+    /// (`SurfacePlace`).
+    ///
+    /// Call it only when there is something to draw: the first call for
+    /// a Surface shown by its picture makes the picture's texture and
+    /// begins a pass that clears it.
+    pub fn pass(&mut self) -> &mut wgpu::RenderPass<'p> {
+        match &mut self.0 {
+            Target::Begun(pass) => pass,
+            Target::Picture { ui, device, encoder, at, pass } => pass.get_or_insert_with(|| ui.begin_picture_pass(device, encoder, *at)),
+        }
+    }
+}
 
 /// The two pipelines ONE target format is drawn through: `full` runs
 /// `fs_main`, which draws every kind of quad; `plain` runs `fs_plain`,
@@ -343,6 +381,10 @@ struct Texture {
     /// already (a tile, `set_external_tile`): an Image that shows it is
     /// drawn so (`IMAGE_IS_PREMULTIPLIED`).
     is_premultiplied: bool,
+    /// True for the slot of a Surface's picture that the Surface's code
+    /// did not draw this frame: the quads that show it are left out
+    /// (`UiRenderer::render_surface_pictures`).
+    is_blank: bool,
 }
 
 /// The texture a `Surface draw=gpu` is drawn into before the frame's
@@ -351,25 +393,38 @@ struct Texture {
 /// frame is a tile (`render_pages_to_texture`). The frame then shows the
 /// texture as a picture, which takes all of those.
 ///
-/// Kept while the Surface needs it, let go by the first `prepare` whose
-/// frame does not.
+/// The texture is made when the Surface's code first asks for its pass
+/// (`SurfaceTarget::pass`): a Surface whose code draws nothing has a
+/// slot and no texture. Kept while the Surface needs it, let go by the
+/// first `prepare` whose frame does not.
 struct SurfacePicture {
     /// The page the Surface is of, as `SurfacePlace::is_of` compares it.
     page: usize,
     surface: NodeId,
-    /// The texture's size in device pixels: the Surface's, rounded up
-    /// (`SURFACE_PICTURE_STEP_PX`).
+    /// The size in device pixels the texture has for this frame: the
+    /// Surface's, rounded up (`SURFACE_PICTURE_STEP_PX`).
     width: u32,
     height: u32,
-    color_view: wgpu::TextureView,
-    /// A depth buffer of the screen pass's depth format, when that pass
-    /// has one: the code's pipelines name it.
-    depth_view: Option<wgpu::TextureView>,
-    /// The texture's slot in `textures`.
+    /// The texture's views; `None` until the code first asks for the
+    /// pass.
+    views: Option<PictureViews>,
+    /// The picture's slot in `textures`: blank until the texture is
+    /// made (`Texture::is_blank`).
     slot: TexId,
     /// Where the code draws in the texture this frame; `None` for a
     /// frame that does not show the Surface this way.
     place: Option<SurfacePlace>,
+}
+
+/// The texture of a Surface's picture, as a pass draws into it.
+struct PictureViews {
+    color: wgpu::TextureView,
+    /// A depth buffer of the screen pass's depth format, when that pass
+    /// has one: the code's pipelines name it.
+    depth: Option<wgpu::TextureView>,
+    /// The size the texture was made at.
+    width: u32,
+    height: u32,
 }
 
 /// A Surface's picture is this many device pixels a side or a multiple
@@ -855,7 +910,7 @@ impl UiRenderer {
             layout: &self.tex_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler_pixel) }],
         });
-        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false }
+        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false, is_blank: false }
     }
 
     /// Opens the image `key` (the `source=` id) for a texture the HOST
@@ -1034,8 +1089,9 @@ impl UiRenderer {
     }
 
     /// The picture of `surface` of `page` for this frame, `size` device
-    /// pixels: its place in `surface_pictures`. Makes the texture when
-    /// the Surface has none, or one too small or much too large.
+    /// pixels: its place in `surface_pictures`. Makes no texture: a new
+    /// picture gets a blank slot, and its texture when the code asks
+    /// for the pass (`begin_picture_pass`).
     ///
     /// A Surface drawn twice in a frame has one picture, of the first
     /// size asked.
@@ -1043,39 +1099,65 @@ impl UiRenderer {
         let page_id: usize = page as *const Page as usize;
         let step = |side: u32| -> u32 { side.div_ceil(SURFACE_PICTURE_STEP_PX) * SURFACE_PICTURE_STEP_PX };
         let (width, height): (u32, u32) = (step(size[0]).min(self.max_viewport_px as u32), step(size[1]).min(self.max_viewport_px as u32));
-        let kept: Option<usize> = self.surface_pictures.iter().position(|picture| picture.page == page_id && picture.surface == surface);
-        if let Some(kept) = kept
-            && self.surface_pictures[kept].place.is_some()
-        {
-            return kept;
-        }
         let place: SurfacePlace = SurfacePlace { page: page_id, surface, rect_px: RectPx::new(0.0, 0.0, size[0] as f32, size[1] as f32), visible_px: [0, 0, size[0], size[1]], px_per_epx, target_format: self.target_format, depth_format: self.depth_format, has_depth };
-        if let Some(kept) = kept
-            && (self.surface_pictures[kept].width, self.surface_pictures[kept].height) == (width, height)
-        {
-            self.surface_pictures[kept].place = Some(place);
-            return kept;
-        }
-        let make = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| -> wgpu::Texture {
-            device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
-        };
-        let color: wgpu::Texture = make("a Surface's picture", self.target_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let color_view: wgpu::TextureView = color.create_view(&Default::default());
-        let depth_view: Option<wgpu::TextureView> = self.depth_format.map(|format| make("a Surface's picture, depth", format, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()));
-        let entry: Texture = Texture { is_premultiplied: true, ..self.make_entry(device, &color, width, height) };
-        match kept {
+        match self.surface_pictures.iter().position(|picture| picture.page == page_id && picture.surface == surface) {
             Some(kept) => {
                 let picture: &mut SurfacePicture = &mut self.surface_pictures[kept];
-                (picture.width, picture.height, picture.color_view, picture.depth_view, picture.place) = (width, height, color_view, depth_view, Some(place));
-                self.textures[picture.slot as usize] = entry;
+                if picture.place.is_none() {
+                    (picture.width, picture.height, picture.place) = (width, height, Some(place));
+                }
                 kept
             }
             None => {
-                let slot: TexId = self.take_slot(entry);
-                self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, color_view, depth_view, slot, place: Some(place) });
+                let (_, blank) = self.make_texture(device, 1, 1, wgpu::TextureFormat::Rgba8Unorm);
+                let slot: TexId = self.take_slot(Texture { is_blank: true, ..blank });
+                self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, views: None, slot, place: Some(place) });
                 self.surface_pictures.len() - 1
             }
         }
+    }
+
+    /// Begins the pass that draws the picture `at` in `surface_pictures`,
+    /// cleared, with the viewport and the scissor on the Surface's
+    /// place. Makes the picture's texture first when it has none, or
+    /// one of another size than this frame asks: a color texture, and a
+    /// depth texture of the screen pass's depth format when that pass
+    /// has one.
+    ///
+    /// The pass does not borrow `encoder`: the caller drops it before
+    /// it uses `encoder` again.
+    fn begin_picture_pass(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, at: usize) -> wgpu::RenderPass<'static> {
+        let (width, height): (u32, u32) = (self.surface_pictures[at].width, self.surface_pictures[at].height);
+        let is_made: bool = self.surface_pictures[at].views.as_ref().is_some_and(|views| (views.width, views.height) == (width, height));
+        if !is_made {
+            let make = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| -> wgpu::Texture {
+                device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
+            };
+            let color: wgpu::Texture = make("a Surface's picture", self.target_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+            let depth: Option<wgpu::TextureView> = self.depth_format.map(|format| make("a Surface's picture, depth", format, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()));
+            let entry: Texture = Texture { is_premultiplied: true, ..self.make_entry(device, &color, width, height) };
+            let picture: &mut SurfacePicture = &mut self.surface_pictures[at];
+            picture.views = Some(PictureViews { color: color.create_view(&Default::default()), depth, width, height });
+            self.textures[picture.slot as usize] = entry;
+        }
+        let picture: &SurfacePicture = &self.surface_pictures[at];
+        let views: &PictureViews = picture.views.as_ref().expect("made above");
+        let mut pass: wgpu::RenderPass<'static> = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("a Surface's picture"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &views.color, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: views.depth.as_ref().map(|view| wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        if let Some(place) = picture.place.as_ref() {
+            let [x, y, width, height] = place.visible_px;
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, width, height);
+        }
+        pass
     }
 
     /// Lets go of the picture of each Surface the prepared frame does
@@ -1094,40 +1176,41 @@ impl UiRenderer {
 
     /// Has the code draw each `Surface draw=gpu` of the prepared frame
     /// that a viewport cannot show (turned, cut by a wedge, faded,
-    /// darkened) into the Surface's own texture: one pass in `encoder`
-    /// for each, cleared, with a depth buffer of the screen pass's depth
-    /// format when that pass has one. `render_with` then shows each
-    /// texture as a picture at the Surface's place.
+    /// darkened) into the Surface's own texture: `draw_gpu` is called
+    /// once for each. When the code asks its target for the pass
+    /// (`SurfaceTarget::pass`), the texture is made if the Surface has
+    /// none, and one pass begins in `encoder`, cleared, with a depth
+    /// buffer of the screen pass's depth format when that pass has one.
+    /// `render_with` then shows each texture as a picture at the
+    /// Surface's place.
+    ///
+    /// A Surface whose code does not ask for the pass gets no texture
+    /// and no pass, and `render_with` draws nothing at its place.
     ///
     /// Call it after `prepare_pages`, before the pass `render_with`
-    /// draws in. A frame with no such Surface makes no pass.
+    /// draws in. A frame with no such Surface does nothing here.
     ///
     /// WARNING: what the code writes as alpha is how see-through the
     /// picture is, and its colors are read as multiplied by that alpha.
     /// Code that draws solid shapes with no blending writes alpha 1.
-    pub fn render_surface_pictures(&mut self, encoder: &mut wgpu::CommandEncoder, draw_gpu: &mut GpuDraw<'_>) {
+    pub fn render_surface_pictures(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, draw_gpu: &mut GpuDraw<'_>) {
         self.are_surface_pictures_drawn = true;
-        for picture in &self.surface_pictures {
-            let Some(place) = picture.place.as_ref() else { continue };
-            let mut pass: wgpu::RenderPass<'_> = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("a Surface's picture"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &picture.color_view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: picture.depth_view.as_ref().map(|view| wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let [x, y, width, height] = place.visible_px;
-            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, width, height);
-            draw_gpu(place, &mut pass);
+        for at in 0..self.surface_pictures.len() {
+            let Some(place) = self.surface_pictures[at].place else { continue };
+            let mut target: SurfaceTarget<'_, 'static> = SurfaceTarget(Target::Picture { ui: &mut *self, device, encoder: &mut *encoder, at, pass: None });
+            draw_gpu(&place, &mut target);
+            let has_drawn: bool = matches!(target.0, Target::Picture { pass: Some(_), .. });
+            // Ends the pass, if one began.
+            drop(target);
+            let slot: TexId = self.surface_pictures[at].slot;
+            self.textures[slot as usize].is_blank = !has_drawn;
         }
     }
 
-    /// For tests: how many Surfaces have a picture of their own right
+    /// For tests: how many Surfaces have a texture of their own right
     /// now.
     pub fn debug_surface_picture_count(&self) -> usize {
-        self.surface_pictures.len()
+        self.surface_pictures.iter().filter(|picture| picture.views.is_some()).count()
     }
 
     /// Puts `entry` in a slot `release_image` emptied, else a new one.
@@ -2464,7 +2547,7 @@ impl UiRenderer {
     ///
     /// A Surface that is turned, faded or darkened is shown by its
     /// picture: `render_surface_pictures` draws those, before this pass.
-    pub fn render_with(&mut self, pass: &mut wgpu::RenderPass<'_>, draw_gpu: &mut dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>)) {
+    pub fn render_with(&mut self, pass: &mut wgpu::RenderPass<'_>, draw_gpu: &mut GpuDraw<'_>) {
         debug_assert!(self.are_surface_pictures_drawn || self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu` that is turned, faded or darkened, and nothing drew its picture: call `render_surface_pictures` after `prepare_pages`, before the pass", self.surface_pictures.len());
         let calls: u32 = self.record(pass, &self.pipelines, false, Some(draw_gpu));
         self.draw_calls = calls;
@@ -2523,7 +2606,7 @@ impl UiRenderer {
                         draw_calls += 1;
                     }
                     has_code_drawn = true;
-                    draw_gpu(place, pass);
+                    draw_gpu(place, &mut SurfaceTarget(Target::Begun(&mut *pass)));
                     draw_calls += 1;
                     // The code left the pass in a state of its own: the
                     // whole target and this renderer's pipeline again.
@@ -2531,6 +2614,12 @@ impl UiRenderer {
                     bind(pass);
                     pipeline_set = PipelineOf::Full;
                 }
+                continue;
+            }
+            let t = &self.textures[b.tex as usize];
+            // The picture of a Surface whose code drew nothing this
+            // frame.
+            if t.is_blank {
                 continue;
             }
             match b.scissor {
@@ -2555,7 +2644,6 @@ impl UiRenderer {
                 });
                 pipeline_set = wanted;
             }
-            let t = &self.textures[b.tex as usize];
             pass.set_bind_group(1, if b.pixel { &t.bind_group_pixel } else { &t.bind_group }, &[]);
             pass.draw(0..6, b.first..b.first + b.count);
             draw_calls += 1;
@@ -2633,7 +2721,7 @@ impl UiRenderer {
         let view = tex.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui tile") });
         if let Some(draw_gpu) = draw_gpu {
-            self.render_surface_pictures(&mut encoder, draw_gpu);
+            self.render_surface_pictures(device, &mut encoder, draw_gpu);
         }
         let calls: u32 = {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

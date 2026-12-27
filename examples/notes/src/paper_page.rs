@@ -103,12 +103,13 @@ impl Page<AppState> for PaperPage {
     /// Stamp: one triangle over all of clip space. The engine put the
     /// viewport on the stamp's Surface, so the stamp moves with page and
     /// is cut where the Surface is cut, with nothing done here for it.
-    fn draw_surface_gpu(&self, app: &AppState, surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &turbodot::SurfacePlace) {
+    fn draw_surface_gpu(&self, app: &AppState, surface: GpuSurface, target: &mut turbodot::SurfaceTarget<'_, '_>, place: &turbodot::SurfacePlace) {
         let _ = (app, surface);
         let Some((made_for, pipeline)) = &self.stamp else { return };
         if *made_for != place.target_format {
             return;
         }
+        let pass: &mut wgpu::RenderPass<'_> = target.pass();
         pass.set_pipeline(pipeline);
         pass.draw(0..3, 0..1);
     }

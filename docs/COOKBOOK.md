@@ -1863,25 +1863,25 @@ Thirteen such transitions are written out in
 page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.y from=-48, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=80, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=80, duration=0.28, easing=expo_in
             and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=-48, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=-48, duration=0.28, easing=expo_in
             and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_enter {
         each page_item {
-            rotate.y from=80, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -1897,12 +1897,11 @@ View peoplePage page_transition=feather, background=#17181C {
 ```
 
 - The two curves are what makes it a Windows Phone turn.
-  `bezier(0.7, 0, 0.84, 0)` leaves: slow for most of its time, then
-  away at once. `bezier(0.16, 1, 0.3, 1)` arrives: there almost at
-  once, then settling. A box that leaves stays solid until the last
-  frames of its turn, and one that comes is solid from its first, so
-  a person sees the turn and not a fade. `expo_in` and `expo_out` are
-  much gentler curves than these two.
+  `expo_in` leaves: slow for most of its time, then away at once.
+  `expo_out` arrives: there almost at once, then settling. A box that
+  leaves stays solid until the last frames of its turn, and one that
+  comes is solid from its first, so a person sees the turn and not a
+  fade.
 - `rotate.y` turns a box about the line that goes up and down, as a
   door turns; `rotate.x` about the line that goes across, as a flap
   does. The right side and the top go away for a positive angle.
@@ -4877,15 +4876,19 @@ for the format the pass has (`host.ui.target_format()`), and its calls
 in `Page::draw_surface_gpu`:
 
 ```rust
-fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, target: &mut turbodot::SurfaceTarget<'_, '_>, place: &SurfacePlace) {
     let Some((made_for, pipeline)) = &self.pipeline else { return };
     if *made_for != (place.target_format, place.depth_format) {
         return;
     }
+    let pass: &mut wgpu::RenderPass<'_> = target.pass();
     pass.set_pipeline(pipeline);
     pass.draw(0..3, 0..1);
 }
 ```
+
+The page asks for the pass (`target.pass()`) once it knows it has
+something to draw. A page that returns without it costs nothing.
 
 The page keeps the pipeline with the formats of the pass it was made
 for, and draws nothing in a pass that has others: a window and a picture
@@ -4905,7 +4908,9 @@ The Surface turns, fades and darkens as any box: `rotate=`, a
 code draws as it does at rest. In a frame where the Surface is turned,
 faded or darkened, gogo has the code draw into a texture of the
 Surface's size and shows that: one more pass in such a frame, none at
-rest. What your code writes as alpha is how see-through the picture is.
+rest. The texture and that pass are made when the code asks for the
+pass, so a Surface whose code has nothing to draw costs neither. What
+your code writes as alpha is how see-through the picture is.
 
 ### A 3D world needs a depth buffer: `depth=true`
 

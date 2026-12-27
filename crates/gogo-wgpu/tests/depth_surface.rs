@@ -124,9 +124,9 @@ fn draw_with_depth(device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], p
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        ui.render_with(&mut pass, &mut |place, pass| {
+        ui.render_with(&mut pass, &mut |place, target| {
             places.push(*place);
-            draw_gpu(place, pass);
+            draw_gpu(place, target.pass());
         });
     }
     let row_bytes: u32 = ROW_BYTES;

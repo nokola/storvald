@@ -1285,9 +1285,15 @@ pub trait Page<A = ()>: Sized + 'static {
     }
 
     /// Makes the GPU draw calls of `surface`, a `Surface draw=gpu` of
-    /// page's file, inside the pass that draws every page: over what the
-    /// pages drew before the Surface, under what comes after it. For 3D,
-    /// for a shader of page's own.
+    /// page's file, in the pass `target.pass()` hands out: over what
+    /// the pages drew before the Surface, under what comes after it.
+    /// For 3D, for a shader of page's own.
+    ///
+    /// Page asks for the pass only when it has something to draw. A
+    /// Surface that is turned, faded or darkened is drawn into a
+    /// texture of its own first, and that texture and its pass are made
+    /// at the first `target.pass()`: a page that returns without it
+    /// costs nothing.
     ///
     /// The viewport is on the Surface's rectangle and the scissor on the
     /// part of it that shows (`place`), so page draws as if the Surface
@@ -1297,8 +1303,8 @@ pub trait Page<A = ()>: Sized + 'static {
     /// was made in `before_draw`. Called each frame while the Surface
     /// shows. Never called without a GPU.
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace) {
-        let _ = (app, surface, pass, place);
+    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
+        let _ = (app, surface, target, place);
     }
 }
 
@@ -1556,8 +1562,8 @@ pub trait CachedPage<A = ()>: Sized + 'static {
 
     /// As `Page::draw_surface_gpu`.
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace) {
-        let _ = (app, surface, pass, place);
+    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
+        let _ = (app, surface, target, place);
     }
 }
 
@@ -1643,7 +1649,7 @@ pub(crate) trait PageObject<A> {
     fn before_draw(&mut self, host: &mut Host<'_, A>, gpu: &mut PageGpu<'_>);
     fn draw_surface(&self, app: &A, surface: CommandSurface, out: &mut SurfaceCommands<'_>);
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace);
+    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace);
     fn show(&mut self, host: &mut Host<'_, A>);
     fn covered(&mut self, host: &mut Host<'_, A>);
     /// Reads page's handler names from `ui` (`HandlerTable`). Called when
@@ -1932,8 +1938,8 @@ impl<A: 'static, P: Page<A>> PageObject<A> for Plain<P, P::Handler> {
         self.0.draw_surface(app, surface, out);
     }
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace) {
-        self.0.draw_surface_gpu(app, surface, pass, place);
+    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
+        self.0.draw_surface_gpu(app, surface, target, place);
     }
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
@@ -2131,8 +2137,8 @@ impl<A: 'static, P: CachedPage<A>> PageObject<A> for Cached<P, P::Handler> {
         self.0.draw_surface(app, surface, out);
     }
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &gogo_wgpu::SurfacePlace) {
-        self.0.draw_surface_gpu(app, surface, pass, place);
+    fn draw_surface_gpu(&self, app: &A, surface: gogo_ui::GpuSurface, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, place: &gogo_wgpu::SurfacePlace) {
+        self.0.draw_surface_gpu(app, surface, target, place);
     }
     fn show(&mut self, host: &mut Host<'_, A>) {
         self.0.show(host);
@@ -2555,7 +2561,7 @@ impl<A: 'static> PageObject<A> for FileOnlyPage {
     fn before_draw(&mut self, _host: &mut Host<'_, A>, _gpu: &mut PageGpu<'_>) {}
     fn draw_surface(&self, _app: &A, _surface: CommandSurface, _out: &mut SurfaceCommands<'_>) {}
     #[cfg(feature = "gpu")]
-    fn draw_surface_gpu(&self, _app: &A, _surface: gogo_ui::GpuSurface, _pass: &mut wgpu::RenderPass<'_>, _place: &gogo_wgpu::SurfacePlace) {}
+    fn draw_surface_gpu(&self, _app: &A, _surface: gogo_ui::GpuSurface, _target: &mut gogo_wgpu::SurfaceTarget<'_, '_>, _place: &gogo_wgpu::SurfacePlace) {}
     fn show(&mut self, _host: &mut Host<'_, A>) {}
     fn covered(&mut self, _host: &mut Host<'_, A>) {}
     fn read_handler_names(&mut self, _ui: &PageUi) {}

@@ -228,12 +228,13 @@ impl Page<AppState> for WorldPage {
     /// The cube: 36 vertices. The engine put the viewport on the `world`
     /// Surface and cleared its depth, so nothing here says where on the
     /// screen the world is.
-    fn draw_surface_gpu(&self, app: &AppState, surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &turbodot::SurfacePlace) {
+    fn draw_surface_gpu(&self, app: &AppState, surface: GpuSurface, target: &mut turbodot::SurfaceTarget<'_, '_>, place: &turbodot::SurfacePlace) {
         let _ = (app, surface);
         let Some(world) = &self.gpu else { return };
         if world.made_for != (place.target_format, place.depth_format) {
             return;
         }
+        let pass: &mut wgpu::RenderPass<'_> = target.pass();
         pass.set_pipeline(&world.pipeline);
         pass.set_bind_group(0, &world.bind_group, &[]);
         pass.draw(0..36, 0..1);

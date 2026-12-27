@@ -154,8 +154,8 @@ impl Gpu {
         let view = texture.create_view(&Default::default());
         let depth: Option<wgpu::TextureView> = depth_format.map(|depth_format| depth_buffer(&self.device, depth_format, size));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        renderer.render_surface_pictures(&mut encoder, &mut |place, pass| {
-            program.draw_gpu_surface(place, pass);
+        renderer.render_surface_pictures(&self.device, &mut encoder, &mut |place, target| {
+            program.draw_gpu_surface(place, target);
         });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -2900,6 +2900,10 @@ View main {
   code is called the same way: its place is the texture's top left,
   with the same formats. Cost: one more pass in each such frame, and
   the texture while it lasts; a Surface at rest and solid has neither.
+  The code asks for its pass (`SurfaceTarget::pass`) when it has
+  something to draw, and the texture and the pass are made at that
+  call: a Surface whose code returns without it costs neither, and
+  nothing is drawn at its place.
   What the code writes as alpha is how see-through its picture is: code
   that draws solid shapes with no blending writes alpha 1. A page
   shown as strips of its picture (`each page_strip`) has the drawing in
@@ -4971,7 +4975,7 @@ ease-out. Parameters are written as sibling props next to `easing=`:
 | Base | Parameters (default) |
 |------|----------------------|
 | `linear`, `sine`, `quad`, `cubic`, `quart`, `quint`, `circle` | — |
-| `expo` | `exponent` (2) |
+| `expo` | `exponent` (7; WPF's `ExponentialEase` is `exponent=2`) |
 | `power` | `power` (2) |
 | `back` | `amplitude` (1) |
 | `bounce` | `bounces` (3), `bounciness` (2) |
@@ -6568,7 +6572,7 @@ glide freezes mid-flight until the next input.
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |
 | `page.surface_commands(node)` | A Surface's commands as written last. A renderer reads them where it meets `Draw::Surface { rect, surface, alpha }` in a draw list, and draws each moved by the rect's corner and faded by `alpha` (`Draw::posed`). `gogo-wgpu` does. |
 | `PictureSurface::find(&page, name)`, `CommandSurface::find`, `GpuSurface::find` | A Surface of a page compiled while the program runs, by its name and its `draw=`. A built page has its Surfaces in `NAMES`. |
-| `Draw::GpuSurface { rect, surface, alpha, brightness }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, pass\| ..)` calls the host once for each, with the viewport and the scissor set (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. A Surface that is turned, faded (`alpha`) or darkened (`brightness`) is shown by a texture the code draws into first: the host calls `UiRenderer::render_surface_pictures(&mut encoder, &mut \|place, pass\| ..)` after `prepare_pages` and before its pass. |
+| `Draw::GpuSurface { rect, surface, alpha, brightness }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, target\| ..)` calls the host once for each, with the viewport and the scissor set on the pass `target.pass()` hands out (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. A Surface that is turned, faded (`alpha`) or darkened (`brightness`) is shown by a texture the code draws into first: the host calls `UiRenderer::render_surface_pictures(&device, &mut encoder, &mut \|place, target\| ..)` after `prepare_pages` and before its pass; the texture is made at the first `target.pass()`. |
 | `rt.drop_mark(&page)` | The mark of a tab that is dragged, as one draw command, or `None`. A host draws it last, over the page and over the pages it shows in this page's boxes. TurboDot does. |
 | `input.cancel_drag(&mut rt)` | Puts back what a pointer drags: a tab, or the bar of a `Splitter`. A host asks it when Escape is pressed, before it goes back a page; it answers whether something was dragged. TurboDot does. |
 | `input.note_dock_use(&page, &mut rt, node)` | Says that the person uses the pane of a `Dock` that `node` is in. A host calls it when the press went to a page shown in a box of this one, and hands the page the events it returns: the Dock's `change` when another pane is in use now. TurboDot does. |

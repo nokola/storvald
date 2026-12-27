@@ -84,7 +84,8 @@ fn easing_reference_numbers_bare_name_is_out_unknown_is_none() {
         ("cubic_in_out", 0.25, 0.0625),
         ("quad_out", 0.25, 0.4375),
         ("sine_out", 0.5, 0.5f32.sqrt()),
-        ("expo_out", 0.5, 1.0 - 1.0 / (1f32.exp() + 1.0)),
+        ("expo_out", 0.5, 1.0 - (3.5f32.exp() - 1.0) / (7f32.exp() - 1.0)),
+        ("expo_out(2)", 0.5, 1.0 - 1.0 / (1f32.exp() + 1.0)),
         ("bounce_out", 0.5, 0.53125),
         ("bounce_out", 0.9, 0.9525),
         ("bounce_in(1,3)", 0.2, 1.0 / 3.0),
@@ -337,7 +338,7 @@ fn current_arithmetic_is_refused() {
 /// animd.loop-running): a `then` leg with `to=` alone reads the live value
 /// when it STARTS, so the down leg glides from -20 instead of snapping
 /// from the setup 0; a `repeat=forever` copy replays the same values on
-/// its second lap. expo(2) at half time = 0.268941; -20 epx × 0.731 = -14.62.
+/// its second lap. expo (exponent 7) at half time = 0.029312; -20 epx × 0.970688 = -19.41.
 #[test]
 fn delayed_open_start_reads_the_live_value_and_a_loop_replays_it() {
     let c = ok("anim bob {\n dbox.translate.y to=-20, duration=0.5, easing=expo_out\n then dbox.translate.y to=0, duration=0.5, easing=expo_in\n}\nanim bobLoop repeat=forever {\n dbox.translate.y to=-20, duration=0.5, easing=expo_out\n then dbox.translate.y to=0, duration=0.5, easing=expo_in\n}\nView dhost { Rectangle dbox }\n");
@@ -351,11 +352,11 @@ fn delayed_open_start_reads_the_live_value_and_a_loop_replays_it() {
     rt.play_id(&page, bob, Finish::Nothing);
     assert!(rt.is_playing_id(bob));
     rt.tick(&mut page, 0.25);
-    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "up-mid: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-19.41376), Epx(0.005)), "up-mid: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.25);
     assert!(near_epx(rt.motion[d].translate.y, Epx(-20.0), Epx(0.005)), "top: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.25);
-    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "down-mid must glide from -20, not snap from 0: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-19.41376), Epx(0.005)), "down-mid must glide from -20, not snap from 0: {:?}", rt.motion[d]);
     rt.tick(&mut page, 0.3);
     assert!(near_epx(rt.motion[d].translate.y, Epx(0.0), Epx(0.001)), "lands: {:?}", rt.motion[d]);
     assert!(!rt.is_playing_id(bob));
@@ -366,7 +367,7 @@ fn delayed_open_start_reads_the_live_value_and_a_loop_replays_it() {
     for _ in 0..7 {
         rt.tick(&mut page, 0.25); // lands at t=1.75: second lap, mid-down
     }
-    assert!(near_epx(rt.motion[d].translate.y, Epx(-14.62115), Epx(0.005)), "loop wrap glides: {:?}", rt.motion[d]);
+    assert!(near_epx(rt.motion[d].translate.y, Epx(-19.41376), Epx(0.005)), "loop wrap glides: {:?}", rt.motion[d]);
     assert!(rt.is_playing_id(bob_loop));
     rt.stop_id(bob_loop, false);
 }

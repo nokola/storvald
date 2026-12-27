@@ -201,7 +201,8 @@ fn code_draws_in_a_viewport_on_its_surface() {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        ui.render_with(&mut pass, &mut |_place, pass| {
+        ui.render_with(&mut pass, &mut |_place, target| {
+            let pass: &mut wgpu::RenderPass<'_> = target.pass();
             pass.set_pipeline(&pipeline);
             pass.draw(0..6, 0..1);
         });
@@ -291,6 +292,13 @@ fn fill_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
 /// the pass. Returns the target's pixels, and how many times the code
 /// was called for a picture and in the pass.
 fn frame_of(ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page) -> (Pixels, u32, u32) {
+    frame_with(ui, device, queue, draws, page, true)
+}
+
+/// `frame_of`, with code that has nothing to draw when
+/// `is_code_drawing` is false: it is called, and returns without asking
+/// its target for the pass.
+fn frame_with(ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, is_code_drawing: bool) -> (Pixels, u32, u32) {
     let mut text: TextEngine = TextEngine::without_fonts();
     ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
     let pipeline = fill_pipeline(device);
@@ -298,8 +306,12 @@ fn frame_of(ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, dra
     let view = texture.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     let (mut for_pictures, mut in_pass): (u32, u32) = (0, 0);
-    ui.render_surface_pictures(&mut encoder, &mut |_place, pass| {
+    ui.render_surface_pictures(device, &mut encoder, &mut |_place, target| {
         for_pictures += 1;
+        if !is_code_drawing {
+            return;
+        }
+        let pass: &mut wgpu::RenderPass<'_> = target.pass();
         pass.set_pipeline(&pipeline);
         pass.draw(0..6, 0..1);
     });
@@ -312,8 +324,12 @@ fn frame_of(ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, dra
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        ui.render_with(&mut pass, &mut |_place, pass| {
+        ui.render_with(&mut pass, &mut |_place, target| {
             in_pass += 1;
+            if !is_code_drawing {
+                return;
+            }
+            let pass: &mut wgpu::RenderPass<'_> = target.pass();
             pass.set_pipeline(&pipeline);
             pass.draw(0..6, 0..1);
         });
@@ -351,7 +367,7 @@ fn a_turned_gpu_surface_shows_its_drawing_turned() {
         let mut text: TextEngine = TextEngine::without_fonts();
         ui.prepare_pages(&device, &queue, &[(turned.as_slice(), &page)], EPX, TARGET, &mut text, None);
         let mut encoder = device.create_command_encoder(&Default::default());
-        ui.render_surface_pictures(&mut encoder, &mut |place, _pass| places.push(*place));
+        ui.render_surface_pictures(&device, &mut encoder, &mut |place, _target| places.push(*place));
         queue.submit([encoder.finish()]);
     }
     assert_eq!(places.len(), 1);
@@ -394,6 +410,35 @@ fn a_faded_or_darkened_gpu_surface_shows_its_drawing_so() {
     assert_eq!(pixels.at(65, 40), WHITE);
 }
 
+/// A faded `draw=gpu` Surface whose code has nothing to draw costs no
+/// texture: the code is called, returns without asking for the pass,
+/// and the frame shows the page behind at the Surface's place. The
+/// frame after, the code draws: the texture is made and its drawing
+/// shows faded. Then it draws nothing again, and what it drew the frame
+/// before does not show.
+///
+/// Red when the texture is made before the code is asked: one texture
+/// in the first frame.
+///
+/// Red when a picture the code did not draw this frame is still shown:
+/// half green in the third frame.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_faded_gpu_surface_whose_code_draws_nothing_gets_no_texture() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let faded: Vec<Draw> = vec![quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)), Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: surface.node(), alpha: 0.5, brightness: 1.0 }];
+    let (pixels, for_pictures, in_pass) = frame_with(&mut ui, &device, &queue, &faded, &page, false);
+    assert_eq!((for_pictures, in_pass, ui.debug_surface_picture_count()), (1, 0, 0), "the code is asked once, and no texture is made");
+    assert_eq!((pixels.at(35, 40), pixels.at(65, 40)), (WHITE, WHITE), "the page behind shows at the Surface's place");
+    let (pixels, ..) = frame_with(&mut ui, &device, &queue, &faded, &page, true);
+    assert_eq!(ui.debug_surface_picture_count(), 1, "the code drew: the texture is made");
+    assert!(is_near(pixels.at(35, 40), [128, 255, 128, 255]), "half green over white: {:?}", pixels.at(35, 40));
+    let (pixels, ..) = frame_with(&mut ui, &device, &queue, &faded, &page, false);
+    assert_eq!(pixels.at(35, 40), WHITE, "what the code drew the frame before does not show");
+}
+
 /// A frame with a turned `draw=gpu` Surface whose picture nothing drew
 /// stops a debug build: the user would see an empty place and no reason.
 #[test]
@@ -426,8 +471,9 @@ fn a_tile_shows_its_gpu_surface_and_is_shown_as_multiplied() {
     let pipeline = fill_pipeline(&device);
     let mut text: TextEngine = TextEngine::without_fonts();
     let mut calls: u32 = 0;
-    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_pages_to_texture(&device, &queue, &[(draws.as_slice(), &page)], &mut text, None, EPX, PointEpx::ZERO, TARGET, Some(&mut |_place, pass| {
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_pages_to_texture(&device, &queue, &[(draws.as_slice(), &page)], &mut text, None, EPX, PointEpx::ZERO, TARGET, Some(&mut |_place, target| {
         calls += 1;
+        let pass: &mut wgpu::RenderPass<'_> = target.pass();
         pass.set_pipeline(&pipeline);
         pass.draw(0..6, 0..1);
     }));

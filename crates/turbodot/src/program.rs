@@ -4073,24 +4073,24 @@ impl<A: App> Program<A> {
     /// Makes the draw calls of one `Surface draw=gpu` of a page of this
     /// program: finds the page `place` is of and calls its
     /// `draw_surface_gpu`. What a window hands `UiRenderer::render_with`:
-    /// `renderer.render_with(&mut pass, &mut |place, pass| program.draw_gpu_surface(place, pass))`.
+    /// `renderer.render_with(&mut pass, &mut |place, target| program.draw_gpu_surface(place, target))`.
     ///
     /// Returns false when the Surface is of no page of this program (a
     /// host's own page): the host draws that one.
     #[cfg(feature = "gpu")]
-    pub fn draw_gpu_surface(&self, place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool {
-        door!(&self.draw_gpu_surface_body(place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool)
+    pub fn draw_gpu_surface(&self, place: &gogo_wgpu::SurfacePlace, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>) -> bool {
+        door!(&self.draw_gpu_surface_body(place: &gogo_wgpu::SurfacePlace, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>) -> bool)
     }
 
     #[cfg(feature = "gpu")]
-    fn draw_gpu_surface_body(&self, place: &gogo_wgpu::SurfacePlace, pass: &mut wgpu::RenderPass<'_>) -> bool {
+    fn draw_gpu_surface_body(&self, place: &gogo_wgpu::SurfacePlace, target: &mut gogo_wgpu::SurfaceTarget<'_, '_>) -> bool {
         for id in &self.stack.order {
             let page_ui: &PageUi = self.stack.get(*id);
             if !place.is_of(&page_ui.page) {
                 continue;
             }
             let (Some(object), Some(surface)) = (self.objects[id.index()].as_ref(), gogo_ui::GpuSurface::of(&page_ui.page, place.surface)) else { return false };
-            call_project((), || object.draw_surface_gpu(&self.app, surface, pass, place));
+            call_project((), || object.draw_surface_gpu(&self.app, surface, target, place));
             return true;
         }
         false
@@ -4325,8 +4325,8 @@ impl<A: App> Program<A> {
                     // A `draw=gpu` Surface of these pages is in the
                     // picture as its code draws it now, once: the code
                     // is asked here, as a frame asks it.
-                    renderer.render_pages_to_texture(&gpu.device, &gpu.queue, lists.as_slice(), &mut text, self.assets.locale.as_deref(), px_per_epx, gogo_ui::PointEpx { x: place.x, y: place.y }, picture_px, Some(&mut |place, pass| {
-                        self.draw_gpu_surface_body(place, pass);
+                    renderer.render_pages_to_texture(&gpu.device, &gpu.queue, lists.as_slice(), &mut text, self.assets.locale.as_deref(), px_per_epx, gogo_ui::PointEpx { x: place.x, y: place.y }, picture_px, Some(&mut |place, target| {
+                        self.draw_gpu_surface_body(place, target);
                     }))
                 };
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);

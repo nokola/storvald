@@ -4,6 +4,15 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Breaking: `expo` is sharper.** `easing=expo_in`, `expo_out` and `expo_in_out` with no
+  `exponent=` now use 7, the curve CSS easing lists and Godot call expo: `expo_out` is half way
+  after a tenth of its time (it was a fifth of the way). It was 2, WPF's value, a curve gentler
+  than `cubic`. Write `exponent=2` beside `easing=` to keep a movement as it was.
+- **Breaking: the code of a `Surface draw=gpu` asks for its pass.** `Page::draw_surface_gpu`
+  gets a `SurfaceTarget` where it got the pass: write `target.pass()` where you wrote `pass`,
+  and only once there is something to draw. For a Surface that is turned, faded or darkened,
+  gogo makes the Surface's texture and its pass at that call, so a page that returns without it
+  costs nothing in such a frame. `UiRenderer::render_surface_pictures` takes the device too.
 - **Breaking: a `Surface draw=gpu` turns, fades and darkens with its page.** `rotate=`, a
   `page_transition` that turns its page, `opacity=` and `brightness=` now reach what your code
   draws there: in such a frame gogo has the code draw into a texture and shows that. The build

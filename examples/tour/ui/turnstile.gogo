@@ -8,28 +8,28 @@
 // Each exit says `wait_for_completion=true`: the page that comes in
 // starts once the one that goes is gone, as on the phone.
 //
-// The curves: `bezier(0.7, 0, 0.84, 0)` leaves, slow for most of its
-// time and then away at once; `bezier(0.16, 1, 0.3, 1)` arrives, there
-// almost at once and then settling. A box that leaves stays solid until
+// The curves: `expo_in` leaves, slow for most of its time and then
+// away at once; `expo_out` arrives, there almost at once and then
+// settling. A box that leaves stays solid until
 // the last frames of its turn, and one that comes is solid from its
 // first: the turn is what a person sees, not a fade.
 
 // The whole page swings on its left edge, like a revolving door.
 page_transition turnstile pivot_page=0x0.5 {
     forward_enter {
-        rotate.y from=-48, to=0, duration=0.56, easing=bezier(0.16, 1, 0.3, 1)
+        rotate.y from=-48, to=0, duration=0.56, easing=expo_out
         and opacity from=0, to=1, duration=0.02
     }
     forward_exit wait_for_completion=true {
-        rotate.y to=82, duration=0.32, easing=bezier(0.7, 0, 0.84, 0)
+        rotate.y to=82, duration=0.32, easing=expo_in
         and opacity to=0, duration=0.024, offset=0.296
     }
     back_exit wait_for_completion=true {
-        rotate.y to=-48, duration=0.32, easing=bezier(0.7, 0, 0.84, 0)
+        rotate.y to=-48, duration=0.32, easing=expo_in
         and opacity to=0, duration=0.024, offset=0.296
     }
     back_enter {
-        rotate.y from=82, to=0, duration=0.56, easing=bezier(0.16, 1, 0.3, 1)
+        rotate.y from=82, to=0, duration=0.56, easing=expo_out
         and opacity from=0, to=1, duration=0.02
     }
 }
@@ -38,25 +38,25 @@ page_transition turnstile pivot_page=0x0.5 {
 page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.y from=-48, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=80, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=80, duration=0.28, easing=expo_in
             and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=-48, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=-48, duration=0.28, easing=expo_in
             and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_enter {
         each page_item {
-            rotate.y from=80, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -73,26 +73,26 @@ page_transition continuum pivot_page=0x0.5, order=top_down, stagger_by=0.036, st
     forward_enter {
         each page_shared_item { fly duration=0.56, easing=bezier(0.2, 0, 0, 1) }
         and each page_item offset=0.11 {
-            rotate.y from=-48, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=80, duration=0.26, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=80, duration=0.26, easing=expo_in
             and opacity to=0, duration=0.02, offset=0.24
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=-48, duration=0.26, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=-48, duration=0.26, easing=expo_in
             and opacity to=0, duration=0.02, offset=0.24
         }
     }
     back_enter {
         each page_shared_item { fly duration=0.56, easing=bezier(0.2, 0, 0, 1) }
         and each page_item offset=0.11 {
-            rotate.y from=80, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=80, to=0, duration=0.5, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -108,25 +108,25 @@ page_transition continuum pivot_page=0x0.5, order=top_down, stagger_by=0.036, st
 page_transition ripple pivot_page=0x0.5, stagger_max_total=0.48, pressed_item=last {
     forward_enter {
         each page_item as $item {
-            rotate.y from=-48, to=0, duration=0.52, easing=bezier(0.16, 1, 0.3, 1), offset=0.0006 * $item.distance_from_tap
+            rotate.y from=-48, to=0, duration=0.52, easing=expo_out, offset=0.0006 * $item.distance_from_tap
             and opacity from=0, to=1, duration=0.02, offset=0.0006 * $item.distance_from_tap
         }
     }
     forward_exit wait_for_completion=true {
         each page_item as $item {
-            rotate.y to=80, duration=0.29, easing=bezier(0.7, 0, 0.84, 0), offset=0.0006 * $item.distance_from_tap
+            rotate.y to=80, duration=0.29, easing=expo_in, offset=0.0006 * $item.distance_from_tap
             and opacity to=0, duration=0.022, offset=0.268 + 0.0006 * $item.distance_from_tap
         }
     }
     back_exit wait_for_completion=true {
         each page_item as $item {
-            rotate.y to=-48, duration=0.29, easing=bezier(0.7, 0, 0.84, 0), offset=0.0006 * $item.distance_from_tap
+            rotate.y to=-48, duration=0.29, easing=expo_in, offset=0.0006 * $item.distance_from_tap
             and opacity to=0, duration=0.022, offset=0.268 + 0.0006 * $item.distance_from_tap
         }
     }
     back_enter {
         each page_item as $item {
-            rotate.y from=80, to=0, duration=0.52, easing=bezier(0.16, 1, 0.3, 1), offset=0.0006 * $item.distance_from_tap
+            rotate.y from=80, to=0, duration=0.52, easing=expo_out, offset=0.0006 * $item.distance_from_tap
             and opacity from=0, to=1, duration=0.02, offset=0.0006 * $item.distance_from_tap
         }
     }
@@ -167,8 +167,8 @@ page_transition swivel order=top_down, stagger_by=0.034, stagger_max_total=0.48 
 page_transition tiles order=diagonal, stagger_by=0.026, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.y from=-90, to=0, duration=0.52, easing=bezier(0.16, 1, 0.3, 1)
-            and scale from=0.94, to=1, duration=0.52, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=-90, to=0, duration=0.52, easing=expo_out
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out
             and opacity from=0, to=1, duration=0.01
         }
     }
@@ -188,8 +188,8 @@ page_transition tiles order=diagonal, stagger_by=0.026, stagger_max_total=0.48 {
     }
     back_enter {
         each page_item {
-            rotate.y from=90, to=0, duration=0.52, easing=bezier(0.16, 1, 0.3, 1)
-            and scale from=0.94, to=1, duration=0.52, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=90, to=0, duration=0.52, easing=expo_out
+            and scale from=0.94, to=1, duration=0.52, easing=expo_out
             and opacity from=0, to=1, duration=0.01
         }
     }
@@ -202,25 +202,25 @@ page_transition tiles order=diagonal, stagger_by=0.026, stagger_max_total=0.48 {
 page_transition zipper pivot_page=0x0.5, every_other_item=mirrored, order=top_down, stagger_by=0.036, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.y from=-46, to=0, duration=0.54, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=-46, to=0, duration=0.54, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=80, duration=0.3, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=80, duration=0.3, easing=expo_in
             and opacity to=0, duration=0.023, offset=0.277
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=-46, duration=0.3, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.y to=-46, duration=0.3, easing=expo_in
             and opacity to=0, duration=0.023, offset=0.277
         }
     }
     back_enter {
         each page_item {
-            rotate.y from=80, to=0, duration=0.54, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.y from=80, to=0, duration=0.54, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -262,25 +262,25 @@ page_transition domino pivot_item=0.5x1, order=top_down, stagger_by=0.046, stagg
 page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.x from=36, to=0, duration=0.56, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.x from=36, to=0, duration=0.56, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.x to=-76, duration=0.3, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.x to=-76, duration=0.3, easing=expo_in
             and opacity to=0, duration=0.023, offset=0.277
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.x to=36, duration=0.3, easing=bezier(0.7, 0, 0.84, 0)
+            rotate.x to=36, duration=0.3, easing=expo_in
             and opacity to=0, duration=0.023, offset=0.277
         }
     }
     back_enter {
         each page_item {
-            rotate.x from=-76, to=0, duration=0.56, easing=bezier(0.16, 1, 0.3, 1)
+            rotate.x from=-76, to=0, duration=0.56, easing=expo_out
             and opacity from=0, to=1, duration=0.02
         }
     }
@@ -293,9 +293,9 @@ page_transition flap pivot_page=0.5x0, order=top_down, stagger_by=0.036, stagger
 page_transition burst stagger_max_total=0.48 {
     forward_enter {
         each page_item as $item {
-            translate.z from=-640, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and translate.x from=-40 * $item.direction_from_tap.x, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and translate.y from=-40 * $item.direction_from_tap.y, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
+            translate.z from=-640, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.x from=-40 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.y from=-40 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
             and opacity from=0, to=1, duration=0.04, offset=0.0004 * $item.distance_from_tap
         }
     }
@@ -318,11 +318,11 @@ page_transition burst stagger_max_total=0.48 {
     }
     back_enter {
         each page_item as $item {
-            translate.z from=240, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and translate.x from=120 * $item.direction_from_tap.x, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and translate.y from=120 * $item.direction_from_tap.y, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and rotate.y from=16 * $item.direction_from_tap.x, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
-            and rotate.x from=-16 * $item.direction_from_tap.y, to=0, duration=0.64, easing=bezier(0.16, 1, 0.3, 1), offset=0.0004 * $item.distance_from_tap
+            translate.z from=240, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.x from=120 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and translate.y from=120 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and rotate.y from=16 * $item.direction_from_tap.x, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
+            and rotate.x from=-16 * $item.direction_from_tap.y, to=0, duration=0.64, easing=expo_out, offset=0.0004 * $item.distance_from_tap
             and opacity from=0, to=1, duration=0.04, offset=0.0004 * $item.distance_from_tap
         }
     }

@@ -413,9 +413,13 @@ pub use gogo_wgpu::Tex_ImageSlice_Straight_Srgb_4xU8_RGBA;
 #[cfg(feature = "gpu")]
 pub use gogo_wgpu::Tex_Tile_Premul_Srgb_4xU8_RGBA;
 /// Where a `Surface draw=gpu` is drawn this frame: what
-/// `Page::draw_surface_gpu` gets with the pass.
+/// `Page::draw_surface_gpu` gets with its target.
 #[cfg(feature = "gpu")]
 pub use gogo_wgpu::SurfacePlace;
+/// What `Page::draw_surface_gpu` asks for the pass to draw in, when it
+/// has something to draw.
+#[cfg(feature = "gpu")]
+pub use gogo_wgpu::SurfaceTarget;
 /// wgpu, which a page draws its own textures with, under TurboDot's own
 /// name: client names no wgpu version.
 #[cfg(feature = "gpu")]

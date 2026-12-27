@@ -1718,7 +1718,9 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
 - Key line: `t=`/`v=`/`easing=`/`jump=true` (snap, no interpolation).
   `duration=0` sets instantly. A keyframed line's duration IS its last key's
   `t`. Numbers on length properties are epx.
-- **Easing names** (WPF-exact math):
+- **Easing names** (WPF's math and WPF's values where a parameter is
+  not written, but `expo`: its `exponent` is 7, the curve CSS and Godot
+  call expo; WPF's is `exponent=2`):
   `linear`, `sine`, `quad`, `cubic`, `quart`, `quint`, `circle`, `expo`
   (`exponent=`), `power` (`power=`), `back` (`amplitude=`), `bounce`
   (`bounces=`, `bounciness=`), `elastic` (`oscillations=`, `springiness=`)

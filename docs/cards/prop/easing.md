@@ -14,7 +14,7 @@ Circle badge width=24, height=24, color=danger, on:show=play(drop)
 | `sine` | very softly |
 | `quad`, `cubic`, `quart`, `quint` | softly to sharply, in this order |
 | `circle` | turns late and hard |
-| `expo` | the sharpest; `exponent=` says how sharp |
+| `expo` | the sharpest; `exponent=` says how sharp (7 when not written) |
 | `power` | as `quad` to `quint`, with any number: `power=2.5` |
 | `back` | goes past its end and comes back; `amplitude=` says how far |
 | `bounce` | bounces at its end; `bounces=` says how often, `bounciness=` how they get smaller |

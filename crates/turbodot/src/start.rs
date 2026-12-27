@@ -2919,11 +2919,12 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let mut encoder = gfx.core.device.create_command_encoder(&Default::default());
         // A `draw=gpu` Surface that is turned, faded or darkened: its
         // page draws it into the Surface's own texture, before the pass
-        // that shows the texture.
+        // that shows the texture. A page with nothing to draw there
+        // asks for no pass, and no texture is made.
         {
             let program = &self.ui.program;
-            gfx.core.ui_renderer.render_surface_pictures(&mut encoder, &mut |place, pass| {
-                program.draw_gpu_surface(place, pass);
+            gfx.core.ui_renderer.render_surface_pictures(&gfx.core.device, &mut encoder, &mut |place, target| {
+                program.draw_gpu_surface(place, target);
             });
         }
         {

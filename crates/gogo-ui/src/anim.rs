@@ -47,6 +47,14 @@ pub const PARAMS_FOR_CURVE: &[(Curve, &[&str])] = &[
     (Curve::Elastic, &["oscillations", "springiness"]),
 ];
 
+/// How sharp `expo` is when `exponent=` is not written.
+///
+/// Needed at 7 because that is the curve other tools call expo: CSS
+/// easing lists, Godot and Flutter use `1 - 2^(-10 t)`, which this is
+/// to within 0.015. WPF's own value is 2, a curve gentler than `cubic`:
+/// a page that takes its timings from WPF writes `exponent=2`.
+pub const EXPO_EXPONENT: f32 = 7.0;
+
 /// Every parameter word any curve takes.
 pub const EASING_PARAM_KEYS: &[&str] = &["exponent", "power", "amplitude", "bounces", "bounciness", "oscillations", "springiness"];
 
@@ -55,8 +63,9 @@ pub struct Easing {
     pub curve: Curve,
     pub mode: Mode,
     /// The curve's parameters in `PARAMS_FOR_CURVE` order; `None` = the
-    /// WPF default (Expo exponent 2, Power 2, Back amplitude 1, Bounce 3
-    /// bounces at bounciness 2, Elastic 3 oscillations at springiness 3).
+    /// WPF default (Power 2, Back amplitude 1, Bounce 3 bounces at
+    /// bounciness 2, Elastic 3 oscillations at springiness 3), and
+    /// `EXPO_EXPONENT` for Expo.
     /// For `Curve::Bezier`: x1, y1, x2, y2, all four written.
     pub params: [Option<f32>; 4],
 }
@@ -190,7 +199,7 @@ fn ease_in(curve: Curve, params: [Option<f32>; 4], t: f32) -> f32 {
         Curve::Circle => 1.0 - (1.0 - t * t).max(0.0).sqrt(),
         Curve::Power => t.powf(p0(2.0).max(0.0)),
         Curve::Expo => {
-            let e = p0(2.0);
+            let e = p0(EXPO_EXPONENT);
             if e.abs() < 1e-10 {
                 t
             } else {

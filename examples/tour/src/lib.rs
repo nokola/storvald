@@ -1918,11 +1918,12 @@ pub mod shop {
             self.pipeline = Some((made_for, pipeline));
         }
 
-        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, target: &mut turbodot::SurfaceTarget<'_, '_>, place: &SurfacePlace) {
             let Some((made_for, pipeline)) = &self.pipeline else { return };
             if *made_for != (place.target_format, place.depth_format) {
                 return;
             }
+            let pass: &mut wgpu::RenderPass<'_> = target.pass();
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
         }
@@ -2000,11 +2001,12 @@ pub mod world {
             self.pipeline = Some((made_for, pipeline));
         }
 
-        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, pass: &mut wgpu::RenderPass<'_>, place: &SurfacePlace) {
+        fn draw_surface_gpu(&self, _app: &AppState, _surface: GpuSurface, target: &mut turbodot::SurfaceTarget<'_, '_>, place: &SurfacePlace) {
             let Some((made_for, pipeline)) = &self.pipeline else { return };
             if *made_for != (place.target_format, place.depth_format) {
                 return;
             }
+            let pass: &mut wgpu::RenderPass<'_> = target.pass();
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
         }

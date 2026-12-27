@@ -88,12 +88,12 @@ sub-line.
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
-| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:red'>TODO</span> designed 2026-12-27 (`order_on_back=reversed`), not ruled on |
+| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:red'>TODO</span> 2026-12-27 the user: "B sounds good" (`order=` on a slot's `each` line); the words for the opposite orders proposed, not ruled on |
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
-| PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:red'>TODO</span> looked into 2026-12-27, proposed (default 7), not ruled on |
-| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>TODO</span> designed 2026-12-27, not ruled on |
-| PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:red'>TODO</span> designed 2026-12-27 (the texture and pass made when the code first asks), not ruled on |
+| PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:lightgreen'>DONE</span> 2026-12-27: 7 when `exponent=` is not written |
+| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>TODO</span> designed 2026-12-27; the user: "looks good", with two questions (a `$` name, italic files) answered and not ruled on |
+| PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:lightgreen'>DONE</span> 2026-12-27: the code asks for the pass (`SurfaceTarget::pass`) |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -1859,6 +1859,22 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       place, and (C) stays for a slot that wants something else.
   Check: on Back the last item in `order=` starts first.
   DESIGN, confidence medium.
+  - 2026-12-27 (the user): "B sounds good, is left_right correct? or
+    `forward` or something like taht? is it visual left-to-right or
+    based on array order?"
+  - What `order=` means today (`runtime.rs`, the sort of a block's
+    items): `left_right` is by where each box's left edge is on the
+    screen, ties from the top down; `top_down`, `bottom_up` and
+    `diagonal` are by place too; `file` is the order the boxes are
+    written in. So `left_right` is the right word, also on a page
+    laid out right to left: it starts at the screen's left.
+  - PROPOSED (Claude) for the opposite orders, not ruled on:
+    `order=reversed(left_right)`: any order from its other end, one
+    word for all seven and for those to come, as `alpha(black, 0.5)`
+    wraps a color. `bottom_up` is then `reversed(top_down)` by
+    another name, and `right_left` is added as the same for
+    `left_right`: the two pairs a person looks for by name. The
+    block's own `order=` stays, for a slot that writes none.
 
 - <span style='color:lightgreen'>DONE</span> **PT48: a pressed tile does not lean.**
   In the demo a tile leans away under the finger while it is held
@@ -1907,7 +1923,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     PT26's entry: about a fifth of a percent is left on that draw
     list.
 
-- <span style='color:red'>TODO</span> **PT50: `expo` is WPF's curve, not the demo's.**
+- <span style='color:lightgreen'>DONE</span> **PT50: `expo` is WPF's curve, not the demo's.**
   `crates/gogo-ui/src/anim.rs` (`Curve::Expo`):
   `(e^(a t) - 1) / (e^a - 1)` with `a = 2` when `exponent=` is not
   written, as WPF's `ExponentialEase`. The demo's "exponential out" is
@@ -1939,6 +1955,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     elsewhere; WPF's is one written word away (`exponent=2`).
   Check: `expo_out` at half its time is 0.971.
   DESIGN, confidence high.
+  - DECIDED 2026-12-27 (the user): "switch. Also switch FanRust".
+  - SHIPPED (2026-12-27): `anim::EXPO_EXPONENT` is 7. `turnstile.gogo`
+    says `expo_out` and `expo_in` on the 36 lines that carried the
+    demo's two beziers, and the cookbook's turnstile recipe too.
+    Check: `godot_anim.rs` holds `expo_out` at half its time to
+    exponent 7 and `expo_out(2)` to WPF's value. FanRust's five lines
+    take the new curve as they are (the user's word), with no
+    `exponent=2`.
 
 - <span style='color:red'>TODO</span> **PT51: a font family with weights.**
   `font=` names one file. The lab's look writes
@@ -1997,8 +2021,42 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   Check: a Label in a family with a light file measures and draws as
   the same Label with that file as its `font=`.
   DESIGN, confidence medium.
+  - 2026-12-27 (the user): "looks good, except shouldn't it be
+    $Roboto? aren't we introducing a variable? what about italic
+    files design? 3 choices here lg". So: the block, names and
+    numbers, `bold=true` deleted.
+  - PROPOSED (Claude) for the two questions, not ruled on:
+    - A `$` name, yes. A family is a value the author names, as
+      `$accent = #E51400` is, and `font=` takes a value already (a
+      path). `$` also says the name is declared in a file of the
+      project, where a bare `Roboto` reads as a font of the OS, and a
+      `theme` variant can then give the name another family.
 
-- <span style='color:red'>TODO</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
+      ```
+      $roboto = font_family {
+          light = "res://assets/Fonts/Roboto Light.ttf"
+          light_italic = "res://assets/Fonts/Roboto LightItalic.ttf"
+          regular = "res://assets/Fonts/Roboto Regular.ttf"
+          italic = "res://assets/Fonts/Roboto Italic.ttf"
+          bold = "res://assets/Fonts/Roboto Bold.ttf"
+          bold_italic = "res://assets/Fonts/Roboto BoldItalic.ttf"
+      }
+      theme { font = $roboto }
+      Label text="settings", font_weight=light, italic=true
+      ```
+
+    - Italic files: a row's name is a weight's name, or that name
+      with `_italic`; `italic` alone is the regular one. With
+      `italic=true` the family's italic files are searched by weight
+      as the upright ones are. A family with no italic file: the
+      upright file of that weight, skewed, as today. One variable
+      file with a slant or italic axis: its axis, from the one row
+      `regular =`. `italic=true` stays a word of its own: it is on or
+      off, where a weight is one of nine.
+    - A row's name is not a number: a weight between two names is
+      for a variable file, which is one row.
+
+- <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
   `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
   picture when the Surface is faded, turned or darkened
   (`surface_picture`: a color texture and a depth texture of the
@@ -2037,6 +2095,23 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   no texture (`debug_surface_picture_count` is 0) and the frame looks
   as it does with no Surface.
   DESIGN, confidence medium.
+  - DECIDED 2026-12-27 (the user): "go with A".
+  - SHIPPED (2026-12-27): `gogo_wgpu::SurfaceTarget` (also
+    `turbodot::SurfaceTarget`), with `pass()`. `Page::draw_surface_gpu`
+    and the closures of `UiRenderer::render_with` and
+    `render_surface_pictures` get it where they got the pass;
+    `render_surface_pictures` takes the device. `prepare_pages` gives
+    a faded Surface a blank slot and no texture; the first
+    `target.pass()` makes the color and depth textures and begins the
+    pass; a picture whose code did not ask this frame is left out of
+    the frame (`Texture::is_blank`), also when the code drew the frame
+    before. A Surface at rest gets the screen's pass from the same
+    call.
+    Check: `a_faded_gpu_surface_whose_code_draws_nothing_gets_no_texture`
+    (gogo-wgpu, on a GPU), seen red twice: with the texture made
+    before the code is asked, and with a picture of the frame before
+    still shown.
+    Not done: (D), textures kept between two fades of one page.
 
 ## The lab against the demo (2026-12-27)
 
