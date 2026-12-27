@@ -1124,9 +1124,12 @@ impl<A: App> Program<A> {
         !self.on_their_way.is_empty() || !self.waiting_to_enter.is_empty()
     }
 
-    /// True while a fullscreen page is in place: nothing under the
-    /// program's pages shows. False while that page is on its way in
-    /// or out: what is under it shows through.
+    /// True while a fullscreen page hides what is under the program's
+    /// pages: one in place, one that another page opens over, or one
+    /// that comes back as that page leaves. False while the topmost
+    /// such page is on its way in: what is under it shows through.
+    /// False too while a page drawn on the backdrop leaves and the page
+    /// under it comes back: the leaving page keeps what it showed.
     ///
     /// Needed by host that draws under the program (a painting): it
     /// skips that drawing while this says true.
@@ -1142,8 +1145,8 @@ impl<A: App> Program<A> {
     }
 
     fn covers_screen_body(&self) -> bool {
-        let topmost_covering: Option<usize> = self.topmost_covering();
-        topmost_covering.is_some() && topmost_covering > self.topmost_on_backdrop()
+        let topmost_hiding: Option<usize> = self.topmost_hiding_backdrop();
+        topmost_hiding.is_some() && topmost_hiding > self.topmost_on_backdrop()
     }
 
     /// Frees every cached page. Next open makes it again.
@@ -2879,12 +2882,19 @@ impl<A: App> Program<A> {
     }
 
     /// Puts `id` on top of draw order, then its child pages, in the
-    /// order set. Not a page its box keeps asleep.
+    /// order set. Not a page its box keeps asleep, and not one that
+    /// waits for the exit of the page it opens over: that one shows
+    /// once it starts (`end_ways` orders the pages again then).
     fn order_top_with_children(&mut self, id: PageId) {
         self.stack.order_top(id);
         for i in 0..self.child_order.len() {
             let child: PageId = self.child_order[i];
-            if self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) && !is_set(&self.is_asleep, child) {
+            if !self.parent_of[child.index()].is_some_and(|(parent, _)| parent == id) || is_set(&self.is_asleep, child) {
+                continue;
+            }
+            if self.is_waiting_to_enter(child, None) {
+                self.order_remove_with_children(child);
+            } else {
                 self.order_top_with_children(child);
             }
         }
@@ -5371,20 +5381,22 @@ impl<A: App> Program<A> {
                     at += 1;
                 } else {
                     let leaves: &mut PageUi = self.stack.get_mut(exiting);
-                    leaves.runtime.fly_page_shared_items_out(&leaves.page, &[], 0.0, gogo_ui::Easing::LINEAR);
+                    leaves.runtime.fly_page_shared_items_out(&leaves.page, &[], 0.0, 0.0, gogo_ui::Easing::LINEAR);
                     self.shared_flights.remove(at);
                 }
                 continue;
             }
             let comes: &PageUi = self.stack.get(entering);
             let (seconds, easing): (f32, gogo_ui::Easing) = comes.runtime.page_shared_fly(&comes.page, slot).unwrap_or((0.0, gogo_ui::Easing::LINEAR));
+            // The flights in have played a frame by now.
+            let starts_in: f32 = comes.runtime.page_shared_flight_starts_in();
             let in_window: Vec<(&str, RectEpx)> = arrivals.iter().map(|(label, rect)| (comes.page.str(*label), rect_between(*rect, |at| comes.to_window(at)))).collect();
             let leaves: &PageUi = self.stack.get(exiting);
             let mut labels: Vec<StrId> = Vec::new();
             leaves.page.page_shared_labels(&mut labels);
             let to: Vec<(StrId, RectEpx)> = in_window.iter().filter_map(|(name, rect)| labels.iter().find(|label| leaves.page.str(**label) == *name).map(|label| (*label, rect_between(*rect, |at| leaves.to_page(at))))).collect();
             let leaves: &mut PageUi = self.stack.get_mut(exiting);
-            leaves.runtime.fly_page_shared_items_out(&leaves.page, &to, seconds, easing);
+            leaves.runtime.fly_page_shared_items_out(&leaves.page, &to, starts_in, seconds, easing);
             self.shared_flights[at].is_out_started = true;
             at += 1;
         }
@@ -5708,14 +5720,22 @@ impl<A: App> Program<A> {
         has_ended
     }
 
-    /// True when page `id` hides everything under it: fullscreen page, in
-    /// place. A page still on its way is moved or see-through, so what
-    /// is under it shows.
+    /// True when page `id` hides everything under it: fullscreen page
+    /// that is not on its way in. While it comes in it is moved or
+    /// see-through, so the page it opens over shows under it.
+    ///
+    /// A page that another page opens over (`Way::IsCovered`), and one
+    /// that comes back as that page leaves (`Way::ComesBack`), still
+    /// hides what is under it, though its own slot may turn it or fade
+    /// it: the two pages of a transition are the only ones a person
+    /// sees, over the window's own color. Else the page under both
+    /// would show through for as long as they move, a page nobody went
+    /// to.
     ///
     /// A page drawn on the backdrop counts too: it hides the pages under
     /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
-        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
+        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id && !matches!(moving.way, Way::IsCovered | Way::ComesBack)) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
     }
 
     /// True when page's file says `backdrop`.
@@ -5726,6 +5746,24 @@ impl<A: App> Program<A> {
     /// Place on back stack of topmost page that covers the screen.
     fn topmost_covering(&self) -> Option<usize> {
         (0..self.back_stack.len()).rev().find(|i| self.page_covers_screen(self.back_stack[*i]))
+    }
+
+    /// Place on back stack of topmost page that hides the backdrop page,
+    /// and what a host draws under the program. As `topmost_covering`,
+    /// but while a page drawn on the backdrop leaves, the page that comes
+    /// back hides neither.
+    ///
+    /// Needed because the leaving page showed the backdrop at rest: it
+    /// keeps it until it is off screen, and the page that comes back
+    /// fades in over it. Hidden at once, the leaving page slid out over
+    /// the window's own color.
+    fn topmost_hiding_backdrop(&self) -> Option<usize> {
+        let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
+        (0..self.back_stack.len()).rev().find(|i| {
+            let id: PageId = self.back_stack[*i];
+            let is_coming_back: bool = is_page_on_backdrop_leaving && self.on_their_way.iter().any(|moving| moving.page == id && moving.way == Way::ComesBack);
+            self.page_covers_screen(id) && !is_coming_back
+        })
     }
 
     /// Place on back stack of topmost page drawn on the backdrop, in
@@ -5758,7 +5796,7 @@ impl<A: App> Program<A> {
             // A page on the backdrop that leaves keeps it drawn until
             // it is off screen: page that comes back shows over it.
             let is_page_on_backdrop_leaving: bool = self.on_their_way.iter().any(|moving| moving.way == Way::Leaves && self.is_on_backdrop(moving.page));
-            let is_backdrop_covered: bool = topmost_covering > topmost_on_backdrop;
+            let is_backdrop_covered: bool = self.topmost_hiding_backdrop() > topmost_on_backdrop;
             self.is_backdrop_shown = !is_backdrop_covered && (topmost_on_backdrop.is_some() || is_page_on_backdrop_leaving);
             if self.is_backdrop_shown {
                 // First of this pass: every page ordered after it lands above.
@@ -5936,7 +5974,8 @@ impl<A> Program<A> {
     /// whole parent, a child page covered the toolbar where they overlap.
     ///
     /// A child page whose box is not drawn (gone, hidden, or under such
-    /// a box) is not drawn. Allocates nothing.
+    /// a box) is not drawn, and neither is one that waits to enter.
+    /// Allocates nothing.
     fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let page: &'a PageUi = self.stack.get(id);
         let mut listed_to: usize = 0;
@@ -5950,7 +5989,10 @@ impl<A> Program<A> {
                 .enumerate()
                 .filter_map(|(set_at, child)| {
                     let (parent, node): (PageId, NodeId) = self.parent_of[child.index()]?;
-                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) {
+                    // A page that waits for the exit of the one it opens
+                    // over shows once it starts: drawn before, it stood
+                    // in place over the page that turns away.
+                    if parent != id || node == NO_NODE || is_set(&self.is_asleep, *child) || self.waiting_to_enter.iter().any(|waiting| waiting.page == *child) {
                         return None;
                     }
                     let box_end: usize = page.runtime.draw_run(&page.page, node)?.end.min(page.draws.len());
@@ -5981,7 +6023,12 @@ impl<A> Program<A> {
     /// Hands `f` commands `part` of `page`'s list, moved and faded as
     /// page's pose says.
     fn list_part<'a>(&'a self, page: &'a PageUi, part: std::ops::Range<usize>, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
-        let draws: &[Draw] = &page.draws[part];
+        self.list_draws(page, &page.draws[part], f);
+    }
+
+    /// Hands `f` commands `draws` of `page`, moved and faded as page's
+    /// pose says.
+    fn list_draws<'a>(&'a self, page: &'a PageUi, draws: &[Draw], f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         if draws.is_empty() {
             return;
         }
@@ -6004,11 +6051,28 @@ impl<A> Program<A> {
     }
 }
 
+#[cfg(feature = "gpu")]
+impl<A> Program<A> {
+    /// The lists of draw commands the renderer gets this frame, bottom
+    /// first, as a new list, for a test.
+    ///
+    /// Needed by a check of what is drawn that runs on a machine with no
+    /// GPU: a page's own list says what the page asks for, not what
+    /// reaches the screen.
+    pub fn lists_for_renderer(&self) -> Vec<Vec<Draw>> {
+        let mut lists: Vec<Vec<Draw>> = Vec::new();
+        gogo_wgpu::DrawLists::for_each_list(self, &mut |draws, _| lists.push(draws.to_vec()));
+        lists
+    }
+}
+
 /// Pages as renderer draws them: bottom first, each moved and faded as
 /// page's root's anim says, a child page moved and faded with its box
 /// and drawn at that box's place in its parent page's list
 /// (`list_page_with_children`). A page's Surfaces move and fade with it:
-/// their marks are commands of the page's list.
+/// their marks are commands of the page's list. Then what each page
+/// draws above every page (`PageUi::top_draws`): a shared item that is
+/// held or flies, the node a page named `above_children`.
 #[cfg(feature = "gpu")]
 impl<A> gogo_wgpu::DrawLists for Program<A> {
     fn for_each_list<'a>(&'a self, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
@@ -6017,6 +6081,12 @@ impl<A> gogo_wgpu::DrawLists for Program<A> {
             if self.parent_of[id.index()].is_none() {
                 self.list_page_with_children(*id, f);
             }
+        }
+        // After every page: left out here, an item that flies from one
+        // page to the next showed on neither while it flew.
+        for id in &self.stack.order {
+            let page: &'a PageUi = self.stack.get(*id);
+            self.list_draws(page, &page.top_draws, f);
         }
     }
 }

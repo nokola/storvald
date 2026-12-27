@@ -8,7 +8,10 @@
 //!
 //! An opened page is a child page of the page the box is on, as the page under
 //! it is, and comes after it in `child_order`, so it is drawn over it. While it
-//! comes in, both are drawn. In place, it hides what is under it: those pages
+//! comes in, both are drawn. The two play their `page_transition` as two pages
+//! of the window do: the page under exits, the new one may wait for that, and
+//! a shared item flies from one to the other. In place, the new page hides
+//! what is under it: those pages
 //! are asleep, as the pages of tabs not picked are. `opened_over` says which
 //! page each is over; the lowest of them is the box's own, kept under a tab's
 //! key or set there.
@@ -88,7 +91,7 @@ impl<A: App> Program<A> {
         *slot_of(&mut self.is_passed, under) = true;
         let id: PageId = self.live_page_for(fresh, Arrival::Plays, Some((parent, node)));
         *slot_of(&mut self.opened_over, id) = Some(under);
-        self.comes_into_box(id, parent);
+        self.comes_into_box(id, parent, Some(under));
     }
 
     /// The page box `node` of page `parent` shows leaves unasked, and `fresh`
@@ -107,17 +110,32 @@ impl<A: App> Program<A> {
         *slot_of(&mut self.opened_over, id) = under;
         *slot_of(&mut self.kept_key, id) = key;
         // Over the one that leaves, as in the window.
-        self.comes_into_box(id, parent);
+        self.comes_into_box(id, parent, None);
         self.stay_under(leaving, id);
         self.end_ways();
     }
 
     /// Page `id`, just opened in a box of page `parent`, shows: drawn over
     /// what the box showed, on its way in when its root says how.
-    fn comes_into_box(&mut self, id: PageId, parent: PageId) {
+    ///
+    /// `covered`: the page it opens over, which takes part as a page of
+    /// the window does (`Program::open`): its shared items are paired
+    /// with those of page `id`, it plays its `forward_exit` when page
+    /// `id` is fullscreen, and page `id` waits for that exit when the
+    /// slot says so. `None`: page `id` takes the place of a page that
+    /// leaves by itself.
+    fn comes_into_box(&mut self, id: PageId, parent: PageId, covered: Option<PageId>) {
         self.put_last(id);
         self.assets.note_mouse_capture_news();
-        if !self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter) {
+        if let Some(covered) = covered {
+            // Before either page plays a slot: a shared item that is
+            // held takes no part in its page's exit.
+            self.pair_shared_items(id, PageSlot::ForwardEnter, covered);
+            if self.is_fullscreen(id) && self.has_page_transition(id) {
+                self.start_way(covered, Way::IsCovered, PageSlot::ForwardExit);
+            }
+        }
+        if !self.start_enter(id, Way::ComesIn, PageSlot::ForwardEnter, covered) {
             self.rest_under(id);
         }
         self.order_with_parent(id, parent);
@@ -138,9 +156,14 @@ impl<A: App> Program<A> {
         let is_fullscreen: bool = self.is_fullscreen(id);
         // Read before the page leaves: one gone at once is freed.
         let does_under_come_back: bool = is_fullscreen && self.has_page_transition(id);
-        self.start_leave(id, PageSlot::BackExit);
+        // Before either page plays a slot, as in the window
+        // (`Program::leave`).
         if does_under_come_back {
-            self.start_way(under, Way::ComesBack, PageSlot::BackEnter);
+            self.pair_shared_items(under, PageSlot::BackEnter, id);
+        }
+        let exiting: Option<PageId> = self.start_leave(id, PageSlot::BackExit).then_some(id);
+        if does_under_come_back {
+            self.start_enter(under, Way::ComesBack, PageSlot::BackEnter, exiting);
         }
         self.order_with_parent(under, parent);
         self.to_arrive.push(under);
@@ -198,12 +221,38 @@ impl<A: App> Program<A> {
     }
 
     /// Ends the ways of the pages in box `node` of page `parent` that are on
-    /// one: what leaves is gone, what comes in is in place.
+    /// one, in this call: what leaves is gone, what comes in is in place,
+    /// and a page that waited for an exit is in place too. Each slot that
+    /// played is at its end (`Runtime::end_page_slots_now`), and no shared
+    /// item of the box's pages flies on.
     ///
     /// Needed before the box shows another page: each of its lists then says
-    /// what the box is to show, with nothing half done.
+    /// what the box is to show, with nothing half done, and the next
+    /// transition starts from pages that have arrived (`end_ways_now` does
+    /// the same for the window's pages).
     pub(super) fn end_ways_in(&mut self, parent: PageId, node: NodeId) {
-        while let Some(at) = self.on_their_way.iter().position(|moving| self.parent_of[moving.page.index()] == Some((parent, node))) {
+        let is_in_box = |program: &Program<A>, id: PageId| -> bool { program.parent_of[id.index()] == Some((parent, node)) };
+        let mut flights: Vec<SharedFlight> = std::mem::take(&mut self.shared_flights);
+        flights.retain(|flight| !is_in_box(self, flight.entering) && !is_in_box(self, flight.exiting));
+        self.shared_flights = flights;
+        // A page that waited starts as its exit ends, and is ended in the
+        // next round.
+        loop {
+            let moving: Vec<PageId> = self.on_their_way.iter().map(|moving| moving.page).filter(|id| is_in_box(self, *id)).collect();
+            let is_any_waiting: bool = self.waiting_to_enter.iter().any(|waiting| is_in_box(self, waiting.page));
+            if moving.is_empty() && !is_any_waiting {
+                break;
+            }
+            for id in moving {
+                let PageUi { page, runtime, .. } = self.stack.get_mut(id);
+                runtime.end_page_slots_now(page);
+            }
+            if !self.end_ways() {
+                break;
+            }
+        }
+        // What stayed on a way with nothing left to play.
+        while let Some(at) = self.on_their_way.iter().position(|moving| is_in_box(self, moving.page)) {
             let ended: PageOnItsWay = self.on_their_way.remove(at);
             self.end_way(ended);
         }
@@ -260,13 +309,19 @@ impl<A: App> Program<A> {
     ///
     /// Not one under a part of its parent page that lies over the box and
     /// takes the presses: a question over the page is answered first.
+    ///
+    /// A page that still waits for the exit of the page it opened over
+    /// answers too, though it is not drawn yet: the person asked for it
+    /// a moment ago, and back takes that open back. Left out, back went
+    /// to the page the box is on, and the whole page left.
     pub(super) fn opened_page_for_back(&self, top: PageId) -> Option<PageId> {
         if self.opened_over.is_empty() {
             return None;
         }
         self.child_order.iter().rev().copied().find(|id| {
-            let is_shown: bool = self.page_under(*id).is_some() && !is_set(&self.is_passed, *id) && self.stack.is_ordered(*id) && self.is_page_around(top, *id);
-            is_shown && self.stack.get(*id).viewport.is_some_and(|viewport| !self.is_child_covered_at(*id, viewport.center(), PageUi::hit))
+            let is_waiting: bool = self.is_waiting_to_enter(*id, None);
+            let is_shown: bool = self.page_under(*id).is_some() && !is_set(&self.is_passed, *id) && (is_waiting || self.stack.is_ordered(*id)) && self.is_page_around(top, *id);
+            is_shown && (is_waiting || self.stack.get(*id).viewport.is_some_and(|viewport| !self.is_child_covered_at(*id, viewport.center(), PageUi::hit)))
         })
     }
 

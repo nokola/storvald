@@ -151,7 +151,7 @@ fn a_shared_item_flies_from_one_pages_box_to_the_others() {
     assert!(!person.rt.take_page_shared_arrivals(&mut arrivals), "handed once");
 
     // The held one flies to where that picture rests.
-    people.rt.fly_page_shared_items_out(&people.page, &[(people.label("photo"), portrait)], 0.4, Easing::LINEAR);
+    people.rt.fly_page_shared_items_out(&people.page, &[(people.label("photo"), portrait)], 0.0, 0.4, Easing::LINEAR);
     people.tick(0.2);
     person.tick(0.2);
     let half_way: PointEpx = PointEpx { x: (thumb.center().x + portrait.center().x) / 2.0, y: (thumb.center().y + portrait.center().y) / 2.0 };
@@ -228,6 +228,24 @@ fn the_animation_box_is_determined_by_what_the_node_draws() {
     assert_eq!(shown(&person, "portrait", portrait, portrait_picture), thumb_picture, "the large picture starts exactly on the small one");
 }
 
+/// A Button with a text and no body flies by the box of that text, as a
+/// Label does: a row of a list that is a Button as wide as its page
+/// lands on the title of the page it opens.
+///
+/// Red when the Button is matched by its whole box: the title would
+/// start larger than it rests, and the Button would shrink to a sliver.
+#[test]
+fn a_button_flies_by_the_box_of_its_text() {
+    let mut list: Fx = Fx::new(&format!("{FLY}View v page_transition=come {{ Button row text=\"Anna\", font_size=20, width=fill, height=60, valign=top, page_shared_as=who }}"));
+    let row: RectEpx = list.rect("row");
+    assert_eq!((row.w, row.h), (Epx(400.0), Epx(60.0)));
+    let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+    list.rt.hold_page_shared_items(&list.page, &[list.label("who")], None, &Ruler, &mut held);
+    let [(_, text)] = held[..] else { panic!("{held:?}") };
+    assert_eq!((text.w, text.h), (Epx(44.0), Epx(25.0)), "four letters at size 20, not the button's 400 by 60");
+    assert_eq!(text.center(), row.center(), "in the middle of the button, where it draws them");
+}
+
 /// Of several boxes with one label the shared one is the box code
 /// named, else the one in the item pressed, else the one that flew
 /// last, else the only one on screen. With none of these nothing is
@@ -274,7 +292,7 @@ fn no_pair_no_flight() {
     let photo: StrId = people.label("photo");
     let mut held: Vec<(StrId, RectEpx)> = Vec::new();
     people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("anna").center()), &Ruler, &mut held);
-    people.rt.fly_page_shared_items_out(&people.page, &[], 0.4, Easing::LINEAR);
+    people.rt.fly_page_shared_items_out(&people.page, &[], 0.0, 0.4, Easing::LINEAR);
     assert!(people.rt.page_shared_lifted().is_empty() && !people.rt.is_page_shared_flight_playing(), "let go");
 
     // `forward_enter` of this page has no flight.
@@ -286,4 +304,26 @@ fn no_pair_no_flight() {
     let mut person: Fx = person_page();
     person.rt.set_motion(&person.page, MotionSettings { page_transitions: MotionSetting::Off, other_anims: MotionSetting::On }, OsMotion::Full);
     assert!(person.rt.page_shared_fly(&person.page, PageSlot::ForwardEnter).is_none());
+}
+
+/// A program whose `page_shared_as=` label is on one page only does not
+/// build: the box would never fly. With the label on a second page it
+/// builds.
+///
+/// Red when a label nothing pairs with gets through the build.
+#[test]
+fn a_label_on_one_page_of_a_program_does_not_build() {
+    let dir = std::env::temp_dir().join(format!("gogo_page_shared_build_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ui = dir.join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    let out = dir.join("pages.rs");
+    std::fs::write(ui.join("people.gogo"), "View people {\n    Panel photo page_shared_as=portrait, width=40, height=40\n}\n").unwrap();
+    std::fs::write(ui.join("person.gogo"), "View person {\n    Panel photo width=200, height=200\n}\n").unwrap();
+    let why: String = gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir)).unwrap_err();
+    assert!(why.contains("people.gogo: `page_shared_as=portrait` is on this page only. A box flies between two pages that carry the same label: write `page_shared_as=portrait` on a box of the other page too, or take it out here"), "{why}");
+    std::fs::write(ui.join("person.gogo"), "View person {\n    Panel photo page_shared_as=portrait, width=200, height=200\n}\n").unwrap();
+    let built = gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    built.expect("two pages carry the label");
 }

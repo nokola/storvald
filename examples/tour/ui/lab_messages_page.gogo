@@ -1,0 +1,22 @@
+// Messages: a row a conversation. A press opens it, and with
+// `continuum` the row's name flies to the title there
+// (`page_shared_as=name`): a text flies by the box of its letters.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labMessages background=$back, padding=20, page_transition=feather {
+    Column spacing=10, width=fill {
+        Label title page_item=true, text="messages", font_size=34, font_color=$ink
+        Column rows spacing=6, width=fill {
+            repeat threads by $item.name {
+                Button thread .RowPlate page_item=true, width=fill, on:activate=ThreadOpened {
+                    Column spacing=2 {
+                        Label name page_shared_as=name, text=$item.name, font_size=18, font_color=$ink
+                        Label last text=$item.last, font_color=$dim
+                    }
+                }
+            }
+        }
+    }
+}

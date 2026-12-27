@@ -1,25 +1,61 @@
-// Nine ways a page comes and goes, as on Windows Phone (`turnstile.gogo`).
-// A press picks one: this page leaves by it, and the next page comes in
-// by it. The last button turns page transitions off for the whole
-// program: nothing moves then, and a page fades only where its
-// transition writes `opacity`.
+// The lab: nine ways a page comes and goes, as on Windows Phone
+// (`turnstile.gogo`), tried on pages a phone has. The bar on the left
+// picks the effect. The pages open in the box on the right
+// (`open_pages_inside=true`), each over the one before it: the bar stays.
+// `src/transitions.rs` hears the picks.
 uses "look.gogo"
-uses "turnstile.gogo"
+uses "lab_look.gogo"
 
-View transitionsRoot background=$back, padding=16, page_transition=feather {
-    Column spacing=10, width=fill {
-        Label title page_item=true, text="How the next page comes", font_size=20, font_color=$ink
-        Button turnstile .Plain page_item=true, text="turnstile: the whole page, on its left edge"
-        Button feather .Plain page_item=true, text="feather: one item after another"
-        Button ripple .Plain page_item=true, text="ripple: from where you press"
-        Button swivel .Plain page_item=true, text="swivel: each item flips over"
-        Button tiles .Plain page_item=true, text="tiles: each item turns, from corner to corner"
-        Button flap .Plain page_item=true, text="flap: hinged on the top edge"
-        Button zipper .Plain page_item=true, text="zipper: from the left edge and the right in turns"
-        Button domino .Plain page_item=true, text="domino: each item falls over on its bottom edge"
-        // The next page's title carries the same label: this button
-        // flies there.
-        Button continuum .Plain page_item=true, page_shared_as=picked, text="continuum: this button flies to the next page"
-        Button motion .Plain page_item=true, text="Page transitions: on"
+View transitionsRoot background=$back {
+    Layers width=fill, height=fill {
+        // The stage. `src/transitions.rs` shows the start page in it; a
+        // page opened from one opens over it, in the box.
+        //
+        // First in the file, so under the two bars: a box that turns in
+        // 3D may be drawn past the sides of its page, and the bars are
+        // drawn over what sticks out.
+        ChildPage stage width=fill, height=fill, margin_left=200, margin_top=44, open_pages_inside=true
+        Row titleBar width=fill, height=44, valign=top, margin_left=200, padding=12, spacing=12, background=$back {
+            // Where the person is: `start > people > Anna`.
+            Label path text="start", font_color=$ink, width=fill
+            Label now text="feather", font_color=$dim
+        }
+        Column sideBar width=200, height=fill, halign=left, padding=14, spacing=10, background=#101114 {
+            Label brand text="turnstile lab", font_size=20, font_color=$ink
+            Label about text="Pick how a page comes and goes. Then open things on the right.", font_color=$dim, wrap=true, width=fill
+            // The effect every page of the stage comes and goes by.
+            Tabs effectTabs width=fill, height=hug, on:change=EffectPicked {
+                template Tab $title="" {
+                    Label title text=$title, font_color=$ink, padding=7
+                    when selected background=$accent
+                }
+                layout Column spacing=2 {
+                    Tab turnstile title="turnstile"
+                    Tab feather title="feather"
+                    Tab continuum title="continuum"
+                    Tab ripple title="ripple"
+                    Tab swivel title="swivel"
+                    Tab tiles title="tiles"
+                    Tab zipper title="zipper"
+                    Tab domino title="domino"
+                    Tab flap title="flap"
+                }
+            }
+            // On: each page that opens comes by another effect.
+            Row spacing=10 {
+                Toggle shuffle
+                Label shuffleWord text="Shuffle effects", font_color=$ink, valign=center
+            }
+            // Off, for the whole program: nothing moves, and a page fades
+            // only where its transition writes `opacity`.
+            Row spacing=10 {
+                Toggle motion
+                Label motionWord text="Page transitions", font_color=$ink, valign=center
+            }
+            Row spacing=8 {
+                Button back .Plain text="Back"
+                Button home .Plain text="Home"
+            }
+        }
     }
 }

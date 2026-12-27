@@ -64,9 +64,9 @@ mod host_tour;
 
 mod zoom_kit;
 
-/// The two programs a `rust` example is cut from, from the repository's
-/// root: gogo with a host of one's own, and a TurboDot program.
-const RUST_TOURS: [&str; 2] = ["docs/examples/host_tour.rs", "examples/tour/src/lib.rs"];
+/// The files a `rust` example is cut from, from the repository's root:
+/// gogo with a host of one's own, and a TurboDot program in two files.
+const RUST_TOURS: [&str; 3] = ["docs/examples/host_tour.rs", "examples/tour/src/lib.rs", "examples/tour/src/transitions.rs"];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -330,7 +330,7 @@ fn every_docs_example_holds() {
     let mut failures: Vec<String> = Vec::new();
     let (mut whole, mut partial, mut shown_errors, mut shown_warnings) = (0u32, 0u32, 0u32, 0u32);
     let (mut rust_cut, mut rust_unchecked) = (0u32, 0u32);
-    let tours: [String; 2] = RUST_TOURS.map(|tour| fs::read_to_string(repo_root().join(tour)).unwrap_or_else(|e| panic!("{tour}: {e}")));
+    let tours: [String; 3] = RUST_TOURS.map(|tour| fs::read_to_string(repo_root().join(tour)).unwrap_or_else(|e| panic!("{tour}: {e}")));
     for (path, rel) in checked_files() {
         let text: String = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         for fence in fences(&text) {
@@ -339,7 +339,7 @@ fn every_docs_example_holds() {
             if tag == "rust" {
                 match mode {
                     "" if tours.iter().any(|tour| is_cut_from(&fence.body, tour)) => rust_cut += 1,
-                    "" => failures.push(format!("{rel}:{} is a `rust` example that is not a run of lines of {} or of {}: cut it from one of them, or mark it `rust partial` and say beside it why nothing compiles it", fence.line, RUST_TOURS[0], RUST_TOURS[1])),
+                    "" => failures.push(format!("{rel}:{} is a `rust` example that is not a run of lines of {}: cut it from one of them, or mark it `rust partial` and say beside it why nothing compiles it", fence.line, RUST_TOURS.join(", "))),
                     "partial" => rust_unchecked += 1,
                     _ => failures.push(format!("{rel}:{}: `{mode}` is not a word this test knows after `rust` (`partial`)", fence.line)),
                 }
@@ -442,8 +442,10 @@ fn the_example_project_compiles() {
 /// Not an `AdBanner`: its room is an ad's, whatever the page's zoom.
 #[test]
 fn every_page_zooms() {
+    /// A docs example by its place, and what compiles it on any thread.
+    type NamedPage = (String, Box<dyn Fn() -> Option<Page> + Send>);
     let root: PathBuf = repo_root();
-    let mut pages: Vec<(String, Box<dyn Fn() -> Option<Page> + Send>)> = Vec::new();
+    let mut pages: Vec<NamedPage> = Vec::new();
     for (path, rel) in checked_files() {
         let text: String = fs::read_to_string(&path).expect("a docs file");
         for fence in fences(&text) {
@@ -470,7 +472,7 @@ fn every_page_zooms() {
     let count: usize = pages.len();
     // A thread a part: a thousand pages, each laid out sixty times.
     let threads: usize = std::thread::available_parallelism().map_or(4, |count| count.get()).min(8);
-    let mut parts: Vec<Vec<(String, Box<dyn Fn() -> Option<Page> + Send>)>> = (0..threads).map(|_| Vec::new()).collect();
+    let mut parts: Vec<Vec<NamedPage>> = (0..threads).map(|_| Vec::new()).collect();
     for (at, page) in pages.into_iter().enumerate() {
         parts[at % threads].push(page);
     }

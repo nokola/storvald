@@ -1808,9 +1808,12 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     box of the page that comes starts on the box of the page that
     leaves and flies to its own place. The animation box is determined
     by what the node draws: a Label's is the box of its text, an
-    Image's the box of its picture (`fit=contain`), any other node's
+    Image's the box of its picture (`fit=contain`), that of a Button
+    with `text=` and no body the box of its text, any other node's
     its own rectangle. The two centers are matched, and the box that
-    flies is scaled evenly to fit inside the other.
+    flies is scaled evenly to fit inside the other. A build of a
+    program's pages (`build_pages`) refuses a label that one page
+    alone carries: nothing pairs with it.
   - While the program plays no page transitions
     (`Runtime::set_motion`, `MotionSettings::page_transitions`), a slot
     plays its `opacity` lines and nothing else: each for its own

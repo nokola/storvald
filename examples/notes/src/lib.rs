@@ -1366,10 +1366,13 @@ mod tests {
         program.go(WaitingPage);
         let_the_slides_end(&mut program);
 
-        // Forward: the waiting page dims first.
+        // Forward: the waiting page dims first. The home page under it
+        // stays hidden, though the waiting page is half clear: nobody
+        // went to it.
         program.go(OverPage);
         frame(&mut program, 0.1);
         assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<WaitingPage>() && !program.is_drawn::<OverPage>(), "the page that opens is not drawn while the other exits");
+        assert!(!program.is_drawn::<HomePage>() && program.covers_screen(), "the page under the two that move is not drawn");
         frame(&mut program, 0.15);
         frame(&mut program, 0.016);
         assert!(program.is_drawn::<OverPage>() && !program.is_drawn::<WaitingPage>() && !program.is_page_arriving_or_leaving(), "then it is in place, and covers the page under it");
@@ -1379,6 +1382,7 @@ mod tests {
         frame(&mut program, 0.1);
         let back: turbodot::pages::PagePose = program.ui().drawn_pose(WAITING.waiting_page).expect("the waiting page comes back");
         assert!(back.alpha > 0.5 && back.alpha < 1.0, "from half clear: {back:?}");
+        assert!(!program.is_drawn::<HomePage>() && program.covers_screen(), "the page under it is not drawn while it comes back");
         let_the_slides_end(&mut program);
         assert_eq!(program.ui().drawn_pose(WAITING.waiting_page), None, "solid again: what its exit did is put back");
 

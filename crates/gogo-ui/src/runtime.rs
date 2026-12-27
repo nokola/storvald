@@ -3361,7 +3361,12 @@ impl Runtime {
     ///
     /// Needed by host once the other page's flights in started: both
     /// nodes go the same way, one fades in and this one out.
-    pub fn fly_page_shared_items_out(&mut self, page: &Page, to: &[(StrId, RectEpx)], seconds: f32, easing: Easing) {
+    ///
+    /// `starts_in`: what the other page's `page_shared_flight_starts_in`
+    /// says, so both fly side by side. Host hears of the flights in a
+    /// frame after they started: begun from zero, this one flew a frame
+    /// behind, and two boxes showed where one flies.
+    pub fn fly_page_shared_items_out(&mut self, page: &Page, to: &[(StrId, RectEpx)], starts_in: f32, seconds: f32, easing: Easing) {
         let mut moves: Vec<ChannelMove> = Vec::new();
         let mut flying: Vec<NodeId> = Vec::new();
         for &(label, other) in to {
@@ -3385,7 +3390,13 @@ impl Runtime {
         if moves.is_empty() {
             return;
         }
-        self.play_moves(page, PAGE_FLIGHT_ANIM, &moves, 0.0, seconds, easing);
+        self.play_moves(page, PAGE_FLIGHT_ANIM, &moves, starts_in, seconds, easing);
+    }
+
+    /// Seconds until the flight of page's shared items starts to move;
+    /// below zero, how long it has flown. Zero with no flight.
+    pub fn page_shared_flight_starts_in(&self) -> f32 {
+        self.players.iter().find(|player| player.anim == self.page_shared_flight && !player.stopped).map_or(0.0, |player| player.starts_in())
     }
 
     /// True while a shared item of page flies, in or out.

@@ -55,7 +55,7 @@ sub-line.
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
-| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> the flight is built (2026-12-26), the animation box 2026-12-27; PENDING - the build check for a label on one page only |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the flight (2026-12-26), the animation box, the build check (PT36), and it reaches the screen (PT33) |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
@@ -74,11 +74,16 @@ sub-line.
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
 | PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:lightgreen'>DONE</span> 2026-12-27: a slot plays its `opacity` lines alone |
 | PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
-| PT32 | Bug: with pages 1, 2, 3 open, the turn from 2 to 3 (and back) shows page 1 under them | <span style='color:red'>TODO</span> cause found 2026-12-27 |
-| PT33 | Bug: `continuum` in the tour: the pressed button and the next page's title do not meet | <span style='color:red'>TODO</span> cause found 2026-12-27 |
-| PT34 | A page opened in a box plays the whole transition: the page under it exits, the new one waits, a shared item flies | <span style='color:red'>TODO</span> needed by PT35 |
-| PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:red'>TODO</span> |
-| PT36 | PT13's build check: a `page_shared_as=` label on one page of a program only does not build | <span style='color:red'>TODO</span> |
+| PT32 | Bug: with pages 1, 2, 3 open, the turn from 2 to 3 (and back) shows page 1 under them | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
+| PT33 | Bug: `continuum` in the tour: the pressed button and the next page's title do not meet | <span style='color:lightgreen'>DONE</span> 2026-12-27: three causes, the worst that the flying item never reached the screen |
+| PT34 | A page opened in a box plays the whole transition: the page under it exits, the new one waits, a shared item flies | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
+| PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:lightgreen'>DONE</span> 2026-12-27; not built: the sliders speed, stagger, depth, and replay (PT41) |
+| PT36 | PT13's build check: a `page_shared_as=` label on one page of a program only does not build | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
+| PT37 | One effect picked for many pages needs a list of nine lines a page: each page's module has its own `PageTransition` enum | <span style='color:red'>TODO</span> the user's word |
+| PT38 | A box of pages does not cut what its turning pages draw past its sides | <span style='color:red'>TODO</span> the user's word |
+| PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:red'>TODO</span> the user's word |
+| PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
+| PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:red'>TODO</span> the user's word |
 
 ## Built so far (2026-12-27)
 
@@ -932,7 +937,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   who asked macOS for less motion still gets every anim in a program that
   follows the device. Check: a run on each OS.
 
-- <span style='color:red'>TODO</span> **PT32: a page under two pages that
+- <span style='color:lightgreen'>DONE</span> **PT32: a page under two pages that
   turn shows.** 2026-12-27 (the user): "bug: turnstile page shows a page
   underneath (e.g. 1>2>3, the turnstile from 2>3 shows 1 either forward
   or backward)". Cause, read in `program.rs`: `page_covers_screen` says a
@@ -949,7 +954,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   for 0.16 s; the window's color does. `Program::covers_screen` answers
   by the same rule, so the host skips its painting then. Check: a test in
   `examples/notes` with the home page, `WaitingPage` and `OverPage`.
-- <span style='color:red'>TODO</span> **PT33: the tour's `continuum`.**
+  - SHIPPED (2026-12-27): `Program::page_covers_screen` as planned. Check:
+    two lines in `a_page_waits_for_the_exit_of_the_other`
+    (`examples/notes`), red with the old rule. One case keeps the old
+    rule (`topmost_hiding_backdrop`): while a page drawn on the backdrop
+    leaves, the page that comes back hides neither the backdrop page nor
+    what a host draws under the program, so the leaving page keeps what
+    it showed (two tests of `examples/backdrop` went red without it).
+- <span style='color:lightgreen'>DONE</span> **PT33: the tour's `continuum`.**
   2026-12-27 (the user): "fix continuum button flight", "continuum button
   doesn't seem to show stuff". Cause: since the animation box (PT13) the
   title, a Label, flies by the box of its text and the Button by its
@@ -958,7 +970,25 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   a Button with `text=` and no body flies by the box of its text, as a
   Label does; its plate goes along. Read `draw.rs` (the Button arm near
   the `line_of_words` calls) for where a Button draws its text.
-- <span style='color:red'>TODO</span> **PT34: the whole transition in a
+  - SHIPPED (2026-12-27): the Button rule (`draw::animation_box`, check
+    `a_button_flies_by_the_box_of_its_text`). Pictures of the lab then
+    showed two more causes, both in TurboDot:
+    - The item that flies never reached the screen. A page draws its
+      held and flying shared items into `PageUi::top_draws`, above every
+      page, and `Program`'s list for the renderer left that list out. A
+      test counted the list and was green. USER SAW: the pressed box
+      gone from the moment its page left until the flight ended. Now
+      listed after every page (`impl DrawLists for Program`).
+    - The box that fades out flew one frame behind the one that fades
+      in: the host hears of the flight in a frame after it started.
+      USER SAW: two boxes where one flies. The flight out starts as far
+      along as the flight in (`Runtime::page_shared_flight_starts_in`,
+      a new argument of `fly_page_shared_items_out`).
+    Checks: `the_pressed_picture_flies_to_the_next_page` (what reaches
+    the renderer, both boxes as large as each other), and the pixels,
+    `the_flying_picture_is_on_screen` (needs a GPU); each red without
+    its fix. New for a test: `Program::lists_for_renderer`.
+- <span style='color:lightgreen'>DONE</span> **PT34: the whole transition in a
   box.** PT19 gave a page opened in a box (`open_pages_inside=true`,
   `program/open_inside.rs`) its `forward_enter` only. For a side bar that
   stays while pages turn beside it (PT35), `open_inside` and
@@ -970,7 +1000,16 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   page that waits to enter; `end_ways_in` must end the slots that play
   (`Runtime::end_page_slots_now`), start and end the pages that wait, and
   drop the box's shared flights, as `end_ways_now` does for the window.
-- <span style='color:red'>TODO</span> **PT35: the lab.** 2026-12-27 (the
+  - SHIPPED (2026-12-27): as planned (`comes_into_box`, `leave_inside`,
+    `end_ways_in`). Two more that pictures and a test showed: a box
+    listed every page it holds that is not asleep, so the page that
+    waits stood at rest over the one that turns away
+    (`list_page_with_children` leaves it out now); and back, asked
+    while a page waits to enter, went to the page the box is on and the
+    whole page left (`opened_page_for_back` finds the waiting page now).
+    Check: `a_page_opened_in_the_stage_waits_for_the_page_under_it`
+    (`examples/tour/src/transitions.rs`), red without each of the three.
+- <span style='color:lightgreen'>DONE</span> **PT35: the lab.** 2026-12-27 (the
   user): "make the turnstile demo feel like the one I mentioned that we
   use for demo here … I want a side bar, examples of things and
   animations etc." The demo (`turnstile-demo.html`, not in this
@@ -997,7 +1036,21 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   `gpu.draw_program(&mut program).save_png(…)` into `target/pictures`,
   as `the_mark_of_a_dragged_pane_lies_over_the_pages` in
   `examples/tour/src/lib.rs` does.
-- <span style='color:red'>TODO</span> **PT36: the build check for a label
+  - SHIPPED (2026-12-27): `examples/tour/ui/transitions_page.gogo` (the
+    bar: the nine effects, "Shuffle effects", "Page transitions", Back,
+    Home; a bar on top with the path and the effect's name; the stage)
+    and `examples/tour/src/transitions.rs`. The stage's pages: start
+    (nine tiles), people and a person (the row's picture flies,
+    `page_shared_as=avatar`), messages and a conversation (the name
+    flies to the title, `name`), photos and a photo (`photo`), settings
+    and accent color (a pick goes back), a long list of 120 rows, read
+    me, and the page of a tile with none of its own (`tile`), in
+    `ui/lab_*.gogo` and `ui/turned_page.gogo`. Looked at as pictures on
+    a PC (`pictures_of_the_lab` writes `target/pictures/lab_*.png`); not
+    seen in a window or on a phone. Left out of the demo's start page:
+    me, weather, calendar, store. Checks: the five tests of
+    `transitions.rs`.
+- <span style='color:lightgreen'>DONE</span> **PT36: the build check for a label
   on one page only.** 2026-12-27 (the user): "do the PT13 build check".
   Agreed 2026-12-25: "A name that is on one page of the program only does
   not build." Where: the program's build, which sees every page
@@ -1005,6 +1058,56 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   two files). Concern (Claude): a page that opens another copy of itself
   (a person's page from a person's page) carries the label in one file
   and is right; to be said to the user, with a way to allow it.
+  - SHIPPED (2026-12-27): `pages_source` (`crates/gogo-ui/src/lib.rs`)
+    names the file and the label. Check:
+    `a_label_on_one_page_of_a_program_does_not_build`. The concern is
+    PT39.
+
+- <span style='color:red'>TODO</span> **PT37: one effect for many pages.** Found while
+  building the lab (PT35). `host.ui.set_page_transition` takes the
+  `PageTransition` enum of the page's own module, because each file
+  numbers the blocks it uses by itself. A program that picks one block
+  for many pages (the lab: nine effects, twelve pages) writes the nine
+  names once a page: the tour's `block_of!` macro. USER SEES (the person
+  who writes the program): nine lines of `Effect::Feather =>
+  Block::Feather` for each page, or a macro. Options: (a) leave it, a lab
+  is a rare program; (b) `host.ui.set_page_transition_named("feather")`,
+  read while the program runs, a wrong name found late; (c) the build
+  writes one enum for a file of blocks (`ui::turnstile::PageTransition`)
+  that every page using the file takes. Claude's pick: (c), the name is
+  checked at build and written once.
+- <span style='color:red'>TODO</span> **PT38: a box of pages does not cut its turning
+  pages.** Found in the lab's pictures. A box that turns in 3D is drawn
+  past the sides of its page. The window cuts a page that covers it; a
+  `ChildPage` box cuts nothing, so a title that turns was drawn over the
+  lab's bar on top. The lab writes its bars after the box, each with a
+  background (COOKBOOK says how). USER SEES, without that: letters of a
+  turning page over what is beside the box. Options: (a) leave it to the
+  file, as now; (b) `clip_contents=true` on the `ChildPage` line cuts the
+  box's pages at its sides, a menu of such a page too; (c) the box cuts
+  its pages only while one of them plays a slot. Claude's pick: (b), the
+  word exists and says what it does.
+- <span style='color:red'>TODO</span> **PT39: a page that opens another copy of itself.**
+  PT36's check counts the pages that carry a label. A person's page that
+  opens another person's page, with the photo flying, carries the label
+  in one file: it does not build. USER SEES: the build's line "is on
+  this page only", with no way on. Options: (a) leave it until a program
+  needs it; (b) a top-of-file line beside `allow untranslated`, such as
+  `allow page_shared_on_one_page`. Claude's pick: (a), with (b) the day
+  it is needed.
+- <span style='color:orange'>LATER</span> **PT40: the item that flies is
+  darker halfway.** One box fades in as the other fades out, and two
+  half-clear boxes do not add up to a solid one: at the middle of the
+  flight the item shows about three quarters of its color. Seen as
+  pixels: Clara's green `96 169 23` reads `78 135 24`
+  (`the_flying_picture_is_on_screen`). A fix would keep one of the two
+  solid for the whole flight.
+- <span style='color:red'>TODO</span> **PT41: the lab's sliders and replay.** The demo has
+  sliders for speed, stagger and depth, and a replay button. None is
+  built: a block's `duration=`, `stagger_by=` and the camera's distance
+  are read from the file, and no call plays a page's transition again
+  in place. Each would be a new call of the engine that only a lab
+  needs. Claude's pick: leave them out.
 
 ## From the demo
 

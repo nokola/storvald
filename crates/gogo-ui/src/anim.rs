@@ -959,6 +959,12 @@ impl Player {
         Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total: starts_after + seconds, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
     }
 
+    /// Seconds until this player's first track starts to move; below
+    /// zero, how long it has moved.
+    pub fn starts_in(&self) -> f32 {
+        self.tracks.first().map_or(0.0, |track| track.start) - self.elapsed
+    }
+
     /// True for a player with no end of its own: `repeat=forever`, or a
     /// picture that loops or never stops.
     pub fn is_endless(&self) -> bool {

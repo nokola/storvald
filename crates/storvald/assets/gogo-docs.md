@@ -4415,7 +4415,8 @@ View page page_transition=person {
 ```
 
 - The box that comes starts at the other one's place, as large as fits inside it, and fades in. The other one flies the same way and fades out.
-- The animation box is determined by what the node draws: a `Label` flies by the box of its text and an `Image` by the box of its picture, whatever room the node takes. A title that fills its row starts with its letters exactly on the name it flies from.
+- The animation box is determined by what the node draws: a `Label` flies by the box of its text and an `Image` by the box of its picture, whatever room the node takes. A title that fills its row starts with its letters exactly on the name it flies from. A `Button` with `text=` and no body of its own flies by its text too, and its plate goes along.
+- The label is on a box of two pages. A program in which one page alone carries it does not build.
 - While its page leaves, the other box stays lit where it is, above both pages.
 - Of several boxes with one label (each row of a list) the one in the item that was pressed flies, or the only one on screen. Code names another with `host.ui.set_page_shared_item(node)`.
 - At Back the box flies to the box it came from: write the `each page_shared_item` line in `back_enter` of the page under.
@@ -6980,8 +6981,18 @@ View peoplePage page_transition=feather, background=#17181C {
 - Code picks another block of the page:
   `host.ui.set_page_transition(people_page::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens
-  another before `host.nav.go(…)` for how that page goes. The tour's
-  "Transitions" page does both.
+  another before `host.nav.go(…)` for how that page goes. The pages of
+  the tour's "Transitions" page do both
+  (`examples/tour/src/transitions.rs`).
+- A page that opens in a box (`open_pages_inside=true`) comes and goes
+  the same way: the page under it in the box plays its `forward_exit`,
+  and the new one waits for it where that slot says
+  `wait_for_completion=true`.
+- A box that turns may be drawn past the sides of its page. In a
+  window nobody sees that. Beside a box of pages, write the bars after
+  the box in the file (in a `Layers`), each with a `background=`: they
+  are drawn over what sticks out. The tour's `transitions_page.gogo`
+  does.
 - A `Surface` with `draw=gpu` in a box that turns stops a debug build:
   the program's own draw calls cannot be turned. Leave that box
   unmarked, or move the whole page with `translate` and `opacity`.
@@ -7050,28 +7061,29 @@ View peoplePage page_transition=people {
   `Label` flies by the box of its text and an `Image` by the box of
   its picture, whatever room the node takes: a title that fills its
   row starts with its letters exactly on the letters of the name it
-  flies from. Any other box flies by its own rectangle. The same holds
-  for a text with `text_fit=stretch` and a picture with `fit=cover` or
-  `fit=distort`, which fill their boxes.
+  flies from. A `Button` with `text=` and no body of its own flies by
+  its text too, and its plate goes along: a row of a list is often a
+  Button as wide as the page. Any other box flies by its own rectangle.
+  The same holds for a text with `text_fit=stretch` and a picture with
+  `fit=cover` or `fit=distort`, which fill their boxes.
+- **A label is on two pages.** A program in which one page alone
+  carries a label does not build: its box would never fly.
 - Nothing flies with page transitions off, or when the page that
   leaves shows no box of the label.
 
 <!-- question How do I let a person turn motion off? -->
 Some people get sick from motion on a screen. The program has two
 settings, one for page transitions and one for every other anim. Your
-Settings page writes them. The tour's "Transitions" page has a button
+Settings page writes them. The tour's "Transitions" page has a switch
 that turns page transitions off and on:
 
 ```rust
-Handler::Motion => {
-    // For the whole program: from now on no page moves
-    // as it comes and goes, and one fades only where its
-    // transition writes `opacity`; or every page plays
-    // its file's transition again. Other anims are left
-    // as they are.
+// For the whole program: while off no page moves as it
+// comes and goes, and one fades only where its transition
+// writes `opacity`. Other anims are left as they are.
+Handler::Motion(is_played) => {
     let was: MotionSettings = host.nav.motion_settings();
-    let is_turned_off: bool = was.page_transitions != MotionSetting::Off;
-    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_turned_off { MotionSetting::Off } else { MotionSetting::On }, ..was });
+    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::On } else { MotionSetting::Off }, ..was });
 ```
 
 - Each setting is `On`, `Off` or `OsPreferred`. `OsPreferred` plays

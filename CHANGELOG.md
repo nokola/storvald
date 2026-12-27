@@ -14,7 +14,10 @@ What changed in Storvald for the people who use it, newest first.
   each item on its own bottom edge, and `every_other_item=mirrored` plays the mirror image, left to
   right, for every second item. Nine such transitions are written out in
   `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`,
-  `tiles`, `zipper`, `domino`, `flap`. The tour's "Transitions" page shows them. In Storvald's
+  `tiles`, `zipper`, `domino`, `flap`. The tour's "Transitions" page is a lab for them: a bar picks
+  the effect, and the pages of a small phone (tiles, people, messages, photos, settings, a long
+  list) open by it in a box beside the bar. A page opened in a box (`open_pages_inside=true`)
+  plays the whole transition, as one that covers the window does. In Storvald's
   editor Ctrl+click on `slide` of `page_transition=slide` goes to the block, and the blocks' names
   are offered after `page_transition=`.
   **Breaking:** `on:uncover` is gone, and a root's `on:show` and `on:hide` no longer play when
@@ -27,8 +30,10 @@ What changed in Storvald for the people who use it, newest first.
   and `each page_shared_item { fly duration=0.5 }` in an enter slot of the page that comes: the
   pressed row's photo grows into the next page's photo, and flies back at Back. A `Label` flies by
   the box of its text and an `Image` by the box of its picture, so a name in a row lands exactly
-  on a title that fills its page's width. `continuum` in `examples/tour/ui/turnstile.gogo` shows
+  on a title that fills its page's width, and so does a `Button` with `text=` and no body.
+  `continuum` in `examples/tour/ui/turnstile.gogo` shows
   it. The cookbook's "How do I make the pressed item fly to the next page?" has the lines.
+  A program in which one page alone carries a label does not build.
 - **A person can turn motion off.** `host.nav.set_motion_settings(…)` takes two settings, one for
   page transitions and one for every other anim, each `On`, `Off` or `OsPreferred` (plays unless
   the person asked Windows or Android for less motion). With page transitions off nothing moves:

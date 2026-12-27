@@ -504,6 +504,26 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         built.push(emit::BuiltPageRow { module: EDIT_BAR_MODULE.to_string(), file: String::new(), uses: Vec::new(), text: 0 });
         compiled_pages.push((EDIT_BAR_MODULE.to_string(), compiled.page));
     }
+    // A box flies between two pages that carry one label: a label only
+    // one page carries pairs with nothing, and its box never flies.
+    {
+        let mut carried: Vec<(&str, usize, &str)> = Vec::new();
+        let mut labels: Vec<page::StrId> = Vec::new();
+        for (module, page) in &compiled_pages {
+            page.page_shared_labels(&mut labels);
+            for label in &labels {
+                let name: &str = page.str(*label);
+                match carried.iter_mut().find(|(carried, _, _)| *carried == name) {
+                    Some((_, pages, _)) => *pages += 1,
+                    None => carried.push((name, 1, module)),
+                }
+            }
+        }
+        for (label, _, module) in carried.iter().filter(|(_, pages, _)| *pages == 1) {
+            let shown: String = to_emit.iter().find(|(m, _)| m == module).map_or(module.to_string(), |(_, path)| path.display().to_string());
+            errors.push_str(&format!("{shown}: `page_shared_as={label}` is on this page only. A box flies between two pages that carry the same label: write `page_shared_as={label}` on a box of the other page too, or take it out here\n"));
+        }
+    }
     // Every page's code, now that every widget's code and signals are known.
     widgets.sort_by(|a, b| a.name.cmp(&b.name));
     let code: emit::WidgetCode<'_> = emit::WidgetCode { widgets: &widgets };

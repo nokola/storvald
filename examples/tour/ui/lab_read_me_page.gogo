@@ -1,0 +1,20 @@
+// Read me: what the lab shows, in a few lines of text.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labReadMe background=$back, padding=20, page_transition=feather {
+    Column spacing=10, width=fill {
+        Label title page_item=true, text="read me", font_size=34, font_color=$ink
+        Label what page_item=true, wrap=true, width=fill, font_color=$ink,
+            text="Each effect is a `page_transition` block of `turnstile.gogo`. A page names one on its View, and marks the boxes that move by themselves with `page_item=true`."
+        Label slots page_item=true, wrap=true, width=fill, font_color=$ink,
+            text="A block has four slots: how the page comes when it opens, how it goes when another opens over it, how it goes on Back, and how the page under comes back."
+        Label shared page_item=true, wrap=true, width=fill, font_color=$ink,
+            text="With `continuum` one box flies from a page to the next: both carry the same `page_shared_as=` label. Try a person, a conversation, a photo, and the tiles music, maps and games."
+        Label off page_item=true, wrap=true, width=fill, font_color=$ink,
+            text="With page transitions off nothing moves. A page fades where its block writes `opacity`."
+        Label box page_item=true, wrap=true, width=fill, font_color=$dim,
+            text="The pages open in a box of the lab's page: the bar on the left stays."
+    }
+}

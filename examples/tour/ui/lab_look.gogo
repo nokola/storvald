@@ -1,0 +1,13 @@
+// What the pages of the tour's lab share (`transitions_page.gogo`): two
+// colors, a start tile and a row of a list.
+uses "look.gogo"
+
+$accent = #1BA1E2
+$dim = #9A9CA6
+$row = #22242B
+
+// A tile of the start page: a flat block with its words at the bottom.
+style Tile background=$accent, font_color=$ink, padding=10, corner_radius=0, height=100
+
+// A row a press opens.
+style RowPlate background=$row, font_color=$ink, padding=6, corner_radius=0

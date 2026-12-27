@@ -1,0 +1,16 @@
+// Accent color: a press on a color makes it the color of the start
+// page's tiles, and goes back.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labAccent background=$back, padding=20, page_transition=feather {
+    Column spacing=10, width=fill {
+        Label title page_item=true, text="accent color", font_size=34, font_color=$ink
+        Tiles swatches cols=4, spacing=8, width=fill {
+            repeat colors by $item.name {
+                Button swatch page_item=true, height=80, corner_radius=0, background=$item.color, font_color=$ink, text=$item.name, on:activate=AccentPicked
+            }
+        }
+    }
+}

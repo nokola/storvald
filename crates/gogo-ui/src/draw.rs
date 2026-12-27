@@ -1985,48 +1985,53 @@ pub(crate) fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) 
 
 /// The animation box of node `id`, whose own box is `rect`: the box of
 /// what the node draws. For a Label the lines of its text, for an
-/// Image its picture. `rect` for a node of any other kind, and for a
-/// text or picture that fills its box (`text_fit=stretch`, `fit=cover`,
-/// `fit=distort`, a picture whose size `text` does not know, an atlas
-/// slice with edges that stretch).
+/// Image its picture, for a Button with `text=` and no body of its own
+/// that text (its plate goes along). `rect` for a node of any other
+/// kind, and for a text or picture that fills its box
+/// (`text_fit=stretch`, `fit=cover`, `fit=distort`, a picture whose size
+/// `text` does not know, an atlas slice with edges that stretch).
 ///
 /// Needed for a shared item that flies from one page to the next
 /// (`page_shared_as=`): matched by the node's box, a title that fills
 /// its row would start with its letters far beside the name it flies
-/// from, though the two texts are one.
+/// from, though the two texts are one. A Button counts by its text for
+/// the same reason: a row of a list is often a Button as wide as the
+/// page, and the page it opens has its words as a title.
 pub(crate) fn animation_box(page: &Page, res: &Resolved, id: NodeId, rect: RectEpx, text: &dyn crate::layout::TextMeasure) -> RectEpx {
-    match page.nodes[id].kind {
-        Kind::Label => {
-            if is_stretched_label(page, res, id) {
-                return rect;
-            }
-            // Where the walk draws the text: inside padding and border.
-            let border: Epx = res.length(page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
-            let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(res.placement_of(id).padding.map(|side| side + border)));
-            let font_size: Epx = res.text_size(page, id);
-            let font: Option<&str> = res.font(page, id).map(|font| page.str(font));
-            let wrap_at: Option<Epx> = res.bool(page, id, PropKey::Wrap).unwrap_or(false).then_some(text_rect.w);
-            let size: SizeEpx = match res.prop_as_written(page, id, PropKey::Text) {
-                Some(Value::VText { text: words, key }) => text.measure(crate::locale::display(page, res.locale.as_deref(), words, key), font_size, wrap_at, font),
-                Some(Value::VRich(rich)) => text.measure_rich(page.rich(rich).zoomed(res.zoom_of(id)), font_size, wrap_at, font),
-                _ => return rect,
-            };
-            // A text longer than its box is cut there, or runs over it:
-            // the box stands in for what shows of it.
-            let (w, h): (Epx, Epx) = (size.w.min(text_rect.w), size.h.min(text_rect.h));
-            if w <= Epx::ZERO || h <= Epx::ZERO {
-                return rect;
-            }
-            let (halign, valign): (TextAlign, TextAlign) = label_text_align(page, res, id);
-            let along = |align: TextAlign, room: Epx| -> Epx {
-                match align {
-                    TextAlign::Start => Epx::ZERO,
-                    TextAlign::Center => room / 2.0,
-                    TextAlign::End => room,
-                }
-            };
-            RectEpx { x: text_rect.x + along(halign, text_rect.w - w), y: text_rect.y + along(valign, text_rect.h - h), w, h }
+    // Where the walk draws a text: inside padding and border, lined up
+    // as the node says, else as its kind does (`across`, `down`).
+    let text_box = |across: TextAlign, down: TextAlign| -> RectEpx {
+        let border: Epx = res.length(page, id, PropKey::BorderThickness).unwrap_or(Epx::ZERO);
+        let text_rect: RectEpx = rect.inset(EdgesEpx::from_array(res.placement_of(id).padding.map(|side| side + border)));
+        let font_size: Epx = res.text_size(page, id);
+        let font: Option<&str> = res.font(page, id).map(|font| page.str(font));
+        let wrap_at: Option<Epx> = res.bool(page, id, PropKey::Wrap).unwrap_or(false).then_some(text_rect.w);
+        let size: SizeEpx = match res.prop_as_written(page, id, PropKey::Text) {
+            Some(Value::VText { text: words, key }) => text.measure(crate::locale::display(page, res.locale.as_deref(), words, key), font_size, wrap_at, font),
+            Some(Value::VRich(rich)) => text.measure_rich(page.rich(rich).zoomed(res.zoom_of(id)), font_size, wrap_at, font),
+            _ => return rect,
+        };
+        // A text longer than its box is cut there, or runs over it:
+        // the box stands in for what shows of it.
+        let (w, h): (Epx, Epx) = (size.w.min(text_rect.w), size.h.min(text_rect.h));
+        if w <= Epx::ZERO || h <= Epx::ZERO {
+            return rect;
         }
+        let (halign, valign): (TextAlign, TextAlign) = (text_align(page, res, id, PropKey::TextHalign, across), text_align(page, res, id, PropKey::TextValign, down));
+        let along = |align: TextAlign, room: Epx| -> Epx {
+            match align {
+                TextAlign::Start => Epx::ZERO,
+                TextAlign::Center => room / 2.0,
+                TextAlign::End => room,
+            }
+        };
+        RectEpx { x: text_rect.x + along(halign, text_rect.w - w), y: text_rect.y + along(valign, text_rect.h - h), w, h }
+    };
+    match page.nodes[id].kind {
+        Kind::Label if is_stretched_label(page, res, id) => rect,
+        Kind::Label => text_box(TextAlign::Start, TextAlign::Start),
+        // A Button with a body draws that body, not a text.
+        Kind::Button if !page.has_body(id) => text_box(TextAlign::Center, TextAlign::Center),
         Kind::Image | Kind::Surface => {
             let Some(Value::VImage(source)) = res.prop_as_written(page, id, PropKey::Source) else { return rect };
             if source == NO_IMAGE || Fit::read(res, page, id, PropKey::Fit).unwrap_or(Fit::Contain) != Fit::Contain {

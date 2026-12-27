@@ -1,0 +1,994 @@
+//! Recipe "How do I turn a page in and out, as on Windows Phone?": the
+//! lab (`ui/transitions_page.gogo`). A bar on the left picks one of the
+//! nine effects of `ui/turnstile.gogo`; the pages of a small phone open
+//! in the box on the right, each by the effect picked.
+
+use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
+use turbodot::prelude::*;
+
+use crate::AppState;
+use crate::ui::transitions_page::{Handler, NAMES};
+use crate::ui::{lab_accent_page, lab_conversation_page, lab_long_list_page, lab_messages_page, lab_people_page, lab_person_page, lab_photo_page, lab_photos_page, lab_read_me_page, lab_settings_page, lab_start_page, turned_page};
+
+/// One of the nine effects: a tab of the bar's list.
+pub use crate::ui::transitions_page::EffectTab as Effect;
+
+const EFFECTS: [Effect; 9] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap];
+
+/// The effect's name, as `turnstile.gogo` writes its block.
+pub fn name_of(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Turnstile => "turnstile",
+        Effect::Feather => "feather",
+        Effect::Continuum => "continuum",
+        Effect::Ripple => "ripple",
+        Effect::Swivel => "swivel",
+        Effect::Tiles => "tiles",
+        Effect::Zipper => "zipper",
+        Effect::Domino => "domino",
+        Effect::Flap => "flap",
+    }
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color([r, g, b, 255])
+}
+
+/// The colors a person picks the accent from, with their names.
+const ACCENTS: [(&str, Color); 8] = [
+    ("blue", rgb(0x1B, 0xA1, 0xE2)),
+    ("red", rgb(0xE5, 0x14, 0x00)),
+    ("green", rgb(0x60, 0xA9, 0x17)),
+    ("amber", rgb(0xF0, 0xA3, 0x0A)),
+    ("violet", rgb(0xAA, 0x00, 0xFF)),
+    ("teal", rgb(0x00, 0xAB, 0xA9)),
+    ("pink", rgb(0xD8, 0x00, 0x73)),
+    ("brown", rgb(0x82, 0x5A, 0x2C)),
+];
+
+/// Each person's name and what they last said about themselves.
+const PEOPLE: [(&str, &str); 8] = [
+    ("Anna", "at the lake until Sunday"),
+    ("Boris", "new phone, same number"),
+    ("Clara", "reading"),
+    ("David", "looking for a flat"),
+    ("Elena", "back in town"),
+    ("Felix", "at work"),
+    ("Greta", "on the train"),
+    ("Hugo", "asleep"),
+];
+
+/// Each conversation: who it is with, and its last line.
+const THREADS: [(&str, &str); 5] = [("Anna", "See you at seven."), ("Clara", "I found your book."), ("Felix", "Call me when you can."), ("Greta", "The train is late again."), ("Hugo", "Good night.")];
+
+const PHOTOS: i64 = 12;
+
+/// The color that stands for photo `at`: a dusk, from orange to deep
+/// blue.
+fn photo_color(at: i64) -> Color {
+    let late: f32 = at as f32 / (PHOTOS - 1) as f32;
+    let mix = |from: f32, to: f32| -> u8 { (from + (to - from) * late) as u8 };
+    rgb(mix(240.0, 40.0), mix(140.0, 30.0), mix(60.0, 120.0))
+}
+
+/// What the lab's pages share. Every page reaches it as `host.app.lab`.
+pub struct Lab {
+    /// The effect every page of the stage comes and goes by.
+    pub effect: Effect,
+    /// True while each page that opens comes by another effect.
+    pub is_shuffled: bool,
+    /// What the next shuffled effect is worked out from.
+    shuffled: u32,
+    /// The color of the start page's tiles.
+    pub accent: Color,
+}
+
+impl Default for Lab {
+    fn default() -> Lab {
+        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1 }
+    }
+}
+
+impl Lab {
+    /// Picks another effect than the one picked, as dice would.
+    fn shuffle(&mut self) {
+        self.shuffled = self.shuffled.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let others: Vec<Effect> = EFFECTS.into_iter().filter(|effect| *effect != self.effect).collect();
+        self.effect = others[(self.shuffled >> 16) as usize % others.len()];
+    }
+}
+
+/// The block of a stage page's file that is an effect: a function from
+/// `Effect` to the `PageTransition` enum of that file's module.
+///
+/// Needed because each file numbers the blocks it uses by itself, so each
+/// page's module has an enum of its own for them.
+macro_rules! block_of {
+    ($page:ident) => {
+        |effect: Effect| -> $page::PageTransition {
+            use $page::PageTransition as Block;
+            match effect {
+                Effect::Turnstile => Block::Turnstile,
+                Effect::Feather => Block::Feather,
+                Effect::Continuum => Block::Continuum,
+                Effect::Ripple => Block::Ripple,
+                Effect::Swivel => Block::Swivel,
+                Effect::Tiles => Block::Tiles,
+                Effect::Zipper => Block::Zipper,
+                Effect::Domino => Block::Domino,
+                Effect::Flap => Block::Flap,
+            }
+        }
+    };
+}
+
+/// The page that runs comes and goes by the effect picked, from now on.
+/// A stage page calls it before each of its moves: in `loaded` for how
+/// it comes in, in `back` for how it leaves.
+fn play_picked<T: PageTransitionName>(host: &mut Host<AppState>, block_of: impl Fn(Effect) -> T) {
+    host.ui.set_page_transition(block_of(host.app.lab.effect));
+}
+
+/// A stage page shows, on its open and when the page over it left: it
+/// comes back by the effect picked, and the lab's bar on top says where
+/// the person is.
+fn stage_page_shows<T: PageTransitionName>(host: &mut Host<AppState>, path: &str, block_of: impl Fn(Effect) -> T) {
+    play_picked(host, block_of);
+    host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, path));
+}
+
+/// A stage page is about to open another: with "Shuffle effects" on,
+/// another effect is picked first, and both pages move by it.
+fn stage_page_opens<T: PageTransitionName>(host: &mut Host<AppState>, block_of: impl Fn(Effect) -> T) {
+    if host.app.lab.is_shuffled {
+        host.app.lab.shuffle();
+        host.with_parent_page::<TransitionsPage>(|_, host| show_effect(host));
+    }
+    play_picked(host, block_of);
+}
+
+/// The lab's bar shows the effect picked: in its list and on top.
+fn show_effect(host: &mut Host<AppState>) {
+    let effect: Effect = host.app.lab.effect;
+    host.ui.pick_tab(NAMES.effect_tabs, &effect);
+    host.ui.set_text(NAMES.now, name_of(effect));
+}
+
+/// The lab: the bar, and the box its pages open in.
+pub struct TransitionsPage;
+
+impl Page<AppState> for TransitionsPage {
+    const PAGE: &'static BuiltPage = &crate::ui::transitions_page::PAGE;
+    type Handler = Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_checked(NAMES.shuffle, host.app.lab.is_shuffled);
+        host.ui.set_checked(NAMES.motion, host.nav.motion_settings().page_transitions != MotionSetting::Off);
+        show_effect(host);
+        // The stage's first page. A page it opens lands in the same
+        // box, over it: the box says `open_pages_inside=true`.
+        host.nav.show_child_page(NAMES.stage, "start", || StartPage);
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Handler>) {
+        match event.handler {
+            Handler::EffectPicked(effect) => {
+                host.app.lab.effect = effect;
+                show_effect(host);
+            }
+            Handler::Shuffle(is_shuffled) => host.app.lab.is_shuffled = is_shuffled,
+            // For the whole program: while off no page moves as it
+            // comes and goes, and one fades only where its transition
+            // writes `opacity`. Other anims are left as they are.
+            Handler::Motion(is_played) => {
+                let was: MotionSettings = host.nav.motion_settings();
+                host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::On } else { MotionSetting::Off }, ..was });
+            }
+            // As the back key: the page opened last in the stage leaves.
+            Handler::Back => host.nav.back(),
+            // The pages opened over the start page leave, the topmost as
+            // back has it leave.
+            Handler::Home => host.nav.back_to_first(NAMES.stage),
+        }
+    }
+}
+
+/// The stage's first page: tiles.
+pub struct StartPage;
+
+impl Page<AppState> for StartPage {
+    const PAGE: &'static BuiltPage = &lab_start_page::PAGE;
+    type Handler = lab_start_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        const TILES: lab_start_page::Names = lab_start_page::NAMES;
+        // The three tiles with no page of their own keep a color each:
+        // the page they open shows a block in it.
+        for (tile, (_, color)) in [(TILES.music, ACCENTS[1]), (TILES.maps, ACCENTS[2]), (TILES.games, ACCENTS[4])] {
+            host.ui.runtime.set_prop(tile, prop::BACKGROUND, color);
+        }
+        play_picked(host, block_of!(lab_start_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        const TILES: lab_start_page::Names = lab_start_page::NAMES;
+        // The accent may have changed on the page that left.
+        for tile in [TILES.people, TILES.messages, TILES.photos, TILES.settings, TILES.long_list, TILES.read_me] {
+            host.ui.runtime.set_prop(tile, prop::BACKGROUND, host.app.lab.accent);
+        }
+        stage_page_shows(host, "start", block_of!(lab_start_page));
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        use lab_start_page::Handler as Tile;
+        stage_page_opens(host, block_of!(lab_start_page));
+        match event.handler {
+            Tile::People => host.nav.go(PeoplePage),
+            Tile::Messages => host.nav.go(MessagesPage),
+            Tile::Photos => host.nav.go(PhotosPage),
+            Tile::Settings => host.nav.go(SettingsPage),
+            Tile::LongList => host.nav.go(LongListPage),
+            Tile::ReadMe => host.nav.go(ReadMePage),
+            Tile::Music => host.nav.go(TurnedPage { name: "music", color: ACCENTS[1].1 }),
+            Tile::Maps => host.nav.go(TurnedPage { name: "maps", color: ACCENTS[2].1 }),
+            Tile::Games => host.nav.go(TurnedPage { name: "games", color: ACCENTS[4].1 }),
+        }
+    }
+}
+
+/// What a tile with no page of its own opens: a block in the tile's
+/// color, and boxes.
+pub struct TurnedPage {
+    pub name: &'static str,
+    color: Color,
+}
+
+impl Page<AppState> for TurnedPage {
+    const PAGE: &'static BuiltPage = &turned_page::PAGE;
+    type Handler = turned_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_text(turned_page::NAMES.title, self.name);
+        host.ui.runtime.set_prop(turned_page::NAMES.block, prop::BACKGROUND, self.color);
+        play_picked(host, block_of!(turned_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, &format!("start > {}", self.name), block_of!(turned_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(turned_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A row a person.
+pub struct PeoplePage;
+
+impl Page<AppState> for PeoplePage {
+    const PAGE: &'static BuiltPage = &lab_people_page::PAGE;
+    type Handler = lab_people_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let rows: Vec<Item> = PEOPLE
+            .iter()
+            .enumerate()
+            .map(|(at, (name, status))| {
+                Item::Record(vec![
+                    ("name".to_string(), ItemValue::Str(name.to_string())),
+                    ("initial".to_string(), ItemValue::Str(name[..1].to_string())),
+                    ("status".to_string(), ItemValue::Str(status.to_string())),
+                    ("color".to_string(), ItemValue::Color(ACCENTS[at % ACCENTS.len()].1)),
+                ])
+            })
+            .collect();
+        host.ui.set_items(lab_people_page::NAMES.people, &rows).expect("each person once");
+        play_picked(host, block_of!(lab_people_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > people", block_of!(lab_people_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_people_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            // The handler of a `repeat` row carries which row it is.
+            lab_people_page::Handler::PersonOpened(at) => {
+                stage_page_opens(host, block_of!(lab_people_page));
+                host.nav.go(PersonPage { at });
+            }
+        }
+    }
+}
+
+/// One person: `PEOPLE[at]`.
+pub struct PersonPage {
+    pub at: usize,
+}
+
+impl Page<AppState> for PersonPage {
+    const PAGE: &'static BuiltPage = &lab_person_page::PAGE;
+    type Handler = lab_person_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        const PERSON: lab_person_page::Names = lab_person_page::NAMES;
+        let (name, status): (&str, &str) = PEOPLE[self.at];
+        host.ui.set_text(PERSON.name, name);
+        host.ui.set_text(PERSON.status, status);
+        host.ui.set_text(PERSON.initial, &name[..1]);
+        // The same color as the row's small picture, which flies here.
+        host.ui.runtime.set_prop(PERSON.avatar, prop::BACKGROUND, ACCENTS[self.at % ACCENTS.len()].1);
+        play_picked(host, block_of!(lab_person_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, &format!("start > people > {}", PEOPLE[self.at].0), block_of!(lab_person_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_person_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A row a conversation.
+pub struct MessagesPage;
+
+impl Page<AppState> for MessagesPage {
+    const PAGE: &'static BuiltPage = &lab_messages_page::PAGE;
+    type Handler = lab_messages_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let rows: Vec<Item> = THREADS.iter().map(|(name, last)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("last".to_string(), ItemValue::Str(last.to_string()))])).collect();
+        host.ui.set_items(lab_messages_page::NAMES.threads, &rows).expect("each name once");
+        play_picked(host, block_of!(lab_messages_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > messages", block_of!(lab_messages_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_messages_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            lab_messages_page::Handler::ThreadOpened(at) => {
+                stage_page_opens(host, block_of!(lab_messages_page));
+                host.nav.go(ConversationPage { name: THREADS[at].0 });
+            }
+        }
+    }
+}
+
+/// The conversation with `name`: the row's name flies to its title.
+pub struct ConversationPage {
+    pub name: &'static str,
+}
+
+impl Page<AppState> for ConversationPage {
+    const PAGE: &'static BuiltPage = &lab_conversation_page::PAGE;
+    type Handler = lab_conversation_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        host.ui.set_text(lab_conversation_page::NAMES.title, self.name);
+        play_picked(host, block_of!(lab_conversation_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, &format!("start > messages > {}", self.name), block_of!(lab_conversation_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_conversation_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            // Typing: the field keeps the text.
+            lab_conversation_page::Handler::Draft => {}
+        }
+    }
+}
+
+/// A grid of photos.
+pub struct PhotosPage;
+
+impl Page<AppState> for PhotosPage {
+    const PAGE: &'static BuiltPage = &lab_photos_page::PAGE;
+    type Handler = lab_photos_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let photos: Vec<Item> = (0..PHOTOS).map(|at| Item::Record(vec![("at".to_string(), ItemValue::Int(at)), ("color".to_string(), ItemValue::Color(photo_color(at)))])).collect();
+        host.ui.set_items(lab_photos_page::NAMES.photos, &photos).expect("each photo once");
+        play_picked(host, block_of!(lab_photos_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > photos", block_of!(lab_photos_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_photos_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            lab_photos_page::Handler::PhotoOpened(at) => {
+                stage_page_opens(host, block_of!(lab_photos_page));
+                host.nav.go(PhotoPage { at: at as i64 });
+            }
+        }
+    }
+}
+
+/// One photo, big.
+pub struct PhotoPage {
+    /// Which photo shows: 0 for the first of the grid.
+    pub at: i64,
+}
+
+impl PhotoPage {
+    fn show_photo(&self, host: &mut Host<AppState>) {
+        host.ui.runtime.set_prop(lab_photo_page::NAMES.picture, prop::BACKGROUND, photo_color(self.at));
+        host.ui.set_text(lab_photo_page::NAMES.title, &format!("dusk {}", self.at + 1));
+        host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, &format!("start > photos > dusk {}", self.at + 1)));
+    }
+}
+
+impl Page<AppState> for PhotoPage {
+    const PAGE: &'static BuiltPage = &lab_photo_page::PAGE;
+    type Handler = lab_photo_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        play_picked(host, block_of!(lab_photo_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        play_picked(host, block_of!(lab_photo_page));
+        self.show_photo(host);
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_photo_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        // Another photo on the same page: no page opens.
+        self.at = match event.handler {
+            lab_photo_page::Handler::Previous => (self.at + PHOTOS - 1) % PHOTOS,
+            lab_photo_page::Handler::Next => (self.at + 1) % PHOTOS,
+        };
+        self.show_photo(host);
+    }
+}
+
+/// Rows, two of which open a page.
+pub struct SettingsPage;
+
+impl Page<AppState> for SettingsPage {
+    const PAGE: &'static BuiltPage = &lab_settings_page::PAGE;
+    type Handler = lab_settings_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        play_picked(host, block_of!(lab_settings_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > settings", block_of!(lab_settings_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_settings_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        stage_page_opens(host, block_of!(lab_settings_page));
+        match event.handler {
+            lab_settings_page::Handler::AccentColor => host.nav.go(AccentPage),
+            lab_settings_page::Handler::ReadMe => host.nav.go(ReadMePage),
+        }
+    }
+}
+
+/// The colors to pick the accent from. A pick goes back.
+pub struct AccentPage;
+
+impl Page<AppState> for AccentPage {
+    const PAGE: &'static BuiltPage = &lab_accent_page::PAGE;
+    type Handler = lab_accent_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let colors: Vec<Item> = ACCENTS.iter().map(|(name, color)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("color".to_string(), ItemValue::Color(*color))])).collect();
+        host.ui.set_items(lab_accent_page::NAMES.colors, &colors).expect("each color once");
+        play_picked(host, block_of!(lab_accent_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > settings > accent color", block_of!(lab_accent_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_accent_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {
+            lab_accent_page::Handler::AccentPicked(at) => {
+                host.app.lab.accent = ACCENTS[at].1;
+                // The start page shows the new color when it comes back.
+                host.nav.back();
+            }
+        }
+    }
+}
+
+/// 120 rows.
+pub struct LongListPage;
+
+impl Page<AppState> for LongListPage {
+    const PAGE: &'static BuiltPage = &lab_long_list_page::PAGE;
+    type Handler = lab_long_list_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        let rows: Vec<Item> = (1..=120).map(|at| Item::Record(vec![("at".to_string(), ItemValue::Int(at)), ("title".to_string(), ItemValue::Str(format!("row {at}")))])).collect();
+        host.ui.set_items(lab_long_list_page::NAMES.rows, &rows).expect("each row once");
+        play_picked(host, block_of!(lab_long_list_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > long list", block_of!(lab_long_list_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_long_list_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+/// A few lines about the lab.
+pub struct ReadMePage;
+
+impl Page<AppState> for ReadMePage {
+    const PAGE: &'static BuiltPage = &lab_read_me_page::PAGE;
+    type Handler = lab_read_me_page::Handler;
+
+    fn loaded(&mut self, host: &mut Host<AppState>) {
+        play_picked(host, block_of!(lab_read_me_page));
+    }
+
+    fn show(&mut self, host: &mut Host<AppState>) {
+        stage_page_shows(host, "start > read me", block_of!(lab_read_me_page));
+    }
+
+    fn back(&mut self, host: &mut Host<AppState>) -> Back {
+        play_picked(host, block_of!(lab_read_me_page));
+        Back::Leave
+    }
+
+    fn handle(&mut self, _host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
+        match event.handler {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use turbodot::Program;
+    use turbodot::gogo::{Draw, NodeId};
+
+    use super::*;
+
+    /// A window on a desk: the bar on the left, the stage beside it.
+    const SIZE: SizeEpx = SizeEpx::new(900.0, 600.0);
+
+    fn frame(program: &mut Program<AppState>, dt: f32) -> bool {
+        program.frame(SIZE, dt)
+    }
+
+    /// Frames until no page is on its way: a turn of many items takes
+    /// longer than a slide.
+    fn let_the_turn_end(program: &mut Program<AppState>) {
+        for _ in 0..300 {
+            frame(program, 0.016);
+            if !program.is_page_arriving_or_leaving() {
+                return;
+            }
+        }
+        panic!("a page is still on its way after four seconds");
+    }
+
+    /// The lab, with its start page at rest.
+    fn lab() -> Program<AppState> {
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), TransitionsPage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        let_the_turn_end(&mut program);
+        program
+    }
+
+    /// A tap on `node` of the page the stage shows on top, where the
+    /// window has it.
+    fn tap_in_stage(program: &mut Program<AppState>, node: NodeId, t: f64) {
+        let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
+        let at: PointEpx = ui.to_window(ui.layout().expect("laid out").rect(node).center());
+        program.touch(Phase::Down, at, t);
+        program.touch(Phase::Up, at, t + 0.05);
+    }
+
+    /// Row `at` of `repeat` on the page the stage shows on top.
+    fn row_in_stage(program: &Program<AppState>, repeat: impl turbodot::gogo::RepeatName, at: usize) -> NodeId {
+        program.child_page_ui(NAMES.stage).expect("the stage shows a page").rows(repeat)[at]
+    }
+
+    /// How many boxes of the live page `P` are drawn turned in 3D.
+    fn turned_boxes<P: 'static>(program: &mut Program<AppState>) -> usize {
+        let mut count: usize = 0;
+        program.with_page::<P>(|_, host| count = host.ui.draws.iter().filter(|draw| matches!(draw, Draw::TurnPush { .. })).count());
+        count
+    }
+
+    /// What the live page `P` draws above every page: a shared item that
+    /// is held or flies.
+    fn drawn_above<P: 'static>(program: &mut Program<AppState>) -> Vec<Draw> {
+        let mut above: Vec<Draw> = Vec::new();
+        program.with_page::<P>(|_, host| above = host.ui.top_draws.clone());
+        above
+    }
+
+    /// Where anims have `node` of the live page `P`: how far down, how
+    /// large, how solid.
+    fn pose<P: 'static>(program: &mut Program<AppState>, node: NodeId) -> (f32, f32, f32) {
+        let mut pose: (f32, f32, f32) = (0.0, 1.0, 1.0);
+        program.with_page::<P>(|_, host| {
+            let motion = &host.ui.runtime.motion[node];
+            pose = (motion.translate.y.0, motion.scale[0], motion.opacity);
+        });
+        pose
+    }
+
+    /// Frames until the page `P` is drawn.
+    fn until_drawn<P: 'static>(program: &mut Program<AppState>) {
+        for _ in 0..300 {
+            if program.is_drawn::<P>() {
+                return;
+            }
+            frame(program, 1.0 / 60.0);
+        }
+        panic!("the page is not drawn after five seconds");
+    }
+
+    /// The lab at rest on its people page, with `continuum` picked.
+    fn lab_on_people() -> Program<AppState> {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.continuum, 1.0);
+        frame(&mut program, 0.016);
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
+        let_the_turn_end(&mut program);
+        program
+    }
+
+    /// A page opened in the stage plays the whole transition, as one that
+    /// covers the window does: the page under it turns away first, the new
+    /// one shows once that is over, and Back does the same the other way.
+    ///
+    /// Red when the page that waits is drawn while the other one turns
+    /// away (it stood at rest over it), or when the page under plays no
+    /// exit.
+    #[test]
+    fn a_page_opened_in_the_stage_waits_for_the_page_under_it() {
+        let mut program: Program<AppState> = lab();
+        assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 1.0);
+        frame(&mut program, 0.1);
+        assert!(program.is_drawn::<StartPage>() && !program.is_drawn::<PeoplePage>(), "the start page goes first");
+        assert!(turned_boxes::<StartPage>(&mut program) > 0, "its tiles turn away");
+        // What reaches the screen: nothing of the page that waits.
+        let mut waiting: Vec<Draw> = Vec::new();
+        program.with_page::<PeoplePage>(|_, host| waiting = host.ui.draws.clone());
+        assert!(waiting.is_empty() || !program.lists_for_renderer().contains(&waiting), "the page that waits is not handed to the renderer");
+        assert!(program.lists_for_renderer().iter().flatten().all(|draw| !matches!(draw, Draw::Text { .. }) || !format!("{draw:?}").contains("Anna")), "no row of the people page is drawn yet");
+        until_drawn::<PeoplePage>(&mut program);
+        frame(&mut program, 0.05);
+        assert!(turned_boxes::<PeoplePage>(&mut program) > 0, "then the rows of the people page turn in");
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<PeoplePage>(NAMES.stage).is_some() && !program.is_drawn::<StartPage>(), "the start page rests under it, not drawn");
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > people"));
+
+        // Back, by the lab's own button: the same the other way.
+        program.tap(NAMES.back, 2.0);
+        frame(&mut program, 0.1);
+        assert!(program.is_drawn::<PeoplePage>() && !program.is_drawn::<StartPage>(), "the people page goes first");
+        assert!(turned_boxes::<PeoplePage>(&mut program) > 0);
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<StartPage>(NAMES.stage).is_some() && program.page::<TransitionsPage>().is_some());
+        assert_eq!((turned_boxes::<StartPage>(&mut program), program.ui().text_of(NAMES.path)), (0, Some("start")));
+
+        // The person goes on while two pages still move: both are in
+        // place at once, and the next move starts.
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 3.0);
+        frame(&mut program, 0.1);
+        program.tap(NAMES.back, 3.2);
+        frame(&mut program, 0.016);
+        assert!(program.is_drawn::<SettingsPage>() && !program.is_drawn::<StartPage>(), "the open is over: the settings page leaves now, and the start page waits for it");
+        assert!(program.page::<TransitionsPage>().is_some(), "the lab itself stays");
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+
+        // Home, from two pages deep: the start page again.
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 4.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_settings_page::NAMES.accent_color, 5.0);
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<AccentPage>(NAMES.stage).is_some());
+        program.tap(NAMES.home, 6.0);
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+        assert_eq!(program.live_page_count(), 2, "the lab and its start page: the pages between are freed");
+    }
+
+    /// `continuum`: the picture of the row that was pressed stays lit
+    /// while the other rows turn away. Then it flies to the big picture
+    /// of the page that opens, which carries the same `page_shared_as=`
+    /// label, and fades as that one grows out of it: the two fly side by
+    /// side. Both reach the renderer. Back does the same the other way.
+    ///
+    /// Red when the picture turns away with the rest, when what a page
+    /// draws above every page is not handed to the renderer (the picture
+    /// showed on neither page while it flew), or when one of the two
+    /// flies a frame behind the other (two boxes showed).
+    #[test]
+    fn the_pressed_picture_flies_to_the_next_page() {
+        let mut program: Program<AppState> = lab_on_people();
+        assert!(drawn_above::<PeoplePage>(&mut program).is_empty(), "at rest nothing is above the page");
+        let clara: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 2);
+        let big: NodeId = lab_person_page::NAMES.avatar;
+
+        // Forward: the rows turn away, the picture stays.
+        tap_in_stage(&mut program, clara, 3.0);
+        frame(&mut program, 0.2);
+        assert!(program.is_drawn::<PeoplePage>() && !program.is_drawn::<PersonPage>(), "the people page goes first");
+        let held: Vec<Draw> = drawn_above::<PeoplePage>(&mut program);
+        assert!(!held.is_empty() && !held.iter().any(|draw| matches!(draw, Draw::TurnPush { .. })), "the pressed picture is drawn above its page, not turned");
+        assert!(program.lists_for_renderer().contains(&held), "and reaches the renderer");
+        // The row's own picture: the one box its page holds above the rest.
+        let mut lifted: Vec<NodeId> = Vec::new();
+        program.with_page::<PeoplePage>(|_, host| lifted = host.ui.runtime.page_shared_lifted().to_vec());
+        let [small] = lifted[..] else { panic!("one picture is held: {lifted:?}") };
+        assert_eq!(pose::<PeoplePage>(&mut program, small), (0.0, 1.0, 1.0), "where it was, lit");
+
+        // The person's page shows: both pictures fly, side by side.
+        until_drawn::<PersonPage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        let (comes, leaves): ((f32, f32, f32), (f32, f32, f32)) = (pose::<PersonPage>(&mut program, big), pose::<PeoplePage>(&mut program, small));
+        assert!(comes.1 < 1.0 && leaves.1 > 1.0, "one grows out of the other: {comes:?} {leaves:?}");
+        // The big picture is 120 wide, the small one 36.
+        assert!((comes.1 * 120.0 - leaves.1 * 36.0).abs() < 0.01, "as large as each other: {comes:?} {leaves:?}");
+        assert!((comes.2 + leaves.2 - 1.0).abs() < 0.001, "one fades in as the other fades out: {comes:?} {leaves:?}");
+        let lists: Vec<Vec<Draw>> = program.lists_for_renderer();
+        assert!(lists.contains(&drawn_above::<PersonPage>(&mut program)) && lists.contains(&drawn_above::<PeoplePage>(&mut program)), "both reach the renderer");
+        let_the_turn_end(&mut program);
+        assert_eq!(pose::<PersonPage>(&mut program, big), (0.0, 1.0, 1.0), "the big picture is in place, solid");
+        assert!(drawn_above::<PersonPage>(&mut program).is_empty() && !program.is_drawn::<PeoplePage>(), "a box of its page again, over the people page at rest");
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > people > Clara"));
+
+        // Back: the big picture stays lit, then flies to the row's.
+        assert!(program.back());
+        frame(&mut program, 0.2);
+        assert!(program.is_drawn::<PersonPage>() && !drawn_above::<PersonPage>(&mut program).is_empty(), "the big picture stays lit while its page turns away");
+        until_drawn::<PeoplePage>(&mut program);
+        for _ in 0..4 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        assert!(program.is_drawn::<PersonPage>(), "the page that leaves lives until its picture has flown");
+        let (comes, leaves): ((f32, f32, f32), (f32, f32, f32)) = (pose::<PeoplePage>(&mut program, small), pose::<PersonPage>(&mut program, big));
+        assert!((comes.1 * 36.0 - leaves.1 * 120.0).abs() < 0.01 && (comes.2 + leaves.2 - 1.0).abs() < 0.001, "side by side again: {comes:?} {leaves:?}");
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<PeoplePage>(NAMES.stage).is_some() && !program.is_drawn::<PersonPage>(), "then it is gone");
+        assert_eq!(pose::<PeoplePage>(&mut program, small), (0.0, 1.0, 1.0));
+        assert!(drawn_above::<PeoplePage>(&mut program).is_empty());
+    }
+
+    /// Each of the nine effects turns the page that leaves and the one
+    /// that comes, on the way in and on the way back. With page
+    /// transitions off no box turns, and no page waits for the other.
+    ///
+    /// Red when a page of the stage does not know a block the bar names,
+    /// or when a pick in the bar does not reach the pages.
+    #[test]
+    fn each_effect_turns_the_pages_of_the_stage() {
+        let mut program: Program<AppState> = lab();
+        assert_eq!(program.ui().picked_tab(NAMES.effect_tabs), Some(Effect::Feather));
+        for (tab, effect) in [NAMES.turnstile, NAMES.feather, NAMES.continuum, NAMES.ripple, NAMES.swivel, NAMES.tiles, NAMES.zipper, NAMES.domino, NAMES.flap].into_iter().zip(EFFECTS) {
+            let name: &str = name_of(effect);
+            program.tap(tab, 1.0);
+            frame(&mut program, 0.016);
+            assert_eq!((program.app().lab.effect, program.ui().text_of(NAMES.now)), (effect, Some(name)));
+            tap_in_stage(&mut program, lab_start_page::NAMES.settings, 2.0);
+            frame(&mut program, 0.1);
+            assert!(turned_boxes::<StartPage>(&mut program) > 0 && !program.is_drawn::<SettingsPage>(), "{name}: the start page turns away first");
+            until_drawn::<SettingsPage>(&mut program);
+            frame(&mut program, 0.05);
+            assert!(turned_boxes::<SettingsPage>(&mut program) > 0, "{name}: the settings page turns in");
+            let_the_turn_end(&mut program);
+            assert_eq!(turned_boxes::<SettingsPage>(&mut program), 0, "{name}: in place, flat");
+            assert!(program.back());
+            frame(&mut program, 0.1);
+            assert!(turned_boxes::<SettingsPage>(&mut program) > 0 && !program.is_drawn::<StartPage>(), "{name}: the settings page turns away first");
+            until_drawn::<StartPage>(&mut program);
+            frame(&mut program, 0.05);
+            assert!(turned_boxes::<StartPage>(&mut program) > 0, "{name}: the start page turns back in");
+            let_the_turn_end(&mut program);
+            assert!(program.child_page::<StartPage>(NAMES.stage).is_some());
+        }
+
+        // Page transitions off, with `tiles`: its items fade as the block
+        // writes it, all at once. No box turns and no page waits.
+        program.tap(NAMES.tiles, 3.0);
+        program.tap(NAMES.motion, 3.5);
+        frame(&mut program, 0.016);
+        assert_eq!(program.motion_settings().page_transitions, MotionSetting::Off);
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 4.0);
+        frame(&mut program, 0.01);
+        assert!(program.is_drawn::<SettingsPage>() && program.is_page_arriving_or_leaving(), "the page that opens is drawn at once, on its way in");
+        assert_eq!((turned_boxes::<StartPage>(&mut program), turned_boxes::<SettingsPage>(&mut program)), (0, 0), "no box turns");
+        frame(&mut program, 0.05);
+        assert!(!program.is_page_arriving_or_leaving(), "over after the 0.03 s that `tiles` fades an item in");
+    }
+
+    /// With "Shuffle effects" on, each page that opens comes by another
+    /// effect than the one before, and the bar shows which.
+    #[test]
+    fn shuffle_picks_another_effect_for_each_page_that_opens() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.shuffle, 1.0);
+        frame(&mut program, 0.016);
+        assert!(program.app().lab.is_shuffled);
+        tap_in_stage(&mut program, lab_start_page::NAMES.messages, 2.0);
+        let first: Effect = program.app().lab.effect;
+        assert_ne!(first, Effect::Feather);
+        frame(&mut program, 0.016);
+        assert_eq!((program.ui().picked_tab(NAMES.effect_tabs), program.ui().text_of(NAMES.now)), (Some(first), Some(name_of(first))), "the bar shows the effect");
+        let_the_turn_end(&mut program);
+        let thread: NodeId = row_in_stage(&program, lab_messages_page::NAMES.threads, 0);
+        tap_in_stage(&mut program, thread, 3.0);
+        assert_ne!(program.app().lab.effect, first);
+        let_the_turn_end(&mut program);
+        assert_eq!(program.child_page::<ConversationPage>(NAMES.stage).map(|page| page.name), Some("Anna"));
+    }
+
+    /// A press on a color of the accent page makes it the color the lab
+    /// keeps, and goes back to the settings page.
+    #[test]
+    fn an_accent_pick_goes_back() {
+        let mut program: Program<AppState> = lab();
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 1.0);
+        let_the_turn_end(&mut program);
+        tap_in_stage(&mut program, lab_settings_page::NAMES.accent_color, 2.0);
+        let_the_turn_end(&mut program);
+        let red: NodeId = row_in_stage(&program, lab_accent_page::NAMES.colors, 1);
+        tap_in_stage(&mut program, red, 3.0);
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<SettingsPage>(NAMES.stage).is_some());
+        assert_eq!(program.app().lab.accent, ACCENTS[1].1);
+    }
+
+    /// The picture that flies from the people page to a person's page is
+    /// on screen while it flies: the window's pixels at its middle have
+    /// its color.
+    ///
+    /// Red when what a page draws above every page does not reach the
+    /// screen: the stage is empty there.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn the_flying_picture_is_on_screen() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = lab_on_people();
+        let clara: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 2);
+        tap_in_stage(&mut program, clara, 3.0);
+        until_drawn::<PersonPage>(&mut program);
+        for _ in 0..6 {
+            frame(&mut program, 1.0 / 60.0);
+        }
+        // The big picture's middle, where its flight has it now.
+        let big: NodeId = lab_person_page::NAMES.avatar;
+        let mut flown: (f32, f32) = (0.0, 0.0);
+        program.with_page::<PersonPage>(|_, host| {
+            let motion = &host.ui.runtime.motion[big];
+            flown = (motion.translate.x.0, motion.translate.y.0);
+        });
+        assert!(flown.1 > 20.0, "still far from its place: {flown:?}");
+        let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
+        let middle: PointEpx = ui.to_window(ui.layout().expect("laid out").rect(big).center());
+        let (x, y): (u32, u32) = ((middle.x.0 + flown.0) as u32, (middle.y.0 + flown.1) as u32);
+        // A little beside the middle: the letter is there.
+        let [red, green, blue, _] = gpu.draw_program(&mut program).expect("the page is drawn").at(x - 10, y - 10);
+        // Clara's green, a little darker: one picture fades in as the
+        // other fades out, and the two do not add up to a solid one.
+        assert!(green > 100 && green > red + 30 && blue < 60, "Clara's green at {x}, {y}: {red} {green} {blue}");
+    }
+
+    /// Leaves pictures of the lab at `target/pictures/lab_*.png`, for a
+    /// look by eye: the start page, then a walk to a person and back
+    /// with `continuum`, frame by frame, and three pages deep with
+    /// `turnstile`.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn pictures_of_the_lab() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let pictures: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
+        std::fs::create_dir_all(pictures).expect("a folder for the pictures");
+        let save = |program: &mut Program<AppState>, name: &str| {
+            gpu.draw_program(program).expect("the page is drawn").save_png(&std::path::Path::new(pictures).join(format!("lab_{name}.png"))).expect("the picture is saved");
+        };
+        // Some frames of a move, a tenth of a second apart, then its end.
+        let film = |program: &mut Program<AppState>, name: &str, frames: usize| {
+            for at in 0..frames {
+                for _ in 0..6 {
+                    frame(program, 1.0 / 60.0);
+                }
+                save(program, &format!("{name}_{at}"));
+            }
+            let_the_turn_end(program);
+            save(program, &format!("{name}_end"));
+        };
+        let mut program: Program<AppState> = lab();
+        save(&mut program, "start");
+
+        program.tap(NAMES.continuum, 1.0);
+        frame(&mut program, 0.016);
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
+        film(&mut program, "people", 8);
+        let anna: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 2);
+        tap_in_stage(&mut program, anna, 3.0);
+        film(&mut program, "person", 9);
+        assert!(program.back());
+        film(&mut program, "person_back", 9);
+        program.tap(NAMES.home, 4.0);
+        film(&mut program, "home", 3);
+
+        program.tap(NAMES.turnstile, 5.0);
+        frame(&mut program, 0.016);
+        tap_in_stage(&mut program, lab_start_page::NAMES.messages, 6.0);
+        film(&mut program, "messages", 6);
+        let thread: NodeId = row_in_stage(&program, lab_messages_page::NAMES.threads, 1);
+        tap_in_stage(&mut program, thread, 7.0);
+        film(&mut program, "conversation", 6);
+        assert!(program.back());
+        film(&mut program, "conversation_back", 6);
+        program.tap(NAMES.home, 8.0);
+        let_the_turn_end(&mut program);
+
+        for (tile, name) in [(lab_start_page::NAMES.photos, "photos"), (lab_start_page::NAMES.settings, "settings"), (lab_start_page::NAMES.long_list, "long_list"), (lab_start_page::NAMES.read_me, "read_me"), (lab_start_page::NAMES.games, "games")] {
+            tap_in_stage(&mut program, tile, 9.0);
+            film(&mut program, name, 0);
+            program.tap(NAMES.home, 10.0);
+            let_the_turn_end(&mut program);
+        }
+    }
+}

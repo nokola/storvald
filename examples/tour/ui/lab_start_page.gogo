@@ -1,0 +1,54 @@
+// The lab's first page: tiles, as on a phone's start screen. Each tile
+// is one item of the page. The last three open a page that stands for
+// an app: the tile flies to that page's block (`page_shared_as=tile`)
+// when the effect is `continuum`.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labStart background=$back, padding=20, page_transition=feather {
+    Column spacing=12, width=fill {
+        Label title page_item=true, text="start", font_size=34, font_color=$ink
+        Tiles tiles cols=4, spacing=8, width=fill {
+            Button people .Tile span=2, page_item=true {
+                Column valign=bottom {
+                    Label text="8", font_size=28, font_color=$ink
+                    Label text="people", font_color=$ink
+                }
+            }
+            Button messages .Tile page_item=true {
+                Column valign=bottom {
+                    Label text="5", font_size=28, font_color=$ink
+                    Label text="messages", font_color=$ink
+                }
+            }
+            Button photos .Tile page_item=true {
+                Label text="photos", font_color=$ink, valign=bottom
+            }
+            Button settings .Tile page_item=true {
+                Label text="settings", font_color=$ink, valign=bottom
+            }
+            Button longList .Tile page_item=true {
+                Column valign=bottom {
+                    Label text="120", font_size=28, font_color=$ink
+                    Label text="long list", font_color=$ink
+                }
+            }
+            Button readMe .Tile span=2, page_item=true {
+                Label text="read me", font_color=$ink, valign=bottom
+            }
+            Button music .Tile page_item=true, page_shared_as=tile, background=#E51400 {
+                Label text="music", font_color=$ink, valign=bottom
+            }
+            Button maps .Tile page_item=true, page_shared_as=tile, background=#60A917 {
+                Label text="maps", font_color=$ink, valign=bottom
+            }
+            Button games .Tile span=2, page_item=true, page_shared_as=tile, background=#AA00FF {
+                Column valign=bottom {
+                    Label text="games", font_color=$ink
+                    Label text="41 of 60 achievements", font_color=$ink
+                }
+            }
+        }
+    }
+}

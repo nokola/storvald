@@ -1,0 +1,27 @@
+// People: a row a person. A press opens the person's page, and with
+// `continuum` the row's picture flies to the big one there
+// (`page_shared_as=avatar`). `src/lib.rs` hands the rows.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labPeople background=$back, padding=20, page_transition=feather {
+    Column spacing=10, width=fill {
+        Label title page_item=true, text="people", font_size=34, font_color=$ink
+        Column rows spacing=6, width=fill {
+            repeat people by $item.name {
+                Button person .RowPlate page_item=true, width=fill, on:activate=PersonOpened {
+                    Row spacing=12 {
+                        Panel avatar page_shared_as=avatar, width=36, height=36, background=$item.color {
+                            Label initial text=$item.initial, font_color=$ink, halign=center, valign=center
+                        }
+                        Column valign=center {
+                            Label name text=$item.name, font_color=$ink
+                            Label status text=$item.status, font_size=12, font_color=$dim
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

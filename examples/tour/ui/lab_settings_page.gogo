@@ -1,0 +1,17 @@
+// Settings: rows. Two of them open a page.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labSettings background=$back, padding=20, page_transition=feather {
+    Column spacing=8, width=fill {
+        Label title page_item=true, text="settings", font_size=34, font_color=$ink
+        Button accentColor .RowPlate page_item=true, width=fill, text="accent color"
+        Button readMe .RowPlate page_item=true, width=fill, text="about this lab"
+        Label theme page_item=true, text="theme: dark", font_size=20, font_color=$ink
+        Label lock page_item=true, text="lock screen: after 1 minute", font_size=20, font_color=$ink
+        Label sounds page_item=true, text="ringtones and sounds", font_size=20, font_color=$ink
+        Label wifi page_item=true, text="Wi-Fi: home", font_size=20, font_color=$ink
+        Label battery page_item=true, text="battery saver: off", font_size=20, font_color=$ink
+    }
+}

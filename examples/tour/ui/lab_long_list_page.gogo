@@ -1,0 +1,19 @@
+// A long list: 120 rows, of which the list makes the ones on screen.
+// Only those turn as the page comes and goes.
+uses "look.gogo"
+uses "lab_look.gogo"
+uses "turnstile.gogo"
+
+View labLongList background=$back, padding=20, page_transition=feather {
+    Column spacing=10, width=fill, height=fill {
+        Label title page_item=true, text="long list", font_size=34, font_color=$ink
+        List list width=fill, height=fill, select=off {
+            empty { }
+            repeat rows by $item.at {
+                ListItem page_item=true, padding=8 {
+                    Label text=$item.title, font_color=$ink
+                }
+            }
+        }
+    }
+}

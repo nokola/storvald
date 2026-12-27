@@ -2679,7 +2679,11 @@ View home {
 - **`open_pages_inside=true`**: a page that the box's page opens
   (`Nav::go`) opens in the box too, and what is beside the box stays: a
   title bar with tabs, a bar at the bottom. Back goes from it to the page
-  under it. The word counts for every page inside, however deep; the
+  under it. The two pages play their `page_transition` as two pages of
+  the window do: the one under plays `forward_exit` and comes back with
+  `back_enter`, the new one waits where a slot says
+  `wait_for_completion=true`, and a shared item flies
+  (`page_shared_as=`). The word counts for every page inside, however deep; the
   nearest box with it is the one. An overlay (`PageKind::Overlay`) covers
   the window all the same. Without the word a page opens over the whole
   window. See COOKBOOK, "How do I keep a title bar or a tab bar in reach
