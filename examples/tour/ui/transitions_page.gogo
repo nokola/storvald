@@ -1,4 +1,4 @@
-// The lab: nine ways a page comes and goes, as on Windows Phone
+// The lab: the ways a page comes and goes, as on Windows Phone
 // (`turnstile.gogo`), tried on pages a phone has. The bar on the left
 // picks the effect. The pages open in the box on the right
 // (`open_pages_inside=true`), each over the one before it: the bar stays.
@@ -27,6 +27,8 @@ View transitionsRoot background=$back {
                     Tab zipper title="zipper"
                     Tab domino title="domino"
                     Tab flap title="flap"
+                    Tab burst title="burst"
+                    Tab revolve title="revolve"
                 }
             }
             // On: each page that opens comes by another effect.

@@ -7,4 +7,4 @@ Row spacing=10 {
 }
 ```
 
-An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `alpha(black, 0.5)`.
+An `anim`, a `when` and a `transition` can change it. For one color alone, write it with the color: `alpha(black, 0.5)`. To darken a box and keep it solid, write [`brightness=`](brightness.md).

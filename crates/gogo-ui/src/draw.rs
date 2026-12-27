@@ -281,6 +281,37 @@ pub enum Draw {
 }
 
 impl Draw {
+    /// Makes every color of the command `brightness` times as light: 0
+    /// = black, 1 = as it is. Alpha stays.
+    ///
+    /// Needed for a box's `brightness=`: the walk darkens the commands
+    /// of the box and of the boxes in it once they are all in the list.
+    ///
+    /// A `Surface` and a `GpuSurface` hold no color and stay as they
+    /// are, and so do the shapes of a picture made of outlines that do
+    /// not take the Image's `color=`.
+    pub fn darken(&mut self, brightness: f32) {
+        let dark = |c: &mut Color_Straight_Srgb_4xU8_RGBA| {
+            for part in &mut c.0[..3] {
+                *part = (f32::from(*part) * brightness).round().clamp(0.0, 255.0) as u8;
+            }
+        };
+        match self {
+            Draw::Quad { color, border_color, .. } | Draw::QuadCorners { color, border_color, .. } | Draw::Circle { color, border_color, .. } => {
+                dark(color);
+                dark(border_color);
+            }
+            Draw::Line { color, .. } | Draw::Arc { color, .. } | Draw::Mark { color, .. } | Draw::GradientStop { color, .. } | Draw::Text { color, .. } | Draw::RichText { color, .. } | Draw::TextStretch { color, .. } | Draw::Caret { color, .. } | Draw::Selection { color, .. } | Draw::SelHandles { color, .. } => dark(color),
+            Draw::Image { tint, .. } => dark(tint),
+            Draw::PictureLook { look } => {
+                if let Some(color) = &mut look.current_color {
+                    dark(color);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// The same command moved by (`dx`, `dy`) epx with every color's alpha
     /// scaled by `alpha` — a page sliding in or fading out (the navigation's
     /// page poses). Needed because a page lays out ONCE at rest and the
@@ -415,33 +446,48 @@ fn own_turn_focal(rect: RectEpx) -> Epx {
     swing_focal(rect.h.max(rect.w))
 }
 
-/// The 3D turn of node `id`, as the `Draw::TurnPush` its draw list takes.
-/// `rect`: its box. `pivot`: its `pivot=`, as shares of that box.
+/// How node `id` is seen when an anim turns it in 3D or moves it in
+/// depth: its motion with the depth worked into its size and place, and
+/// the `Draw::TurnPush` its draw list takes when it turns.
+/// `motion`: the node's motion as anims have it. `base`: its box before
+/// that motion. `pivot`: its `pivot=`, as shares of that box.
 ///
 /// - A lane of a `page_transition` (`PAGE_TURN_BIT`): the camera is in
 ///   front of the page's center, one for every item. The hinge is the
 ///   block's `pivot_page=` point of the page, its `pivot_item=` point
-///   of the node's box, or the node's own pivot. For a node the block
-///   mirrors (`PAGE_MIRROR_BIT`) the block's point is on the other
-///   side: as far from the right edge as it is from the left for the
-///   others.
-/// - Any other `rotate.x` or `rotate.y`: the camera is in front of the
-///   node's center, the hinge is the node's pivot.
+///   of the node's box, or the node's own pivot, `pivot_depth=` behind
+///   the page. For a node the block mirrors (`PAGE_MIRROR_BIT`) the
+///   block's point is on the other side: as far from the right edge as
+///   it is from the left for the others.
+/// - Any other `rotate.x`, `rotate.y` or `translate.z`: the camera is in
+///   front of the node's center, the hinge is the node's pivot.
 /// - The `tap_pulse` turnstile: a door on the node's left edge.
 ///
-/// Returns `None` for a node flat on the screen.
-fn turn_of(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: &crate::anim::Motion, rect: RectEpx, pivot: (f32, f32)) -> Option<Draw> {
-    if motion.rotate_x == 0.0 && motion.rotate_y == 0.0 {
-        return None;
+/// Needed in one place because depth takes no part of the renderer: a
+/// box `toward` nearer a camera `focal` away is the same picture as the
+/// box `focal / (focal - toward)` times as large about the camera's
+/// point on the screen. A hinge behind the box is a hinge on it, with
+/// the box moved to the side and away by what the turn about the far
+/// hinge adds.
+///
+/// Returns the motion unchanged and no turn for a node flat on the
+/// screen. Returns `None` for a node that is not drawn: an item of a
+/// page whose block says `back_side=hidden`, when the camera sees it
+/// from behind.
+fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::anim::Motion, base: RectEpx, pivot: (f32, f32)) -> Option<(crate::anim::Motion, Option<Draw>)> {
+    let turns: bool = motion.rotate_x != 0.0 || motion.rotate_y != 0.0;
+    if !turns && motion.translate_z == Epx::ZERO {
+        return Some((motion, None));
     }
+    let rect: RectEpx = moved(base, &motion, pivot);
     let center: PointEpx = rect.center();
     let owned: u16 = res.anim_owned.get(id.index()).copied().unwrap_or(0);
     if owned & crate::anim::Channel::Swing.bit() != 0 {
-        return Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false });
+        return Some((motion, Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false })));
     }
     let own_hinge: PointEpx = PointEpx { x: rect.x + rect.w * pivot.0, y: rect.y + rect.h * pivot.1 };
     let is_in_page_transition: bool = owned & crate::anim::PAGE_TURN_BIT != 0;
-    let (hinge, eye, focal): (PointEpx, PointEpx, Epx) = match rects.first().filter(|_| is_in_page_transition) {
+    let (hinge, eye, focal, hinge_depth): (PointEpx, PointEpx, Epx, Epx) = match rects.first().filter(|_| is_in_page_transition) {
         Some(page_rect) => {
             let is_mirrored: bool = owned & crate::anim::PAGE_MIRROR_BIT != 0;
             let across = |x: f32| -> f32 { if is_mirrored { 1.0 - x } else { x } };
@@ -452,11 +498,42 @@ fn turn_of(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: &crate::anim::
             };
             // A look made before any slot played has no number yet.
             let field_of_view_deg: f32 = if res.page_field_of_view_deg > 0.0 { res.page_field_of_view_deg } else { SWING_FOV_DEG };
-            (hinge, page_rect.center(), focal_for(page_rect.h, field_of_view_deg))
+            (hinge, page_rect.center(), focal_for(page_rect.h, field_of_view_deg), page_rect.w * res.page_pivot_depth)
         }
-        None => (own_hinge, center, own_turn_focal(rect)),
+        None => (own_hinge, center, own_turn_focal(rect), Epx::ZERO),
     };
-    Some(Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition })
+    // What the turn about a hinge `hinge_depth` behind the box adds to
+    // the turn about the hinge on it: the box goes to the side, and
+    // away. The signs are the vertex stage's (gogo-wgpu `vs_main`).
+    let ((sin_y, cos_y), (sin_x, cos_x)): ((f32, f32), (f32, f32)) = (motion.rotate_y.to_radians().sin_cos(), motion.rotate_x.to_radians().sin_cos());
+    let (aside, down): (Epx, Epx) = (hinge_depth * sin_y, hinge_depth * (-cos_y * sin_x));
+    let toward: Epx = motion.translate_z - hinge_depth * (1.0 - cos_y * cos_x);
+    if is_in_page_transition && res.page_hides_back_side {
+        // The turned box faces (sin_y, -cos_y sin_x, -cos_y cos_x):
+        // across, down, away. The camera sees its front while the line
+        // from the box's hinge to the camera goes the way the box faces.
+        let facing: Epx = (eye.x - hinge.x - aside) * sin_y - (eye.y - hinge.y - down) * (cos_y * sin_x) + (focal - toward) * (cos_y * cos_x);
+        if facing <= Epx::ZERO {
+            return None;
+        }
+    }
+    if toward == Epx::ZERO && aside == Epx::ZERO && down == Epx::ZERO {
+        let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition };
+        return Some((motion, turns.then_some(push)));
+    }
+    // A box that reached the camera is not drawn larger than twenty
+    // times its size.
+    let larger: f32 = focal / (focal - toward).max(focal * 0.05);
+    // Seen from the camera's point on the screen, every point of the box
+    // is `larger` times as far out, after its move to the side.
+    let seen = |at: PointEpx| -> PointEpx { PointEpx { x: eye.x + (at.x + aside - eye.x) * larger, y: eye.y + (at.y + down - eye.y) * larger } };
+    // The point `moved` holds still, and where it is seen.
+    let held: PointEpx = PointEpx { x: base.x + base.w * pivot.0, y: base.y + base.h * pivot.1 };
+    let held_seen: PointEpx = seen(PointEpx { x: held.x + motion.translate.x, y: held.y + motion.translate.y });
+    let folded = crate::anim::Motion { scale: [motion.scale[0] * larger, motion.scale[1] * larger], translate: PointEpx { x: held_seen.x - held.x, y: held_seen.y - held.y }, translate_z: Epx::ZERO, ..motion };
+    let hinge: PointEpx = seen(hinge);
+    let push = Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: hinge.x, hinge_y: hinge.y, eye_x: eye.x, eye_y: eye.y, focal, is_clip_turned: is_in_page_transition };
+    Some((folded, turns.then_some(push)))
 }
 
 /// The door a node's turn about a vertical line makes of it, for where
@@ -1095,7 +1172,7 @@ fn slot_content_leaves(page: &Page, res: &Resolved, rects: &[RectEpx], own: Rect
         }
         let r: RectEpx = rects[c];
         let m = &res.motion[c.index()];
-        let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.rotate_x != 0.0 || m.rotate_y != 0.0;
+        let moves: bool = m.translate != PointEpx::ZERO || m.scale != [1.0, 1.0] || m.rotate != 0.0 || m.rotate_x != 0.0 || m.rotate_y != 0.0 || m.translate_z != Epx::ZERO;
         let past: bool = r.x < own.x - Epx(0.01) || r.y < own.y - Epx(0.01) || r.x + r.w > own.x + own.w + Epx(0.01) || r.y + r.h > own.y + own.h + Epx(0.01);
         moves || past || res.prop_as_written(page, c, PropKey::Text).is_some() || matches!(page.nodes[c].kind, Kind::Input | Kind::Surface) || slot_content_leaves(page, res, rects, own, c)
     })
@@ -1203,11 +1280,14 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         return;
     }
     let node = &page.nodes[id];
-    let motion: crate::anim::Motion = res.motion_of(id);
     // A length gogo has of its own in this node.
     let own = |length: Epx| res.zoomed(id, length);
     let pivot = pivot_frac(page, res, id);
     let base: RectEpx = xf.apply(rects[id]);
+    // A 3D turn (an anim's `rotate.x` or `rotate.y`, or the `tap_pulse`
+    // turnstile) and a move in depth (`translate.z`): the depth becomes
+    // a size and a place here, so all that follows moves a flat box.
+    let Some((motion, turn)): Option<(crate::anim::Motion, Option<Draw>)> = seen_in_depth(res, rects, id, res.motion_of(id), base, pivot) else { return };
     let rect = moved(base, &motion, pivot);
     // `scale` means the whole picture at that size (Godot's canvas
     // transform, GPAR43): the rects shrink in the child shift below, and
@@ -1223,6 +1303,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // not — and an anim that owns the channel on top of everything. The
     // ancestors' product multiplies down the tree; nothing else does.
     let opacity = opacity * own_opacity(page, res, id);
+    // `brightness=`: the node's own, 1 for most. The commands of the
+    // node and of the boxes in it are darkened at the end of this walk.
+    let brightness: f32 = res.num(page, id, PropKey::Brightness).map_or(1.0, |written| written.clamp(0.0, 1.0));
     let corner: Epx = res.length(page, id, PropKey::CornerRadius).unwrap_or(Epx::ZERO);
     // Per-corner radii: the file-order walk decides — the uniform
     // `corner_radius=` writes all four, a per-corner key after it wins
@@ -1292,9 +1375,6 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     if clip {
         out.push(Draw::ClipPush(rect));
     }
-    // A 3D turn: an anim's `rotate.x` or `rotate.y`, or the `tap_pulse`
-    // turnstile.
-    let turn: Option<Draw> = turn_of(res, rects, id, &motion, rect, pivot);
     let swung: bool = turn.is_some();
     if let Some(push) = turn {
         out.push(push);
@@ -1870,6 +1950,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
     // stamped over an index range: a repeat's cloned rows sit past every
     // ancestor's range (todo-bugs.md B37).
     let child_xf: Xform = if motion.translate != PointEpx::ZERO || motion.scale != [1.0, 1.0] { xf.then_motion(base, &motion, pivot) } else { xf };
+    // A run under a darkened box is made again each frame: the copy of
+    // last frame's run is dark already, and would be darkened twice.
+    let child_xf: Xform = if brightness < 1.0 { Xform { is_under_brightness: true, ..child_xf } } else { child_xf };
     for c in res.paint_children(page, id) {
         walk(page, res, rects, c, opacity, skip, out, patch.as_deref_mut(), child_xf);
     }
@@ -1926,6 +2009,13 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
             }
         }
     }
+    if brightness < 1.0 {
+        // A darkened box in this one was darkened on its own way out,
+        // so the two multiply.
+        for d in &mut out[start..] {
+            d.darken(brightness);
+        }
+    }
     if let Some(p) = patch {
         p.span[id.index()].1 = out.len() as u32;
     }
@@ -1945,10 +2035,13 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
 struct Xform {
     scale: [f32; 2],
     translate: PointEpx,
+    /// A box above has `brightness=` under 1: it darkens the commands
+    /// under it after they are made.
+    is_under_brightness: bool,
 }
 
 impl Xform {
-    const IDENTITY: Xform = Xform { scale: [1.0, 1.0], translate: PointEpx::ZERO };
+    const IDENTITY: Xform = Xform { scale: [1.0, 1.0], translate: PointEpx::ZERO, is_under_brightness: false };
 
     fn is_identity(self) -> bool {
         self == Xform::IDENTITY
@@ -1969,6 +2062,7 @@ impl Xform {
         Xform {
             scale: [self.scale[0] * m.scale[0], self.scale[1] * m.scale[1]],
             translate: PointEpx { x: self.translate.x * m.scale[0] + cx * (1.0 - m.scale[0]) + m.translate.x, y: self.translate.y * m.scale[1] + cy * (1.0 - m.scale[1]) + m.translate.y },
+            is_under_brightness: self.is_under_brightness,
         }
     }
 }

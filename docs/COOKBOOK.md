@@ -1844,10 +1844,10 @@ View listPage page_transition=rows, background=#17181C {
 
 ## How do I turn a page in and out, as on Windows Phone?
 
-Nine such transitions are written out in
+Eleven such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
 `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
-`zipper`, `domino` and `flap`.
+`zipper`, `domino`, `flap`, `burst` and `revolve`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -1915,6 +1915,20 @@ View peoplePage page_transition=feather, background=#17181C {
 - `field_of_view=90` on the block's line is how wide the camera sees
   the boxes the block turns, in degrees from 1 to 170: a wide one turns
   deep, a narrow one almost flat. 57 with no word, as on Windows Phone.
+- `translate.z to=260` brings a box toward you, in epx: nearer is
+  larger, and further from the page's middle. Under zero it goes away.
+- `pivot_depth=0.5` puts the point the items turn about behind the
+  page, in widths of the page. With `pivot_page=0.5x0.5` two pages turn
+  as two faces of one cube: `revolve`. `back_side=hidden` beside it
+  draws no face that the camera would see from behind, mirrored.
+- `brightness to=0.3` darkens a box and all in it as it turns away; it
+  stays solid.
+- `each page_item as $item { … }` names the item, and a step's number
+  may then be a calculation that reads it:
+  `translate.x to=150 * $item.direction_from_tap.x` moves each item
+  away from where the person pressed, as `burst` does, and
+  `offset=0.0004 * $item.distance_from_tap` starts each item later the
+  further it is from the press, as a wave.
 - Code picks another block of the page:
   `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens

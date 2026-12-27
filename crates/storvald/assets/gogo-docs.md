@@ -1393,7 +1393,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -1413,11 +1413,11 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Size**: `width=`, `height=`, `size=`, `min_width=`, `min_height=`, `min_size=`, `max_width=`, `max_height=`, `aspect=`
 - **Place**: `halign=`, `valign=`, `margin=`, `padding=`, `spacing=`, `orientation=`, `overlay=`, `side=`, `align=`, `allow=`, `seat=`
-- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
+- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
 - **Text**: `text=`, `font=`, `font_size=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
 - **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`
 - **Shapes**: `sweep=`, `thickness=`, `dash=`, `stops=`, `fill=`, `angle=`, `repeat=`
-- **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
+- **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `translate.z` in an anim, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
 - **Values and picks**: `value=`, `min=`, `max=`, `step=`, `selected=`, `toggle=`, `select=`, `disabled=`, `disabled_opacity=`, `automatic=`
 - **Press and keys**: `interactive=`, `touch_margin=`, `touch_target=`, `tap_pulse=`, `mouse_buttons=`, `keyboard_target=`, `keys=`, `autorepeat_after_sec=`, `autorepeat_per_sec=`, `autorepeat_speed_up_sec=`, `accessibility_name=`
 - **Fields and long texts**: `placeholder_text=`, `max_length=`, `multiline=`, `commit_on_enter=`, `unused_keys_to=`, `editable=`, `line_numbers=`, `scroll_past_end=`, `selection_color=`, `highlight_color=`, `caret_line_color=`
@@ -3325,6 +3325,24 @@ Circle dot width=24, height=24, color=accent, on:show=play(pulse)
 
 What waits for the step waits for the way back too. With `repeat=forever` on the `anim` line it goes on and on.
 
+<!-- property back_side, step back_side -->
+On a `page_transition`: `hidden` draws no item that the camera sees from behind. `shown`, as with no word, draws it as a mirror image.
+
+```gogo
+page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5, back_side=hidden {
+    forward_enter { rotate.y from=-90, to=0, duration=0.5, easing=cubic_in_out }
+    forward_exit { rotate.y to=90, duration=0.5, easing=cubic_in_out }
+    back_exit { rotate.y to=-90, duration=0.5, easing=cubic_in_out }
+    back_enter { rotate.y from=90, to=0, duration=0.5, easing=cubic_in_out }
+}
+
+View page page_transition=cube {
+    Label title text="Settings"
+}
+```
+
+- A box that turns about its own middle shows its back past 90 degrees. With [`pivot_depth=`](pivot_depth.md) it does so sooner: a camera in front of a cube sees a side face from behind.
+
 <!-- property background, step background -->
 The color behind what is in a box. It changes the color and nothing else.
 
@@ -3406,6 +3424,38 @@ Panel outlined background=panel, border_color=border, border_thickness=1.5,
 ```
 
 The border lies inside the box. What is in the box starts after the border and its `padding=`. A number such as 1.5 is fine.
+
+<!-- property brightness, step brightness -->
+How light a box is drawn, with all in it: 1 as it is, 0 black. The box stays as solid as it was.
+
+```gogo
+Row spacing=10 {
+    Rectangle lit color=accent, size=60x28
+    Rectangle dimmed color=accent, size=60x28, brightness=0.4
+}
+```
+
+An `anim`, a `when` and a `transition` can change it. In a `page_transition` it darkens an item as it turns away:
+
+```gogo
+page_transition dusk pivot_page=0x0.5 {
+    forward_enter { }
+    forward_exit {
+        each page_item {
+            rotate.y to=80, duration=0.3, easing=expo_in
+            and brightness to=0.4, duration=0.3
+        }
+    }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=dusk {
+    Label title page_item=true, text="Settings"
+}
+```
+
+- A `Surface` keeps its colors, and so do the shapes of an SVG that do not take the Image's `color=`.
 
 <!-- property bullet, step bullet -->
 In a `text_theme`, on `list`: the sign before each item of a list. `•` when not written. It is the same in every language, so it takes no translation key.
@@ -4310,7 +4360,7 @@ Row spacing=10 {
 }
 ```
 
-An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `alpha(black, 0.5)`.
+An `anim`, a `when` and a `transition` can change it. For one color alone, write it with the color: `alpha(black, 0.5)`. To darken a box and keep it solid, write [`brightness=`](brightness.md).
 
 <!-- property open_pages_inside, step open_pages_inside -->
 With `open_pages_inside=true` a page that is opened from the page in a `ChildPage` opens in that box too. What is beside the box stays: the tabs over it, a side pane.
@@ -4476,6 +4526,26 @@ Panel door 60x90, background=accent, pivot=0x0.5 {
 ```
 
 This door turns on its left edge.
+
+<!-- property pivot_depth, step pivot_depth -->
+On a `page_transition`: how far behind the page the point is that its items turn about, in widths of the page, from 0 to 10. 0 when not written: the point is on the page.
+
+```gogo
+page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5, back_side=hidden {
+    forward_enter { rotate.y from=-90, to=0, duration=0.5, easing=cubic_in_out }
+    forward_exit { rotate.y to=90, duration=0.5, easing=cubic_in_out }
+    back_exit { rotate.y to=-90, duration=0.5, easing=cubic_in_out }
+    back_enter { rotate.y from=90, to=0, duration=0.5, easing=cubic_in_out }
+}
+
+View page page_transition=cube {
+    Label title text="Settings"
+}
+```
+
+- With `pivot_page=0.5x0.5`, `pivot_depth=0.5` turns two pages as two faces of one cube: one turns away to the side as the other comes round.
+- Write [`back_side=hidden`](back_side.md) with it: a cube's side face shows its back to a camera in front of the cube.
+- It goes with [`pivot_page=`](pivot_page.md), [`pivot_item=`](pivot_item.md), and with no word for the point, when each item turns about its own `pivot=`.
 
 <!-- property pivot_item, step pivot_item -->
 On a `page_transition`: the point of its own box that each item turns about with `rotate.x` and `rotate.y`, whatever the box's `pivot=` says. `0.5x1` is the middle of the bottom edge, `0x0.5` the middle of the left edge. Each item then turns as a piece of its own.
@@ -5019,7 +5089,7 @@ Button newGame text="New Game", height=52, touch_margin=7
 Button tinyButton text="×", size=20x20, touch_target=off
 ```
 
-<!-- property translate, step translate, property translate.x, property translate.y -->
+<!-- property translate, step translate, property translate.x, property translate.y, property translate.z -->
 How far from its place a box is drawn: `translate.x` to the right, `translate.y` down. The boxes beside it stay.
 
 ```gogo
@@ -5032,6 +5102,8 @@ Panel card background=panel, padding=10, on:show=play(slidein) {
 ```
 
 An `anim` moves it, a `when` keeps it moved for as long as it holds.
+
+In an anim, `translate.z` brings the box toward you, in epx: nearer is larger, and further from the middle of what the camera sees. Under zero it goes away. The camera is the one of [`rotate.x` and `rotate.y`](rotate.md): in front of the box's middle, and in a `page_transition` in front of the page's middle.
 
 <!-- property type, step type -->
 Which `template` a row takes, where a List or a Tree has one for each sort of row: `type=folder` takes `template TreeItem for_type=folder`.
@@ -6954,10 +7026,10 @@ View listPage page_transition=rows, background=#17181C {
   in any order. A `page_item` inside another does not build.
 
 <!-- question How do I turn a page in and out, as on Windows Phone? -->
-Nine such transitions are written out in
+Eleven such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
 `turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`,
-`zipper`, `domino` and `flap`.
+`zipper`, `domino`, `flap`, `burst` and `revolve`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -7025,6 +7097,20 @@ View peoplePage page_transition=feather, background=#17181C {
 - `field_of_view=90` on the block's line is how wide the camera sees
   the boxes the block turns, in degrees from 1 to 170: a wide one turns
   deep, a narrow one almost flat. 57 with no word, as on Windows Phone.
+- `translate.z to=260` brings a box toward you, in epx: nearer is
+  larger, and further from the page's middle. Under zero it goes away.
+- `pivot_depth=0.5` puts the point the items turn about behind the
+  page, in widths of the page. With `pivot_page=0.5x0.5` two pages turn
+  as two faces of one cube: `revolve`. `back_side=hidden` beside it
+  draws no face that the camera would see from behind, mirrored.
+- `brightness to=0.3` darkens a box and all in it as it turns away; it
+  stays solid.
+- `each page_item as $item { … }` names the item, and a step's number
+  may then be a calculation that reads it:
+  `translate.x to=150 * $item.direction_from_tap.x` moves each item
+  away from where the person pressed, as `burst` does, and
+  `offset=0.0004 * $item.distance_from_tap` starts each item later the
+  further it is from the press, as a wave.
 - Code picks another block of the page:
   `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens

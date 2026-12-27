@@ -1209,6 +1209,9 @@ pub enum PropKey {
     /// `thickness=`). Same list rules as `border_dash=`.
     Dash,
     Opacity,
+    /// `brightness=`: how light the box and the boxes in it are drawn,
+    /// 0 (black) to 1 (as written).
+    Brightness,
     Visibility,
     Disabled,
     /// `source=` on an Image: the file path, resolved by the build against
@@ -1568,6 +1571,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("border_dash", PropKey::BorderDash),
     ("dash", PropKey::Dash),
     ("opacity", PropKey::Opacity),
+    ("brightness", PropKey::Brightness),
     ("visibility", PropKey::Visibility),
     ("disabled", PropKey::Disabled),
     ("source", PropKey::Source),
@@ -1803,6 +1807,7 @@ impl PropKey {
                 | PropKey::CornerRadius
                 | PropKey::BorderThickness
                 | PropKey::Opacity
+                | PropKey::Brightness
                 | PropKey::Min
                 | PropKey::Max
                 | PropKey::Step
@@ -1949,6 +1954,7 @@ const BOX: &[PropKey] = &[
     PropKey::MarginBottom,
     PropKey::Aspect,
     PropKey::Opacity,
+    PropKey::Brightness,
     PropKey::Visibility,
     PropKey::Overlay,
     PropKey::Interactive,
@@ -2062,7 +2068,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         // its `width=` or `height=` along it), `thickness=` how thick.
         Kind::Divider => &[BOX, &[PropKey::Color, PropKey::Thickness]],
         // A line: its stack says how long it is, `thickness=` how thick.
-        Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
+        Kind::Splitter => &[&[PropKey::Color, PropKey::Thickness, PropKey::Opacity, PropKey::Brightness, PropKey::Visibility, PropKey::Interactive, PropKey::Disabled, PropKey::AccessibilityName, PropKey::KeyboardTarget]],
         // The child page has the look: the box says where it goes.
         Kind::ChildPage => &[BOX, &[PropKey::PageFile, PropKey::OpenPagesInside, PropKey::ClipContents]],
         // Structure words: their line takes clauses or one size word, no
@@ -3246,6 +3252,13 @@ pub struct PageTransition {
     /// in 3D, in degrees. 57 with no word, Windows Phone's. A smaller
     /// number is a camera farther away and a flatter turn.
     pub field_of_view_deg: f32,
+    /// `pivot_depth=`: how far behind the page the point of `item_pivot`
+    /// is, in widths of the page. 0 with no word: on the page. At 0.5
+    /// with `pivot_page=0.5x0.5` a page turns as a face of a cube.
+    pub pivot_depth: f32,
+    /// `back_side=hidden`: an item the camera sees from behind is not
+    /// drawn. False with no word: it is drawn as a mirror image.
+    pub is_back_side_hidden: bool,
     /// By `PageSlot::index`.
     pub slots: [PageSlotPlan; 4],
 }

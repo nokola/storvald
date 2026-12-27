@@ -1728,3 +1728,89 @@ fn what_cuts_a_pages_item_turns_with_it() {
     assert_eq!(card_red(&turned, 250, 200), 0x00, "nothing where the box was");
     assert_eq!(card_red(&turned, 120, 110), 0x00, "above the turned box, which is lower at its near side than the square");
 }
+
+/// `CARD_TILE` drawn from `source` at rest, and again `seconds` into
+/// its page's `forward_exit`.
+fn card_at_rest_and_in_forward_exit(source: &str, seconds: f32) -> (Vec<u8>, Vec<u8>) {
+    let (device, queue) = device();
+    let compiled: Compiled = compile(source, &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let mut page: Page = compiled.page;
+    let mut runtime: Runtime = Runtime::new(&page);
+    let text: RefCell<TextEngine> = engine();
+    let screen: RectEpx = RectEpx::new(0.0, 0.0, CARD_TILE.w as f32, CARD_TILE.h as f32);
+    let measure = EpxMeasure { engine: &text, px_per_epx: PxPerEpx(1.0), font: None, images: &[] };
+    let (mut rects, mut draws): (Vec<RectEpx>, Vec<Draw>) = (Vec::new(), Vec::new());
+    runtime.frame_retained(&mut page, screen, &measure, &mut rects, &mut draws, None);
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let at_rest: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    let at_rest: Vec<u8> = read_back(&device, &queue, &at_rest);
+    assert!(runtime.play_page_slot(&page, gogo_ui::page::PageSlot::ForwardExit, None));
+    runtime.tick(&mut page, seconds);
+    runtime.frame_retained(&mut page, screen, &measure, &mut rects, &mut draws, None);
+    let played: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, CARD_TILE);
+    (at_rest, read_back(&device, &queue, &played))
+}
+
+/// White ink 100 wide in the middle of a black card. The page's
+/// `forward_exit` brings it toward the person, as far as the page's
+/// camera is (368.35 for a page 400 high) in one second.
+const PAGE_ITEM_COMES_NEARER: &str = r#"
+page_transition nearer {
+    forward_enter { }
+    forward_exit { each page_item { translate.z to=368.35, duration=1, easing=linear } }
+    back_exit { }
+    back_enter { }
+}
+View card background=#000000, page_transition=nearer {
+    Rectangle ink page_item=true, width=100, height=100, halign=center, valign=center, color=#FFFFFF
+}
+"#;
+
+/// `translate.z` is seen in the pixels: half way to the camera the ink
+/// covers twice the width and height.
+///
+/// Red when the draw list says larger and the renderer draws the ink as
+/// it was.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn an_item_brought_nearer_covers_more_of_the_page() {
+    let (at_rest, nearer) = card_at_rest_and_in_forward_exit(PAGE_ITEM_COMES_NEARER, 0.5);
+    assert_eq!((card_red(&at_rest, 120, 200), card_red(&at_rest, 200, 200)), (0x00, 0xFF), "at rest: x 150 to 250");
+    assert_eq!((card_red(&nearer, 120, 200), card_red(&nearer, 200, 120)), (0xFF, 0xFF), "half way: x and y 100 to 300");
+    assert_eq!((card_red(&nearer, 90, 200), card_red(&nearer, 200, 310)), (0x00, 0x00), "and no further");
+}
+
+/// White ink that fills a black card, as one face of a cube: the page's
+/// `forward_exit` turns it a quarter turn about the cube's middle, half
+/// the page's width behind the page.
+const PAGE_CUBE_FACE: &str = r#"
+page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5 {
+    forward_enter { }
+    forward_exit { each page_item { rotate.y to=90, duration=1, easing=linear } }
+    back_exit { }
+    back_enter { }
+}
+View card background=#000000, page_transition=cube {
+    Rectangle ink page_item=true, width=fill, height=fill, color=#FFFFFF
+}
+"#;
+
+/// `pivot_depth=` is seen in the pixels. An eighth of a turn about the
+/// cube's middle takes the face's left edge to the middle of the page
+/// and nearer, and its right edge to the right and away: the face is
+/// drawn from x 200 to about x 383, 259 high at its right edge.
+///
+/// Red when the face turns about its own middle: ink would be left of
+/// the page's middle too.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_page_with_pivot_depth_turns_as_a_face_of_a_cube() {
+    let (at_rest, turned) = card_at_rest_and_in_forward_exit(PAGE_CUBE_FACE, 0.5);
+    assert_eq!((card_red(&at_rest, 150, 200), card_red(&at_rest, 395, 200)), (0xFF, 0xFF), "at rest: all of the card");
+    assert_eq!(card_red(&turned, 150, 200), 0x00, "no ink left of the page's middle");
+    assert_eq!((card_red(&turned, 210, 200), card_red(&turned, 300, 200), card_red(&turned, 375, 200)), (0xFF, 0xFF, 0xFF), "the face, from the middle to the right");
+    assert_eq!(card_red(&turned, 395, 200), 0x00, "the right edge is nearer the middle than the card's side");
+    assert_eq!((card_red(&turned, 370, 40), card_red(&turned, 370, 100)), (0x00, 0xFF), "the far side is lower than the card");
+    assert_eq!(card_red(&turned, 210, 5), 0xFF, "the near side is taller than the card");
+}

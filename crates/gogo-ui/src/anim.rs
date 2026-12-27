@@ -311,11 +311,19 @@ pub enum Channel {
     /// pivot (`rotate.y`): its right side goes away from the viewer for
     /// a positive angle.
     RotateY,
+    /// How far the node comes toward the viewer, in epx (`translate.z`):
+    /// nearer its camera it is larger and further from the camera's
+    /// middle. Under zero it goes away.
+    TranslateZ,
+    /// How light the node and the boxes in it are drawn, 0 (black) to 1
+    /// (as written): the node's `brightness`.
+    Brightness,
 }
 
 /// The bit of `Resolved::anim_owned` that says a `page_transition` turns
-/// the node (`rotate.x`, `rotate.y`): the draw walk then sees it by the
-/// page's camera, the same for every item (`draw::turn_of`).
+/// the node or moves it in depth (`rotate.x`, `rotate.y`,
+/// `translate.z`): the draw walk then sees it by the page's camera, the
+/// same for every item (`draw::seen_in_depth`).
 ///
 /// Needed because the items of one page must share one vanishing point:
 /// with a camera each, a column of rows that turn away would look like
@@ -325,7 +333,7 @@ pub const PAGE_TURN_BIT: u16 = 1 << 15;
 /// The bit of `Resolved::anim_owned` that says a `page_transition`
 /// plays the node as the mirror image of its other items
 /// (`every_other_item=mirrored`): the point it turns about is on the
-/// other side (`draw::turn_of`).
+/// other side (`draw::seen_in_depth`).
 pub const PAGE_MIRROR_BIT: u16 = 1 << 14;
 
 impl Channel {
@@ -339,6 +347,7 @@ impl Channel {
         Some(match word {
             "translate.x" => &[Channel::TranslateX],
             "translate.y" => &[Channel::TranslateY],
+            "translate.z" => &[Channel::TranslateZ],
             "scale" => &[Channel::ScaleX, Channel::ScaleY],
             "scale.x" => &[Channel::ScaleX],
             "scale.y" => &[Channel::ScaleY],
@@ -346,6 +355,7 @@ impl Channel {
             "rotate.x" => &[Channel::RotateX],
             "rotate.y" => &[Channel::RotateY],
             "opacity" => &[Channel::Opacity],
+            "brightness" => &[Channel::Brightness],
             "color.a" => &[Channel::ColorA],
             "reveal_x" => &[Channel::RevealX],
             "reveal_y" => &[Channel::RevealY],
@@ -364,6 +374,7 @@ impl Channel {
             PropKey::TranslateY => &[Channel::TranslateY],
             PropKey::Rotate => &[Channel::Rotate],
             PropKey::Opacity => &[Channel::Opacity],
+            PropKey::Brightness => &[Channel::Brightness],
             PropKey::ColorA | PropKey::Color => &[Channel::ColorA],
             PropKey::RevealX => &[Channel::RevealX],
             PropKey::RevealY => &[Channel::RevealY],
@@ -405,7 +416,14 @@ pub struct Motion {
     /// node's `anim_owned` then names). One number for both: a node
     /// turns about one vertical line at a time.
     pub rotate_y: f32,
+    /// How far the node comes toward the viewer (an anim's `translate.z`
+    /// lane); zero = on the screen.
+    pub translate_z: Epx,
     pub opacity: f32,
+    /// The node's own `brightness` as it showed (`Runtime::shown`), and
+    /// what a player wrote for it (`Runtime::motion`); 1 = as written.
+    /// The draw walk reads the property, not this.
+    pub brightness: f32,
     /// The fill's alpha (0..1).
     pub color_a: f32,
     /// Shown fraction per axis (GP40 reveal), 1 = whole.
@@ -413,7 +431,7 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub const IDENTITY: Motion = Motion { translate: PointEpx::ZERO, scale: [1.0, 1.0], rotate: 0.0, rotate_x: 0.0, rotate_y: 0.0, opacity: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
+    pub const IDENTITY: Motion = Motion { translate: PointEpx::ZERO, scale: [1.0, 1.0], rotate: 0.0, rotate_x: 0.0, rotate_y: 0.0, translate_z: Epx::ZERO, opacity: 1.0, brightness: 1.0, color_a: 1.0, reveal: [1.0, 1.0] };
 
     pub fn get(&self, c: Channel) -> f32 {
         match c {
@@ -425,7 +443,9 @@ impl Motion {
             Channel::Rotate => self.rotate,
             Channel::Swing | Channel::RotateY => self.rotate_y,
             Channel::RotateX => self.rotate_x,
+            Channel::TranslateZ => self.translate_z.0,
             Channel::Opacity => self.opacity,
+            Channel::Brightness => self.brightness,
             Channel::ColorA => self.color_a,
             Channel::RevealX => self.reveal[0],
             Channel::RevealY => self.reveal[1],
@@ -441,7 +461,9 @@ impl Motion {
             Channel::Rotate => self.rotate = v,
             Channel::Swing | Channel::RotateY => self.rotate_y = v,
             Channel::RotateX => self.rotate_x = v,
+            Channel::TranslateZ => self.translate_z = Epx(v),
             Channel::Opacity => self.opacity = v,
+            Channel::Brightness => self.brightness = v,
             Channel::ColorA => self.color_a = v,
             Channel::RevealX => self.reveal[0] = v,
             Channel::RevealY => self.reveal[1] = v,

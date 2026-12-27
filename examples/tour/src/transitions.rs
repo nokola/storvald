@@ -1,6 +1,6 @@
 //! Recipe "How do I turn a page in and out, as on Windows Phone?": the
 //! lab (`ui/transitions_page.gogo`). A bar on the left picks one of the
-//! nine effects of `ui/turnstile.gogo`; the pages of a small phone open
+//! effects of `ui/turnstile.gogo`; the pages of a small phone open
 //! in the box on the right, each by the effect picked.
 
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
@@ -12,10 +12,10 @@ use crate::ui::transitions_page::{Handler, NAMES};
 use crate::ui::turnstile::PageTransition as Block;
 use crate::ui::{lab_accent_page, lab_conversation_page, lab_long_list_page, lab_messages_page, lab_people_page, lab_person_page, lab_photo_page, lab_photos_page, lab_read_me_page, lab_settings_page, lab_start_page, turned_page};
 
-/// One of the nine effects: a tab of the bar's list.
+/// One of the effects: a tab of the bar's list.
 pub use crate::ui::transitions_page::EffectTab as Effect;
 
-const EFFECTS: [Effect; 9] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap];
+const EFFECTS: [Effect; 11] = [Effect::Turnstile, Effect::Feather, Effect::Continuum, Effect::Ripple, Effect::Swivel, Effect::Tiles, Effect::Zipper, Effect::Domino, Effect::Flap, Effect::Burst, Effect::Revolve];
 
 /// The effect's name, as `turnstile.gogo` writes its block.
 pub fn name_of(effect: Effect) -> &'static str {
@@ -114,6 +114,8 @@ fn block_of(effect: Effect) -> Block {
         Effect::Zipper => Block::Zipper,
         Effect::Domino => Block::Domino,
         Effect::Flap => Block::Flap,
+        Effect::Burst => Block::Burst,
+        Effect::Revolve => Block::Revolve,
     }
 }
 
@@ -877,8 +879,9 @@ mod tests {
         assert!(drawn_above::<PeoplePage>(&mut program).is_empty());
     }
 
-    /// Each of the nine effects turns the page that leaves and the one
-    /// that comes, on the way in and on the way back. With page
+    /// Each of the nine effects whose exits wait turns the page that
+    /// leaves and then the one that comes, on the way in and on the way
+    /// back. With page
     /// transitions off no box turns, and no page waits for the other.
     ///
     /// Red when a page of the stage does not know a block the bar names,
@@ -922,6 +925,69 @@ mod tests {
         assert_eq!((turned_boxes::<StartPage>(&mut program), turned_boxes::<SettingsPage>(&mut program)), (0, 0), "no box turns");
         frame(&mut program, 0.05);
         assert!(!program.is_page_arriving_or_leaving(), "over after the 0.03 s that `tiles` fades an item in");
+    }
+
+    /// What the live page `P` draws.
+    fn draws_of<P: 'static>(program: &mut Program<AppState>) -> Vec<Draw> {
+        let mut draws: Vec<Draw> = Vec::new();
+        program.with_page::<P>(|_, host| draws = host.ui.draws.clone());
+        draws
+    }
+
+    /// `revolve` turns the page that leaves and the one that comes at
+    /// the same time, about a point behind them: two faces of a cube.
+    ///
+    /// Red when one page waits for the other, or the pages turn about
+    /// their own middle, where the camera is.
+    #[test]
+    fn revolve_turns_both_pages_at_once_about_a_point_behind_them() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.revolve, 1.0);
+        frame(&mut program, 0.016);
+        assert_eq!((program.app().lab.effect, program.ui().text_of(NAMES.now)), (Effect::Revolve, Some("revolve")));
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 2.0);
+        // Half of the 0.82 s: each face is an eighth of a turn from the
+        // front.
+        frame(&mut program, 0.41);
+        assert!(program.is_drawn::<SettingsPage>(), "the page that comes is on screen with the one that leaves");
+        for (page, draws) in [("start", draws_of::<StartPage>(&mut program)), ("settings", draws_of::<SettingsPage>(&mut program))] {
+            let turn = draws.iter().find_map(|draw| if let Draw::TurnPush { hinge_x, eye_x, .. } = draw { Some((*hinge_x, *eye_x)) } else { None });
+            let Some((hinge_x, eye_x)) = turn else { panic!("the {page} page does not turn") };
+            assert!((hinge_x - eye_x).abs() > Epx(5.0), "the {page} page turns about a point behind it, so its middle goes to the side: {hinge_x:?} {eye_x:?}");
+        }
+        let_the_turn_end(&mut program);
+        assert_eq!(turned_boxes::<SettingsPage>(&mut program), 0, "in place, flat");
+    }
+
+    /// `burst` blows the items of the page that leaves toward the person
+    /// and away from the press, and brings those of the page that comes
+    /// from far away, with no turn.
+    ///
+    /// Red when the items of the page that comes are drawn in place from
+    /// the first frame.
+    #[test]
+    fn burst_blows_the_items_away_and_brings_the_next_ones_from_far() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.burst, 1.0);
+        frame(&mut program, 0.016);
+        assert_eq!((program.app().lab.effect, program.ui().text_of(NAMES.now)), (Effect::Burst, Some("burst")));
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 2.0);
+        frame(&mut program, 0.1);
+        assert!(turned_boxes::<StartPage>(&mut program) > 0 && !program.is_drawn::<SettingsPage>(), "the start page's items tip away first");
+        until_drawn::<SettingsPage>(&mut program);
+        frame(&mut program, 0.05);
+        let far: Vec<Draw> = draws_of::<SettingsPage>(&mut program);
+        assert_eq!(turned_boxes::<SettingsPage>(&mut program), 0, "the items that come do not turn");
+        let_the_turn_end(&mut program);
+        assert_ne!(far, draws_of::<SettingsPage>(&mut program), "the items came from somewhere else than their places");
+        assert!(program.back());
+        frame(&mut program, 0.1);
+        assert!(!program.is_drawn::<StartPage>(), "the settings page goes away first");
+        until_drawn::<StartPage>(&mut program);
+        frame(&mut program, 0.05);
+        assert!(turned_boxes::<StartPage>(&mut program) > 0, "the start page's items tip back in");
+        let_the_turn_end(&mut program);
+        assert_eq!(turned_boxes::<StartPage>(&mut program), 0, "in place, flat");
     }
 
     /// With "Shuffle effects" on, each page that opens comes by another
@@ -1246,6 +1312,16 @@ mod tests {
             film(&mut program, name, 0);
             program.tap(NAMES.home, 10.0);
             let_the_turn_end(&mut program);
+        }
+
+        // `burst` from a press on a tile, and back; `revolve` the same.
+        for (tab, name) in [(NAMES.burst, "burst"), (NAMES.revolve, "revolve")] {
+            program.tap(tab, 10.2);
+            frame(&mut program, 0.016);
+            tap_in_stage(&mut program, lab_start_page::NAMES.people, 10.4);
+            film(&mut program, name, 10);
+            assert!(program.back());
+            film(&mut program, &format!("{name}_back"), 10);
         }
 
         // The three sliders: a wide camera, items far apart, a third of

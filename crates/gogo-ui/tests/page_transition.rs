@@ -714,6 +714,157 @@ fn a_file_of_blocks_gets_one_enum_for_the_pages_that_use_it() {
     assert!(file_module.contains("PageTransition::TurnIn => \"turn_in\""), "a variant gives the block's name as the file writes it");
 }
 
+/// The box each `Draw::Quad` of a draw list fills, in the list's order.
+fn quads(draws: &[Draw]) -> Vec<RectEpx> {
+    draws.iter().filter_map(|d| if let Draw::Quad { rect, .. } = d { Some(*rect) } else { None }).collect()
+}
+
+fn near_rect(got: RectEpx, want: RectEpx) -> bool {
+    [(got.x, want.x), (got.y, want.y), (got.w, want.w), (got.h, want.h)].iter().all(|(got, want)| (*got - *want).abs() < Epx(0.01))
+}
+
+/// `translate.z` brings an item toward the person: half way to the
+/// page's camera it is drawn twice as large, and twice as far from the
+/// point the camera is in front of, the page's center. It is still a
+/// flat box, so its draw list has no turn.
+///
+/// Red when the word moves nothing, or the box grows about its own
+/// middle (the items of a page would not spread as they come nearer).
+#[test]
+fn an_item_nearer_the_camera_is_larger_and_further_from_the_pages_center() {
+    let camera: f32 = gogo_ui::draw::swing_focal(Epx(800.0)).0;
+    let src = format!(
+        "page_transition near {{
+            forward_exit {{ each page_item {{ translate.z to={camera}, duration=0.2, easing=linear }} }}
+            forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }}
+        }}
+        View v page_transition=near {{ Panel a page_item=true, width=100, height=50, halign=left, valign=top, background=#FF0000 }}"
+    );
+    let mut fx = Fx::new(&src);
+    fx.frame();
+    assert_eq!(quads(&fx.draws), [RectEpx::new(0.0, 0.0, 100.0, 50.0)], "at rest");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let found = quads(&fx.draws);
+    // Its middle 50x25 is 150 left of the page's center 200x400 and 375
+    // above it; twice as far out is -100x-350.
+    assert!(found.len() == 1 && near_rect(found[0], RectEpx::new(-200.0, -400.0, 200.0, 100.0)), "{found:?}");
+    assert!(turns(&fx.draws).is_empty(), "a box that only comes nearer stays flat");
+}
+
+/// `pivot_depth=` puts the point a page turns about behind the page, in
+/// widths of the page: at 0.5, with `pivot_page=0.5x0.5`, the page is
+/// one face of a cube that turns about its middle. An eighth of a turn
+/// takes the face's middle 0.5 x sin 45 widths to the right and
+/// 0.5 x (1 - cos 45) widths away, so it is drawn smaller.
+///
+/// Red when the page turns about a point on itself, as a door about
+/// its middle: its middle would stay where it is.
+#[test]
+fn pivot_depth_turns_a_page_as_a_face_of_a_cube() {
+    let src = "page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5 {
+            forward_exit { rotate.y to=90, duration=0.2, easing=linear }
+            forward_enter { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=cube, background=#FF0000 { }";
+    let mut fx = Fx::new(src);
+    fx.frame();
+    assert_eq!(quads(&fx.draws), [VIEW], "at rest");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.1);
+    let camera: f32 = gogo_ui::draw::swing_focal(Epx(800.0)).0;
+    let (aside, away): (f32, f32) = (200.0 * 45f32.to_radians().sin(), 200.0 * (1.0 - 45f32.to_radians().cos()));
+    let smaller: f32 = camera / (camera + away);
+    let middle_x: f32 = 200.0 + aside * smaller;
+    let found = quads(&fx.draws);
+    assert!(found.len() == 1 && near_rect(found[0], RectEpx::new(middle_x - 200.0 * smaller, 400.0 - 400.0 * smaller, 400.0 * smaller, 800.0 * smaller)), "{found:?}");
+    let found = turns(&fx.draws);
+    let [(angle, hinge, eye, _, _)] = found[..] else { panic!("{found:?}") };
+    assert!(near(angle, 45.0), "{angle}");
+    assert!((hinge.0 - Epx(middle_x)).abs() < Epx(0.01) && hinge.1 == Epx(400.0), "the turn is about the face's middle, where it is drawn: {hinge:?}");
+    assert_eq!(eye, (Epx(200.0), Epx(400.0)), "the camera stays in front of the page's center");
+}
+
+/// A slot played before the page's first frame has the hinge behind
+/// the page in that frame too: a quarter turn away, the hinge is drawn
+/// half a page's width to the right of the page's middle, and smaller.
+///
+/// Red when a new page's first frame turns its items about a point on
+/// the page: they would jump as the second frame comes.
+#[test]
+fn pivot_depth_is_in_a_new_pages_first_frame() {
+    let src = "page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5 {
+            forward_enter { each page_item { rotate.y from=90, to=0, duration=0.2, easing=linear } }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=cube { Panel a page_item=true, width=100, height=50, halign=left, valign=top }";
+    let mut fx = Fx::new(src);
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    fx.frame();
+    let camera: f32 = gogo_ui::draw::swing_focal(Epx(800.0)).0;
+    let found = turns(&fx.draws);
+    let [(angle, hinge, _, _, _)] = found[..] else { panic!("{found:?}") };
+    assert!(near(angle, 90.0), "{angle}");
+    assert!((hinge.0 - Epx(200.0 + 200.0 * camera / (camera + 200.0))).abs() < Epx(0.01), "{hinge:?}");
+}
+
+/// `back_side=hidden`: a page the camera sees from behind is not drawn.
+/// The side face of a cube 400 wide, seen by a camera 737 in front of
+/// its near face, shows its back from 78 degrees on. With no word the
+/// page is drawn there, as a mirror image.
+///
+/// Red when the word hides nothing (the page that leaves a cube is
+/// drawn mirrored over the one that comes), or hides the page while
+/// its front still shows.
+#[test]
+fn back_side_hidden_draws_no_page_seen_from_behind() {
+    let cube = |words: &str| -> Fx {
+        let mut fx = Fx::new(&format!(
+            "page_transition cube pivot_page=0.5x0.5, pivot_depth=0.5{words} {{
+                forward_exit {{ rotate.y to=90, duration=0.2, easing=linear }}
+                forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }}
+            }}
+            View v page_transition=cube, background=#FF0000 {{ }}"
+        ));
+        fx.frame();
+        fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+        fx
+    };
+    let mut hidden = cube(", back_side=hidden");
+    hidden.tick(0.16);
+    assert_eq!((quads(&hidden.draws).len(), turns(&hidden.draws).len()), (1, 1), "at 72 degrees its front shows");
+    hidden.tick(0.02);
+    assert!(hidden.draws.is_empty(), "at 81 degrees the camera is behind it: {:?}", hidden.draws);
+    let mut shown = cube("");
+    shown.tick(0.18);
+    assert_eq!(quads(&shown.draws).len(), 1, "with no word it is drawn");
+    assert_eq!(quads(&cube(", back_side=shown").draws).len(), 1);
+    assert!(messages("page_transition cube back_side=maybe { forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { } }\nView v page_transition=cube { }").contains("G4009: `back_side=` takes `hidden` or `shown`"));
+}
+
+/// `translate.z` in an anim of the page's own comes toward a camera in
+/// front of the box's own middle: the box grows about its middle.
+/// `pivot_depth=` takes a number from 0 to 10.
+#[test]
+fn translate_z_outside_a_page_transition_and_the_words_of_pivot_depth() {
+    let camera: f32 = gogo_ui::draw::swing_focal(Epx(100.0)).0;
+    let mut fx = Fx::new(&format!(
+        "View v {{ Panel a width=100, height=50, halign=left, valign=top, background=#FF0000 }}
+        anim pop {{ a.translate.z to={camera}, duration=0.2, easing=linear }}"
+    ));
+    fx.frame();
+    let pop: StrId = fx.page.intern_lookup("pop");
+    fx.rt.play_id(&fx.page, pop, gogo_ui::anim::Finish::Nothing);
+    fx.tick(0.1);
+    let found = quads(&fx.draws);
+    assert!(found.len() == 1 && near_rect(found[0], RectEpx::new(-50.0, -25.0, 200.0, 100.0)), "twice as large about its middle 50x25: {found:?}");
+
+    let block = |header: &str| format!("page_transition cube {header} {{ forward_enter {{ }}\n forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\nView v page_transition=cube {{ }}");
+    assert!(codes(&block("pivot_depth=0.5")).is_empty());
+    assert_eq!(codes(&block("pivot_depth=-1")), ["G4009"]);
+    assert_eq!(codes(&block("pivot_depth=wide")), ["G4009"]);
+}
+
 /// Three boxes of a page, each 50 wide and 20 high, with their middles
 /// at 360x660 for `far`, 60x260 for `near` and 160x260 for `beside`,
 /// and a slot whose `each page_item` holds `steps`.

@@ -607,6 +607,7 @@ keys! {
     MIN_SIZE: SizeEpx = MinSize;
     // Plain numbers.
     OPACITY: f32 = Opacity;
+    BRIGHTNESS: f32 = Brightness;
     DISABLED_OPACITY: f32 = DisabledOpacity;
     COLOR_A: f32 = ColorA;
     SCALE: f32 = Scale;

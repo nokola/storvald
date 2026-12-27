@@ -5059,7 +5059,7 @@ impl Compiler<'_> {
     /// is no slot. All four are written so a reader sees what the page
     /// does at each moment; one that moves nothing is `forward_exit { }`.
     fn compile_page_transition(&mut self, n: &AstNode) {
-        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
+        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
         let name: String = n.name.clone().unwrap_or_default();
         let mut order: ItemOrder = ItemOrder::File;
         let mut stagger_by: f32 = 0.0;
@@ -5067,6 +5067,8 @@ impl Compiler<'_> {
         let mut item_pivot: ItemPivot = ItemPivot::Own;
         let mut is_every_other_item_mirrored: bool = false;
         let mut field_of_view_deg: f32 = crate::draw::SWING_FOV_DEG;
+        let mut pivot_depth: f32 = 0.0;
+        let mut is_back_side_hidden: bool = false;
         for p in &n.props {
             match p.key.as_str() {
                 "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
@@ -5094,6 +5096,15 @@ impl Compiler<'_> {
                 "field_of_view" => match p.value.as_num() {
                     Some(degrees) if (PageTransition::FIELD_OF_VIEW_DEG).contains(&degrees) => field_of_view_deg = degrees,
                     _ => self.error_in(p.origin, "G4009", p.line, "`field_of_view=` is how wide the camera sees a box that turns, in degrees, 1 to 170 — 57 with no word; a smaller number is a flatter turn"),
+                },
+                "pivot_depth" => match p.value.as_num() {
+                    Some(depth) if (0.0..=10.0).contains(&depth) => pivot_depth = depth,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`pivot_depth=` is how far behind the page its items' point is, in widths of the page, 0 to 10 — `pivot_page=0.5x0.5, pivot_depth=0.5` turns a page as a face of a cube"),
+                },
+                "back_side" => match p.value.as_ident() {
+                    Some("hidden") => is_back_side_hidden = true,
+                    Some("shown") => is_back_side_hidden = false,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`back_side=` takes `hidden` or `shown`: whether an item the camera sees from behind is drawn, as a mirror image"),
                 },
                 "duration_each" | "easing" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
@@ -5126,7 +5137,7 @@ impl Compiler<'_> {
         if !missing.is_empty() {
             self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` lacks {} — write all four slots; one that moves nothing is `{} {{ }}`", missing.iter().map(|word| format!("`{word}`")).collect::<Vec<String>>().join(", "), missing[0]));
         }
-        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, field_of_view_deg, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
+        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, field_of_view_deg, pivot_depth, is_back_side_hidden, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
         self.page.page_transitions.push(transition);
     }
 
@@ -5340,7 +5351,7 @@ impl Compiler<'_> {
                 // can be moved for all of them.
                 let no_motion_word: Option<String> = self.page.anims[first_track..].iter().map(|t| self.page.str(t.channel)).find(|word| Channel::parse(word).is_none()).map(str::to_string);
                 if let Some(word) = no_motion_word {
-                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `scale`, `rotate`, `rotate.x`, `rotate.y`, `opacity`"));
+                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `translate.z`, `scale`, `rotate`, `rotate.x`, `rotate.y`, `opacity`"));
                     self.page.anims.truncate(first_track);
                 }
                 st.slot = Some(slot);
@@ -6050,7 +6061,7 @@ impl Compiler<'_> {
                                 } else if Channel::parse(path).is_some() || prop_lane(path).is_some() {
                                     self.error_in(step.origin, "G0063", step.line, format!("`{path}` needs a node: `<node>.{path}` (bare paths only inside `each`)"));
                                 } else {
-                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|scale|scale.x|scale.y|rotate|rotate.x|rotate.y|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
+                                    self.error_in(step.origin, "G0063", step.line, format!("`{path}`: want `<node>.` + a motion word (`translate.x|translate.y|translate.z|scale|scale.x|scale.y|rotate|rotate.x|rotate.y|opacity`) or an animatable property word (`background`, `corner_radius`, `stop_1_color.a`…)"));
                                 }
                                 continue;
                             }

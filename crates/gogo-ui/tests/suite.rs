@@ -30,6 +30,7 @@ mod behavior_slider;
 mod behavior_toggle;
 mod border_dash;
 mod boxes_at;
+mod brightness;
 mod build_checks;
 mod change_values;
 mod check_look;

@@ -84,10 +84,10 @@ sub-line.
 | PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27 (the user): left until a program needs it |
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
 | PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:lightgreen'>DONE</span> 2026-12-27: sliders for speed, stagger and field of view, and "Replay" |
-| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> the user (2026-12-27): build all; held for PT43 to PT46 |
+| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> the user (2026-12-27): build all; `burst` and `revolve` built, `blinds` and `louvers` wait for PT46 |
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
-| PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
-| PT45 | A box cannot be darkened without changing its colors | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
+| PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 
 ## Built so far (2026-12-27)
@@ -1302,6 +1302,19 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     built in the html?) stop and discuss first". Stopped: the demo is
     built on four general pieces, PT43 to PT46, and each of PT42.1 to
     PT42.4 is a special case of one. Nothing of PT42 is built.
+  - SHIPPED (2026-12-27): `burst` and `revolve` are in
+    `examples/tour/ui/turnstile.gogo`, with a tab each in the lab.
+    `burst`: `each page_item as $item`, `translate.z`, and steps that
+    read `$item.direction_from_tap`. `revolve`: `pivot_page=0.5x0.5,
+    pivot_depth=0.5, back_side=hidden`, `brightness`, no exit waits.
+    Checks: `revolve_turns_both_pages_at_once_about_a_point_behind_them`,
+    `burst_blows_the_items_away_and_brings_the_next_ones_from_far`
+    (the tour); pictures `target/pictures/lab_burst_*.png` and
+    `lab_revolve_*.png` looked at. Not seen in a window by a person.
+    `ripple` still starts its items by their place in the order from
+    the press, not by the distance: the cookbook has the line for a
+    true wave (`offset=0.0004 * $item.distance_from_tap`).
+    `blinds` and `louvers` wait for PT46.
 - <span style='color:lightgreen'>DONE</span> **PT43: a step's number that depends on its item.**
   How the demo is built: an effect is two functions, one for a page that
   leaves and one for a page that comes. Each is called once for each
@@ -1463,7 +1476,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `a_calculation_is_refused_where_it_cannot_be_worked_out`; for the
     alpha, `opacity_suffix_out_of_range_is_refused` and
     `a_line_says_its_colors`.
-- <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
+- <span style='color:lightgreen'>DONE</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
   under one camera. gogo has `rotate.x` and `rotate.y` for any box, no
@@ -1481,7 +1494,37 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     cards that flip; and a word for a box turned past 90 degrees (drawn
     from behind, or not drawn).
   - Claude's pick: the first two now, for every box.
-- <span style='color:red'>TODO</span> **PT45: brightness for every box.** How the demo is
+  - DECIDED 2026-12-27 (the user): "go with as $item and
+    direction_from_tap, build all,also alpha()".
+  - SHIPPED (2026-12-27): `translate.z` is a word of an anim's step for
+    every box, in epx toward the person, and a step of a slot and of
+    `each page_item`. `pivot_depth=` on a `page_transition` line is how
+    far behind the page the hinge is, in widths of the page, 0 to 10.
+    The renderer is as it was: a box `T` nearer a camera `focal` away
+    is the same picture as the box `focal / (focal - T)` times as large
+    about the camera's point, and a hinge behind the box is a hinge on
+    it with the box moved aside and away (`draw::seen_in_depth`).
+    Checks: `an_item_nearer_the_camera_is_larger_and_further_from_the_pages_center`,
+    `pivot_depth_turns_a_page_as_a_face_of_a_cube`,
+    `translate_z_outside_a_page_transition_and_the_words_of_pivot_depth`
+    (gogo-ui), and in pixels `an_item_brought_nearer_covers_more_of_the_page`,
+    `a_page_with_pivot_depth_turns_as_a_face_of_a_cube` (gogo-wgpu).
+    Each seen red with the code broken in place.
+  - SHIPPED (2026-12-27), found in the lab's pictures of `revolve`:
+    past about 65 degrees a camera in front of a cube sees a side face
+    from behind, and the page that leaves was drawn mirrored over the
+    one that comes. `back_side=hidden` on a `page_transition` line
+    draws no item the camera sees from behind; `shown` with no word,
+    as before. Check: `back_side_hidden_draws_no_page_seen_from_behind`.
+    For a box outside a page transition there is no such word yet.
+  - Not as proposed, Claude's choices for the user to veto:
+    `pivot_depth=` is a word of its own, not a third number of
+    `pivot_page=`: `0.5x0.5x0.5` reads as a size, and the third number
+    has another unit than the first two. `translate.z` is a word of an
+    anim only, as `rotate.x` and `rotate.y` are: no property, no `when`
+    state. A hinge depth for a box outside a page transition is not
+    built: no effect asks for it yet.
+- <span style='color:lightgreen'>DONE</span> **PT45: brightness for every box.** How the demo is
   built: a pose's brightness, which CSS applies to all the box draws.
   gogo has `opacity=` for a whole box and nothing that darkens one;
   `tint` and `modulate` are refused with a line that names `opacity=`
@@ -1493,6 +1536,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   box, applied to all it draws as `opacity=` is. One piece of work with
   PT40. Other shape: `tint=<color>`, which multiplies by a color; it
   was decided against once.
+  - SHIPPED (2026-12-27): `brightness=`, 0 to 1, a property of every
+    box (`prop::BRIGHTNESS` for code), a `when` state, a `transition`
+    and an anim's word, in a slot and in `each page_item` too. The walk
+    darkens the commands of the box and of the boxes in it once they
+    are in the list (`Draw::darken`), so two darkened boxes multiply.
+    Checks: the five of `crates/gogo-ui/tests/brightness.rs`, each seen
+    red with the code broken in place.
+  - LATER, PT45.1: a `Surface` keeps its colors, and so do the shapes
+    of an SVG that do not take the Image's `color=`. USER SEES: a
+    drawing or such a picture in a darkened box stays light.
+  - PT40 (the flying item darker half way) is not built with it.
 - <span style='color:red'>TODO</span> **PT46: a box drawn once into a picture.** How the demo
   is built: for `blinds` and `louvers` it copies the whole page once for
   each strip and cuts each copy to its strip: the page is drawn 6 to 14

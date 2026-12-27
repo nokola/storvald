@@ -325,7 +325,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     (exact `#000000`/`#FFFFFF`, reserved for testing — leave unoverridden by
     convention), `red` `orange` `yellow` `green` `teal` `blue` `indigo`
     `purple` `pink` `brown`, neutral ramp `smoke` `silver` `gray` `charcoal`.
-    Any name takes the `/opacity` suffix: `alpha(black, 0.5)` (see Values).
+    A color's alpha is written with the name: `alpha(black, 0.5)` (see Values).
   - Semantic aliases, **resolved at theme time**: `accent`=`blue`,
     `on_accent`=`white`, `danger`=`red`, `warning`=`yellow`,
     `success`=`green`, `info`=`teal`, `text_muted`=`gray` — remap the literal
@@ -564,6 +564,9 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
   `play(animName)` only (G0084; see Animations). On the line that places a widget, `on:<signal>=` wires one
   of the widget's signals instead (G5005).
 - **Look properties**: `opacity` (the whole node's alpha),
+  `brightness` (0 to 1: how light the node and the boxes in it are
+  drawn, 0 black; a `Surface` and the shapes of an SVG that do not
+  take the Image's `color=` keep their colors),
   `font_size` (epx), `font_color`, `bold` and `italic` (the box's own
   text; a box a `when` turns bold or italic keeps the room of its text
   in every font the `when`s can show it in, so the flip moves no box;
@@ -1776,8 +1779,8 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - A slot holds steps that name no node, which move the whole page,
     and one `each page_item { … }`, which moves each box marked
     `page_item=true` (G4010). The steps of `each page_item` are
-    `translate.x`, `translate.y`, `scale`, `rotate`, `rotate.x`,
-    `rotate.y` and `opacity`.
+    `translate.x`, `translate.y`, `translate.z`, `scale`, `rotate`,
+    `rotate.x`, `rotate.y`, `opacity` and `brightness`.
     A slot names no node and no style, and plays no anim: the block
     belongs to no page.
   - `each page_item as $item { … }` names the item, and a step's
@@ -1802,7 +1805,11 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     `pivot_page=` (the point of the page that `rotate.x` and `rotate.y`
     turn about; without it, each item's own pivot), `pivot_item=` (that
     point of each item's own box, whatever its `pivot=` says; a block
-    takes one of the two, G4009), `every_other_item=mirrored`,
+    takes one of the two, G4009), `pivot_depth=` (how far behind the
+    page that point is, in widths of the page, 0 to 10; 0 without it),
+    `back_side=hidden` (an item the camera sees from behind is not
+    drawn; `shown` without it: drawn as a mirror image),
+    `every_other_item=mirrored`,
     `field_of_view=` (how wide the camera sees a box the block turns,
     in degrees from 1 to 170; 57 without it), `duration_each=`,
     `easing=`.
@@ -1817,6 +1824,13 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     of the node's center, and in a slot in front of the page's center,
     one for every item. What cuts an item at rest (a list's edge)
     turns with it.
+  - `translate.z` in an anim brings a node toward the person, in epx:
+    half way to the camera it is drawn twice as large, and twice as
+    far from the point the camera is in front of. Under zero it goes
+    away. It has the camera of `rotate.x` and `rotate.y`.
+  - `pivot_depth=0.5` with `pivot_page=0.5x0.5` turns a page as one
+    face of a cube about the cube's middle: the point the items turn
+    about is half the page's width behind the page.
   - `wait_for_completion=true` on an exit slot: the other page is not
     drawn until that slot ends, then its enter starts.
   - An enter slot starts from the page at rest. A `back_exit` puts

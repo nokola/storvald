@@ -104,7 +104,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -124,11 +124,11 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 
 - **Size**: `width=`, `height=`, `size=`, `min_width=`, `min_height=`, `min_size=`, `max_width=`, `max_height=`, `aspect=`
 - **Place**: `halign=`, `valign=`, `margin=`, `padding=`, `spacing=`, `orientation=`, `overlay=`, `side=`, `align=`, `allow=`, `seat=`
-- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
+- **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
 - **Text**: `text=`, `font=`, `font_size=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
 - **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`
 - **Shapes**: `sweep=`, `thickness=`, `dash=`, `stops=`, `fill=`, `angle=`, `repeat=`
-- **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
+- **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `translate.z` in an anim, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
 - **Values and picks**: `value=`, `min=`, `max=`, `step=`, `selected=`, `toggle=`, `select=`, `disabled=`, `disabled_opacity=`, `automatic=`
 - **Press and keys**: `interactive=`, `touch_margin=`, `touch_target=`, `tap_pulse=`, `mouse_buttons=`, `keyboard_target=`, `keys=`, `autorepeat_after_sec=`, `autorepeat_per_sec=`, `autorepeat_speed_up_sec=`, `accessibility_name=`
 - **Fields and long texts**: `placeholder_text=`, `max_length=`, `multiline=`, `commit_on_enter=`, `unused_keys_to=`, `editable=`, `line_numbers=`, `scroll_past_end=`, `selection_color=`, `highlight_color=`, `caret_line_color=`

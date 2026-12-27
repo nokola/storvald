@@ -3706,8 +3706,10 @@ impl Runtime {
             // their first frame would be drawn by a camera each.
             self.resolved.page_item_pivot = transition.item_pivot;
             self.resolved.page_field_of_view_deg = self.page_field_of_view_deg(&transition);
+            self.resolved.page_pivot_depth = transition.pivot_depth;
+            self.resolved.page_hides_back_side = transition.is_back_side_hidden;
             for (node, channel) in &self.page_slot_lanes {
-                if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < self.resolved.anim_owned.len() {
+                if matches!(channel, Channel::RotateX | Channel::RotateY | Channel::TranslateZ) && node.index() < self.resolved.anim_owned.len() {
                     self.resolved.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
                     if self.page_items_mirrored.contains(node) {
                         self.resolved.anim_owned[*node] |= crate::anim::PAGE_MIRROR_BIT;
@@ -10113,7 +10115,7 @@ impl Runtime {
             if *is_root_posed_by_host && node.index() == 0 && matches!(channel, Channel::TranslateX | Channel::TranslateY) {
                 return;
             }
-            if node.index() < n && !matches!(channel, Channel::Opacity | Channel::ColorA | Channel::RevealX | Channel::RevealY) {
+            if node.index() < n && !matches!(channel, Channel::Opacity | Channel::Brightness | Channel::ColorA | Channel::RevealX | Channel::RevealY) {
                 // Bits, so a value that is not a number counts as kept.
                 if resolved.motion[node].get(channel).to_bits() != v.to_bits() {
                     resolved.motion[node].set(channel, v);
@@ -10664,6 +10666,10 @@ struct DeclaredLook {
     own_visible: Vec<bool>,
     /// Per node: `opacity=` (1 when unspoken) — `Motion::opacity` in `shown`.
     opacity: Vec<f32>,
+    /// The nodes that write `brightness=`, with what they write, by node:
+    /// `Motion::brightness` in `shown`. A list of those few, because most
+    /// pages have none and then it takes no memory.
+    brightness: Vec<(NodeId, f32)>,
     /// Per node: the declared `color=`'s alpha (1 when unspoken) —
     /// `Motion::color_a` in `shown`.
     color_a: Vec<f32>,
@@ -10672,7 +10678,7 @@ struct DeclaredLook {
 impl DeclaredLook {
     fn build(page: &Page, variant: StrId) -> DeclaredLook {
         let n = page.nodes.len();
-        let mut look = DeclaredLook { variant, own_visible: Vec::with_capacity(n), opacity: Vec::with_capacity(n), color_a: Vec::with_capacity(n) };
+        let mut look = DeclaredLook { variant, own_visible: Vec::with_capacity(n), opacity: Vec::with_capacity(n), brightness: Vec::new(), color_a: Vec::with_capacity(n) };
         for i in 0..n {
             let id = NodeId::from_index(i);
             let word: Option<&str> = declared_value(page, variant, id, PropKey::Visibility).and_then(|v| v.word(page, PropKey::Visibility));
@@ -10681,6 +10687,9 @@ impl DeclaredLook {
                 Some(Value::VNum(o)) => o,
                 _ => 1.0,
             });
+            if let Some(Value::VNum(brightness)) = declared_value(page, variant, id, PropKey::Brightness) {
+                look.brightness.push((id, brightness));
+            }
             look.color_a.push(match declared_value(page, variant, id, PropKey::Color) {
                 Some(Value::VColor(c)) | Some(Value::VStop { color: c, .. }) => c.0[3] as f32 / 255.0,
                 _ => 1.0,
@@ -11070,6 +11079,13 @@ pub struct Resolved {
     /// `page_transition`, in degrees (`field_of_view=`). Read only for a
     /// node with `PAGE_TURN_BIT`.
     pub page_field_of_view_deg: f32,
+    /// How far behind the page the point of `page_item_pivot` is, in
+    /// widths of the page (`pivot_depth=`). Read only for a node with
+    /// `PAGE_TURN_BIT`.
+    pub page_pivot_depth: f32,
+    /// The page's block says `back_side=hidden`: a node with
+    /// `PAGE_TURN_BIT` that the camera sees from behind is not drawn.
+    pub page_hides_back_side: bool,
     /// `Runtime::is_touch_margin_written_by_code`, copied at each
     /// resolve.
     pub is_touch_margin_written_by_code: bool,
@@ -11494,6 +11510,8 @@ impl Clone for Resolved {
         self.anim_owned_props.clone_from(&from.anim_owned_props);
         self.page_item_pivot = from.page_item_pivot;
         self.page_field_of_view_deg = from.page_field_of_view_deg;
+        self.page_pivot_depth = from.page_pivot_depth;
+        self.page_hides_back_side = from.page_hides_back_side;
         self.placement.clone_from(&from.placement);
         self.overrides.clone_from(&from.overrides);
         self.override_span.clone_from(&from.override_span);
@@ -12343,6 +12361,7 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
         };
         match channel {
             Channel::Opacity => r.push_override(node, Prop { key: PropKey::Opacity, value: Value::VNum(v) }),
+            Channel::Brightness => r.push_override(node, Prop { key: PropKey::Brightness, value: Value::VNum(v) }),
             Channel::ColorA => r.push_override(node, Prop { key: PropKey::ColorA, value: Value::VNum(v) }),
             Channel::RevealX => r.push_override(node, Prop { key: PropKey::RevealX, value: Value::VNum(v) }),
             Channel::RevealY => r.push_override(node, Prop { key: PropKey::RevealY, value: Value::VNum(v) }),
@@ -12366,16 +12385,20 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
         apply(p.node, Channel::Swing, p.angle());
     }
     // A node that a `page_transition` turns is seen by the page's
-    // camera (`draw::turn_of`).
+    // camera (`draw::seen_in_depth`).
     if !rt.page_slot_lanes.is_empty() {
-        r.page_item_pivot = rt.page_transition(page).map_or(ItemPivot::Own, |transition| transition.item_pivot);
-        r.page_field_of_view_deg = rt.page_transition(page).map_or(crate::draw::SWING_FOV_DEG, |transition| rt.page_field_of_view_deg(transition));
+        // One look at the page's block for the three.
+        let transition: Option<&PageTransition> = rt.page_transition(page);
+        r.page_item_pivot = transition.map_or(ItemPivot::Own, |transition| transition.item_pivot);
+        r.page_field_of_view_deg = transition.map_or(crate::draw::SWING_FOV_DEG, |transition| rt.page_field_of_view_deg(transition));
+        r.page_pivot_depth = transition.map_or(0.0, |transition| transition.pivot_depth);
+        r.page_hides_back_side = transition.is_some_and(|transition| transition.is_back_side_hidden);
         // Only a turn an anim holds now, which the loops above marked:
         // a slot that ended and put its lanes back turns nothing, and
         // its page may stay on screen (a shared item still flies).
-        let turns: u16 = Channel::RotateX.bit() | Channel::RotateY.bit();
+        let turns: u16 = Channel::RotateX.bit() | Channel::RotateY.bit() | Channel::TranslateZ.bit();
         for (node, channel) in &rt.page_slot_lanes {
-            if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < r.anim_owned.len() && r.anim_owned[*node] & turns != 0 {
+            if matches!(channel, Channel::RotateX | Channel::RotateY | Channel::TranslateZ) && node.index() < r.anim_owned.len() && r.anim_owned[*node] & turns != 0 {
                 r.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
                 if rt.page_items_mirrored.contains(node) {
                     r.anim_owned[*node] |= crate::anim::PAGE_MIRROR_BIT;
@@ -12471,7 +12494,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, page_pivot_depth: 0.0, page_hides_back_side: false, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
@@ -12759,7 +12782,7 @@ fn set_motion_word(m: &mut Motion, key: PropKey, value: Value) {
 /// at 1.
 fn kind_visual_default(page: &Page, r: &Resolved, node: NodeId, key: PropKey) -> Option<Value> {
     match key {
-        PropKey::Opacity => Some(Value::VNum(1.0)),
+        PropKey::Opacity | PropKey::Brightness => Some(Value::VNum(1.0)),
         PropKey::Background if matches!(page.nodes[node].kind, Kind::Button | Kind::DropDown) => Some(Value::VColor(crate::draw::DEFAULT_BUTTON_BACKGROUND)),
         // The ink a text shows when its node wrote no `font_color`: the
         // one a box above it or the theme gives, else gogo's own. Needed
@@ -12800,6 +12823,7 @@ const ANIMATABLE: &[PropKey] = &[
     PropKey::Color,
     PropKey::BorderColor,
     PropKey::Opacity,
+    PropKey::Brightness,
     PropKey::CornerRadius,
     PropKey::BorderThickness,
     PropKey::FontSize,
@@ -13701,8 +13725,11 @@ fn resolve_into(page: &Page, rt: &mut Runtime, r: &mut Resolved) {
         if rt.is_static(id) && !rt.tweens.iter().any(|t| t.node == id) {
             m.opacity = rt.static_look.opacity[i];
             m.color_a = rt.static_look.color_a[i];
+            let written: &[(NodeId, f32)] = &rt.static_look.brightness;
+            m.brightness = written.binary_search_by_key(&id, |(node, _)| *node).map_or(1.0, |at| written[at].1);
         } else {
             m.opacity = r.num(page, id, PropKey::Opacity).unwrap_or(1.0);
+            m.brightness = r.num(page, id, PropKey::Brightness).unwrap_or(1.0);
             m.color_a = r.color(page, id, PropKey::Color).map(|c| c.0[3] as f32 / 255.0).unwrap_or(1.0);
         }
         m

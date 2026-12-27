@@ -1365,6 +1365,22 @@ emulator-verified):
   turns its node about the left edge (D23). A press lands on a node
   turned about the vertical line where its door is drawn; `rotate.x`
   and a page's transition are not read for a press.
+- **Depth takes no part of the renderer** (2026-12-27). An anim's
+  `translate.z` and a block's `pivot_depth=` are worked into the node's
+  size, place and hinge in the draw walk (`draw::seen_in_depth`): a box
+  `T` nearer a camera `focal` away is the same picture as the box
+  `focal / (focal - T)` times as large about the camera's point on the
+  screen, and a hinge `D` behind the box is a hinge on it with the box
+  moved aside by `D sin` and away by `D (1 - cos)`. So the instance a
+  quad sends to the GPU stays as it was. `back_side=hidden` is decided
+  there too: the walk draws no node whose front faces away from the
+  camera.
+- **`brightness=` darkens commands, not pixels** (2026-12-27). The draw
+  walk multiplies the colors of the commands a box and the boxes in it
+  made (`Draw::darken`), once they are in the list. A run under a
+  darkened box is made again each frame, never copied from the frame
+  before, where it is dark already. A `Surface` and the fixed colors of
+  an SVG are not reached this way.
 - **A font key may end in a style suffix** (`gogo_ui::font_style`:
   `"Angelina#bold"`, `#italic`, `#bold-italic`) — bold and italic
   through the one `font=` word; the text engine reads the suffix.
@@ -1614,9 +1630,9 @@ paste.
 
 <!-- kind-words:start -->
 
-Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
+Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `brightness`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A Grid cell adds `col_span`, `row_span`; a Tiles cell adds `span`, `full_row`.
-A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
+A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `brightness`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A `Menu` takes these less `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `visibility`, `overlay`, `seat`.
 A `Splitter` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `overlay`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `touch_target`, `reveal_x`, `reveal_y`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A `Pane` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `visibility`, `overlay`, `seat`.
