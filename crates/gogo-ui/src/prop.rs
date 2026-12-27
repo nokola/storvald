@@ -569,6 +569,7 @@ macro_rules! keys {
 keys! {
     // Lengths.
     FONT_SIZE: Epx = FontSize;
+    LETTER_SPACING: Epx = LetterSpacing;
     SPACING: Epx = Spacing;
     INDENT: Epx = Indent;
     CORNER_RADIUS: Epx = CornerRadius;

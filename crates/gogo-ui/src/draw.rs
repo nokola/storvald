@@ -171,6 +171,13 @@ pub enum Draw {
     /// WARNING: it is for the very next command alone. A renderer that
     /// skips that Image forgets the look with it.
     PictureLook { look: PictureLook },
+    /// More about the `Text` right after it: `letter_spacing` of room
+    /// after each of its letters (a Label's `letter_spacing=`). Sent
+    /// only for a text that has some.
+    ///
+    /// Needed as a command of its own: few texts have it, and a field
+    /// more on `Text` would be carried by every text of a page.
+    TextLook { letter_spacing: Epx },
     /// What the page gives one word of one part of the picture of the
     /// Image that comes after: `lane` is `part.<id>.<word>` as the page
     /// writes it (`outlines::motion::PartWord::of_lane`), `value` its
@@ -328,6 +335,7 @@ impl Draw {
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: mv(rect), mark: *mark, color: fade(color), thickness: *thickness },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
             Draw::PictureLook { look } => Draw::PictureLook { look: *look },
+            Draw::TextLook { letter_spacing } => Draw::TextLook { letter_spacing: *letter_spacing },
             Draw::PicturePart { lane, value } => Draw::PicturePart { lane: *lane, value: *value },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
@@ -372,6 +380,7 @@ impl Draw {
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: r(rect), mark: *mark, color: *color, thickness: *thickness * scale },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
             Draw::PictureLook { look } => Draw::PictureLook { look: *look },
+            Draw::TextLook { letter_spacing } => Draw::TextLook { letter_spacing: *letter_spacing },
             Draw::PicturePart { lane, value } => Draw::PicturePart { lane: *lane, value: *value },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
@@ -1030,6 +1039,17 @@ fn push_slice(out: &mut Vec<Draw>, rect: RectEpx, s: &ImageSlice, tint: Color_St
 /// The most words of its picture's parts one Image is given in a
 /// frame: what `picture_parts` reads. Words past these are not drawn.
 pub const MAX_PICTURE_PART_WORDS: usize = 64;
+
+/// The room after each letter of the `Draw::Text` at `draws[text_at]`:
+/// that of the `Draw::TextLook` right before it, zero with none.
+///
+/// Needed by each renderer, to lay the text out as layout measured it.
+pub fn text_letter_spacing(draws: &[Draw], text_at: usize) -> Epx {
+    match text_at.checked_sub(1).map(|before| &draws[before]) {
+        Some(Draw::TextLook { letter_spacing }) => *letter_spacing,
+        _ => Epx::ZERO,
+    }
+}
 
 /// What the page gives the parts of the picture of the Image at
 /// `draws[image_at]`: the `Draw::PicturePart` commands before it, read
@@ -1872,6 +1892,11 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                     };
                     push_shown(out, Draw::TextStretch { rect: text_rect, text, key, color: text_color(), font: res.font(page, id).unwrap_or(NO_STR), flip });
                 } else {
+                    // Before the text, and only with a text that is
+                    // drawn: a renderer reads it from there.
+                    if let Some(letter_spacing) = res.letter_spacing(page, id).filter(|_| text_color().0[3] != 0) {
+                        out.push(Draw::TextLook { letter_spacing });
+                    }
                     push_shown(out, Draw::Text {
                         rect: text_rect,
                         text,
@@ -2064,6 +2089,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                 }
                 Draw::Circle { border, .. } => *border *= k,
                 Draw::Text { font_size, .. } => *font_size *= k,
+                Draw::TextLook { letter_spacing } => *letter_spacing *= k,
                 Draw::RichText { font_size, scale, .. } => {
                     *font_size *= k;
                     *scale *= k;

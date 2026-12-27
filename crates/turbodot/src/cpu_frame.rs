@@ -318,7 +318,7 @@ impl CpuRenderer {
                     let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
                     let r: [f32; 4] = px(rect, scale);
-                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx).spaced(gogo_ui::draw::text_letter_spacing(draws, i - 1) * px_per_epx);
                     let mut cut: String = std::mem::take(&mut self.cut_text);
                     let s: &str = if *clip == ClipText::Path { cut_path(shown, r[2], |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let max_w: Option<Px> = if *wrap { Some(Px(r[2])) } else { None };
@@ -454,7 +454,7 @@ impl CpuRenderer {
                 Draw::Caret { .. } | Draw::Selection { .. } | Draw::SelHandles { .. } => self.facts.not_drawn.carets_and_selections += 1,
                 Draw::Surface { .. } | Draw::GpuSurface { .. } => self.facts.not_drawn.surfaces += 1,
                 // Handled before this match.
-                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::PicturePart { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::TurnPush { .. } | Draw::TurnPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
+                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::TextLook { .. } | Draw::PicturePart { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::TurnPush { .. } | Draw::TurnPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
             }
         }
         // A list that ends inside a clip must not clip the next page.

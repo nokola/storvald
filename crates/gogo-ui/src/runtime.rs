@@ -3402,7 +3402,6 @@ impl Runtime {
     /// (`Player::for_items`). `scene`: what the items are measured
     /// against. `rects`: the page's layout.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn play_item_steps(&mut self, page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: crate::anim::ItemScene, spread: crate::anim::ItemSpread, lines: SlotLines, is_every_other_item_mirrored: bool, finish: Finish, rects: &[RectEpx]) {
         let live: Vec<Motion> = self.live_motion(page);
         let lists_of: Option<Player> = self.spare_players.pop();
@@ -12465,6 +12464,17 @@ impl Resolved {
     /// `font_size`, or gogo's own size of a text where nothing writes one.
     pub(crate) fn text_size(&self, page: &Page, node: NodeId) -> Epx {
         self.font_size(page, node).unwrap_or_else(|| self.zoomed(node, crate::layout::DEFAULT_FONT_SIZE))
+    }
+
+    /// A Label's `letter_spacing=`, in epx as it is drawn (a Zoom's
+    /// scale is in it). `None`: none written, or zero.
+    ///
+    /// One read for a Label alone: no other kind takes the word.
+    pub(crate) fn letter_spacing(&self, page: &Page, node: NodeId) -> Option<Epx> {
+        if page.nodes[node].kind != Kind::Label {
+            return None;
+        }
+        self.length(page, node, PropKey::LetterSpacing).filter(|spacing| *spacing != Epx::ZERO).map(|spacing| self.zoomed(node, spacing))
     }
 
     /// `font_color=`: own, inherited, or the kind default.

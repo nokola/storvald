@@ -710,7 +710,7 @@ fn a_label_scaled_with_its_box_keeps_its_line() {
 #[test]
 fn one_line_sits_the_same_at_every_line_gap() {
     let mut e = engine();
-    let at = |e: &mut TextEngine, line_gap: Px| -> Vec<(Px, Px)> { e.shape("Hxg", TextPx { font_size: Px(24.0), line_gap }, None, None, Px(0.0), Px(0.0), Px(0.0), 0).iter().map(|q| (q.x, q.y)).collect() };
+    let at = |e: &mut TextEngine, line_gap: Px| -> Vec<(Px, Px)> { e.shape("Hxg", TextPx { font_size: Px(24.0), line_gap, letter_spacing: Px::ZERO }, None, None, Px(0.0), Px(0.0), Px(0.0), 0).iter().map(|q| (q.x, q.y)).collect() };
     let none: Vec<(Px, Px)> = at(&mut e, Px(0.0));
     assert_eq!(none.len(), 3);
     for line_gap in [1.0, 2.0, 3.0, 4.0] {
@@ -1531,7 +1531,7 @@ fn a_big_emoji_is_kept_by_itself_in_color() {
 #[test]
 fn a_tab_goes_to_the_next_stop() {
     let mut e = engine();
-    let size: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(2.0) };
+    let size: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(2.0), letter_spacing: Px::ZERO };
     for (tabbed, spaced) in [("\tb", "    b"), ("\t\tb", "        b"), ("a\tb", "a   b"), ("abc\tb", "abc b"), ("abcd\tb", "abcd    b"), ("a\n\tb", "a\n    b")] {
         let tabs: Vec<GlyphQuad> = e.shape(tabbed, size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
         let spaces: Vec<GlyphQuad> = e.shape(spaced, size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
@@ -1540,6 +1540,31 @@ fn a_tab_goes_to_the_next_stop() {
             assert!((tab.x.0 - space.x.0).abs() <= 1.0 && tab.y == space.y, "{tabbed:?}: {tab:?} is where {spaced:?} has {space:?}");
         }
     }
+}
+
+/// `TextPx::spaced` puts that much room after each letter: the text
+/// measures wider by it for each letter, and each glyph is drawn that
+/// much further right than the one before it. The same text without it
+/// is laid out as before, though both are kept.
+///
+/// Red when the room reaches the measure and not the glyphs (or the
+/// other way round), and when a text with room is taken from the kept
+/// lay-out of the same text without.
+#[test]
+fn letter_spacing_moves_each_glyph_and_widens_the_text() {
+    let mut e = engine();
+    let size: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(2.0), letter_spacing: Px::ZERO };
+    let spaced: TextPx = size.spaced(Px(5.0));
+    let plain_width: Px = e.measure("abcd", size, None, None).w;
+    let spaced_width: Px = e.measure("abcd", spaced, None, None).w;
+    assert!((spaced_width.0 - plain_width.0 - 20.0).abs() <= 1.0, "5 px after each of 4 letters: {plain_width:?} became {spaced_width:?}");
+    let plain: Vec<GlyphQuad> = e.shape("abcd", size, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    let wide: Vec<GlyphQuad> = e.shape("abcd", spaced, None, None, Px(0.0), Px(0.0), Px(0.0), 0);
+    assert_eq!((plain.len(), wide.len()), (4, 4));
+    for (place, (plain, wide)) in plain.iter().zip(&wide).enumerate() {
+        assert!((wide.x.0 - plain.x.0 - 5.0 * place as f32).abs() <= 1.0, "glyph {place}: {plain:?} became {wide:?}");
+    }
+    assert_eq!(e.measure("abcd", size, None, None).w, plain_width, "the text without room is as it was");
 }
 
 /// Paragraphs of words, the same at every run: `count` of them, of 100

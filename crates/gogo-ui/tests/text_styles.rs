@@ -217,3 +217,43 @@ View v {
     assert_eq!(shown.font_of("aaaa bbbb"), "res://a.ttf#bold");
     assert_eq!((shown.rect("folded"), shown.rect("line")), at_rest, "no box moved or grew");
 }
+
+/// `letter_spacing=` on a Label gives each of its letters that much room
+/// more: the Label is wider by it for each letter, and the text is sent
+/// to the renderer with the room, right before the text itself. A Label
+/// without the word sends its text alone.
+///
+/// Red when the word reaches only layout or only the renderer: the
+/// letters are drawn in a box of another width.
+#[test]
+fn letter_spacing_widens_a_label_and_reaches_the_renderer() {
+    let shown: Shown = Shown::of(
+        r#"
+View v {
+    Row c valign=top, halign=left {
+        Label plain text="abcd", font_size=20
+        Label wide text="abcd", font_size=20, letter_spacing=3
+        Label tight text="abcd", font_size=20, letter_spacing=-1
+    }
+}
+"#,
+    );
+    assert_eq!(shown.rect("plain").w, Epx(40.0), "four letters of 10 epx");
+    assert_eq!(shown.rect("wide").w, Epx(52.0), "and 3 epx after each");
+    assert_eq!(shown.rect("tight").w, Epx(36.0), "1 epx nearer each");
+    let before_text = |name: &str| -> Option<Epx> {
+        let rect: RectEpx = shown.rect(name);
+        let at: usize = shown.draws.iter().position(|draw| matches!(draw, Draw::Text { rect: drawn, .. } if drawn.x == rect.x)).expect("the label's text is drawn");
+        assert_eq!(gogo_ui::draw::text_letter_spacing(&shown.draws, at), match at.checked_sub(1).map(|before| &shown.draws[before]) {
+            Some(Draw::TextLook { letter_spacing }) => *letter_spacing,
+            _ => Epx::ZERO,
+        });
+        match at.checked_sub(1).map(|before| &shown.draws[before]) {
+            Some(Draw::TextLook { letter_spacing }) => Some(*letter_spacing),
+            _ => None,
+        }
+    };
+    assert_eq!(before_text("plain"), None, "a text with the font's own spacing carries no more");
+    assert_eq!(before_text("wide"), Some(Epx(3.0)));
+    assert_eq!(before_text("tight"), Some(Epx(-1.0)));
+}

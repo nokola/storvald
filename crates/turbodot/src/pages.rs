@@ -627,6 +627,11 @@ impl gogo_ui::layout::TextMeasure for PageMeasure<'_> {
     }
 
     #[inline]
+    fn measure_spaced(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>, letter_spacing: Epx) -> SizeEpx {
+        self.text.measure_spaced(text, font_size, max_width, font, letter_spacing)
+    }
+
+    #[inline]
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         self.text.narrowest_wrap(text, font_size, font)
     }

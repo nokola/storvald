@@ -101,6 +101,10 @@ pub struct TextPx {
     pub font_size: Px,
     /// The gap between two lines: a whole number of device pixels.
     pub line_gap: Px,
+    /// The room added after each letter (`letter_spacing=`), in device
+    /// pixels. Zero: the font's own. Under zero the letters stand
+    /// nearer.
+    pub letter_spacing: Px,
 }
 
 impl TextPx {
@@ -115,14 +119,19 @@ impl TextPx {
     /// of 2.6 pixels the lines of one label would sit 2 and 3 pixels apart
     /// in turns.
     pub fn from_epx(font_size: Epx, px_per_epx: PxPerEpx) -> TextPx {
-        TextPx { font_size: font_px(font_size * px_per_epx), line_gap: (LINE_GAP_EPX * px_per_epx).round().max(Px(1.0)) }
+        TextPx { font_size: font_px(font_size * px_per_epx), line_gap: (LINE_GAP_EPX * px_per_epx).round().max(Px(1.0)), letter_spacing: Px::ZERO }
+    }
+
+    /// The same size with `letter_spacing` after each letter.
+    pub fn spaced(self, letter_spacing: Px) -> TextPx {
+        TextPx { letter_spacing, ..self }
     }
 
     /// A size for text that is one line, where no gap shows: one glyph
     /// (`TextEngine::glyph`), or letters rasterized ahead of their first
     /// frame (`TextEngine::warm`).
     fn one_line(font_size: Px) -> TextPx {
-        TextPx { font_size, line_gap: Px::ZERO }
+        TextPx { font_size, line_gap: Px::ZERO, letter_spacing: Px::ZERO }
     }
 }
 
@@ -503,7 +512,7 @@ impl RichInLabel<'_> {
     /// as `TextPx::from_epx` turns them (`font_px`), else the label's. The gap between lines is always the label's.
     pub(crate) fn size_of(&self, format: &TextFormat) -> TextPx {
         match format.font_size {
-            Some(font_size) => TextPx { font_size: font_px(font_size * self.scale * self.px_per_epx), line_gap: self.size.line_gap },
+            Some(font_size) => TextPx { font_size: font_px(font_size * self.scale * self.px_per_epx), line_gap: self.size.line_gap, letter_spacing: self.size.letter_spacing },
             None => self.size,
         }
     }
@@ -1880,6 +1889,14 @@ impl TextMeasure for EpxMeasure<'_> {
         size / self.px_per_epx
     }
 
+    fn measure_spaced(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>, letter_spacing: Epx) -> SizeEpx {
+        let mut e = self.engine.borrow_mut();
+        // As a renderer sizes a label with `letter_spacing=` when it
+        // draws it.
+        let size: SizePx = e.measure(text, TextPx::from_epx(font_size, self.px_per_epx).spaced(letter_spacing * self.px_per_epx), max_width.map(|w| w * self.px_per_epx), font.or(self.font.as_deref()));
+        size / self.px_per_epx
+    }
+
     fn narrowest_wrap(&self, text: &str, font_size: Epx, font: Option<&str>) -> Epx {
         let mut e = self.engine.borrow_mut();
         e.narrowest_wrap(text, TextPx::from_epx(font_size, self.px_per_epx), font.or(self.font.as_deref())) / self.px_per_epx
@@ -2024,7 +2041,7 @@ mod tests {
             (0.2, 0.25, 1.0, 1.0),
         ];
         for (font_size_epx, epx, font_px, gap_px) in rows {
-            assert_eq!(TextPx::from_epx(Epx(font_size_epx), PxPerEpx(epx)), TextPx { font_size: Px(font_px), line_gap: Px(gap_px) }, "{font_size_epx} epx at {epx} device pixels per epx");
+            assert_eq!(TextPx::from_epx(Epx(font_size_epx), PxPerEpx(epx)), TextPx { font_size: Px(font_px), line_gap: Px(gap_px), letter_spacing: Px::ZERO }, "{font_size_epx} epx at {epx} device pixels per epx");
         }
     }
 
@@ -2035,8 +2052,8 @@ mod tests {
         let m: FaceMetrics = FaceMetrics::FALLBACK;
         // 24 px of Roboto's metrics: 23 up, 6 down.
         assert_eq!(m.font_height(Px(24.0)), Px(29.0));
-        let one: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(1.0) };
-        let three: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(3.0) };
+        let one: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(1.0), letter_spacing: Px::ZERO };
+        let three: TextPx = TextPx { font_size: Px(24.0), line_gap: Px(3.0), letter_spacing: Px::ZERO };
         assert_eq!((m.block_height(one, 1.0), m.block_height(three, 1.0)), (Px(29.0), Px(29.0)), "one line: no gap");
         assert_eq!((m.block_height(one, 3.0), m.block_height(three, 3.0)), (Px(89.0), Px(93.0)), "three lines: two gaps");
         assert_eq!((m.line_height(one), m.line_height(three)), (Px(30.0), Px(32.0)), "the pitch from one line to the next");

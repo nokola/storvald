@@ -1325,6 +1325,9 @@ pub enum PropKey {
     /// `press_tilt=true` on a press surface: while it is pressed the box
     /// leans away under the finger (`Runtime::press_tilt`).
     PressTilt,
+    /// `letter_spacing=` on a Label: room added after each letter, in
+    /// epx. Under zero the letters stand nearer.
+    LetterSpacing,
     /// `page_transition=<name>` on a page's root: the `page_transition`
     /// block the page plays as it comes onto the screen and leaves it.
     /// Named apart from the `PageTransition` a page holds.
@@ -1621,6 +1624,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("touch_target", PropKey::TouchTarget),
     ("tap_pulse", PropKey::TapPulse),
     ("press_tilt", PropKey::PressTilt),
+    ("letter_spacing", PropKey::LetterSpacing),
     ("page_transition", PropKey::PageTransitionProp),
     ("page_item", PropKey::PageItem),
     ("page_shared_as", PropKey::PageSharedAs),
@@ -1806,6 +1810,7 @@ impl PropKey {
         matches!(
             self,
             PropKey::FontSize
+                | PropKey::LetterSpacing
                 | PropKey::Spacing
                 | PropKey::Indent
                 | PropKey::CornerRadius
@@ -1850,6 +1855,7 @@ impl PropKey {
         matches!(
             self,
             PropKey::FontSize
+                | PropKey::LetterSpacing
                 | PropKey::Spacing
                 | PropKey::Indent
                 | PropKey::CornerRadius
@@ -2020,7 +2026,7 @@ fn kind_row(kind: Kind) -> &'static [&'static [PropKey]] {
         Kind::Tiles => &[BOX, PLATE, PADDING, &[PropKey::Cols, PropKey::Cells, PropKey::Spacing]],
         // `text_fit`/`text_flip`: a Label alone stretches a glyph over
         // its box (a Button's text stays text).
-        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::TextFit, PropKey::TextFlip, PropKey::TextTheme]],
+        Kind::Label => &[BOX, PLATE, PADDING, TEXT, &[PropKey::LetterSpacing, PropKey::TextFit, PropKey::TextFlip, PropKey::TextTheme]],
         // A Run has no box: it formats some of the sentence's words.
         Kind::Run => &[&[PropKey::Font, PropKey::FontSize, PropKey::FontColor, PropKey::Background, PropKey::Bold, PropKey::Italic, PropKey::Underline, PropKey::Url]],
         Kind::Button => &[BOX, PLATE, PADDING, TEXT, PRESS, &[PropKey::ToggleMode, PropKey::SelectedProp, PropKey::AutorepeatAfterSec, PropKey::AutorepeatPerSec, PropKey::AutorepeatSpeedUpSec]],

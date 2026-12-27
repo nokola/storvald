@@ -71,6 +71,16 @@ pub trait TextMeasure {
     /// Width and height of `text` at `font_size`; wrapped at
     /// `max_width` when given. `font` = the file key from `font=`.
     fn measure(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>) -> SizeEpx;
+    /// `measure`, with `letter_spacing` of room after each letter
+    /// (`letter_spacing=` on a Label).
+    ///
+    /// A measurer that shapes text measures it so (`gogo_text`'s does).
+    /// As written here it is right for one line: the room is added for
+    /// each letter of `text`.
+    fn measure_spaced(&self, text: &str, font_size: Epx, max_width: Option<Epx>, font: Option<&str>, letter_spacing: Epx) -> SizeEpx {
+        let size: SizeEpx = self.measure(text, font_size, max_width, font);
+        SizeEpx { w: (size.w + letter_spacing * text.chars().count() as f32).max(Epx::ZERO), h: size.h }
+    }
     /// The narrowest `text` folds to: the width of its longest word, with
     /// lines ending only between words.
     ///
@@ -848,6 +858,7 @@ pub(crate) fn layout_reads(key: PropKey) -> bool {
             key,
             PropKey::Text
                 | PropKey::TextValign
+                | PropKey::LetterSpacing
                 | PropKey::Wrap
                 | PropKey::ClipText
                 | PropKey::Overflow
@@ -1193,6 +1204,15 @@ impl<'a> Lay<'a> {
 
     fn font_size(&self, id: NodeId) -> Epx {
         self.res.text_size(self.page, id)
+    }
+
+    /// The size of `id`'s plain `text`, with the room its
+    /// `letter_spacing=` puts after each letter.
+    fn measure_plain(&self, id: NodeId, text: &str, font_size: Epx, bound: Option<Epx>, font: Option<&str>) -> SizeEpx {
+        match self.res.letter_spacing(self.page, id) {
+            Some(letter_spacing) => self.text.measure_spaced(text, font_size, bound, font, letter_spacing),
+            None => self.text.measure(text, font_size, bound, font),
+        }
     }
 
     /// The string the node shows — in the runtime's language, so a keyed
@@ -1640,7 +1660,7 @@ impl<'a> Lay<'a> {
         let bound = bound.map(|b| b + WRAP_SLACK_EPX);
         let font: Option<&str> = self.font_key(id);
         let SizeEpx { w, h } = match text {
-            ShownText::Plain(text) => self.text.measure(text, self.font_size(id), bound, font),
+            ShownText::Plain(text) => self.measure_plain(id, text, self.font_size(id), bound, font),
             ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),
         };
         // A wrapping text that FILLS its width bends to the box but
@@ -1699,7 +1719,7 @@ impl<'a> Lay<'a> {
                 None => plain.map(|font| self.page.str(font)),
             };
             let size: SizeEpx = match text {
-                ShownText::Plain(text) => self.text.measure(text, font_size, bound, font),
+                ShownText::Plain(text) => self.measure_plain(id, text, font_size, bound, font),
                 ShownText::Rich(rich) => self.measure_rich(id, rich, bound, font),
             };
             let width: Epx = match (is_folded_to_a_word, text) {

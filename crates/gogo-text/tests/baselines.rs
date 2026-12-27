@@ -130,7 +130,7 @@ fn a_baseline_is_where_the_letters_stand() {
     let mut engine: TextEngine = engine();
     let long: String = "HMH MHM ".repeat(900);
     for font_size in [9.0, 12.0, 13.0, 15.0, 19.0, 24.0, 39.0] {
-        let size: TextPx = TextPx { font_size: Px(font_size), line_gap: Px(2.0) };
+        let size: TextPx = TextPx { font_size: Px(font_size), line_gap: Px(2.0), letter_spacing: Px::ZERO };
         for (text, max_width) in [("HMH", None), ("HMH\nHMH", None), ("HMH HMH HMH", Some(Px(font_size * 3.0))), (long.as_str(), Some(Px(600.0)))] {
             let baseline: Px = engine.first_baseline(text, size, max_width, Some(REGULAR));
             let mut glyphs: Vec<GlyphQuad> = Vec::new();

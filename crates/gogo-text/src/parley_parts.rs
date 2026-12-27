@@ -209,8 +209,9 @@ impl Face {
     }
 }
 
-/// A face, and which of the styles a text asks of it are the file's own
-/// (`Face::own_style`): what one lay-out is made in.
+/// A face, which of the styles a text asks of it are the file's own
+/// (`Face::own_style`), and the room after each letter: what one
+/// lay-out is made in.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LaidFace<'f> {
     face: Option<&'f Face>,
@@ -220,13 +221,16 @@ pub(crate) struct LaidFace<'f> {
     /// file's own (bold, italic); `None` for a text that ends its own
     /// lines, and for a look the file lays out as it does this one.
     lines: Option<(bool, bool)>,
+    /// The room added after each letter, in device pixels
+    /// (`TextPx::letter_spacing`). Zero: the font's own.
+    letter_spacing: f32,
 }
 
 impl<'f> LaidFace<'f> {
     /// `face` with no style asked of it.
     #[cfg(test)]
     fn plain(face: Option<&'f Face>) -> LaidFace<'f> {
-        LaidFace { face, is_own_bold: false, is_own_italic: false, lines: None }
+        LaidFace { face, is_own_bold: false, is_own_italic: false, lines: None, letter_spacing: 0.0 }
     }
 
     /// The face the laid key `laid_key` names (`laid_key`) in `faces`,
@@ -244,7 +248,7 @@ impl<'f> LaidFace<'f> {
             let lines: (bool, bool) = face?.own_style(is_bold, is_italic);
             (lines != (is_own_bold, is_own_italic)).then_some(lines)
         });
-        LaidFace { face, is_own_bold, is_own_italic, lines }
+        LaidFace { face, is_own_bold, is_own_italic, lines, letter_spacing: 0.0 }
     }
 }
 
@@ -873,6 +877,7 @@ pub(crate) fn layout_key(text: &str, size: TextPx, font: Option<&str>) -> u64 {
     text.hash(&mut h);
     size.font_size.0.to_bits().hash(&mut h);
     size.line_gap.0.to_bits().hash(&mut h);
+    size.letter_spacing.0.to_bits().hash(&mut h);
     font.unwrap_or("").hash(&mut h);
     h.finish()
 }
@@ -1568,6 +1573,7 @@ impl ParleyParts {
             return self.build_with_lines_of(text, font_size, line_height, max_width, face, lines, breaks_inside_words, direction, device_families);
         }
         let (is_own_bold, is_own_italic): (bool, bool) = (face.is_own_bold, face.is_own_italic);
+        let letter_spacing: f32 = face.letter_spacing;
         let face: Option<&Face> = face.face;
         let without_tabs: String;
         let with_tabs: &str = text;
@@ -1593,6 +1599,9 @@ impl ParleyParts {
         builder.push_default(StyleProperty::FontFamily(family));
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(line_height)));
+        if letter_spacing != 0.0 {
+            builder.push_default(StyleProperty::LetterSpacing(letter_spacing));
+        }
         if let Some(face) = face {
             // The face's own weight, so no bold is made up for it; its
             // own bold's for a bold text in a face that has one.
@@ -1954,7 +1963,7 @@ impl ParleyParts {
                     continue;
                 }
                 let word: &str = &text[word_start..word_end];
-                let room: f32 = self.word_width(word, font_size, LaidFace { face, is_own_bold: room_own.0, is_own_italic: room_own.1, lines: None }) - self.word_width(word, font_size, LaidFace { face, is_own_bold: own.0, is_own_italic: own.1, lines: None });
+                let room: f32 = self.word_width(word, font_size, LaidFace { face, is_own_bold: room_own.0, is_own_italic: room_own.1, lines: None, letter_spacing: 0.0 }) - self.word_width(word, font_size, LaidFace { face, is_own_bold: own.0, is_own_italic: own.1, lines: None, letter_spacing: 0.0 });
                 match gaps.last_mut() {
                     Some(gap) if gap.at == space_at => gap.room += room,
                     _ => gaps.push(RoomGap { at: space_at, letter_bytes: space.len_utf8(), room }),
@@ -2604,7 +2613,7 @@ impl TextEngine {
         }
         // Not `self.face`: the face is read while `self.parley` is
         // written.
-        let face: LaidFace<'_> = LaidFace::of(&self.faces, &self.default_face, face_key);
+        let face: LaidFace<'_> = LaidFace { letter_spacing: size.letter_spacing.0, ..LaidFace::of(&self.faces, &self.default_face, face_key) };
         let line_height: Px = face.face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         // `parley` takes plain numbers: device pixels here.
         self.parley.lay_out(text, size.font_size.0, line_height.0, max_width.map(|width| width.0), face, true, direction)
@@ -2669,7 +2678,7 @@ impl TextEngine {
         let started: Instant = Instant::now();
         // Not `self.face`: the face is read while `self.parley` is
         // written.
-        let face: LaidFace<'_> = LaidFace::of(&self.faces, &self.default_face, face_key);
+        let face: LaidFace<'_> = LaidFace { letter_spacing: size.letter_spacing.0, ..LaidFace::of(&self.faces, &self.default_face, face_key) };
         let line_height: Px = face.face.map_or(FaceMetrics::FALLBACK, |face| face.metrics).line_height(size);
         let mut places: TextPlaces = match rich {
             Some(rich) => self.parley.lay_out_places_rich(rich, &self.faces, &self.default_face, width, width.is_some()),

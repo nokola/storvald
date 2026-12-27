@@ -1300,7 +1300,7 @@ impl UiRenderer {
                 Draw::Text { rect, text: text_id, key, font_size, halign, wrap, font, clip, .. } => {
                     let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
                     let font_key: Option<&str> = if *font == NO_STR { None } else { Some(page.str(*font)) };
-                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx).spaced(gogo_ui::draw::text_letter_spacing(draws, at - 1) * px_per_epx);
                     let s: &str = if *clip == ClipText::Path { cut_path(shown, (rect.w * px_per_epx).0, |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let (max_w, box_w, h) = text_shape_box(rect.w * px_per_epx, *wrap, *halign);
                     let _ = text.measure(s, size, max_w, font_key);
@@ -1555,6 +1555,8 @@ impl UiRenderer {
                 Draw::GradientStop { .. } => {}
                 // Read by the Image after them.
                 Draw::PictureLook { .. } | Draw::PicturePart { .. } => {}
+                // Read by the Text after it.
+                Draw::TextLook { .. } => {}
                 Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font, clip } => {
                     let text_start: Option<Instant> = text_is_timed.then(Instant::now);
                     let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
@@ -1562,7 +1564,7 @@ impl UiRenderer {
                     let r = px(rect);
                     // The size `gogo_text::EpxMeasure` measured the label
                     // at: both ask `TextPx::from_epx`.
-                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx);
+                    let size: TextPx = TextPx::from_epx(*font_size, px_per_epx).spaced(gogo_ui::draw::text_letter_spacing(draws, i - 1) * px_per_epx);
                     let s: &str = if *clip == ClipText::Path { cut_path(shown, r[2], |t| text.measure(t, size, None, font_key).w.0, &mut cut) } else { shown };
                     let (max_w, box_w, h) = text_shape_box(Px(r[2]), *wrap, *halign);
                     let x: f32 = r[0];
