@@ -220,6 +220,8 @@ struct State {
     said: Message,
     /// The name Claude Code gave it.
     name: Option<String>,
+    /// Claude Code's id of the conversation its program holds, as said last.
+    conversation: Option<String>,
     /// The person gave it none: Claude Code names it after the next words.
     is_nameless: bool,
     /// A page shows it.
@@ -699,6 +701,18 @@ impl Chat {
         self.state().name.clone()
     }
 
+    /// Claude Code's id of the conversation its program holds, when `known`
+    /// lacks it: the person began the chat anew (`/clear`).
+    ///
+    /// Needed because Claude Code gives a new id then. A session that does not
+    /// keep it shows twice in "Working on", and its next program goes on with
+    /// the conversation from before `/clear`.
+    ///
+    /// Returns `None` too until its program began a turn.
+    pub fn conversation_not_among(&self, known: &[String]) -> Option<String> {
+        self.state().conversation.as_ref().filter(|id| !known.contains(id)).cloned()
+    }
+
     /// What its row in the side pane says, while its program runs: Claude
     /// Code's own words for a session in a terminal, and `asks` while the
     /// person is to answer.
@@ -989,6 +1003,7 @@ impl Chat {
             AgentEvent::Asks(question) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::Picked(went) => {
                 let before: Option<Picked> = state.picked_before.take();
                 if let Err(why) = went {
@@ -1091,6 +1106,7 @@ impl Chat {
             AgentEvent::Asks(question) if !state.answered.contains(&question.id) => state.questions.push_back(question),
             AgentEvent::AskGone(id) => state.questions.retain(|question| question.id != id),
             AgentEvent::Named(name) => state.name = Some(name),
+            AgentEvent::ConversationIs(id) => state.conversation = Some(id),
             AgentEvent::AnswersAs(_) | AgentEvent::Context(_) | AgentEvent::ContextNow(_) | AgentEvent::Models(_) => state.hear_about_itself(event, &self.models),
             AgentEvent::Compacts => state.doing = COMPACTING.to_string(),
             AgentEvent::Compacted(_) => state.doing = THINKING.to_string(),

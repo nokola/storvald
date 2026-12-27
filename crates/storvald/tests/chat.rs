@@ -640,6 +640,43 @@ fn a_conversation_that_is_gone_starts_anew() {
     until(&mut program, |_| next.messages() == ["And then"]);
 }
 
+/// A chat begun anew (`/clear`) keeps its one row in "Working on", and its
+/// session keeps the new conversation: its next program goes on with that one.
+///
+/// Red when the chat shows twice, once by its own word and once as the
+/// conversation Claude Code lists under the new id, or when its next program
+/// goes on with the conversation from before `/clear`.
+#[test]
+fn a_chat_begun_anew_keeps_one_row_and_its_new_conversation() {
+    let place: Place = Place::new("chat_begun_anew", &["main.rs"]);
+    let (mut program, session) = with_chat(&place);
+    let claude: ChatProgram = place.programs.chat(0);
+    let first: String = claude.arg_after("--session-id").expect("a new conversation");
+    say(&mut program, "Work");
+    claude.say(json!({ "type": "system", "subtype": "init", "session_id": first }));
+    reply("Done.").into_iter().for_each(|line| claude.say(line));
+    until(&mut program, is_at_rest);
+    // Claude Code begins a turn after `/clear` under a new id, and says nothing in it.
+    say(&mut program, "/clear");
+    claude.say(json!({ "type": "system", "subtype": "init", "session_id": "after-clear" }));
+    claude.say(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    until(&mut program, is_at_rest);
+
+    // Claude Code lists the chat under its new id. The session in a terminal
+    // elsewhere says when that list was taken in.
+    place.programs.set_live(&[(100, "after-clear", Some("Work"), "idle", &place.folder), (7, "other", Some("Other"), "idle", &place.folder)]);
+    until(&mut program, |program| working_on(program).iter().any(|row| row.contains("Other")));
+    assert_eq!(working_on(&program), ["  Work [idle]", "  Other [idle]"], "one row for the chat, under the name Claude Code lists it by");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(place.folder.join(".storvald/sessions").join(&session).join("session.json")).expect("the session's file")).expect("JSON");
+    assert_eq!(kept["conversations"], json!([first, "after-clear"]));
+
+    place.programs.set_live(&[]);
+    claude.end("");
+    until(&mut program, |program| program.app().chats.iter().all(|chat| !chat.is_running()));
+    say(&mut program, "More");
+    assert_eq!(place.programs.chat(1).arg_after("--resume").as_deref(), Some("after-clear"), "the conversation since `/clear`");
+}
+
 /// A conversation held in VS Code goes on as a chat: what was said at its end
 /// shows once, a message goes on with it, and what is said in VS Code
 /// meanwhile is there at the next look. While VS Code has it open no message

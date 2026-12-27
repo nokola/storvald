@@ -354,6 +354,9 @@ pub enum AgentEvent {
     AskGone(String),
     /// It gave the chat a name.
     Named(String),
+    /// Claude Code's id of the conversation it holds: said as each turn
+    /// begins, and another one once the person began it anew (`/clear`).
+    ConversationIs(String),
     /// Which model answers.
     AnswersAs(Answerer),
     /// How full its memory of the chat is.
@@ -599,7 +602,12 @@ pub fn read_line(line: &str, hear: &mut dyn FnMut(AgentEvent)) {
         }
     };
     match (line["type"].as_str().unwrap_or_default(), line["subtype"].as_str().unwrap_or_default()) {
-        ("system", "init") => hear(AgentEvent::TurnBegan),
+        ("system", "init") => {
+            if let Some(id) = line["session_id"].as_str().filter(|id| !id.is_empty()) {
+                hear(AgentEvent::ConversationIs(id.to_string()));
+            }
+            hear(AgentEvent::TurnBegan);
+        }
         // All that is at work, each time it changes. One marked `ambient` is
         // no work: a watcher of files.
         ("system", "background_tasks_changed") => {
@@ -724,6 +732,16 @@ mod tests {
         let mut events: Vec<AgentEvent> = Vec::new();
         read_line("Warning: no JSON", &mut |event| events.push(event));
         assert_eq!(events, []);
+    }
+
+    /// The line that begins a turn says Claude Code's id of the conversation,
+    /// when it carries one.
+    ///
+    /// Red when a chat begun anew (`/clear`) never hears its new id.
+    #[test]
+    fn a_turn_begins_with_the_id_of_its_conversation() {
+        assert_eq!(heard(json!({ "type": "system", "subtype": "init", "session_id": "c-1" })), [AgentEvent::ConversationIs("c-1".to_string()), AgentEvent::TurnBegan]);
+        assert_eq!(heard(json!({ "type": "system", "subtype": "init" })), [AgentEvent::TurnBegan], "a line with no id");
     }
 
     /// A turn that failed says why, in Claude Code's words or by the kind of

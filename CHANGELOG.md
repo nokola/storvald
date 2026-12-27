@@ -57,6 +57,9 @@ What changed in Storvald for the people who use it, newest first.
   one icon file shows in any color.
 - **`cargo turbodot assets motion <file>`** prints what moves in an SVG: how long it
   plays, and each element that moves with its animations.
+- **A chat begun anew with `/clear` shows once in "Working on"**, and goes on with its new
+  conversation when its program starts again. It showed twice, and went on with the conversation
+  from before `/clear`.
 
 ## 0.7.3
 

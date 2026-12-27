@@ -767,21 +767,25 @@ impl ProjectPage {
         needed::show_line(host, NAMES.needed, self.needed(host.app));
     }
 
-    /// Takes what the project's chats do now, and the name Claude Code gave
-    /// one.
+    /// Takes what the project's chats do now, the name Claude Code gave one,
+    /// and the new conversation of one whose person began it anew (`/clear`).
     fn follow_chats(&mut self, host: &mut Host<AppState>) {
         let mut why_not: Option<String> = None;
-        let mut is_named: bool = false;
+        let mut is_kept_anew: bool = false;
         for chat in host.app.chats_of(&self.folder) {
-            let Some(session) = self.sessions.iter_mut().find(|session| session.folder == chat.session && session.name.is_none()) else { continue };
-            if let Some(name) = chat.name() {
-                session.name = Some(name);
-                is_named = true;
-                why_not = session.write(&self.folder).err().or(why_not);
+            let Some(session) = self.sessions.iter_mut().find(|session| session.folder == chat.session) else { continue };
+            let name: Option<String> = if session.name.is_none() { chat.name() } else { None };
+            let conversation: Option<String> = chat.conversation_not_among(&session.conversations);
+            if name.is_none() && conversation.is_none() {
+                continue;
             }
+            session.name = name.or(session.name.take());
+            session.conversations.extend(conversation);
+            is_kept_anew = true;
+            why_not = session.write(&self.folder).err().or(why_not);
         }
         let chats: Vec<(String, &'static str)> = host.app.chats_of(&self.folder).filter_map(|chat| Some((chat.session.clone(), chat.status()?))).collect();
-        if is_named || chats != self.chats {
+        if is_kept_anew || chats != self.chats {
             self.chats = chats;
             let in_use: Option<String> = self.file_in_use.as_deref().and_then(session_of_chat).map(str::to_string);
             let row_before: Option<RowKey> = in_use.as_deref().and_then(|session| self.row_of_session(session));
