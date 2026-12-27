@@ -1397,6 +1397,30 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       is the one a `repeat` or an `each` is at. The two never meet: an
       `each` is in an `anim` or a `page_transition`, outside every
       `repeat`. Other names: `$each.index`.
+  - 2026-12-27 (the user): "For $item for burst - it's not clear where
+    the variable comes from". PROPOSED (Claude), not ruled on:
+    - (a) the `each` line names it, with the clause a `repeat` line
+      has: `each page_item as $item { translate.x to=150 *
+      $item.from_tap.x }`. Required in an `each` whose steps read a
+      fact: no name that no line wrote. The writer picks the name
+      (`as $tile`).
+    - (b) the name is the word of the `each` line:
+      `$page_item.from_tap.x`. Nothing to declare; long; an
+      `each .MenuItem` has no such word.
+    - (c) `$each.from_tap.x`, named as the block's keyword.
+    - Claude's pick: (a). A `repeat` line's `as` is optional today
+      (`$item` when not written, 31 of 39 `repeat` lines here): left
+      as it is unless the user wants the same rule there.
+  - 2026-12-27 (the user): "Also what is from_tap?" The name does not
+    say it. It is the direction from where the person pressed to the
+    item's middle, as two shares that make a length of 1. Press at
+    100, 300 and an item's middle at 400, 700: the line between them
+    is 300 across and 400 down, 500 long, so x is 0.6 and y is 0.8, and
+    `translate.x to=150 * 0.6` with `translate.y to=150 * 0.8` moves
+    the item 150 straight away from the press. With no press (Back, or
+    code opened the page): from the page's middle. PROPOSED names that
+    say it: `$item.direction_from_tap.x`, `.y`, and
+    `$item.distance_from_tap` (500 here, in epx).
 - <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
