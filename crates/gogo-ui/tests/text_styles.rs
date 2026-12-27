@@ -60,6 +60,20 @@ impl Shown {
             })
             .unwrap_or_else(|| panic!("no text `{text}` is drawn"))
     }
+
+    /// The words of the rich text the Label `name` shows, each with the
+    /// font file its format names and the bold and italic left on the
+    /// format for the text engine to draw.
+    fn rich_words(&self, name: &str) -> Vec<(String, Option<String>, bool, bool)> {
+        let label = self.page.find(name).expect("a node of that name");
+        let rich = self.runtime.rich_of(&self.page, label).expect("the Label shows a rich text");
+        rich.spans()
+            .map(|(bytes, format)| {
+                let format = rich.format(format);
+                (rich.text()[bytes].to_string(), format.font.as_ref().map(|font| font.as_str().to_string()), format.is_bold, format.is_italic)
+            })
+            .collect()
+    }
 }
 
 /// `font_weight=bold` on a Label draws its text in its font key with a bold
@@ -397,3 +411,70 @@ fn the_words_of_a_family_and_of_a_weight_are_checked() {
     assert!(said.contains("`font_weight=bold`"), "{said}");
 }
 
+
+/// A family with a bold row and an italic one.
+const FAMILY_WITH_BOLD: &str = r#"
+$body = font_family {
+    light = "res://light.ttf"
+    regular = "res://regular.ttf"
+    italic = "res://italic.ttf"
+    bold = "res://bold.ttf"
+    black = "res://black.ttf"
+}
+theme {
+    font = $body
+}
+"#;
+
+/// A `**bold**` word of a Label whose font is a family is in the
+/// family's bold file, an `*italic*` one in its italic file, with no
+/// bold or italic left for the text engine to draw. A `Run` that writes
+/// a weight and no font takes the family's file for that weight. A
+/// Label heavier than bold keeps its own weight for a bold word. A
+/// Label whose font is one file keeps the engine's bold.
+///
+/// Red when a bold word names no file: the engine then draws the
+/// Label's regular file thicker, and the family's bold file is never
+/// used.
+#[test]
+fn a_bold_word_of_a_family_label_is_in_the_familys_bold_file() {
+    let mut shown: Shown = Shown::of(&format!(
+        r#"{FAMILY_WITH_BOLD}
+View v {{ Column {{
+    Label marks text=rich"A **big** and *bent* one"
+    Label heavy text=rich"A **big** one", font_weight=black
+    Label thin text=rich"A **big** one", font_weight=light
+    Label runs text=rich"A [light](faint) and [heavy](strong) and [bent](lean) one" {{
+        Run faint font_weight=light
+        Run strong font_weight=black
+        Run lean italic=true
+    }}
+    Label one text=rich"A **big** one", font="res://other.ttf"
+    Label code
+}} }}
+"#
+    ));
+    let file = |name: &str| Some(format!("res://{name}.ttf"));
+    let words = |shown: &Shown, name: &str, word: &str| -> (Option<String>, bool, bool) {
+        let (_, font, is_bold, is_italic) = shown.rich_words(name).into_iter().find(|(text, ..)| text == word).unwrap_or_else(|| panic!("no word `{word}` in `{name}`"));
+        (font, is_bold, is_italic)
+    };
+    assert_eq!(words(&shown, "marks", "big"), (file("bold"), false, false));
+    assert_eq!(words(&shown, "marks", "bent"), (file("italic"), false, false));
+    assert_eq!(words(&shown, "marks", "A "), (None, false, false), "a plain word is in the Label's own file");
+    assert_eq!(words(&shown, "heavy", "big"), (file("black"), false, false), "a Label heavier than bold keeps its weight");
+    assert_eq!(words(&shown, "thin", "big"), (file("bold"), false, false));
+    assert_eq!(words(&shown, "runs", "light"), (file("light"), false, false));
+    assert_eq!(words(&shown, "runs", "heavy"), (file("black"), false, false));
+    assert_eq!(words(&shown, "runs", "bent"), (file("italic"), false, false));
+    assert_eq!(words(&shown, "one", "big"), (None, true, false), "one file: the engine's bold");
+    // Markdown code writes on a Label reads the same.
+    let code = shown.page.find("code").expect("the Label");
+    shown.runtime.set_markdown(&mut shown.page, code, "A **big** one");
+    shown.frame();
+    assert_eq!(words(&shown, "code", "big"), (file("bold"), false, false));
+    // Another weight of the Label reads its Markdown again.
+    shown.runtime.set_prop(code, prop::FONT_WEIGHT, gogo_ui::FontWeight::BLACK);
+    shown.frame();
+    assert_eq!(words(&shown, "code", "big"), (file("black"), false, false));
+}

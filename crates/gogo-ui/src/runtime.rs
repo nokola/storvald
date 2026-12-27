@@ -7279,7 +7279,7 @@ impl Runtime {
                 }
                 kept.is_owed = true;
             }
-            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, is_loading: false }),
+            None => self.markdown_sources.push(MarkdownSource { label: node, source: source.to_string(), folder: folder.map(Path::to_path_buf), is_owed: true, theme: NO_STR, family: None, is_loading: false }),
         }
         self.owe_tasks(node);
         self.show_own_rich(page, node);
@@ -8486,13 +8486,14 @@ impl Runtime {
     #[cfg(feature = "markdown")]
     fn write_markdowns(&mut self, page: &mut Page, text: &dyn TextMeasure) {
         let has_new_words: bool = self.markdown_words != self.sentence_words;
-        // A text theme code picked since the last read: the text is read
-        // again in it.
-        if !page.text_themes.is_empty() {
+        // A text theme code picked since the last read, or another
+        // family, weight or italic of the Label: the text is read again
+        // in it.
+        if !page.text_themes.is_empty() || !page.font_family_rows.is_empty() {
             let mut sources: Vec<MarkdownSource> = std::mem::take(&mut self.markdown_sources);
             for kept in sources.iter_mut() {
                 let theme: StrId = self.text_theme_of(page, kept.label).map_or(NO_STR, |theme| theme.name);
-                kept.is_owed |= theme != kept.theme;
+                kept.is_owed |= theme != kept.theme || self.label_family(page, kept.label) != kept.family;
             }
             self.markdown_sources = sources;
         }
@@ -8519,6 +8520,8 @@ impl Runtime {
             };
             blocks.write_rich_with(&mut rich, self.bullet_of(page, theme.as_ref()), &pictures);
             kept.is_loading = is_loading.get();
+            kept.family = self.label_family(page, kept.label);
+            self.write_family_files(page, kept.family, rich.formats_mut());
             self.set_rich_by_id(page, kept.label, rich.as_rich_str());
             self.attach_label_tasks(page, kept.label);
         }
@@ -9816,6 +9819,8 @@ impl Runtime {
             {
                 self.markdown_blocks = blocks;
             }
+            let family: Option<LabelFamily> = self.label_family(page, sentence.label);
+            self.write_family_files(page, family, rich.formats_mut());
             page.rich_texts[sentence.rich.index()] = rich;
             self.sentences_built[index] = SentenceBuilt { words: self.sentence_words, formats, is_translated };
             self.resolve_changes.rewritten.push(sentence.label);
@@ -9831,6 +9836,10 @@ impl Runtime {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         theme.hash(&mut hasher);
+        // Another family, weight or italic of the Label builds the
+        // sentence again: its bold and italic words are in another file.
+        let label: Option<LabelFamily> = self.label_family(page, sentence.label);
+        label.hash(&mut hasher);
         self.run_formats.clear();
         let (first, count): (u32, u32) = sentence.runs;
         for &(name, run) in &page.sentence_runs[first as usize..(first + count) as usize] {
@@ -9849,10 +9858,14 @@ impl Runtime {
                 _ => None,
             };
             // A `Run` whose own `font=` is a family: the family's file
-            // for the `Run`'s weight and italic.
-            let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = match font.filter(|font| page.is_font_family(*font)) {
-                Some(family) => page.font_look(Some(family), weight, is_on(PropKey::Italic)),
-                None => (font, weight.is_some_and(crate::font_style::FontWeight::is_heavy), is_on(PropKey::Italic)),
+            // for the `Run`'s weight and italic. A `Run` with no font
+            // of its own that writes a weight or italic, in a Label of
+            // a family: that family's file, for the `Run`'s weight (the
+            // Label's when it writes none).
+            let (font, is_bold, is_italic): (Option<StrId>, bool, bool) = match (font.filter(|font| page.is_font_family(*font)), label) {
+                (Some(family), _) => page.font_look(Some(family), weight, is_on(PropKey::Italic)),
+                (None, Some(label)) if font.is_none() && (weight.is_some() || is_on(PropKey::Italic)) => page.font_look(Some(label.family), weight.or(label.weight), is_on(PropKey::Italic) || label.is_italic),
+                _ => (font, weight.is_some_and(crate::font_style::FontWeight::is_heavy), is_on(PropKey::Italic)),
             };
             let is_underlined: bool = is_on(PropKey::Underline);
             let (color, background) = (color_of(PropKey::FontColor), color_of(PropKey::Background));
@@ -10080,6 +10093,40 @@ impl Runtime {
             return None;
         }
         self.tap_shown(page, label, owned, rects)
+    }
+
+    /// The family `label`'s `font=` names, its own or the nearest above
+    /// it, with the Label's weight and italic. `None` for a Label whose
+    /// font is one file, and on a page with no `font_family`.
+    fn label_family(&self, page: &Page, label: NodeId) -> Option<LabelFamily> {
+        if page.font_family_rows.is_empty() {
+            return None;
+        }
+        let family: StrId = self.resolved.plain_font(page, label).filter(|font| page.is_font_family(*font))?;
+        Some(LabelFamily { family, weight: self.resolved.font_weight(page, label), is_italic: self.resolved.bool_by_id(page, label, PropKey::Italic) == Some(true) })
+    }
+
+    /// Gives each bold or italic format of `formats` that names no font
+    /// the file of `family` for that look: a `**bold**` word is in the
+    /// family's bold file, an `*italic*` one in its italic file.
+    ///
+    /// Needed because the text engine knows one file a format: with no
+    /// file named, it draws the Label's own file thicker or leaned, and
+    /// the family's real bold file is never used.
+    ///
+    /// A bold word asks for weight 700, or the Label's own weight where
+    /// that is heavier. A look the family has no file for stays on the
+    /// format, for the engine to draw (`Page::font_look`). Does nothing
+    /// for `None`. Allocates only the first time a file is named.
+    fn write_family_files(&mut self, page: &Page, family: Option<LabelFamily>, formats: &mut [TextFormat]) {
+        use crate::font_style::FontWeight;
+        let Some(label) = family else { return };
+        for format in formats.iter_mut().filter(|format| format.font.is_none() && (format.is_bold || format.is_italic)) {
+            let weight: Option<FontWeight> = if format.is_bold { Some(label.weight.map_or(FontWeight::BOLD, |weight| weight.max(FontWeight::BOLD))) } else { label.weight };
+            let (file, is_bold, is_italic): (Option<StrId>, bool, bool) = page.font_look(Some(label.family), weight, format.is_italic || label.is_italic);
+            format.font = file.map(|file| self.run_font(page, file));
+            (format.is_bold, format.is_italic) = (is_bold, is_italic);
+        }
     }
 
     /// The face key of a `Run`'s `font=`, made on its first use and kept.
@@ -11593,10 +11640,30 @@ pub struct TapPlace {
     pub rect: RectEpx,
 }
 
+/// The font family a Label's text is in, with the Label's own weight
+/// and italic (`Runtime::label_family`).
+///
+/// Needed by a bold or italic word inside the Label's text: such a word
+/// is drawn in the family's file for that look, not in the Label's own
+/// file drawn thicker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct LabelFamily {
+    /// The family's key (`Page::is_font_family`).
+    family: StrId,
+    /// The Label's `font_weight=`, its own or the nearest above it.
+    weight: Option<crate::font_style::FontWeight>,
+    /// The Label's own `italic=true`.
+    is_italic: bool,
+}
+
 /// Markdown code wrote on a Label (`Runtime::set_markdown`).
 #[derive(Clone, Debug)]
 struct MarkdownSource {
     label: NodeId,
+    /// The family its Label drew in when it was last read, with the
+    /// Label's weight and italic (`Runtime::label_family`).
+    #[cfg(feature = "markdown")]
+    family: Option<LabelFamily>,
     #[cfg(feature = "markdown")]
     source: String,
     /// The folder a picture's relative path is read against

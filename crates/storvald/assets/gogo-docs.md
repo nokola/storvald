@@ -3933,7 +3933,7 @@ The weights: `thin`, `extra_light`, `light`, `regular`, `medium`, `semibold`, `b
 - **No file for it.** A weight from `semibold` up with no file that heavy is the heaviest file, drawn thicker. `italic=true` with no italic file is the upright file, leaned.
 - In a `when` they change nothing but the letters. With one file the box keeps the room of its bold words, so a tab that turns bold moves no other.
 
-The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`.
+The words are the box's own: a Label in a Button writes its own. A few words of a text are bold with stars: `text=rich"A **big** one"`. In a Label whose font is a family they are in the family's bold file.
 
 <!-- property for, step for -->
 In a `style`: the kind of box the style is for, first on its line. The build then checks each word of the style against that kind, and the style can change a control's parts.

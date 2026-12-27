@@ -12,8 +12,9 @@ What changed in Storvald for the people who use it, newest first.
   rows named by weight, by `<weight>_italic` or `italic`. A box with `font=$body` is drawn in
   the file of its `font_weight=` and `italic=`, the nearest the family has. In code
   `prop::BOLD` is `prop::FONT_WEIGHT`, which holds a `FontWeight`; `PropKey::Bold` is
-  `PropKey::FontWeight`, a number. Not yet: a weight other than bold on one variable font file,
-  and `**bold**` in a rich text through a family's bold file (it is drawn thicker).
+  `PropKey::FontWeight`, a number. A `**bold**` word of a Label's text is in the family's bold
+  file, an `*italic*` one in its italic file. Not yet: a weight other than bold on one variable
+  font file, and a bold word of a Document in the family's bold file (it is drawn thicker).
 - **`order=` on an `each` line of a `page_transition`, and `order=reversed(…)`.** A slot's
   `each page_item` or `each page_strip` line takes its own `order=`, over the block's.
   `order=reversed(diagonal)` is any order from its other end, and `right_left` is new beside
