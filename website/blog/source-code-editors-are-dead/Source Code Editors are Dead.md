@@ -138,7 +138,7 @@ Fantasia Painter screens above.
 
 With this new method:
 
-1. Ported the app from Unity to Rust in \~4 weeks
+1. Ported the app from Godot to Rust in \~4 weeks
 2. Reduced startup time by \~15x
 3. Reduced crash rate to its lowest ever
 4. Added 20-ish new features
