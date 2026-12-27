@@ -49,13 +49,13 @@ sub-line.
 | PT4 | What moves: a bare step moves the whole page, `each page_item { }` the marked items | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT5 | The build refuses a `page_item` inside another | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT6 | `on:uncover` is retired; a root's `on:show` and `on:hide` no longer play when a page opens or closes | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
-| PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24; six effects built 2026-12-26 (`examples/tour/ui/turnstile.gogo`) |
+| PT7 | The effects are a `.gogo` file that ships with gogo, not code in the engine | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24; seven effects built 2026-12-26 (`examples/tour/ui/turnstile.gogo`) |
 | PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:lightgreen'>DONE</span> 2026-12-26; agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
 | PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:orange'>LATER</span> the user: "plan the texture way" |
-| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> design agreed 2026-12-25: `page_shared_as=<label>`, `each page_shared_item { fly }` |
+| PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:red'>TODO</span> the flight is built (2026-12-26); PENDING - the box of what a Label or an Image draws, and the build check for a label on one page only |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
@@ -90,9 +90,9 @@ turn was seen on a phone.
 | PT6 | `on:uncover=` is refused with a line that names `back_enter`; TurboDot plays the slots | `on_uncover_names_the_slot_that_took_its_place`, `a_page_comes_and_goes_as_its_file_says` |
 | PT8 | `rotate.x`, `rotate.y`, `pivot_page=`, one camera for a page's items, a cut that turns with its item, `order=`, `stagger_max_total=`; `swing` in an anim is refused with a line that names `rotate.y` | `items_turn_about_the_pages_point_under_the_pages_camera`, `what_cuts_a_pages_item_turns_with_it` (GPU), `a_box_turned_about_the_horizontal_line_shrinks_at_its_far_side` (GPU), `swing_names_rotate_y_as_what_to_write` |
 | PT9 | `enum PageTransition` in each page module that sees a block | the examples build with it |
-| PT13 | PENDING - the flight. Built: the words are read (`page_shared_as=`, `each page_shared_item { fly }`) and do nothing | - |
+| PT13 | the flight: `page_shared_as=`, `each page_shared_item { fly }`, which box (code-named, pressed, flown last, the only one), the held item drawn above both pages, Back; `continuum` in the tour. PENDING - a Label's or an Image's box is its node's box, not what it draws; a label on one page of a program only still builds | `page_shared_item::` in `crates/gogo-ui/tests/page_shared_item.rs`, `the_pressed_item_flies_to_the_next_pages_title` (`examples/tour`) |
 | PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
-| PT7 | six effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `ripple`, `swivel`, `tiles`, `flap`), and the tour's "Transitions" page that shows them. PENDING - `zipper` and `domino` (PT27) | `a_picked_transition_turns_both_pages` (`examples/tour`) |
+| PT7 | seven effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `flap`), and the tour's "Transitions" page that shows them. PENDING - `zipper` and `domino` (PT27) | `a_picked_transition_turns_both_pages` (`examples/tour`) |
 | PT10 | `MotionSetting`, `MotionSettings`, `OsMotion`; `host.nav.set_motion_settings`, `Program::set_motion_settings`; the fade; an anim at its end at once; `DeviceFacts::os_motion` on Windows and Android. PENDING - the OS on macOS, Linux and iOS (PT31) | `less_motion::` in `crates/gogo-ui/tests/less_motion.rs`, `a_page_fades_while_page_transitions_are_off` (`examples/notes`) |
 | PT11 | PENDING - not started | - |
 
@@ -560,6 +560,32 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     point follows the three rules above. The sketch under "The design, as
     it reads" has the names as decided. `page_shared_item` after `each`
     gets the keyword color, as `page_item` does (PT14).
+  - SHIPPED (2026-12-26): the flight. gogo: `Runtime::
+    hold_page_shared_items`, `set_page_shared_boxes`,
+    `take_page_shared_arrivals`, `fly_page_shared_items_out`,
+    `set_page_shared_item`; TurboDot pairs the two pages as one opens
+    over the other and at Back (`Program::pair_shared_items`,
+    `follow_shared_flights`), and `host.ui.set_page_shared_item(node)`
+    names the box. A held or flying box leaves its page's draw list and
+    is drawn after every page (the road of `above_children`), so no list
+    cuts it and no item turns it. The page that leaves at Back stays
+    until its box has flown. `continuum` is the seventh effect of
+    `examples/tour/ui/turnstile.gogo`. Checks: `page_shared_item::`
+    (gogo-ui), `the_pressed_item_flies_to_the_next_pages_title` (tour).
+    Not looked at on a screen or a phone.
+  - Still owed, so this entry stays open:
+    - The box of what a node draws. Built: the node's own rectangle. A
+      `Label` that fills its row counts as wide as the row, so it is
+      scaled by the row's width. USER SEES: a title that flies from a
+      short name starts too small. Until then: `width=hug` on the Label.
+    - "A label that is on one page of the program only does not build":
+      not built; such a label flies nothing.
+  - Limits found while building (Claude's calls):
+    - A page a box opens in (`open_inside`) pairs with no page: only
+      pages of the back stack do.
+    - A row chosen with a key gives no press: the page names the box
+      (`set_page_shared_item`), as the design says.
+    - With page transitions off nothing flies and nothing is held.
 
 - <span style='color:deepskyblue'>DECIDED</span> **PT14: colors in the
   editor.**

@@ -740,7 +740,7 @@ pub mod downloads {
 }
 
 /// Recipe "How do I turn a page in and out, as on Windows Phone?": the
-/// six effects of `ui/turnstile.gogo` (`ui/transitions_page.gogo`), and
+/// seven effects of `ui/turnstile.gogo` (`ui/transitions_page.gogo`), and
 /// the page a pick opens (`ui/turned_page.gogo`).
 pub mod transitions {
     use turbodot::prelude::*;
@@ -775,6 +775,7 @@ pub mod transitions {
                 Handler::Swivel => (Leaves::Swivel, Comes::Swivel, "swivel"),
                 Handler::Tiles => (Leaves::Tiles, Comes::Tiles, "tiles"),
                 Handler::Flap => (Leaves::Flap, Comes::Flap, "flap"),
+                Handler::Continuum => (Leaves::Continuum, Comes::Continuum, "continuum"),
             };
             // This page leaves the way the next one comes, and comes
             // back that way.
@@ -3139,6 +3140,106 @@ mod tests {
         assert!(program.page::<Question>().is_some(), "over the whole window");
         assert!(program.back());
         assert_eq!(shown_details(&program), Some("Ideas".to_string()));
+    }
+
+    /// `continuum`: the button that was pressed stays lit, above its
+    /// page, while the other items turn away. Then it flies to the next
+    /// page's title, which carries the same `page_shared_as=` label,
+    /// and fades as the title grows out of it. Back does the same the
+    /// other way.
+    ///
+    /// Red when the button turns away with the rest, when the page that
+    /// leaves at Back is gone before its title has flown, or when a box
+    /// stays above its page after the flight.
+    #[test]
+    fn the_pressed_item_flies_to_the_next_pages_title() {
+        use crate::transitions::{TransitionsPage, TurnedPage};
+        const PICKS: crate::ui::transitions_page::Names = crate::ui::transitions_page::NAMES;
+        const TURNED: crate::ui::turned_page::Names = crate::ui::turned_page::NAMES;
+        /// How many draw commands the live page `P` draws above every page.
+        fn drawn_above<P: 'static>(program: &mut Program<AppState>) -> usize {
+            let mut count: usize = 0;
+            program.with_page::<P>(|_, host| count = host.ui.top_draws.len());
+            count
+        }
+        /// Where anims have `node` of the live page `P`: how far to the
+        /// right and down, how large, how solid.
+        fn pose<P: 'static>(program: &mut Program<AppState>, node: turbodot::gogo::NodeId) -> (f32, f32, f32, f32) {
+            let mut pose: (f32, f32, f32, f32) = (0.0, 0.0, 1.0, 1.0);
+            program.with_page::<P>(|_, host| {
+                let motion = &host.ui.runtime.motion[node];
+                pose = (motion.translate.x.0, motion.translate.y.0, motion.scale[0], motion.opacity);
+            });
+            pose
+        }
+        fn let_the_turn_end(program: &mut Program<AppState>) {
+            for _ in 0..200 {
+                frame(program, 0.016);
+                if !program.is_page_arriving_or_leaving() {
+                    return;
+                }
+            }
+            panic!("a page is still on its way after three seconds");
+        }
+        let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), TransitionsPage).expect("the pages can be shown");
+        frame(&mut program, 0.0);
+        let_the_turn_end(&mut program);
+        assert_eq!(drawn_above::<TransitionsPage>(&mut program), 0, "at rest nothing is above the page");
+
+        // Forward: the list turns away, the button stays.
+        program.tap(PICKS.continuum, 1.0);
+        frame(&mut program, 0.2);
+        assert!(program.is_drawn::<TransitionsPage>() && !program.is_drawn::<TurnedPage>(), "the list goes first");
+        assert!(drawn_above::<TransitionsPage>(&mut program) > 0, "the pressed button is drawn above its page");
+        assert_eq!(pose::<TransitionsPage>(&mut program, PICKS.continuum), (0.0, 0.0, 1.0, 1.0), "where it was, lit, not turned");
+        // Late in the exit, when the last item of the list turns away:
+        // the button is no item of it.
+        frame(&mut program, 0.25);
+        assert!(program.is_drawn::<TransitionsPage>() && !program.is_drawn::<TurnedPage>(), "the list is still on its way out");
+        assert_eq!(pose::<TransitionsPage>(&mut program, PICKS.continuum), (0.0, 0.0, 1.0, 1.0), "still lit");
+        let mut turns_above: usize = 0;
+        program.with_page::<TransitionsPage>(|_, host| turns_above = host.ui.top_draws.iter().filter(|draw| matches!(draw, turbodot::gogo::Draw::TurnPush { .. })).count());
+        assert_eq!(turns_above, 0, "and flat");
+        // The exit ends, the next page comes: its title starts at the
+        // button, and the button flies to the title.
+        for _ in 0..40 {
+            frame(&mut program, 0.016);
+            if program.is_drawn::<TurnedPage>() {
+                break;
+            }
+        }
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        let title: (f32, f32, f32, f32) = pose::<TurnedPage>(&mut program, TURNED.title);
+        assert!(title.1 > 0.0 && title.3 < 1.0, "the title comes up from the button's place, still clear: {title:?}");
+        let button: (f32, f32, f32, f32) = pose::<TransitionsPage>(&mut program, PICKS.continuum);
+        assert!(button.1 < 0.0 && button.3 < 1.0, "the button goes up to the title's place, and fades: {button:?}");
+        assert!(drawn_above::<TurnedPage>(&mut program) > 0 && drawn_above::<TransitionsPage>(&mut program) > 0, "both above both pages");
+        let_the_turn_end(&mut program);
+        assert_eq!(pose::<TurnedPage>(&mut program, TURNED.title), (0.0, 0.0, 1.0, 1.0), "the title is in place, solid");
+        assert_eq!(drawn_above::<TurnedPage>(&mut program), 0, "and a box of its page again");
+
+        // Back: the title is held, then flies down into the button.
+        assert!(program.back());
+        frame(&mut program, 0.2);
+        assert!(program.is_drawn::<TurnedPage>() && drawn_above::<TurnedPage>(&mut program) > 0, "the title stays lit while its page turns away");
+        for _ in 0..40 {
+            frame(&mut program, 0.016);
+            if program.is_drawn::<TransitionsPage>() {
+                break;
+            }
+        }
+        frame(&mut program, 0.016);
+        frame(&mut program, 0.016);
+        assert!(program.is_drawn::<TurnedPage>(), "the page that leaves lives until its title has flown");
+        let button: (f32, f32, f32, f32) = pose::<TransitionsPage>(&mut program, PICKS.continuum);
+        assert!(button.1 < 0.0 && button.3 < 1.0, "the button comes down from the title's place: {button:?}");
+        for _ in 0..200 {
+            frame(&mut program, 0.016);
+        }
+        assert!(program.page::<TurnedPage>().is_none() && !program.is_page_arriving_or_leaving(), "then it is gone");
+        assert_eq!(pose::<TransitionsPage>(&mut program, PICKS.continuum), (0.0, 0.0, 1.0, 1.0), "the button is in place, solid");
+        assert_eq!(drawn_above::<TransitionsPage>(&mut program), 0);
     }
 
     /// A pick on the transitions page turns that page's items away, then

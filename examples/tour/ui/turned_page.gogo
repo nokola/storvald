@@ -7,7 +7,7 @@ uses "turnstile.gogo"
 View turnedRoot background=$back, padding=16, page_transition=feather {
     Column spacing=10, width=fill {
         Button back .Plain page_item=true, text="Back", on:activate=GoBack
-        Label title page_item=true, text="", font_size=28, font_color=$ink
+        Label title page_item=true, page_shared_as=picked, text="", font_size=28, font_color=$ink
         Row spacing=10 {
             Panel red page_item=true, width=100, height=100, background=#E51400
             Panel blue page_item=true, width=100, height=100, background=#1BA1E2

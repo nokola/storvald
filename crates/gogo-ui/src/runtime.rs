@@ -9,7 +9,7 @@ use crate::prop::{Bars, PropValue};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::anim::{Channel, Easing, Finish, Motion, MotionSettings, OsMotion, PAGE_FADE_SECONDS, PictureClock, Player, Tween, get_pval, lerp_value};
+use crate::anim::{Channel, ChannelMove, Easing, Finish, Motion, MotionSettings, OsMotion, PAGE_FADE_SECONDS, PictureClock, Player, Tween, get_pval, lerp_value};
 use crate::outlines::MotionEnd;
 use crate::blocks::SourceByte;
 use crate::document::edit::{DocumentRows, Editing};
@@ -273,11 +273,35 @@ impl Hook {
     }
 }
 
+/// What takes a box laid out at `own`, which scales about its `pivot`
+/// (shares of the box), onto the box `other`: how far it moves, x then
+/// y, and how much it scales. The two centers are one, and the box is
+/// as large as fits inside `other` with its shape kept.
+///
+/// Returns `None` for a box of no size.
+fn flight_between(own: RectEpx, pivot: (f32, f32), other: RectEpx) -> Option<(f32, f32, f32)> {
+    if own.w <= Epx::ZERO || own.h <= Epx::ZERO || other.w <= Epx::ZERO || other.h <= Epx::ZERO {
+        return None;
+    }
+    let scale: f32 = (other.w.0 / own.w.0).min(other.h.0 / own.h.0);
+    // A scale about the pivot moves the center, unless the pivot is the
+    // center: the move makes up for it.
+    let (pivot_x, pivot_y): (f32, f32) = (own.x.0 + own.w.0 * pivot.0, own.y.0 + own.h.0 * pivot.1);
+    let (center_x, center_y): (f32, f32) = (own.x.0 + own.w.0 / 2.0, own.y.0 + own.h.0 / 2.0);
+    let (to_x, to_y): (f32, f32) = (other.x.0 + other.w.0 / 2.0, other.y.0 + other.h.0 / 2.0);
+    Some((to_x - pivot_x - scale * (center_x - pivot_x), to_y - pivot_y - scale * (center_y - pivot_y), scale))
+}
+
 /// What ends a slot of a `page_transition`: `PageSlot::BackExit` puts
 /// back what it moved, as host takes page off screen in that frame.
 /// Each other slot leaves page as its last step has it.
-fn page_slot_finish(slot: PageSlot) -> Finish {
-    if slot == PageSlot::BackExit { Finish::PutBack } else { Finish::Nothing }
+///
+/// `stays_for_flight`: page holds a shared item that still flies to
+/// the page that comes back, so page stays on screen after the slot.
+/// Then it is left as the slot's last step has it too: put back, its
+/// items would show again under the item that flies.
+fn page_slot_finish(slot: PageSlot, stays_for_flight: bool) -> Finish {
+    if slot == PageSlot::BackExit && !stays_for_flight { Finish::PutBack } else { Finish::Nothing }
 }
 
 /// Puts `items` in the order `order` says, by where each one's box is in
@@ -1400,6 +1424,30 @@ pub struct Runtime {
     /// Slot the page's fade stands in for (`play_page_fade`), while
     /// that fade plays.
     page_fade_slot: Option<PageSlot>,
+    /// Node code named as the page's shared item
+    /// (`set_page_shared_item`).
+    page_shared_picked: Option<NodeId>,
+    /// Each `page_shared_as` label with the node that flew last, or is
+    /// held to fly.
+    page_shared_flown: Vec<(StrId, NodeId)>,
+    /// Shared items drawn above the rest of the page, free of what cuts
+    /// and turns the boxes they are in: held for a flight, or flying.
+    page_shared_lifted: Vec<NodeId>,
+    /// What host handed for the flight in: each label with the box of
+    /// the other page's node, in this page's epx
+    /// (`set_page_shared_boxes`).
+    page_shared_from: Vec<(StrId, RectEpx)>,
+    /// Each label whose flight in started, with the box of this page's
+    /// node at rest: host takes them (`take_page_shared_arrivals`).
+    page_shared_arrivals: Vec<(StrId, RectEpx)>,
+    /// True once an enter slot looked for the nodes that fly in:
+    /// `page_shared_arrivals` is whole.
+    are_page_shared_arrivals_ready: bool,
+    /// Name the flight that plays goes by. `NO_STR`: none plays.
+    page_shared_flight: StrId,
+    /// The roots the draw leaves out of the page's own list, kept so a
+    /// frame of a flight makes no list anew.
+    page_shared_skip: Vec<NodeId>,
     /// Which motion the program plays (`set_motion`).
     motion_settings: MotionSettings,
     /// What the device's OS asks of motion (`set_motion`).
@@ -1826,6 +1874,14 @@ impl Runtime {
             page_slot_lanes: Vec::new(),
             page_slot_props: Vec::new(),
             page_fade_slot: None,
+            page_shared_picked: None,
+            page_shared_flown: Vec::new(),
+            page_shared_lifted: Vec::new(),
+            page_shared_from: Vec::new(),
+            page_shared_arrivals: Vec::new(),
+            are_page_shared_arrivals_ready: false,
+            page_shared_flight: NO_STR,
+            page_shared_skip: Vec::new(),
             motion_settings: MotionSettings::default(),
             os_motion: OsMotion::Full,
             anims_waiting_for_motion: Vec::new(),
@@ -2037,6 +2093,15 @@ impl Runtime {
             page_slot_props: _,
             page_slot_plays: _,
             page_fade_slot: _,
+            // Reset: a flight is between two pages as they were.
+            page_shared_picked: _,
+            page_shared_flown: _,
+            page_shared_lifted: _,
+            page_shared_from: _,
+            page_shared_arrivals: _,
+            are_page_shared_arrivals_ready: _,
+            page_shared_flight: _,
+            page_shared_skip: _,
             anims_waiting_for_motion: _,
             page_items: _,
             // Carried: the program's, not the page's.
@@ -3128,19 +3193,300 @@ impl Runtime {
         }
         self.page_slot_plays = self.page_slot_plays.wrapping_add(1);
         if plan.page_anim != NO_STR {
-            self.start_player(page, plan.page_anim, page_slot_finish(slot));
+            let finish: Finish = self.page_slot_finish(slot);
+            self.start_player(page, plan.page_anim, finish);
             self.note_page_slot_lanes(plan.page_anim);
         }
         if plan.item_anim != NO_STR || plan.fly.is_some() {
             if self.last_rects.len() == page.nodes.len() {
                 let rects: Vec<RectEpx> = std::mem::take(&mut self.last_rects);
                 self.play_page_items(page, &transition, slot, pressed_at, &rects);
+                self.play_page_shared_flights_in(page, plan.fly, &rects);
                 self.last_rects = rects;
             } else {
                 self.pending_page_slot = Some((slot, pressed_at));
             }
         }
         true
+    }
+
+    /// Names `node` as the page's shared item: of the boxes that carry
+    /// its `page_shared_as=` label, this one flies.
+    ///
+    /// Needed where the page knows more than a press says: a row chosen
+    /// with a key, a page opened by code for one of many rows.
+    pub fn set_page_shared_item(&mut self, node: impl NodeName) {
+        self.page_shared_picked = Some(node.node());
+    }
+
+    /// The shared items drawn above the rest of the page now
+    /// (`hold_page_shared_items`, a flight). Host hands the first as the
+    /// frame's `split` when it has no node of its own to hand.
+    #[inline]
+    pub fn page_shared_lifted(&self) -> &[NodeId] {
+        &self.page_shared_lifted
+    }
+
+    /// How long the flight of `slot` of page's `page_transition` takes
+    /// and its curve, when the slot holds `each page_shared_item { fly }`
+    /// and page transitions play.
+    pub fn page_shared_fly(&self, page: &Page, slot: PageSlot) -> Option<(f32, Easing)> {
+        if !self.plays_page_transitions() {
+            return None;
+        }
+        let fly: SharedFly = self.page_transition(page)?.slot(slot).fly?;
+        let easing: Easing = if fly.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(fly.easing)).unwrap_or(Easing::LINEAR) };
+        Some((fly.duration, easing))
+    }
+
+    /// Holds page's shared item of each of `labels` for a flight to
+    /// another page: from this call on it is drawn above the rest of
+    /// the page, lit, where it is at rest, whatever its box does (an
+    /// item that turns away, a list that cuts it).
+    ///
+    /// Needed by host when another page comes that shows the same
+    /// thing: the item stays while its page exits, then flies
+    /// (`fly_page_shared_items_out`).
+    ///
+    /// `pressed_at`: where the person pressed, in page's epx. Of several
+    /// boxes with one label (each row of a list) the one in the item
+    /// pressed is the shared one.
+    ///
+    /// `held` gets each label that has a node on screen, with its box.
+    pub fn hold_page_shared_items(&mut self, page: &Page, labels: &[StrId], pressed_at: Option<PointEpx>, held: &mut Vec<(StrId, RectEpx)>) {
+        held.clear();
+        if self.last_rects.len() != page.nodes.len() {
+            return;
+        }
+        let rects: Vec<RectEpx> = std::mem::take(&mut self.last_rects);
+        for &label in labels {
+            let Some(node) = self.page_shared_node(page, &rects, label, pressed_at) else { continue };
+            self.page_shared_flown.retain(|(flown, _)| *flown != label);
+            self.page_shared_flown.push((label, node));
+            if !self.page_shared_lifted.contains(&node) {
+                self.page_shared_lifted.push(node);
+            }
+            self.take_from_page_slots(node);
+            held.push((label, rects[node.index()]));
+        }
+        self.last_rects = rects;
+        if !held.is_empty() {
+            self.dirty = true;
+        }
+    }
+
+    /// Hands page the boxes its shared items fly in from: each label
+    /// with the box of the other page's node, in page's epx. The enter
+    /// slot played next starts the flights, when it holds
+    /// `each page_shared_item { fly }`.
+    pub fn set_page_shared_boxes(&mut self, from: &[(StrId, RectEpx)]) {
+        self.page_shared_from.clear();
+        self.page_shared_from.extend_from_slice(from);
+        self.page_shared_arrivals.clear();
+        self.are_page_shared_arrivals_ready = false;
+    }
+
+    /// Each label whose flight in started, with the box of page's node
+    /// at rest, into `arrivals`.
+    ///
+    /// Needed by host: the other page's node flies to that box
+    /// (`fly_page_shared_items_out`).
+    ///
+    /// Returns false until page's enter slot looked for its nodes: a
+    /// page that waits for an exit, or for its first layout, has not
+    /// yet. True once, with what started; then false again.
+    pub fn take_page_shared_arrivals(&mut self, arrivals: &mut Vec<(StrId, RectEpx)>) -> bool {
+        if !self.are_page_shared_arrivals_ready {
+            return false;
+        }
+        self.are_page_shared_arrivals_ready = false;
+        arrivals.clear();
+        arrivals.append(&mut self.page_shared_arrivals);
+        true
+    }
+
+    /// The held shared item of each label of `to` flies to the box
+    /// beside it (in page's epx) and fades out, in `seconds` along
+    /// `easing`. A held item with no box in `to` is let go: it is a box
+    /// of the page again.
+    ///
+    /// Needed by host once the other page's flights in started: both
+    /// nodes go the same way, one fades in and this one out.
+    pub fn fly_page_shared_items_out(&mut self, page: &Page, to: &[(StrId, RectEpx)], seconds: f32, easing: Easing) {
+        let mut moves: Vec<ChannelMove> = Vec::new();
+        let mut flying: Vec<NodeId> = Vec::new();
+        for &(label, other) in to {
+            let Some(&(_, node)) = self.page_shared_flown.iter().find(|(flown, _)| *flown == label) else { continue };
+            if !self.page_shared_lifted.contains(&node) {
+                continue;
+            }
+            let Some(&own) = self.last_rects.get(node.index()) else { continue };
+            let Some((dx, dy, scale)) = flight_between(own, crate::draw::pivot_frac(page, &self.resolved, node), other) else { continue };
+            moves.extend([
+                ChannelMove { node, channel: Channel::TranslateX, from: None, to: dx },
+                ChannelMove { node, channel: Channel::TranslateY, from: None, to: dy },
+                ChannelMove { node, channel: Channel::ScaleX, from: None, to: scale },
+                ChannelMove { node, channel: Channel::ScaleY, from: None, to: scale },
+                ChannelMove { node, channel: Channel::Opacity, from: None, to: 0.0 },
+            ]);
+            flying.push(node);
+        }
+        self.page_shared_lifted.retain(|lifted| flying.contains(lifted));
+        self.dirty = true;
+        if moves.is_empty() {
+            return;
+        }
+        self.play_moves(page, PAGE_FLIGHT_ANIM, &moves, 0.0, seconds, easing);
+    }
+
+    /// True while a shared item of page flies, in or out.
+    pub fn is_page_shared_flight_playing(&self) -> bool {
+        self.page_shared_flight != NO_STR && self.is_playing_id(self.page_shared_flight)
+    }
+
+    /// Starts the flights in of an enter slot whose `each
+    /// page_shared_item` is `fly`: for each box host handed
+    /// (`set_page_shared_boxes`), page's node of that label starts at
+    /// that box, as large as fits inside it, clear, and ends at its own,
+    /// solid. `rects`: page's layout.
+    fn play_page_shared_flights_in(&mut self, page: &Page, fly: Option<SharedFly>, rects: &[RectEpx]) {
+        let mut from: Vec<(StrId, RectEpx)> = std::mem::take(&mut self.page_shared_from);
+        self.are_page_shared_arrivals_ready = true;
+        let Some(fly) = fly.filter(|_| !from.is_empty()) else {
+            from.clear();
+            self.page_shared_from = from;
+            return;
+        };
+        let mut moves: Vec<ChannelMove> = Vec::new();
+        for (label, other) in from.drain(..) {
+            let Some(node) = self.page_shared_node(page, rects, label, None) else { continue };
+            self.take_from_page_slots(node);
+            let own: RectEpx = rects[node.index()];
+            let Some((dx, dy, scale)) = flight_between(own, crate::draw::pivot_frac(page, &self.resolved, node), other) else { continue };
+            moves.extend([
+                ChannelMove { node, channel: Channel::TranslateX, from: Some(dx), to: 0.0 },
+                ChannelMove { node, channel: Channel::TranslateY, from: Some(dy), to: 0.0 },
+                ChannelMove { node, channel: Channel::ScaleX, from: Some(scale), to: 1.0 },
+                ChannelMove { node, channel: Channel::ScaleY, from: Some(scale), to: 1.0 },
+                ChannelMove { node, channel: Channel::Opacity, from: Some(0.0), to: 1.0 },
+            ]);
+            self.page_shared_flown.retain(|(flown, _)| *flown != label);
+            self.page_shared_flown.push((label, node));
+            if !self.page_shared_lifted.contains(&node) {
+                self.page_shared_lifted.push(node);
+            }
+            self.page_shared_arrivals.push((label, own));
+        }
+        self.page_shared_from = from;
+        if moves.is_empty() {
+            return;
+        }
+        let easing: Easing = if fly.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(fly.easing)).unwrap_or(Easing::LINEAR) };
+        self.play_moves(page, fly.anim, &moves, fly.start, fly.duration, easing);
+    }
+
+    /// What ends `slot` when page plays it now (`page_slot_finish`).
+    #[inline]
+    fn page_slot_finish(&self, slot: PageSlot) -> Finish {
+        page_slot_finish(slot, !self.page_shared_lifted.is_empty())
+    }
+
+    /// Takes `node`, a shared item, out of what the page's slots play
+    /// on it: it is where the file has it, and no slot moves it.
+    ///
+    /// Needed for a box that is a `page_item` and a shared item at once:
+    /// the slot turns it away with the other items, and the item that
+    /// flies must stay lit where it is.
+    fn take_from_page_slots(&mut self, node: NodeId) {
+        for player in self.players.iter_mut().filter(|player| !player.stopped && self.page_slot_anims.contains(&player.anim)) {
+            while let Some(&(_, channel)) = player.owns.iter().find(|(owner, _)| *owner == node) {
+                player.hand_over(node, channel);
+                self.motion[node].set(channel, Motion::IDENTITY.get(channel));
+            }
+        }
+        // No lane of a slot is left on it: the look marks a box that a
+        // slot turns, and this one does not turn.
+        self.page_slot_lanes.retain(|(owner, _)| *owner != node);
+    }
+
+    /// Plays `moves` as one flight named `anim`, a slot's anim: it ends
+    /// and rests with the page's slots.
+    fn play_moves(&mut self, page: &Page, anim: StrId, moves: &[ChannelMove], starts_after: f32, seconds: f32, easing: Easing) {
+        let live: Vec<Motion> = self.live_motion(page);
+        let lists_of: Option<Player> = self.spare_players.pop();
+        let mut player = Player::of_moves(anim, moves, starts_after, seconds, easing, &mut self.motion, &live, &self.held, Finish::Nothing, lists_of);
+        self.play_live = live;
+        self.take_channels_for(&mut player);
+        self.players.push(player);
+        self.page_shared_flight = anim;
+        self.note_page_slot_lanes(anim);
+        self.dirty = true;
+    }
+
+    /// Page's node that is the shared item of `label`: of the boxes on
+    /// screen that carry the label, the one code named
+    /// (`set_page_shared_item`), else the one in the item pressed, else
+    /// the one that flew last, else the only one. `None` when no such
+    /// box is on screen, or none of the rules picks one of several.
+    fn page_shared_node(&self, page: &Page, rects: &[RectEpx], label: StrId, pressed_at: Option<PointEpx>) -> Option<NodeId> {
+        let mut candidates: Vec<NodeId> = Vec::new();
+        if let Some(view) = rects.first() {
+            self.find_page_shared(page, rects, NodeId::new(0), *view, label, &mut candidates);
+        }
+        if let Some(picked) = self.page_shared_picked.filter(|picked| candidates.contains(picked)) {
+            return Some(picked);
+        }
+        if let Some(at) = pressed_at {
+            // Each candidate with the first box, from itself up, that
+            // holds the press: the smallest such box is the item
+            // pressed, when one candidate alone is in it.
+            let around = |node: NodeId| -> Option<(NodeId, f32)> {
+                let mut n: NodeId = node;
+                while n != NO_NODE {
+                    let rect: RectEpx = rects[n.index()];
+                    if rect.contains(at) {
+                        return Some((n, rect.w.0 * rect.h.0));
+                    }
+                    n = self.placed_parent(page, n);
+                }
+                None
+            };
+            let smallest: Option<(NodeId, f32)> = candidates.iter().filter_map(|node| around(*node)).min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((item, _)) = smallest {
+                let mut inside = candidates.iter().copied().filter(|node| around(*node).is_some_and(|(found, _)| found == item));
+                if let (Some(only), None) = (inside.next(), inside.next()) {
+                    return Some(only);
+                }
+            }
+        }
+        if let Some(&(_, flown)) = self.page_shared_flown.iter().find(|(flown_label, node)| *flown_label == label && candidates.contains(node)) {
+            return Some(flown);
+        }
+        match candidates.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        }
+    }
+
+    /// Adds to `found` each box at and under `node` that carries
+    /// `page_shared_as=<label>`, shows, and has a part inside `view`
+    /// (as `find_page_items`).
+    fn find_page_shared(&self, page: &Page, rects: &[RectEpx], node: NodeId, view: RectEpx, label: StrId, found: &mut Vec<NodeId>) {
+        if self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
+            return;
+        }
+        let Some(rect) = rects.get(node.index()) else { return };
+        if self.resolved.prop(page, node, PropKey::PageSharedAs) == Some(Value::VIdent(label)) {
+            let shown: RectEpx = rect.intersect(&view);
+            if shown.w > Epx::ZERO && shown.h > Epx::ZERO {
+                found.push(node);
+            }
+        }
+        let kind: Kind = page.nodes[node].kind;
+        let view: RectEpx = if kind.holds_rows() || matches!(kind, Kind::Scroll | Kind::Document) { view.intersect(rect) } else { view };
+        for child in self.resolved.children(page, node) {
+            self.find_page_shared(page, rects, child, view, label, found);
+        }
     }
 
     /// The fade page comes and goes by while page transitions are off:
@@ -3158,7 +3504,8 @@ impl Runtime {
         };
         let live: Vec<Motion> = self.live_motion(page);
         let lists_of: Option<Player> = self.spare_players.pop();
-        let mut player = Player::fade(PAGE_FADE_ANIM, NodeId::new(0), from, to, PAGE_FADE_SECONDS, &mut self.motion, &live, &self.held, page_slot_finish(slot), lists_of);
+        let finish: Finish = self.page_slot_finish(slot);
+        let mut player = Player::fade(PAGE_FADE_ANIM, NodeId::new(0), from, to, PAGE_FADE_SECONDS, &mut self.motion, &live, &self.held, finish, lists_of);
         self.play_live = live;
         self.take_channels_for(&mut player);
         self.players.push(player);
@@ -3206,6 +3553,12 @@ impl Runtime {
     /// Puts back what the slots of page's `page_transition` moved, and
     /// stops those that still play: page shows as its file says.
     pub fn rest_page_slots(&mut self) {
+        // A shared item held for a flight that never came is let go too.
+        if !self.page_shared_lifted.is_empty() {
+            self.page_shared_lifted.clear();
+            self.dirty = true;
+        }
+        self.page_shared_flight = NO_STR;
         if self.page_slot_anims.is_empty() {
             return;
         }
@@ -3262,6 +3615,7 @@ impl Runtime {
         let Some((slot, pressed_at)) = self.pending_page_slot.take() else { return };
         if let Some(transition) = self.page_transition(page).copied() {
             self.play_page_items(page, &transition, slot, pressed_at, rects);
+            self.play_page_shared_flights_in(page, transition.slot(slot).fly, rects);
             // This frame's look is made already: the items that turn are
             // marked in it here, as the next resolve marks them. Else
             // their first frame would be drawn by a camera each.
@@ -3269,6 +3623,11 @@ impl Runtime {
             for (node, channel) in &self.page_slot_lanes {
                 if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < self.resolved.anim_owned.len() {
                     self.resolved.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
+                    // The next resolve takes the mark back with the
+                    // marks of the nodes this one touched.
+                    if !self.retained.tail_touched.contains(node) {
+                        self.retained.tail_touched.push(*node);
+                    }
                 }
             }
         }
@@ -3292,6 +3651,13 @@ impl Runtime {
         if items.is_empty() {
             items.push((root, 0.0));
         }
+        // A shared item that is held stays lit where it is: no slot
+        // moves it.
+        items.retain(|(item, _)| !self.page_shared_lifted.contains(item));
+        if items.is_empty() {
+            self.page_items = items;
+            return;
+        }
         order_page_items(&mut items, rects, transition.order, pressed_at, self.page_slot_plays);
         // Each starts `stagger_by` after the one before, and the last no
         // later than `stagger_max_total`.
@@ -3305,7 +3671,8 @@ impl Runtime {
         }
         let live: Vec<Motion> = self.live_motion(page);
         let lists_of: Option<Player> = self.spare_players.pop();
-        let mut player = Player::for_items(page, plan.item_anim, &items, &mut self.motion, &live, &self.held, page_slot_finish(slot), rects, lists_of);
+        let finish: Finish = self.page_slot_finish(slot);
+        let mut player = Player::for_items(page, plan.item_anim, &items, &mut self.motion, &live, &self.held, finish, rects, lists_of);
         self.play_live = live;
         self.take_channels_for(&mut player);
         self.players.push(player);
@@ -6094,8 +6461,9 @@ impl Runtime {
         self.players = players;
         for p in &ended {
             let f: Finish = p.finish;
-            // The page's fade is no anim of the file: no code hears of it.
-            if p.anim != PAGE_FADE_ANIM && !self.finished.contains(&p.anim) {
+            // The page's fade and a shared item's flight out are no
+            // anims of the file: no code hears of them.
+            if p.anim != PAGE_FADE_ANIM && p.anim != PAGE_FLIGHT_ANIM && !self.finished.contains(&p.anim) {
                 self.finished.push(p.anim);
             }
             if f != Finish::Nothing {
@@ -6152,6 +6520,13 @@ impl Runtime {
             }
         }
         self.ended_players = ended;
+        // A flight that is over: its items are boxes of the page again,
+        // drawn where the page's own list has them.
+        if self.page_shared_flight != NO_STR && !self.is_playing_id(self.page_shared_flight) {
+            self.page_shared_flight = NO_STR;
+            self.page_shared_lifted.clear();
+            self.dirty = true;
+        }
         if is_look_moving {
             self.dirty = true;
         }
@@ -9847,9 +10222,19 @@ impl Runtime {
         self.compose_motion();
         match split {
             Some((top, above)) => {
+                // Host's own node first, then each shared item that is
+                // held or flies: all of them leave the page's own list.
+                let mut skip: Vec<NodeId> = std::mem::take(&mut self.page_shared_skip);
+                skip.clear();
+                skip.push(top);
+                skip.extend(self.page_shared_lifted.iter().copied().filter(|lifted| *lifted != top));
                 let f = crate::frame::Frame::new(&self.resolved, rects);
-                crate::draw::draw_except_into(page, f, top, draws);
-                crate::draw::draw_subtree_into(page, f, top, above);
+                crate::draw::draw_without_into(page, f, &skip, draws);
+                above.clear();
+                for root in &skip {
+                    crate::draw::draw_subtree_onto(page, f, *root, above);
+                }
+                self.page_shared_skip = skip;
                 self.retained_draw.forget();
             }
             None => self.retained_draw.run(page, &self.resolved, &self.resolve_changes, rects, draws),
@@ -11944,8 +12329,12 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     // camera (`draw::turn_of`).
     if !rt.page_slot_lanes.is_empty() {
         r.page_pivot = rt.page_transition(page).and_then(|transition| transition.pivot_page);
+        // Only a turn an anim holds now, which the loops above marked:
+        // a slot that ended and put its lanes back turns nothing, and
+        // its page may stay on screen (a shared item still flies).
+        let turns: u16 = Channel::RotateX.bit() | Channel::RotateY.bit();
         for (node, channel) in &rt.page_slot_lanes {
-            if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < r.anim_owned.len() {
+            if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < r.anim_owned.len() && r.anim_owned[*node] & turns != 0 {
                 r.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
             }
         }

@@ -1212,7 +1212,13 @@ impl PageUi {
         // its first layout, and a new scale lays every page out again.
         self.input.set_px_per_epx(px_per_epx);
         let measure = assets.page_measure(px_per_epx);
-        self.kept.frame_retained(&mut self.runtime, &mut self.page, viewport, &measure, &mut self.draws, self.above_children.map(|top| (top, &mut self.top_draws)));
+        // Above the rest of the page, and above every page: the node
+        // page's code named, and each shared item that is held or flies.
+        let top: Option<NodeId> = self.above_children.or_else(|| self.runtime.page_shared_lifted().first().copied());
+        if top.is_none() {
+            self.top_draws.clear();
+        }
+        self.kept.frame_retained(&mut self.runtime, &mut self.page, viewport, &measure, &mut self.draws, top.map(|top| (top, &mut self.top_draws)));
         // The box a tool asked about, told by the layout that placed it.
         self.size_story = self.explained.filter(|node| node.index() < self.page.nodes.len()).map(|node| gogo_ui::size_story(&self.page, self.kept.look(), viewport, &measure, node));
         self.is_layout_new = true;

@@ -93,6 +93,7 @@ mod markdown;
 mod markdown_labels;
 mod menu;
 mod page_block;
+mod page_shared_item;
 mod page_transition;
 mod parity_batch1;
 mod parity_batch2;

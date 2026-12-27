@@ -1,4 +1,4 @@
-// Six ways a page comes and goes, as on Windows Phone (`turnstile.gogo`).
+// Seven ways a page comes and goes, as on Windows Phone (`turnstile.gogo`).
 // A press picks one: this page leaves by it, and the next page comes in
 // by it. The last button turns page transitions off for the whole
 // program: a page then fades in and out.
@@ -14,6 +14,9 @@ View transitionsRoot background=$back, padding=16, page_transition=feather {
         Button swivel .Plain page_item=true, text="swivel: each item flips over"
         Button tiles .Plain page_item=true, text="tiles: each item turns, from corner to corner"
         Button flap .Plain page_item=true, text="flap: hinged on the top edge"
+        // The next page's title carries the same label: this button
+        // flies there.
+        Button continuum .Plain page_item=true, page_shared_as=picked, text="continuum: this button flies to the next page"
         Button motion .Plain page_item=true, text="Page transitions: on"
     }
 }

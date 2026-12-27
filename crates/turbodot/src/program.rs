@@ -37,7 +37,7 @@ use crate::script_fonts::ScriptFont;
 use crate::files::{Files, FilesAsk, FilesAsks};
 use crate::new_version::{NewVersion, Updates, UpdatesAsk, UpdatesState};
 use crate::sound::{Music, Sound, SoundAsk, SoundAsks};
-use gogo_ui::{Epx, EpxPerDp, ItemKey, MotionSettings, OsMotion, PointEpx, PxPerEpx, WholeSizePx, ZoomBy};
+use gogo_ui::{Epx, EpxPerDp, ItemKey, MotionSettings, OsMotion, PointEpx, PxPerEpx, StrId, WholeSizePx, ZoomBy};
 
 #[cfg(feature = "live")]
 mod live_change;
@@ -159,6 +159,14 @@ fn is_set(list: &[bool], id: PageId) -> bool {
     list.get(id.index()).copied().unwrap_or(false)
 }
 
+/// `rect` with its two corners taken through `to`: a box of a page's
+/// layout as the window shows it (`PageUi::to_window`), or a box of the
+/// window as a page's layout has it (`PageUi::to_page`).
+fn rect_between(rect: RectEpx, to: impl Fn(PointEpx) -> PointEpx) -> RectEpx {
+    let (from, until): (PointEpx, PointEpx) = (to(PointEpx { x: rect.x, y: rect.y }), to(PointEpx { x: rect.right(), y: rect.bottom() }));
+    RectEpx { x: from.x, y: from.y, w: until.x - from.x, h: until.y - from.y }
+}
+
 /// The place of page `id` in `list`, a list by page's id, made long
 /// enough for it.
 fn slot_of<T: Clone + Default>(list: &mut Vec<T>, id: PageId) -> &mut T {
@@ -246,6 +254,19 @@ struct WaitingEnter {
     exiting: PageId,
 }
 
+/// Two pages whose shared items fly from one to the other
+/// (`page_shared_as=`): page `exiting` holds its items lit until page
+/// `entering` has started its own, then they fly to where those rest.
+#[derive(Clone, Copy, Debug)]
+struct SharedFlight {
+    entering: PageId,
+    /// Slot of `entering` that holds `each page_shared_item { fly }`.
+    slot: PageSlot,
+    exiting: PageId,
+    /// True once the items of `exiting` fly.
+    is_out_started: bool,
+}
+
 /// A scroller that the mouse's middle button drags.
 #[derive(Clone, Copy, Debug)]
 struct MiddleDrag {
@@ -306,6 +327,8 @@ pub struct Program<A = ()> {
     on_their_way: Vec<PageOnItsWay>,
     /// Pages that come onto screen once another page's exit is over.
     waiting_to_enter: Vec<WaitingEnter>,
+    /// Pairs of pages whose shared items are held or fly.
+    shared_flights: Vec<SharedFlight>,
     /// Where the person pressed last, in the window: a finger or the
     /// mouse. `None` once a key was pressed after it.
     ///
@@ -572,7 +595,7 @@ impl<A: App> Program<A> {
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(reload),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), shared_flights: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(reload),
             #[cfg(feature = "live")]
             built,
             tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
@@ -1478,6 +1501,12 @@ impl<A: App> Program<A> {
             is_moving |= self.frame_pages(0.0, size_px);
             // Rounds used up: next frame asks again.
             is_moving |= round + 1 == SETTLED_ARRANGEMENT_ROUNDS;
+        }
+        // Shared items that fly between two pages: the page that
+        // leaves starts its own once the page that comes has started.
+        if !self.shared_flights.is_empty() {
+            self.follow_shared_flights();
+            is_moving = true;
         }
         // Ways that ended in this frame: `left`, then `arrived` of page
         // on screen. What those calls write is laid out in this frame.
@@ -5066,6 +5095,7 @@ impl<A: App> Program<A> {
         self.on_their_way.retain(|moving| moving.page != id);
         // What waits for its exit starts at the next `end_ways`.
         self.waiting_to_enter.retain(|waiting| waiting.page != id);
+        self.shared_flights.retain(|flight| flight.entering != id && flight.exiting != id);
         self.release_pictures_of(id);
         self.stack.remove(id);
         let object: Option<Box<dyn PageObject<A>>> = self.objects[id.index()].take();
@@ -5168,6 +5198,11 @@ impl<A: App> Program<A> {
     /// its end. A page that stays under another (`stay_under`) goes
     /// once that one is in place, and at once when that one hides it.
     fn is_way_over(&self, moving: &PageOnItsWay) -> bool {
+        // A page whose shared item is held, or flies to the page that
+        // comes, stays until that flight is over: the item is its box.
+        if self.shared_flights.iter().any(|flight| flight.exiting == moving.page) {
+            return false;
+        }
         let is_playing: bool = self.is_way_playing(moving.page, moving.slot);
         match moving.stays_under {
             None => !is_playing,
@@ -5231,6 +5266,10 @@ impl<A: App> Program<A> {
     /// taken to its end it would hear `left` and be asked whether it
     /// stays cached, for a page that never left the screen.
     fn end_ways_now(&mut self, keep: Option<PageId>) {
+        // No flight holds a page back: each page is at its end, and an
+        // item that was held is a box of its page again when that page
+        // next comes onto screen.
+        self.shared_flights.clear();
         // A page that waited for the exit of `keep` comes in now: that
         // exit ends as its page opens again.
         while let Some(at) = self.waiting_to_enter.iter().position(|waiting| Some(waiting.exiting) == keep) {
@@ -5253,6 +5292,98 @@ impl<A: App> Program<A> {
             if !self.end_ways() {
                 break;
             }
+        }
+    }
+
+    /// Pairs page `entering`, which comes by `slot`, with page
+    /// `exiting`: for each `page_shared_as=` label both carry, the box
+    /// of `exiting` is held lit from now on, and `entering` is handed
+    /// where it is. Nothing when `slot` of `entering` has no
+    /// `each page_shared_item { fly }`, when page transitions are off,
+    /// or when `exiting` shows no box of such a label.
+    ///
+    /// The flights start when `entering` plays `slot`, which may be
+    /// after the exit of `exiting` (`follow_shared_flights`).
+    fn pair_shared_items(&mut self, entering: PageId, slot: PageSlot, exiting: PageId) {
+        if entering == exiting {
+            return;
+        }
+        let (comes, leaves): (&PageUi, &PageUi) = (self.stack.get(entering), self.stack.get(exiting));
+        if comes.runtime.page_shared_fly(&comes.page, slot).is_none() {
+            return;
+        }
+        // The labels both pages carry, by name: each page has its own
+        // ids for them.
+        let mut labels: Vec<StrId> = Vec::new();
+        leaves.page.page_shared_labels(&mut labels);
+        let mut theirs: Vec<StrId> = Vec::new();
+        comes.page.page_shared_labels(&mut theirs);
+        let pairs: Vec<(StrId, StrId)> = labels.iter().filter_map(|label| theirs.iter().find(|their| comes.page.str(**their) == leaves.page.str(*label)).map(|their| (*label, *their))).collect();
+        if pairs.is_empty() {
+            return;
+        }
+        labels.clear();
+        labels.extend(pairs.iter().map(|(label, _)| *label));
+        let pressed_at: Option<PointEpx> = self.pressed_at.map(|at| leaves.to_page(at));
+        let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+        let leaves: &mut PageUi = self.stack.get_mut(exiting);
+        leaves.runtime.hold_page_shared_items(&leaves.page, &labels, pressed_at, &mut held);
+        if held.is_empty() {
+            return;
+        }
+        // Each box as the window shows it, then as the other page's
+        // layout has it.
+        let in_window: Vec<(StrId, RectEpx)> = held.iter().map(|(label, rect)| (*label, rect_between(*rect, |at| leaves.to_window(at)))).collect();
+        let comes: &mut PageUi = self.stack.get_mut(entering);
+        let from: Vec<(StrId, RectEpx)> = in_window.iter().filter_map(|(label, rect)| pairs.iter().find(|(own, _)| own == label).map(|(_, their)| (*their, rect_between(*rect, |at| comes.to_page(at))))).collect();
+        comes.runtime.set_page_shared_boxes(&from);
+        self.shared_flights.retain(|flight| flight.entering != entering && flight.exiting != exiting);
+        self.shared_flights.push(SharedFlight { entering, slot, exiting, is_out_started: false });
+    }
+
+    /// Carries each pair of pages on: once the page that comes has
+    /// started its shared items, the held items of the page that
+    /// leaves fly to where those rest. A pair is over when that flight
+    /// is, or when the page that comes plays no slot after all.
+    fn follow_shared_flights(&mut self) {
+        let mut at: usize = 0;
+        while at < self.shared_flights.len() {
+            let SharedFlight { entering, slot, exiting, is_out_started } = self.shared_flights[at];
+            if is_out_started {
+                if self.stack.get(exiting).runtime.is_page_shared_flight_playing() {
+                    at += 1;
+                } else {
+                    self.shared_flights.remove(at);
+                }
+                continue;
+            }
+            let mut arrivals: Vec<(StrId, RectEpx)> = Vec::new();
+            let comes: &mut PageUi = self.stack.get_mut(entering);
+            if !comes.runtime.take_page_shared_arrivals(&mut arrivals) {
+                // Not started yet: it waits for an exit, or for its
+                // first layout. A page that is on no way any more
+                // never starts: the held items are let go.
+                let is_still_coming: bool = self.on_their_way.iter().any(|moving| moving.page == entering) || self.is_waiting_to_enter(entering, None);
+                if is_still_coming {
+                    at += 1;
+                } else {
+                    let leaves: &mut PageUi = self.stack.get_mut(exiting);
+                    leaves.runtime.fly_page_shared_items_out(&leaves.page, &[], 0.0, gogo_ui::Easing::LINEAR);
+                    self.shared_flights.remove(at);
+                }
+                continue;
+            }
+            let comes: &PageUi = self.stack.get(entering);
+            let (seconds, easing): (f32, gogo_ui::Easing) = comes.runtime.page_shared_fly(&comes.page, slot).unwrap_or((0.0, gogo_ui::Easing::LINEAR));
+            let in_window: Vec<(&str, RectEpx)> = arrivals.iter().map(|(label, rect)| (comes.page.str(*label), rect_between(*rect, |at| comes.to_window(at)))).collect();
+            let leaves: &PageUi = self.stack.get(exiting);
+            let mut labels: Vec<StrId> = Vec::new();
+            leaves.page.page_shared_labels(&mut labels);
+            let to: Vec<(StrId, RectEpx)> = in_window.iter().filter_map(|(name, rect)| labels.iter().find(|label| leaves.page.str(**label) == *name).map(|label| (*label, rect_between(*rect, |at| leaves.to_page(at))))).collect();
+            let leaves: &mut PageUi = self.stack.get_mut(exiting);
+            leaves.runtime.fly_page_shared_items_out(&leaves.page, &to, seconds, easing);
+            self.shared_flights[at].is_out_started = true;
+            at += 1;
         }
     }
 
@@ -5352,6 +5483,11 @@ impl<A: App> Program<A> {
         self.assets.note_mouse_capture_news();
         self.arrived = None;
         if arrival == Arrival::Plays {
+            // Before either page plays a slot: a shared item that is
+            // held takes no part in its page's exit.
+            if let Some(other) = covered.or(exiting) {
+                self.pair_shared_items(id, PageSlot::ForwardEnter, other);
+            }
             if let Some(covered) = covered.filter(|_| self.is_fullscreen(id) && self.has_page_transition(id)) {
                 self.start_way(covered, Way::IsCovered, PageSlot::ForwardExit);
             }
@@ -5508,6 +5644,12 @@ impl<A: App> Program<A> {
         let revealed: PageId = self.top();
         // Read before the page leaves: one gone at once is freed.
         let does_revealed_come_back: bool = self.is_fullscreen(leaving) && self.has_page_transition(leaving);
+        // Before either page plays a slot: a shared item that is held
+        // takes no part in its page's exit, and that page stays until
+        // the item has flown.
+        if does_revealed_come_back {
+            self.pair_shared_items(revealed, PageSlot::BackEnter, leaving);
+        }
         let exiting: Option<PageId> = self.start_leave(leaving, PageSlot::BackExit).then_some(leaving);
         // Page under a fullscreen page comes back onto screen: with
         // that page's exit, or after it when its slot says so. Under an

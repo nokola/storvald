@@ -1,0 +1,220 @@
+//! A shared item: a box of one page that flies to the box of the next
+//! page that carries the same `page_shared_as=` label. What a host that
+//! opens and closes pages hands a runtime, and what the runtime shows.
+
+use gogo_ui::anim::Easing;
+use gogo_ui::compile;
+use gogo_ui::layout::{FixedAdvance, RectEpx};
+use gogo_ui::page::{NodeId, Page, PageSlot, StrId};
+use gogo_ui::runtime::Runtime;
+use gogo_ui::{Draw, Epx, MotionSetting, MotionSettings, OsMotion, PointEpx};
+
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
+
+/// A compiled page with its runtime, drawn in a 400x800 view as a host
+/// draws it: the shared items that are held or fly go into `above`.
+struct Fx {
+    page: Page,
+    rt: Runtime,
+    rects: Vec<RectEpx>,
+    draws: Vec<Draw>,
+    above: Vec<Draw>,
+}
+
+impl Fx {
+    fn new(src: &str) -> Fx {
+        let c = compile(src, &|_| None);
+        assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+        let page = c.page;
+        let rt = Runtime::new(&page);
+        let mut fx = Fx { page, rt, rects: Vec::new(), draws: Vec::new(), above: Vec::new() };
+        fx.frame();
+        fx
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        self.page.find(name).unwrap_or_else(|| panic!("no node named {name}"))
+    }
+
+    fn label(&self, name: &str) -> StrId {
+        self.page.intern_lookup(name)
+    }
+
+    fn frame(&mut self) {
+        let top: Option<NodeId> = self.rt.page_shared_lifted().first().copied();
+        if top.is_none() {
+            self.above.clear();
+        }
+        self.rt.frame_retained(&mut self.page, VIEW, &FixedAdvance, &mut self.rects, &mut self.draws, top.map(|top| (top, &mut self.above)));
+    }
+
+    fn tick(&mut self, dt: f32) {
+        self.rt.tick(&mut self.page, dt);
+        self.frame();
+    }
+
+    fn rect(&self, name: &str) -> RectEpx {
+        self.rects[self.node(name).index()]
+    }
+
+    /// The plates in `draws`, each as (x, y, w, h, alpha of its color).
+    fn plates(draws: &[Draw]) -> Vec<(f32, f32, f32, f32, u8)> {
+        draws.iter().filter_map(|d| if let Draw::Quad { rect, color, .. } = d { Some((rect.x.0, rect.y.0, rect.w.0, rect.h.0, color.0[3])) } else { None }).collect()
+    }
+}
+
+const FLY: &str = "page_transition come {
+    forward_enter { each page_shared_item { fly duration=0.4, easing=linear } }
+    forward_exit { }
+    back_exit { }
+    back_enter { each page_shared_item { fly duration=0.4, easing=linear } }
+}
+";
+
+/// The page that opens: one large picture.
+fn person_page() -> Fx {
+    Fx::new(&format!("{FLY}View v page_transition=come {{ Panel portrait page_shared_as=photo, background=#FF0000FF, width=200, height=100, halign=right, valign=bottom }}"))
+}
+
+/// The page it opens over: three rows, each with a small picture. Its
+/// exit turns the rows away.
+fn people_page() -> Fx {
+    Fx::new(
+        "page_transition list {
+            forward_enter { }
+            forward_exit { each page_item { rotate.y to=80, duration=0.2
+                and opacity to=0, duration=0.2 } }
+            back_exit { }
+            back_enter { each page_shared_item { fly duration=0.4, easing=linear } }
+        }
+        View v page_transition=list { Column c {
+            Panel anna page_item=true, height=60, width=fill { Panel annaThumb page_shared_as=photo, background=#00FF00FF, width=50, height=50 }
+            Panel boris page_item=true, height=60, width=fill { Panel borisThumb page_shared_as=photo, background=#00FF00FF, width=50, height=50 }
+            Panel vera page_item=true, height=60, width=fill { Panel veraThumb page_shared_as=photo, background=#00FF00FF, width=50, height=50 }
+        } }",
+    )
+}
+
+/// The item of the page that leaves is held where it is, lit, above its
+/// page, while its row turns away. Then both items go the same way: the
+/// one that comes starts at the other's box, as large as fits inside
+/// it, clear, and ends at its own, solid; the one that leaves ends at
+/// that box, clear.
+///
+/// Red when the held item turns and fades with its row, or the two
+/// items do not meet.
+#[test]
+fn a_shared_item_flies_from_one_pages_box_to_the_others() {
+    let (mut people, mut person): (Fx, Fx) = (people_page(), person_page());
+    let (thumb, portrait): (RectEpx, RectEpx) = (people.rect("borisThumb"), person.rect("portrait"));
+    let (boris_thumb, portrait_node): (NodeId, NodeId) = (people.node("borisThumb"), person.node("portrait"));
+    let pressed: PointEpx = people.rect("boris").center();
+
+    // The page that leaves: the pressed row's picture is held.
+    let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+    people.rt.hold_page_shared_items(&people.page, &[people.label("photo")], Some(pressed), &mut held);
+    assert_eq!(held, vec![(people.label("photo"), thumb)], "the picture in the row that was pressed");
+    people.rt.play_page_slot(&people.page, PageSlot::ForwardExit, Some(pressed));
+    people.tick(0.2);
+    people.tick(0.0);
+    assert_eq!(Fx::plates(&people.above), vec![(thumb.x.0, thumb.y.0, 50.0, 50.0, 255)], "held where it is, lit, though its row turned away");
+    assert!(!Fx::plates(&people.draws).iter().any(|plate| plate.0 == thumb.x.0 && plate.1 == thumb.y.0), "and not drawn with its row");
+
+    // The page that comes: its picture starts at the held one's box.
+    assert!(person.rt.page_shared_fly(&person.page, PageSlot::ForwardEnter).is_some());
+    person.rt.set_page_shared_boxes(&[(person.label("photo"), thumb)]);
+    assert!(person.rt.play_page_slot(&person.page, PageSlot::ForwardEnter, None));
+    person.frame();
+    // 200 by 100 inside 50 by 50, shape kept: a quarter, the centers one.
+    let start: &gogo_ui::Motion = &person.rt.motion[portrait_node];
+    assert_eq!((start.translate.x, start.translate.y), (thumb.center().x - portrait.center().x, thumb.center().y - portrait.center().y), "at the other's box");
+    assert_eq!((start.scale, start.opacity), ([0.25, 0.25], 0.0), "as large as fits inside it, clear");
+    assert_eq!(person.rt.page_shared_lifted(), [portrait_node], "above its page");
+    let mut arrivals: Vec<(StrId, RectEpx)> = Vec::new();
+    assert!(person.rt.take_page_shared_arrivals(&mut arrivals));
+    assert_eq!(arrivals, vec![(person.label("photo"), portrait)]);
+    assert!(!person.rt.take_page_shared_arrivals(&mut arrivals), "handed once");
+
+    // The held one flies to where that picture rests.
+    people.rt.fly_page_shared_items_out(&people.page, &[(people.label("photo"), portrait)], 0.4, Easing::LINEAR);
+    people.tick(0.2);
+    person.tick(0.2);
+    let half_way: PointEpx = PointEpx { x: (thumb.center().x + portrait.center().x) / 2.0, y: (thumb.center().y + portrait.center().y) / 2.0 };
+    let (out, into): (&gogo_ui::Motion, &gogo_ui::Motion) = (&people.rt.motion[boris_thumb], &person.rt.motion[portrait_node]);
+    assert!((out.opacity - 0.5).abs() < 1e-4 && (into.opacity - 0.5).abs() < 1e-4, "one fades out as the other fades in");
+    let out_center: PointEpx = PointEpx { x: thumb.center().x + out.translate.x, y: thumb.center().y + out.translate.y };
+    let into_center: PointEpx = PointEpx { x: portrait.center().x + into.translate.x, y: portrait.center().y + into.translate.y };
+    assert!((out_center.x - half_way.x).abs() < Epx(0.01) && (out_center.y - half_way.y).abs() < Epx(0.01), "the one that leaves is half way: {out_center:?}");
+    assert!((into_center.x - half_way.x).abs() < Epx(0.01) && (into_center.y - half_way.y).abs() < Epx(0.01), "so is the one that comes: {into_center:?}");
+    assert!(people.rt.is_page_shared_flight_playing() && person.rt.is_page_slot_playing(&person.page, PageSlot::ForwardEnter));
+    // Half way between a quarter and whole: 125 by 62.5 around that point.
+    assert_eq!(Fx::plates(&person.above).iter().map(|plate| (plate.0, plate.1, plate.2, plate.3)).collect::<Vec<_>>(), vec![(half_way.x.0 - 62.5, half_way.y.0 - 31.25, 125.0, 62.5)], "drawn above its page, where the flight has it");
+
+    people.tick(0.25);
+    person.tick(0.25);
+    people.tick(0.0);
+    person.tick(0.0);
+    assert_eq!((person.rt.motion[portrait_node].opacity, person.rt.motion[portrait_node].scale, person.rt.motion[portrait_node].translate.x), (1.0, [1.0, 1.0], Epx(0.0)), "at rest, solid");
+    assert!(person.rt.page_shared_lifted().is_empty() && person.above.is_empty(), "a box of its page again");
+    // 50 by 50 inside 200 by 100: 100 by 100.
+    assert_eq!((people.rt.motion[boris_thumb].opacity, people.rt.motion[boris_thumb].scale), (0.0, [2.0, 2.0]), "gone into the other's box");
+    assert!(!people.rt.is_page_shared_flight_playing() && people.rt.page_shared_lifted().is_empty());
+}
+
+/// Of several boxes with one label the shared one is the box code
+/// named, else the one in the item pressed, else the one that flew
+/// last, else the only one on screen. With none of these nothing is
+/// held.
+#[test]
+fn which_box_is_the_shared_one() {
+    let mut people: Fx = people_page();
+    let photo: StrId = people.label("photo");
+    let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+    people.rt.hold_page_shared_items(&people.page, &[photo], None, &mut held);
+    assert!(held.is_empty() && people.rt.page_shared_lifted().is_empty(), "three boxes, no press: none");
+
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &mut held);
+    assert_eq!(held, vec![(photo, people.rect("veraThumb"))], "the pressed row's");
+    people.rt.rest_page_slots();
+    assert!(people.rt.page_shared_lifted().is_empty(), "let go when the page is at rest again");
+
+    // On the way back no press says which: the one that flew.
+    people.rt.set_page_shared_boxes(&[(photo, RectEpx::new(20.0, 20.0, 200.0, 100.0))]);
+    assert!(people.rt.play_page_slot(&people.page, PageSlot::BackEnter, None));
+    let mut arrivals: Vec<(StrId, RectEpx)> = Vec::new();
+    assert!(people.rt.take_page_shared_arrivals(&mut arrivals));
+    assert_eq!(arrivals, vec![(photo, people.rect("veraThumb"))], "the box it flew from");
+    people.rt.end_page_slots_now(&mut people.page);
+
+    let anna_thumb: NodeId = people.node("annaThumb");
+    people.rt.set_page_shared_item(anna_thumb);
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("vera").center()), &mut held);
+    assert_eq!(held, vec![(photo, people.rect("annaThumb"))], "the box code named, whatever was pressed");
+
+    let mut person: Fx = person_page();
+    person.rt.hold_page_shared_items(&person.page, &[person.label("photo")], None, &mut held);
+    assert_eq!(held.len(), 1, "the only one on screen");
+}
+
+/// A held item with no box to fly to is let go, and a page whose slot
+/// has no flight, or no box of the label, starts none. With page
+/// transitions off no slot says that items fly.
+#[test]
+fn no_pair_no_flight() {
+    let mut people: Fx = people_page();
+    let photo: StrId = people.label("photo");
+    let mut held: Vec<(StrId, RectEpx)> = Vec::new();
+    people.rt.hold_page_shared_items(&people.page, &[photo], Some(people.rect("anna").center()), &mut held);
+    people.rt.fly_page_shared_items_out(&people.page, &[], 0.4, Easing::LINEAR);
+    assert!(people.rt.page_shared_lifted().is_empty() && !people.rt.is_page_shared_flight_playing(), "let go");
+
+    // `forward_enter` of this page has no flight.
+    people.rt.set_page_shared_boxes(&[(photo, RectEpx::new(0.0, 0.0, 10.0, 10.0))]);
+    people.rt.play_page_slot(&people.page, PageSlot::ForwardExit, None);
+    let mut arrivals: Vec<(StrId, RectEpx)> = vec![(photo, RectEpx::ZERO)];
+    assert!(people.rt.take_page_shared_arrivals(&mut arrivals) && arrivals.is_empty(), "the slot looked, and nothing flies");
+
+    let mut person: Fx = person_page();
+    person.rt.set_motion(&person.page, MotionSettings { page_transitions: MotionSetting::Off, other_anims: MotionSetting::On }, OsMotion::Full);
+    assert!(person.rt.page_shared_fly(&person.page, PageSlot::ForwardEnter).is_none());
+}

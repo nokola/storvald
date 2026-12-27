@@ -1,9 +1,22 @@
-A label for a box that the next page shows too, such as a person's photo in a list and on the person's page. Both pages write the same label.
+A label for a box that the next page shows too, such as a person's photo in a list and on the person's page. Both pages write the same label. With `each page_shared_item { fly }` in an enter slot of the page that comes, the box flies from its place on the page that leaves to its place there.
 
 ```gogo
-View page {
+page_transition person {
+    forward_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=person {
     Panel photo 48x48, background=#5B8CFF, page_shared_as=person_photo
 }
 ```
 
-Not built yet: the label is taken and does nothing. The box will fly from its place on one page to its place on the other.
+- The box that comes starts at the other one's place, as large as fits inside it, and fades in. The other one flies the same way and fades out.
+- While its page leaves, the other box stays lit where it is, above both pages.
+- Of several boxes with one label (each row of a list) the one in the item that was pressed flies, or the only one on screen. Code names another with `host.ui.set_page_shared_item(node)`.
+- At Back the box flies to the box it came from: write the `each page_shared_item` line in `back_enter` of the page under.
+- No box of the label on screen: nothing flies.

@@ -305,6 +305,10 @@ pub const NO_STR: StrId = StrId(0);
 /// off (`anim::MotionSettings`). No string of a page has this id: do not
 /// look it up.
 pub(crate) const PAGE_FADE_ANIM: StrId = StrId(u32::MAX);
+/// Name of the flight a held shared item leaves its page by
+/// (`Runtime::fly_page_shared_items_out`). No string of a page has this
+/// id: do not look it up.
+pub(crate) const PAGE_FLIGHT_ANIM: StrId = StrId(u32::MAX - 1);
 /// No translation key: the text is a literal, shown as written.
 pub const NO_KEY: KeyId = KeyId(u32::MAX);
 /// No image: an Image whose `source=""` — drawn as nothing.
@@ -2923,6 +2927,24 @@ impl std::fmt::Debug for ItemOrder {
             ItemOrder::Random => "Random",
         };
         write!(f, "ItemOrder::{variant}")
+    }
+}
+
+impl Page {
+    /// Each `page_shared_as=` label a box of this page carries, once,
+    /// into `labels`.
+    ///
+    /// Needed by host that pairs two pages: the labels both carry are
+    /// the items that may fly from one to the other.
+    pub fn page_shared_labels(&self, labels: &mut Vec<StrId>) {
+        labels.clear();
+        for node in self.node_ids() {
+            if let Some(Value::VIdent(label)) = self.prop(node, PropKey::PageSharedAs)
+                && !labels.contains(&label)
+            {
+                labels.push(label);
+            }
+        }
     }
 }
 

@@ -4365,15 +4365,28 @@ View page page_transition=rows {
 Only the items on screen move. A page with no `page_item` is one item: its `View`. An item inside another does not build.
 
 <!-- property page_shared_as, step page_shared_as -->
-A label for a box that the next page shows too, such as a person's photo in a list and on the person's page. Both pages write the same label.
+A label for a box that the next page shows too, such as a person's photo in a list and on the person's page. Both pages write the same label. With `each page_shared_item { fly }` in an enter slot of the page that comes, the box flies from its place on the page that leaves to its place there.
 
 ```gogo
-View page {
+page_transition person {
+    forward_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=person {
     Panel photo 48x48, background=#5B8CFF, page_shared_as=person_photo
 }
 ```
 
-Not built yet: the label is taken and does nothing. The box will fly from its place on one page to its place on the other.
+- The box that comes starts at the other one's place, as large as fits inside it, and fades in. The other one flies the same way and fades out.
+- While its page leaves, the other box stays lit where it is, above both pages.
+- Of several boxes with one label (each row of a list) the one in the item that was pressed flies, or the only one on screen. Code names another with `host.ui.set_page_shared_item(node)`.
+- At Back the box flies to the box it came from: write the `each page_shared_item` line in `back_enter` of the page under.
+- No box of the label on screen: nothing flies.
 
 <!-- property pivot, step pivot -->
 The point of a box that stays in place while `scale=` and `rotate=` change it: `0x0` is its top left corner, `1x1` its bottom right, `0.5x0.5` its middle, which it is when not written.
@@ -6829,9 +6842,10 @@ View listPage page_transition=rows, background=#17181C {
   in any order. A `page_item` inside another does not build.
 
 <!-- question How do I turn a page in and out, as on Windows Phone? -->
-Six such transitions are written out in
+Seven such transitions are written out in
 [`examples/tour/ui/turnstile.gogo`](https://github.com/nokola/storvald/blob/main/examples/tour/ui/turnstile.gogo):
-`turnstile`, `feather`, `ripple`, `swivel`, `tiles` and `flap`.
+`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles` and
+`flap`.
 
 1. Copy the file into your project's `ui` folder.
 2. In a page's file write `uses "turnstile.gogo"`, and
@@ -6897,6 +6911,69 @@ View peoplePage page_transition=feather, background=#17181C {
   unmarked, or move the whole page with `translate` and `opacity`.
 - The first transition of a program that turns a row under a list's
   edge compiles a shader: that frame takes longer.
+
+<!-- question How do I make the pressed item fly to the next page? -->
+A row's photo grows into the photo of the page it opens; a name in a
+list becomes that page's title. Both boxes say `page_shared_as=` with
+the same label, and the page that comes says that such boxes fly:
+
+```gogo
+page_transition person {
+    forward_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+// The person's page: its large photo carries the label.
+View personPage page_transition=person {
+    Panel portrait 240x240, background=#5B8CFF, page_shared_as=person_photo
+}
+```
+
+```gogo
+page_transition people {
+    forward_enter { }
+    forward_exit { }
+    back_exit { }
+    // At Back the photo flies down into the row it came from.
+    back_enter {
+        each page_shared_item { fly duration=0.5, easing=expo_out }
+    }
+}
+
+// The list: each row's small photo carries the same label.
+View peoplePage page_transition=people {
+    Column {
+        Panel anna page_item=true, width=fill, height=64 {
+            Panel annaPhoto 48x48, background=#5B8CFF, page_shared_as=person_photo
+        }
+        Panel boris page_item=true, width=fill, height=64 {
+            Panel borisPhoto 48x48, background=#5B8CFF, page_shared_as=person_photo
+        }
+    }
+}
+```
+
+- The box that comes starts where the other one is, as large as fits
+  inside it, and fades in as it grows into its own place. The other one
+  flies the same way and fades out. Two same pictures read as one that
+  grows.
+- **Which row's box flies:** the one in the item that was pressed. A
+  page opened with no press (by code, by a key) names it before
+  `host.nav.go(…)`: `host.ui.set_page_shared_item(NAMES.boris_photo)`.
+  With neither, a label that several boxes on screen carry flies none.
+- While its page leaves, the pressed row's box stays lit where it is,
+  above both pages; its row may turn away under it.
+- A slot may hold both lines: `each page_shared_item { … }`, then
+  `and each page_item { … }` for the boxes that come one after
+  another. `continuum` in the tour's `turnstile.gogo` does.
+- The boxes are matched by their own rectangles: give a `Label` that
+  flies `width=hug`, or it counts as wide as its row.
+- Nothing flies with page transitions off, or when the page that
+  leaves shows no box of the label.
 
 <!-- question How do I let a person turn motion off? -->
 Some people get sick from motion on a screen. The program has two

@@ -540,7 +540,7 @@ pub fn draw(page: &Page, f: Frame<'_>) -> Vec<Draw> {
     if page.nodes.is_empty() {
         return out;
     }
-    walk(page, f.look(), f.rects(), NodeId::new(0), 1.0, None, &mut out, None, Xform::IDENTITY);
+    walk(page, f.look(), f.rects(), NodeId::new(0), 1.0, &[], &mut out, None, Xform::IDENTITY);
     out
 }
 
@@ -565,8 +565,17 @@ pub fn draw_subtree(page: &Page, f: Frame<'_>, root: NodeId) -> Vec<Draw> {
 /// `above_children` split, allocation-free once warm.
 pub fn draw_subtree_into(page: &Page, f: Frame<'_>, root: NodeId, out: &mut Vec<Draw>) {
     out.clear();
+    draw_subtree_onto(page, f, root, out);
+}
+
+/// `draw_subtree_into` that keeps what `out` holds and adds to it.
+///
+/// Needed when several nodes of a page are drawn above the rest of it:
+/// the shared items of two pages that fly, beside a page's own
+/// `above_children`.
+pub fn draw_subtree_onto(page: &Page, f: Frame<'_>, root: NodeId, out: &mut Vec<Draw>) {
     if f.rects().len() > root.index() {
-        walk(page, f.look(), f.rects(), root, 1.0, None, out, None, Xform::IDENTITY);
+        walk(page, f.look(), f.rects(), root, 1.0, &[], out, None, Xform::IDENTITY);
     }
 }
 
@@ -588,11 +597,17 @@ pub fn draw_except(page: &Page, f: Frame<'_>, skip: NodeId) -> Vec<Draw> {
 /// `draw_except` into a kept buffer (cleared first) — the frame road's
 /// `above_children` split, allocation-free once warm.
 pub fn draw_except_into(page: &Page, f: Frame<'_>, skip: NodeId, out: &mut Vec<Draw>) {
+    draw_without_into(page, f, &[skip], out);
+}
+
+/// `draw_except_into` without several subtrees: `skip` names the root
+/// of each.
+pub fn draw_without_into(page: &Page, f: Frame<'_>, skip: &[NodeId], out: &mut Vec<Draw>) {
     out.clear();
     if page.nodes.is_empty() {
         return;
     }
-    walk(page, f.look(), f.rects(), NodeId::new(0), 1.0, Some(skip), out, None, Xform::IDENTITY);
+    walk(page, f.look(), f.rects(), NodeId::new(0), 1.0, skip, out, None, Xform::IDENTITY);
 }
 
 /// No dash mask: the stroke shows along its whole sweep.
@@ -1149,7 +1164,7 @@ impl Patch<'_> {
 /// and scale did to every rect under them (`Xform`) — a run under a
 /// non-identity one is never copied: it was made from other rects.
 #[allow(clippy::too_many_arguments)]
-fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32, skip: Option<NodeId>, out: &mut Vec<Draw>, mut patch: Option<&mut Patch<'_>>, xf: Xform) {
+fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32, skip: &[NodeId], out: &mut Vec<Draw>, mut patch: Option<&mut Patch<'_>>, xf: Xform) {
     let start: usize = out.len();
     let under_motion: bool = !xf.is_identity();
     if let Some(p) = patch.as_deref_mut() {
@@ -1165,7 +1180,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         p.ctx[id.index()] = (opacity, under_motion, p.frame);
         p.clip[id.index()] = false;
     }
-    if skip == Some(id) || res.gone(page, id) || res.hidden(page, id) {
+    if skip.contains(&id) || res.gone(page, id) || res.hidden(page, id) {
         return;
     }
     let node = &page.nodes[id];
@@ -1951,7 +1966,7 @@ fn moved(r: RectEpx, m: &crate::anim::Motion, pivot: (f32, f32)) -> RectEpx {
 /// `rotate` sits in the node's box. Unset = the center. The compiler
 /// fenced the value to a full 0..1 pair (G2005), so anything else here
 /// is simply "unset".
-fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) {
+pub(crate) fn pivot_frac(page: &Page, res: &Resolved, id: NodeId) -> (f32, f32) {
     match res.prop(page, id, PropKey::Pivot) {
         Some(Value::VPair(x, y)) => (x, y),
         _ => (0.5, 0.5),
@@ -3210,7 +3225,7 @@ impl DrawCache {
             copied: 0,
         };
         if n > 0 {
-            walk(page, res, rects, NodeId::new(0), 1.0, None, &mut next, Some(&mut patch), Xform::IDENTITY);
+            walk(page, res, rects, NodeId::new(0), 1.0, &[], &mut next, Some(&mut patch), Xform::IDENTITY);
         }
         let Patch { span, ctx, clip, stack, copied, .. } = patch;
         self.stats = DrawStats { full: everything, emitted: (next.len() - copied) as u32, dirty: n as u32, compared: n as u32 };

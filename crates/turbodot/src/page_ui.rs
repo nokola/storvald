@@ -84,6 +84,18 @@ impl PageUi {
         self.runtime.set_page_transition(transition);
     }
 
+    /// Names `node` as the page's shared item: of the boxes that carry
+    /// its `page_shared_as=` label, this one flies to the next page, and
+    /// back from it.
+    ///
+    /// Needed where the page knows more than a press says: a row chosen
+    /// with a key, a page opened by code for one of many rows. Call it
+    /// before `nav.go`. With no call the box in the item that was
+    /// pressed flies, or the only one on screen.
+    pub fn set_page_shared_item(&mut self, node: impl NodeName) {
+        self.runtime.set_page_shared_item(node);
+    }
+
     /// Writes text `node` shows. Same text written again changes nothing.
     pub fn set_text(&mut self, node: NodeId, text: &str) {
         self.runtime.set_text(&mut self.page, node, text);

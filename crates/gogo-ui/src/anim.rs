@@ -644,6 +644,16 @@ pub enum OsMotion {
 /// Seconds a page takes to fade in or out while page transitions are off.
 pub const PAGE_FADE_SECONDS: f32 = 0.15;
 
+/// One channel of one node on its way to a value (`Player::of_moves`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelMove {
+    pub node: NodeId,
+    pub channel: Channel,
+    /// `None`: from what the channel shows when the play starts.
+    pub from: Option<f32>,
+    pub to: f32,
+}
+
 /// What a finished player does (`on:hide=play(x)` hides on finish).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finish {
@@ -875,6 +885,19 @@ impl Player {
     /// `layer`, `live`, `held`, `finish`, `lists_of`: as `new`.
     #[allow(clippy::too_many_arguments)]
     pub fn fade(anim: StrId, node: NodeId, from: Option<f32>, to: f32, seconds: f32, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, lists_of: Option<Player>) -> Player {
+        Player::of_moves(anim, &[ChannelMove { node, channel: Channel::Opacity, from, to }], 0.0, seconds, Easing::LINEAR, layer, live, held, finish, lists_of)
+    }
+
+    /// A player named `anim` that plays `moves`, all of them from
+    /// `starts_after` seconds on, for `seconds`, along `easing`.
+    ///
+    /// Needed for motion no file writes, which is known when it starts:
+    /// a page's fade, the flight of a shared item from one page's box to
+    /// another's.
+    ///
+    /// `layer`, `live`, `held`, `finish`, `lists_of`: as `new`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of_moves(anim: StrId, moves: &[ChannelMove], starts_after: f32, seconds: f32, easing: Easing, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, lists_of: Option<Player>) -> Player {
         let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
             Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -883,14 +906,17 @@ impl Player {
         ptracks.clear();
         owns.clear();
         owns_props.clear();
-        let channel: Channel = Channel::Opacity;
-        let shown: f32 = live.get(node.index()).map_or(Motion::IDENTITY.get(channel), |motion| motion.get(channel));
-        let start: f32 = from.unwrap_or(shown);
-        layer[node].set(channel, start);
-        let is_base_held: bool = held.iter().any(|h| h.0 == node && h.1 == channel);
-        tracks.push(Track { node, channel, from: Some(start), to, start: 0.0, duration: seconds, easing: Easing::LINEAR, autoreverse: false, base: shown, base_held: is_base_held, lead_in_from: Some(start), pending_percent: None });
-        owns.push((node, channel));
-        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total: seconds, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
+        for &ChannelMove { node, channel, from, to } in moves {
+            let shown: f32 = live.get(node.index()).map_or(Motion::IDENTITY.get(channel), |motion| motion.get(channel));
+            let start: f32 = from.unwrap_or(shown);
+            layer[node].set(channel, start);
+            let is_base_held: bool = held.iter().any(|h| h.0 == node && h.1 == channel);
+            tracks.push(Track { node, channel, from: Some(start), to, start: starts_after, duration: seconds, easing, autoreverse: false, base: shown, base_held: is_base_held, lead_in_from: Some(start), pending_percent: None });
+            if !owns.contains(&(node, channel)) {
+                owns.push((node, channel));
+            }
+        }
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total: starts_after + seconds, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false, is_stopped_for_less_motion: false }
     }
 
     /// True for a player with no end of its own: `repeat=forever`, or a

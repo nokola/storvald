@@ -10,13 +10,18 @@ What changed in Storvald for the people who use it, newest first.
   by itself, one after another (`order=`, `stagger_by=`, `stagger_max_total=`).
   `wait_for_completion=true` on an exit holds the other page back until the exit ends.
   `rotate.y` and `rotate.x` turn a box in 3D, in a slot and in any anim, and `pivot_page=0x0.5`
-  hinges a page's items on its left edge, as a Windows Phone page turns. Six such transitions
-  are written out in `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `ripple`,
-  `swivel`, `tiles`, `flap`. The tour's "Transitions" page shows them.
+  hinges a page's items on its left edge, as a Windows Phone page turns. Seven such transitions
+  are written out in `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`,
+  `ripple`, `swivel`, `tiles`, `flap`. The tour's "Transitions" page shows them.
   **Breaking:** `on:uncover` is gone, and a root's `on:show` and `on:hide` no longer play when
   TurboDot opens and closes its page; `swing` in an anim is `rotate.y` now, with `pivot=0x0.5`
   on the box. Move them into the slots: the cookbook's "How do I slide
   a page in and out?" has the new `sliding_page.gogo`.
+- **A box flies from one page to the next.** `page_shared_as=person_photo` on a box of each page,
+  and `each page_shared_item { fly duration=0.5 }` in an enter slot of the page that comes: the
+  pressed row's photo grows into the next page's photo, and flies back at Back. `continuum` in
+  `examples/tour/ui/turnstile.gogo` shows it. The cookbook's "How do I make the pressed item fly
+  to the next page?" has the lines.
 - **A person can turn motion off.** `host.nav.set_motion_settings(…)` takes two settings, one for
   page transitions and one for every other anim, each `On`, `Off` or `OsPreferred` (plays unless
   the person asked Windows or Android for less motion). With page transitions off a page fades in
