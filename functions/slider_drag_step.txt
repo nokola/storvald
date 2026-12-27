@@ -1,13 +1,13 @@
-# `slider_drag_step` at commit f0f0b310d653100b9a3a9eefe307575261200e3a: instructions by function, 61694 in all.
+# `slider_drag_step` at commit d4633719d862c6040becd4f3537901a169773415: instructions by function, 61685 in all.
 # A function's own code only: what it calls is counted at the called function.
-14163 gogo_ui::draw::walk'2
+14162 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3351 __memcpy_avx_unaligned_erms
-2424 gogo_ui::runtime::resolve_into
+2419 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1100 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
@@ -17,12 +17,12 @@
 466 gogo_ui::runtime::settle_seats
 394 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
-332 <gogo_ui::input::Input>::touch_press
+328 <gogo_ui::input::Input>::touch_press
 311 <gogo_ui::runtime::Resolved>::follow
 309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 240 <gogo_ui::runtime::Resolved>::snap_slider
-234 <gogo_ui::runtime::Runtime>::frame_retained
+226 <gogo_ui::runtime::Runtime>::frame_retained
 223 __memcmp_avx2_movbe
 211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
@@ -37,12 +37,12 @@
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 158 gogo_ui::runtime::shown_for_key
-157 <gogo_ui::input::Input>::touch
 153 <gogo_ui::layout::LayoutCache>::run
+152 <gogo_ui::input::Input>::touch
 147 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
+141 gogo_ui::runtime::compose_anim
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
-134 gogo_ui::runtime::compose_anim
 131 <turbodot::program::Program<storvald_perf::AppState>>::hand_events
 128 gogo_ui::layout::mark_differing
 122 <gogo_ui::runtime::Runtime>::resolve_retained
@@ -53,7 +53,7 @@
 105 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
 103 gogo_ui::runtime::ladder_motion_and_seat
-97 <gogo_ui::runtime::Runtime>::write_prop_by_id
+98 <gogo_ui::runtime::Runtime>::write_prop_by_id
 96 gogo_ui::draw::push_shown
 95 <gogo_ui::runtime::Runtime>::root_pose
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
@@ -67,8 +67,8 @@
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
 71 <gogo_ui::input::Input>::push_event
+69 <gogo_ui::runtime::Runtime>::compose_motion
 69 <turbodot::pages::PageStack>::next_autorepeats
-67 <gogo_ui::runtime::Runtime>::compose_motion
 66 <turbodot::pages::PageStack>::one_and_other_slots
 64 <gogo_ui::runtime::Runtime>::is_moving
 62 <turbodot::pages::PageStack>::next_settled_arrangements
@@ -93,8 +93,8 @@
 34 gogo_ui::zoom::settle
 32 <gogo_ui::runtime::Resolved>::num_by_id
 32 gogo_ui::input::value_of
+29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
-25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 core::iter::traits::iterator::Iterator::any::check::<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}
 24 gogo_ui::layout::sym_diff_nodes
