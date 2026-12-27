@@ -91,6 +91,9 @@ sub-line.
 | PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:red'>TODO</span> designed 2026-12-27 (`order_on_back=reversed`), not ruled on |
 | PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
 | PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
+| PT50 | `expo_out` is gentler than `cubic_out`: gogo's `expo` is WPF's, with exponent 2; the demo's, CSS's and Godot's is about exponent 7 | <span style='color:red'>TODO</span> looked into 2026-12-27, proposed (default 7), not ruled on |
+| PT51 | A page names one font file for each weight; there is no family with weights and no `font_weight=` | <span style='color:red'>TODO</span> designed 2026-12-27, not ruled on |
+| PT52 | A `draw=gpu` Surface that fades gets a texture, a pass and a picture each frame also when its code draws nothing | <span style='color:red'>TODO</span> designed 2026-12-27 (the texture and pass made when the code first asks), not ruled on |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -1903,6 +1906,137 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     (`Resolved::letter_spacing`). The counts of that commit are in
     PT26's entry: about a fifth of a percent is left on that draw
     list.
+
+- <span style='color:red'>TODO</span> **PT50: `expo` is WPF's curve, not the demo's.**
+  `crates/gogo-ui/src/anim.rs` (`Curve::Expo`):
+  `(e^(a t) - 1) / (e^a - 1)` with `a = 2` when `exponent=` is not
+  written, as WPF's `ExponentialEase`. The demo's "exponential out" is
+  `cubic-bezier(0.16, 1, 0.3, 1)`, which is the curve `1 - 2^(-10 t)`
+  that CSS easing lists, Godot and Flutter call expo. That is
+  `exponent=7` here (6.93 to be exact; 7 is within 0.015 of the
+  bezier everywhere).
+  USER SEES: `easing=expo_out` is the gentlest "out" gogo has. A tenth
+  of the time in, it is 21 % of the way (`cubic_out` 27 %, the demo
+  49 %); halfway in time 73 % (`cubic_out` 88 %, the demo 97 %). A
+  page that turns in with it has no snap.
+  - 2026-12-27 (the user): "Investigate what changes if we switch expo
+    in out, I kind of prefer html".
+  - What changes with 7 as the value when `exponent=` is not written:
+    - gogo: one line in `anim.rs`, one value in
+      `crates/gogo-ui/tests/godot_anim.rs`, the sentence about WPF's
+      values in the spec and on the `easing` card.
+    - Every anim, `transition` and `fly` that says `expo_*` with no
+      `exponent=` gets sharper. In this repository: one test page
+      (`whats_new.gogo`) and the examples on the cards and in the
+      cookbook, which were written to feel like the demo.
+    - `turnstile.gogo` can say `expo_out` and `expo_in` on its 24
+      lines that carry the demo's two beziers.
+    - FanRust says `expo_*` on 5 lines in 3 files, with timings taken
+      from WPF. Each gets `exponent=2` and looks as it does today.
+    - The other curves keep WPF's values. `back` differs from CSS's
+      too (amplitude 1 against 1.70).
+  - PROPOSED (Claude): 7. The name then means what it means
+    elsewhere; WPF's is one written word away (`exponent=2`).
+  Check: `expo_out` at half its time is 0.971.
+  DESIGN, confidence high.
+
+- <span style='color:red'>TODO</span> **PT51: a font family with weights.**
+  `font=` names one file. The lab's look writes
+  `font="res://../../assets/Fonts/Roboto Light.ttf"` in seven styles
+  and `Roboto Medium.ttf` in two. `bold=true` takes a variable file's
+  own bold, or draws the regular letters thicker
+  (`crates/gogo-text/src/parley_parts.rs`, `own_bold_weight`); nothing
+  picks a lighter weight, or another file of the same family.
+  USER SEES: a page cannot say "this family, light". It repeats a
+  file's path per weight, and a `**bold**` word in a text set in
+  Roboto Regular is drawn thicker though `Roboto Bold.ttf` is there.
+  - 2026-12-27 (the user): "Implement font family with weights, i
+    assume font_weight will replace bold=true".
+  - PROPOSED (Claude), not ruled on:
+    - A family is declared once, each weight a file:
+
+      ```
+      font_family Roboto {
+          light = "res://assets/Fonts/Roboto Light.ttf"
+          regular = "res://assets/Fonts/Roboto Regular.ttf"
+          medium = "res://assets/Fonts/Roboto Medium.ttf"
+          bold = "res://assets/Fonts/Roboto Bold.ttf"
+      }
+      theme { font = Roboto }
+      Label text="settings", font_weight=light
+      ```
+
+      A file that says `uses` of the file with the block has the
+      family. `font=` takes a family's name or, as today, one file.
+    - `font_weight=` on what takes `font=` (a Label, a `Run`, a style,
+      `theme`, a `when`): one of `thin`, `extra_light`, `light`,
+      `regular`, `medium`, `semibold`, `bold`, `extra_bold`, `black`
+      (100 to 900), or a number from 1 to 1000 for a variable file.
+    - Which letters: the family's file with that weight; else the
+      nearest one, as CSS picks it (a lighter one first for 400 and
+      under, a heavier first above). For one variable file, its axis.
+      Asked 600 or more where the nearest is under 600: that file,
+      drawn thicker, as `bold=true` does today.
+    - `bold=true` is deleted: `font_weight=bold`. An old `bold=` is
+      an error that says so. `italic=true` stays. `**bold**` in a
+      Markdown text is `font_weight=bold` of the Label's family.
+    - A box a `when` turns to another weight keeps the room of its
+      text in each weight its `when`s can show, as it does for bold
+      today.
+    - Rust: `FontWeight(u16)` with the nine names as consts;
+      `FontKey::styled(is_bold, is_italic)` becomes
+      `FontKey::styled(FontWeight, is_italic)`; a host adds a family
+      with `TextEngine::add_family_face(family, weight, bytes)`.
+    - Not in it: an italic file of a family (italic stays the file's
+      own slant axis, or skewed), widths (`condensed`).
+  - Forks for the user: (1) the block against a variable file only,
+    or files found by their own family name (nothing written, and
+    which file is used is not visible in the page); (2) names and
+    numbers, names only, or numbers only; (3) `bold=true` deleted or
+    kept as a second way to say `font_weight=bold`.
+  Check: a Label in a family with a light file measures and draws as
+  the same Label with that file as its `font=`.
+  DESIGN, confidence medium.
+
+- <span style='color:red'>TODO</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
+  `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
+  picture when the Surface is faded, turned or darkened
+  (`surface_picture`: a color texture and a depth texture of the
+  Surface's size); `render_surface_pictures` begins a pass that clears
+  both and calls the code; `render_with` draws the texture over the
+  Surface's place, blended. The code is asked last, so a Surface whose
+  code returns at once has paid for all three.
+  USER SEES: nothing on screen. On a phone, for a Surface as large as
+  the window: two textures of the window's size made in the first
+  frame of each fade (4 ms more in that frame's prepare, and once a
+  frame with 22 ms in `present submit`; FanRust D364), then each frame
+  of the fade one more pass that clears them and one more blended
+  layer over the whole window.
+  - 2026-12-27 (the user): "if client has to remember to hide stuff
+    for perf, looks like a bug".
+  - PROPOSED (Claude), not ruled on:
+    - (A) The code asks for the pass. Its function gets a
+      `SurfaceTarget` in place of a begun pass, and calls
+      `target.pass()` when it has something to draw. gogo makes the
+      texture and begins the pass at that call; a function that
+      returns without it costs nothing, and its picture is left out
+      of the frame. On a Surface that is not faded `target.pass()` is
+      the screen's pass, as today. One change in each program that
+      draws a Surface: `pass.…` becomes `target.pass().…`.
+    - (B) gogo asks first: a function `draws_surface(surface) -> bool`
+      that a program may write, true when not written. A second place
+      that has to agree with the drawing code.
+    - (C) The page hides the Surface (`visibility=gone`) while it is
+      empty. No engine change; each program has to think of it.
+    - (D) Beside any of them: keep a Surface's textures until its page
+      closes, so the second fade of a page makes none. About 16 MB
+      held for a window-size Surface on a phone.
+    - Claude's pick: (A). Not drawing is the signal; nothing to
+      remember.
+  Check: a faded Surface whose code does not ask for the pass makes
+  no texture (`debug_surface_picture_count` is 0) and the frame looks
+  as it does with no Surface.
+  DESIGN, confidence medium.
 
 ## The lab against the demo (2026-12-27)
 
