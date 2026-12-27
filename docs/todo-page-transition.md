@@ -68,7 +68,7 @@ sub-line.
 | PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:lightgreen'>DONE</span> 2026-12-27: the user deleted the file |
 | PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:lightgreen'>DONE</span> 2026-12-27: go to the block, and its names offered; the editor renames no name of any kind |
 | PT25 | A cached page opened again while it slides out is taken back as it is: no `left`, no new page | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
-| PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed |
+| PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed, then up 1.2 % at `ab2d133` |
 | PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:lightgreen'>DONE</span> 2026-12-27: `pivot_item=`, `every_other_item=mirrored` |
 | PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
@@ -89,7 +89,7 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`6f285b6`, FanRust D361) and writes none of the new words: on a phone a
+(`ab2d133`, FanRust D362) and writes none of the new words: on a phone a
 start and a slide cost what they did. No turn, no fade and no flight was
 seen on a phone. On a PC the tour's lab was looked at as pictures
 (`target/pictures/lab_*.png`), not in a window: the other checks read
@@ -842,6 +842,23 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - 2026-12-27, at `6f285b6` against `9ddcf52` (PT38): no count moved
     by more than 0.1 %, and the job passed. On the phone a start and a
     slide cost what they did (FanRust D361).
+  - 2026-12-27, at `ab2d133` against `6f285b6` (PT37, PT41): the job is
+    red. Up: `slide_frame` +1.24 % (2972 to 3009 instructions),
+    `still_frame` +1.16 % (2421 to 2449), `leave_and_come_back`
+    +0.84 %, `slider_drag_step` +0.19 %, `open_controls_page` +0.14 %;
+    down: `dock_drag_step` -0.59 %, `open_code_page` -0.57 %,
+    `many_carets_down` -0.20 %, `compile_controls_page` -0.12 %. The
+    cause, from `functions/` on `perf-data`: all of a frame's rise is
+    in `Runtime::tick` (+28 in a still frame, +37 in a frame of a
+    slide), the two clocks of `MotionSetting::AtSpeed`: each tick
+    reads two speeds and makes two products, and each player picks
+    its clock. For the perf pass: keep the two speeds as numbers when
+    the settings are set. In `leave_and_come_back`, `Page::prop_by_id`
+    +139 too: while a slot plays, the resolve looks up the page's
+    transition twice, once for the hinge and once for the field of
+    view; once is enough. On the phone a start and a slide cost what
+    they did (FanRust D362). GitHub ran no macOS job at this commit:
+    it had no macOS runner free.
 - <span style='color:lightgreen'>DONE</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one
