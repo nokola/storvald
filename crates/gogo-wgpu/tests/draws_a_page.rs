@@ -998,7 +998,7 @@ fn sliding_square() -> Vec<u8> {
         keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 0.0)] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(30.0, 0.0)] }]),
     };
     let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: [0.0, 0.0] };
-    Outlines { size: [40.0, 20.0], commands: vec![Command::Part(PartId(0)), Command::Fill(square), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] } }.to_bytes()
+    Outlines { size: [40.0, 20.0], commands: vec![Command::Part(PartId(0)), Command::Fill(square), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] }, accessibility_name: None }.to_bytes()
 }
 
 /// What a page gives a part of an Image's picture (`part.<id>.<word>`)

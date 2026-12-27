@@ -97,6 +97,7 @@ fn spinner(has_moving_dashes: bool) -> Vec<u8> {
             Command::End,
         ],
         motion: Motion { parts: vec![part([24.0, 24.0]), part([14.0, 24.0])], tracks: if has_moving_dashes { vec![turn, fade, dash] } else { vec![turn, fade] } },
+        accessibility_name: None,
     }
     .to_bytes()
 }

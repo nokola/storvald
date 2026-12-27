@@ -1977,6 +1977,33 @@ fn a_previews_svg_is_imported_and_a_refused_one_says_why() {
 /// A page whose anim plays the motion in its Image's SVG, and that SVG:
 /// a square that slides to the right, for as long as it is played.
 const PLAYS_AN_SVG: &str = "anim slide for=dot\nView menu background=#000000 {\n    Label hello text=\"Icon\"\n    Image dot source=\"res://art/dot.svg\", width=64, height=64, on:show=play(slide)\n}\n";
+/// An Image whose SVG says what it shows (`aria-label`) is told to a
+/// screen reader by those words, in a page that reads its pictures
+/// while it runs: a `.gogo` file's preview. Saved with other words, the
+/// Image has the new ones.
+///
+/// Red when the words of a picture's file never reach the page that
+/// shows it, or when the page keeps the words of the file as it was.
+#[test]
+fn a_previews_image_is_named_by_its_svgs_aria_label() {
+    let folder: PathBuf = project("preview_svg_name");
+    std::fs::create_dir_all(folder.join("art")).expect("the folder can be made");
+    let labeled: String = RED_SQUARE_SVG.replace("<svg ", "<svg aria-label=\"A red square\" ");
+    std::fs::write(folder.join("art/dot.svg"), &labeled).expect("written");
+    std::fs::create_dir_all(folder.join("ui")).expect("the folder can be made");
+    std::fs::write(folder.join("ui/menu.gogo"), SHOWS_AN_SVG).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    open(&mut program, "ui/menu.gogo");
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.access_outline().contains("Image \"A red square\""), "{}", program.access_outline());
+    std::fs::write(folder.join("art/dot.svg"), labeled.replace("A red square", "A stop sign")).expect("written");
+    assert!(program.files_changed(&[folder.join("art/dot.svg")]));
+    assert_eq!(previewed(&mut program, "ui/menu.gogo", "hello"), (None, Some("Icon".to_string())));
+    frame(&mut program, 1.0 / 60.0);
+    assert!(program.access_outline().contains("Image \"A stop sign\"") && !program.access_outline().contains("A red square"), "{}", program.access_outline());
+}
+
 const SLIDING_SQUARE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><style>@keyframes go{to{transform:translateX(8px)}}</style><rect width="8" height="8" fill="#FA1414" style="animation:go 2s linear infinite alternate"/></svg>"##;
 
 /// A `.gogo` file's preview plays the motion in an SVG its page plays,

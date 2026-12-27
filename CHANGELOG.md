@@ -16,6 +16,8 @@ What changed in Storvald for the people who use it, newest first.
   `part.core.opacity=0.5` on the `Image`, `spark.part.rays.rotate` in an anim.
   The words are `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x` and `translate.y`.
   The build warns of an `id` the file does not have.
+- **An SVG's `aria-label`** is what a screen reader says for the `Image` that shows it,
+  unless the `Image` has an `accessibility_name=` of its own.
 - **Storvald plays an SVG that moves** in the tab that opens its file, with Pause and a slider for the time.
 - **`easing=bezier(0.42, 0, 1, 1)`** is a curve of your own on an anim or one of its lines:
   the four numbers CSS writes in `cubic-bezier(…)`.

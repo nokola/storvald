@@ -257,6 +257,9 @@ What the import reads:
 - `vector-effect="non-scaling-stroke"` on a line in an element that
   moves: the line is as wide however the element grows.
 - `currentColor`: the Image's `color=`.
+- `aria-label` on the `<svg>`: what a screen reader says for an Image
+  that shows the file and has no `accessibility_name=` of its own. An
+  SVG kept as a picture keeps it too.
 
 What it refuses, each with a code, the file and the line: a word of
 SVG's own animation elements it does not read, such as `by`, or a file

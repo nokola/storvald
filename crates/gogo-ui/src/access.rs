@@ -10,15 +10,18 @@
 //! **A file says nothing for it.** A control's name is, the first there is:
 //!
 //! 1. its `accessibility_name=`;
-//! 2. its own `text=`;
-//! 3. the words of the Labels in it (a List's row, a Button with an icon and
+//! 2. for an Image: what its picture's file says it shows (an SVG's
+//!    `aria-label`), unless the Image's line writes
+//!    `accessibility_name=""`;
+//! 3. its own `text=`;
+//! 4. the words of the Labels in it (a List's row, a Button with an icon and
 //!    a Label), but for a slider's own number;
-//! 4. for a Slider, a Toggle, a Check, a DropDown and an Input: the words
+//! 5. for a Slider, a Toggle, a Check, a DropDown and an Input: the words
 //!    right before it in its Row or Column (`Label text="Volume"`, then the
 //!    Slider); for a Toggle and a Check with none, the Label right after it;
-//! 5. for an Input: its `placeholder_text=`.
+//! 6. for an Input: its `placeholder_text=`.
 //!
-//! For a widget a person slides or switches, 4 comes before 3: the words in it
+//! For a widget a person slides or switches, 5 comes before 4: the words in it
 //! say where it stands. One with two words in it (`On | Off`) says the one it
 //! stands on, and not on or off.
 //!
@@ -418,9 +421,17 @@ impl Reader<'_> {
         (!words.trim().is_empty()).then_some(words)
     }
 
-    /// Its `accessibility_name=`.
+    /// Its `accessibility_name=`, or for an Image with none what its
+    /// picture's file says it shows.
+    ///
+    /// An Image whose line writes `accessibility_name=""` has no name:
+    /// an icon beside the words that say the same is not said twice.
     fn own_name(&self, node: NodeId) -> Option<String> {
-        self.words_by(node, PropKey::AccessibilityName)
+        if self.res.prop_as_written(self.page, node, PropKey::AccessibilityName).is_some() || self.page.nodes[node].kind != Kind::Image {
+            return self.words_by(node, PropKey::AccessibilityName);
+        }
+        let Value::VImage(picture) = self.res.prop_as_written(self.page, node, PropKey::Source)? else { return None };
+        self.rt.picture_accessibility_name(picture).filter(|name| !name.trim().is_empty()).map(str::to_string)
     }
 
     /// Its name, by the order this file's head gives.

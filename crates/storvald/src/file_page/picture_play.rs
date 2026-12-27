@@ -172,7 +172,7 @@ mod tests {
             keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 0.0)] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(8.0, 0.0)] }]),
         };
         let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: [0.0, 0.0] };
-        Outlines { size: [16.0, 16.0], commands: vec![Command::Part(PartId(0)), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] } }
+        Outlines { size: [16.0, 16.0], commands: vec![Command::Part(PartId(0)), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] }, accessibility_name: None }
     }
 
     fn player(length: f32, repeats: f32) -> PicturePlay {

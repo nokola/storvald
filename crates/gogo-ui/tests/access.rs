@@ -122,6 +122,22 @@ fn a_name_is_the_nearest_words() {
     );
 }
 
+/// An Image is told to a screen reader by what its picture's file says
+/// it shows (an SVG's `aria-label`), unless its line gives it words of
+/// its own. `accessibility_name=""` on the line keeps it unsaid.
+///
+/// Red when a picture's words never reach the reader, when they win
+/// over the words on the Image's line, or when an Image that is to be
+/// left out is said.
+#[test]
+fn an_image_is_named_by_its_pictures_words() {
+    let mut fx = Fx::new("View v {\n Column {\n  Image a 20x20, source=\"res://sun.svg\"\n  Image b 20x20, source=\"res://sun.svg\", accessibility_name=\"Weather today\"\n  Image c 20x20, source=\"res://sun.svg\", accessibility_name=\"\"\n  Image d 20x20, source=\"res://plain.svg\"\n }\n}");
+    assert_eq!(fx.lines(), ["Image \"Weather today\""], "before the host says any picture's words");
+    let Some(Value::VImage(sun)) = fx.page.node_props(fx.id("a")).iter().find(|prop| prop.key == gogo_ui::PropKey::Source).map(|prop| prop.value) else { panic!("the Image's picture") };
+    fx.rt.set_picture_accessibility_names([(sun, "A sun behind a cloud")].into_iter());
+    assert_eq!(fx.lines(), ["Image \"A sun behind a cloud\"", "Image \"Weather today\""]);
+}
+
 /// What does not show is not read, nor what is in it: gone, only its room
 /// kept, or a text with no words yet.
 #[test]

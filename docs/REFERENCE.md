@@ -2213,6 +2213,10 @@ The rules, per axis:
   fades the whole picture, as `opacity=` does.
 - An SVG that moves shows at rest until an anim plays it:
   `anim think for=spark` (see Animations).
+- A screen reader is told an Image by its `accessibility_name=`, and
+  with none by the `aria-label` of its SVG's `<svg>`. An Image with
+  neither is not said. `accessibility_name=""` keeps an Image unsaid
+  whatever its file says.
 - Each element of an SVG with an `id` is a **part**, which the page
   places: `part.<id>.<word>=` on the Image's line, with the words
   `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x` and

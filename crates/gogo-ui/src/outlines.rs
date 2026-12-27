@@ -78,6 +78,10 @@ pub struct Outlines {
     /// The parts `commands` start and the tracks that move them. Both
     /// lists are empty for a picture that holds no animation.
     pub motion: Motion,
+    /// What the picture shows, in words: its SVG's `aria-label`. An
+    /// `Image` with no `accessibility_name=` of its own is told to a
+    /// screen reader by these words.
+    pub accessibility_name: Option<String>,
 }
 
 /// How long a play of a picture's motion lasts.
@@ -357,6 +361,12 @@ const RECORD_PIXELS: u8 = 4;
 const RECORD_PART: u8 = 5;
 const RECORD_TRACK: u8 = 6;
 const RECORD_STROKE: u8 = 7;
+/// The picture's `Outlines::accessibility_name`, as UTF-8. The first
+/// record of a picture that has one, so `accessibility_name_of` finds
+/// it without reading a shape.
+const RECORD_NAME: u8 = 8;
+/// The most bytes of a picture's `accessibility_name` that are kept.
+pub const MAX_NAME_BYTES: usize = 1024;
 const STROKE_KEEPS_WIDTH: u8 = 1;
 /// The most dashes and gaps one stroke may list.
 pub const MAX_DASHES: usize = 64;
@@ -405,7 +415,7 @@ const SIZE_AT: usize = 8;
 impl Outlines {
     /// A picture that holds no animation.
     pub fn still(size: [f32; 2], commands: Vec<Command>) -> Outlines {
-        Outlines { size, commands, motion: Motion::default() }
+        Outlines { size, commands, motion: Motion::default(), accessibility_name: None }
     }
 
     /// How long a play of the picture's motion lasts, or `None` for a
@@ -436,6 +446,11 @@ impl Outlines {
         };
         out.push(kind);
         put_f32s(&mut out, &times);
+        if let Some(name) = &self.accessibility_name {
+            // Cut where a letter ends.
+            let kept: usize = (0..=name.len().min(MAX_NAME_BYTES)).rev().find(|at| name.is_char_boundary(*at)).unwrap_or(0);
+            put_record(&mut out, RECORD_NAME, RECORD_MAY_SKIP, |out| out.extend_from_slice(&name.as_bytes()[..kept]));
+        }
         for c in &self.commands {
             match c {
                 Command::Fill(fill) => put_record(&mut out, RECORD_FILL, 0, |out| {
@@ -504,6 +519,7 @@ impl Outlines {
         r.take(MOTION_END_BYTES)?;
         let mut commands: Vec<Command> = Vec::new();
         let mut motion: Motion = Motion::default();
+        let mut accessibility_name: Option<String> = None;
         let mut open: usize = 0;
         while r.at < bytes.len() {
             let (kind, marks): (u8, u8) = (r.u8()?, r.u8()?);
@@ -590,6 +606,7 @@ impl Outlines {
                         motion.tracks.push(track);
                     }
                 }
+                RECORD_NAME => accessibility_name = Some(std::str::from_utf8(record.bytes).map_err(|_| OutlinesError::Damaged("a name that is no text"))?.to_string()),
                 _ if marks & RECORD_MAY_SKIP != 0 => {}
                 _ => return Err(OutlinesError::NewerRecord(kind)),
             }
@@ -616,7 +633,28 @@ impl Outlines {
         if !motion.tracks.iter().all(is_of_the_picture) {
             return Err(OutlinesError::Damaged("a track of a part, a shape or a paint the picture does not have"));
         }
-        Ok(Outlines { size, commands, motion })
+        Ok(Outlines { size, commands, motion, accessibility_name })
+    }
+
+    /// Reads only the picture's `accessibility_name`, without reading
+    /// its shapes.
+    ///
+    /// Needed so a page's runtime can name each picture to a screen
+    /// reader from the bytes' first few: the name is the first record.
+    ///
+    /// Returns `None` for a picture with no name.
+    pub fn accessibility_name_of(bytes: &[u8]) -> Result<Option<&str>, OutlinesError> {
+        let mut r: Reader = Reader::after_version(bytes)?;
+        r.take(8 + MOTION_END_BYTES)?;
+        if r.at >= bytes.len() {
+            return Ok(None);
+        }
+        let (kind, _marks): (u8, u8) = (r.u8()?, r.u8()?);
+        let length: usize = r.u32()? as usize;
+        if kind != RECORD_NAME {
+            return Ok(None);
+        }
+        std::str::from_utf8(r.take(length)?).map(Some).map_err(|_| OutlinesError::Damaged("a name that is no text"))
     }
 
     /// Reads only the picture's own size: what layout needs, without
@@ -1235,7 +1273,24 @@ mod tests {
                     MotionTrack { timing: timing(1.0), keys: TrackKeys::StrokeDashes(StrokeId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![1.0, 9.0] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![9.0, 1.0] }]) },
                 ],
             },
+            accessibility_name: Some("A wheel that turns".to_string()),
         }
+    }
+
+    /// Red when a picture's words for a screen reader are lost in its
+    /// bytes, are read only with its shapes, or are cut inside a letter.
+    #[test]
+    fn a_pictures_name_for_a_screen_reader_reads_back_without_its_shapes() {
+        let bytes = moving().to_bytes();
+        assert_eq!(Outlines::accessibility_name_of(&bytes), Ok(Some("A wheel that turns")));
+        // The name is the first record: nothing after it is needed.
+        let name_ends: usize = 4 + 4 + 8 + MOTION_END_BYTES + 6 + "A wheel that turns".len();
+        assert_eq!(Outlines::accessibility_name_of(&bytes[..name_ends]), Ok(Some("A wheel that turns")));
+        let unnamed = Outlines { accessibility_name: None, ..moving() };
+        assert_eq!(Outlines::accessibility_name_of(&unnamed.to_bytes()), Ok(None));
+        assert_eq!(Outlines::accessibility_name_of(&Outlines::still([1.0, 1.0], Vec::new()).to_bytes()), Ok(None), "a picture with nothing after its head");
+        let long = Outlines { accessibility_name: Some("é".repeat(MAX_NAME_BYTES)), ..moving() };
+        assert_eq!(Outlines::accessibility_name_of(&long.to_bytes()).map(|name| name.map(str::len)), Ok(Some(MAX_NAME_BYTES)), "cut at the most bytes, where a letter ends");
     }
 
     #[test]

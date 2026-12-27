@@ -415,6 +415,11 @@ pub struct UiAssets {
     /// start of its outlines (`Outlines::motion_end_of`): what every
     /// page's runtime plays an `anim … for=` by.
     picture_motion_ends: Vec<(ImageKey, MotionEnd)>,
+    /// What each picture that says so shows, in words (an SVG's
+    /// `aria-label`): a page's runtime names its Images by them to a
+    /// screen reader. Made again with `picture_motion_ends`, and taken
+    /// by a page with it.
+    picture_accessibility_names: Vec<(ImageKey, Box<str>)>,
     /// Goes up each time `picture_motion_ends` is made again. A page
     /// that last saw another number takes the list
     /// (`PageUi::picture_motion_ends_seen`). Starts at 1: a page starts
@@ -456,6 +461,18 @@ fn motion_ends(images: &ImageTable) -> Vec<(ImageKey, MotionEnd)> {
         .collect()
 }
 
+/// What each picture of `images` that says so shows, in words.
+///
+/// Needed because a page's runtime names an Image to a screen reader by
+/// its picture's words, and only the first bytes of each file are read
+/// for them here, not its shapes.
+fn accessibility_names(images: &ImageTable) -> Vec<(ImageKey, Box<str>)> {
+    images
+        .outlines()
+        .filter_map(|(key, file)| Some((key, Box::from(Outlines::accessibility_name_of(file).ok()??))))
+        .collect()
+}
+
 /// A picture file's bytes as the text engine keeps outlines: neither is
 /// copied.
 fn outlines_bytes(file: &PictureFile) -> gogo_text::OutlinesBytes {
@@ -490,10 +507,12 @@ impl UiAssets {
             text.set_outlines(key, outlines_bytes(file));
         }
         let picture_motion_ends: Vec<(ImageKey, MotionEnd)> = motion_ends(&images);
+        let picture_accessibility_names: Vec<(ImageKey, Box<str>)> = accessibility_names(&images);
         UiAssets {
             text: RefCell::new(text),
             images,
             picture_motion_ends,
+            picture_accessibility_names,
             picture_motion_ends_version: 1,
             text_pictures: crate::text_pictures::TextPictures::default(),
             locale: None,
@@ -524,8 +543,10 @@ impl UiAssets {
     /// frame, and the pictures that play start again.
     pub(crate) fn note_picture_files_changed(&mut self) {
         let ends: Vec<(ImageKey, MotionEnd)> = motion_ends(&self.images);
-        if ends != self.picture_motion_ends {
+        let names: Vec<(ImageKey, Box<str>)> = accessibility_names(&self.images);
+        if ends != self.picture_motion_ends || names != self.picture_accessibility_names {
             self.picture_motion_ends = ends;
+            self.picture_accessibility_names = names;
             self.picture_motion_ends_version += 1;
         }
     }
@@ -1249,6 +1270,7 @@ impl PageUi {
         if self.picture_motion_ends_seen != assets.picture_motion_ends_version {
             self.picture_motion_ends_seen = assets.picture_motion_ends_version;
             self.runtime.set_picture_motion_ends(assets.picture_motion_ends.iter().copied());
+            self.runtime.set_picture_accessibility_names(assets.picture_accessibility_names.iter().map(|(picture, name)| (*picture, &**name)));
         }
         let mut is_moving: bool = self.runtime.tick(&mut self.page, dt);
         if self.kept.is_laid_out() {

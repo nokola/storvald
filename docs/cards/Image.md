@@ -10,4 +10,5 @@ Image logo source="res://icon.svg", width=44, height=44
 - **`color=`** is what an SVG's `currentColor` shapes show: one icon file in any color.
 - **An SVG that moves** is played by an anim: `anim think for=spark`, then `on:show=play(think)` on the Image.
 - **An element of an SVG with an `id`** is a part your page places: `part.core.opacity=0.5` on the Image, `spark.part.rays.rotate` in an anim.
+- **A screen reader** says the Image's `accessibility_name=`, or with none the `aria-label` of its SVG.
 - A picture that code makes goes into a `Surface draw=picture`.

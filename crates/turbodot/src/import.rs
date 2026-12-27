@@ -273,7 +273,7 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
             return Err(Diagnostic::error("A0016", 0, format!("{count} {what}: a picture holds {most} at most")));
         }
     }
-    Ok(ReadSvg { outlines: Outlines { size: [size.width(), size.height()], commands, motion }, plan, part_ids, dash_strokes })
+    Ok(ReadSvg { outlines: Outlines { size: [size.width(), size.height()], commands, motion, accessibility_name: accessibility_name_of(&document) }, plan, part_ids, dash_strokes })
 }
 
 /// What a program carries for the picture file `file`, read from the
@@ -448,7 +448,16 @@ pub fn svg_kept_as_picture(svg: &[u8], scales: &[f32]) -> Result<Outlines, Diagn
         sizes.push(Pixels { size: [w, h], rgba: pixmap.take() });
     }
     sizes.sort_by_key(|p| p.size[0]);
-    Ok(Outlines::still([size.width(), size.height()], vec![Command::Pixels(sizes)]))
+    Ok(Outlines { accessibility_name: accessibility_name_of(&document), ..Outlines::still([size.width(), size.height()], vec![Command::Pixels(sizes)]) })
+}
+
+/// What an SVG says it shows, in words: the `aria-label` of its `<svg>`.
+/// An `Image` that shows it is told to a screen reader by these words
+/// (`Outlines::accessibility_name`).
+///
+/// Returns `None` for an SVG with no such words.
+fn accessibility_name_of(document: &roxmltree::Document) -> Option<String> {
+    document.root_element().attribute("aria-label").map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
 }
 
 /// Finds an element's line in the SVG's text, by its `id`.

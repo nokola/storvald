@@ -1124,6 +1124,9 @@ pub struct Runtime {
     /// `picture_motion_ends` was set since the last `tick`: the clocks
     /// that play start again there.
     are_picture_motion_ends_new: bool,
+    /// What each picture that says so shows, in words, as the host said
+    /// (`set_picture_accessibility_names`).
+    picture_accessibility_names: Vec<(ImageKey, Box<str>)>,
     /// The ANIM LAYER: per node, what players wrote. Only the channels a
     /// player owns (or `held` keeps) reach the picture — `resolve`
     /// composes them over the `when` ladder.
@@ -1621,6 +1624,7 @@ impl Runtime {
             players: Vec::new(),
             picture_motion_ends: None,
             are_picture_motion_ends_new: false,
+            picture_accessibility_names: Vec::new(),
             state_anims: Vec::new(),
             finished: Vec::new(),
             spare_players: Vec::new(),
@@ -1928,6 +1932,7 @@ impl Runtime {
             // Carried: the host's pictures are the same ones.
             picture_motion_ends,
             are_picture_motion_ends_new: _,
+            picture_accessibility_names,
             finished: _,
             spare_players: _,
             ended_players: _,
@@ -1982,6 +1987,7 @@ impl Runtime {
         rt.shows_ads = *shows_ads;
         rt.is_root_posed_by_host = *is_root_posed_by_host;
         rt.picture_motion_ends = picture_motion_ends.clone();
+        rt.picture_accessibility_names = picture_accessibility_names.clone();
         // A node the file gained starts as the file says.
         if numbers.are_same() {
             rt.scroll[..scroll.len()].copy_from_slice(scroll);
@@ -5410,6 +5416,25 @@ impl Runtime {
         list.clear();
         list.extend(ends);
         self.are_picture_motion_ends_new = true;
+    }
+
+    /// Tells this runtime what each picture shows, in words: `names`
+    /// holds every picture whose file says so (an SVG's `aria-label`,
+    /// `outlines::Outlines::accessibility_name_of`).
+    ///
+    /// Needed because an `Image` with no `accessibility_name=` is told
+    /// to a screen reader by its picture's words, and only the host
+    /// reads files.
+    ///
+    /// Call it again when a picture's file changes.
+    pub fn set_picture_accessibility_names<'name>(&mut self, names: impl Iterator<Item = (ImageKey, &'name str)>) {
+        self.picture_accessibility_names.clear();
+        self.picture_accessibility_names.extend(names.map(|(picture, name)| (picture, Box::from(name))));
+    }
+
+    /// What `picture` shows, in words, when its file says so.
+    pub fn picture_accessibility_name(&self, picture: ImageKey) -> Option<&str> {
+        self.picture_accessibility_names.iter().find(|(named, _)| *named == picture).map(|(_, name)| &**name)
     }
 
     /// Whether the clock of a picture on `node` runs: the host said how

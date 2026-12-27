@@ -619,3 +619,21 @@ fn a_page_fades_turns_sizes_and_moves_the_parts_of_an_svg() {
     // A part the picture does not have is given nothing.
     assert_eq!(alpha(&[given("nobody", PartWord::Opacity, 0.0)], 8, 12), 255);
 }
+
+/// An SVG's `aria-label` is kept as the picture's words for a screen
+/// reader, in outlines and in an SVG kept as pixels, and is read from
+/// the bytes without their shapes.
+///
+/// Red when the import drops the words, or keeps words that are only
+/// spaces.
+#[test]
+fn an_svgs_aria_label_is_the_pictures_name_for_a_screen_reader() {
+    let svg = |label: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8"{label}><rect width="4" height="4"/></svg>"##);
+    let named: Outlines = svg_outlines(svg(r#" aria-label=" A black square ""#).as_bytes()).expect("reads");
+    assert_eq!(named.accessibility_name.as_deref(), Some("A black square"));
+    assert_eq!(Outlines::accessibility_name_of(&named.to_bytes()), Ok(Some("A black square")));
+    assert_eq!(svg_outlines(svg("").as_bytes()).expect("reads").accessibility_name, None);
+    assert_eq!(svg_outlines(svg(r#" aria-label="  ""#).as_bytes()).expect("reads").accessibility_name, None);
+    let kept = turbodot::import::svg_kept_as_picture(svg(r#" aria-label="A black square""#).as_bytes(), &[1.0]).expect("reads");
+    assert_eq!(Outlines::accessibility_name_of(&kept.to_bytes()), Ok(Some("A black square")));
+}

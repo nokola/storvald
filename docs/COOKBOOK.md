@@ -368,6 +368,10 @@ Column spacing=2 {
 }
 ```
 
+An Image whose SVG says what it shows, with `aria-label` on its
+`<svg>`, is named by those words. `accessibility_name=""` on the Image
+keeps an icon unsaid beside words that say the same.
+
 Print `program.access_outline()` to see what a reader gets.
 
 A reader says what the keyboard is on. For what comes elsewhere on the page,
