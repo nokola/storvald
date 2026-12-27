@@ -27,6 +27,7 @@ Statuses: <span style='color:red'>TODO</span> /
 <span style='color:lightgreen'>DONE</span> /
 <span style='color:deepskyblue'>DECIDED</span> /
 <span style='color:orange'>LATER</span> (deliberate future work) /
+<span style='color:orange'>PENDING</span> (built, waits for what is named) /
 <span style='color:gray'>CUT</span> (decided against).
 Flip TODO→DONE keeping the original text; the resolution goes in an indented
 sub-line.
@@ -179,12 +180,12 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK1: The numbers behind this design | P1 | <span style='color:lightgreen'>DONE</span> | MEASURED | - |
 | RK2: Which way to build it | P1 | <span style='color:deepskyblue'>DECIDED</span> way A | DESIGN | One changed line takes 4.8 s to reach the app template's window, and 8 s or more in Storvald |
 | RK3: rust-analyzer reads the code | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | As RK2 |
-| RK4: Cranelift runs it, on real memory | P1 | <span style='color:red'>TODO</span>, an edit in 30 ms | DESIGN | A game too slow to judge while it runs live |
-| RK29: A press on **Run live** opens the tab, and **Run** starts the app | P1 | <span style='color:red'>TODO</span> | DESIGN | A look at the tab starts a program nobody asked for |
-| RK28: Start without hot reload | P1 | <span style='color:red'>TODO</span> | DESIGN | An app Rinko can't run doesn't run in Storvald at all |
-| RK27: `rinko` is on crates.io, for others to use | P2 | <span style='color:red'>TODO</span> | DESIGN | Nobody else can use it |
-| RK26: The live run has its line in the tree, and builds from the opening on | P1 | <span style='color:red'>TODO</span> | DESIGN | Minutes of waiting after the press, and a tab the tree doesn't know |
-| RK25: Rinko is a part of storvald.exe | P1 | <span style='color:red'>TODO</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
+| RK4: Cranelift runs it, on real memory | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A game too slow to judge while it runs live |
+| RK29: A press on **Run live** opens the tab, and **Run** starts the app | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A look at the tab starts a program nobody asked for |
+| RK28: Start without hot reload | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | An app Rinko can't run doesn't run in Storvald at all |
+| RK27: `rinko` is on crates.io, for others to use | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Nobody else can use it |
+| RK26: The live run has its line in the tree, and builds from the opening on | P1 | <span style='color:orange'>PENDING</span> - a try of the build at the opening with a real project | DESIGN | Minutes of waiting after the press, and a tab the tree doesn't know |
+| RK25: Rinko is a part of storvald.exe | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A download at the first **Run live**, and two programs that have to fit each other |
 | RK5: The player and the bridge | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Live code that can't call TurboDot shows nothing |
 | RK6: The swap keeps the app's state | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | Each change sends you back to the first page |
 | RK7: Mistakes | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | One typo stops the whole loop, as it does with cargo |
@@ -194,21 +195,22 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
 | RK11: What Claude gets | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | Claude waits for cargo too |
 | RK16: A change runs at the save, or as you type | P2 | <span style='color:deepskyblue'>DECIDED</span> Rust at the save | DESIGN | Half a line of Rust runs before you finish it |
 | RK12: Phones and the browser | P3 | <span style='color:orange'>LATER</span> | DESIGN | A phone needs a build and an install for each change |
-| RK13: What it does not do | P2 | <span style='color:red'>TODO</span> | DESIGN | - |
-| RK14: What could still sink it | P1 | <span style='color:red'>TODO</span> | DESIGN | We learn it late |
-| RK15: The order to build it in | P1 | <span style='color:red'>TODO</span> | DESIGN | - |
+| RK13: What it does not do | P2 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | - |
+| RK14: What could still sink it | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | We learn it late |
+| RK15: The order to build it in | P1 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | - |
 | RK17: Rinko is a crate for any Rust project | P1 | <span style='color:deepskyblue'>DECIDED</span> | DESIGN | Rinko works for TurboDot apps alone |
-| RK18: Built and tested with nobody there | P1 | <span style='color:red'>TODO</span>, the two times and Life | DESIGN | It stops at the first question |
-| RK19: Decisions made while the user was away | P1 | <span style='color:red'>TODO</span> | DESIGN | A choice nobody looked at |
-| RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:red'>TODO</span> | DESIGN | A loop that never ends freezes the app until you start it again |
-| RK24: The first start of a project takes minutes | P2 | <span style='color:red'>TODO</span> | DESIGN | "Starting…" for 10 minutes and more on a PC that has built nothing yet |
-| RK32: Storvald good enough to work in all day | P1 | <span style='color:red'>TODO</span> | DESIGN | The user works in VS Code |
-| RK33: The long checks run on GitHub once a week | P2 | <span style='color:red'>TODO</span> | DESIGN | A new Rust or a change of ours breaks other people's crates, and nobody looks |
-| RK31: More of other people's tests in Rinko, and quicker runs of ours | P2 | <span style='color:red'>TODO</span>, after RK32 | DESIGN | Code that Rinko runs wrong or not at all shows first in a person's app |
+| RK18: Built and tested with nobody there | P1 | <span style='color:orange'>PENDING</span> - one timing on a quiet PC | DESIGN | It stops at the first question |
+| RK19: Decisions made while the user was away | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | A choice nobody looked at |
+| RK20: What gpui does, and what Rinko takes from it | P2 | <span style='color:lightgreen'>DONE</span> | DESIGN | A loop that never ends freezes the app until you start it again |
+| RK24: The first start of a project takes minutes | P2 | <span style='color:orange'>LATER</span> | DESIGN | "Starting…" for 10 minutes and more on a PC that has built nothing yet |
+| RK32: Storvald good enough to work in all day | P1 | <span style='color:orange'>PENDING</span> - the user's day in it | DESIGN | The user works in VS Code |
+| RK33: The long checks run on GitHub once a week | P2 | <span style='color:orange'>PENDING</span> - the first run by its schedule | DESIGN | A new Rust or a change of ours breaks other people's crates, and nobody looks |
+| RK34: On a Mac, a crate that went live was not compiled again | P2 | <span style='color:red'>TODO</span> | SUSPECT | The next **Run** starts with that crate live: changes are taken later, and it runs slower |
+| RK31: More of other people's tests in Rinko, and quicker runs of ours | P2 | <span style='color:red'>TODO</span>, item 3: other people's tests | DESIGN | Code that Rinko runs wrong or not at all shows first in a person's app |
 | RK30: A first start that compiles nothing | P2 | <span style='color:orange'>LATER</span> | DESIGN | The first start on a PC takes 10 minutes and more, and needs a full Rust with its linker |
-| RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span> | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
-| RK21: Rinko on other people's PCs | P1 | <span style='color:red'>TODO</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
-| RK22: Easy to read for who comes new | P2 | <span style='color:red'>TODO</span> | CODE | - (each fix takes longer: the same step is written in several places) |
+| RK23: What a person's day with **Run live** still shows | P2 | <span style='color:red'>TODO</span>, items 7, 8 and 12 | DESIGN | A new picture stays an empty box, the **Live** tab is gone after Storvald opens again |
+| RK21: Rinko on other people's PCs | P1 | <span style='color:lightgreen'>DONE</span> | DESIGN | **Run live** is there only for who built Rinko from its sources |
+| RK22: Easy to read for who comes new | P2 | <span style='color:lightgreen'>DONE</span> | CODE | - (each fix takes longer: the same step is written in several places) |
 
 ## P1 — the design
 
@@ -320,7 +322,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     would. For `#[derive(Clone, Debug, PartialEq)]` and the like it knows
     the types but gives no MIR: Rinko writes those functions.
 
-- P1 · <span style='color:red'>TODO</span> · **RK4: Cranelift runs it, on real memory.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK4: Cranelift runs it, on real memory.**
   - Rinko turns MIR into its own plain steps, with one copy of a generic
     function for each type it is used with, as rustc does. Cranelift makes
     machine code of them.
@@ -363,6 +365,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - To do (w7): the build script at a page's save, 0.7 to 2.5 s in Storvald,
     0.12 to 0.6 s in the app template. Is it built with optimization, and does
     it make all pages again for one?
+  - SHIPPED: the points marked "To do" above. In Storvald a new parameter shows after
+    0.3 s, a saved page after 0.3 s, a new handler in it after 0.6 to 1.0 s (RK32).
+    The time on a quiet PC is RK18's, code kept for a second start is RK24's point 4.
 
 - P1 · <span style='color:lightgreen'>DONE</span> · **RK5: The player and the bridge.**
   The hard part of the whole design: rustc promises nothing about how one
@@ -547,7 +552,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     - The outlines are drawn by Storvald over the picture, with the preview's
       own code for them (`preview_page.rs`, `MarkLook`).
 
-- P1 · <span style='color:red'>TODO</span> · **RK14: What could still sink it.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK14: What could still sink it.**
   Each gets its own short trial before anything is built on it.
 
   | Not known | Trial | If it fails |
@@ -560,8 +565,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | Each new Rust, every six weeks: `std` and rustc change what only they know of each other. 1.101 (2026-12-24) renamed `abort`, gave `#[derive(Debug)]` other helpers, moved `Rc` and `Arc`, and works out the number of a `&` type in another way: most programs did not run. All fixed the same day | Rinko's tests with beta on GitHub. 1.102 lays out a type in another way: the check at the start says so (w3 looks which) | says that it doesn't know this Rust yet; **Run** goes on working |
   | How small the load gets (RK3) | leave out the crates no public signature names | keep it loaded between projects |
   | Sharing a picture between two programs through wgpu | two empty windows, on Windows first | the player's window placed into Storvald's |
+  - DONE: each trial was made, and none sank it. A new Rust can still break something
+    every six weeks. `rinko.yml` runs Rinko's tests with the beta for that, green
+    2026-12-26 with 1.102.
 
-- P1 · <span style='color:red'>TODO</span> · **RK15: The order to build it in.**
+- P1 · <span style='color:deepskyblue'>DECIDED</span> · **RK15: The order to build it in.**
   Each part is a piece of the finished design; none is thrown away later.
 
   | Part | Done when | Can run beside | State |
@@ -581,6 +589,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   Two new crates: `crates/rinko` (reads and runs), and `crates/rinko-player`
   (the bridge's writer, the swap). TurboDot gets a feature `live`: the page
   and app that pass calls on.
+  - Parts 1 to 5 are done. What is left of 6 is RK10, and 7 is RK12.
 
 - P1 · <span style='color:deepskyblue'>DECIDED</span> · **RK17: Rinko is a crate for any Rust project.**
   The user: "implement Rinko as separate crate, reusable", with the goals
@@ -604,7 +613,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     the rest of this repository builds and tests as fast as today, and a
     new rust-analyzer changes one file.
 
-- P1 · <span style='color:red'>TODO</span> · **RK18: Built and tested with nobody there.**
+- P1 · <span style='color:orange'>PENDING</span> - one timing on a quiet PC · **RK18: Built and tested with nobody there.**
   The user: "I'd like this done and tested end-to-end without my
   intervention ideally. keep decisions in tracker for when I return to
   review them".
@@ -652,8 +661,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     makes everything again, 0.1 s in a small app and many seconds in Storvald.
     Proposed: take nothing out, and add no more of the first and the third.
     DECIDED (the user, the same day): "sounds good".
+  - 2026-12-26: Storvald's own tests all pass in Rinko (523 of 523, RK32), and Life
+    takes 2.6 times a release. Left: from a save to the new picture, on a quiet PC.
 
-- P1 · <span style='color:red'>TODO</span> · **RK19: Decisions made while the user was away.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK19: Decisions made while the user was away.**
 
   Shown to the user 2026-12-25 before the night, 23 of them that a person
   notices, to change by number; the rest count as fine if nothing comes back.
@@ -667,6 +678,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   stop? and if app hangs, acn we detect and show a window to "Stop not responding
   function?" or just let it hang and stop all - simpler. thoughts?".
   - DECIDED with that: **Stop** always stops the app (row 17). TODO.
+    SHIPPED 2026-12-25.
   - Proposed: no window, because an app also stands still for a moment while it
     loads. The line that is there already, "App is not responding", gets a button
     that ends the function that hangs, with its name, so that a fix goes in and
@@ -721,7 +733,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   | 39 | One waiting player each for the 4 programs with the longest tests, in place of row 32's up to 4 players for one | A program needs only one now | `AT_MOST` in `testing/spare.rs` |
   | 40 | A Mac's code is made and checked on Linux too, for each push | GitHub often has no Mac free for hours | `FEATURES` in `rinko.yml` |
 
-- P2 · <span style='color:red'>TODO</span> · **RK20: What gpui does, and what Rinko takes from it.**
+  - DONE: the user answered all 23, and nothing came back on the rest. What Claude
+    decided since then stands where it belongs, most of it in RK32 and RK33.
+
+- P2 · <span style='color:lightgreen'>DONE</span> · **RK20: What gpui does, and what Rinko takes from it.**
   The user, 2026-12-23: "How does gpui do hot reload? Analyze and if
   anything useful use it."
   - **How gpui does it** (since October 2026, its feature `hot-reload`):
@@ -749,8 +764,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
        so nothing has to be compared or packed.
   - Check: the app template with `loop {}` typed into a button's code: press
     it, delete the line, save. The page answers again and has its values.
+  - SHIPPED: 1 to 3. The check is `a_loop_that_never_ends_stops_for_the_change_that_fixes_it`
+    in `rinko/tests/live/edits.rs`. 4 is RK12's.
 
-- P2 · <span style='color:red'>TODO</span> · **RK23: What a person's day with Run live still shows.**
+- P2 · <span style='color:red'>TODO</span>, items 7, 8 and 12 · **RK23: What a person's day with Run live still shows.**
   Found 2026-12-24 by `storvald/tests/live/day.rs`, which works a day with
   each template: new files, a mistake, another branch, a changed
   `Cargo.toml`.
@@ -921,8 +938,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   38. Delete a `const` that other code still names: beside the right mistake the
       pane says "Rinko itself panics: Can't find ast id". TODO (w1), for every kind
       of item.
+      SHIPPED 2026-12-25 (`reach/tests/gone.rs`).
   39. A picture saved while cargo runs the build scripts shows at the next save
       only. Read in the code, not tried. TODO (w3).
+      SHIPPED 2026-12-25: the script runs again (`ran_for` in `project/scripts.rs`).
   40. Two crates of a project give one dependency two names (`rand8 = { package =
       "rand" }`): cargo refuses the player, "depends on crate … multiple times with
       different names", and nothing runs live. FIXED 2026-12-25 (w1).
@@ -1052,8 +1071,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   (2026-12-24, `rinko/tests/live/stands_still.rs`): the pane says "App
   is not responding. Changes will show once app responds". A PC that really
   sleeps is not tried.
+  Left 2026-12-26: 7, 8 (a PC that sleeps) and 12, and what is LATER in 27, 44, 45, 55
+  and 56.
 
-- P1 · <span style='color:red'>TODO</span> · **RK32: Storvald good enough to work in all day.**
+- P1 · <span style='color:orange'>PENDING</span> - the user's day in it · **RK32: Storvald good enough to work in all day.**
   The user, 2026-12-25: "let's finish rinko to a stage where it's useful in
   storvald.exe so I can start developing with storvald full time (I'm in VS code
   now)". What has to be in before that:
@@ -1344,8 +1365,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   storvald with fixes and updates in its own UI quickly". So Storvald live in
   Storvald and its chat count most; CL75 (Remote Control) is the first thing found
   in the way.
+  - 2026-12-26: the points in work under 6 and 7 are in 0.7.3. Left is 4, the user's
+    day. With it Remote Control (CL75) and FanRust with **Run live**, both by hand.
 
-- P2 · <span style='color:red'>TODO</span> · **RK33: The long checks run on GitHub once a week.**
+- P2 · <span style='color:orange'>PENDING</span> - the first run by its schedule · **RK33: The long checks run on GitHub once a week.**
   The user, 2026-12-25: "have GitHub run those once a week". Until now a person runs
   them by hand: rustc's 2,537 programs, the crates' own tests, and Storvald's last 40
   commits saved into a Storvald that runs live.
@@ -1523,8 +1546,24 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - The post (`website/blog/rinko`) went live 2026-12-25 with two sentences ahead of
     the code: "Every push runs all this" (true once this item is done, as "once a
     week"), and `rand` under "bugs, now fixed" (true with the fork's 0.373.1).
+  - 2026-12-26: a push or a person started each run so far. The first by the schedule is
+    2026-12-27, 08:00 UTC. LATER: the 110 refused functions, and the points above.
 
-- P2 · <span style='color:red'>TODO</span> · **RK31: More of other people's tests in Rinko, and quicker runs of ours.**
+- P2 · <span style='color:red'>TODO</span> · **RK34: On a Mac, a crate that went live was not compiled again.**
+  A save in a compiled crate, such as `gogo-ui`, makes it live, and Rinko compiles it
+  quietly afterwards for the next **Run** (RK32, `session/quiet_compile.rs`). On GitHub's
+  Mac that did not happen within 5 minutes: "nobody compiled it",
+  `rinko/tests/live/crates.rs:265`, with 0.7.3 (`a99a4ad8`, 2026-12-26).
+  USER SEES: no mistake. The next **Run** on a Mac may still have that crate live.
+  - The same test passes on Windows and Linux with that commit, and passed on the Mac with
+    `c926b319`. Since then it also waits for a second quiet compile (`82e770a0`), and the
+    first save got quicker (`c63a82a1`). No Mac was free for the commits in between.
+  - Not known: which of the two compiles it waited for, and whether it was slow or never
+    began. First: have the test say both, then run `rinko.yml` again.
+  Check: `a_crate_that_went_live_is_compiled_quietly_for_the_next_start`.
+  SUSPECT, confidence low: one run.
+
+- P2 · <span style='color:red'>TODO</span>, item 3: other people's tests · **RK31: More of other people's tests in Rinko, and quicker runs of ours.**
   The user, 2026-12-25: "can we speed up the tests, so that we can iterate on
   rinko/storvald faster? e.g. by running subsets or running less often" and "does
   Rust lang have tests for the language we can use to test Rinko?". Proposed, for
@@ -1587,6 +1626,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     Known: a constant that Rinko can't work out (`f16::NAN`, unstable) refuses the whole
     change, "has no value", so no test starts and no program. To be refused is only what
     reads the constant, 60 to 80 lines. LATER, or at the first stable crate with one.
+  - Items 1 and 2 SHIPPED 2026-12-25: most of Storvald's tests are one program, and
+    `scripts/test-changed.py` runs those that a change can break. Of 3, 71 crates run
+    each week (RK33). Left: the rest of Rust's own library, and more crates.
 
 - P2 · <span style='color:orange'>LATER</span> · **RK30: A first start that compiles nothing.**
   The user, 2026-12-25, in a talk about interpreters: "what if we don't write
@@ -1607,7 +1649,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     crates does (builds as today).
   - DECIDED 2026-12-25 (the user): "leave it for later".
 
-- P2 · <span style='color:red'>TODO</span> · **RK24: The first start of a project takes minutes.**
+- P2 · <span style='color:orange'>LATER</span> · **RK24: The first start of a project takes minutes.**
   Measured 2026-12-24 on a full PC, up to the first picture. In brackets the
   seconds of the processor:
 
@@ -1668,8 +1710,11 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
      started it, and a `Cargo.lock` that doesn't fit stays as it is. Known: the
      first one after a new Rinko has cargo look at all crates again, 10 s of the
      processor, which took 4 minutes on a full PC.
+  - 2026-12-26: `rinko build` at a project's opening (RK26) does most of the waiting
+    before anyone presses **Run**. Left: 4, and 8, which Claude holds back because an
+    app could run wrong code for some seconds (RK32, point 2).
 
-- P1 · <span style='color:red'>TODO</span> · **RK26: The live run has its line in the tree, and builds from the opening on.**
+- P1 · <span style='color:orange'>PENDING</span> - a try of the build at the opening with a real project · **RK26: The live run has its line in the tree, and builds from the opening on.**
   The user, 2026-12-24: "show the run live as a tool under new Working On. Start
   building on open. On new apps, display the Run Live tab automatically so it's
   clear it's building. The tool line will show "building..." or something like
@@ -1722,7 +1767,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     its tab says so until 0.7.1 is published, which is the user's to do.
     DONE 2026-12-24: 0.7.1 is out, and new projects take it.
 
-- P1 · <span style='color:red'>TODO</span> · **RK25: Rinko is a part of storvald.exe.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK25: Rinko is a part of storvald.exe.**
   The user, 2026-12-24, in place of RK19's decision 11 and most of RK21.
   - Storvald starts itself a second time as Rinko: `storvald.exe rinko run …`.
     So Rinko stays a process of its own, and a crash of it takes nothing down.
@@ -1810,8 +1855,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     (mimalloc).
   - Told to the user as concerns: about 70 MB in place of 41, longer first
     builds, a new Rust needs a new Storvald.
+  - Third part SHIPPED: the news that Storvald and Rinko send each other is the crate
+    `rinko-talk`.
 
-- P1 · <span style='color:red'>TODO</span> · **RK29: A press on Run live opens the tab, and Run starts the app.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK29: A press on Run live opens the tab, and Run starts the app.**
   The user, 2026-12-24: "Clicking "Run Live" tool should't startg the app
   immediately. Show a message in center " > Run" and have a "> Run" button instead
   of "Start Again". When running, the > Run button changes to "[] Stop"".
@@ -1857,8 +1904,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - SHIPPED 2026-12-24, all but decision 3's button **Run again to see your
     changes**: that comes with RK28 and with the change of `main` (RK23, item 30),
     which are what shows it.
+  - SHIPPED with RK28: **Run again to see your changes**.
 
-- P1 · <span style='color:red'>TODO</span> · **RK28: Start without hot reload.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK28: Start without hot reload.**
   The user, 2026-12-24: ""App couldn't start" -> technically "App couldn't start
   with Hot Reload enabled" [Start without hot reload] would be a nice option.
   Also have an option for that in the Live Run toolbar."
@@ -1894,8 +1942,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     time to save. **Stop**, a change, and **Run** within the 3 s that an app may
     take to save: Windows can refuse cargo the program's file; **Run** once more
     helps. Read in the code, not seen.
+  - SHIPPED 2026-12-24, in `stable` since 0.7.1.
 
-- P2 · <span style='color:red'>TODO</span> · **RK27: `rinko` is on crates.io, for others to use.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RK27: `rinko` is on crates.io, for others to use.**
   The user, 2026-12-24: "Lets have rinko crate published, option 2. And use our
   own rinko-rust-analyzer etc crates similar to how we did for wgpu. Goal is
   reusable by others, if useful".
@@ -1967,8 +2016,10 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     SHIPPED 2026-12-25 (the user): `rinko` 0.7.2, `rinko-talk` 0.7.2 and `rinko-player`
     0.1.3 are on crates.io with their trusted publishers, the other six in 0.7.2, and
     `stable` is 0.7.2, build 592, from 967731cc.
+  - 2026-12-26: `rinko` and `rinko-talk` are out in 0.7.3, the fork's eleven crates in
+    0.373.3. `rinko-player` stays 0.1.3.
 
-- P1 · <span style='color:red'>TODO</span> · **RK21: Rinko on other people's PCs.**
+- P1 · <span style='color:lightgreen'>DONE</span> · **RK21: Rinko on other people's PCs.**
   Claude's design, 2026-12-23, on decision 11 of RK19.
   - **Run live** shows for every Rust program, Rinko there or not. The first
     press gets it: the pane says "Downloading Rinko, 13 MB (one time)…", then goes on. With
@@ -2000,6 +2051,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - Checks: the list with the part, signed with another key, with a changed
     byte; the first press with a web server of the test's own; `rinko run` on
     the app template from an empty folder with no repository beside it.
+  - RK25 took the place of the download: Rinko is a part of `storvald.exe`. Storvald for
+    Linux on ARM and for Macs with Intel comes without it.
 
 ## P2 — what makes it better than HTML and JavaScript
 
@@ -2099,7 +2152,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
     `storvald/tests/live.rs`.
     A session has the skill only in a project with a program that can run live.
 
-- P2 · <span style='color:red'>TODO</span> · **RK22: Easy to read for who comes new.**
+- P2 · <span style='color:lightgreen'>DONE</span> · **RK22: Easy to read for who comes new.**
   Claude read all of `crates/rinko` and `crates/rinko-player` on 2026-12-24 as
   someone who sees them for the first time. Nearly every file says what it
   does and why. What makes it hard: code that is there twice, and names that
@@ -2158,6 +2211,9 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A gain that is left (w2): a check of an index that has passed already on the
     same way is made again: of the 67 instructions in the inner loop of `bodies`
     about 20 do nothing new.
+  - 2026-12-26: `tests/speed` times the three builds in turn and says how busy the PC
+    was. The gain in `bodies` stays out: the user agreed to add no more of that kind
+    (RK18).
 
 - P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK16: A change runs at the save, or as you type.**
   Proposed: pages (`.gogo`) as you type, as their preview does today; Rust
@@ -2168,7 +2224,7 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   DESIGN, the user's call.
   - DECIDED 2026-12-23 (the user): "yes run on save".
 
-- P2 · <span style='color:red'>TODO</span> · **RK13: What it does not do.**
+- P2 · <span style='color:deepskyblue'>DECIDED</span> · **RK13: What it does not do.**
   - It is no judge of Rust. rustc is: when you, Claude or GitHub check, and
     at a release.
   - `async` functions and inline assembly don't run live. Storvald, the
@@ -2177,6 +2233,8 @@ functions of `std`, TurboDot, gogo and serde in 3.1 s and fails in 65.
   - A changed `Cargo.toml` or build script needs cargo, once.
   - It is not for timing: a release is faster than it by 1.1 to 2.6 times,
     and by more where rustc combines many small functions.
+  - `async` runs by now. Inline assembly does not: calling such a function fails, with
+    the reason (RK23, item 42).
 
 ## P3 — later
 
