@@ -74,6 +74,11 @@ sub-line.
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
 | PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:lightgreen'>DONE</span> 2026-12-27: a slot plays its `opacity` lines alone |
 | PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
+| PT32 | Bug: with pages 1, 2, 3 open, the turn from 2 to 3 (and back) shows page 1 under them | <span style='color:red'>TODO</span> cause found 2026-12-27 |
+| PT33 | Bug: `continuum` in the tour: the pressed button and the next page's title do not meet | <span style='color:red'>TODO</span> cause found 2026-12-27 |
+| PT34 | A page opened in a box plays the whole transition: the page under it exits, the new one waits, a shared item flies | <span style='color:red'>TODO</span> needed by PT35 |
+| PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:red'>TODO</span> |
+| PT36 | PT13's build check: a `page_shared_as=` label on one page of a program only does not build | <span style='color:red'>TODO</span> |
 
 ## Built so far (2026-12-27)
 
@@ -926,6 +931,80 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   `org.gnome.desktop.interface enable-animations`. USER SEES: a person
   who asked macOS for less motion still gets every anim in a program that
   follows the device. Check: a run on each OS.
+
+- <span style='color:red'>TODO</span> **PT32: a page under two pages that
+  turn shows.** 2026-12-27 (the user): "bug: turnstile page shows a page
+  underneath (e.g. 1>2>3, the turnstile from 2>3 shows 1 either forward
+  or backward)". Cause, read in `program.rs`: `page_covers_screen` says a
+  fullscreen page hides what is under it only while it is on no way. Page
+  2 is on a way while it plays `forward_exit` (`Way::IsCovered`) or
+  `back_enter` (`Way::ComesBack`), so `order_drawn_pages` draws page 1.
+  Only a block that moves or fades the whole page shows it (`turnstile`);
+  with `each page_item` the root's background stays. Fix planned: a
+  fullscreen page hides what is under it unless it is on its way in
+  (`Way::ComesIn`, or waits to be). Behind the two pages the window's
+  own color shows (`StartOptions::background`). USER SEES, also in
+  FanRust: at Back from the languages page to the settings page, whose
+  `back_enter` fades in from clear, the painting no longer shows through
+  for 0.16 s; the window's color does. `Program::covers_screen` answers
+  by the same rule, so the host skips its painting then. Check: a test in
+  `examples/notes` with the home page, `WaitingPage` and `OverPage`.
+- <span style='color:red'>TODO</span> **PT33: the tour's `continuum`.**
+  2026-12-27 (the user): "fix continuum button flight", "continuum button
+  doesn't seem to show stuff". Cause: since the animation box (PT13) the
+  title, a Label, flies by the box of its text and the Button by its
+  whole box, as wide as the page: the title starts larger than at rest in
+  the middle of the button, and the button shrinks to 15 %. Fix planned:
+  a Button with `text=` and no body flies by the box of its text, as a
+  Label does; its plate goes along. Read `draw.rs` (the Button arm near
+  the `line_of_words` calls) for where a Button draws its text.
+- <span style='color:red'>TODO</span> **PT34: the whole transition in a
+  box.** PT19 gave a page opened in a box (`open_pages_inside=true`,
+  `program/open_inside.rs`) its `forward_enter` only. For a side bar that
+  stays while pages turn beside it (PT35), `open_inside` and
+  `leave_inside` do what `open` and `leave` do in the window: pair the
+  shared items (`pair_shared_items`), play the `forward_exit` of the page
+  under (`Way::IsCovered`), let the new page wait
+  (`start_enter(…, Some(under))`), and at Back let the page under wait
+  for the exit. Also: `order_top_with_children` must leave out a child
+  page that waits to enter; `end_ways_in` must end the slots that play
+  (`Runtime::end_page_slots_now`), start and end the pages that wait, and
+  drop the box's shared flights, as `end_ways_now` does for the window.
+- <span style='color:red'>TODO</span> **PT35: the lab.** 2026-12-27 (the
+  user): "make the turnstile demo feel like the one I mentioned that we
+  use for demo here … I want a side bar, examples of things and
+  animations etc." The demo (`turnstile-demo.html`, not in this
+  repository) has: a side bar "turnstile lab" with the list of effects,
+  two switches (shuffle effects, light theme), three sliders (speed,
+  stagger, depth), buttons back, replay, home, a status line and the
+  keys; a window with a title bar (back, the path, the effect's name,
+  replay) and a stage. The stage's pages: start (tiles: people,
+  messages, me, weather, photos, calendar, settings, accent color, read
+  me, long list, music, store, maps, games), app, people, person,
+  messages, conversation, photos (24 pictures), photo, settings, accent
+  color, long list (120 rows), read me. Its shared items: a tile's block,
+  a person's avatar, a name that becomes a title, a photo.
+  Plan (Claude): the tour's `transitions_page.gogo` is the lab: a side
+  bar (the nine effects as a list with the picked one marked, a switch
+  "shuffle effects", a switch "page transitions", buttons back and home),
+  a title bar (back, the path, the effect's name) and a
+  `ChildPage stage open_pages_inside=true` whose pages are opened with
+  `host.nav.go`; each page of the stage names the picked block in its
+  `loaded` (`host.ui.set_page_transition`). Not planned without the
+  user's word, because each needs a new call in the engine: the sliders
+  speed, stagger and depth, and replay. Pictures of the lab for a look by
+  eye: a test with `turbodot::Gpu::new()` and
+  `gpu.draw_program(&mut program).save_png(…)` into `target/pictures`,
+  as `the_mark_of_a_dragged_pane_lies_over_the_pages` in
+  `examples/tour/src/lib.rs` does.
+- <span style='color:red'>TODO</span> **PT36: the build check for a label
+  on one page only.** 2026-12-27 (the user): "do the PT13 build check".
+  Agreed 2026-12-25: "A name that is on one page of the program only does
+  not build." Where: the program's build, which sees every page
+  (`crates/gogo-ui/src/lib.rs`, beside the check of widgets declared in
+  two files). Concern (Claude): a page that opens another copy of itself
+  (a person's page from a person's page) carries the label in one file
+  and is right; to be said to the user, with a way to allow it.
 
 ## From the demo
 
