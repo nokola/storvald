@@ -1536,8 +1536,8 @@ impl UiRenderer {
                 // A stop without its Gradient ahead of it (never emitted
                 // by the draw pass; skipped, not drawn).
                 Draw::GradientStop { .. } => {}
-                // Read by the Image after it.
-                Draw::PictureLook { .. } => {}
+                // Read by the Image after them.
+                Draw::PictureLook { .. } | Draw::PicturePart { .. } => {}
                 Draw::Text { rect, text: text_id, key, font_size, color, halign, valign, wrap, font, clip } => {
                     let text_start: Option<Instant> = text_is_timed.then(Instant::now);
                     let shown: &str = gogo_ui::locale::display(page, locale, *text_id, *key);
@@ -1804,7 +1804,21 @@ impl UiRenderer {
                         Some(Draw::PictureLook { look }) => *look,
                         _ => gogo_ui::PictureLook::AT_REST,
                     };
-                    let Some(glyph) = text.outline_quad(*image, whole, look) else { continue };
+                    // And what the page gives the picture's parts
+                    // (`Draw::PicturePart`), which come before the look.
+                    // The room for them is made only for an Image that
+                    // has some: most have none.
+                    let has_look: bool = matches!(i.checked_sub(2).map(|before| &draws[before]), Some(Draw::PictureLook { .. }));
+                    let before_look: Option<usize> = i.checked_sub(if has_look { 3 } else { 2 });
+                    let mut room: [gogo_ui::outlines::motion::PartGiven<'_>; gogo_ui::MAX_PICTURE_PART_WORDS];
+                    let given: &[gogo_ui::outlines::motion::PartGiven<'_>] = match before_look.map(|before| &draws[before]) {
+                        Some(Draw::PicturePart { .. }) => {
+                            room = [gogo_ui::outlines::motion::PartGiven { id: "", word: gogo_ui::outlines::motion::PartWord::Opacity, value: 0.0 }; gogo_ui::MAX_PICTURE_PART_WORDS];
+                            gogo_ui::picture_parts(page, draws, i - 1, &mut room)
+                        }
+                        _ => &[],
+                    };
+                    let Some(glyph) = text.outline_quad(*image, whole, look, given) else { continue };
                     let Some((tex, _, _)) = self.glyph_source(device, text, &glyph, [1.0; 4]) else { continue };
                     if current_tex != tex || current_pixel {
                         self.close_batch(&mut batch_first, current, current_tex, current_pixel);

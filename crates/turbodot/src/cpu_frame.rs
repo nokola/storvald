@@ -427,7 +427,9 @@ impl CpuRenderer {
                         _ => gogo_ui::PictureLook::AT_REST,
                     };
                     let at_rest = gogo_ui::PictureLook { time: None, ..look };
-                    let Some(glyph) = text.outline_quad(*image, whole, at_rest) else { continue };
+                    // Its parts as written too: what the page gives
+                    // them makes pixels of its own as well.
+                    let Some(glyph) = text.outline_quad(*image, whole, at_rest, &[]) else { continue };
                     if glyph.big_glyph.is_some() {
                         self.facts.not_drawn.big_letters += 1;
                         continue;
@@ -452,7 +454,7 @@ impl CpuRenderer {
                 Draw::Caret { .. } | Draw::Selection { .. } | Draw::SelHandles { .. } => self.facts.not_drawn.carets_and_selections += 1,
                 Draw::Surface { .. } | Draw::GpuSurface { .. } => self.facts.not_drawn.surfaces += 1,
                 // Handled before this match.
-                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::SwingPush { .. } | Draw::SwingPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
+                Draw::Gradient { .. } | Draw::GradientStop { .. } | Draw::PictureLook { .. } | Draw::PicturePart { .. } | Draw::RotatePush { .. } | Draw::RotatePop | Draw::SwingPush { .. } | Draw::SwingPop | Draw::WedgePush { .. } | Draw::WedgePop => {}
             }
         }
         // A list that ends inside a clip must not clip the next page.

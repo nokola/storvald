@@ -346,7 +346,7 @@ says so.
     - The page starts it, and the file has one start. When every
       animation of the file waits for the same event, that event is
       the start of the picture's clock: `anim burst for=spark` plays
-      it, and the page says when (`on:tap=play(burst)`). A file where
+      it, and the page says when (`on:activate=play(burst)` on a Button). A file where
       some animations run by themselves and others wait is refused,
       with a message that says so. No new bytes, no new word. Claude's
       proposal.
@@ -381,8 +381,8 @@ says so.
 | SA6 | **The import reads CSS keyframes** into lanes: `@keyframes`, the `animation:` words (length, easing, delay also below zero, count, `alternate`, `alternate-reverse`, `forwards`, `both`), `transform-origin`, an easing inside a key stop. Check: every file of the set imports but the one with `<text>`, counted | <span style='color:lightgreen'>DONE</span> 2026-12-26: 121 of 123 files import (`crates/turbodot/tests/svg_motion.rs`); `caption-thief.svg` has `<text>` (A0003), `untangling.svg` waited for SA8 (A0013), which read it: 122 now. `steps()` and `cubic-bezier()` are read too |
 | SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:lightgreen'>DONE</span> 2026-12-26. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock. Allocations in a frame: none in gogo's runtime (`anim_allocations.rs`) and none in the text engine's own code; `vello_cpu` 0.5.0 makes 4 each time it draws and 4 more for each see-through or clipped group, and `kurbo` 0.13 makes 1 for each line kept as a line and about 2 more when its dashes move (`outline_allocations.rs` pins the counts) |
 | SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:lightgreen'>DONE</span> 2026-12-26: a stroke stays a stroke (`Command::Stroke`) where its dashes move (`stroke-dashoffset` keys, `pathLength` too) or where it keeps its width inside an element that moves (18 files, not 6, have the word). 122 of 123 files import. `skewY` and the inner `<svg>` needed nothing. A line that keeps its width outside an element that moves is still a filled shape: at a view box of another size than the picture it is as wide as the view box makes it, not as a browser's |
-| SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span>: a saved SVG moves in Storvald's preview of a page that plays it (`project.rs`, `a_previews_svg_plays_its_motion`). Not built: the time slider, the rest pose when motion is turned off (no such setting exists yet), `aria-label` as the words for a screen reader, and motion in the tab that opens an `.svg` by itself |
-| SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:red'>TODO</span> (joined the one build, see below): `cargo turbodot assets motion <file>` is built. Not built: parts named from gogo, `easing=bezier(…)`. DECIDED 2026-12-26 (the user, "yes to all" of Claude's picks): every element with an `id` is a part; a part takes `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`; a page's value takes the place of the file's own track for that word; a part turns about its own middle unless the SVG writes a `transform-origin`; the curve is written `easing=bezier(0.42, 0, 1, 1)`. The questions as they were asked: Parts: which elements the import keeps apart (every one with an `id`, or only those a page names, which the build must then tell the import), which words a part takes (`opacity`, `rotate`, `scale`, `translate.x`, `translate.y`, `color`), and whether a page's value takes the place of the file's own motion or adds to it. `bezier`: four numbers with commas inside one header value is new grammar (`easing=bezier(0.42, 0, 1, 1)`), where today's curves take their numbers as words of their own (`easing=back_out, amplitude=2`) |
+| SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span>: a saved SVG moves in Storvald's preview of a page that plays it (`project.rs`, `a_previews_svg_plays_its_motion`). Not built: the time slider, the rest pose when motion is turned off (no such setting exists yet), `aria-label` as the words for a screen reader, and motion in the tab that opens an `.svg` by itself. SHIPPED (2026-12-26): the tab that opens an `.svg` plays it from its start, drawn again each frame at 512 px at most, with a Play / Pause button and a slider for the time, which holds the clock while it is dragged (`crates/storvald/src/file_page/picture_play.rs`; checks `project.rs` `an_opened_svg_that_moves_plays_and_pauses_and_goes_to_a_time` and two in `picture_play.rs`). The user's words: "play and redraw each frame, have play/pause and time slider". Still not built: `aria-label`; the rest pose when motion is off waits for `MotionSetting` (`docs/todo-page-transition.md` PT10), whose rule covers an `anim … for=` like any anim. Not looked at in a window |
+| SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:lightgreen'>DONE</span> (joined the one build, see below): `cargo turbodot assets motion <file>` is built. Not built: parts named from gogo, `easing=bezier(…)`. DECIDED 2026-12-26 (the user, "yes to all" of Claude's picks): every element with an `id` is a part; a part takes `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`; a page's value takes the place of the file's own track for that word; a part turns about its own middle unless the SVG writes a `transform-origin`; the curve is written `easing=bezier(0.42, 0, 1, 1)`. The questions as they were asked: Parts: which elements the import keeps apart (every one with an `id`, or only those a page names, which the build must then tell the import), which words a part takes (`opacity`, `rotate`, `scale`, `translate.x`, `translate.y`, `color`), and whether a page's value takes the place of the file's own motion or adds to it. `bezier`: four numbers with commas inside one header value is new grammar (`easing=bezier(0.42, 0, 1, 1)`), where today's curves take their numbers as words of their own (`easing=back_out, amplitude=2`). SHIPPED (2026-12-26): parts named from gogo and `easing=bezier(…)` are built, see "Parts a page names" under What is built. Where it differs: the first frame, which the CPU draws, shows the parts as the file writes them; an `id` with `-` in it cannot be written in gogo; a value that is no number on a `part.` word is left out without a message; an Image takes 64 part words a frame, and parts sit up to 16 inside each other; code has no door of its own for a part's value; a part the file lacks is a warning of the build (G4008), not an error |
 | SA11 | **Speedups, only if SA2's timing asks**: parts that only slide or fade drawn once and moved as quads; still parts kept as one layer; a short loop's frames kept in the atlas | <span style='color:orange'>LATER</span> |
 | SA12 | **Bytes loaded while running** (with AS12): a door in code that hands bytes to an `Image`, limits on parts, lanes and points, a rule for a name the page writes and the file lacks | <span style='color:orange'>LATER</span> |
 | SA13 | **More to read**: `steps()`, `cubic-bezier()`, a color that changes, `trim_start`, `trim_end` and `morph` as words, SVG's own animation elements, a Lottie file read onto the same bytes | <span style='color:orange'>LATER</span> (none is in the set). 2026-12-24, the user: "can we add those too?": the sub-steps below; `trim_start`, `trim_end` and `morph` as words a page writes stay later |
@@ -446,7 +446,43 @@ Checked by tests that ran green on a Windows PC with a GPU (Vulkan):
   `a_picture_that_plays_is_drawn_again_at_each_time`, on the GPU, which
   goes red when the texture is not written again.
 
+- **Parts a page names** (SA10, SA-P11): the import keeps each element
+  with an `id` apart as a part (`svg_motion::NamedElement`,
+  `Walk::named_part` in `import.rs`), with no change to the SVG's text;
+  a part holds the point it turns about (`Part::turns_about`). The
+  compiler reads `part.<id>.<word>` on an Image's line, in a `when` and
+  in an anim as a prop named by its whole text (G4007), the draw list
+  carries each as `Draw::PicturePart` before the Image, and the drawer
+  puts them over the picture's own pose (`Motion::give_parts`). The
+  compile lists the parts a page names (`Compiled::named_parts`) and
+  the build, which has the import's bytes, warns of one the file lacks
+  (G4008). Checks: `svg_motion.rs`
+  `a_page_fades_turns_sizes_and_moves_the_parts_of_an_svg` (pixels),
+  `picture_anim.rs` `a_page_places_a_part_of_an_images_picture`,
+  `what_a_part_word_refuses`,
+  `the_parts_a_page_names_are_listed_for_the_build`, and on the GPU
+  `draws_a_page.rs`
+  `a_part_a_page_places_is_drawn_where_the_page_puts_it`. The build's
+  warning itself was seen once by hand, in the output of a build of a
+  page with a misspelled id; no test reads it.
+- **A quarter turn** (`Affine::rotate`) has a sine and a cosine of
+  exactly 0 and 1. Found by the parts' pixel test: `vello_cpu` drew a
+  shape turned by 90 degrees with its top rows missing, because the
+  cosine was -0.00000004. A file's own animation goes through the same
+  function, so one that stood at a quarter turn would have drawn the
+  same way; that was not looked at.
+- **Tied starts, a start on an event, the page's color as a key**
+  (SA-P14, SA-P15) and **`easing=bezier(…)`**: see the picks.
+
 Names Claude decided (the user reviews them at the end):
+`PartWord` (`Opacity`, `Rotate`, `Scale`, `ScaleX`, `ScaleY`,
+`TranslateX`, `TranslateY`), `PartGiven`, `Part::turns_about`,
+`Motion::give_parts`, `Draw::PicturePart`, `picture_parts`,
+`MAX_PICTURE_PART_WORDS`, `anim::lane_of`, `NamedElement`, `NamedPart`,
+`Compiled::named_parts`, `no_such_part`, `OutlineDrawer::pixels_given`,
+codes G4007 and G4008, `KeyColor` (`Written`, `Current`), `ColorMix`,
+`Timing::starts_again_every`, `Curve::Bezier`, the word `bezier(…)`,
+`Runs`, `EventStart`, and from before:
 `Seconds`, `Affine`, `PartId`, `Part`, `PartPose`, `Pose`,
 `TransformStep`, `KeyEasing`, `StepPlace`, `Direction`
 (`Forward`, `Backward`, `ThereAndBack`, `BackAndThere`), `Outside`
@@ -495,6 +531,11 @@ What changed for a program that builds these crates:
   field `version`.
 - `color=` on an `Image` whose picture is an SVG no longer multiplies
   its pixels: it is the picture's `currentColor`.
+- `gogo_ui::Draw` has the variant `PicturePart` too;
+  `TextEngine::outline_quad` takes the parts a page gives as its last
+  argument (`gogo_ui::picture_parts` reads them from the draw list);
+  `Part` has the field `turns_about`, `Timing` the field
+  `starts_again_every`, and `Easing::params` holds four numbers.
 
 Parked for one pass over speed at the end (GitHub's `perf` job, counts
 of instructions, commit `2768dae` against the one before):
@@ -525,6 +566,14 @@ commit, it is inside `OutlineDrawer` inside `TextEngine`, and a
 program's start moves the `TextEngine` by value. Once a start, not a
 frame. A fix to try: the drawer's `Pose` in a `Box`, or the
 `TextEngine` made in place.
+
+Red at `0e38201` against `86d0c29`: `slide_frame` 3043 to 3059
+(+0.53 %), `leave_and_come_back` +0.32 %, `color_code` +0.26 %. In
+`slide_frame` the rise is `Player::apply_at`, 118 to 129, and
+`Easing::apply`, 44 to 50: since `easing=bezier(…)` an `Easing` holds
+four numbers where it held two, and each step of an anim copies it. A
+fix to try: the four numbers of a `bezier` kept beside the anim's
+tracks, and a place in that list in the `Easing`.
 
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 

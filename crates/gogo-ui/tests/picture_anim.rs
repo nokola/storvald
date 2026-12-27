@@ -240,3 +240,82 @@ fn what_an_anim_for_a_picture_refuses() {
     assert_eq!(codes(&format!("anim think for=spark\nanim both {{ play think\n then box.opacity to=0, duration=1 }}\n{image}")), ["G4005"], "a step in a chain");
     assert_eq!(codes(&format!("anim think for=spark, speed=2, repeat=forever\n{image}")), Vec::<String>::new());
 }
+
+/// What the page gives the parts of the Image's picture now, as the
+/// draw list hands it to a renderer: each word as written, with its
+/// value.
+fn part_words(fx: &mut Fx) -> Vec<(String, f32)> {
+    let resolved = resolve_animated(&fx.page, &mut fx.rt);
+    let kept = KeptFrame::fresh(&fx.page, resolved, RectEpx::new(0.0, 0.0, 200.0, 200.0), &FixedAdvance);
+    let draws: Vec<Draw> = draw(&fx.page, kept.frame());
+    let image_at: usize = draws.iter().position(|d| matches!(d, Draw::Image { .. })).expect("an Image draw");
+    let mut given = [gogo_ui::outlines::motion::PartGiven { id: "", word: gogo_ui::outlines::motion::PartWord::Opacity, value: 0.0 }; gogo_ui::MAX_PICTURE_PART_WORDS];
+    let read: usize = gogo_ui::picture_parts(&fx.page, &draws, image_at, &mut given).len();
+    let mut words: Vec<(String, f32)> = draws.iter().filter_map(|d| if let Draw::PicturePart { lane, value } = d { Some((fx.page.str(*lane).to_string(), *value)) } else { None }).collect();
+    assert_eq!(read, words.len(), "a renderer reads each word the draw list holds: {draws:?}");
+    words.sort_by(|a, b| a.0.cmp(&b.0));
+    words
+}
+
+/// A part of an Image's picture is named with dotted words on the
+/// Image's line (`part.<id>.<word>`) and after the Image's name in an
+/// anim. The value written on the line reaches the picture's drawer
+/// from the first frame; an anim moves its word from where the part is
+/// at rest, and holds its end.
+///
+/// Red when a word of a part is read as an unknown property, when an
+/// anim's lane on a part never reaches the draw list, or when a size
+/// nobody wrote starts from 0 and not from 1.
+#[test]
+fn a_page_places_a_part_of_an_images_picture() {
+    let mut fx = Fx::new("anim think {\n spark.part.rays.rotate from=0, to=360, duration=2\n and spark.part.rays.scale to=2, duration=2\n}\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\", part.core.opacity=0.5 } }");
+    assert_eq!(part_words(&mut fx), [("part.core.opacity".to_string(), 0.5)], "what the line writes, before any play");
+    fx.play();
+    fx.frame(1.0);
+    assert_eq!(part_words(&mut fx), [("part.core.opacity".to_string(), 0.5), ("part.rays.rotate".to_string(), 180.0), ("part.rays.scale".to_string(), 1.5)], "half way: a size nobody wrote starts at 1");
+    fx.frame(1.5);
+    assert_eq!(part_words(&mut fx), [("part.core.opacity".to_string(), 0.5), ("part.rays.rotate".to_string(), 360.0), ("part.rays.scale".to_string(), 2.0)], "the anim holds its end");
+    // The page's own word, moved by an anim: from what the line writes.
+    let mut fades = Fx::new("anim think {\n spark.part.core.opacity to=0, duration=1\n}\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\", part.core.opacity=0.5 } }");
+    fades.play();
+    fades.frame(0.5);
+    assert_eq!(part_words(&mut fades), [("part.core.opacity".to_string(), 0.25)]);
+}
+
+/// A part's word on what is no Image, and a word no part takes, are
+/// refused with G4007.
+#[test]
+fn what_a_part_word_refuses() {
+    for refused in [
+        "View v { Panel box part.core.opacity=0.5 { Image spark 40x40, source=\"res://spark.svg\" } }",
+        "View v { Panel box { Image spark 40x40, source=\"res://spark.svg\", part.core.fill=#f00 } }",
+        "View v { Panel box { Image spark 40x40, source=\"res://spark.svg\", part.opacity=0.5 } }",
+        "anim think {\n box.part.core.opacity to=0, duration=1\n}\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\" } }",
+        "anim think {\n spark.part.core.color to=0, duration=1\n}\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\" } }",
+    ] {
+        assert!(codes(refused).contains(&"G4007".to_string()), "{refused}: {:?}", codes(refused));
+    }
+}
+
+/// The build warns of a part that a page names and that the Image's
+/// picture does not have (G4008): the compile lists the parts a page
+/// names, each once a picture, with the line that names it first, and
+/// the build's words say what the picture has.
+///
+/// Red when a part named only in a `when` or only in an anim is left
+/// out, or when a part the picture has is warned of.
+#[test]
+fn the_parts_a_page_names_are_listed_for_the_build() {
+    let c = compile(
+        "anim think {\n    spark.part.rays.rotate to=90, duration=1\n    and spark.part.core.opacity to=0, duration=1\n}\nView v {\n    Image spark 40x40, source=\"res://spark.svg\", part.core.opacity=0.5, part.core.scale=2\n    Button b {\n        when held icon.part.dot.opacity=0.2\n        Image icon 40x40, source=\"res://icon.svg\"\n    }\n}",
+        &|_| None,
+    );
+    assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+    let listed: Vec<(&str, &str, u32)> = c.named_parts.iter().map(|named| (c.images.names[named.picture.index()].as_str(), named.part.as_str(), named.line)).collect();
+    assert_eq!(listed, [("res://spark.svg", "core", 6), ("res://spark.svg", "rays", 2), ("res://icon.svg", "dot", 8)]);
+    let parts: Vec<String> = vec!["core".to_string(), "rays".to_string()];
+    assert_eq!(gogo_ui::compile::no_such_part("spark.svg", "core", Some(&parts)), None);
+    assert_eq!(gogo_ui::compile::no_such_part("spark.svg", "ray", Some(&parts)).as_deref(), Some("`part.ray`: `spark.svg` has no element with `id=\"ray\"`, so the page places nothing here — its parts are `core`, `rays`"));
+    assert!(gogo_ui::compile::no_such_part("spark.svg", "ray", Some(&[])).is_some_and(|why| why.contains("no element of the file has an `id`")));
+    assert!(gogo_ui::compile::no_such_part("photo.png", "ray", None).is_some_and(|why| why.contains("is no SVG")));
+}

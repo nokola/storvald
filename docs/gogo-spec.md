@@ -1610,6 +1610,22 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     for no frame.
   - It can't be a `play` step: a chain's times are fixed when the page
     is built, and the page's build does not read the picture.
+- **`part.<id>.<word>`** names one element of an Image's SVG, the one
+  with that `id`: on the Image's line and in a `when` as
+  `part.core.opacity=0.5`, in an anim after the Image's name as
+  `spark.part.rays.rotate`. The words are the motion words:
+  `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`,
+  `translate.y`. Dotted words, as every path of gogo: an Image takes no
+  block for its parts, so a part is found by reading one line.
+  - Only an Image takes the word, and only these words follow the id
+    (G4007). A part's color and shape stay the file's.
+  - A part turns and grows about its own middle, or about the point its
+    `transform-origin` writes in the SVG.
+  - The page's value takes the place of what the file's own animation
+    does to the same thing: `rotate`, `scale` and `translate` of the
+    part's move, `opacity` of its fade.
+  - An `id` the file does not have is a warning of the build (G4008):
+    the compiler does not read the picture, the build does.
 - **The connective law**: the first step stands alone; every later step
   carries `and`/`then` — or, on a `group` line, `after=<group>` INSTEAD
   (one placement per step; a connective plus a reference is an error,

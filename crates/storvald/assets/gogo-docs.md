@@ -367,6 +367,7 @@ Image logo source="res://icon.svg", width=44, height=44
 - **`loading=lazy`** shows the page first, and the picture once it is ready. For a page of many pictures.
 - **`color=`** is what an SVG's `currentColor` shapes show: one icon file in any color.
 - **An SVG that moves** is played by an anim: `anim think for=spark`, then `on:show=play(think)` on the Image.
+- **An element of an SVG with an `id`** is a part your page places: `part.core.opacity=0.5` on the Image, `spark.part.rays.rotate` in an anim.
 - A picture that code makes goes into a `Surface draw=picture`.
 
 <!-- line Input -->
@@ -7827,6 +7828,38 @@ View page {
   the size shown: a 48 epx spinner is cheap, a full-screen one is not.
 
 More: [An SVG that moves](https://github.com/nokola/storvald/blob/main/docs/assets.md#an-svg-that-moves).
+
+<!-- question How do I move one part of an SVG from my page? -->
+Give the element an `id` in the SVG, and name it after `part.`:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <circle id="core" cx="24" cy="24" r="8" fill="currentColor"/>
+  <path id="rays" d="M24 4v8M24 36v8M4 24h8M36 24h8" stroke="currentColor" stroke-width="3"/>
+</svg>
+```
+
+```gogo
+anim wave {
+    spark.part.rays.rotate from=0, to=90, duration=0.6, easing=cubic_out
+}
+View page {
+    Button turn on:activate=play(wave) {
+        Image spark 48x48, source="res://assets/spark.svg", part.core.opacity=0.5
+    }
+}
+```
+
+- **The words** are `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`,
+  `translate.x` and `translate.y`: on the Image's line, in a `when`, or
+  in an anim after the Image's name.
+- **A part turns about its own middle.** Write `transform-origin` on the
+  element in the SVG for another point.
+- **Your page wins.** Where the SVG's own animation moves the same
+  part, your `rotate`, `scale` and `translate` take the place of that
+  move.
+- **A misspelled `id` is a warning of the build** (G4008), which lists
+  the ids the file has.
 
 <!-- question How do I show one icon in many colors? -->
 Draw it in `currentColor`, and give the Image a `color=`:

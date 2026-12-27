@@ -2213,6 +2213,11 @@ The rules, per axis:
   fades the whole picture, as `opacity=` does.
 - An SVG that moves shows at rest until an anim plays it:
   `anim think for=spark` (see Animations).
+- Each element of an SVG with an `id` is a **part**, which the page
+  places: `part.<id>.<word>=` on the Image's line, with the words
+  `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x` and
+  `translate.y` (G4007). An anim moves the same word after the Image's
+  name (see Animations).
 - `source=` also takes an **atlas slice** — `animals[12]`, `toolbar.play`,
   `bubble` (see Directives → Atlases). A slice lays out, fits and
   `loading=lazy`-decodes as its own picture would; the file behind it
@@ -4812,6 +4817,34 @@ anim appear duration_each=0.2 {                  // each: who / when / what
   - It plays as long as the file says: to its last animation's end, or
     until stopped when one is `infinite`. `repeat=forever` starts a
     picture that ends again.
+- **`<image>.part.<id>.<word>`** in an anim moves one element of the
+  Image's SVG: the one with that `id`. The words are `opacity`,
+  `rotate` (degrees), `scale`, `scale.x`, `scale.y`, `translate.x` and
+  `translate.y` (in the SVG's own units), and each takes what a line of
+  an anim takes: `from=`, `to=`, `duration=`, `easing=`, keys.
+
+  ```gogo
+  anim wave {
+      spark.part.rays.rotate from=0, to=90, duration=0.6, easing=cubic_out
+      and spark.part.core.opacity to=0.4, duration=0.6
+  }
+  View page {
+      Button turn on:activate=play(wave) {
+          Image spark 48x48, source="res://assets/spark.svg"
+      }
+  }
+  ```
+
+  - A part turns and grows about its own middle, or about the point its
+    `transform-origin` writes in the SVG.
+  - Where the SVG's own animation moves the same part, the page's
+    `rotate`, `scale` and `translate` take the place of that move, and
+    the page's `opacity` of that fade. A page that gives a part only an
+    `opacity` leaves its move to the file.
+  - The same words go on the Image's line (`part.core.opacity=0.5`) and
+    in a `when`.
+  - The build warns of an `id` the file does not have (G4008). An `id`
+    a page can write is made of letters, digits and `_`.
   - Not played, or stopped with `restore`, the picture shows at rest: as
     the SVG draws with no animation.
   - Another `source=` on the Image while it plays starts that picture

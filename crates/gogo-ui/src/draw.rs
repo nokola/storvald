@@ -24,7 +24,7 @@
 use crate::anim::Motion;
 use crate::frame::Frame;
 use crate::drop_down::{ARROW_EPX, ARROW_GAP, ARROW_LINE, ROW_MARK_EPX, ROW_MARK_LINE};
-use crate::outlines::motion::Seconds;
+use crate::outlines::motion::{PartGiven, PartWord, Seconds};
 use crate::layout::{CHECK_BOX_EPX, LookCopy, MARK_TEXT_GAP, RectEpx, TOGGLE_PILL};
 use crate::page::*;
 use crate::prop::{Bars, GradientRepeat, Halign, PropValue, TextFit, TextFlip, TextValign};
@@ -171,6 +171,15 @@ pub enum Draw {
     /// WARNING: it is for the very next command alone. A renderer that
     /// skips that Image forgets the look with it.
     PictureLook { look: PictureLook },
+    /// What the page gives one word of one part of the picture of the
+    /// Image that comes after: `lane` is `part.<id>.<word>` as the page
+    /// writes it (`outlines::motion::PartWord::of_lane`), `value` its
+    /// number now. Any number of them come right before the Image's
+    /// `PictureLook`, or before the Image when it has none.
+    ///
+    /// Needed as commands of their own for the reason `PictureLook` is
+    /// one: few Images place a part of their picture.
+    PicturePart { lane: StrId, value: f32 },
     /// A gradient over `rect`, drawn ONCE: the `stops` entries right after
     /// this one in the list are its [`Draw::GradientStop`]s, positions
     /// non-decreasing along the run (0..1). The renderer keeps the stops
@@ -283,6 +292,7 @@ impl Draw {
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: mv(rect), mark: *mark, color: fade(color), thickness: *thickness },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: mv(rect), image: *image, tint: fade(tint), fit: *fit, window: *window, sampling: *sampling },
             Draw::PictureLook { look } => Draw::PictureLook { look: *look },
+            Draw::PicturePart { lane, value } => Draw::PicturePart { lane: *lane, value: *value },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: mv(rect), kind: *kind, angle: *angle, corner: *corner, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: fade(color) },
             Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: mv(rect), text: *text, key: *key, font_size: *font_size, color: fade(color), halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
@@ -326,6 +336,7 @@ impl Draw {
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: r(rect), mark: *mark, color: *color, thickness: *thickness * scale },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
             Draw::PictureLook { look } => Draw::PictureLook { look: *look },
+            Draw::PicturePart { lane, value } => Draw::PicturePart { lane: *lane, value: *value },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
             Draw::Text { rect, text, key, font_size, color, halign, valign, wrap, font, clip } => Draw::Text { rect: r(rect), text: *text, key: *key, font_size: *font_size * scale, color: *color, halign: *halign, valign: *valign, wrap: *wrap, font: *font, clip: *clip },
@@ -769,6 +780,36 @@ fn push_slice(out: &mut Vec<Draw>, rect: RectEpx, s: &ImageSlice, tint: Color_St
 ///
 /// A picture of pixels (a PNG) has neither: its `Image`'s `color=` is in
 /// the draw's `tint`.
+/// The most words of its picture's parts one Image is given in a
+/// frame: what `picture_parts` reads. Words past these are not drawn.
+pub const MAX_PICTURE_PART_WORDS: usize = 64;
+
+/// What the page gives the parts of the picture of the Image at
+/// `draws[image_at]`: the `Draw::PicturePart` commands before it, read
+/// into `given`.
+///
+/// Needed by each renderer, which hands them to the picture's drawer
+/// with the Image's `PictureLook`. `given` is the caller's, so a frame
+/// makes no allocation for them.
+///
+/// Returns the words read, empty for an Image with none.
+pub fn picture_parts<'given, 'page>(page: &'page Page, draws: &[Draw], image_at: usize, given: &'given mut [PartGiven<'page>; MAX_PICTURE_PART_WORDS]) -> &'given [PartGiven<'page>] {
+    let mut before: usize = image_at;
+    if before > 0 && matches!(draws[before - 1], Draw::PictureLook { .. }) {
+        before -= 1;
+    }
+    let mut count: usize = 0;
+    while before > 0 && count < MAX_PICTURE_PART_WORDS {
+        let Draw::PicturePart { lane, value } = draws[before - 1] else { break };
+        if let Some((id, word)) = PartWord::of_lane(page.str(lane)) {
+            given[count] = PartGiven { id, word, value };
+            count += 1;
+        }
+        before -= 1;
+    }
+    &given[..count]
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PictureLook {
     /// The `Image`'s `color=`, opaque: what the picture's shapes drawn
@@ -1548,6 +1589,9 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
                             time: res.prop_as_written(page, id, PropKey::PictureTime).and_then(|v| v.as_num()).map(Seconds),
                         };
                         let image = Draw::Image { rect, image: src, tint, fit, window, sampling };
+                        if !image.draws_nothing() {
+                            res.for_each_part_word(page, id, |lane, value| out.push(Draw::PicturePart { lane, value }));
+                        }
                         if look != PictureLook::AT_REST && !image.draws_nothing() {
                             out.push(Draw::PictureLook { look });
                         }

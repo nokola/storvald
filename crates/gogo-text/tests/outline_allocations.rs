@@ -72,7 +72,7 @@ fn disc(x: f32, y: f32, r: f32) -> Shape {
 /// the line has dashes that a track moves.
 fn spinner(has_moving_dashes: bool) -> Vec<u8> {
     let forever = |length: f32| Timing { length: Seconds(length), delay: Seconds(0.0), repeats: f32::INFINITY, direction: Direction::ThereAndBack, outside: Outside::Rest, starts_again_every: None };
-    let part = |origin: [f32; 2]| Part { id: String::new(), to_parent: Affine::IDENTITY, origin, rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };
+    let part = |origin: [f32; 2]| Part { id: String::new(), to_parent: Affine::IDENTITY, origin, rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: origin };
     let turn = MotionTrack {
         timing: forever(1.3),
         keys: TrackKeys::PartTransform(PartId(0), vec![
@@ -150,7 +150,7 @@ fn allocations_of_200_frames(has_moving_dashes: bool) -> usize {
     let mut frame = |text: &mut TextEngine| {
         seconds += 1.0 / 60.0;
         text.start_frame();
-        let quad = text.outline_quad(key, [10.0, 10.0, 144.0, 144.0], PictureLook { current_color: Some(green), time: Some(Seconds(seconds)) }).expect("a picture");
+        let quad = text.outline_quad(key, [10.0, 10.0, 144.0, 144.0], PictureLook { current_color: Some(green), time: Some(Seconds(seconds)) }, &[]).expect("a picture");
         assert!(quad.big_glyph.is_some(), "a picture that plays has pixels of its own");
     };
     // More than a loop of either track: every pose, and the most pieces

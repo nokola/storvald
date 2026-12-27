@@ -4254,6 +4254,78 @@ fn files_show_the_icon_of_their_kind_in_the_tree_the_tab_and_ctrl_p() {
     assert!(is_near(icon_color(&picture, px, icons[0], (3.0, 8.0)), 0x8466E6), "gogo's icon in Ctrl+P: {:?}", icon_color(&picture, px, icons[0], (3.0, 8.0)));
 }
 
+/// An `.svg` that moves plays in its tab, from its start as the tab
+/// opens: the picture is drawn again each frame, the slider and the
+/// time in words follow, "Pause" holds it, and a press on the slider
+/// shows that time. A still SVG has no such bar.
+///
+/// Red when an SVG that moves shows still, when "Pause" lets the clock
+/// run, when the slider shows another time than the picture, or when the
+/// tab asks for frames while it is paused.
+#[test]
+fn an_opened_svg_that_moves_plays_and_pauses_and_goes_to_a_time() {
+    let folder: PathBuf = project("open_moving_svg");
+    std::fs::write(folder.join("slide.svg"), SLIDING_SQUARE_SVG).expect("written");
+    std::fs::write(folder.join("still.svg"), RED_SQUARE_SVG).expect("written");
+    let mut program: Program<AppState> = opened(&folder);
+    tap_file(&mut program, "still.svg", 2.0);
+    assert_eq!(file_shows(&mut program, "still.svg").0, "picture");
+    assert!(in_file(&mut program, "still.svg", |_, host| rect(host.ui, FILE.picture_bar).h) == Epx::ZERO, "a still SVG has no bar");
+    tap_file(&mut program, "slide.svg", 3.0);
+    assert_eq!(file_shows(&mut program, "slide.svg").0, "picture");
+    // The seconds the clock shows, what the button says, and the color
+    // at the left and at the right of the picture, half way down: the
+    // square is 128 of the picture's 256 wide, and goes from the left
+    // to the right in 2 s, and back.
+    let shown = |program: &mut Program<AppState>| -> (f32, String, [u8; 3], [u8; 3]) {
+        let (words, button, left, right): (String, String, [u8; 3], [u8; 3]) = in_file(program, "slide.svg", |_, host| {
+            assert!(rect(host.ui, FILE.picture_bar).h > Epx::ZERO, "the bar shows");
+            let (size, rgba) = host.ui.debug_picture(FILE.picture).expect("the picture the page gave its Surface");
+            assert_eq!((size.w, size.h), (256, 256));
+            let color = |x: usize| -> [u8; 3] { std::array::from_fn(|channel| rgba[(60 * 256 + x) * 4 + channel]) };
+            (host.ui.text_of(FILE.picture_at.node()).unwrap_or_default().to_string(), host.ui.text_of(FILE.play_pause.node()).unwrap_or_default().to_string(), color(20), color(236))
+        });
+        assert!(words.ends_with(" s of 4.0 s, then again"), "{words}");
+        let seconds: f32 = words.split(' ').next().and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("a time first: {words}"));
+        (seconds, button, left, right)
+    };
+    let (started, button, _, _) = shown(&mut program);
+    assert!(started < 1.0 && button == "Pause", "it plays from its start: {started} s, {button}");
+    for _ in 0..60 {
+        assert!(frame(&mut program, 1.0 / 60.0), "a playing picture asks for the next frame");
+    }
+    let (later, _, _, _) = shown(&mut program);
+    assert!((later - started - 1.0).abs() < 0.15, "a second of frames is a second of the picture: {started} s, then {later} s");
+    // Paused: the clock stands, and no frame is asked for.
+    let pause: PointEpx = in_file(&mut program, "slide.svg", |_, host| rect(host.ui, FILE.play_pause).center());
+    tap_at(&mut program, pause, 5.0);
+    let (paused, button, _, _) = shown(&mut program);
+    assert_eq!(button, "Play");
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    assert_eq!(shown(&mut program).0, paused, "paused, the time stays");
+    assert!(!in_file(&mut program, "slide.svg", |file, host| turbodot::Page::needs_frames(&*file, host.app)), "and the tab asks for no frame");
+    // A press on the slider's middle: 2 s of 4, the square at the right.
+    let middle: PointEpx = in_file(&mut program, "slide.svg", |_, host| rect(host.ui, FILE.picture_time).center());
+    tap_at(&mut program, middle, 6.0);
+    let (at, button, left, right) = shown(&mut program);
+    assert!((at - 2.0).abs() < 0.15 && button == "Play", "the slider's middle is half the time, and it stays paused: {at} s, {button}");
+    assert!(is_near(right, 0xFA1414) && !is_near(left, 0xFA1414), "at 2 s the square is at the right: left {left:?}, right {right:?}");
+    // The slider's left end: the start, the square at the left.
+    let slider: RectEpx = in_file(&mut program, "slide.svg", |_, host| rect(host.ui, FILE.picture_time));
+    tap_at(&mut program, PointEpx::new(slider.x.0 + 1.0, slider.y.0 + slider.h.0 / 2.0), 7.0);
+    let (at, _, left, right) = shown(&mut program);
+    assert!(at < 0.15 && is_near(left, 0xFA1414) && !is_near(right, 0xFA1414), "at its start the square is at the left: {at} s, left {left:?}, right {right:?}");
+    // "Play" goes on from there.
+    tap_at(&mut program, pause, 8.0);
+    for _ in 0..30 {
+        frame(&mut program, 1.0 / 60.0);
+    }
+    let (at, button, _, _) = shown(&mut program);
+    assert!(at > 0.3 && button == "Pause", "{at} s, {button}");
+}
+
 /// An `.svg` opened from a project shows drawn, as a program draws it, its
 /// longer side 256 at least (an icon of 16 shows 16 times larger). One in
 /// a program's `assets/` shows over it, just under its tab, how it is

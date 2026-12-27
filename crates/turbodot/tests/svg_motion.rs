@@ -11,7 +11,7 @@
 //! crates.io package.
 
 use gogo_ui::outlines::Outlines;
-use gogo_ui::outlines::motion::Seconds;
+use gogo_ui::outlines::motion::{PartGiven, PartWord, Seconds};
 use turbodot::import::{svg_outlines, svg_still_at};
 
 /// The examples the import refuses, each with the code it gives.
@@ -557,4 +557,65 @@ fn a_start_on_an_event_is_the_start_of_the_pictures_clock() {
     assert_eq!(refused(&format!(r#"{waits}<animate attributeName="opacity" to="0" dur="1s" begin="mouseover"/>"#), ""), Some(("A0011".to_string(), 2)), "two events");
     assert_eq!(refused(waits, "@keyframes k{to{opacity:0}} .spins{animation:k 1s}"), Some(("A0011".to_string(), 3)), "a CSS animation starts by itself");
     assert_eq!(refused(r#"<animate attributeName="opacity" to="0" dur="1s" end="click"/>"#, ""), Some(("A0011".to_string(), 2)), "an end on an event");
+}
+
+/// The alpha of the pixel (`x`, `y`) of `svg`, drawn at its own size at
+/// `seconds` with what a page gives its parts.
+fn alpha_given(svg: &str, seconds: Option<f32>, given: &[PartGiven<'_>], x: u32, y: u32) -> u8 {
+    let outlines: Outlines = svg_outlines(svg.as_bytes()).unwrap_or_else(|e| panic!("{}: {} {}", e.line, e.code, e.message));
+    let (w, h) = (outlines.size[0] as u32, outlines.size[1] as u32);
+    let pixels: Vec<u8> = gogo_text::OutlineDrawer::default().pixels_given(&outlines, w, h, gogo_ui::PictureLook { time: seconds.map(Seconds), ..gogo_ui::PictureLook::AT_REST }, given).to_vec();
+    pixels[((y * w + x) * 4 + 3) as usize]
+}
+
+/// Every element of an SVG with an `id` is a part a page can fade,
+/// turn, size and move: about its own middle, or about the point its
+/// `transform-origin` writes. What a page gives a part's place takes
+/// the place of what the file's own animation does to it, and a fade
+/// alone leaves that animation as it is.
+///
+/// Red when an element with an `id` is not kept as a part, when a part
+/// turns about the picture's corner, when a part inside another one is
+/// not moved with it, or when the file's animation still moves a part
+/// the page has placed.
+#[test]
+fn a_page_fades_turns_sizes_and_moves_the_parts_of_an_svg() {
+    let svg: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 24" width="64" height="24">
+<rect id="dot" x="4" y="8" width="8" height="8"/>
+<g id="arm"><rect id="tip" x="20" y="10" width="12" height="4"/></g>
+<rect id="hand" x="40" y="0" width="8" height="4" transform-origin="40 4"/>
+<rect id="mover" x="52" y="16" width="4" height="4"><animateTransform attributeName="transform" type="translate" from="0 0" to="0 -16" dur="1s" fill="freeze"/></rect>
+</svg>"##;
+    let given = |id: &'static str, word: PartWord, value: f32| PartGiven { id, word, value };
+    let alpha = |given: &[PartGiven<'_>], x: u32, y: u32| alpha_given(svg, None, given, x, y);
+    // As written, when a page gives nothing.
+    assert_eq!([alpha(&[], 8, 12), alpha(&[], 21, 12), alpha(&[], 44, 2)], [255, 255, 255]);
+    // Faded.
+    assert!(alpha(&[given("dot", PartWord::Opacity, 0.5)], 8, 12).abs_diff(128) <= 1);
+    assert_eq!([alpha(&[given("dot", PartWord::Opacity, 0.0)], 8, 12), alpha(&[given("dot", PartWord::Opacity, 0.0)], 21, 12)], [0, 255], "only the part that is named");
+    // Turned a quarter about its own middle (26, 12): it stands where it lay.
+    let turned = [given("arm", PartWord::Rotate, 90.0)];
+    assert_eq!([alpha(&turned, 21, 12), alpha(&turned, 26, 7), alpha(&turned, 26, 17)], [0, 255, 255]);
+    // Half the size about its middle (8, 12), then wider only.
+    let half = [given("dot", PartWord::Scale, 0.5)];
+    assert_eq!([alpha(&half, 5, 12), alpha(&half, 8, 9), alpha(&half, 8, 12)], [0, 0, 255]);
+    let wide = [given("dot", PartWord::Scale, 0.5), given("dot", PartWord::ScaleX, 1.0)];
+    assert_eq!([alpha(&wide, 5, 12), alpha(&wide, 8, 9)], [255, 0]);
+    // Moved, and a part inside it with it; the part inside moved on top.
+    let moved = [given("arm", PartWord::TranslateY, 8.0)];
+    assert_eq!([alpha(&moved, 26, 12), alpha(&moved, 26, 20)], [0, 255]);
+    let both = [given("arm", PartWord::TranslateY, 8.0), given("tip", PartWord::TranslateX, -16.0)];
+    assert_eq!([alpha(&both, 26, 20), alpha(&both, 10, 20)], [0, 255]);
+    // Turned about the point its `transform-origin` writes: (40, 4).
+    let about = [given("hand", PartWord::Rotate, 90.0)];
+    assert_eq!([alpha(&about, 44, 2), alpha(&about, 42, 8)], [0, 255]);
+    // A part the file moves: half way up at half a second.
+    let at_half = |given: &[PartGiven<'_>], y: u32| alpha_given(svg, Some(0.5), given, 54, y);
+    assert_eq!([at_half(&[], 18), at_half(&[], 10)], [0, 255]);
+    let faded = [given("mover", PartWord::Opacity, 0.0)];
+    assert_eq!([at_half(&faded, 18), at_half(&faded, 10)], [0, 0], "a fade leaves the file's move as it is");
+    let placed = [given("mover", PartWord::TranslateX, 4.0)];
+    assert_eq!([at_half(&placed, 10), alpha_given(svg, Some(0.5), &placed, 58, 18)], [0, 255], "a page's move takes the place of the file's");
+    // A part the picture does not have is given nothing.
+    assert_eq!(alpha(&[given("nobody", PartWord::Opacity, 0.0)], 8, 12), 255);
 }

@@ -755,6 +755,7 @@ fn put_part(out: &mut Vec<u8>, part: &Part) {
     put_f32s(out, &part.origin);
     put_f32s(out, &part.rest_transform.0);
     put_f32s(out, &[part.rest_opacity]);
+    put_f32s(out, &part.turns_about);
 }
 
 fn put_track(out: &mut Vec<u8>, track: &MotionTrack) {
@@ -1022,7 +1023,7 @@ impl<'a> Reader<'a> {
     fn part(&mut self) -> Result<Part, OutlinesError> {
         let id_length: usize = self.u16()? as usize;
         let id: String = std::str::from_utf8(self.take(id_length)?).map_err(|_| OutlinesError::Damaged("a part's name is not text"))?.to_string();
-        Ok(Part { id, to_parent: self.affine()?, origin: [self.f32()?, self.f32()?], rest_transform: self.affine()?, rest_opacity: self.f32()? })
+        Ok(Part { id, to_parent: self.affine()?, origin: [self.f32()?, self.f32()?], rest_transform: self.affine()?, rest_opacity: self.f32()?, turns_about: [self.f32()?, self.f32()?] })
     }
 
     /// Reads one track.
@@ -1209,8 +1210,8 @@ mod tests {
             ],
             motion: Motion {
                 parts: vec![
-                    Part { id: "wheel".to_string(), to_parent: Affine::translate(1.0, 2.0), origin: [4.0, 4.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0 },
-                    Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::scale(2.0, 2.0), rest_opacity: 0.5 },
+                    Part { id: "wheel".to_string(), to_parent: Affine::translate(1.0, 2.0), origin: [4.0, 4.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: [6.0, 7.0] },
+                    Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::scale(2.0, 2.0), rest_opacity: 0.5, turns_about: [0.0, 0.0] },
                 ],
                 tracks: vec![
                     MotionTrack {

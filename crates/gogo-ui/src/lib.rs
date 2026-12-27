@@ -83,7 +83,7 @@ pub use syntax::{CodeColors, CodeWord, ColorInLine, ColorsInLine, LineState, Syn
 pub use compile::{CompileOptions, Compiled, PlacingLine, WordLine, WordLines, compile, compile_with};
 pub use diag::{Diagnostic, Severity, has_errors};
 pub use drop_down::{DropDown, PickOne};
-pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, Mark, PictureLook, Sampling, Side, TextAlign, boxes_at, cut_path, draw, drawn_box, drawn_shift, hit, hit_under_splitters, input_boxes, shows_itself};
+pub use draw::{ClipText, Draw, DrawnBox, DrawnShift, Fit, GradientKind, MAX_PICTURE_PART_WORDS, Mark, PictureLook, Sampling, picture_parts, Side, TextAlign, boxes_at, cut_path, draw, drawn_box, drawn_shift, hit, hit_under_splitters, input_boxes, shows_itself};
 pub use font_style::FontKey;
 pub use frame::{Frame, KeptFrame};
 pub use input::{Behavior, Buttons, CapturedMouse, Claim, Cx, DeadZone, Event, EventKind, EventList, EventListIntoIter, HoverPhase, Input, Key, KeyAction, MOUSE_ID, Mods, MouseCursor, Phase, PointerSample, Tool, Touch, takes_every_button};
@@ -413,6 +413,9 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     // Each Image line no anim plays, with the file it is in: a warning
     // once the import says its picture moves.
     let mut unplayed_pictures: Vec<(std::path::PathBuf, compile::UnplayedPicture)> = Vec::new();
+    // Each part of a picture that a page names, with the file that names
+    // it: a warning once the import says the picture has no such part.
+    let mut named_parts: Vec<(std::path::PathBuf, compile::NamedPart)> = Vec::new();
     for path in &entries {
         let module = path.file_stem().and_then(|s| s.to_str()).unwrap_or("page").replace('-', "_");
         let text: std::rc::Rc<str> = texts.of(path)?;
@@ -453,6 +456,10 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         for unplayed in &compiled.unplayed_pictures {
             let in_file: std::path::PathBuf = if unplayed.file.is_empty() { path.to_path_buf() } else { dir.join(&unplayed.file) };
             unplayed_pictures.push((in_file, unplayed.clone()));
+        }
+        for named in &compiled.named_parts {
+            let in_file: std::path::PathBuf = if named.file.is_empty() { path.to_path_buf() } else { dir.join(&named.file) };
+            named_parts.push((in_file, named.clone()));
         }
         for d in &compiled.diags {
             // A line of a `uses` file is named with that file.
@@ -644,6 +651,16 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
             match asset_file(key).and_then(|path| Ok(imported.of(key)?.unwrap_or(path))) {
                 Ok(path) => source.push_str(&format!("    ({key:?}, Some(include_bytes!({path}))),\n")),
                 Err(e) => errors.push_str(&e),
+            }
+            let naming = named_parts.iter().filter(|(_, named)| named.picture.index() == index);
+            if naming.clone().next().is_some() {
+                let rel: &str = key.strip_prefix("res://").unwrap_or(key);
+                let parts: Option<Vec<String>> = imported.parts(key);
+                for (file, named) in naming {
+                    let Some(why) = compile::no_such_part(rel, &named.part, parts.as_deref()) else { continue };
+                    let warning = Diagnostic { file: file.display().to_string(), ..Diagnostic::warning("G4008", named.line, why) };
+                    println!("cargo:warning={}", warning.to_text(""));
+                }
             }
             if imported.has_motion(key) {
                 let rel: &str = key.strip_prefix("res://").unwrap_or(key);

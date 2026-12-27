@@ -142,6 +142,19 @@ impl<'a> ImportedFiles<'a> {
         matches!(crate::outlines::Outlines::motion_end_of(&bytes), Ok(Some(_)))
     }
 
+    /// The `id`s of the parts of the picture `key`: the elements of its
+    /// SVG that a page can name (`part.<id>.<word>`). Call it after
+    /// `of`, which writes what it reads.
+    ///
+    /// Returns `None` for a picture the import made no outlines of, such
+    /// as a PNG: it has no parts.
+    pub(crate) fn parts(&self, key: &str) -> Option<Vec<String>> {
+        let rel: &str = key.strip_prefix("res://").unwrap_or(key);
+        let name: String = rel.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>() + ".imported";
+        let outlines = crate::outlines::Outlines::from_bytes(&std::fs::read(self.folder.join(name)).ok()?).ok()?;
+        Some(outlines.motion.parts.into_iter().map(|part| part.id).filter(|id| !id.is_empty()).collect())
+    }
+
     /// `None`: nobody knows whether the import still makes the same.
     fn made_of(&self, file: &Path) -> Option<u64> {
         let mut number = DefaultHasher::new();

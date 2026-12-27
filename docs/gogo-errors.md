@@ -2012,6 +2012,46 @@ View page {
 
 An Image with no name gets one first: an anim names its Image.
 
+## G4007 — a part of an Image's picture (`part.<id>.<word>`): what takes one, and its words
+
+A part is an element of an SVG that has an `id`. A page fades, turns,
+sizes and moves it with `part.<id>.<word>` on the Image's line, and
+with `<image>.part.<id>.<word>` in an anim:
+
+```gogo
+anim wave {
+    spark.part.rays.rotate from=0, to=90, duration=0.6
+}
+View page {
+    Image spark 48x48, source="res://assets/spark.svg", part.core.opacity=0.5, on:show=play(wave)
+}
+```
+
+The message says which of these the line broke:
+
+- The word is on a node that is not an Image. Only an Image shows an
+  SVG.
+- The word after the id is none of `opacity`, `rotate`, `scale`,
+  `scale.x`, `scale.y`, `translate.x`, `translate.y`. A part's color
+  and shape stay the file's.
+
+Wrong:
+
+```gogo error=G4007
+View page {
+    Image spark 48x48, source="res://assets/spark.svg", part.core.fill=#FF0000
+}
+```
+
+## G4008 — a part that the Image's picture does not have
+
+A warning of the build. The page names `part.<id>`, and no element of
+the Image's SVG has that `id`, so the page places nothing. The message
+lists the ids the file has. Fix the spelling, or give the element an
+`id` in the SVG.
+
+A picture that is no SVG, such as a PNG, has no parts.
+
 ## G5001 — widget naming / `for=` host contract
 
 A widget cannot wear a built-in kind's name (`widget Slider` — the

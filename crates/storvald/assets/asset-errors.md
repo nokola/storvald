@@ -121,7 +121,7 @@ it reads:
 - `begin` on an event (`click`, `mouseover+0.5s`, `indefinite`), when
   every animation of the file waits for that one event: the event is
   the start of the picture's clock, and the page plays the picture
-  (`on:tap=play(…)`).
+  (`on:activate=play(…)` on a Button).
 - `values`, or `from` and `to`, or `to` alone. `keyTimes`. `calcMode`:
   `linear`, `discrete`, and `spline` with `keySplines`.
 - `<animateTransform>`: `type` `translate`, `scale`, `rotate` (about a

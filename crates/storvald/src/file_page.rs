@@ -15,6 +15,7 @@ mod completing;
 mod docs;
 mod editing;
 mod names;
+mod picture_play;
 mod replace;
 
 use std::borrow::Cow;
@@ -119,8 +120,9 @@ pub enum FileContent {
     Markdown(ReadText, Option<OnDisk>),
     Text(ReadText, OnDisk),
     /// Its size, then four bytes a pixel, then how it is imported when it
-    /// is in a program's `assets/` (`import_settings_text`).
-    Picture(WholeSizePx, Vec<u8>, Option<ReadText>),
+    /// is in a program's `assets/` (`import_settings_text`), then the
+    /// shapes of an SVG that moves, which its tab plays.
+    Picture(WholeSizePx, Vec<u8>, Option<ReadText>, Option<Box<turbodot::gogo::outlines::Outlines>>),
     /// A file that does not show: what it is, in words, then how it is
     /// imported when it is in a program's `assets/` (a sound).
     Note(String, Option<ReadText>),
@@ -181,13 +183,13 @@ pub fn read_file(project: &Path, path: &Path, markdown: &TextReader, code: &Text
     let settings = || import_settings_text(project, path).map(|text| markdown.read_markdown(text));
     if is_picture {
         return match turbodot::pictures::decode_picture(&bytes) {
-            Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
+            Ok((size, rgba)) => FileContent::Picture(size, rgba, settings(), None),
             Err(why) => note(format!("{is}\n{}", cannot(format!("show picture `{name}`"), why))),
         };
     }
     if is_svg {
         return match svg_drawn(path, &bytes) {
-            Ok((size, rgba)) => FileContent::Picture(size, rgba, settings()),
+            Ok((size, rgba, moving)) => FileContent::Picture(size, rgba, settings(), moving),
             // The reason names the file and its line first.
             Err(why) => note(format!("{is}\nCannot show picture `{name}`.\n{}", why.to_text(&name))),
         };
@@ -224,12 +226,24 @@ fn is_markdown(ending: &str) -> bool {
 /// least: an icon of 16 shows 16 times larger.
 const SVG_SHOWN_PX: f32 = 256.0;
 
+/// What `svg_drawn` makes of an SVG: its size, its pixels, and its
+/// shapes when it moves.
+type SvgDrawn = (WholeSizePx, Vec<u8>, Option<Box<turbodot::gogo::outlines::Outlines>>);
+
+/// The longer side, in pixels, an SVG that moves is drawn at, at most.
+///
+/// Needed because its tab draws it again each frame it plays: a picture
+/// 4096 wide is 64 MB of pixels a frame.
+const SVG_PLAYED_PX: f32 = 512.0;
+
 /// The SVG `bytes` of the file at `path`, imported as a program's build
 /// imports it (its `assets.toml` settings too) and drawn at its own size,
-/// or larger, to `SVG_SHOWN_PX`.
+/// or larger, to `SVG_SHOWN_PX`. One that moves is drawn at rest, and
+/// no larger than `SVG_PLAYED_PX`.
 ///
-/// Returns its size and pixels (straight RGBA), or the import's error.
-fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<(WholeSizePx, Vec<u8>), turbodot::gogo::Diagnostic> {
+/// Returns its size and pixels (straight RGBA), and the shapes of one
+/// that moves, or the import's error.
+fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<SvgDrawn, turbodot::gogo::Diagnostic> {
     use turbodot::import::settings::{SettingsOfFiles, SvgAs};
     let outlines = match SettingsOfFiles::default().settings_of(path) {
         Some(Err(errors)) => return Err(errors.into_iter().next().expect("an error at least")),
@@ -237,19 +251,17 @@ fn svg_drawn(path: &Path, bytes: &[u8]) -> Result<(WholeSizePx, Vec<u8>), turbod
         _ => turbodot::import::svg_outlines(bytes)?,
     };
     let [w, h] = outlines.size;
-    let scale: f32 = (SVG_SHOWN_PX / w.max(h).max(1.0)).clamp(1.0, 64.0);
+    let longer: f32 = w.max(h).max(1.0);
+    let is_moving: bool = outlines.motion_end().is_some();
+    let scale: f32 = match (SVG_SHOWN_PX / longer).clamp(1.0, 64.0) {
+        scale if is_moving => scale.min(SVG_PLAYED_PX / longer),
+        scale => scale,
+    };
     let size: WholeSizePx = WholeSizePx::new(((w * scale).round() as u32).clamp(1, 4096), ((h * scale).round() as u32).clamp(1, 4096));
     let mut rgba: Vec<u8> = turbodot::pictures::OutlineDrawer::default().pixels(&outlines, size.w, size.h, turbodot::pictures::PictureLook::AT_REST).to_vec();
     // `set_picture` takes straight color; the drawing is premultiplied.
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let a: u32 = u32::from(pixel[3]);
-        if a != 0 && a != 255 {
-            for c in &mut pixel[..3] {
-                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
-            }
-        }
-    }
-    Ok((size, rgba))
+    picture_play::straight_from_premultiplied(&mut rgba);
+    Ok((size, rgba, is_moving.then(|| Box::new(outlines))))
 }
 
 /// How the asset at `path` is imported, as Markdown: a line for each
@@ -521,12 +533,15 @@ pub struct FilePage {
     /// The text's menu was opened in this frame: what it offers depends on
     /// where the caret goes with it.
     is_text_menu_due: bool,
+    /// The file is an SVG that moves: its clock, which the page's frames
+    /// run.
+    picture_play: Option<picture_play::PicturePlay>,
 }
 
 impl FilePage {
     /// The page of the file at `path` of the project in `folder`.
     pub fn new(folder: PathBuf, path: String) -> FilePage {
-        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false }
+        FilePage { folder, path, text_zoom: PageZoom::new(zoom_parts::TEXT), markdown_zoom: PageZoom::new(zoom_parts::MARKDOWN_PREVIEW), is_read_due: true, reading: None, has_preview: false, is_markdown: false, is_markdown_file: false, disk: None, has_source: false, must_save: false, trouble: None, is_listed_unsaved: false, is_formatted_stale: false, left_at: None, is_left_at_due: false, is_text_focus_due: false, is_typing_due: false, go_to_line: None, shows_text: false, wraps_lines: false, is_wrap_offered: false, find: FindBar::new(NAMES.find), docs_find: FindBar::new(NAMES.docs_find), shown_due: None, names: Names::default(), completing: Completing::default(), docs: Docs::default(), is_keyboard_due: false, own: None, offer: None, keep_in_secs: None, waits_for_typing: false, is_with_others: false, waits_until: None, place_due: None, is_text_menu_due: false, picture_play: None }
     }
 
     /// The page of the file, open to type in once its text shows
@@ -1009,7 +1024,9 @@ impl FilePage {
         host.ui.set_visible(NAMES.asset_side, matches!(content, FileContent::Picture(..) | FileContent::Note(..)));
         host.ui.set_visible(NAMES.picture_room, matches!(content, FileContent::Picture(..)));
         host.ui.set_visible(NAMES.note, matches!(content, FileContent::Note(..)));
-        host.ui.set_visible(NAMES.import_settings, matches!(content, FileContent::Picture(_, _, Some(_)) | FileContent::Note(_, Some(_))));
+        host.ui.set_visible(NAMES.import_settings, matches!(content, FileContent::Picture(_, _, Some(_), _) | FileContent::Note(_, Some(_))));
+        host.ui.set_visible(NAMES.picture_bar, matches!(content, FileContent::Picture(_, _, _, Some(_))));
+        self.picture_play = None;
         match content {
             FileContent::Markdown(read, _) => {
                 self.show_formatted(host, read);
@@ -1030,11 +1047,15 @@ impl FilePage {
                     self.show_at(host, place);
                 }
             }
-            FileContent::Picture(size, rgba, settings) => {
+            FileContent::Picture(size, rgba, settings, moving) => {
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_WIDTH, Epx(size.w as f32));
                 host.ui.runtime.set_prop(NAMES.picture, prop::MAX_HEIGHT, Epx(size.h as f32));
                 host.ui.set_picture(NAMES.picture, size, rgba);
                 self.show_import_settings(host, settings);
+                // One that moves plays from its start, also after the
+                // file was saved again.
+                self.picture_play = moving.and_then(|outlines| picture_play::PicturePlay::of(*outlines, size));
+                self.show_picture_clock(host);
             }
             FileContent::Note(words, settings) => {
                 host.ui.set_text(NAMES.note, &words);
@@ -1044,6 +1065,32 @@ impl FilePage {
         self.show_place(host);
         // The file changed: the words are looked for in the text as it is now.
         self.find.look_in(host, self.searched());
+    }
+
+    /// Shows where the clock of an SVG that moves is: the slider, the
+    /// time in words, and what the button does next.
+    fn show_picture_clock(&mut self, host: &mut Host<AppState>) {
+        let Some(play) = &self.picture_play else { return };
+        host.ui.set_value(NAMES.picture_time, play.share());
+        host.ui.set_text(NAMES.picture_at, &play.words());
+        host.ui.set_text(NAMES.play_pause, if play.is_playing() { "Pause" } else { "Play" });
+    }
+
+    /// Draws an SVG that moves at its clock's time, and shows the clock.
+    fn show_picture_now(&mut self, host: &mut Host<AppState>) {
+        let Some(play) = &mut self.picture_play else { return };
+        let spare: Vec<u8> = std::mem::take(&mut play.spare);
+        let rgba: Vec<u8> = play.pixels(spare);
+        play.spare = host.ui.set_picture(NAMES.picture, play.size(), rgba);
+        self.show_picture_clock(host);
+    }
+
+    /// Runs the clock of an SVG that moves by a frame, and draws the
+    /// picture when its time is another one.
+    fn play_picture(&mut self, host: &mut Host<AppState>, dt_sec: f32) {
+        if self.picture_play.as_mut().is_some_and(|play| play.advance(turbodot::gogo::outlines::motion::Seconds(dt_sec))) {
+            self.show_picture_now(host);
+        }
     }
 
     /// Whether the file shows as its lines, which can fold or not: not one that
@@ -1112,9 +1159,13 @@ impl Page<AppState> for FilePage {
         self.markdown_zoom.apply(host.ui, &host.app.settings.zoom, &markdown_boxes());
         self.follow_docs(host, dt_sec);
         self.follow_wrap(host);
+        self.play_picture(host, dt_sec);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
+        if let Some(play) = &mut self.picture_play {
+            play.cover(false);
+        }
         self.text_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &text_boxes());
         self.markdown_zoom.apply_at_once(host.ui, &host.app.settings.zoom, &markdown_boxes());
     }
@@ -1123,6 +1174,9 @@ impl Page<AppState> for FilePage {
     fn covered(&mut self, host: &mut Host<AppState>) {
         self.close_words(host);
         self.save(host);
+        if let Some(play) = &mut self.picture_play {
+            play.cover(true);
+        }
     }
 
     /// Another program has the keyboard.
@@ -1147,7 +1201,7 @@ impl Page<AppState> for FilePage {
     }
 
     fn needs_frames(&self, _app: &AppState) -> bool {
-        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due() || self.is_handler_due()
+        self.is_reading() || self.keep_in_secs.is_some() || self.docs.is_due() || self.is_handler_due() || self.picture_play.as_ref().is_some_and(|play| play.is_moving())
     }
 
     /// Over a file that shows as text: Ctrl+F finds, Ctrl+H replaces, Ctrl+G
@@ -1287,6 +1341,28 @@ impl Page<AppState> for FilePage {
             }
             Handler::WordPressed(word) => self.word_pressed(host, &word),
             Handler::EditToggled => self.show_source(host, self.is_markdown),
+            Handler::PlayPressed => {
+                if let Some(play) = &mut self.picture_play {
+                    play.press_play();
+                }
+                self.show_picture_now(host);
+            }
+            Handler::PictureTimeHeld => {
+                if let Some(play) = &mut self.picture_play {
+                    play.hold(true);
+                }
+            }
+            Handler::PictureTimeLetGo => {
+                if let Some(play) = &mut self.picture_play {
+                    play.hold(false);
+                }
+            }
+            Handler::PictureTimeMoved(share) => {
+                if let Some(play) = &mut self.picture_play {
+                    play.go_to(share);
+                }
+                self.show_picture_now(host);
+            }
             Handler::MineKept => self.answer(host, Keep::Mine),
             Handler::TheirsTaken => self.answer(host, Keep::Theirs),
             Handler::SavedAgain => self.write_again(host),

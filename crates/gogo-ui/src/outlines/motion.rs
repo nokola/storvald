@@ -36,8 +36,22 @@ impl Affine {
 
     /// A turn by `degrees`, clockwise on a screen (y grows down), about
     /// the point (0, 0).
+    ///
+    /// A quarter turn has a sine and a cosine of exactly 0 and 1. Needed
+    /// because the nearest `f32` to a quarter turn in radians gives a
+    /// cosine of -0.00000004, and `vello_cpu` draws a shape turned by
+    /// that with rows of it missing and others out of place.
     pub fn rotate(degrees: f32) -> Affine {
+        /// Below what a sine or a cosine is the rounding of a 0.
+        const ROUNDING_OF_ZERO: f32 = 1e-6;
         let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = if sin.abs() < ROUNDING_OF_ZERO {
+            (0.0, cos.signum())
+        } else if cos.abs() < ROUNDING_OF_ZERO {
+            (sin.signum(), 0.0)
+        } else {
+            (sin, cos)
+        };
         Affine([cos, sin, -sin, cos, 0.0, 0.0])
     }
 
@@ -104,6 +118,59 @@ pub struct Part {
     pub rest_transform: Affine,
     /// The element's opacity while no track gives it one, 0 to 1.
     pub rest_opacity: f32,
+    /// The point a transform from a page turns and grows about
+    /// (`PartGiven`), in the space `origin` is in: the SVG's
+    /// `transform-origin` when it writes one, else the middle of the
+    /// element's own box.
+    pub turns_about: [f32; 2],
+}
+
+/// A word a page may write for a part of an Image's picture
+/// (`part.<id>.<word>`): the motion words a control takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PartWord {
+    Opacity,
+    Rotate,
+    /// Both `ScaleX` and `ScaleY`.
+    Scale,
+    ScaleX,
+    ScaleY,
+    TranslateX,
+    TranslateY,
+}
+
+impl PartWord {
+    /// Each word as a page writes it. `scale.x` comes before `scale`, so
+    /// a search from the first finds the longest one a text ends with.
+    pub const WORDS: [(&'static str, PartWord); 7] =
+        [("opacity", PartWord::Opacity), ("rotate", PartWord::Rotate), ("scale.x", PartWord::ScaleX), ("scale.y", PartWord::ScaleY), ("scale", PartWord::Scale), ("translate.x", PartWord::TranslateX), ("translate.y", PartWord::TranslateY)];
+
+    /// What the word is while a page gives it no value: 1 for an
+    /// opacity and a size, 0 for a turn and a move.
+    pub fn at_rest(self) -> f32 {
+        match self {
+            PartWord::Opacity | PartWord::Scale | PartWord::ScaleX | PartWord::ScaleY => 1.0,
+            PartWord::Rotate | PartWord::TranslateX | PartWord::TranslateY => 0.0,
+        }
+    }
+
+    /// The id and the word of `part.<id>.<word>`, as written on an
+    /// `Image`'s line and after the Image's name in an anim.
+    ///
+    /// Returns `None` for a text that is not one.
+    pub fn of_lane(lane: &str) -> Option<(&str, PartWord)> {
+        let named: &str = lane.strip_prefix("part.")?;
+        PartWord::WORDS.iter().find_map(|(written, word)| named.strip_suffix(written).and_then(|id| id.strip_suffix('.')).filter(|id| !id.is_empty()).map(|id| (id, *word)))
+    }
+}
+
+/// What a page gives one word of one part of a picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartGiven<'a> {
+    /// The part's `Part::id`.
+    pub id: &'a str,
+    pub word: PartWord,
+    pub value: f32,
 }
 
 /// Where one part is at a time.
@@ -807,6 +874,44 @@ impl Motion {
         }
     }
 
+    /// Puts what a page gives the parts in `pose`, after `pose_at` or
+    /// `rest_pose` filled it.
+    ///
+    /// An opacity takes the place of the part's own. A turn, a size or a
+    /// move takes the place of what the file's tracks do to the part's
+    /// transform: the part is where it is at rest, then turned, sized
+    /// and moved about `Part::turns_about`. A part the picture does not
+    /// have is given nothing.
+    ///
+    /// It makes no allocation.
+    pub fn give_parts(&self, given: &[PartGiven<'_>], pose: &mut Pose) {
+        for (at, one) in given.iter().enumerate() {
+            // Each part once, at the first of the values it is given.
+            if given[..at].iter().any(|before| before.id == one.id) {
+                continue;
+            }
+            let Some(index) = self.parts.iter().position(|part| part.id == one.id) else { continue };
+            let (part, Some(part_pose)): (&Part, Option<&mut PartPose>) = (&self.parts[index], pose.parts.get_mut(index)) else { continue };
+            let (mut turn, mut size, mut moved, mut is_placed): (f32, [f32; 2], [f32; 2], bool) = (0.0, [1.0; 2], [0.0; 2], false);
+            for value in given[at..].iter().filter(|value| value.id == one.id) {
+                match value.word {
+                    PartWord::Opacity => part_pose.opacity = value.value.clamp(0.0, 1.0),
+                    PartWord::Rotate => turn = value.value,
+                    PartWord::Scale => size = [value.value; 2],
+                    PartWord::ScaleX => size[0] = value.value,
+                    PartWord::ScaleY => size[1] = value.value,
+                    PartWord::TranslateX => moved[0] = value.value,
+                    PartWord::TranslateY => moved[1] = value.value,
+                }
+                is_placed |= value.word != PartWord::Opacity;
+            }
+            if is_placed {
+                let placed: Affine = Affine::translate(moved[0], moved[1]).times(Affine::about(part.turns_about, Affine::rotate(turn).times(Affine::scale(size[0], size[1]))));
+                part_pose.transform = part.to_parent.times(placed).times(part.rest_transform);
+            }
+        }
+    }
+
     /// After which time, and each how long, the picture shows the same
     /// again: `(from, every)`.
     ///
@@ -987,7 +1092,29 @@ mod tests {
     }
 
     fn part(id: &str) -> Part {
-        Part { id: id.to_string(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0 }
+        Part { id: id.to_string(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: [0.0, 0.0] }
+    }
+
+    #[test]
+    fn a_page_gives_a_part_its_opacity_and_its_place() {
+        assert_eq!([PartWord::of_lane("part.rays.rotate"), PartWord::of_lane("part.core.scale.x"), PartWord::of_lane("part.a.b.scale"), PartWord::of_lane("part.opacity"), PartWord::of_lane("part.rays.fill"), PartWord::of_lane("rays.rotate")], [Some(("rays", PartWord::Rotate)), Some(("core", PartWord::ScaleX)), Some(("a.b", PartWord::Scale)), None, None, None]);
+        // A wheel 20 wide whose middle is at (10, 10), put 100 to the
+        // right in the picture, with a track that moves it.
+        let motion = Motion {
+            parts: vec![Part { turns_about: [10.0, 10.0], to_parent: Affine::translate(100.0, 0.0), ..part("wheel") }, part("dot")],
+            tracks: vec![MotionTrack { timing: timing(1.0, 0.0, 1.0, Direction::Forward, Outside::HoldBoth), keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 50.0)] }]) }],
+        };
+        let mut pose = Pose::default();
+        motion.pose_at(Seconds(0.5), &mut pose);
+        let given = |word: PartWord, value: f32| PartGiven { id: "wheel", word, value };
+        motion.give_parts(&[given(PartWord::Opacity, 0.25), PartGiven { id: "dot", word: PartWord::Opacity, value: 0.5 }, PartGiven { id: "gone", word: PartWord::Rotate, value: 90.0 }], &mut pose);
+        assert_eq!((pose.parts[0].opacity, pose.parts[1].opacity), (0.25, 0.5));
+        assert!(close_affine(pose.parts[0].transform, Affine::translate(100.0, 50.0)), "an opacity alone leaves the file's own move: {:?}", pose.parts[0].transform);
+        // A quarter turn about its middle, twice as wide, 5 to the right:
+        // the file's move is not in it.
+        motion.give_parts(&[given(PartWord::Rotate, 90.0), given(PartWord::ScaleX, 2.0), given(PartWord::TranslateX, 5.0)], &mut pose);
+        let corner: [f32; 2] = pose.parts[0].transform.apply([20.0, 10.0]);
+        assert!(close(corner[0], 115.0) && close(corner[1], 30.0), "the point 10 right of the middle is 20 below it after the turn: {corner:?}");
     }
 
     #[test]

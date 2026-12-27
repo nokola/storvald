@@ -243,7 +243,7 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         Some([_, _, w, h]) => [*w, *h],
         _ => [size.width(), size.height()],
     };
-    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0, tracked_paints: Vec::new(), fills: 0, key_paths: std::collections::HashMap::new() };
+    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0, tracked_paints: Vec::new(), fills: 0, key_paths: std::collections::HashMap::new(), open_ids: Vec::new() };
     key_paths(tree.root(), false, &mut walk.key_paths);
     walk.group(tree.root(), Transform::identity(), Transform::identity())?;
     let Walk { commands, motion, part_ids, dash_strokes, .. } = walk;
@@ -558,6 +558,21 @@ struct Walk<'a, 'input> {
     /// The outline of each copy of a shape whose numbers change, by the
     /// copy's id (`svg_motion::key_copy_id`).
     key_paths: std::collections::HashMap<String, tiny_skia_path::Path>,
+    /// The `id` of each part open around what is walked, empty for one
+    /// with none.
+    open_ids: Vec<&'a str>,
+}
+
+/// How many parts may be open inside each other for an element to be a
+/// part by its `id` alone. Needed so a file with ids nested deep, which
+/// was read before every id was a part, still is: `MAX_NESTING` counts
+/// parts and groups together.
+const MAX_NAMED_PARTS_INSIDE_EACH_OTHER: usize = 16;
+
+/// What `usvg` made of an element with an `id`.
+enum NamedNode<'tree> {
+    Group(&'tree usvg::Group),
+    Path(&'tree usvg::Path),
 }
 
 /// Collects the outline `usvg` gives each copy of a shape inside the
@@ -694,7 +709,7 @@ fn length_of(data: &tiny_skia_path::Path) -> f32 {
     length
 }
 
-impl Walk<'_, '_> {
+impl<'a> Walk<'a, '_> {
     /// The commands that draw `group` and what it holds. `transform`:
     /// from the group's parent to the space its shapes are kept in, the
     /// picture's pixels or the part around it. `to_picture`: from the
@@ -708,6 +723,9 @@ impl Walk<'_, '_> {
         if let Some((at, planned)) = svg_motion::part_of_marker(group.id()).and_then(|at| Some((at, self.plan.parts.get(at)?))) {
             self.part_ids[at] = Some(PartId(self.motion.parts.len() as u16));
             return self.part(group, planned, transform, to_picture);
+        }
+        if let Some(named) = self.named(group.id()) {
+            return self.named_part(NamedNode::Group(group), named, transform, to_picture);
         }
         let transform: Transform = transform.pre_concat(group.transform());
         let to_picture: Transform = to_picture.pre_concat(group.transform());
@@ -745,6 +763,49 @@ impl Walk<'_, '_> {
         Ok(())
     }
 
+    /// The element of the plan's that `id` names, when what `usvg` made
+    /// of it is to be a part by that id: not the element the part
+    /// around is already made for, and not past the limits.
+    fn named(&self, id: &str) -> Option<&'a svg_motion::NamedElement> {
+        if id.is_empty() || self.open_ids.last() == Some(&id) || self.motion.parts.len() >= MAX_PARTS || self.part_depth >= MAX_NAMED_PARTS_INSIDE_EACH_OTHER {
+            return None;
+        }
+        self.plan.named.iter().find(|named| named.id == id)
+    }
+
+    /// The commands of an element that no animation of the file moves,
+    /// kept apart as a part by its `id` so a page can place it
+    /// (`part.<id>.<word>`). At rest it is drawn where it is written.
+    fn named_part(&mut self, node: NamedNode<'_>, named: &'a svg_motion::NamedElement, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        // The element's box in the part's space: a group's own box is
+        // inside its own transform.
+        let own_box: Option<[f32; 4]> = match &node {
+            NamedNode::Group(group) => group.bounding_box().and_then(|own| own.transform(group.transform())),
+            NamedNode::Path(path) => path.bounding_box(),
+        }
+        .map(|own| [own.x(), own.y(), own.width(), own.height()]);
+        let turns_about: [f32; 2] = match (named.origin, own_box) {
+            (Some(origin), _) => origin.point(self.view_size, own_box),
+            (None, Some([x, y, w, h])) => [x + w / 2.0, y + h / 2.0],
+            (None, None) => [0.0, 0.0],
+        };
+        let id = PartId(self.motion.parts.len() as u16);
+        self.motion.parts.push(Part { id: named.id.clone(), to_parent: affine(transform), origin: turns_about, rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about });
+        self.commands.push(Command::Part(id));
+        self.part_depth += 1;
+        self.open_ids.push(named.id.as_str());
+        // With its id open, the element is walked as any other.
+        let walked = match node {
+            NamedNode::Group(group) => self.group(group, Transform::identity(), to_picture),
+            NamedNode::Path(path) => self.path(path, Transform::identity(), to_picture),
+        };
+        self.open_ids.pop();
+        self.part_depth -= 1;
+        walked?;
+        self.commands.push(Command::End);
+        Ok(())
+    }
+
     fn children(&mut self, group: &usvg::Group, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
         for node in group.children() {
             match node {
@@ -761,7 +822,7 @@ impl Walk<'_, '_> {
     /// plan put around it. Its shapes are kept in the space the element's
     /// own transform is written in, and `transform` becomes the part's
     /// way to the space around it.
-    fn part(&mut self, group: &usvg::Group, planned: &svg_motion::PlannedPart, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+    fn part(&mut self, group: &usvg::Group, planned: &'a svg_motion::PlannedPart, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
         if self.motion.parts.len() >= MAX_PARTS {
             return Err(Diagnostic::error("A0016", planned.line, format!("more than {MAX_PARTS} animated elements: a picture holds {MAX_PARTS} at most")));
         }
@@ -769,7 +830,15 @@ impl Walk<'_, '_> {
         let own_box: Option<[f32; 4]> = group.bounding_box().map(|b| [b.x(), b.y(), b.width(), b.height()]);
         let origin: [f32; 2] = planned.origin.point(self.view_size, own_box);
         let id = PartId(self.motion.parts.len() as u16);
-        self.motion.parts.push(Part { id: planned.id.clone(), to_parent: affine(transform), origin, rest_transform: Affine::about(origin, affine_of_steps(&planned.rest_steps)), rest_opacity: planned.rest_opacity });
+        let rest_transform: Affine = Affine::about(origin, affine_of_steps(&planned.rest_steps));
+        // What a page gives the part turns about the SVG's own point, or
+        // else about the middle of the element's box, where the element
+        // is at rest.
+        let turns_about: [f32; 2] = match (planned.is_origin_written, own_box) {
+            (false, Some([x, y, w, h])) => rest_transform.apply([x + w / 2.0, y + h / 2.0]),
+            _ => origin,
+        };
+        self.motion.parts.push(Part { id: planned.id.clone(), to_parent: affine(transform), origin, rest_transform, rest_opacity: planned.rest_opacity, turns_about });
         for track in &planned.tracks {
             let keys: TrackKeys = match &track.keys {
                 svg_motion::PlannedKeys::Transform(keys) => TrackKeys::PartTransform(id, keys.clone()),
@@ -793,7 +862,9 @@ impl Walk<'_, '_> {
         };
         self.commands.push(Command::Part(id));
         self.part_depth += 1;
+        self.open_ids.push(planned.id.as_str());
         let walked = self.children(group, Transform::identity(), to_picture);
+        self.open_ids.pop();
         self.part_depth -= 1;
         if let Some((tracks, planned)) = outer {
             self.dash_tracks = tracks;
@@ -807,6 +878,9 @@ impl Walk<'_, '_> {
     /// The commands that draw one path: its fill and its stroke, in the
     /// order its `paint-order` says, the stroke as the shape it covers.
     fn path(&mut self, path: &usvg::Path, transform: Transform, to_picture: Transform) -> Result<(), Diagnostic> {
+        if let Some(named) = self.named(path.id()) {
+            return self.named_part(NamedNode::Path(path), named, transform, to_picture);
+        }
         if !path.is_visible() {
             return Ok(());
         }

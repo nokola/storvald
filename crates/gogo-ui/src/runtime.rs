@@ -9,7 +9,7 @@ use crate::prop::{Bars, PropValue};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::anim::{Channel, Easing, Finish, Motion, PictureClock, Player, Tween, get_pval, lerp_value, track_lane};
+use crate::anim::{Channel, Easing, Finish, Motion, PictureClock, Player, Tween, get_pval, lerp_value};
 use crate::outlines::MotionEnd;
 use crate::blocks::SourceByte;
 use crate::document::edit::{DocumentRows, Editing};
@@ -2553,7 +2553,7 @@ impl Runtime {
         // owned lanes over the ladder), and it runs only when this anim
         // has prop lanes at all.
         let mut plive: Vec<(NodeId, PropKey, Value)> = Vec::new();
-        let lanes: Vec<(NodeId, PropKey, bool)> = page.anims.iter().filter(|t| t.anim == anim).filter_map(|t| { let w = page.str(t.channel); if Channel::parse(w).is_some() { None } else { track_lane(w).map(|(k, a)| (t.node, k, a)) } }).collect();
+        let lanes: Vec<(NodeId, PropKey, bool)> = page.anims.iter().filter(|t| t.anim == anim).filter_map(|t| { let w = page.str(t.channel); if Channel::parse(w).is_some() { None } else { crate::anim::lane_of(page, t.channel).map(|(k, a)| (t.node, k, a)) } }).collect();
         if !lanes.is_empty() {
             let r = resolve_as_written(page, self);
             for (node, key, alpha) in lanes {
@@ -2577,7 +2577,7 @@ impl Runtime {
                         })
                         .unwrap_or(Value::VNum(0.0).for_key(key))
                 } else {
-                    r.prop(page, node, key).unwrap_or(Value::VNum(0.0).for_key(key))
+                    r.prop(page, node, key).unwrap_or_else(|| crate::anim::lane_at_rest(page, key, false))
                 };
                 plive.push((node, key, v));
             }
@@ -10730,6 +10730,64 @@ impl Resolved {
         }
         let (start, len) = *self.override_span.get(node.index())?;
         self.overrides[start as usize..(start + len) as usize].iter().rev().find(|(_, p)| p.key == key).map(|(_, p)| p.value)
+    }
+
+    /// Calls `each` with every word the page gives a part of the
+    /// picture of the Image `node` (`part.<id>.<word>`), and its value
+    /// now: written on the Image's line, answered by a `when`, or moved
+    /// by an anim. Each word once.
+    ///
+    /// Needed because such a word is no key the draw knows by name: it
+    /// is a prop named by its whole text (`PropKey::Other`), and the
+    /// picture's drawer needs them all.
+    ///
+    /// It makes no allocation, and reads only the node's own props and
+    /// overrides: an Image with none costs one look at each.
+    pub(crate) fn for_each_part_word(&self, page: &Page, node: NodeId, mut each: impl FnMut(StrId, f32)) {
+        let part_word = |prop: &Prop| -> Option<StrId> {
+            match prop.key {
+                PropKey::Other(word) if crate::outlines::motion::PartWord::of_lane(page.str(word)).is_some() => Some(word),
+                _ => None,
+            }
+        };
+        let own: &[Prop] = page.node_props(node);
+        let answered: &[(NodeId, Prop)] = self.override_span.get(node.index()).map_or(&[], |(start, len)| &self.overrides[*start as usize..(*start + *len) as usize]);
+        let give = |word: StrId, each: &mut dyn FnMut(StrId, f32)| {
+            if let Some(Value::VNum(value)) = self.prop_as_written(page, node, PropKey::Other(word)) {
+                each(word, value);
+            }
+        };
+        for (at, word) in own.iter().enumerate().filter_map(|(at, prop)| Some((at, part_word(prop)?))) {
+            if !own[..at].iter().any(|before| part_word(before) == Some(word)) {
+                give(word, &mut each);
+            }
+        }
+        let is_own = |word: StrId| own.iter().any(|prop| part_word(prop) == Some(word));
+        for (at, word) in answered.iter().enumerate().filter_map(|(at, (_, prop))| Some((at, part_word(prop)?))) {
+            if !is_own(word) && !answered[..at].iter().any(|(_, before)| part_word(before) == Some(word)) {
+                give(word, &mut each);
+            }
+        }
+        // The tail's chain of the node: newest first.
+        let tail: usize = self.override_tail as usize;
+        let mut entry: u32 = self.tail_newest.get(node.index()).copied().unwrap_or(NO_TAIL_ENTRY);
+        while entry != NO_TAIL_ENTRY {
+            let older: u32 = self.tail_older[entry as usize];
+            if let Some(word) = part_word(&self.overrides[tail + entry as usize].1) {
+                // Given already where a newer entry of the chain, the
+                // node's line or a `when` names the word.
+                let mut newer: u32 = self.tail_newest[node.index()];
+                let mut is_given: bool = is_own(word) || answered.iter().any(|(_, prop)| part_word(prop) == Some(word));
+                while !is_given && newer != entry {
+                    is_given = part_word(&self.overrides[tail + newer as usize].1) == Some(word);
+                    newer = self.tail_older[newer as usize];
+                }
+                if !is_given {
+                    give(word, &mut each);
+                }
+            }
+            entry = older;
+        }
     }
 
     /// Adds one entry to the tail: a code write, a tween's or an anim's

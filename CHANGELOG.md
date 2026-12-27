@@ -12,6 +12,11 @@ What changed in Storvald for the people who use it, newest first.
   So do a shape's numbers: `d`, `r`, `cx`, `width`, `stroke-width`, `stroke-dasharray` and the like.
   Animation elements may start each other (`begin="a.end"`), and a picture whose animations wait for a click
   is started by your page. An icon in `currentColor` can go to a written color and back.
+- **Your page moves the parts of an SVG.** Each element with an `id` is a part:
+  `part.core.opacity=0.5` on the `Image`, `spark.part.rays.rotate` in an anim.
+  The words are `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x` and `translate.y`.
+  The build warns of an `id` the file does not have.
+- **Storvald plays an SVG that moves** in the tab that opens its file, with Pause and a slider for the time.
 - **`easing=bezier(0.42, 0, 1, 1)`** is a curve of your own on an anim or one of its lines:
   the four numbers CSS writes in `cubic-bezier(…)`.
 - **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:

@@ -1318,6 +1318,11 @@ pub struct Compiler<'a> {
     /// the anims, those no `anim … for=` names go to `unplayed_pictures`.
     image_lines: Vec<UnplayedPicture>,
     unplayed_pictures: Vec<UnplayedPicture>,
+    /// Every `part.<id>.<word>` the file writes, on an Image's line, in
+    /// a `when` and in an anim: the word, its line and its file. After
+    /// the anims, `named_parts` is made of them.
+    part_words_written: Vec<(String, u32, String)>,
+    named_parts: Vec<NamedPart>,
     /// style name -> the nodes wearing it (file order): `each .Style`
     /// fan-outs and per-wearer `self` anim binding read it (GP40).
     style_wearers: HashMap<String, Vec<NodeId>>,
@@ -1617,6 +1622,14 @@ pub struct Compiled {
     /// Needed by the build: it knows which pictures move, and warns of
     /// each such line, whose Image would show its picture at rest.
     pub unplayed_pictures: Vec<UnplayedPicture>,
+    /// The parts of pictures that the page names (`part.<id>.<word>`),
+    /// each once a picture, on the Images whose `source=` is written as
+    /// a file.
+    ///
+    /// Needed by the build: it knows which elements of an SVG have an
+    /// `id`, and warns of a part that the picture does not have, which
+    /// the page would place without anything to see.
+    pub named_parts: Vec<NamedPart>,
     /// The nodes written in a `uses` file, each with that file's place
     /// in `uses` plus one, lowest node first (`file_of`).
     node_origins: Vec<(NodeId, u16)>,
@@ -1683,6 +1696,42 @@ pub struct WordLine<'a> {
     pub file: &'a str,
     /// The line, from 1.
     pub line: u32,
+}
+
+/// A part of a picture that a page names (`Compiled::named_parts`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedPart {
+    pub picture: ImageKey,
+    /// The element's `id` in the SVG, as the page writes it.
+    pub part: String,
+    /// The line that names the part first, from 1.
+    pub line: u32,
+    /// The file the line is in, as `uses` names it; `""` for the file
+    /// compiled.
+    pub file: String,
+}
+
+/// What a build says of a page that names the part `part` of the
+/// picture `file` (G4008), whose parts are `parts` (`None`: a picture
+/// with none, such as a PNG).
+///
+/// Returns `None` when the picture has the part.
+pub fn no_such_part(file: &str, part: &str, parts: Option<&[String]>) -> Option<String> {
+    /// How many of a picture's parts the message lists.
+    const MOST_PARTS_LISTED: usize = 12;
+    let Some(parts) = parts else { return Some(format!("`part.{part}`: `{file}` is no SVG, and only an SVG has parts — the page places nothing here")) };
+    if parts.iter().any(|have| have == part) {
+        return None;
+    }
+    let have: String = match parts.len() {
+        0 => "no element of the file has an `id`: give one to the element you mean".to_string(),
+        count => {
+            let listed: Vec<String> = parts.iter().take(MOST_PARTS_LISTED).map(|id| format!("`{id}`")).collect();
+            let more: String = if count > MOST_PARTS_LISTED { format!(" and {} more", count - MOST_PARTS_LISTED) } else { String::new() };
+            format!("its parts are {}{more}", listed.join(", "))
+        }
+    };
+    Some(format!("`part.{part}`: `{file}` has no element with `id=\"{part}\"`, so the page places nothing here — {have}"))
 }
 
 /// An Image line whose picture no `anim … for=` plays
@@ -1866,6 +1915,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         anim_decls: Vec::new(),
         image_lines: Vec::new(),
         unplayed_pictures: Vec::new(),
+        part_words_written: Vec::new(),
+        named_parts: Vec::new(),
         style_wearers: HashMap::new(),
         self_lanes: Vec::new(),
         root_seen: false,
@@ -1990,7 +2041,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         let colors: ColorNames = c.color_names();
         c.written_names.set_colors(colors);
     }
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, named_parts: c.named_parts, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -4825,6 +4876,12 @@ impl<'a> Compiler<'a> {
         self.widgets.insert(name, WidgetDef { params: n.params.clone(), body: bodies[0].clone(), anims, host, props, whens, menus: Vec::new(), transitions, styles, states, state_builtins, arrangements, signals, code, takes_input, holds_value, keys: keys_mask, behavior, template: None, line: n.line, is_own: is_own_file(&self.origin_file()) });
     }
 
+}
+
+/// The words a part of an Image's picture takes, for a message.
+const PART_WORDS_LIST: &str = "`opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`";
+
+impl Compiler<'_> {
     /// `easing=name` plus its parameter words on the same line
     /// (`bounces=1, bounciness=2.4`) as one interned word the runtime
     /// parses back (`bounce_out(1,2.4)`); `None` = no `easing=` here. A
@@ -5472,6 +5529,20 @@ impl<'a> Compiler<'a> {
                             // Inside an `each` the fan-out names the target:
                             // paths stay BARE, a prefix is refused.
                             _ if st.each_of.is_some() && Channel::parse(path).is_some() => (String::new(), path.to_string()),
+                            // A part of an Image's picture:
+                            // `<image>.part.<id>.<word>`. The Image is
+                            // checked below, once the node is known.
+                            Some((n, rest)) if rest.starts_with("part.") => {
+                                if crate::outlines::motion::PartWord::of_lane(rest).is_none() {
+                                    self.error_in(step.origin, "G4007", step.line, format!("`{path}`: a part's word is `<image>.part.<id>.<word>`, with `<id>` the element's `id` in the SVG and `<word>` one of {PART_WORDS_LIST}"));
+                                    continue;
+                                }
+                                let outer: u16 = self.enter_origin(step.origin);
+                                let file: String = self.origin_file();
+                                self.origin = outer;
+                                self.part_words_written.push((rest.to_string(), step.line, file));
+                                (n.to_string(), rest.to_string())
+                            }
                             Some((n, rest)) if Channel::parse(rest).is_some() => {
                                 if st.each_of.is_some() {
                                     self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
@@ -5528,6 +5599,10 @@ impl<'a> Compiler<'a> {
                     // needs a color word, and the target kind must take
                     // the word at all — the same kind-words table `when`
                     // responses answer to.
+                    if channel.starts_with("part.") && self.page.nodes[node].kind != Kind::Image {
+                        self.error_in(step.origin, "G4007", step.line, format!("`{path}`: `{node_name}` is a {:?} — a part is an element of an SVG, and only an `Image` shows one", self.page.nodes[node].kind));
+                        continue;
+                    }
                     let plane: Option<(PropKey, bool)> = if Channel::parse(&channel).is_some() { None } else { prop_lane(&channel) };
                     if let Some((key, alpha_only)) = plane {
                         let base_word = channel.strip_suffix(".a").unwrap_or(&channel).to_string();
@@ -6558,6 +6633,21 @@ impl<'a> Compiler<'a> {
             return false;
         }
         match key {
+            // A word of a part of an Image's picture: a prop named by
+            // its whole text, which the picture's drawer reads.
+            PropKey::Other(_) if word.starts_with("part.") => {
+                if kind != Kind::Image {
+                    self.error("G4007", line, format!("`{word}` on a {kind:?} — a part is an element of an SVG, named by its `id`, and only an `Image` shows one"));
+                    return false;
+                }
+                if crate::outlines::motion::PartWord::of_lane(word).is_none() {
+                    self.error("G4007", line, format!("`{word}`: a part's word is `part.<id>.<word>`, with `<id>` the element's `id` in the SVG and `<word>` one of {}", PART_WORDS_LIST));
+                    return false;
+                }
+                let file: String = self.origin_file();
+                self.part_words_written.push((word.to_string(), line, file));
+                true
+            }
             PropKey::Other(_) => {
                 self.error("G2001", line, unknown_property(word, kind));
                 false
@@ -7082,6 +7172,51 @@ impl<'a> Compiler<'a> {
 
     /// Refuses each `unused_keys_to=` that names no List or Tree of the
     /// page (G2039).
+    /// Fills `named_parts` from the part words the file wrote, once the
+    /// tree and the anims exist: only then is it known which Image, and
+    /// so which picture, a word in a `when` or an anim is for.
+    ///
+    /// An Image whose `source=` is not written as a file is left out:
+    /// the build cannot know what code shows there.
+    fn list_named_parts(&mut self) {
+        let written: Vec<(String, u32, String)> = std::mem::take(&mut self.part_words_written);
+        if written.is_empty() {
+            return;
+        }
+        for index in 0..self.page.nodes.len() {
+            let node: NodeId = NodeId::from_index(index);
+            if self.page.nodes[node].kind != Kind::Image {
+                continue;
+            }
+            let Some(Value::VImage(picture)) = self.page.node_props(node).iter().rev().find(|prop| prop.key == PropKey::Source).map(|prop| prop.value) else { continue };
+            if picture == crate::page::NO_IMAGE {
+                continue;
+            }
+            let (first_when, whens) = self.page.nodes[node].whens;
+            let when_props = self.page.whens[first_when as usize..(first_when + whens) as usize].iter().flat_map(|when| &self.page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize]);
+            let prop_words = self.page.node_props(node).iter().chain(when_props).filter_map(|prop| match prop.key {
+                PropKey::Other(word) => Some(word),
+                _ => None,
+            });
+            let anim_words = self.page.anims.iter().filter(|track| track.node == node).map(|track| track.channel);
+            let words: Vec<StrId> = prop_words.chain(anim_words).collect();
+            for word in words {
+                let lane: &str = self.page.str(word);
+                let Some((part, _)) = crate::outlines::motion::PartWord::of_lane(lane) else { continue };
+                if self.named_parts.iter().any(|named| named.picture == picture && named.part == part) {
+                    continue;
+                }
+                // The line that wrote the word: the Image's own when it
+                // has the word, else the first that has it (a `when`, an
+                // anim).
+                let own_line: u32 = self.page.nodes[node].line;
+                let wrote = |on_own_line: bool| written.iter().find(move |(written, line, _)| written == lane && (!on_own_line || *line == own_line));
+                let (line, file): (u32, String) = wrote(true).or_else(|| wrote(false)).map_or((own_line, String::new()), |(_, line, file)| (*line, file.clone()));
+                self.named_parts.push(NamedPart { picture, part: part.to_string(), line, file });
+            }
+        }
+    }
+
     fn check_unused_keys_names(&mut self) {
         for (name, line, origin) in std::mem::take(&mut self.unused_keys_names) {
             self.origin = origin;
@@ -12437,6 +12572,8 @@ impl<'a> Compiler<'a> {
         self.transition_scope_guard();
         self.one_writer_guard();
         self.reveal_channel_guard();
+        // Last: a `when` in another node's block is on its Image by now.
+        self.list_named_parts();
     }
 
     /// A `when` response or an anim lane may drive `reveal_x`/`reveal_y`

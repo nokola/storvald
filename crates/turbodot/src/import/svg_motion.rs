@@ -54,7 +54,22 @@ pub(crate) struct Plan {
     /// The shapes whose numbers animations change (`d`, `r`, `width`,
     /// `stroke-width` and the like).
     pub shapes: Vec<PlannedShape>,
+    /// The elements with an `id` that are drawn where they are written:
+    /// each is a part of the picture a page can name, whether the file
+    /// moves it or not. `text` keeps them as written.
+    pub named: Vec<NamedElement>,
 }
+
+/// An element a page can name by its `id` (`part.<id>.<word>`).
+pub(crate) struct NamedElement {
+    pub id: String,
+    /// The element's `transform-origin`, when the SVG writes one: the
+    /// point a page's turn is about. `None`: the middle of its own box.
+    pub origin: Option<Origin>,
+}
+
+/// The tags of the elements that are parts by their `id`.
+const NAMED_TAGS: [&str; 9] = ["g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "use"];
 
 /// The id of the `<g>` at the end of `Plan::text` that holds a copy of
 /// each shape for each value an animation gives one of its numbers
@@ -216,6 +231,10 @@ pub(crate) struct PlannedPart {
     /// The element's own opacity, which an opacity track takes the place
     /// of. 1 when no track moves it: then `Plan::text` keeps it.
     pub rest_opacity: f32,
+    /// Whether the SVG writes a `transform-origin` for the element. With
+    /// none, what a page gives the part turns about the middle of its
+    /// box, as a control does.
+    pub is_origin_written: bool,
     /// The element's `pathLength`: how long its author says its path
     /// is, which its dashes are measured against.
     pub path_length: Option<f32>,
@@ -958,9 +977,18 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
     // The ids the import gives elements that have none.
     let mut given_ids: HashMap<roxmltree::NodeId, String> = HashMap::new();
     let mut stand_in_colors = unused_colors(text);
+    let mut named: Vec<NamedElement> = Vec::new();
     for node in document.descendants().filter(|n| n.is_element()) {
         let line: u32 = line_of(node);
         let tag: &str = node.tag_name().name();
+        if let Some(id) = node.attribute("id")
+            && NAMED_TAGS.contains(&tag)
+            && !node.ancestors().skip(1).any(|around| matches!(around.tag_name().name(), "defs" | "clipPath" | "mask" | "pattern" | "marker" | "symbol"))
+        {
+            let is_of_own_box: bool = value_of(node, &sheet, "transform-box").as_deref() == Some("fill-box");
+            let written: Option<String> = value_of(node, &sheet, "transform-origin");
+            named.push(NamedElement { id: id.to_string(), origin: written.and_then(|written| origin(Some(&written), is_of_own_box).ok()) });
+        }
         let animations: Vec<Animation> = animations_of(node, &sheet, line)?;
         if let (false, Some(event)) = (animations.is_empty(), &event_start) {
             return Err(refused("A0011", line, format!("a CSS `animation`, which starts by itself, in a file where an animation element waits for `{}` (line {}): the import gives a file one start, which the page plays (`on:tap=play(…)`)", event.name, event.line)));
@@ -1180,6 +1208,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
             origin: own_origin,
             rest_steps: if moves_transform { own_steps } else { Vec::new() },
             rest_opacity: if moves_opacity { own_opacity } else { 1.0 },
+            is_origin_written: value_of(node, &sheet, "transform-origin").is_some(),
             path_length: node.attribute("pathLength").and_then(|v| v.trim().parse::<f32>().ok()).filter(|length| *length > 0.0),
             tracks,
         });
@@ -1223,7 +1252,7 @@ pub(crate) fn plan(text: &str, document: &roxmltree::Document) -> Result<Plan, D
         at = change.at + change.length;
     }
     out.push_str(&text[at..]);
-    Ok(Plan { text: out, parts, current_color, keeps_width_ids, colors, opacities, shapes })
+    Ok(Plan { text: out, parts, current_color, keeps_width_ids, colors, opacities, shapes, named })
 }
 
 /// Why an animation of the color `name` is refused on an element whose

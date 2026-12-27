@@ -997,8 +997,68 @@ fn sliding_square() -> Vec<u8> {
         timing: Timing { length: Seconds(2.0), delay: Seconds(0.0), repeats: 1.0, direction: Direction::Forward, outside: Outside::HoldEnd, starts_again_every: None },
         keys: TrackKeys::PartTransform(PartId(0), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(0.0, 0.0)] }, Key { at: 1.0, easing: KeyEasing::Linear, value: vec![TransformStep::Translate(30.0, 0.0)] }]),
     };
-    let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0 };
+    let part = Part { id: String::new(), to_parent: Affine::IDENTITY, origin: [0.0, 0.0], rest_transform: Affine::IDENTITY, rest_opacity: 1.0, turns_about: [0.0, 0.0] };
     Outlines { size: [40.0, 20.0], commands: vec![Command::Part(PartId(0)), Command::Fill(square), Command::End], motion: Motion { parts: vec![part], tracks: vec![slide] } }.to_bytes()
+}
+
+/// What a page gives a part of an Image's picture (`part.<id>.<word>`)
+/// is drawn: the part moved and faded, and drawn again when the page
+/// gives another value, also in a picture that no anim plays.
+///
+/// Needed because a picture at rest is drawn once and kept: a renderer
+/// that did not hand the page's words to the drawer, or a drawer that
+/// kept the first pixels, would show the part where the file draws it.
+///
+/// Red when the square stays at the left, when a second value shows
+/// the first one's pixels, or when the picture with no words is not at
+/// rest again.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_part_a_page_places_is_drawn_where_the_page_puts_it() {
+    use gogo_ui::outlines::Outlines;
+    use gogo_ui::{Fit, PropKey, Sampling, StrId};
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, None);
+    let text: RefCell<TextEngine> = engine();
+    let key: ImageKey = ImageKey::new(0);
+    // The square of `sliding_square`, named `sq`, with no motion of its own.
+    let mut still: Outlines = Outlines::from_bytes(&sliding_square()).expect("reads");
+    still.motion.parts[0].id = "sq".to_string();
+    still.motion.tracks.clear();
+    text.borrow_mut().set_outlines(key, gogo_text::OutlinesBytes::Read(still.to_bytes().into()));
+    let compiled: Compiled = compile("View v { Image pic 40x20, source=\"res://square.svg\", part.sq.translate.x=30, part.sq.opacity=0.5 }", &|_| None);
+    assert!(!has_errors(&compiled.diags), "{:?}", compiled.diags);
+    let page: Page = compiled.page;
+    let lane = |word: &str| -> StrId {
+        let pic = page.find("pic").expect("the Image");
+        page.node_props(pic).iter().find_map(|prop| match prop.key {
+            PropKey::Other(lane) if page.str(lane) == word => Some(lane),
+            _ => None,
+        }).expect("the word on the Image's line")
+    };
+    let (moved, faded): (StrId, StrId) = (lane("part.sq.translate.x"), lane("part.sq.opacity"));
+    let white: Color_Straight_Srgb_4xU8_RGBA = Color_Straight_Srgb_4xU8_RGBA([255; 4]);
+    let image: Draw = Draw::Image { rect: RectEpx::new(0.0, 0.0, 40.0, 20.0), image: key, tint: white, fit: Fit::Distort, window: None, sampling: Sampling::Smooth };
+    let mut drawn = |draws: &[Draw]| -> Vec<u8> {
+        let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, draws, &page, &mut text.borrow_mut(), None, PxPerEpx(1.0), PointEpx::ZERO, TILE);
+        read_back(&device, &queue, &tile)
+    };
+    let at = |pixels: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let i: usize = ((y * TILE.w + x) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+    let pixels: Vec<u8> = drawn(&[image]);
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), (BLACK, [0; 4]), "with no word, where the file draws it");
+    let pixels: Vec<u8> = drawn(&[Draw::PicturePart { lane: moved, value: 30.0 }, image]);
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), ([0; 4], BLACK), "moved to the right");
+    let pixels: Vec<u8> = drawn(&[Draw::PicturePart { lane: moved, value: 15.0 }, image]);
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 20, 10), at(&pixels, 35, 10)), ([0; 4], BLACK, [0; 4]), "another value is drawn again");
+    let pixels: Vec<u8> = drawn(&[Draw::PicturePart { lane: faded, value: 0.5 }, Draw::PicturePart { lane: moved, value: 15.0 }, image]);
+    assert!(at(&pixels, 20, 10)[3].abs_diff(128) <= 1 && at(&pixels, 5, 10) == [0; 4], "moved and half see-through: {:?}", at(&pixels, 20, 10));
+    let pixels: Vec<u8> = drawn(&[image]);
+    assert_eq!((at(&pixels, 5, 10), at(&pixels, 35, 10)), (BLACK, [0; 4]), "with no word again, at rest again");
 }
 
 /// A picture that plays shows each time its draw names, in the color its

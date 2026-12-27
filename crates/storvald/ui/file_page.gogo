@@ -178,6 +178,16 @@ View filePage background=$back {
                 Document importSettings width=fill, height=hug, max_height=300, font_size=13, font_color=$ink,
                     text_theme=FileText, visibility=gone, on:run_activate=LinkPressed
                 Label note text="", width=fill, wrap=true, font_size=14, font_color=$dim, visibility=gone
+                // Over an SVG that moves: it plays as its tab opens. The
+                // slider is the time in the animation, and holds the clock
+                // while it is dragged.
+                Row pictureBar width=fill, max_width=560, halign=left, spacing=10, visibility=gone {
+                    Button playPause .QuietButton, text="Pause", valign=center, on:activate=PlayPressed
+                    Slider pictureTime min=0, max=1, step=0.001, value=0, width=fill, valign=center,
+                        accessibility_name="Time in the animation", on:press=PictureTimeHeld,
+                        on:release=PictureTimeLetGo, on:edit=PictureTimeMoved, on:change=PictureTimeMoved
+                    Label pictureAt text="", font_size=12, font_color=$dim, valign=center
+                }
                 // A picture, whole: made smaller to the pane, never larger
                 // than it is. The code writes its size into the two `max_`
                 // words. An SVG shows drawn, as a program draws it.

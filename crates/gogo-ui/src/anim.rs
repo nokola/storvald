@@ -440,6 +440,28 @@ pub fn track_lane(word: &str) -> Option<(PropKey, bool)> {
     prop_lane(word)
 }
 
+/// The prop lane of a compiled track, by the track's channel word in
+/// `page`: what `track_lane` reads, and a word of a part of an Image's
+/// picture (`part.<id>.<word>`), whose prop is named by the whole word.
+///
+/// Returns `None` for a motion word (`Channel::parse` reads those) and
+/// for what is no lane.
+pub fn lane_of(page: &Page, channel: StrId) -> Option<(PropKey, bool)> {
+    let word: &str = page.str(channel);
+    track_lane(word).or_else(|| crate::outlines::motion::PartWord::of_lane(word).map(|_| (PropKey::Other(channel), false)))
+}
+
+/// What a prop lane shows when nothing wrote it: a part's word at rest
+/// (1 for an opacity and a size), else nothing of the lane's kind.
+pub(crate) fn lane_at_rest(page: &Page, key: PropKey, is_alpha_only: bool) -> Value {
+    if let PropKey::Other(word) = key
+        && let Some((_, part_word)) = crate::outlines::motion::PartWord::of_lane(page.str(word))
+    {
+        return Value::VNum(part_word.at_rest());
+    }
+    if key.is_color() && !is_alpha_only { Value::VColor(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT) } else { Value::VNum(0.0).for_key(key) }
+}
+
 /// The picture a player plays (`anim … for=`): which Image, which
 /// picture it showed when its clock started, and when the clock goes
 /// back.
@@ -635,9 +657,9 @@ impl Player {
             let easing = if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
             let word = page.str(t.channel);
             let Some(channels) = Channel::parse(word) else {
-                let Some((key, _)) = track_lane(word) else { continue };
+                let Some((key, _)) = lane_of(page, t.channel) else { continue };
                 let dv = |v: Value| crate::runtime::deref(page, variant, v).for_key(key);
-                let shown = get_pval(plive, t.node, key).unwrap_or(if key.is_color() && !word.ends_with(".a") { Value::VColor(Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT) } else { Value::VNum(0.0).for_key(key) });
+                let shown = get_pval(plive, t.node, key).unwrap_or(lane_at_rest(page, key, word.ends_with(".a")));
                 let base_held = pheld.iter().any(|h| h.0 == t.node && h.1 == key);
                 let first = !ptracks.iter().any(|x| x.node == t.node && x.key == key);
                 let t_from = t.from.map(dv);

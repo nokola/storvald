@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gogo_ui::outlines;
-use gogo_ui::outlines::motion::{FillId, KeyColor, PartPose, Pose, Seconds, StrokeId, TrackKeys};
+use gogo_ui::outlines::motion::{FillId, KeyColor, PartGiven, PartPose, Pose, Seconds, StrokeId, TrackKeys};
 use gogo_ui::outlines::{Command, MAX_NESTING, Outlines, Paint, PastEnds, Pixels, Shape, Stops, Verb};
 use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, ImageKey, PictureLook};
 use vello_cpu::color::{AlphaColor, DynamicColor, Srgb};
@@ -97,11 +97,27 @@ type PixelsKey = (u32, u32, u32, u32);
 /// Needed because a slot of the color atlas cannot be drawn again in
 /// place: a picture that moves would take a new slot every frame, and the
 /// atlas would empty a page, and send it whole, every few frames.
+/// One number for a time and what a page gives a picture's parts: two
+/// frames with the same number show the same pixels.
+fn shown_stamp(time: Option<Seconds>, given: &[PartGiven<'_>]) -> u64 {
+    // FNV-1a, over the bits of each number and the letters of each id.
+    let mut stamp: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut take = |byte: u8| stamp = (stamp ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    time.map_or(u32::MAX, |time| time.0.to_bits()).to_le_bytes().into_iter().for_each(&mut take);
+    for one in given {
+        one.id.bytes().for_each(&mut take);
+        take(one.word as u8);
+        one.value.to_bits().to_le_bytes().into_iter().for_each(&mut take);
+    }
+    stamp
+}
+
 struct LivePicture {
     key: PixelsKey,
-    /// The bits of the time its pixels show: two Images that show one
-    /// picture at one time share them.
-    time_bits: u32,
+    /// What its pixels show: the time and what the page gives its
+    /// parts, as one number (`shown_stamp`). Two Images that show one
+    /// picture alike share the pixels.
+    shown: u64,
     glyph: BigGlyphId,
     used_in_frame: u64,
     /// Its own, so a frame with pictures of two sizes makes no new
@@ -202,7 +218,7 @@ impl TextEngine {
     ///
     /// Returns `None` for a key with no outlines, bytes that are not a
     /// picture, or an empty rect.
-    pub fn outline_quad(&mut self, key: ImageKey, rect: [f32; 4], look: PictureLook) -> Option<GlyphQuad> {
+    pub fn outline_quad(&mut self, key: ImageKey, rect: [f32; 4], look: PictureLook, given: &[PartGiven<'_>]) -> Option<GlyphQuad> {
         let (x, y): (f32, f32) = (rect[0].round(), rect[1].round());
         let w: u32 = (rect[2].round().max(0.0) as u32).min(OUTLINES_MAX_PX);
         let h: u32 = (rect[3].round().max(0.0) as u32).min(OUTLINES_MAX_PX);
@@ -212,10 +228,11 @@ impl TextEngine {
         let (outlines, has_current_color): (Arc<Outlines>, bool) = self.read_outlines(key)?;
         let index: u32 = key.index() as u32;
         let pixels_key: PixelsKey = (index, w, h, if has_current_color { current_color_key(look) } else { 0 });
-        let slot: Slot = match look.time {
-            Some(time) if !outlines.motion.tracks.is_empty() => self.live_outline_slot(&outlines, pixels_key, look, time),
-            _ => self.outline_slot_at_rest(&outlines, pixels_key, look),
-        };
+        // Drawn anew when it changes: a picture at a time of its motion,
+        // and one whose parts the page places.
+        let plays: bool = look.time.is_some() && !outlines.motion.tracks.is_empty();
+        let is_given: bool = !given.is_empty() && !outlines.motion.parts.is_empty();
+        let slot: Slot = if plays || is_given { self.live_outline_slot(&outlines, pixels_key, look, given) } else { self.outline_slot_at_rest(&outlines, pixels_key, look) };
         Some(GlyphQuad { x: Px(x), y: Px(y), w: Px(w as f32), h: Px(h as f32), uv: [slot.u0, slot.v0, slot.u1, slot.v1], color: true, page: slot.page, big_glyph: slot.big_glyph, format: FormatId::FIRST })
     }
 
@@ -261,20 +278,21 @@ impl TextEngine {
         slot
     }
 
-    /// Where the pixels of a picture that plays are at `time`: a big
-    /// glyph of its own, drawn again in place when the frame's time is
-    /// not the one its pixels show.
+    /// Where the pixels of a picture that plays, or whose parts the page
+    /// places, are for this frame: a big glyph of its own, drawn again
+    /// in place when the frame's time and part values are not the ones
+    /// its pixels show.
     ///
     /// Needed so a picture that moves costs one draw and one texture
     /// write a frame, and no allocation, see `LivePicture`.
-    fn live_outline_slot(&mut self, outlines: &Outlines, pixels_key: PixelsKey, look: PictureLook, time: Seconds) -> Slot {
+    fn live_outline_slot(&mut self, outlines: &Outlines, pixels_key: PixelsKey, look: PictureLook, given: &[PartGiven<'_>]) -> Slot {
         let (_, w, h, _) = pixels_key;
         let frame: u64 = self.frame;
-        let time_bits: u32 = time.0.to_bits();
+        let shown: u64 = shown_stamp(look.time, given);
         let live: &mut Vec<LivePicture> = &mut self.outlines.live;
         // Its pixels at this time, made for another Image of this frame
         // or left from the frame before: nothing to draw.
-        let same: Option<usize> = live.iter().position(|l| l.key == pixels_key && l.time_bits == time_bits);
+        let same: Option<usize> = live.iter().position(|l| l.key == pixels_key && l.shown == shown);
         // Else pixels of an earlier time that no Image of this frame
         // shows: drawn over.
         let found: Option<usize> = same.or_else(|| live.iter().position(|l| l.key == pixels_key && l.used_in_frame != frame));
@@ -285,7 +303,7 @@ impl TextEngine {
                 if same.is_none()
                     && let Some(kept) = self.big_glyphs.get_mut(&entry.glyph)
                 {
-                    let pixels: &[u8] = entry.drawer.pixels(outlines, w, h, look);
+                    let pixels: &[u8] = entry.drawer.pixels_given(outlines, w, h, look, given);
                     let (ink_row_bytes, row_bytes): (usize, usize) = (w as usize * 4, kept.width as usize * 4);
                     for row in 0..h as usize {
                         let first: usize = (row + 1) * row_bytes + 4;
@@ -294,16 +312,16 @@ impl TextEngine {
                         straight_from_premultiplied(out);
                     }
                     kept.version = kept.version.wrapping_add(1);
-                    entry.time_bits = time_bits;
+                    entry.shown = shown;
                 }
                 at
             }
             None => {
                 let mut drawer: OutlineDrawer = OutlineDrawer::default();
-                let mut rgba: Vec<u8> = drawer.pixels(outlines, w, h, look).to_vec();
+                let mut rgba: Vec<u8> = drawer.pixels_given(outlines, w, h, look, given).to_vec();
                 straight_from_premultiplied(&mut rgba);
                 let Some(glyph) = self.keep_big_glyph(&rgba, w, h, 0, 0, true).big_glyph else { return Slot::without_ink(true) };
-                self.outlines.live.push(LivePicture { key: pixels_key, time_bits, glyph, used_in_frame: frame, drawer });
+                self.outlines.live.push(LivePicture { key: pixels_key, shown, glyph, used_in_frame: frame, drawer });
                 self.outlines.live.len() - 1
             }
         };
@@ -455,6 +473,12 @@ impl OutlineDrawer {
     /// premultiplied sRGB RGBA, row by row. They stand until the next
     /// call.
     pub fn pixels(&mut self, outlines: &Outlines, w: u32, h: u32, look: PictureLook) -> &[u8] {
+        self.pixels_given(outlines, w, h, look, &[])
+    }
+
+    /// What `pixels` does, with what a page gives the picture's parts
+    /// (`part.<id>.<word>`) put over the picture's own pose.
+    pub fn pixels_given(&mut self, outlines: &Outlines, w: u32, h: u32, look: PictureLook, given: &[PartGiven<'_>]) -> &[u8] {
         if let [Command::Pixels(sizes)] = outlines.commands.as_slice() {
             self.scaled = scaled_pixels(sizes, w, h);
             return &self.scaled;
@@ -471,6 +495,7 @@ impl OutlineDrawer {
             Some(time) => outlines.motion.pose_at(time, &mut self.pose),
             None => outlines.motion.rest_pose(&mut self.pose),
         }
+        outlines.motion.give_parts(given, &mut self.pose);
         let OutlineDrawer { ctx, resources, pixmap, path, lines, pose, covered, .. } = self;
         let (ctx, pixmap): (&mut RenderContext, &mut Pixmap) = (ctx.as_mut().expect("made above"), pixmap.as_mut().expect("made above"));
         ctx.reset();

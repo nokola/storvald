@@ -327,6 +327,20 @@ impl PageUi {
         std::mem::replace(&mut picture.rgba, rgba)
     }
 
+    /// Test instrument: the size and the pixels `set_picture` last gave
+    /// `surface`, four bytes a pixel.
+    ///
+    /// Needed by a test of a page that draws a picture of its own: the
+    /// CPU's frame draws no Surface, so the page is where its pixels
+    /// can be read.
+    ///
+    /// Returns `None` for a Surface that `set_picture` gave nothing.
+    #[doc(hidden)]
+    pub fn debug_picture(&self, surface: PictureSurface) -> Option<(WholeSizePx, &[u8])> {
+        let node: NodeId = surface.node();
+        self.code_pictures.iter().find(|picture| picture.node == node).map(|picture| (WholeSizePx::new(picture.width, picture.height), picture.rgba.as_slice()))
+    }
+
     /// Shows a texture of page's own in `surface`, a `Surface
     /// draw=picture` of page's file: the whole texture, or one rectangle
     /// of it (`texture.slice([left, top, width, height])`). The renderer

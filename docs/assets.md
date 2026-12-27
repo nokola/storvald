@@ -252,7 +252,7 @@ What the import reads:
   with `rotate="auto"`. They may start each other (`begin="a.end"`),
   also in a ring that runs again and again.
 - Animations that all wait for one event (`begin="click"`): the page
-  starts such a picture, with `on:tap=play(…)` on what is tapped.
+  starts such a picture, with `on:activate=play(…)` on a Button.
 - `transform-origin`, and `transform-box: fill-box`.
 - `vector-effect="non-scaling-stroke"` on a line in an element that
   moves: the line is as wide however the element grows.
@@ -273,6 +273,38 @@ the anim is not playing.
 
 The build warns of an Image that shows such an SVG and that no anim
 plays (G4006): it would show the picture still.
+
+### A page places the parts of an SVG
+
+Each element with an `id` is a part of the picture, whether the file
+moves it or not: a `<g>`, a `<path>`, a `<circle>`, an `<ellipse>`, a
+`<rect>`, a `<line>`, a `<polyline>`, a `<polygon>` or a `<use>`. A
+page fades, turns, sizes and moves a part by its `id`:
+
+```gogo
+anim wave {
+    spark.part.rays.rotate from=0, to=90, duration=0.6
+}
+View page {
+    Button turn on:activate=play(wave) {
+        Image spark 48x48, source="res://assets/spark.svg", part.core.opacity=0.5
+    }
+}
+```
+
+- The words: `opacity`, `rotate` in degrees, `scale`, `scale.x`,
+  `scale.y`, and `translate.x` and `translate.y` in the SVG's own
+  units.
+- A part turns and grows about the middle of its own box, or about the
+  point its `transform-origin` writes.
+- Where the file's own animation moves the part, the page's `rotate`,
+  `scale` and `translate` take the place of that move, and the page's
+  `opacity` of that fade.
+- An `id` a page can write is made of letters, digits and `_`. Rename
+  an `id` such as `left-eye` in the SVG.
+- The build warns of an `id` the file does not have (G4008).
+- An Image takes 64 such words at most, and parts sit up to 16 inside
+  each other. Elements inside `<defs>`, a clip or a mask are no parts.
 
 `cargo turbodot assets motion` prints what the import read of a file's
 animation:
