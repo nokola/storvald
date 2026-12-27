@@ -1804,7 +1804,7 @@ fn typing_is_drawn() {
 #[test]
 #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
 fn names_and_colors_are_drawn() {
-    const PAGE: &str = "theme {\n    $accent = #5B8CFF\n    $ink = #E8E8EC\n    $night = #101114\n}\n\nstyle Card corner_radius=8, background=$night, border_color=$accent/0.5\n\nView menu background=#17181C {\n    Column .Card, padding=24, spacing=12 {\n        Label title text=\"Color\", font_color=$ink, font_size=24\n        Button play text=\"Play\", background=$accent, font_color=white\n        Divider line color=#FF8000/0.6\n        Label note text=\"red is a word here\", font_color=red\n    }\n    Gradient behind angle=90, stops=[$night@0, black/0@1]\n}\n";
+    const PAGE: &str = "theme {\n    $accent = #5B8CFF\n    $ink = #E8E8EC\n    $night = #101114\n}\n\nstyle Card corner_radius=8, background=$night, border_color=alpha($accent, 0.5)\n\nView menu background=#17181C {\n    Column .Card, padding=24, spacing=12 {\n        Label title text=\"Color\", font_color=$ink, font_size=24\n        Button play text=\"Play\", background=$accent, font_color=white\n        Divider line color=alpha(#FF8000, 0.6)\n        Label note text=\"red is a word here\", font_color=red\n    }\n    Gradient behind angle=90, stops=[$night@0, alpha(black, 0)@1]\n}\n";
     let mut open: Open = Open::with("typing_names_drawn", &[("menu.gogo", PAGE)]);
     let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
     open.show("menu.gogo");

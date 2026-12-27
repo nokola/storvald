@@ -5,7 +5,7 @@
 | `36`, `0.5`, `-4` | bare numbers on LENGTH properties are epx; there is no other unit (`36px` is build error G0038) |
 | `"Paint"` | strings; `"new stroke"/newStroke` marks a translation term |
 | `true` / `false` | booleans |
-| `#E51400CC`<br>`red`<br>`accent`<br>`black/0.5` | colors: hex with alpha LAST, palette names, semantic tokens; every spelling takes `/opacity` (final alpha, 0..1) |
+| `#E51400CC`<br>`red`<br>`accent`<br>`alpha(black, 0.5)` | colors: hex with alpha LAST, palette names, semantic tokens; each goes in `alpha(<color>, <0..1>)` for its final alpha |
 | `$name` | a widget parameter (innermost scope) or theme token |
 | `fill`, `hug`, `fill(2)` | sizing words on `width=`/`height=`/tracks |
 | `center_bottom` | enum members / handler / easing / anim names (enum words ignore letter case) |
@@ -28,6 +28,6 @@ $accent = #E51400
 Column spacing=8 {
     Label title text="Size", font_size=15
     Slider s min=1, max=300, value=80, width=fill, min_height=44
-    Rectangle swatch color=$accent/0.8, size=120x24
+    Rectangle swatch color=alpha($accent, 0.8), size=120x24
 }
 ```

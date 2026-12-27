@@ -41,7 +41,7 @@ fn same(a: &[f32], b: &[f32]) -> bool {
 #[test]
 fn a_mirrored_span_tiles_with_the_span_as_the_period() {
     // The progress shimmer: a 20-epx period at 3 degrees in a 340x14 box.
-    let g = gradients("View v { Gradient g width=340, height=14, repeat=mirror, from=0x0, to=0.05874x0.07477, stops=[#252B32/0@0, #252B32/0@0.2, #252B32A0@0.5] }");
+    let g = gradients("View v { Gradient g width=340, height=14, repeat=mirror, from=0x0, to=0.05874x0.07477, stops=[alpha(#252B32, 0)@0, alpha(#252B32, 0)@0.2, #252B32A0@0.5] }");
     assert_eq!(g.len(), 1, "one draw: {g:?}");
     let (stops, period, angle) = &g[0];
     assert!(near(period.0, 0.0), "the period starts at the span's start: {period:?}");

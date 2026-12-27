@@ -4,6 +4,17 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Breaking: a color's alpha is `alpha(black, 0.5)`.** `black/0.5` no longer builds: `/` divides.
+  The build's line names the call to write. A gradient stop's place goes after it:
+  `alpha(black, 0.5)@1`.
+- **A step of an anim takes a calculation.** `to=40 + 150 * 2` in a step's `from=`, `to=` and
+  `offset=`: numbers with `+`, `-`, `*`, `/` and parentheses. `each page_item as $item { … }` names
+  the item a step moves, and the calculation reads its numbers: `$item.index`, `$item.count`,
+  `$item.direction_from_tap.x` and `.y` (away from where the person pressed),
+  `$item.distance_from_tap`, `$item.x`, `$item.y`, `$item.random`. So each item of a page can move
+  its own way: `translate.x to=150 * $item.direction_from_tap.x` blows them away from the press,
+  and `offset=0.0004 * $item.distance_from_tap` starts them as a wave. An `each` of an `anim`
+  takes `as` too, and knows `index` and `count`.
 - **A page says how it comes and goes in a `page_transition` block.** The block has four slots:
   `forward_enter`, `forward_exit`, `back_exit`, `back_enter`. The page's `View` names it:
   `page_transition=slide`. `each page_item { }` in a slot moves each box marked `page_item=true`

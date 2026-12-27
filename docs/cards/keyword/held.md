@@ -4,7 +4,7 @@ While the mouse or a finger is down on the box. `when held` is how it looks then
 style Pressy min_width=88, min_height=36 {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=cubic_out
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 Button tryButton .Pressy text="Press me"
 ```

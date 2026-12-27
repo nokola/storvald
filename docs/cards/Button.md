@@ -2,7 +2,7 @@ Does something when it is pressed: a click, a tap, or Enter and Space while it h
 
 ```gogo
 style ToolButton min_height=36 {
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
     when selected background=accent    // while it is on
 }
 Row spacing=10 {

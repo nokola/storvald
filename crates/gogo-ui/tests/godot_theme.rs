@@ -363,12 +363,12 @@ fn dark_block_palette_override_flips_at_use() {
 /// `export.token-override`, `export.token-builtin`): Godot read these facts
 /// from the editor's color-export tables; here the same facts are read
 /// through `$ref` deref and swatches — a color `$var` resolves to its color,
-/// `$alias = $var/0.5` carries alpha 0.5, a number `$var` is not a color,
+/// `$alias = alpha($var, 0.5)` carries alpha 0.5, a number `$var` is not a color,
 /// `theme { red = }` overrides the word, a word nobody touched keeps its
 /// built-in value.
 #[test]
 fn color_vars_and_palette_overrides_read_back() {
-    let fx = Fx::new("$accentVar = #E51400\n$alias     = $accentVar/0.5\n$notColor  = 12\ntheme {\n    red = #AA0000\n    accent = purple\n}\nView v { Row w {\n    Label t text=\"x\"\n    Rectangle r color=red\n    Rectangle b color=blue\n} }\n");
+    let fx = Fx::new("$accentVar = #E51400\n$alias     = alpha($accentVar, 0.5)\n$notColor  = 12\ntheme {\n    red = #AA0000\n    accent = purple\n}\nView v { Row w {\n    Label t text=\"x\"\n    Rectangle r color=red\n    Rectangle b color=blue\n} }\n");
     assert_eq!(fx.theme("accentVar"), Value::VColor(rgb(0xE51400)));
     assert_eq!(fx.theme("alias"), Value::VColor(rgb_a(0xE51400, alpha_of(0.5))));
     assert_eq!(fx.theme("notColor"), Value::VNum(12.0), "a number is not a color");
@@ -511,11 +511,11 @@ fn dark_variant_keeps_literal_words() {
 /// `palette.opacity-name`, `palette.opacity-hex`, `palette.opacity-ref`,
 /// `palette.opacity-in-override`, `palette.opacity-use-site-wins`):
 /// `transparent` is all-zero; `/opacity` sets the alpha on a word, a hex
-/// and a `$ref`; an override may carry one (`danger = red/0.5`); the use
+/// and a `$ref`; an override may carry one (`danger = alpha(red, 0.5)`); the use
 /// site's suffix wins over the override's.
 #[test]
 fn transparent_and_the_opacity_suffix() {
-    let fx = Fx::new("$brand = #00FF00FF\ntheme {\n    danger = red/0.5\n}\nView v { Row r {\n    Rectangle a color=transparent\n    Rectangle b color=black/0.5\n    Rectangle c color=#FF6347/0.25\n    Rectangle d color=$brand/0.5\n    Rectangle e color=danger\n    Rectangle f color=danger/0.8\n    Button g text=\"x\" {\n        when held background=white/0.2\n    }\n} }\n");
+    let fx = Fx::new("$brand = #00FF00FF\ntheme {\n    danger = alpha(red, 0.5)\n}\nView v { Row r {\n    Rectangle a color=transparent\n    Rectangle b color=alpha(black, 0.5)\n    Rectangle c color=alpha(#FF6347, 0.25)\n    Rectangle d color=alpha($brand, 0.5)\n    Rectangle e color=danger\n    Rectangle f color=alpha(danger, 0.8)\n    Button g text=\"x\" {\n        when held background=alpha(white, 0.2)\n    }\n} }\n");
     assert_eq!(fx.color("a", prop::COLOR), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, 0]));
     assert_eq!(fx.color("b", prop::COLOR), rgb_a(0x000000, alpha_of(0.5)));
     assert_eq!(fx.color("c", prop::COLOR), rgb_a(0xFF6347, alpha_of(0.25)));
@@ -524,26 +524,32 @@ fn transparent_and_the_opacity_suffix() {
     assert_eq!(fx.color("f", prop::COLOR), rgb_a(0xFF6347, alpha_of(0.8)), "use site wins");
 }
 
-/// `_palette_tests` 2800-2802 (`palette.err-opacity-range`): `red/2` is
-/// refused — opacity is 0..1.
+/// `_palette_tests` 2800-2802 (`palette.err-opacity-range`):
+/// `alpha(red, 2)` is refused — an alpha is 0..1. So is the spelling
+/// from before `/` divided, `red/0.5`, with a line that names the call.
 #[test]
 fn opacity_suffix_out_of_range_is_refused() {
-    let errs = errors("View v { Rectangle a color=red/2 }\n");
-    assert!(errs.iter().any(|d| d.message.contains("0..1")), "{errs:#?}");
+    let errs = errors("View v { Rectangle a color=alpha(red, 2) }\n");
+    assert!(errs.iter().any(|d| d.code == "G0007" && d.message.contains("0..1")), "{errs:#?}");
+    let errs = errors("View v { Rectangle a color=red/0.5 }\n");
+    assert!(errs.iter().any(|d| d.code == "G0007" && d.message.contains("`red/0.5` — `/` divides; a color's alpha is written `alpha(red, 0.5)`")), "{errs:#?}");
+    let errs = errors("$accent = #112233\nView v { Rectangle a color=$accent/0.5, border_color=#445566/0.25 }\n");
+    assert!(errs.iter().any(|d| d.message.contains("`alpha($accent, 0.5)`")) && errs.iter().any(|d| d.message.contains("`alpha(#RRGGBB, 0.25)`")), "{errs:#?}");
 }
 
 /// `_palette_tests` 2803-2808 (`palette.err-opacity-not-color`,
-/// `palette.err-opacity-align`, `palette.err-opacity-number`): a `/`
-/// suffix off a color position is refused — on `fill`, on `center` (G0039)
-/// and on a number (`4/2` — Rust's lexer has no `/` after a number: G0001).
+/// `palette.err-opacity-align`, `palette.err-opacity-number`): an
+/// `alpha(…)` off a color position is refused — on `fill`, on `center`
+/// (G0039) — and a number divided where nothing reads a calculation
+/// (`4/2`: G0091).
 #[test]
 fn opacity_suffix_off_a_color_position_is_refused() {
-    let opfill = codes("View v { Button b text=\"x\", width=fill/0.5 }\n");
+    let opfill = codes("View v { Button b text=\"x\", width=alpha(fill, 0.5) }\n");
     assert!(opfill.contains(&"G0039".to_string()), "{opfill:?}");
-    let opalign = codes("View v { Button b text=\"x\", halign=center/0.5 }\n");
+    let opalign = codes("View v { Button b text=\"x\", halign=alpha(center, 0.5) }\n");
     assert!(opalign.contains(&"G0039".to_string()), "{opalign:?}");
     let opnum = codes("View v { Row r spacing=4/2 }\n");
-    assert!(opnum.contains(&"G0001".to_string()), "{opnum:?}");
+    assert!(opnum.contains(&"G0091".to_string()), "{opnum:?}");
 }
 
 /// `_palette_tests` 2810-2812 (`palette.err-not-global`): color words are
@@ -684,14 +690,14 @@ fn theme_value_never_carries_a_key() {
 
 /// `_translation_tests` 2964-2967 (`tr.err-non-string`,
 /// `tr.err-key-not-ident`): `12/trNum` and `"x"/"y"` are refused — the
-/// key suffix follows a string only, and is a bare word (Rust: the stray
-/// `/` is G0001).
+/// key suffix follows a string only, and is a bare word (Rust: after a
+/// number the `/` divides, where nothing reads a calculation: G0091).
 #[test]
 fn key_suffix_misuse_is_refused() {
     let numk = codes("View v { Label t text=\"x\", min_width=12/trNum }\n");
-    assert!(numk.contains(&"G0001".to_string()), "{numk:?}");
+    assert!(numk.contains(&"G0091".to_string()), "{numk:?}");
     let badk = codes("View v { Label t text=\"x\"/\"y\" }\n");
-    assert!(badk.contains(&"G0001".to_string()), "{badk:?}");
+    assert!(badk.contains(&"G0091".to_string()), "{badk:?}");
 }
 
 /// `_translation_tests` 2968-2969 (`tr.err-uses-path`): a key on a `uses`
@@ -709,7 +715,7 @@ fn uses_path_never_carries_a_key() {
 /// untouched by it.
 #[test]
 fn color_opacity_suffix_is_intact_beside_the_key_suffix() {
-    let fx = Fx::new("View v { Rectangle rr color=#FF0000/0.5 }\n");
+    let fx = Fx::new("View v { Rectangle rr color=alpha(#FF0000, 0.5) }\n");
     assert_eq!(fx.color("rr", prop::COLOR), rgb_a(0xFF0000, alpha_of(0.5)));
 }
 

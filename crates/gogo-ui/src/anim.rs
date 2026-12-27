@@ -839,6 +839,28 @@ fn add_motion_tracks(tracks: &mut Vec<Track>, owns: &mut Vec<(NodeId, Channel)>,
     }
 }
 
+/// What the items of one play are measured against, for the steps that
+/// read an item's own numbers (`ItemFacts::of`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemScene {
+    /// Where the person pressed, in the page's space. None: nothing was
+    /// pressed, and the page's middle stands in.
+    pub pressed_at: Option<PointEpx>,
+    /// Another number each play, for `$item.random`.
+    pub seed: u32,
+}
+
+/// `t` with the numbers its calculations come to for the item with
+/// `facts`: its `from`, its `to`, and its `start` later by its
+/// `offset=`.
+fn worked_out(page: &Page, t: &AnimTrack, facts: &ItemFacts) -> AnimTrack {
+    let number = |calc: Calc| -> Option<f32> {
+        let (first, count): (usize, usize) = (calc.first as usize, calc.count as usize);
+        if count == 0 { None } else { page.calc_steps.get(first..first + count).map(|steps| crate::page::work_out(steps, facts)) }
+    };
+    AnimTrack { from: number(t.from_calc).map(Value::VNum).or(t.from), to: number(t.to_calc).map_or(t.to, Value::VNum), start: (t.start + number(t.start_calc).unwrap_or(0.0)).max(0.0), ..*t }
+}
+
 /// The four lists a `Player` keeps: its tracks, its prop tracks, and
 /// what each kind owns.
 type PlayerLists = (Vec<Track>, Vec<PropTrack>, Vec<(NodeId, Channel)>, Vec<(NodeId, PropKey)>);
@@ -939,7 +961,7 @@ impl Player {
     ///
     /// `layer`, `live`, `held`, `finish`, `boxes`, `lists_of`: as `new`.
     #[allow(clippy::too_many_arguments)]
-    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], lines: SlotLines, is_every_other_item_mirrored: bool, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
+    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: ItemScene, lines: SlotLines, is_every_other_item_mirrored: bool, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
         let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
             Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -953,7 +975,23 @@ impl Player {
             // Where the item's next `opacity` line starts
             // (`SlotLines::OpacityAtOnce`).
             let mut opacity_end: f32 = 0.0;
+            // The item's own numbers, for the steps that read them.
+            // Worked out only on a page that has such a step.
+            let facts: Option<ItemFacts> = if page.calc_steps.is_empty() {
+                None
+            } else {
+                let page_box: RectEpx = boxes.first().copied().unwrap_or(RectEpx::ZERO);
+                Some(ItemFacts::of(place, items.len(), boxes.get(node.index()).copied().unwrap_or(page_box), page_box, scene.pressed_at, scene.seed))
+            };
             for t in page.anims.iter().filter(|t| t.anim == anim) {
+                let worked: AnimTrack;
+                let t: &AnimTrack = match &facts {
+                    Some(facts) if t.has_calc() => {
+                        worked = worked_out(page, t, facts);
+                        &worked
+                    }
+                    _ => t,
+                };
                 let Some(channels) = Channel::parse(page.str(t.channel)) else { continue };
                 let easing: Easing = if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
                 match lines {

@@ -713,3 +713,171 @@ fn a_file_of_blocks_gets_one_enum_for_the_pages_that_use_it() {
     let file_module: &str = source.split("pub mod effects {").nth(1).expect("the file's module");
     assert!(file_module.contains("PageTransition::TurnIn => \"turn_in\""), "a variant gives the block's name as the file writes it");
 }
+
+/// Three boxes of a page, each 50 wide and 20 high, with their middles
+/// at 360x660 for `far`, 60x260 for `near` and 160x260 for `beside`,
+/// and a slot whose `each page_item` holds `steps`.
+fn page_of_three(header: &str, steps: &str) -> Fx {
+    let mut fx = Fx::new(&format!(
+        "page_transition burst {header} {{
+            forward_exit {{ each page_item as $item {{ {steps} }} }}
+            forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }}
+        }}
+        View v page_transition=burst {{ Layers l width=fill, height=fill {{
+            Panel far page_item=true, width=50, height=20, halign=left, valign=top, margin_left=335, margin_top=650
+            Panel near page_item=true, width=50, height=20, halign=left, valign=top, margin_left=35, margin_top=250
+            Panel beside page_item=true, width=50, height=20, halign=left, valign=top, margin_left=135, margin_top=250
+        }} }}"
+    ));
+    fx.frame();
+    fx
+}
+
+/// A step's number may be a calculation that reads the item the step
+/// moves, by the name the `each` line gives it: its place in the order
+/// and how many items there are.
+///
+/// Red when every item gets the same number.
+#[test]
+fn a_steps_number_is_worked_out_for_each_item() {
+    let mut fx = page_of_three("order=top_down", "translate.x to=10 * $item.index + $item.count, duration=0.2");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.25);
+    // Top down: `near` and `beside` share a top, and the left one goes
+    // first; `far` is the lowest.
+    let (near, beside, far): (f32, f32, f32) = (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far")));
+    assert_eq!((near, beside, far), (3.0, 13.0, 23.0), "10 times the place, and 3 items");
+}
+
+/// `$item.direction_from_tap` is the direction from where the person
+/// pressed to the item's middle, as two shares that make a length of 1,
+/// and `$item.distance_from_tap` how far that is. A press at 60x260 and
+/// a middle at 360x660: 300 across and 400 down, 500 long, so 0.6 and
+/// 0.8. With no press both are measured from the page's middle.
+///
+/// Red when the press does not reach the items' numbers.
+#[test]
+fn an_item_knows_its_direction_and_distance_from_the_press() {
+    let steps: &str = "translate.x to=150 * $item.direction_from_tap.x, duration=0.2
+        and translate.y to=150 * $item.direction_from_tap.y, duration=0.2
+        and rotate to=$item.distance_from_tap, duration=0.2";
+    let mut fx = page_of_three("order=file", steps);
+    let middle = |fx: &Fx, name: &str| -> PointEpx { fx.rects[fx.node(name)].center() };
+    assert_eq!((middle(&fx, "far"), middle(&fx, "near"), middle(&fx, "beside")), (PointEpx::new(360.0, 660.0), PointEpx::new(60.0, 260.0), PointEpx::new(160.0, 260.0)));
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, Some(PointEpx::new(60.0, 260.0)));
+    fx.tick(0.25);
+    let of = |fx: &Fx, name: &str| -> (f32, f32, f32) {
+        let motion = &fx.rt.motion[fx.node(name)];
+        (motion.translate.x.0, motion.translate.y.0, motion.rotate)
+    };
+    let far: (f32, f32, f32) = of(&fx, "far");
+    assert!(near(far.0, 90.0) && near(far.1, 120.0) && near(far.2, 500.0), "150 straight away from the press: {far:?}");
+    assert_eq!(of(&fx, "near"), (0.0, 0.0, 0.0), "the pressed item has no direction");
+    assert_eq!(of(&fx, "beside"), (150.0, 0.0, 100.0), "straight to the right of the press");
+
+    // No press: from the middle of the 400x800 page, 200x400.
+    let mut fx = page_of_three("order=file", steps);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.25);
+    let far: (f32, f32, f32) = of(&fx, "far");
+    let long: f32 = 160.0f32.hypot(260.0);
+    assert!(near(far.0, 150.0 * 160.0 / long) && near(far.1, 150.0 * 260.0 / long) && (far.2 - long).abs() < 0.01, "{far:?}");
+}
+
+/// `offset=` may be worked out for each item: with the distance from the
+/// press in it the items start as a wave, the far one later by what the
+/// calculation comes to.
+#[test]
+fn an_offset_from_the_distance_starts_the_items_as_a_wave() {
+    let mut fx = page_of_three("order=file", "translate.x to=100, duration=0.2, easing=linear, offset=0.001 * $item.distance_from_tap");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, Some(PointEpx::new(60.0, 260.0)));
+    fx.tick(0.2);
+    let (near_x, beside_x, far_x): (f32, f32, f32) = (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far")));
+    assert!(near(near_x, 100.0) && near(beside_x, 50.0) && near(far_x, 0.0), "at once, after 0.1 s, after 0.5 s: {near_x} {beside_x} {far_x}");
+    fx.tick(0.4);
+    assert!(near(fx.x(fx.node("far")), 50.0), "the far one started at 0.5 s");
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+    fx.tick(0.11);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit));
+}
+
+/// `$item.x` and `$item.y` say where the item's middle is on the page,
+/// from 0 to 1, and `$item.random` is another number from 0 to 1 for
+/// each item.
+#[test]
+fn an_item_knows_its_place_on_the_page_and_a_number_of_its_own() {
+    let mut fx = page_of_three("order=file", "translate.x to=100 * $item.x, duration=0.2\n and translate.y to=100 * $item.y, duration=0.2\n and rotate to=$item.random, duration=0.2");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.25);
+    let far = &fx.rt.motion[fx.node("far")];
+    assert!(near(far.translate.x.0, 90.0) && near(far.translate.y.0, 82.5), "360 of 400 across, 660 of 800 down: {far:?}");
+    let randoms: Vec<f32> = ["far", "near", "beside"].map(|name| fx.rt.motion[fx.node(name)].rotate).to_vec();
+    assert!(randoms.iter().all(|random| (0.0..=1.0).contains(random)) && randoms[0] != randoms[1] && randoms[1] != randoms[2], "{randoms:?}");
+}
+
+/// A calculation is numbers with `+`, `-`, `*`, `/` and parentheses
+/// between them: `*` and `/` first, then left to right. A minus that
+/// touches a number after a value subtracts.
+#[test]
+fn a_calculation_comes_to_what_the_signs_say() {
+    for (written, comes_to) in [("2 + 3 * 4", 14.0), ("(2 + 3) * 4", 20.0), ("10 - 4 - 3", 3.0), ("10 -4", 6.0), ("10-4", 6.0), ("8 / 2 / 2", 2.0), ("-2 * -3", 6.0), ("-(2 + 3)", -5.0), ("2 * $step", 80.0), ("$step-1", 39.0)] {
+        let mut fx = Fx::new(&format!("$step = 40\nanim nudge {{ p.translate.x to={written}, duration=0.1 }}\nView v {{ Panel p width=10, height=10 }}"));
+        fx.frame();
+        let nudge = fx.page.intern_lookup("nudge");
+        fx.rt.play_id(&fx.page, nudge, gogo_ui::Finish::Nothing);
+        fx.tick(0.2);
+        assert!(near(fx.x(fx.node("p")), comes_to), "`{written}`: {}", fx.x(fx.node("p")));
+    }
+    assert!(fx_page_has_no_calc("anim nudge { p.translate.x to=2 + 3 * 4, duration=0.1 }\nView v { Panel p width=10, height=10 }"), "written numbers come to a number at the build");
+}
+
+/// True when the page of `src` keeps no calculation for when it plays.
+fn fx_page_has_no_calc(src: &str) -> bool {
+    Fx::new(src).page.calc_steps.is_empty()
+}
+
+/// An `each` of an anim names its wearer too: the build knows the
+/// wearer's place and how many there are, so `$card.index` comes to a
+/// number at the build. What needs the page laid out is refused there.
+#[test]
+fn an_each_of_an_anim_knows_its_wearers_place() {
+    let src = "style Card width=40, height=60
+        anim fan { each .Card as $card { rotate to=6 * $card.index - $card.count, duration=0.1 } }
+        View v { Row r { Panel a .Card\n Panel b .Card\n Panel c .Card } }";
+    let mut fx = Fx::new(src);
+    fx.frame();
+    assert!(fx.page.calc_steps.is_empty());
+    let fan = fx.page.intern_lookup("fan");
+    fx.rt.play_id(&fx.page, fan, gogo_ui::Finish::Nothing);
+    fx.tick(0.2);
+    assert_eq!(["a", "b", "c"].map(|name| fx.rt.motion[fx.node(name)].rotate), [-3.0, 3.0, 9.0]);
+    let said: String = messages(&src.replace("6 * $card.index - $card.count", "40 * $card.x"));
+    assert!(said.contains("G4012: `x` is known for the items of a page alone, in an `each page_item` of a `page_transition` — an `each` of an anim knows `index` and `count`"), "{said}");
+}
+
+/// What a calculation does not take, each with the line that says what
+/// to write.
+#[test]
+fn a_calculation_is_refused_where_it_cannot_be_worked_out() {
+    let slot = |each: &str, step: &str| -> String {
+        messages(&format!("page_transition t {{ forward_exit {{ {each} {{ {step} }} }}\n forward_enter {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\nView v {{ }}"))
+    };
+    let said: String = slot("each page_item", "translate.x to=10 * $item.index, duration=0.2");
+    assert!(said.contains("G4012: `$item.index`: no line names `$item` — an `each` line names its item: `each page_item as $item { … }`"), "{said}");
+    let said: String = slot("each page_item as $item", "translate.x to=10 * $item.place, duration=0.2");
+    assert!(said.contains("G4012: `$item.place`: an item has no `place` — it has `index`, `count`, `direction_from_tap.x`, `direction_from_tap.y`, `distance_from_tap`, `x`, `y`, `random`"), "{said}");
+    let said: String = slot("each page_item as $item", "translate.x to=10 * $item, duration=0.2");
+    assert!(said.contains("G4012: `$item` is the item — a calculation reads one of its numbers: `$item.index`"), "{said}");
+    let said: String = slot("each page_item as item", "translate.x to=10, duration=0.2");
+    assert!(said.contains("G4012: `as` names the item the steps read: `each page_item as $item { … }`"), "{said}");
+    let said: String = slot("each page_item as $item", "translate.x to=10, duration=0.2 * $item.index");
+    assert!(said.contains("G0091: a calculation is read in a step of an anim alone, in its `from=`, `to=` and `offset=`"), "{said}");
+    let said: String = slot("each page_item as $item", "translate.x to=10, duration=0.2, offset=0.1 * $item.index\n then opacity to=0, duration=0.1");
+    assert!(said.contains("G0062"), "nothing waits for a step whose start is worked out when it plays: {said}");
+    let said: String = messages("anim a { p.opacity from=current-60, to=1, duration=0.1 }\nView v { Panel p }");
+    assert!(said.contains("G0091: `current` is no number"), "{said}");
+    let said: String = messages("View v { Panel p width=20 * 2 }");
+    assert!(said.contains("G0091: a calculation is read in a step of an anim alone"), "{said}");
+    let said: String = messages("anim a { p.background to=red * 2, duration=0.1 }\nView v { Panel p }");
+    assert!(said.contains("G0091: `p.background`: a calculation is a number"), "{said}");
+}

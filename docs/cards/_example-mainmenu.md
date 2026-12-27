@@ -11,7 +11,7 @@ $bg     = #1F2430
 $accent = #E51400
 
 style MenuButton min_width=260, min_height=48, font_size=18 {
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 
 anim appear duration_each=0.2 {

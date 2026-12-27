@@ -579,7 +579,7 @@ impl ColorNames {
 
 impl ColorsInLine for ColorNames {
     /// The colors of `line`, a line of a `.gogo` file: `#5B8CFF`, `$accent`,
-    /// `black/0.5`. A word of the palette counts where a color is asked for; a
+    /// `alpha(black, 0.5)`. A word of the palette counts where a color is asked for; a
     /// `$name` that is given its value does not.
     ///
     /// Reads the line alone: a line of a text between two `"""` counts too.
@@ -618,9 +618,15 @@ impl ColorsInLine for ColorNames {
                 _ => None,
             };
             if let Some(color) = color {
-                // `/0.5`: how much of it shows.
-                let digits: &str = line[end..].strip_prefix('/').map_or("", |rest| &rest[..rest.bytes().take_while(|byte| byte.is_ascii_digit() || *byte == b'.').count()]);
-                let (bytes, color) = digits.parse().map_or((start..end, color), |opacity| (start..end + 1 + digits.len(), color.with_opacity(opacity)));
+                // `alpha(<the color>, 0.5)`: how much of it shows. The
+                // bytes that say the color are then the whole call.
+                let in_alpha = || -> Option<(Range<usize>, f32)> {
+                    let opens: usize = line[..start].strip_suffix("alpha(")?.len();
+                    let rest: &str = line[end..].strip_prefix(',')?;
+                    let closes: usize = rest.find(')')?;
+                    Some((opens..end + 1 + closes + 1, rest[..closes].trim().parse().ok()?))
+                };
+                let (bytes, color) = in_alpha().map_or((start..end, color), |(bytes, opacity)| (bytes, color.with_opacity(opacity)));
                 let tinted: Range<usize> = if word == CodeWord::Reference { start..start } else { start..end };
                 each(ColorInLine { bytes, color, tinted });
             }

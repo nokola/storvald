@@ -96,7 +96,7 @@ impl Syntax {
 /// A color that a line of code says (`ColorsInLine`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorInLine {
-    /// The bytes of the line that say it, its opacity with them: `black/0.5`.
+    /// The bytes of the line that say it, its opacity with them: `alpha(black, 0.5)`.
     /// A bar of the color lies under them.
     pub bytes: Range<usize>,
     pub color: Color_Straight_Srgb_4xU8_RGBA,

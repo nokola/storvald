@@ -4,7 +4,7 @@ While the keyboard is on the box, after Tab or an arrow. A press puts it there t
 // a menu: the row the keyboard is on is larger, in place of the ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
 }
 Column spacing=8 {
     Button startButton .MenuEntry text="Start"

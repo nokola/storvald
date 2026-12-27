@@ -4,5 +4,5 @@
 uses "look.gogo"
 
 View sheetLayer {
-    Panel sheet width=fill, height=fill, background=black/0.6, interactive=true, visibility=gone
+    Panel sheet width=fill, height=fill, background=alpha(black, 0.6), interactive=true, visibility=gone
 }

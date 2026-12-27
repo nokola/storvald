@@ -74,10 +74,22 @@ leaves the alpha at 00).
 A `$` alone or before a non-name character. Theme values and widget
 parameters are `$word`.
 
-## G0007 — `/opacity` is 0..1
+## G0007 — a color's alpha is `alpha(<color>, <0..1>)`
 
-The `/` suffix sets a color's alpha and takes a fraction:
-`black/0.5`, not `black/50`.
+`alpha(black, 0.5)` is black with half its alpha: the color, then a
+written number from 0 to 1. `alpha(black, 50)` does not build.
+
+`black/0.5` does not build either: `/` divides. Until calculations came
+it was how an alpha was written, and the build's line names the call
+to write.
+
+Wrong:
+
+```gogo error=G0007
+View page {
+    Rectangle scrim color=black/0.5
+}
+```
 
 ## G0008 — `@pos` is 0..1
 
@@ -260,11 +272,11 @@ Forms gogo v1 dropped on purpose: `px` (lengths are epx), `%` (shares
 are `fill(n)`), and over-composed `when` conditions. The message names
 the replacement.
 
-## G0039 — `/` and `@` suffixes are for colors and strings
+## G0039 — `alpha(…)` and `@` are for colors
 
-An opacity or position suffix on a word that takes neither
-(`fill/0.5`), or on a `$value` that holds a number (`spacing=$gap/0.5`).
-Move the suffix to the color it belongs to.
+An alpha or a stop's place on a word that takes neither
+(`alpha(fill, 0.5)`), or on a `$value` that holds a number
+(`spacing=alpha($gap, 0.5)`). Move it to the color it belongs to.
 
 ## G0040 — `@pos` / a list where none belongs
 
@@ -845,6 +857,27 @@ Fix (the word on the control, or on a box that says it takes input):
 View page {
     Button save text="Save", touch_margin=7
     Panel ground width=200, height=200, interactive=true, touch_margin=7
+}
+```
+
+
+## G0091 — a calculation where nothing reads one
+
+`150 * $item.index` is a calculation: numbers with `+`, `-`, `*`, `/`
+and parentheses between them. A step of an anim reads one, in its
+`from=`, `to=` and `offset=`. Any other property takes a written
+number.
+
+A calculation takes written numbers, `$` values that hold a number, and
+the numbers of the item an `each` line names. A word (`current`) and a
+color are no numbers. A theme's number is read when the program is
+built, as the default theme has it.
+
+Wrong:
+
+```gogo error=G0091
+View page {
+    Row tools spacing=4 * 2
 }
 ```
 
@@ -2149,6 +2182,59 @@ page_transition slide {
 }
 View page {
     Label title page_transition=slide, text="Settings"
+}
+```
+
+## G4012 — the item an `each` line names, and its numbers
+
+A step in an `each` may read the item it moves: its place, where it is,
+where the person pressed. The `each` line names the item, and the step
+reads one of its numbers by that name.
+
+```gogo
+page_transition burst {
+    forward_exit {
+        each page_item as $item {
+            translate.x to=150 * $item.direction_from_tap.x, duration=0.3
+        }
+    }
+    forward_enter { }
+    back_exit { }
+    back_enter { }
+}
+View page page_transition=burst {
+    Label title text="Settings"
+}
+```
+
+The build stops when:
+
+- A step reads `$item.index` and no `each` line names `$item`. Write
+  `as $item` on the `each` line.
+- `as` is followed by something other than one `$name`.
+- The item has no such number. It has `index`, `count`,
+  `direction_from_tap.x`, `direction_from_tap.y`, `distance_from_tap`,
+  `x`, `y` and `random`.
+- The step reads `$item` with no number after it.
+- An `each` of an `anim` reads a number other than `index` and `count`.
+  The others need the page laid out and the press, which the items of
+  a `page_transition` have.
+
+Wrong:
+
+```gogo error=G4012
+page_transition burst {
+    forward_exit {
+        each page_item {
+            translate.x to=150 * $item.direction_from_tap.x, duration=0.3
+        }
+    }
+    forward_enter { }
+    back_exit { }
+    back_enter { }
+}
+View page page_transition=burst {
+    Label title text="Settings"
 }
 ```
 

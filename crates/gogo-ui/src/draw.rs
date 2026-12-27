@@ -3524,7 +3524,7 @@ mod tests {
 
     #[test]
     fn paint_order_states_and_hit() {
-        let src = "View v {\n Rectangle bg color=charcoal, width=fill, height=fill\n Panel bar background=#222222FF, valign=top, height=56, padding=8 {\n  Row r spacing=8 {\n   Button clear text=\"Clear\", width=96, on:activate=clear { when held background=white/0.5 }\n   Label title text=\"FanRust\"\n  }\n }\n}\n";
+        let src = "View v {\n Rectangle bg color=charcoal, width=fill, height=fill\n Panel bar background=#222222FF, valign=top, height=56, padding=8 {\n  Row r spacing=8 {\n   Button clear text=\"Clear\", width=96, on:activate=clear { when held background=alpha(white, 0.5) }\n   Label title text=\"FanRust\"\n  }\n }\n}\n";
         let c = compile(src, &|_| None);
         assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
         let mut rt = Runtime::new(&c.page);

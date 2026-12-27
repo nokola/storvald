@@ -3250,7 +3250,7 @@ impl Runtime {
             match lines {
                 SlotLines::All => self.start_player(page, plan.page_anim, finish),
                 // The steps are on the root, which is the one item here.
-                SlotLines::OpacityAtOnce => self.play_item_steps(page, plan.page_anim, &[(NodeId::new(0), 0.0)], lines, false, finish, &[]),
+                SlotLines::OpacityAtOnce => self.play_item_steps(page, plan.page_anim, &[(NodeId::new(0), 0.0)], crate::anim::ItemScene { pressed_at: None, seed: 0 }, lines, false, finish, &[]),
             }
             self.note_page_slot_lanes(plan.page_anim);
         }
@@ -3278,12 +3278,13 @@ impl Runtime {
     }
 
     /// Starts a player of `anim`, the steps of a slot, on `items`
-    /// (`Player::for_items`). `rects`: the page's layout.
+    /// (`Player::for_items`). `scene`: what the items are measured
+    /// against. `rects`: the page's layout.
     #[allow(clippy::too_many_arguments)]
-    fn play_item_steps(&mut self, page: &Page, anim: StrId, items: &[(NodeId, f32)], lines: SlotLines, is_every_other_item_mirrored: bool, finish: Finish, rects: &[RectEpx]) {
+    fn play_item_steps(&mut self, page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: crate::anim::ItemScene, lines: SlotLines, is_every_other_item_mirrored: bool, finish: Finish, rects: &[RectEpx]) {
         let live: Vec<Motion> = self.live_motion(page);
         let lists_of: Option<Player> = self.spare_players.pop();
-        let mut player = Player::for_items(page, anim, items, lines, is_every_other_item_mirrored, &mut self.motion, &live, &self.held, finish, rects, lists_of);
+        let mut player = Player::for_items(page, anim, items, scene, lines, is_every_other_item_mirrored, &mut self.motion, &live, &self.held, finish, rects, lists_of);
         self.play_live = live;
         self.take_channels_for(&mut player);
         self.players.push(player);
@@ -3772,7 +3773,7 @@ impl Runtime {
             self.page_items_mirrored.extend(items.iter().skip(1).step_by(2).map(|(item, _)| *item));
         }
         let finish: Finish = self.page_slot_finish(slot);
-        self.play_item_steps(page, plan.item_anim, &items, lines, is_every_other_item_mirrored, finish, rects);
+        self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, lines, is_every_other_item_mirrored, finish, rects);
         self.page_items = items;
         self.note_page_slot_lanes(plan.item_anim);
     }
@@ -12224,10 +12225,11 @@ impl Resolved {
 }
 
 /// Follows `$refs` through the theme (variant first, then defaults) and
-/// applies a ref's `/opacity` to the color it lands on. The first `/` met
-/// is the slot's own and it is the one that counts: `/o` replaces the
-/// alpha of the value it is written on, so `$a/0.3` over `$a = $b/0.5`
-/// draws 0.3 (decided 2026-08-31, E6). GPAR31 had this the other way
+/// applies a ref's alpha (`alpha($a, 0.3)`) to the color it lands on.
+/// The first alpha met is the slot's own and it is the one that counts:
+/// it replaces the alpha of the value it is written on, so
+/// `alpha($a, 0.3)` over `$a = alpha($b, 0.5)` draws 0.3 (decided
+/// 2026-08-31, E6). GPAR31 had this the other way
 /// round — the theme's number drew, under a clean build.
 pub fn deref(page: &Page, variant: StrId, v: Value) -> Value {
     let mut v = v;

@@ -696,7 +696,7 @@ silent drops in one round earned the guard.
 Refuse what cannot be honored (E4, 2026-08-31): where the file says
 something the runtime used to drop, the build fails naming the rule —
 one hex form (`#RRGGBB`/`#RRGGBBAA`; `#F00` is G0005 with the long
-spelling in hand), `/opacity` and `@pos` inside 0..1 (G0007/G0008),
+spelling in hand), an `alpha(…)` and `@pos` inside 0..1 (G0007/G0008),
 malformed numbers (`1.2.3`, `.5` — G0009, never a silent 0), a list only
 on `cols=`/`areas=`/`stops=`/`border_dash=`/`dash=`/`window=` and `@pos`
 only in `stops=` (G0040), a number key given a word (`opacity=red` —
@@ -718,18 +718,31 @@ Column or Layers"). Honored instead of refused: `transition base -> X` on
 a node (`base` = the rest state of a built-in flip) and going home on a
 view-level `base -> X` rule (mirrored), GPAR9.
 
-`/o` replaces the alpha (E6, 2026-08-31, GPAR31): the suffix written at
-the slot is the alpha the slot gets, whatever the value carried — a theme
-value with its own alpha, a variant, a `$a = $b/o` hop, a widget param, a
-pasted 8-digit hex (`#FFFFFF6B/0`). Rust applied the INNER suffix on a
-chain (the theme's number drew, under a clean build); `runtime::deref`
-now takes the first `/` it meets, the slot's. Refusing a second `/` was
-built and taken out the same day: the radial flash gradients fade a
-translucent disc with a `/0` stop, and refusing made the RGB get written
-twice — change the hue, forget the edge stop. A code write
-(`Runtime::set_prop`) replaces the whole value; a `/o` on a `$value`
-read parses in neither engine today — when it does, the same rule holds
-and a debug warning names the code-written alpha it replaces.
+An alpha replaces the alpha (E6, 2026-08-31, GPAR31): the alpha written
+at the slot (`alpha($a, 0.3)`, written `$a/0.3` until 2026-12-27) is the
+alpha the slot gets, whatever the value carried — a theme value with its
+own alpha, a variant, a `$a = alpha($b, 0.5)` hop, a widget param, a
+pasted 8-digit hex (`alpha(#FFFFFF6B, 0)`). Rust applied the INNER alpha
+on a chain (the theme's number drew, under a clean build);
+`runtime::deref` now takes the first alpha it meets, the slot's. Refusing
+a second alpha was built and taken out the same day: the radial flash
+gradients fade a translucent disc with a stop at alpha 0, and refusing
+made the RGB get written twice — change the hue, forget the edge stop. A
+code write (`Runtime::set_prop`) replaces the whole value.
+
+`/` divides (2026-12-27, the user: "go with as $item and
+direction_from_tap, build all, also alpha()"). The lexer reads `+`, `-`,
+`*`, `/` as signs, and the parser makes a calculation of the values
+around them (`AstValue::Math`, `Negated`). The parser itself refuses one
+where nothing reads it (`refuse_calculations_nothing_reads`): only a line
+of an anim that moves a box reads one, in `from=`, `to=` and `offset=`.
+A calculation of written numbers comes to its number at the build. One
+that reads an item (`$item.index`, after `each … as $item`) is kept as
+steps for a stack (`Page::calc_steps`, `AnimTrack::to_calc`) and worked
+out once for each item when the items' player is made
+(`Player::for_items`, `ItemFacts::of`). An `each` of an `anim` copies
+its body for each wearer at the build, so its `index` and `count` come
+to numbers there.
 
 Changed 2026-08-31 (`capacity=` + the P2 GPAR round):
 
@@ -778,7 +791,7 @@ Changed 2026-08-31 (P1 GPAR round — GPAR4/12/30/61/66/69/108):
   phone's system language) and hands the chosen one to
   `Runtime::set_locale` (GPAR12).
 - `font_color=` and `$` theme values are color positions: `$dim = gray`
-  is the COLOR gray, `$scrim = black/0.5` keeps its alpha (GPAR30).
+  is the COLOR gray, `$scrim = alpha(black, 0.5)` keeps its alpha (GPAR30).
 - The G-codes are renumbered to the published registry —
   `diag::REGISTRY` + `RETIRED` + `SHARED_WITH_ADDON`, held by a
   both-ways pin; unknown property = G2001, wrong kind stays G2002

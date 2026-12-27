@@ -1,6 +1,6 @@
 //! Tokens for the gogo grammar (`gogo-spec.md` "Values" + "Grammar").
-//! Value suffixes (`/opacity`, `/key`, `@pos`) are attached here so the
-//! parser sees one token per value.
+//! Value suffixes (`/key` after a string, `@pos` after a color) are
+//! attached here so the parser sees one token per value.
 
 use std::borrow::Cow;
 
@@ -9,15 +9,17 @@ use crate::diag::Diagnostic;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     /// A bare word, possibly dotted (`screen.wide`, `a.b.c`) or with `:`
-    /// (`on:activate`). `opacity`/`pos` are the `/`/`@` suffixes a palette
-    /// name may carry.
+    /// (`on:activate`). `pos` is the `@` suffix a palette name may carry.
+    /// `opacity` is None from the lexer: the parser writes it for the
+    /// color of an `alpha(…)`.
     Ident { word: String, opacity: Option<f32>, pos: Option<f32> },
     /// `animals[12]` — a word with a whole number in brackets attached
     /// (no space): one cell of a grid atlas.
     Index { word: String, index: u32 },
     /// `.Style` (a dot after whitespace).
     Style(String),
-    /// `$name` with an optional attached path (`$task.id`) and `/opacity`.
+    /// `$name` with an optional attached path (`$task.id`). `opacity`: as
+    /// `Ident`'s.
     Ref { name: String, opacity: Option<f32>, pos: Option<f32> },
     Str { text: String, key: Option<String> },
     /// `rich"…"`: a sentence read for its marks (`crate::sentence`). Its
@@ -32,6 +34,15 @@ pub enum Tok {
     Arrow,
     /// `..` — a range (`$min..$max`).
     DotDot,
+    /// `+`, `-`, `*` and `/` between the two values of a calculation
+    /// (`150 * $item.index`). A `-` that touches a digit is part of the
+    /// number (`-4`), and `//` starts a comment.
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    /// `@0.24` after the `)` of an `alpha(…)`: a gradient stop's place.
+    At(f32),
     Comma,
     Eq,
     LBrace,
@@ -281,6 +292,34 @@ impl<'a> Lexer<'a> {
                     self.pos += 2;
                 }
                 '-' if self.peek_at(1).is_ascii_digit() || self.peek_at(1) == '.' => self.number(),
+                // `min-width`: a name's parts are joined by `_`. No
+                // calculation has a word on both sides of a minus.
+                '-' if self.prev_is_ident() && is_ident_start(self.peek_at(1)) => {
+                    self.error("G0001", "unexpected character `-` — a name is written with `_` (`min_width`)".to_string());
+                    self.pos += 1;
+                }
+                '-' => {
+                    self.push(Tok::Minus);
+                    self.pos += 1;
+                }
+                '+' => {
+                    self.push(Tok::Plus);
+                    self.pos += 1;
+                }
+                '*' => {
+                    self.push(Tok::Star);
+                    self.pos += 1;
+                }
+                '/' => {
+                    self.push(Tok::Slash);
+                    self.pos += 1;
+                }
+                '@' if self.peek_at(1).is_ascii_digit() || self.peek_at(1) == '.' => {
+                    self.pos += 1;
+                    if let Some(place) = self.unit_suffix("a stop position", "`white@0.24`") {
+                        self.push(Tok::At(place));
+                    }
+                }
                 '"' => self.string(false),
                 '#' => self.color(),
                 '$' => self.reference(),
@@ -499,28 +538,18 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// A `/` or `@` suffix's number, which must sit in 0..1: `black/50`
-    /// used to read as opaque black and `white@2` as a stop past the end,
-    /// both silently. `None` = refused (already reported).
+    /// An `@` suffix's number, which must sit in 0..1: `white@2` used to
+    /// read as a stop past the end, silently. `None` = refused (already
+    /// reported).
     fn unit_suffix(&mut self, what: &str, example: &str) -> Option<f32> {
         let start = self.pos;
-        let mark = self.text.as_bytes()[start - 1] as char;
         let v = self.digits()?;
         if (0.0..=1.0).contains(&v) {
             return Some(v);
         }
         let source: &'a str = self.text;
         let text: &str = &source[start..self.pos];
-        self.error(if mark == '/' { "G0007" } else { "G0008" }, format!("`{mark}{text}` — {what} is 0..1 after `{mark}` ({example})"));
-        None
-    }
-
-    /// `/0.5` after a value.
-    fn opacity_suffix(&mut self) -> Option<f32> {
-        if self.peek() == '/' && (self.peek_at(1).is_ascii_digit() || self.peek_at(1) == '.') {
-            self.pos += 1;
-            return self.unit_suffix("an opacity", "`black/0.5`");
-        }
+        self.error("G0008", format!("`@{text}` — {what} is 0..1 after `@` ({example})"));
         None
     }
 
@@ -547,9 +576,8 @@ impl<'a> Lexer<'a> {
             self.index(word);
             return;
         }
-        let opacity = self.opacity_suffix();
         let pos = self.pos_suffix();
-        self.push(Tok::Ident { word, opacity, pos });
+        self.push(Tok::Ident { word, opacity: None, pos });
     }
 
     fn number(&mut self) {
@@ -761,9 +789,8 @@ impl<'a> Lexer<'a> {
                 [0, 0, 0, 0xFF]
             }
         };
-        let opacity = self.opacity_suffix();
         let pos = self.pos_suffix();
-        self.push(Tok::Color { rgba, opacity, pos });
+        self.push(Tok::Color { rgba, opacity: None, pos });
     }
 
     fn reference(&mut self) {
@@ -773,9 +800,8 @@ impl<'a> Lexer<'a> {
             return;
         }
         let name = self.dotted_word();
-        let opacity = self.opacity_suffix();
         // `$edge@0.24` — a theme color as a gradient stop (GPAR86).
         let pos = self.pos_suffix();
-        self.push(Tok::Ref { name, opacity, pos });
+        self.push(Tok::Ref { name, opacity: None, pos });
     }
 }

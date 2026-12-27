@@ -3,7 +3,7 @@ The color behind what is in a box. It changes the color and nothing else.
 ```gogo
 Panel plate background=charcoal, corner_radius=6, padding=10 {
     Button okButton text="OK" {
-        when held background=white/0.13
+        when held background=alpha(white, 0.13)
     }
 }
 ```

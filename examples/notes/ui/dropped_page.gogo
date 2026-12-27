@@ -3,7 +3,7 @@
 // no anim: page is in place at once and gone at once.
 uses "look.gogo"
 
-View droppedPage background=black/0.6 {
+View droppedPage background=alpha(black, 0.6) {
     Column box halign=center, valign=center, spacing=12, padding=16, background=$back, corner_radius=8 {
         Label done text="Every note is dropped.", font_color=$ink
         Button gotIt .Plain text="OK"

@@ -28,9 +28,61 @@ pub enum AstValue {
     List(Vec<AstValue>),
     /// `a..b` (`in $min..$max`).
     Range(Box<AstValue>, Box<AstValue>),
+    /// `150 * $item.index`: two values and the sign between them.
+    Math { op: MathOp, left: Box<AstValue>, right: Box<AstValue> },
+    /// `-$item.index`.
+    Negated(Box<AstValue>),
+}
+
+/// The sign between the two values of a calculation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+impl MathOp {
+    pub fn apply(self, left: f32, right: f32) -> f32 {
+        match self {
+            MathOp::Add => left + right,
+            MathOp::Subtract => left - right,
+            MathOp::Multiply => left * right,
+            MathOp::Divide => left / right,
+        }
+    }
+
+    /// The sign as it is written.
+    pub fn sign(self) -> char {
+        match self {
+            MathOp::Add => '+',
+            MathOp::Subtract => '-',
+            MathOp::Multiply => '*',
+            MathOp::Divide => '/',
+        }
+    }
 }
 
 impl AstValue {
+    /// The number a calculation of written numbers comes to:
+    /// `0.5 * 0.5` is 0.25. None when a part of it is no plain number
+    /// (a `$` value, a number with a unit).
+    pub fn folded(&self) -> Option<f32> {
+        match self {
+            AstValue::Num { value, unit } if unit.is_empty() => Some(*value),
+            AstValue::Math { op, left, right } => Some(op.apply(left.folded()?, right.folded()?)),
+            AstValue::Negated(value) => Some(-value.folded()?),
+            _ => None,
+        }
+    }
+
+    /// True for a calculation: two values with a sign between them, or a
+    /// value with a minus before it.
+    pub fn is_calculation(&self) -> bool {
+        matches!(self, AstValue::Math { .. } | AstValue::Negated(_))
+    }
+
     pub fn as_ident(&self) -> Option<&str> {
         match self {
             AstValue::Ident { word, .. } => Some(word),

@@ -1,7 +1,7 @@
 //! The grammar from `gogo-spec.md` (EBNF). Commas separate members;
 //! a trailing comma continues the line; `{` must sit on the node's line.
 
-use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document};
+use crate::ast::{AstItem, AstNode, AstProp, AstValue, Document, MathOp};
 use crate::diag::Diagnostic;
 use crate::lexer::{Tok, Token, lex};
 
@@ -40,7 +40,62 @@ pub fn parse(source: &str, diags: &mut Vec<Diagnostic>) -> Document {
     let tokens = lex(source, diags);
     let mut p = Parser { tokens, pos: 0, diags };
     let items = p.items(false);
+    refuse_calculations_nothing_reads(&items, false, diags);
     Document { items }
+}
+
+/// Refuses a calculation (`$w * 2`) written where nothing reads one.
+///
+/// Needed because a step of an anim alone takes a calculation, in its
+/// `from=`, `to=` and `offset=`. Anywhere else the reader of the property
+/// would find no number and say so in its own words, or say nothing.
+///
+/// `is_in_anim`: the items are inside an `anim` or a `page_transition`.
+fn refuse_calculations_nothing_reads(items: &[AstItem], is_in_anim: bool, diags: &mut Vec<Diagnostic>) {
+    fn refuse(value: &AstValue, is_read: bool, line: u32, diags: &mut Vec<Diagnostic>) {
+        match value {
+            AstValue::Math { .. } | AstValue::Negated(_) if is_read => {}
+            // The spelling of an alpha until `/` came to divide.
+            AstValue::Math { op: crate::ast::MathOp::Divide, left, right } if matches!(**left, AstValue::Ident { .. } | AstValue::Ref { .. } | AstValue::Color { .. }) && matches!(**right, AstValue::Num { .. }) => {
+                let color: String = match &**left {
+                    AstValue::Ident { word, .. } => word.clone(),
+                    AstValue::Ref { name, .. } => format!("${name}"),
+                    _ => "#RRGGBB".to_string(),
+                };
+                let amount: f32 = right.as_num().unwrap_or(0.5);
+                diags.push(Diagnostic::error("G0007", line, format!("`{color}/{amount}` — `/` divides; a color's alpha is written `alpha({color}, {amount})`")));
+            }
+            AstValue::Math { .. } | AstValue::Negated(_) => diags.push(Diagnostic::error("G0091", line, "a calculation is read in a step of an anim alone, in its `from=`, `to=` and `offset=` — write the number here".to_string())),
+            AstValue::List(values) | AstValue::Call { args: values, .. } => values.iter().for_each(|value| refuse(value, false, line, diags)),
+            AstValue::Named { value, .. } => refuse(value, false, line, diags),
+            AstValue::Range(from, to) => {
+                refuse(from, false, line, diags);
+                refuse(to, false, line, diags);
+            }
+            _ => {}
+        }
+    }
+    for item in items {
+        match item {
+            AstItem::Node(node) => {
+                let is_in_anim: bool = is_in_anim || matches!(node.type_word.as_str(), "anim" | "page_transition");
+                // The line's own word: after `and` or `then` it is the
+                // line's name. A line that moves a box takes a
+                // calculation; an `each`, a `group` or a `play` holds
+                // such lines and takes none itself.
+                let word: &str = if matches!(node.type_word.as_str(), "and" | "then") { node.name.as_deref().unwrap_or("") } else { node.type_word.as_str() };
+                let is_moving_line: bool = !matches!(word, "each" | "group" | "play" | "key" | "delay" | "anim" | "page_transition");
+                for p in node.props.iter().chain(&node.params) {
+                    refuse(&p.value, is_in_anim && is_moving_line && matches!(p.key.as_str(), "from" | "to" | "offset"), p.line, diags);
+                }
+                for value in node.args.iter().chain(node.clauses.iter().map(|(_, value)| value)) {
+                    refuse(value, false, node.line, diags);
+                }
+                refuse_calculations_nothing_reads(&node.children, is_in_anim, diags);
+            }
+            AstItem::Assign { value, line, .. } => refuse(value, false, *line, diags),
+        }
+    }
 }
 
 struct Parser<'a> {
@@ -235,7 +290,11 @@ impl<'a> Parser<'a> {
                     // by $value in $min..$max`, `behavior slider by $value in
                     // $min..$max` (GP52). Comma-free (the keyword
                     // delimits); fixed order — introduce, then use.
-                    let clause_here = (node.type_word == "repeat" && matches!(word.as_str(), "as" | "by")) || (matches!(node.type_word.as_str(), "slot" | "behavior") && matches!(word.as_str(), "by" | "in"));
+                    // `each page_item as $item`: the name its steps
+                    // read the item's own numbers by. The line may start
+                    // with `and` or `then`, and `each` is then its name.
+                    let is_each_line: bool = node.type_word == "each" || (matches!(node.type_word.as_str(), "and" | "then") && node.name.as_deref() == Some("each"));
+                    let clause_here = (node.type_word == "repeat" && matches!(word.as_str(), "as" | "by")) || (matches!(node.type_word.as_str(), "slot" | "behavior") && matches!(word.as_str(), "by" | "in")) || (is_each_line && word == "as");
                     if clause_here && !next_is_eq {
                         self.pos += 1;
                         let has = |k: &str| node.clauses.iter().any(|(c, _)| c == k);
@@ -429,17 +488,126 @@ impl<'a> Parser<'a> {
                 },
             }
         }
+        if name == "alpha" {
+            return self.alpha(args);
+        }
         AstValue::Call { name, args }
     }
 
+    /// `alpha($accent, 0.3)`: the color with that alpha in place of its
+    /// own, and `@0.24` after the `)` for a gradient stop's place.
+    ///
+    /// Needed as a call because `/` divides: the color was written
+    /// `$accent/0.3` until calculations came.
+    fn alpha(&mut self, args: Vec<AstValue>) -> AstValue {
+        const SHAPE: &str = "`alpha(<color>, <0..1>)` — the color, then the alpha it gets: `alpha(black, 0.5)`";
+        let place: Option<f32> = match self.peek() {
+            Tok::At(place) => {
+                let place: f32 = *place;
+                self.pos += 1;
+                Some(place)
+            }
+            _ => None,
+        };
+        let mut args = args.into_iter();
+        let (Some(color), Some(amount), None) = (args.next(), args.next(), args.next()) else {
+            self.error("G0007", SHAPE.to_string());
+            return AstValue::Color { rgba: [0, 0, 0, 0xFF], opacity: None, pos: place };
+        };
+        let amount: Option<f32> = match amount.folded() {
+            Some(amount) if (0.0..=1.0).contains(&amount) => Some(amount),
+            Some(amount) => {
+                self.error("G0007", format!("`alpha(…, {amount})` — an alpha is 0..1 (`alpha(black, 0.5)`)"));
+                None
+            }
+            None => {
+                self.error("G0007", format!("{SHAPE}; the alpha is a written number"));
+                None
+            }
+        };
+        match color {
+            AstValue::Ident { word, opacity: None, pos: None } => AstValue::Ident { word, opacity: amount, pos: place },
+            AstValue::Ref { name, opacity: None, pos: None } => AstValue::Ref { name, opacity: amount, pos: place },
+            AstValue::Color { rgba, opacity: None, pos: None } => AstValue::Color { rgba, opacity: amount, pos: place },
+            _ => {
+                self.error("G0007", SHAPE.to_string());
+                AstValue::Color { rgba: [0, 0, 0, 0xFF], opacity: None, pos: place }
+            }
+        }
+    }
+
     fn value(&mut self) -> Option<AstValue> {
-        let v = self.value_one()?;
+        let v = self.sum()?;
         if *self.peek() == Tok::DotDot {
             self.pos += 1;
-            let end = self.value_one()?;
+            let end = self.sum()?;
             return Some(AstValue::Range(Box::new(v), Box::new(end)));
         }
         Some(v)
+    }
+
+    /// A value, or a calculation of values with `+` and `-` between
+    /// them: `40 + 150 * $item.index`.
+    fn sum(&mut self) -> Option<AstValue> {
+        let mut left: AstValue = self.product()?;
+        loop {
+            let op: MathOp = match self.peek() {
+                Tok::Plus => MathOp::Add,
+                Tok::Minus => MathOp::Subtract,
+                // `$a -1`: the lexer read the minus as the number's own.
+                // After a value it subtracts.
+                Tok::Num { value, .. } if value.is_sign_negative() => {
+                    let at: usize = self.pos;
+                    if let Tok::Num { value, .. } = &mut self.tokens[at].tok {
+                        *value = -*value;
+                    }
+                    let right: AstValue = self.product()?;
+                    left = AstValue::Math { op: MathOp::Subtract, left: Box::new(left), right: Box::new(right) };
+                    continue;
+                }
+                _ => return Some(left),
+            };
+            self.pos += 1;
+            let right: AstValue = self.product()?;
+            left = AstValue::Math { op, left: Box::new(left), right: Box::new(right) };
+        }
+    }
+
+    /// A value, or values with `*` and `/` between them.
+    fn product(&mut self) -> Option<AstValue> {
+        let mut left: AstValue = self.signed()?;
+        loop {
+            let op: MathOp = match self.peek() {
+                Tok::Star => MathOp::Multiply,
+                Tok::Slash => MathOp::Divide,
+                _ => return Some(left),
+            };
+            self.pos += 1;
+            let right: AstValue = self.signed()?;
+            left = AstValue::Math { op, left: Box::new(left), right: Box::new(right) };
+        }
+    }
+
+    /// A value, one with a minus before it (`-$item.index`), or a
+    /// calculation in parentheses.
+    fn signed(&mut self) -> Option<AstValue> {
+        match self.peek() {
+            Tok::Minus => {
+                self.pos += 1;
+                Some(AstValue::Negated(Box::new(self.signed()?)))
+            }
+            Tok::LParen => {
+                self.pos += 1;
+                let inside: AstValue = self.sum()?;
+                if *self.peek() == Tok::RParen {
+                    self.pos += 1;
+                } else {
+                    self.error("G0019", "missing `)` after a calculation".to_string());
+                }
+                Some(inside)
+            }
+            _ => self.value_one(),
+        }
     }
 
     fn value_one(&mut self) -> Option<AstValue> {
@@ -517,6 +685,11 @@ fn describe(tok: &Tok) -> String {
         Tok::Color { .. } => "a color".to_string(),
         Tok::Arrow => "`->`".to_string(),
         Tok::DotDot => "`..`".to_string(),
+        Tok::Plus => "`+`".to_string(),
+        Tok::Minus => "`-`".to_string(),
+        Tok::Star => "`*`".to_string(),
+        Tok::Slash => "`/`".to_string(),
+        Tok::At(place) => format!("`@{place}`"),
         Tok::Comma => "`,`".to_string(),
         Tok::Eq => "`=`".to_string(),
         Tok::LBrace => "`{`".to_string(),

@@ -94,7 +94,7 @@ fn a_page_names_its_roots_opaque_background_before_any_frame() {
     let mut stack: PageStack = PageStack::new();
     let opaque: PageId = stack.add(PageUi::new(page("View card background=#17181C, corner_radius=12")));
     let no_background: PageId = stack.add(PageUi::new(page(TOP)));
-    let see_through: PageId = stack.add(PageUi::new(page("View sheet background=black/0.6")));
+    let see_through: PageId = stack.add(PageUi::new(page("View sheet background=alpha(black, 0.6)")));
     assert_eq!(stack.get(opaque).root_background(), Some(Color_Straight_Srgb_4xU8_RGBA([0x17, 0x18, 0x1C, 0xFF])));
     assert_eq!(stack.get(no_background).root_background(), None);
     assert_eq!(stack.get(see_through).root_background(), None);
@@ -108,7 +108,7 @@ fn a_page_covers_its_viewport_when_its_root_is_an_opaque_plate() {
     let mut stack: PageStack = PageStack::new();
     let opaque: PageId = stack.add(PageUi::new(page(BOTTOM)));
     let no_background: PageId = stack.add(PageUi::new(page(TOP)));
-    let see_through: PageId = stack.add(PageUi::new(page("View sheet background=black/0.6")));
+    let see_through: PageId = stack.add(PageUi::new(page("View sheet background=alpha(black, 0.6)")));
     let rounded: PageId = stack.add(PageUi::new(page("View card background=#101010, corner_radius=12")));
     let small: PageId = stack.add(PageUi::new(page("View box background=#101010, width=200, height=100")));
     assert!(!stack.get(opaque).covers_viewport(), "no frame yet");

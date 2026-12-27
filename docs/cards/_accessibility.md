@@ -83,7 +83,7 @@ reads better than a faint tint):
 ```gogo
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
     when disabled opacity=0.4
 }
 Button startButton .MenuEntry text="Start"

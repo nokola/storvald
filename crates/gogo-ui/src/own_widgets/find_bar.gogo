@@ -8,8 +8,8 @@
 widget FindBar $placeholder="Find", $field=260, $room=fill {
     signal asked
     style FindButton background=border, font_size=12, font_color=text, padding=4, padding_left=10, padding_right=10, corner_radius=4 {
-        when hovered background=text/0.2
-        when held background=accent/0.6
+        when hovered background=alpha(text, 0.2)
+        when held background=alpha(accent, 0.6)
     }
 
     Row width=fill, padding=6, padding_left=16, spacing=6, background=panel {

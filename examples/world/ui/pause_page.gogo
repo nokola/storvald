@@ -5,7 +5,7 @@
 // leaves this page, and the world has the mouse again with no code.
 uses "look.gogo"
 
-View pausePage background=black/0.6 {
+View pausePage background=alpha(black, 0.6) {
     Column box halign=center, valign=center, spacing=12, padding=16, background=$back, corner_radius=8 {
         Label title text="Paused", font_size=24, font_color=$ink, halign=center
         Row spacing=8 {

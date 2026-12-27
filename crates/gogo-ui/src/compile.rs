@@ -580,6 +580,20 @@ struct AnimSt<'d, 'x> {
     /// Inside a slot of a `page_transition`: what the slot's lines gave
     /// so far. `None` in an `anim`.
     slot: Option<SlotBuild>,
+    /// Inside an `each` that names its item (`as $item`): the name, and
+    /// what the build knows of the item.
+    item: Option<EachItem<'d>>,
+}
+
+/// The item an `each` line names, while the each's body compiles.
+#[derive(Clone, Copy)]
+struct EachItem<'d> {
+    /// The name after `as`, without its `$`.
+    name: &'d str,
+    /// The wearer's place among the wearers and how many they are, in an
+    /// `each` of an `anim`, whose wearers the build knows. None for the
+    /// items of a page: those are found when the slot plays.
+    place: Option<(usize, usize)>,
 }
 
 /// A slot of a `page_transition` while its body compiles.
@@ -1584,11 +1598,13 @@ struct PendingSentence {
 }
 
 pub(crate) fn spell(v: &AstValue) -> String {
-    let suffixes = |opacity: &Option<f32>, pos: &Option<f32>| {
-        let mut s = String::new();
-        if let Some(o) = opacity {
-            s.push_str(&format!("/{o}"));
-        }
+    // A color as it is written: in `alpha(…)` when it has an alpha of
+    // its own, with its stop's place after it.
+    let color = |written: String, opacity: &Option<f32>, pos: &Option<f32>| {
+        let mut s: String = match opacity {
+            Some(o) => format!("alpha({written}, {o})"),
+            None => written,
+        };
         if let Some(p) = pos {
             s.push_str(&format!("@{p}"));
         }
@@ -1597,18 +1613,20 @@ pub(crate) fn spell(v: &AstValue) -> String {
     match v {
         AstValue::Bool(b) => b.to_string(),
         AstValue::Num { value, unit } => format!("{value}{unit}"),
-        AstValue::Color { rgba: [r, g, b, 255], opacity, pos } => format!("#{r:02X}{g:02X}{b:02X}{}", suffixes(opacity, pos)),
-        AstValue::Color { rgba: [r, g, b, a], opacity, pos } => format!("#{r:02X}{g:02X}{b:02X}{a:02X}{}", suffixes(opacity, pos)),
+        AstValue::Color { rgba: [r, g, b, 255], opacity, pos } => color(format!("#{r:02X}{g:02X}{b:02X}"), opacity, pos),
+        AstValue::Color { rgba: [r, g, b, a], opacity, pos } => color(format!("#{r:02X}{g:02X}{b:02X}{a:02X}"), opacity, pos),
         AstValue::Str { text, .. } => format!("\"{text}\""),
         AstValue::Rich { text, .. } => format!("rich\"{text}\""),
-        AstValue::Ref { name, opacity, pos } => format!("${name}{}", suffixes(opacity, pos)),
+        AstValue::Ref { name, opacity, pos } => color(format!("${name}"), opacity, pos),
         AstValue::Named { name, value } => format!("{name}={}", spell(value)),
-        AstValue::Ident { word, opacity, pos } => format!("{word}{}", suffixes(opacity, pos)),
+        AstValue::Ident { word, opacity, pos } => color(word.clone(), opacity, pos),
         AstValue::Index { word, index } => format!("{word}[{index}]"),
         AstValue::Size { w, h } => format!("{}x{}", w.map(|x| x.to_string()).unwrap_or_default(), h.map(|x| x.to_string()).unwrap_or_default()),
         AstValue::Call { name, args } => format!("{name}({})", args.iter().map(spell).collect::<Vec<_>>().join(", ")),
         AstValue::List(items) => format!("[{}]", items.iter().map(spell).collect::<Vec<_>>().join(", ")),
         AstValue::Range(a, b) => format!("{}..{}", spell(a), spell(b)),
+        AstValue::Math { op, left, right } => format!("{} {} {}", spell(left), op.sign(), spell(right)),
+        AstValue::Negated(value) => format!("-{}", spell(value)),
     }
 }
 
@@ -2884,7 +2902,7 @@ impl<'a> Compiler<'a> {
                     }
                     // Color context (GPAR30, the shipped rule): `$dim =
                     // gray` must be the COLOR gray at its use site, and
-                    // `$scrim = black/0.5` carries its alpha. Numbers and
+                    // `$scrim = alpha(black, 0.5)` carries its alpha. Numbers and
                     // strings pass through unchanged. An atlas slice
                     // (`$icon = toolbar.play`) is a picture, never a color.
                     let v = match self.atlas_named_by(value) {
@@ -3499,7 +3517,7 @@ impl<'a> Compiler<'a> {
                     // A BARE-word override is a link, followed at every
                     // use (`red = green` then `green = X` moves red;
                     // GPAR88); a chain that returns to its start can
-                    // never resolve (G6005). A worded value with `/o`
+                    // never resolve (G6005). A worded value in `alpha(…)`
                     // bakes bytes below instead — the alpha is applied
                     // once, here.
                     if let AstValue::Ident { word, opacity: None, pos: None } = value {
@@ -5144,7 +5162,7 @@ impl Compiler<'_> {
         let item_anim: StrId = self.intern(&format!("page_transition {name} {} each page_item", slot.word()));
         let decls: Vec<(String, AstNode)> = Vec::new();
         let (mut compiled, mut stack): (Vec<bool>, Vec<String>) = (Vec::new(), Vec::new());
-        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, stagger_by, fly: None }) };
+        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, stagger_by, fly: None }), item: None };
         let scopes: Vec<&AstNode> = vec![block, slot_node];
         self.anim_chain(page_anim, "", &slot_node.children, &scopes, 0.0, &mut st);
         self.flush_deferred(page_anim, "", &mut st);
@@ -5164,6 +5182,139 @@ impl Compiler<'_> {
     ///
     /// Returns when the line ends in the slot, and true when that end
     /// is known only as the slot plays (items start one after another).
+    /// The name an `each` line gives its item (`each page_item as
+    /// $item`), without the `$`. None when the line names none, or names
+    /// it wrongly, which is reported here.
+    fn each_item_name<'d>(&mut self, step: &'d AstNode) -> Option<&'d str> {
+        let (_, named) = step.clauses.iter().find(|(clause, _)| clause == "as")?;
+        match named {
+            AstValue::Ref { name, opacity: None, pos: None } if !name.contains('.') => Some(name.as_str()),
+            _ => {
+                self.error_in(step.origin, "G4012", step.line, "`as` names the item the steps read: `each page_item as $item { … }`");
+                None
+            }
+        }
+    }
+
+    /// The number `key=` of `step` writes, for a step that moves a box:
+    /// a written number, or a calculation. A calculation that reads the
+    /// item's own numbers (`150 * $item.index`) is kept for when the anim
+    /// starts, as a `Calc`, where the items are known only then; any
+    /// other comes to its number here.
+    ///
+    /// Returns None when the line has no `key=` or its value is refused,
+    /// which is reported here.
+    fn step_number(&mut self, step: &AstNode, key: &str, item: Option<EachItem<'_>>) -> Option<(f32, Calc)> {
+        let p: &AstProp = step.props.iter().find(|p| p.key == key)?;
+        if let Some(number) = p.value.as_num() {
+            return Some((number, Calc::NONE));
+        }
+        let mut steps: Vec<CalcStep> = Vec::new();
+        let deepest: usize = self.calc_steps_of(&p.value, p, item, &mut steps)?;
+        if deepest > crate::page::CALC_STACK {
+            self.error_in(p.origin, "G0091", p.line, format!("`{key}=`: this calculation nests too deep — write a part of it as a number"));
+            return None;
+        }
+        let facts: Vec<ItemFact> = steps.iter().filter_map(|step| if let CalcStep::Fact(fact) = step { Some(*fact) } else { None }).collect();
+        match item.and_then(|item| item.place) {
+            _ if facts.is_empty() => Some((crate::page::work_out(&steps, &ItemFacts::at_build(0, 1)), Calc::NONE)),
+            Some((place, count)) => match facts.iter().find(|fact| !fact.is_known_at_build()) {
+                Some(unknown) => {
+                    let word: &str = ItemFact::WORDS.iter().find(|(_, fact)| fact == unknown).map_or("", |(word, _)| word);
+                    self.error_in(p.origin, "G4012", p.line, format!("`{word}` is known for the items of a page alone, in an `each page_item` of a `page_transition` — an `each` of an anim knows `index` and `count`"));
+                    None
+                }
+                None => Some((crate::page::work_out(&steps, &ItemFacts::at_build(place, count)), Calc::NONE)),
+            },
+            None => {
+                let first: usize = self.page.calc_steps.len();
+                if first + steps.len() > u16::MAX as usize {
+                    self.error_in(p.origin, "G0091", p.line, "too many calculations in one page");
+                    return None;
+                }
+                let count: u16 = steps.len() as u16;
+                self.page.calc_steps.extend(steps);
+                Some((0.0, Calc { first: first as u16, count }))
+            }
+        }
+    }
+
+    /// Adds the steps of calculation `value` to `steps`, in the order a
+    /// stack works them out. Returns how many numbers the stack holds at
+    /// most, or None for a value no calculation takes, which is reported
+    /// here on `p`'s line.
+    fn calc_steps_of(&mut self, value: &AstValue, p: &AstProp, item: Option<EachItem<'_>>, steps: &mut Vec<CalcStep>) -> Option<usize> {
+        match value {
+            AstValue::Num { value, unit } if unit.is_empty() || unit == "epx" => {
+                steps.push(CalcStep::Number(*value));
+                Some(1)
+            }
+            AstValue::Math { op, left, right } => {
+                let left_deepest: usize = self.calc_steps_of(left, p, item, steps)?;
+                let right_deepest: usize = self.calc_steps_of(right, p, item, steps)?;
+                steps.push(match op {
+                    crate::ast::MathOp::Add => CalcStep::Add,
+                    crate::ast::MathOp::Subtract => CalcStep::Subtract,
+                    crate::ast::MathOp::Multiply => CalcStep::Multiply,
+                    crate::ast::MathOp::Divide => CalcStep::Divide,
+                });
+                Some(left_deepest.max(right_deepest + 1))
+            }
+            AstValue::Negated(inside) => {
+                let deepest: usize = self.calc_steps_of(inside, p, item, steps)?;
+                steps.push(CalcStep::Negate);
+                Some(deepest)
+            }
+            AstValue::Ref { name, opacity: None, pos: None } => {
+                let fact_word: Option<&str> = item.and_then(|item| name.strip_prefix(item.name)).and_then(|rest| rest.strip_prefix('.'));
+                if let Some(word) = fact_word {
+                    match ItemFact::WORDS.iter().find(|(known, _)| *known == word) {
+                        Some((_, fact)) => {
+                            steps.push(CalcStep::Fact(*fact));
+                            return Some(1);
+                        }
+                        None => {
+                            let known: Vec<String> = ItemFact::WORDS.iter().map(|(word, _)| format!("`{word}`")).collect();
+                            self.error_in(p.origin, "G4012", p.line, format!("`${name}`: an item has no `{word}` — it has {}", known.join(", ")));
+                            return None;
+                        }
+                    }
+                }
+                if item.is_some_and(|item| item.name == name) {
+                    self.error_in(p.origin, "G4012", p.line, format!("`${name}` is the item — a calculation reads one of its numbers: `${name}.index`"));
+                    return None;
+                }
+                // A theme number, or a widget's: read as anywhere.
+                let is_known: bool = self.scopes.iter().any(|scope| scope.contains_key(name.as_str())) || self.page.theme.iter().any(|t| self.page.str(t.name) == name);
+                if !is_known && name.contains('.') {
+                    let named: &str = name.split('.').next().unwrap_or(name);
+                    self.error_in(p.origin, "G4012", p.line, format!("`${name}`: no line names `${named}` — an `each` line names its item: `each page_item as ${named} {{ … }}`"));
+                    return None;
+                }
+                // A theme's number is read here, at the build, as the
+                // default theme has it.
+                let read: Value = match self.value(value, p.line, None) {
+                    theme @ Value::VRef { .. } => crate::runtime::deref(&self.page, NO_STR, theme),
+                    read => read,
+                };
+                match read {
+                    Value::VNum(number) => {
+                        steps.push(CalcStep::Number(number));
+                        Some(1)
+                    }
+                    _ => {
+                        self.error_in(p.origin, "G0091", p.line, format!("`${name}` is no number — a calculation takes numbers"));
+                        None
+                    }
+                }
+            }
+            other => {
+                self.error_in(p.origin, "G0091", p.line, format!("`{}` is no number — a calculation takes written numbers, `$` values that hold a number, and the numbers of the item an `each` line names", spell(other)));
+                None
+            }
+        }
+    }
+
     fn slot_each<'d>(&mut self, step: &'d AstNode, target: Option<&str>, scopes: &[&'d AstNode], cluster_start: f32, st: &mut AnimSt<'d, '_>) -> (f32, bool) {
         let Some(mut slot) = st.slot else { return (cluster_start, false) };
         let num = |key: &str| step.props.iter().find(|p| p.key == key).and_then(|p| p.value.as_num());
@@ -5182,7 +5333,7 @@ impl Compiler<'_> {
                 let first_track: usize = self.page.anims.len();
                 let mut scopes: Vec<&AstNode> = scopes.to_vec();
                 scopes.push(step);
-                let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { is_in_each: true, ..slot }) };
+                let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { is_in_each: true, ..slot }), item: self.each_item_name(step).map(|name| EachItem { name, place: None }) };
                 let end: f32 = self.anim_chain(slot.item_anim, "", &step.children, &scopes, start, &mut sub);
                 let end: f32 = end.max(self.flush_deferred(slot.item_anim, "", &mut sub));
                 // An item is a box of any kind: only what every box has
@@ -5353,7 +5504,7 @@ impl Compiler<'_> {
         }
         stack.push(full);
         {
-            let mut st = AnimSt { decls, compiled: &mut *compiled, stack: &mut *stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: None, slot: None };
+            let mut st = AnimSt { decls, compiled: &mut *compiled, stack: &mut *stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: None, slot: None, item: None };
             let scopes = vec![n];
             self.anim_chain(anim, scope, &n.children, &scopes, 0.0, &mut st);
             self.flush_deferred(anim, scope, &mut st);
@@ -5396,7 +5547,7 @@ impl Compiler<'_> {
             return;
         }
         let channel: StrId = self.intern(crate::anim::PICTURE_TIME_LANE);
-        self.page.anims.push(AnimTrack { anim, node, channel, from: Some(Value::VNum(0.0)), to: Value::VNum(0.0), start: 0.0, duration: 0.0, easing: NO_STR, current: false, autoreverse: false, from_percent: false, to_percent: false });
+        self.page.anims.push(AnimTrack { anim, node, channel, from_calc: Calc::NONE, to_calc: Calc::NONE, start_calc: Calc::NONE, from: Some(Value::VNum(0.0)), to: Value::VNum(0.0), start: 0.0, duration: 0.0, easing: NO_STR, current: false, autoreverse: false, from_percent: false, to_percent: false });
     }
 
     /// Emits the parked `after=` groups once their anchors have ends,
@@ -5725,12 +5876,13 @@ impl Compiler<'_> {
                             Vec::new()
                         };
                         scopes.push(step);
+                        let item_name: Option<&str> = self.each_item_name(step);
                         let mut end = each_start;
                         for (k, w) in wearers.iter().enumerate() {
                             // Each wearer's copy is its own little world:
                             // bare paths target the wearer, group names
                             // don't leak in or out.
-                            let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(*w), slot: None };
+                            let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(*w), slot: None, item: item_name.map(|name| EachItem { name, place: Some((k, wearers.len())) }) };
                             let e = self.anim_chain(anim, scope, &step.children, &scopes, each_start + k as f32 * stagger, &mut sub);
                             let e2 = self.flush_deferred(anim, scope, &mut sub);
                             end = end.max(e).max(e2);
@@ -6017,7 +6169,7 @@ impl Compiler<'_> {
                                 None if t <= 0.0 => (Some(v), key_start, 0.0),
                                 None => (None, if jump { key_start + t } else { key_start }, if jump { 0.0 } else { t }),
                             };
-                            self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from: from.map(Value::VNum), to: Value::VNum(v), start, duration, easing, current: false, autoreverse: false, from_percent: false, to_percent: false });
+                            self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from: from.map(Value::VNum), to: Value::VNum(v), start, duration, easing, current: false, autoreverse: false, from_percent: false, to_percent: false, from_calc: Calc::NONE, to_calc: Calc::NONE, start_calc: Calc::NONE });
                             end = start + duration;
                             prev = Some((t, v));
                         }
@@ -6032,7 +6184,7 @@ impl Compiler<'_> {
                                 let (t0, v0, _, _) = parsed[i];
                                 let (t1, _, jump, easing) = parsed[i + 1];
                                 let (start, duration) = if jump { (key_start + 2.0 * lane - t0, 0.0) } else { (key_start + 2.0 * lane - t1, t1 - t0) };
-                                self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from: None, to: Value::VNum(v0), start, duration, easing, current: false, autoreverse: false, from_percent: false, to_percent: false });
+                                self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from: None, to: Value::VNum(v0), start, duration, easing, current: false, autoreverse: false, from_percent: false, to_percent: false, from_calc: Calc::NONE, to_calc: Calc::NONE, start_calc: Calc::NONE });
                                 end = end.max(start + duration);
                             }
                         }
@@ -6053,10 +6205,24 @@ impl Compiler<'_> {
                         _ => None,
                     };
                     let from_ast = step.props.iter().find(|p| p.key == "from").map(|p| (p.value.clone(), p.line));
+                    // A lane that moves a whole value (a color) takes no
+                    // calculation: its ends are colors, or words.
+                    if value_key.is_some() && step.props.iter().any(|p| matches!(p.key.as_str(), "from" | "to") && p.value.is_calculation()) {
+                        self.error_in(step.origin, "G0091", step.line, format!("`{path}`: a calculation is a number — this line moves a whole value, so its `from=` and `to=` are written out"));
+                        continue;
+                    }
+                    let mut from_calc: Calc = Calc::NONE;
                     let (from, current): (Option<Value>, bool) = match &from_ast {
                         Some((v, _)) if v.as_ident() == Some("current") => (None, true),
                         Some((v, line)) => match value_key {
                             Some(key) => (Some(self.value(v, *line, Some(key))), false),
+                            None if v.is_calculation() || matches!(v, AstValue::Ref { .. }) => match self.step_number(step, "from", st.item) {
+                                Some((number, calc)) => {
+                                    from_calc = calc;
+                                    (Some(Value::VNum(number)), false)
+                                }
+                                None => continue,
+                            },
                             None => (v.as_num().map(Value::VNum), false),
                         },
                         None => (None, false),
@@ -6072,8 +6238,16 @@ impl Compiler<'_> {
                         self.error_in(step.origin, "G0064", step.line, format!("`{path}`: a `%` value is a fraction of the node's own box — only `translate.x` (of its width) and `translate.y` (of its height) take one"));
                         continue;
                     }
+                    let mut to_calc: Calc = Calc::NONE;
                     let to: Value = match (&to_ast, value_key) {
                         (Some((v, line)), Some(key)) => self.value(v, *line, Some(key)),
+                        (Some((v, _)), None) if v.is_calculation() || matches!(v, AstValue::Ref { .. }) => match self.step_number(step, "to", st.item) {
+                            Some((number, calc)) => {
+                                to_calc = calc;
+                                Value::VNum(number)
+                            }
+                            None => continue,
+                        },
                         (Some((v, _)), None) => match v.as_num() {
                             Some(n) => Value::VNum(n),
                             None => {
@@ -6099,9 +6273,20 @@ impl Compiler<'_> {
                         }
                         None => NO_STR,
                     };
-                    let offset = num("offset").unwrap_or(0.0);
+                    // An `offset=` worked out for each item is added when
+                    // the anim starts: how long the step's cluster lasts
+                    // is not known here, so no `then` waits for it.
+                    let (offset, start_calc): (f32, Calc) = if step.props.iter().any(|p| p.key == "offset") {
+                        match self.step_number(step, "offset", st.item) {
+                            Some(worked) => worked,
+                            None => continue,
+                        }
+                    } else {
+                        (0.0, Calc::NONE)
+                    };
+                    cluster_unwaitable |= start_calc != Calc::NONE;
                     let start = (cluster_start + offset).max(0.0);
-                    self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from, to, start, duration, easing, current, autoreverse, from_percent, to_percent });
+                    self.page.anims.push(AnimTrack { anim, node, channel: channel_id, from, to, start, duration, easing, current, autoreverse, from_percent, to_percent, from_calc, to_calc, start_calc });
                     if self_target {
                         for i in lane_mark..self.page.anims.len() {
                             self.self_lanes.push((anim, i as u32));
@@ -6565,7 +6750,7 @@ impl Compiler<'_> {
             return Value::VStop { color: c, pos };
         }
         if let Some(p) = pos {
-            self.error("G0040", line, format!("`@{p}` positions a gradient stop — it only goes on entries of a Gradient's `stops=` list (`stops=[white@0, blue/0.5@0.24, accent@1]`)"));
+            self.error("G0040", line, format!("`@{p}` positions a gradient stop — it only goes on entries of a Gradient's `stops=` list (`stops=[white@0, alpha(blue, 0.5)@0.24, accent@1]`)"));
         }
         Value::VColor(c)
     }
@@ -6736,7 +6921,7 @@ impl Compiler<'_> {
                         self.value_read = Some(root.clone());
                     }
                     if let (Value::VNum(_), Some(o)) = (inner, opacity) {
-                        self.error("G0039", line, format!("`/{o}` on `${name}` — a `/opacity` suffix fades a color, and `${name}` holds a number"));
+                        self.error("G0039", line, format!("`alpha(${name}, {o})` — an alpha fades a color, and `${name}` holds a number"));
                     }
                     let v = match (inner, opacity) {
                         (Value::VColor(c), Some(o)) => Value::VColor(c.with_opacity(*o)),
@@ -6747,7 +6932,7 @@ impl Compiler<'_> {
                 }
                 let id = self.intern(name);
                 if let Some(o) = opacity && let Value::VNum(_) = crate::runtime::deref(&self.page, NO_STR, Value::VRef { name: id, opacity: None }) {
-                    self.error("G0039", line, format!("`/{o}` on `${name}` — a `/opacity` suffix fades a color, and `${name}` holds a number"));
+                    self.error("G0039", line, format!("`alpha(${name}, {o})` — an alpha fades a color, and `${name}` holds a number"));
                 }
                 let v = Value::VRef { name: id, opacity: *opacity };
                 self.ref_stop(v, *pos, name, line)
@@ -6768,7 +6953,7 @@ impl Compiler<'_> {
                         // A stop is written as a color. Stops mix
                         // premultiplied, so a stop at alpha 0 adds no color
                         // of its own: every `/0` color fades the same.
-                        self.error("G2006", line, "`transparent` in `stops=` — a stop is written as a color with its alpha: `white/0`, or the next stop's color (`red/0`); a stop at alpha 0 adds no color of its own, so each of them fades the same");
+                        self.error("G2006", line, "`transparent` in `stops=` — a stop is written as a color with its alpha: `alpha(white, 0)`, or the next stop's color (`alpha(red, 0)`); a stop at alpha 0 adds no color of its own, so each of them fades the same");
                     }
                     if let Some(l) = self.palette_lookup(word, false) {
                         let d = self.palette_lookup(word, true).unwrap_or(l);
@@ -6796,7 +6981,7 @@ impl Compiler<'_> {
                     self.error("G2007", line, format!("`{word}` is not a color{tail}"));
                 }
                 if opacity.is_some() || pos.is_some() {
-                    self.error("G0039", line, format!("`/` and `@` suffixes are for colors and strings, not `{word}`"));
+                    self.error("G0039", line, format!("`alpha(…)` and an `@` suffix are for colors, not `{word}`"));
                 }
                 Value::VIdent(self.intern(word))
             }
@@ -6847,6 +7032,9 @@ impl Compiler<'_> {
                 self.error("G0067", line, "`a..b` is only legal after `in` on a slot line");
                 self.value(a, line, key)
             }
+            // The parser refused it already (G0091): only a step of an
+            // anim reads a calculation, and not through here.
+            AstValue::Math { .. } | AstValue::Negated(_) => Value::VNum(v.folded().unwrap_or(0.0)),
             AstValue::Call { name, args } => {
                 // The calls a value takes are a closed list. Needed
                 // because any other name is stored and read by nothing:
@@ -7663,7 +7851,7 @@ impl Compiler<'_> {
         // is of a Gradient's stops. Needed because nothing reads it from a
         // line: the fill draws at the alpha of `color=`.
         if key == PropKey::ColorA && self.in_when == 0 {
-            self.error_in(p.origin, "G2005", p.line, "`color.a=` writes a fill's alpha LIVE (a `when` response, an anim, or code) — on a line the alpha is part of the color: `color=black/0.5` or `color=#00000080`");
+            self.error_in(p.origin, "G2005", p.line, "`color.a=` writes a fill's alpha LIVE (a `when` response, an anim, or code) — on a line the alpha is part of the color: `color=alpha(black, 0.5)` or `color=#00000080`");
             return None;
         }
         // The list kind ships with Grid's `cols=`/`areas=` and Gradient's
@@ -13264,7 +13452,7 @@ mod tests {
 
     #[test]
     fn styles_theme_and_whens_merge_in_spec_order() {
-        let p = ok("$accent = #E51400FF\ntheme dark { $accent = #FF6B4AFF }\ntheme { Button font_size=15 }\nstyle Item background=charcoal, min_height=36 { when selected background=$accent }\nView v {\n Button b .Item text=\"x\", background=#112233FF { when held background=white/0.5 }\n}\n");
+        let p = ok("$accent = #E51400FF\ntheme dark { $accent = #FF6B4AFF }\ntheme { Button font_size=15 }\nstyle Item background=charcoal, min_height=36 { when selected background=$accent }\nView v {\n Button b .Item text=\"x\", background=#112233FF { when held background=alpha(white, 0.5) }\n}\n");
         let b = p.find("b").unwrap();
         // Node prop wins over style base on lookup (later in the range).
         assert_eq!(p.prop(b, PropKey::Background), Some(Value::VColor(Color_Straight_Srgb_4xU8_RGBA([0x11, 0x22, 0x33, 0xFF]))));

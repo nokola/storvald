@@ -2207,7 +2207,7 @@ pub enum Value {
     /// `source=""`.
     VImage(ImageKey),
     /// `$name` — a theme value or widget param, resolved at theme time.
-    /// `opacity` overrides the alpha when `Some` (`$accent/0.3`).
+    /// `opacity` overrides the alpha when `Some` (`alpha($accent, 0.3)`).
     VRef { name: StrId, opacity: Option<f32> },
     /// A bare word: enum member, handler name, `fill`/`hug`, `natural`…
     VIdent(StrId),
@@ -2816,6 +2816,215 @@ pub struct AnimTrack {
     /// width, move by numbers no file can write (user, 2026-09-06).
     pub from_percent: bool,
     pub to_percent: bool,
+    /// `from=`, `to=` and `offset=` written as a calculation that reads
+    /// the item the step moves (`to=150 * $item.direction_from_tap.x`):
+    /// worked out for each item when the anim starts, in place of `from`
+    /// and `to`, and added to `start`. `Calc::NONE` where the line writes
+    /// a number.
+    pub from_calc: Calc,
+    pub to_calc: Calc,
+    pub start_calc: Calc,
+}
+
+impl AnimTrack {
+    /// True when a number of the track is worked out for each item.
+    #[inline]
+    pub fn has_calc(&self) -> bool {
+        self.from_calc.count + self.to_calc.count + self.start_calc.count > 0
+    }
+}
+
+/// What a step's calculation reads of the item it moves: the word after
+/// the name an `each` line gives the item (`$item.index`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ItemFact {
+    /// The item's place in the block's `order=`, 0 for the first.
+    Index,
+    /// How many items move.
+    Count,
+    /// How far right and how far down the item's middle is from where
+    /// the person pressed, as shares of the line between the two: the
+    /// two make a length of 1. From the page's middle when nothing was
+    /// pressed. Both 0 for an item right at that point.
+    DirectionFromTapX,
+    DirectionFromTapY,
+    /// How long that line is, in epx.
+    DistanceFromTap,
+    /// Where the item's middle is on the page, 0 at the page's left or
+    /// top edge and 1 at its right or bottom edge.
+    X,
+    Y,
+    /// A number from 0 to 1, another one for each item and each play.
+    Random,
+}
+
+impl ItemFact {
+    /// Each fact's word, as a file writes it after `$item.`.
+    pub const WORDS: [(&'static str, ItemFact); 8] = [
+        ("index", ItemFact::Index),
+        ("count", ItemFact::Count),
+        ("direction_from_tap.x", ItemFact::DirectionFromTapX),
+        ("direction_from_tap.y", ItemFact::DirectionFromTapY),
+        ("distance_from_tap", ItemFact::DistanceFromTap),
+        ("x", ItemFact::X),
+        ("y", ItemFact::Y),
+        ("random", ItemFact::Random),
+    ];
+
+    /// True for a fact the build knows: the others need the page laid
+    /// out and the press.
+    pub fn is_known_at_build(self) -> bool {
+        matches!(self, ItemFact::Index | ItemFact::Count)
+    }
+}
+
+/// Written by hand so the built page names the variant in full.
+impl std::fmt::Debug for ItemFact {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let variant: &str = match self {
+            ItemFact::Index => "Index",
+            ItemFact::Count => "Count",
+            ItemFact::DirectionFromTapX => "DirectionFromTapX",
+            ItemFact::DirectionFromTapY => "DirectionFromTapY",
+            ItemFact::DistanceFromTap => "DistanceFromTap",
+            ItemFact::X => "X",
+            ItemFact::Y => "Y",
+            ItemFact::Random => "Random",
+        };
+        write!(f, "ItemFact::{variant}")
+    }
+}
+
+/// An item's own numbers, for the calculations of the steps that move it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemFacts {
+    pub index: f32,
+    pub count: f32,
+    pub direction_from_tap: [f32; 2],
+    pub distance_from_tap: Epx,
+    pub x: f32,
+    pub y: f32,
+    pub random: f32,
+}
+
+impl ItemFacts {
+    /// The facts of the item at `place` of `count`, whose box is `item`
+    /// on a page whose box is `page`. `pressed_at`: where the person
+    /// pressed, in the page's space; the page's middle when None.
+    /// `seed`: another number each play, for `random`.
+    pub fn of(place: usize, count: usize, item: RectEpx, page: RectEpx, pressed_at: Option<PointEpx>, seed: u32) -> ItemFacts {
+        let middle: PointEpx = item.center();
+        let from: PointEpx = pressed_at.unwrap_or(page.center());
+        let (across, down): (f32, f32) = ((middle.x - from.x).0, (middle.y - from.y).0);
+        let distance: f32 = across.hypot(down);
+        let direction_from_tap: [f32; 2] = if distance < 1.0 { [0.0, 0.0] } else { [across / distance, down / distance] };
+        let share = |at: Epx, start: Epx, length: Epx| -> f32 { if length > Epx::ZERO { (at - start) / length } else { 0.0 } };
+        // Xorshift on the play's seed and the item's place: any number
+        // will do, as long as it differs from item to item.
+        let mut state: u32 = (seed.wrapping_mul(0x9E37_79B9) ^ (place as u32).wrapping_mul(0x85EB_CA6B)) | 1;
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        ItemFacts { index: place as f32, count: count as f32, direction_from_tap, distance_from_tap: Epx(distance), x: share(middle.x, page.x, page.w), y: share(middle.y, page.y, page.h), random: (state >> 8) as f32 / (1u32 << 24) as f32 }
+    }
+
+    /// The facts the build knows of the wearer at `place` of `count` in
+    /// an `each` of an `anim`.
+    pub fn at_build(place: usize, count: usize) -> ItemFacts {
+        ItemFacts { index: place as f32, count: count as f32, direction_from_tap: [0.0, 0.0], distance_from_tap: Epx::ZERO, x: 0.0, y: 0.0, random: 0.0 }
+    }
+
+    fn get(&self, fact: ItemFact) -> f32 {
+        match fact {
+            ItemFact::Index => self.index,
+            ItemFact::Count => self.count,
+            ItemFact::DirectionFromTapX => self.direction_from_tap[0],
+            ItemFact::DirectionFromTapY => self.direction_from_tap[1],
+            ItemFact::DistanceFromTap => self.distance_from_tap.0,
+            ItemFact::X => self.x,
+            ItemFact::Y => self.y,
+            ItemFact::Random => self.random,
+        }
+    }
+}
+
+/// One step of a calculation, in the order a stack works it out:
+/// `150 * $item.index + 4` is 150, the index, multiply, 4, add.
+#[derive(Clone, Copy, PartialEq)]
+pub enum CalcStep {
+    Number(f32),
+    Fact(ItemFact),
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Negate,
+}
+
+/// Written by hand so the built page names the variant in full.
+impl std::fmt::Debug for CalcStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CalcStep::Number(number) => write!(f, "CalcStep::Number({number:?})"),
+            CalcStep::Fact(fact) => write!(f, "CalcStep::Fact({fact:?})"),
+            CalcStep::Add => write!(f, "CalcStep::Add"),
+            CalcStep::Subtract => write!(f, "CalcStep::Subtract"),
+            CalcStep::Multiply => write!(f, "CalcStep::Multiply"),
+            CalcStep::Divide => write!(f, "CalcStep::Divide"),
+            CalcStep::Negate => write!(f, "CalcStep::Negate"),
+        }
+    }
+}
+
+/// How many numbers a calculation may hold at once while it is worked
+/// out: `1 + (2 + (3 + …))` holds one more for each parenthesis.
+pub const CALC_STACK: usize = 16;
+
+/// What `steps` come to for an item with `facts`. Zero for a division
+/// by zero, and for steps no calculation makes.
+pub fn work_out(steps: &[CalcStep], facts: &ItemFacts) -> f32 {
+    let mut stack: [f32; CALC_STACK] = [0.0; CALC_STACK];
+    let mut held: usize = 0;
+    for step in steps {
+        match step {
+            CalcStep::Number(_) | CalcStep::Fact(_) => {
+                if held == CALC_STACK {
+                    return 0.0;
+                }
+                stack[held] = match step {
+                    CalcStep::Number(number) => *number,
+                    CalcStep::Fact(fact) => facts.get(*fact),
+                    _ => 0.0,
+                };
+                held += 1;
+            }
+            CalcStep::Negate if held >= 1 => stack[held - 1] = -stack[held - 1],
+            CalcStep::Add | CalcStep::Subtract | CalcStep::Multiply | CalcStep::Divide if held >= 2 => {
+                let (left, right): (f32, f32) = (stack[held - 2], stack[held - 1]);
+                held -= 1;
+                stack[held - 1] = match step {
+                    CalcStep::Add => left + right,
+                    CalcStep::Subtract => left - right,
+                    CalcStep::Multiply => left * right,
+                    _ => left / right,
+                };
+            }
+            _ => return 0.0,
+        }
+    }
+    if held == 1 && stack[0].is_finite() { stack[0] } else { 0.0 }
+}
+
+/// Where a calculation's steps are in `Page::calc_steps`. `NONE`: the
+/// line writes a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Calc {
+    pub first: u16,
+    pub count: u16,
+}
+
+impl Calc {
+    pub const NONE: Calc = Calc { first: 0, count: 0 };
 }
 
 /// An `anim` header: how the whole chain plays.
@@ -3444,6 +3653,8 @@ pub struct StaticPage {
     pub transitions: &'static [Transition],
     pub prop_transitions: &'static [PropTransition],
     pub anims: &'static [AnimTrack],
+    /// See `Page::calc_steps`.
+    pub calc_steps: &'static [CalcStep],
     pub anim_heads: &'static [AnimHead],
     /// See `Page::page_transitions`.
     pub page_transitions: &'static [PageTransition],
@@ -3558,6 +3769,10 @@ pub struct Page {
     pub transitions: Vec<Transition>,
     pub prop_transitions: Vec<PropTransition>,
     pub anims: Vec<AnimTrack>,
+    /// The steps of every calculation an anim's tracks are worked out by
+    /// for each item (`AnimTrack::to_calc`), one after another. Empty on
+    /// a page none of whose steps reads an item's own numbers.
+    pub calc_steps: Vec<CalcStep>,
     pub anim_heads: Vec<AnimHead>,
     /// Every `page_transition` block the page's file and the files it
     /// `uses` hold. The root's `page_transition=` names the one the page
@@ -4017,6 +4232,7 @@ impl Page {
             transitions: s.transitions.to_vec(),
             prop_transitions: s.prop_transitions.to_vec(),
             anims: s.anims.to_vec(),
+            calc_steps: s.calc_steps.to_vec(),
             anim_heads: s.anim_heads.to_vec(),
             page_transitions: s.page_transitions.to_vec(),
             choices: s.choices.to_vec(),

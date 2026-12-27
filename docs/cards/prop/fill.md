@@ -3,7 +3,7 @@ How the colors of a Gradient run: `linear` along a line, `radial` from the middl
 ```gogo
 Row spacing=8 {
     Gradient lin fill=linear, stops=[teal, purple], width=70, height=40
-    Gradient rad fill=radial, stops=[accent, accent/0], width=70, height=40
+    Gradient rad fill=radial, stops=[accent, alpha(accent, 0)], width=70, height=40
     Gradient con fill=conic,  stops=[red, yellow, green, blue, red],
         width=70, height=40
 }

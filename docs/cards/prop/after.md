@@ -10,7 +10,7 @@ anim openMenu {
     group nudge after=dim { backdrop.scale to=1.02, duration=0.1 }
 }
 Layers stage width=200, height=140, on:show=play(openMenu) {
-    Rectangle backdrop color=black/0.5, width=fill, height=fill
+    Rectangle backdrop color=alpha(black, 0.5), width=fill, height=fill
     Panel menu background=panel, padding=10, halign=center, valign=top,
         margin_top=12 {
         Label menuText text="menu", font_size=15

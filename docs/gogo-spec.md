@@ -172,7 +172,7 @@ painting) is in REFERENCE.md, "Host API".
 | slice  | `animals[12]`, `toolbar.play`, `bubble` | An **atlas slice** on `source=` (and in a theme value or widget param that feeds one): a grid cell by number, a named slice, or a whole-picture atlas — see Atlases. A bare word on `source=` always names an atlas (a path is quoted); `[n]` touches the name, no space. |
 | number | `36`, `0.5`, `-4`       | A number on a *length* property is **epx** (effective pixels, density-independent); the suffix `epx` may be written. There is no device-pixel unit: `px` is refused (G0038). `%` is legal only where a rule names it (an anim's `from=`/`to=`, `key_unit=`). On a scalar property (e.g. `Slider.value`) `px` and `%` are refused the same way; `epx` there is accepted and means nothing. |
 | bool   | `true`, `false`         | |
-| color  | `#RRGGBBAA`, `#RRGGBB`, `red`, `black/0.5`, `white@0.24` | RGBA hex, alpha **last** (the CSS convention). 6 digits ⇒ alpha `FF`. Bare palette names (`red`, `danger`, `surface`, `transparent`) are contextual keywords legal only in color-typed positions (see Resolver-defined vocabulary). Every color spelling takes an optional `/opacity` suffix (a bare 0..1 number) setting the **final alpha**: `black/0.5`, `#FF6347/0.25`, `$accent/0.3`. `/o` **replaces the alpha of the value it is written on** — on a `$ref` or palette word, the alpha that value would have had: `$flash/0` is `$flash` made transparent (a translucent disc's fade stop derives from the disc), `$dim/0.3` over `$dim = #80808080` draws 0.3, `$a/0.3` over `$a = $b/0.5` draws 0.3. An 8-digit hex takes it too (`#FFFFFF6B/0` — a pasted color, faded). The suffix written at the slot is the alpha the slot gets; there is nothing else to know (E6, 2026-08-31). Inside a Gradient's `stops=` list an entry may also carry `@position` (0..1, always after any `/`) — fenced everywhere else. **Porting from WPF/XAML:** WPF writes `#AARRGGBB` (alpha first) — move the leading alpha pair to the end (`#AA000000` → `#000000AA`). |
+| color  | `#RRGGBBAA`, `#RRGGBB`, `red`, `alpha(black, 0.5)`, `white@0.24` | RGBA hex, alpha **last** (the CSS convention). 6 digits ⇒ alpha `FF`. Bare palette names (`red`, `danger`, `surface`, `transparent`) are contextual keywords legal only in color-typed positions (see Resolver-defined vocabulary). Every color spelling goes in `alpha(<color>, <0..1>)`, which sets the **final alpha** (a written number, G0007): `alpha(black, 0.5)`, `alpha(#FF6347, 0.25)`, `alpha($accent, 0.3)`. Until `/` came to divide it was written `black/0.5`, which no longer builds. The alpha **replaces the alpha of the value it is written on** — on a `$ref` or palette word, the alpha that value would have had: `alpha($flash, 0)` is `$flash` made transparent (a translucent disc's fade stop derives from the disc), `alpha($dim, 0.3)` over `$dim = #80808080` draws 0.3, `alpha($a, 0.3)` over `$a = alpha($b, 0.5)` draws 0.3. An 8-digit hex takes it too (`alpha(#FFFFFF6B, 0)` — a pasted color, faded). The alpha written at the slot is the alpha the slot gets; there is nothing else to know (E6, 2026-08-31). Inside a Gradient's `stops=` list an entry may also carry `@position` (0..1, after the `)` of an `alpha(…)`) — fenced everywhere else. **Porting from WPF/XAML:** WPF writes `#AARRGGBB` (alpha first) — move the leading alpha pair to the end (`#AA000000` → `#000000AA`). |
 | ref    | `$name`                 | Reads a widget parameter (innermost scope) or theme value. |
 | ident  | `center_bottom`         | Bare word: enum member or handler name; validated by resolver per property type. |
 | size   | `220x110`, `220x`, `x110` | Shorthand for an exact size on both axes (the `size=` prop: exactly that size). Components are epx only (no units inside). Omitted component = unset. `min_size=` is the minimum-only spelling; there one number is both sides (`min_size=44`). |
@@ -189,15 +189,24 @@ space therefore fails loudly (on a node line as "unknown style `.x`", G5002).
 kept as the SVG writes it (see Animations).
 
 **`->` is the transition arrow** (`transition base -> expanded`): a dedicated
-token. `-` is never part of an identifier (identifiers are snake_case, D137) —
-outside `->` and a negative number literal it is a lex error, which keeps the
-character free for future operators.
+token. `-` is never part of an identifier (identifiers are snake_case, D137):
+`min-width` is a lex error. Outside `->` and a negative number literal it
+subtracts (Calculations, below).
 
-**`/` and `@` are the value-suffix qualifiers** — one grammar production
-each; what they qualify depends on the value's type. `/` on a color is
-opacity (above); `@` on a color is a **gradient-stop position** (D83): 0..1,
-always after any `/` suffix (`blue/0.5@0.24`), legal only on entries of a
-Gradient's `stops=` list — everywhere else it errors with the route. On a
+**`+`, `-`, `*`, `/` and parentheses make a calculation** of numbers:
+`40 + 150 * $item.index`. `*` and `/` come first, then left to right. A `-`
+that touches a number is the number's own (`-4`), and after a value it
+subtracts (`$a -1`, `$a-1`). `//` starts a comment. A step of an anim reads a
+calculation, in its `from=`, `to=` and `offset=` (G0091 anywhere else). It
+takes written numbers, `$` values that hold a number (a theme's is read at
+the build, as the default theme has it), and the numbers of the item an
+`each` line names. `%` is no sign of a calculation: after a number it is a
+percent.
+
+**`@` after a color and `/` after a string are the value-suffix
+qualifiers.** `@` on a color is a **gradient-stop position** (D83): 0..1,
+after the `)` of an `alpha(…)` (`alpha(blue, 0.5)@0.24`), legal only on entries
+of a Gradient's `stops=` list — everywhere else it errors with the route. On a
 string, `/` is the **translation term id** (D81): `text="new stroke"/newStroke`.
 A term id may start with a digit (`text="4:3"/4by3` — the position after a
 string's `/` is unambiguous, so the whole word is the key, never a number).
@@ -316,7 +325,7 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
     (exact `#000000`/`#FFFFFF`, reserved for testing — leave unoverridden by
     convention), `red` `orange` `yellow` `green` `teal` `blue` `indigo`
     `purple` `pink` `brown`, neutral ramp `smoke` `silver` `gray` `charcoal`.
-    Any name takes the `/opacity` suffix: `black/0.5` (see Values).
+    Any name takes the `/opacity` suffix: `alpha(black, 0.5)` (see Values).
   - Semantic aliases, **resolved at theme time**: `accent`=`blue`,
     `on_accent`=`white`, `danger`=`red`, `warning`=`yellow`,
     `success`=`green`, `info`=`teal`, `text_muted`=`gray` — remap the literal
@@ -1771,6 +1780,18 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     `rotate.y` and `opacity`.
     A slot names no node and no style, and plays no anim: the block
     belongs to no page.
+  - `each page_item as $item { … }` names the item, and a step's
+    `from=`, `to=` and `offset=` may then be a calculation that reads
+    its numbers (G4012): `$item.index` (its place in the block's
+    `order=`, 0 first), `$item.count`, `$item.direction_from_tap.x` and
+    `.y` (from where the person pressed to the item's middle, the two
+    making a length of 1; from the page's middle with no press),
+    `$item.distance_from_tap` (epx), `$item.x` and `$item.y` (its
+    middle on the page, 0 to 1), `$item.random` (0 to 1, another for
+    each item and each play). They are worked out once for each item
+    when the slot starts. No `then` follows a step whose `offset=` is
+    such a calculation. An `each` of an `anim` takes `as` too, and
+    knows `index` and `count`, at the build.
   - The items are found when the slot plays: the marked boxes that are
     on screen, rows of a `repeat` among them. A page with no mark is
     one item, its root. A `page_item` inside another is refused
@@ -2418,7 +2439,8 @@ build error. Widget bodies and repeat items are scoped per instance
 
 ## Explicitly out of scope for v1 (v2 candidates)
 
-String interpolation (`"Size: $value"`), expressions (`$spacing*2` —
+String interpolation (`"Size: $value"`), calculations outside a step of an
+anim (`width=$spacing * 2` —
 `play()`/`go()`/`toggle()`/`emit()` on an `on:` key, `fill(n)`/`hug(n)` in a
 size, `round()` around a number, and `arc()`/`angle()` after
 `automatic=` are the only call forms), required

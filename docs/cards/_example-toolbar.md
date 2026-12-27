@@ -5,7 +5,7 @@ the depth container, so the bar's margins pin it freely over the canvas.
 
 ```gogo
 style ToolButton min_size=64x44, font_size=15 {
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
 }
 
 Layers stage width=fill, height=fill {

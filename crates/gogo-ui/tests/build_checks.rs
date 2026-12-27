@@ -183,8 +183,8 @@ fn a_translation_key_on_a_picture_address_is_refused() {
 
 #[test]
 fn an_opacity_suffix_on_a_number_is_refused() {
-    refused("$n = 4\nView v { Column c spacing=$n/0.5 { Label text=\"x\" } }", "G0039", "`$n`");
-    builds("$c = #ff0000\nView v { Rectangle r 10x10, color=$c/0.5 }");
+    refused("$n = 4\nView v { Column c spacing=alpha($n, 0.5) { Label text=\"x\" } }", "G0039", "`$n`");
+    builds("$c = #ff0000\nView v { Rectangle r 10x10, color=alpha($c, 0.5) }");
 }
 
 #[test]
@@ -371,9 +371,9 @@ fn a_release_word_other_than_unused_is_the_release_error() {
 #[test]
 fn a_transparent_stop_is_told_how_to_write_it() {
     let src = "View v { Gradient g 10x10, stops=[#ff0000, transparent] }";
-    refused(src, "G2006", "`white/0`");
+    refused(src, "G2006", "`alpha(white, 0)`");
     never_says(src, "passes through");
-    builds("View v { Gradient g 10x10, stops=[#ff0000, red/0] }");
+    builds("View v { Gradient g 10x10, stops=[#ff0000, alpha(red, 0)] }");
 }
 
 // ----- words a kind takes no notice of ---------------------------------------
@@ -406,8 +406,8 @@ fn disabled_opacity_goes_in_the_theme_block() {
 
 #[test]
 fn color_a_is_written_live_not_on_a_line() {
-    refused("View v { Rectangle r 10x10, color=#336699, color.a=0.5 }", "G2005", "color=black/0.5");
-    refused("style Dim color.a=0.5\nView v { Rectangle r .Dim 10x10, color=#336699 }", "G2005", "color=black/0.5");
+    refused("View v { Rectangle r 10x10, color=#336699, color.a=0.5 }", "G2005", "color=alpha(black, 0.5)");
+    refused("style Dim color.a=0.5\nView v { Rectangle r .Dim 10x10, color=#336699 }", "G2005", "color=alpha(black, 0.5)");
     builds("View v { Rectangle r 10x10, color=#336699 { when hovered color.a=0.5 } }");
     builds("anim fade { r.color.a to=0, duration=0.2 }\nView v { Rectangle r 10x10, color=#336699 }");
 }

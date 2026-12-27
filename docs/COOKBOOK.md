@@ -302,7 +302,7 @@ response takes the default's place:
 // controller main menu: the focused entry pops instead of wearing a ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
 }
 Column spacing=8 {
     Button startButton .MenuEntry text="Start"
@@ -569,7 +569,7 @@ Panel card background=surface {      // flips with dark mode
     Label hint text="3 items", font_color=text_muted
 }
 Rectangle stripe color=teal           // literal — same in every mode
-Rectangle scrim  color=black/0.5      // any color takes /opacity (final alpha)
+Rectangle scrim  color=alpha(black, 0.5)      // any color goes in alpha(…): its final alpha
 ```
 
 Three kinds of names:
@@ -6879,19 +6879,19 @@ View v {
 pin them with `@position`:
 
 ```gogo
-Gradient veil  fill=radial, stops=[accent, accent/0]      // fade to clear
+Gradient veil  fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
 Gradient sky   angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
 Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
 Gradient flash fill=radial,
-    stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1]    // hold, then fade
+    stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1]    // hold, then fade
 ```
 
 - Positions are all-or-none, never decrease (equal = a hard step), and
-  under `repeat=mirror` stop at 0.5. `/opacity` is allowed on any entry.
+  under `repeat=mirror` stop at 0.5. Any entry may be an `alpha(…)`.
 - Fade out with `C/0` (first example). Stops mix premultiplied, so the RGB
-  under alpha 0 adds nothing to the blend: `accent/0` and `#00000000` both
+  under alpha 0 adds nothing to the blend: `alpha(accent, 0)` and `#00000000` both
   fade clean. Bare `transparent` is still refused in `stops=` (G2006):
-  write `white/0` or `black/0`.
+  write `alpha(white, 0)` or `alpha(black, 0)`.
 - A **solid color is a `Rectangle`**, not a one-stop gradient — the build
   says so (G2003) and offers the rewrite. The reverse trap: two stacked
   `Rectangle`s do NOT make a fade — there is no interpolation between

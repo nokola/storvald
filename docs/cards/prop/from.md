@@ -13,7 +13,7 @@ Panel card background=panel, padding=10, on:show=play(slideIn) {
 
 ```gogo
 Gradient beam fill=linear, from=0x0.5, to=1x0.5,
-    stops=[accent@0, accent/0@1], width=120, height=40
+    stops=[accent@0, alpha(accent, 0)@1], width=120, height=40
 ```
 
 **On an `Arc`**: the degrees where it starts, clockwise from the top. `sweep=` says how far it goes. In `automatic=arc(…)` it is the same.

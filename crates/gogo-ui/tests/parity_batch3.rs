@@ -90,7 +90,7 @@ fn one_hex_form_bounded_suffixes_and_whole_numbers() {
     assert!(codes(short).contains(&"G0005".to_string()));
     assert!(messages(short).contains("#FF0000"), "{}", messages(short));
     ok("View v { Rectangle r color=#FF0000; Rectangle s color=#FF000080 }");
-    let big = "View v { Rectangle r color=black/50 }";
+    let big = "View v { Rectangle r color=alpha(black, 50) }";
     assert!(codes(big).contains(&"G0007".to_string()) && messages(big).contains("0..1"), "{}", messages(big));
     let past = "View v { Gradient g stops=[white@0, black@2] }";
     assert!(codes(past).contains(&"G0008".to_string()), "{:?}", codes(past));
@@ -170,7 +170,7 @@ fn a_transition_rule_has_one_arrow_and_names_its_from_end() {
 /// value it is written on — the suffix at the slot is the alpha the slot
 /// gets, through a theme value with its own alpha, a variant, a
 /// `$a = $b/o` hop and a widget param, and on a pasted 8-digit hex. Rust
-/// used to apply the INNER suffix on a chain: `$a = $b/0.5` + `$a/0.3`
+/// used to apply the INNER suffix on a chain: `$a = alpha($b, 0.5)` + `alpha($a, 0.3)`
 /// drew 0.5 while Godot drew 0.3, both from a clean build.
 #[test]
 fn the_suffix_at_the_slot_sets_the_alpha() {
@@ -186,23 +186,23 @@ fn the_suffix_at_the_slot_sets_the_alpha() {
         r.get(&page, n, prop::BACKGROUND).unwrap()
     }
     let a = |o: f32| (o * 255.0).round() as u8;
-    assert_eq!(bg("View v { Panel p background=#00000080/0.5 }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, a(0.5)]), "a pasted 8-digit hex takes the suffix");
-    assert_eq!(bg("$flash = #FFFFFF6B\nView v { Panel p background=$flash/0 }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0]), "the fade idiom: the same color, transparent");
-    assert_eq!(bg("$dim = #80808080\nView v { Panel p background=$dim/0.3 }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x80, 0x80, 0x80, a(0.3)]), "over a theme value with its own alpha");
-    assert_eq!(bg("$dim = gray\ntheme dark { $dim = #80808080 }\nView v { Panel p background=$dim/0.3 }", "p", Some("dark")), Color_Straight_Srgb_4xU8_RGBA([0x80, 0x80, 0x80, a(0.3)]), "through a variant");
-    assert_eq!(bg("$a = $b/0.5\n$b = #101010\nView v { Panel p background=$a/0.3 }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x10, 0x10, 0x10, a(0.3)]), "the slot's suffix over a hop's (Rust drew the hop's 0.5)");
-    assert_eq!(bg("$a = $b/0.3\n$b = #10101080\nView v { Panel p background=$a }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x10, 0x10, 0x10, a(0.3)]), "a hop's suffix over a value defined later in the file");
-    assert_eq!(bg("widget Chip $tint=red { Panel face background=$tint/0.2 }\nView v { Chip c tint=#20202080 }", "c", None), Color_Straight_Srgb_4xU8_RGBA([0x20, 0x20, 0x20, a(0.2)]), "the widget's suffix over the caller's alpha");
+    assert_eq!(bg("View v { Panel p background=alpha(#00000080, 0.5) }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0, 0, 0, a(0.5)]), "a pasted 8-digit hex takes the suffix");
+    assert_eq!(bg("$flash = #FFFFFF6B\nView v { Panel p background=alpha($flash, 0) }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0xFF, 0xFF, 0xFF, 0]), "the fade idiom: the same color, transparent");
+    assert_eq!(bg("$dim = #80808080\nView v { Panel p background=alpha($dim, 0.3) }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x80, 0x80, 0x80, a(0.3)]), "over a theme value with its own alpha");
+    assert_eq!(bg("$dim = gray\ntheme dark { $dim = #80808080 }\nView v { Panel p background=alpha($dim, 0.3) }", "p", Some("dark")), Color_Straight_Srgb_4xU8_RGBA([0x80, 0x80, 0x80, a(0.3)]), "through a variant");
+    assert_eq!(bg("$a = alpha($b, 0.5)\n$b = #101010\nView v { Panel p background=alpha($a, 0.3) }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x10, 0x10, 0x10, a(0.3)]), "the slot's suffix over a hop's (Rust drew the hop's 0.5)");
+    assert_eq!(bg("$a = alpha($b, 0.3)\n$b = #10101080\nView v { Panel p background=$a }", "p", None), Color_Straight_Srgb_4xU8_RGBA([0x10, 0x10, 0x10, a(0.3)]), "a hop's suffix over a value defined later in the file");
+    assert_eq!(bg("widget Chip $tint=red { Panel face background=alpha($tint, 0.2) }\nView v { Chip c tint=#20202080 }", "c", None), Color_Straight_Srgb_4xU8_RGBA([0x20, 0x20, 0x20, a(0.2)]), "the widget's suffix over the caller's alpha");
 }
 
 /// GPAR30: a theme `$value` is written in color context — `$dim = gray`
 /// is the COLOR gray at its use site (`background=$dim` draws a plate),
-/// `$scrim = black/0.5` carries its alpha — and `font_color=` takes
+/// `$scrim = alpha(black, 0.5)` carries its alpha — and `font_color=` takes
 /// palette words (`font_color=accent` used to fall through to the white
 /// default with a clean build). A bare word that is no color is refused.
 #[test]
 fn theme_values_and_font_color_are_color_positions() {
-    let c = ok("$dim = gray\n$scrim = black/0.5\nView v { Rectangle r width=10, height=10, color=$dim\n Label l text=\"x\", font_color=accent }");
+    let c = ok("$dim = gray\n$scrim = alpha(black, 0.5)\nView v { Rectangle r width=10, height=10, color=$dim\n Label l text=\"x\", font_color=accent }");
     let dim = c.page.theme.iter().find(|t| c.page.str(t.name) == "dim").expect("dim entry");
     assert!(matches!(dim.value, Value::VColor(_)), "{:?}", dim.value);
     let scrim = c.page.theme.iter().find(|t| c.page.str(t.name) == "scrim").expect("scrim entry");

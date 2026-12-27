@@ -112,7 +112,7 @@ WidgetType name .StyleName property=value, property=value { children }
 | string | `"Paint"`, `"new stroke"/newStroke`, `"""Say "hi" now"""` | Opened with one quote, or with three or more, and ended at as many: fewer quotes in a row inside are text. `""` is the empty string. A string of three or more quotes may go over several lines (below). Escapes: `\"` `\\` `\n` `\t`, and `\{` `\}` `\*` `\[` `\]`, each its own letter. `/key` marks a translation term: the literal is the English source text, the key indexes the locale tables (see Translations). |
 | number | `36`, `0.5`, `-4`, `36epx` | A number on a **length property is epx** (the suffix may be written). There is no device-pixel unit: `36px` is build error G0038, and so is `%` on a property. The compiler does not check where `epx` is written: on a number that is not a length (`opacity=0.5epx`) it reads as the bare number. |
 | bool   | `true`, `false` | |
-| color  | `#RRGGBB`, `#RRGGBBAA`, `red`, `black/0.5`, `white@0.24` | Alpha **last** (as in CSS). Porting WPF `#AARRGGBB`: move the alpha pair to the end. Bare palette names are legal in any color position, and every color spelling takes `/opacity` — the final alpha as a 0..1 number (see Named colors). Inside a Gradient's `stops=` an entry may also carry `@position` (0..1, after any `/opacity`) — see Gradient. |
+| color  | `#RRGGBB`, `#RRGGBBAA`, `red`, `alpha(black, 0.5)`, `white@0.24` | Alpha **last** (as in CSS). Porting WPF `#AARRGGBB`: move the alpha pair to the end. Bare palette names are legal in any color position, and every color spelling takes `/opacity` — the final alpha as a 0..1 number (see Named colors). Inside a Gradient's `stops=` an entry may also carry `@position` (0..1, after any `/opacity`) — see Gradient. |
 | ref    | `$name` | Widget parameter (innermost scope) or theme value. |
 | ident  | `space_only` | Enum member / handler / easing / anim name. Enum words ignore letter case (`halign=Center`). |
 | size   | `220x110`, `220x`, `x110` | Exact-size shorthand (components epx): `220x110` is `width=220, height=110`. An omitted component leaves that axis alone (the "at least" spelling is `min_size=WxH`). Valid bare (`Button b 44x36`) or as `size=`. `size=` also takes one sizing word for both sides: `size=hug` (an Image at its picture's size), `size=fill`, `size=48`. |
@@ -244,14 +244,16 @@ Literal colors (identical in light and dark):
 | `blue` | `#6495ED` cornflower | | `transparent` | `#00000000` fully clear |
 | `indigo` | `#6A5ACD` slate blue | | | |
 
-**Opacity suffix** — every color spelling takes `/opacity`, a bare 0..1
-number that sets the **final alpha**: `black/0.5`, `danger/0.2`,
-`#FF6347/0.25`, `$accent/0.3`. It works in overrides too
-(`theme { danger = red/0.5 }`). `/o` replaces the alpha of the value it is
-written on: `danger/0.8` over that override draws 0.8, `$flash/0` is
-`$flash` made transparent, `#FFFFFF6B/0` fades a pasted color — the suffix
-at the slot is the alpha the slot gets. `/` on a non-color value is a
-build error.
+**Alpha** — every color spelling goes in `alpha(<color>, <0..1>)`, which
+sets the **final alpha**: `alpha(black, 0.5)`, `alpha(danger, 0.2)`,
+`alpha(#FF6347, 0.25)`, `alpha($accent, 0.3)`. The alpha is a written
+number. It works in overrides too (`theme { danger = alpha(red, 0.5) }`).
+It replaces the alpha of the value it is written on: `alpha(danger, 0.8)`
+over that override draws 0.8, `alpha($flash, 0)` is `$flash` made
+transparent, `alpha(#FFFFFF6B, 0)` fades a pasted color — the alpha at
+the slot is the alpha the slot gets. `alpha(…)` of a value that is no
+color is a build error (G0039). `black/0.5`, the spelling until `/` came
+to divide, is one too (G0007).
 
 Semantic tokens — **aliases resolved at theme time**: `accent` = `blue`,
 `on_accent` = `white`, `danger` = `red`, `warning` = `yellow`,
@@ -2977,23 +2979,23 @@ box. Three fill patterns × three
 repeat modes × arbitrary stops × from/to geometry.
 
 ```gogo
-Gradient veil  fill=radial, stops=[accent, accent/0]        // fade to clear
+Gradient veil  fill=radial, stops=[accent, alpha(accent, 0)]        // fade to clear
 Gradient sky   angle=90, stops=[blue, indigo], repeat=mirror // linear, aimed
 Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
-Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1]
+Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1]
 ```
 
 - `stops=[...]` — REQUIRED (no hidden default ramp). Entries are any color
-  spelling (hex, palette names, `$refs`; the `/opacity` suffix is allowed), optionally
-  pinned with **`@position`** (0..1, always after any `/`): no positions =
+  spelling (hex, palette names, `$refs`, each in `alpha(…)` or not), optionally
+  pinned with **`@position`** (0..1, after the `)` of an `alpha(…)`): no positions =
   even spacing; **if one entry is pinned, all must be** (all-or-none);
   positions never decrease (equal = a hard step); under `repeat=mirror` they
   stop at 0.5 (the second half is the reflection). One stop = error `G2003`
   with a behavior fix — a solid is a `Rectangle`. **Fading out**: stops
   mix with their alpha already multiplied in (premultiplied Oklab), so a
-  stop at alpha 0 adds no color of its own — `white/0` and `#00000000`
+  stop at alpha 0 adds no color of its own — `alpha(white, 0)` and `#00000000`
   fade the same, clean, with no dark edge. Bare `transparent` is still
-  refused in `stops=` (G2006): write `white/0` or `black/0`. (WPF's
+  refused in `stops=` (G2006): write `alpha(white, 0)` or `alpha(black, 0)`. (WPF's
   default stop color is transparent black — a XAML `GradientStop` with no
   `Color=` fades dark there; in gogo `#00000000` fades clean, so a dark
   edge that is the wanted look needs a dark stop of its own.)

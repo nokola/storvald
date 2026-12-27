@@ -2204,6 +2204,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            transitions: {},\n", slice_with_states(&page.transitions)));
     out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
     out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
+    out.push_str(&format!("            calc_steps: {},\n", slice(&page.calc_steps)));
     out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
     out.push_str(&format!("            page_transitions: {},\n", slice(&page.page_transitions)));
     out.push_str(&format!("            choices: {},\n", slice(&page.choices)));

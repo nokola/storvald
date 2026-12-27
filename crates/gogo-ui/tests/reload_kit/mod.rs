@@ -50,6 +50,7 @@ pub fn as_built(page: &Page, slices: &'static [ImageSlice]) -> &'static StaticPa
         transitions: leak(&page.transitions),
         prop_transitions: leak(&page.prop_transitions),
         anims: leak(&page.anims),
+        calc_steps: leak(&page.calc_steps),
         anim_heads: leak(&page.anim_heads),
         page_transitions: leak(&page.page_transitions),
         choices: leak(&page.choices),

@@ -57,7 +57,7 @@ Does something when it is pressed: a click, a tap, or Enter and Space while it h
 
 ```gogo
 style ToolButton min_height=36 {
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
     when selected background=accent    // while it is on
 }
 Row spacing=10 {
@@ -310,7 +310,7 @@ With `orientation=vertical` they go down, then on in the next column.
 Colors that run into each other. `stops=` lists them. After a color, `/0.5` says how solid it is and `@0.24` where it is, from 0 to 1.
 
 ```gogo
-Gradient fade fill=linear, angle=90, stops=[white@0, blue/0.5@0.24, accent@1],
+Gradient fade fill=linear, angle=90, stops=[white@0, alpha(blue, 0.5)@0.24, accent@1],
     height=40, width=100
 ```
 
@@ -319,7 +319,7 @@ Gradient fade fill=linear, angle=90, stops=[white@0, blue/0.5@0.24, accent@1],
 - Give it a size: it has none of its own.
 
 ```gogo
-Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1],
+Gradient flash fill=radial, stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1],
     width=100, height=40
 ```
 
@@ -1069,7 +1069,7 @@ reads better than a faint tint):
 ```gogo
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
     when disabled opacity=0.4
 }
 Button startButton .MenuEntry text="Start"
@@ -1218,7 +1218,7 @@ $bg     = #1F2430
 $accent = #E51400
 
 style MenuButton min_width=260, min_height=48, font_size=18 {
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 
 anim appear duration_each=0.2 {
@@ -1270,7 +1270,7 @@ the depth container, so the bar's margins pin it freely over the canvas.
 
 ```gogo
 style ToolButton min_size=64x44, font_size=15 {
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
 }
 
 Layers stage width=fill, height=fill {
@@ -1482,7 +1482,7 @@ Row spacing=8 {
 | `36`, `0.5`, `-4` | bare numbers on LENGTH properties are epx; there is no other unit (`36px` is build error G0038) |
 | `"Paint"` | strings; `"new stroke"/newStroke` marks a translation term |
 | `true` / `false` | booleans |
-| `#E51400CC`<br>`red`<br>`accent`<br>`black/0.5` | colors: hex with alpha LAST, palette names, semantic tokens; every spelling takes `/opacity` (final alpha, 0..1) |
+| `#E51400CC`<br>`red`<br>`accent`<br>`alpha(black, 0.5)` | colors: hex with alpha LAST, palette names, semantic tokens; each goes in `alpha(<color>, <0..1>)` for its final alpha |
 | `$name` | a widget parameter (innermost scope) or theme token |
 | `fill`, `hug`, `fill(2)` | sizing words on `width=`/`height=`/tracks |
 | `center_bottom` | enum members / handler / easing / anim names (enum words ignore letter case) |
@@ -1505,7 +1505,7 @@ $accent = #E51400
 Column spacing=8 {
     Label title text="Size", font_size=15
     Slider s min=1, max=300, value=80, width=fill, min_height=44
-    Rectangle swatch color=$accent/0.8, size=120x24
+    Rectangle swatch color=alpha($accent, 0.8), size=120x24
 }
 ```
 
@@ -1882,6 +1882,26 @@ Column {
 
 It reads better in a long row, and is needed where the file has another `$item`.
 
+On an `each` line of an anim or a `page_transition`, `as` names the box each step moves, so a step can work out its number from it:
+
+```gogo
+style Card width=40, height=60
+anim fan {
+    each .Card as $card {
+        rotate to=6 * $card.index, duration=0.3
+    }
+}
+Row hand on:show=play(fan) {
+    Panel first .Card
+    Panel second .Card
+    Panel third .Card
+}
+```
+
+- `$card.index` is the box's place, 0 for the first, and `$card.count` how many there are.
+- In `each page_item as $item` of a `page_transition` the item has more: `$item.direction_from_tap.x` and `.y`, `$item.distance_from_tap`, `$item.x`, `$item.y`, `$item.random`.
+- The calculation goes in a step's `from=`, `to=` and `offset=`.
+
 <!-- line atlas, state atlas, line slice -->
 One picture file that holds many small ones: a sheet of icons, of stickers. The picture is read once, however many of its parts show.
 
@@ -2144,7 +2164,7 @@ While the keyboard is on the box, after Tab or an arrow. A press puts it there t
 // a menu: the row the keyboard is on is larger, in place of the ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
 }
 Column spacing=8 {
     Button startButton .MenuEntry text="Start"
@@ -2230,7 +2250,7 @@ While the mouse or a finger is down on the box. `when held` is how it looks then
 style Pressy min_width=88, min_height=36 {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=cubic_out
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 Button tryButton .Pressy text="Press me"
 ```
@@ -2243,7 +2263,7 @@ While the mouse is over the box. A finger never is, so let nothing depend on it.
 ```gogo
 style Hovery min_width=88, min_height=36 {
     transition duration=0.15, easing=cubic_out
-    when hovered background=white/0.08
+    when hovered background=alpha(white, 0.08)
 }
 Button overButton .Hovery text="Hover me"
 ```
@@ -2733,7 +2753,7 @@ A look with a name. A box takes it with `.Name`, and what the box says itself co
 style ToolButton min_height=36 {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=cubic_out
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
 }
 
 Button paintButton .ToolButton text="Paint"
@@ -2862,7 +2882,7 @@ How long a change takes, and how it moves. `any -> held` is for the way there, `
 style ToolButton {
     transition any -> held duration=0.05, easing=cubic_out
     transition held -> any duration=0.2,  easing=cubic_out
-    when held background=white/0.13
+    when held background=alpha(white, 0.13)
 }
 arrangement expanded
 transition base -> expanded duration=0.25, easing=expo_out
@@ -2894,7 +2914,7 @@ What is different while something is so. It ends by itself.
 
 ```gogo
 style ToolButton {
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 arrangement expanded
 when expanded {
@@ -2961,7 +2981,7 @@ anim openMenu {
     group nudge after=dim { backdrop.scale to=1.02, duration=0.1 }
 }
 Layers stage width=200, height=140, on:show=play(openMenu) {
-    Rectangle backdrop color=black/0.5, width=fill, height=fill
+    Rectangle backdrop color=alpha(black, 0.5), width=fill, height=fill
     Panel menu background=panel, padding=10, halign=center, valign=top,
         margin_top=12 {
         Label menuText text="menu", font_size=15
@@ -3311,7 +3331,7 @@ The color behind what is in a box. It changes the color and nothing else.
 ```gogo
 Panel plate background=charcoal, corner_radius=6, padding=10 {
     Button okButton text="OK" {
-        when held background=white/0.13
+        when held background=alpha(white, 0.13)
     }
 }
 ```
@@ -3732,7 +3752,7 @@ What a `style` starts from: all of that style, with its `when` and `transition`.
 ```gogo
 style Base min_height=36, corner_radius=6
 style Warn extends=Base, background=danger {
-    when held background=danger/0.7
+    when held background=alpha(danger, 0.7)
 }
 Button deleteButton .Warn text="Delete"
 ```
@@ -3764,7 +3784,7 @@ How the colors of a Gradient run: `linear` along a line, `radial` from the middl
 ```gogo
 Row spacing=8 {
     Gradient lin fill=linear, stops=[teal, purple], width=70, height=40
-    Gradient rad fill=radial, stops=[accent, accent/0], width=70, height=40
+    Gradient rad fill=radial, stops=[accent, alpha(accent, 0)], width=70, height=40
     Gradient con fill=conic,  stops=[red, yellow, green, blue, red],
         width=70, height=40
 }
@@ -3858,7 +3878,7 @@ Panel card background=panel, padding=10, on:show=play(slideIn) {
 
 ```gogo
 Gradient beam fill=linear, from=0x0.5, to=1x0.5,
-    stops=[accent@0, accent/0@1], width=120, height=40
+    stops=[accent@0, alpha(accent, 0)@1], width=120, height=40
 ```
 
 **On an `Arc`**: the degrees where it starts, clockwise from the top. `sweep=` says how far it goes. In `automatic=arc(…)` it is the same.
@@ -4290,7 +4310,7 @@ Row spacing=10 {
 }
 ```
 
-An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `black/0.5`.
+An `anim`, a `when` and a `transition` can change it. For one color alone, write it after the color: `alpha(black, 0.5)`.
 
 <!-- property open_pages_inside, step open_pages_inside -->
 With `open_pages_inside=true` a page that is opened from the page in a `ChildPage` opens in that box too. What is beside the box stays: the tabs over it, a side pane.
@@ -4878,11 +4898,11 @@ The colors of a `Gradient`, one after the other, at least two.
 
 ```gogo
 Gradient fade fill=linear, angle=90,
-    stops=[white@0, blue/0.5@0.24, accent@1], height=40, width=100
+    stops=[white@0, alpha(blue, 0.5)@0.24, accent@1], height=40, width=100
 ```
 
 - **`@0.24`** after a color says where it is, from 0 to 1. Write it for all of them, or for none: then they are as far from each other. Two at one place make a hard edge.
-- **`/0.5`** says how solid it is. It comes before the `@`. To let a color fade out, end with `white/0`.
+- **`/0.5`** says how solid it is. It comes before the `@`. To let a color fade out, end with `alpha(white, 0)`.
 - **To change one** in a `when` or an `anim`: `stop_1_color` and `stop_1_offset` are those of the first one, `stop_2_color` of the second.
 
 <!-- property sweep, step sweep -->
@@ -5485,7 +5505,7 @@ response takes the default's place:
 // controller main menu: the focused entry pops instead of wearing a ring
 style MenuEntry min_height=44 {
     transition duration=0.1, easing=cubic_out
-    when focused background=accent/0.3, scale=1.05
+    when focused background=alpha(accent, 0.3), scale=1.05
 }
 Column spacing=8 {
     Button startButton .MenuEntry text="Start"
@@ -5725,7 +5745,7 @@ Panel card background=surface {      // flips with dark mode
     Label hint text="3 items", font_color=text_muted
 }
 Rectangle stripe color=teal           // literal — same in every mode
-Rectangle scrim  color=black/0.5      // any color takes /opacity (final alpha)
+Rectangle scrim  color=alpha(black, 0.5)      // any color goes in alpha(…): its final alpha
 ```
 
 Three kinds of names:
@@ -11697,19 +11717,19 @@ View v {
 pin them with `@position`:
 
 ```gogo
-Gradient veil  fill=radial, stops=[accent, accent/0]      // fade to clear
+Gradient veil  fill=radial, stops=[accent, alpha(accent, 0)]      // fade to clear
 Gradient sky   angle=90, stops=[#0F1B2B, #4A6FA5]         // aimed linear (90 = to right)
 Gradient wheel fill=conic, stops=[red, yellow, green, blue, red]
 Gradient flash fill=radial,
-    stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, #FFFFFF6B/0@1]    // hold, then fade
+    stops=[#FFFFFF6B@0, #FFFFFF6B@0.94, alpha(#FFFFFF6B, 0)@1]    // hold, then fade
 ```
 
 - Positions are all-or-none, never decrease (equal = a hard step), and
-  under `repeat=mirror` stop at 0.5. `/opacity` is allowed on any entry.
+  under `repeat=mirror` stop at 0.5. Any entry may be an `alpha(…)`.
 - Fade out with `C/0` (first example). Stops mix premultiplied, so the RGB
-  under alpha 0 adds nothing to the blend: `accent/0` and `#00000000` both
+  under alpha 0 adds nothing to the blend: `alpha(accent, 0)` and `#00000000` both
   fade clean. Bare `transparent` is still refused in `stops=` (G2006):
-  write `white/0` or `black/0`.
+  write `alpha(white, 0)` or `alpha(black, 0)`.
 - A **solid color is a `Rectangle`**, not a one-stop gradient — the build
   says so (G2003) and offers the rewrite. The reverse trap: two stacked
   `Rectangle`s do NOT make a fade — there is no interpolation between

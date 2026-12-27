@@ -515,7 +515,7 @@ fn kebab_dies_at_the_lexer_but_arrows_and_negatives_lex() {
     assert!(codes(kebab).contains(&"G0001".to_string()) && mentions(kebab, "unexpected character `-`"), "{:#?}", diags(kebab));
     let value = "View v { Label a font_color=text-muted }";
     assert!(codes(value).contains(&"G0001".to_string()) && mentions(value, "unexpected character `-`"), "{:#?}", diags(value));
-    ok("style S {\n    transition any -> held duration=0.1\n    when held background=white/0.13\n}\nView v { Button b .S text=\"x\" }\n");
+    ok("style S {\n    transition any -> held duration=0.1\n    when held background=alpha(white, 0.13)\n}\nView v { Button b .S text=\"x\" }\n");
     ok("View v { Label a margin_top=-4 }\n");
 }
 
@@ -631,7 +631,7 @@ fn unpinned_stops_spread_evenly_and_default_to_linear_left_to_right() {
 /// lexer reads `@pos` after a ref and the stop bakes at compile).
 #[test]
 fn a_ref_stop_carries_its_position() {
-    let src = "$edge = #10203040\nView v { Gradient g width=100, height=10, stops=[$edge@0, accent/0.5@0.3, white@1] }";
+    let src = "$edge = #10203040\nView v { Gradient g width=100, height=10, stops=[$edge@0, alpha(accent, 0.5)@0.3, white@1] }";
     assert!(!fails(src), "{:#?}", diags(src));
     let (_, _, draws) = scene(src);
     let g = gradients(&draws);
@@ -639,16 +639,16 @@ fn a_ref_stop_carries_its_position() {
 }
 
 /// `_gradient_tests` 8311 (gradient.opacity-entry): `/opacity` goes on a
-/// stops entry — `accent/0.5@0.3` lands at alpha 0.5. (The Godot fixture's
+/// stops entry — `alpha(accent, 0.5)@0.3` lands at alpha 0.5. (The Godot fixture's
 /// first entry is `$edge@0`; here it is the same hex written directly,
 /// because the `$ref@pos` form is the NEW deviation above.)
 #[test]
 fn a_stop_entry_takes_an_opacity_suffix() {
-    let (_, _, draws) = scene("View v { Gradient g width=100, height=10, stops=[#10203040@0, accent/0.5@0.3, white@1] }");
+    let (_, _, draws) = scene("View v { Gradient g width=100, height=10, stops=[#10203040@0, alpha(accent, 0.5)@0.3, white@1] }");
     let g = gradients(&draws);
     assert_eq!(g.len(), 1, "{g:#?}");
     assert_eq!(g[0].stops[0].1, Color_Straight_Srgb_4xU8_RGBA([0x10, 0x20, 0x30, 0x40]), "{g:#?}");
-    assert!((g[0].stops[1].1.0[3] as i32 - 128).abs() <= 1, "accent/0.5 alpha: {g:#?}");
+    assert!((g[0].stops[1].1.0[3] as i32 - 128).abs() <= 1, "alpha(accent, 0.5) alpha: {g:#?}");
     assert!(near(g[0].stops[1].0, 0.3), "{g:#?}");
 }
 
@@ -761,14 +761,14 @@ fn the_stops_rules_and_the_fill_fences() {
 /// `_gradient_tests` 8389-8390 (gradient.equal-positions-ok) + 8409-8413
 /// (gradient.transparent-hex-ok, gradient.transparent-color0-ok): two
 /// stops at one position (a hard edge) build; the spelled transparent
-/// forms `#00000000` and `black/0` are legal stop entries.
+/// forms `#00000000` and `alpha(black, 0)` are legal stop entries.
 #[test]
 fn equal_positions_and_spelled_transparent_stops_build() {
     let (_, _, draws) = scene("View v { Gradient g width=100, height=10, stops=[white@0, gray@0.3, gray@0.3, black@1] }");
     let stops: Vec<f32> = positions(&gradients(&draws)[0]);
     assert_eq!(stops, vec![0.0, 0.3, 0.3, 1.0], "a zero-width pair is a hard edge the renderer never selects: {stops:?}");
     ok("View v { Gradient g stops=[white, #00000000] }");
-    ok("View v { Gradient g stops=[white, black/0] }");
+    ok("View v { Gradient g stops=[white, alpha(black, 0)] }");
 }
 
 /// `_gradient_tests` 8398-8399 (gradient.err-at-elsewhere,
@@ -796,12 +796,12 @@ fn solid_until_and_color_are_not_gradient_words() {
 /// `_gradient_tests` 8407-8408 (gradient.err-transparent-stop,
 /// gradient.err-transparent-stop-pinned): a bare `transparent` in stops
 /// hides which RGB the fade passes through (straight-alpha blending) — it
-/// is refused with the honest spellings (`white/0`) in hand, pinned or
+/// is refused with the honest spellings (`alpha(white, 0)`) in hand, pinned or
 /// not.
 #[test]
 fn bare_transparent_in_stops_is_refused() {
-    assert!(mentions("View v { Gradient g stops=[white, transparent] }", "white/0"));
-    assert!(mentions("View v { Gradient g stops=[white@0, transparent@1] }", "white/0"));
+    assert!(mentions("View v { Gradient g stops=[white, transparent] }", "alpha(white, 0)"));
+    assert!(mentions("View v { Gradient g stops=[white@0, transparent@1] }", "alpha(white, 0)"));
 }
 
 /// `_gradient_tests` 8417-8447 (gradient.one-stop-code,

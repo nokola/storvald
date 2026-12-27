@@ -2,7 +2,7 @@ What is different while something is so. It ends by itself.
 
 ```gogo
 style ToolButton {
-    when held background=white/0.13, scale=0.97
+    when held background=alpha(white, 0.13), scale=0.97
 }
 arrangement expanded
 when expanded {

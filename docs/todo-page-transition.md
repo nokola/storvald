@@ -85,7 +85,7 @@ sub-line.
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
 | PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:lightgreen'>DONE</span> 2026-12-27: sliders for speed, stagger and field of view, and "Replay" |
 | PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> the user (2026-12-27): build all; held for PT43 to PT46 |
-| PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
@@ -1302,7 +1302,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     built in the html?) stop and discuss first". Stopped: the demo is
     built on four general pieces, PT43 to PT46, and each of PT42.1 to
     PT42.4 is a special case of one. Nothing of PT42 is built.
-- <span style='color:red'>TODO</span> **PT43: a step's number that depends on its item.**
+- <span style='color:lightgreen'>DONE</span> **PT43: a step's number that depends on its item.**
   How the demo is built: an effect is two functions, one for a page that
   leaves and one for a page that comes. Each is called once for each
   item and returns that item's hinge, its poses and its timing, worked
@@ -1421,6 +1421,48 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     code opened the page): from the page's middle. PROPOSED names that
     say it: `$item.direction_from_tap.x`, `.y`, and
     `$item.distance_from_tap` (500 here, in epx).
+  - DECIDED 2026-12-27 (the user): "go with as $item and
+    direction_from_tap, build all,also alpha()": (b) with `as $item`
+    on the `each` line, the names `direction_from_tap` and
+    `distance_from_tap`, `/` for division, and `alpha(color, 0..1)` in
+    place of `color/0.5`. PT44, PT45 and PT46 are to be built as
+    proposed.
+  - SHIPPED (2026-12-27):
+    - **`/` divides.** `+`, `-`, `*`, `/` and parentheses make a
+      calculation; `*` and `/` first, then left to right. A `-` that
+      touches a number after a value subtracts. `min-width` is still an
+      error that names `min_width`.
+    - **`alpha(black, 0.5)`** in place of `black/0.5`, with a stop's
+      place after its `)`. The old spelling is refused with a line that
+      names the call (G0007). 131 places rewritten here: `.gogo` files,
+      tests and docs.
+    - **Where a calculation is read**: a line of an anim that moves a
+      box, in `from=`, `to=` and `offset=`. Anywhere else it is refused
+      (G0091). It takes written numbers, `$` values that hold a number
+      (a theme's is read at the build), and the item's numbers.
+    - **`each page_item as $item`**, and `each .Style as $card` in an
+      anim. The item's numbers: `index`, `count`,
+      `direction_from_tap.x`, `direction_from_tap.y`,
+      `distance_from_tap`, `x`, `y`, `random`. For the items of a page
+      they are worked out once for each item when the slot starts; an
+      `each` of an anim knows `index` and `count` at the build
+      (G4012 for the others).
+    - A calculated `offset=` starts each item at its own time: a wave by
+      distance. No `then` follows such a step.
+    - Not built: a calculation outside an anim's step (`width=$w * 2`),
+      a remainder sign, an alpha that is a calculation of an item's
+      numbers, a fact for where the press is in a box (the tilt of a
+      pressed tile).
+    Checks, in `crates/gogo-ui/tests/page_transition.rs`:
+    `a_steps_number_is_worked_out_for_each_item`,
+    `an_item_knows_its_direction_and_distance_from_the_press`,
+    `an_offset_from_the_distance_starts_the_items_as_a_wave`,
+    `an_item_knows_its_place_on_the_page_and_a_number_of_its_own`,
+    `a_calculation_comes_to_what_the_signs_say`,
+    `an_each_of_an_anim_knows_its_wearers_place`,
+    `a_calculation_is_refused_where_it_cannot_be_worked_out`; for the
+    alpha, `opacity_suffix_out_of_range_is_refused` and
+    `a_line_says_its_colors`.
 - <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
