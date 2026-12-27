@@ -1871,6 +1871,14 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `letter_spacing_moves_each_glyph_and_widens_the_text` (seen red
     while a short text was laid out without it); the lab's picture
     looked at.
+  - 2026-12-27: GitHub's `counts` job was red at `8075db1`: a list
+    page's draw list took 2.35 % more instructions, its first frame
+    drawn again 2.6 %, a scroll step 1.9 %, a splitter drag step
+    2.7 %. Cause: layout and the draw walk looked the word up for
+    every Label. Since the commit after it, a page that writes
+    `letter_spacing` nowhere reads nothing, as with `brightness`
+    (`Resolved::letter_spacing`). The counts of that commit are in
+    PT26's line when the job has run.
 
 ## The lab against the demo (2026-12-27)
 

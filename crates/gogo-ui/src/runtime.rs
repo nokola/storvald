@@ -1471,6 +1471,8 @@ pub struct Runtime {
     /// `when`, in a style or a theme. Asked once, here, so no frame
     /// looks through the page's words for it (`Resolved::brightness`).
     page_writes_brightness: bool,
+    /// The same for `letter_spacing` (`Resolved::letter_spacing`).
+    page_writes_letter_spacing: bool,
     /// The items the slot that plays shows as the mirror image of the
     /// others (`every_other_item=mirrored`).
     page_items_mirrored: Vec<NodeId>,
@@ -1948,6 +1950,7 @@ impl Runtime {
             page_slot_plays: 0,
             page_strip_play: None,
             page_writes_brightness: page.props.iter().any(|prop| prop.key == PropKey::Brightness),
+            page_writes_letter_spacing: page.props.iter().any(|prop| prop.key == PropKey::LetterSpacing),
             page_items: Vec::new(),
         };
         // A List with a template a layout shows the template of the
@@ -2158,6 +2161,7 @@ impl Runtime {
             page_strip_play: _,
             // Of the new page, asked as its runtime was made.
             page_writes_brightness: _,
+            page_writes_letter_spacing: _,
             page_items_mirrored: _,
             // Reset: a flight is between two pages as they were.
             page_shared_picked: _,
@@ -11403,6 +11407,9 @@ pub struct Resolved {
     /// Code, an anim or a `transition` writes `brightness` now: the tail
     /// of `overrides` holds it.
     pub(crate) tail_writes_brightness: bool,
+    /// The same two for `letter_spacing`.
+    pub(crate) page_writes_letter_spacing: bool,
+    pub(crate) tail_writes_letter_spacing: bool,
     /// The boxes a press leans now (`press_tilt=true`): the draw walk
     /// sees each by a camera of its own (`draw::press_tilt_focal`).
     pub(crate) press_tilted: Vec<NodeId>,
@@ -11834,6 +11841,8 @@ impl Clone for Resolved {
         self.page_hides_back_side = from.page_hides_back_side;
         self.page_writes_brightness = from.page_writes_brightness;
         self.tail_writes_brightness = from.tail_writes_brightness;
+        self.page_writes_letter_spacing = from.page_writes_letter_spacing;
+        self.tail_writes_letter_spacing = from.tail_writes_letter_spacing;
         self.press_tilted.clone_from(&from.press_tilted);
         self.placement.clone_from(&from.placement);
         self.overrides.clone_from(&from.overrides);
@@ -12114,6 +12123,7 @@ impl Resolved {
         self.tail_older.push(self.tail_newest[node.index()]);
         self.tail_newest[node.index()] = at;
         self.tail_writes_brightness |= prop.key == PropKey::Brightness;
+        self.tail_writes_letter_spacing |= prop.key == PropKey::LetterSpacing;
         self.overrides.push((node, prop));
     }
 
@@ -12143,6 +12153,7 @@ impl Resolved {
         self.overrides.truncate(tail);
         self.tail_older.clear();
         self.tail_writes_brightness = false;
+        self.tail_writes_letter_spacing = false;
     }
 
     /// The chains of an empty tail, for a page of `n` nodes. Called
@@ -12154,6 +12165,7 @@ impl Resolved {
         self.tail_newest.resize(n, NO_TAIL_ENTRY);
         self.tail_older.clear();
         self.tail_writes_brightness = false;
+        self.tail_writes_letter_spacing = false;
     }
 
     #[inline]
@@ -12469,8 +12481,15 @@ impl Resolved {
     /// A Label's `letter_spacing=`, in epx as it is drawn: `length`
     /// has a Zoom's scale in it. `None`: none written, or zero.
     ///
-    /// One read for a Label alone: no other kind takes the word.
+    /// One read for a Label alone: no other kind takes the word. And
+    /// none on a page that writes the word nowhere, as `brightness`:
+    /// layout and the draw walk ask for every Label, and almost no page
+    /// writes it.
+    #[inline]
     pub(crate) fn letter_spacing(&self, page: &Page, node: NodeId) -> Option<Epx> {
+        if !self.page_writes_letter_spacing && !self.tail_writes_letter_spacing {
+            return None;
+        }
         if page.nodes[node].kind != Kind::Label {
             return None;
         }
@@ -12753,6 +12772,7 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
         }
     }
     r.page_writes_brightness = rt.page_writes_brightness;
+    r.page_writes_letter_spacing = rt.page_writes_letter_spacing;
     // A node that a `page_transition` turns is seen by the page's
     // camera (`draw::seen_in_depth`).
     if !rt.page_slot_lanes.is_empty() {
@@ -12863,7 +12883,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, page_pivot_depth: 0.0, page_hides_back_side: false, page_writes_brightness: rt.page_writes_brightness, tail_writes_brightness: false, press_tilted: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, page_pivot_depth: 0.0, page_hides_back_side: false, page_writes_brightness: rt.page_writes_brightness, tail_writes_brightness: false, page_writes_letter_spacing: rt.page_writes_letter_spacing, tail_writes_letter_spacing: false, press_tilted: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);
