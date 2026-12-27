@@ -1,13 +1,101 @@
-// What the pages of the tour's lab share (`transitions_page.gogo`): two
-// colors, a start tile and a row of a list.
+// What the pages of the tour's lab share (`transitions_page.gogo`): the
+// colors and the letters of a Windows Phone, a start tile, a row of a
+// list, and the lab's own slider and switch.
 uses "look.gogo"
 
 $accent = #1BA1E2
-$dim = #9A9CA6
-$row = #22242B
+// Behind a page of the stage, and behind the lab's bar beside it.
+$stage = #000000
+$panel = #0D0D0D
+$fg = #FFFFFF
+// Words that say less: a second line, a number beside a slider.
+$sub = #8B8B8B
+$line = #262626
+// Behind the row the mouse is over, and behind the effect picked.
+$chip = #1A1A1A
 
-// A tile of the start page: a flat block with its words at the bottom.
-style Tile background=$accent, font_color=$ink, padding=10, corner_radius=0, height=100
+// Thin letters: a title, a name in a list.
+style Light font="res://../../assets/Fonts/Roboto Light.ttf", font_color=$fg
+// The line over a title and a heading of the bar. Written in capitals.
+style Caps font="res://../../assets/Fonts/Roboto Medium.ttf", font_size=13, font_color=$fg
+// A page's title.
+style PageTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=64, font_color=$fg
+// The second line under a title or a name.
+style Sub font_size=14, font_color=$sub
 
-// A row a press opens.
-style RowPlate background=$row, font_color=$ink, padding=6, corner_radius=0
+// A tile of the start page: a flat square, 150 a side.
+style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width=150, height=150 {
+    when held opacity=0.8
+}
+// What a tile is called, at its bottom left.
+style TileName font_color=$fg, halign=left, valign=bottom, margin_left=11, margin_bottom=8
+// A tile's number, in thin letters.
+style TileCount font="res://../../assets/Fonts/Roboto Light.ttf", font_size=51, font_color=$fg
+// A line of words on a tile.
+style TileLine font_size=16.5, font_color=$fg
+
+// A row a press opens: no plate until the mouse is over it.
+style RowPlate background=transparent, font_color=$fg, padding=0, corner_radius=0 {
+    when hovered background=$chip
+    when held background=$line
+}
+// A row's name, and the line under it.
+style RowTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=26, font_color=$fg
+
+// A button of the lab: a frame two thick and no plate.
+style Outline font="res://../../assets/Fonts/Roboto Medium.ttf", font_size=14, font_color=$fg, background=transparent, border_color=$fg, border_thickness=2, corner_radius=0, padding_left=14, padding_right=14, padding_top=5, padding_bottom=6 {
+    when hovered background=$chip
+    when held background=$fg, font_color=$stage
+    when disabled opacity=0.3
+}
+// A round button with an arrow in it.
+style Round background=transparent, border_color=$fg, border_thickness=2, corner_radius=17, padding=0, width=34, height=34 {
+    when hovered background=$chip
+    when held background=$line
+    when disabled opacity=0.2
+}
+
+// A slider as Windows Phone drew it: a flat track, the part up to the
+// value in the accent color, and a white block taller than the track.
+widget LabSlider $value=0, $min=0, $max=1, $step=0 {
+    behavior slider by $value in $min..$max, step=$step
+    state_builtin hovered, focused, disabled, held
+    signal value_changed(f32)
+
+    Layers width=fill, height=24, on:edit=emit(value_changed), on:change=emit(value_changed) {
+        slot track width=fill, height=6, valign=center {
+            Rectangle width=fill, height=fill, color=$line
+            slot progress automatic=length by $value in $min..$max {
+                Rectangle width=fill, height=fill, color=$accent
+            }
+        }
+        slot thumb automatic=position by $value in $min..$max, width=10, height=22, valign=center {
+            Rectangle width=fill, height=fill, color=$fg
+        }
+    }
+}
+
+// A switch as Windows Phone drew it: a frame, a bar in the accent color
+// that grows as it turns on, and a white block at the end it is on.
+widget LabSwitch $value=0, $min=0, $max=1 {
+    behavior toggle by $value in $min..$max
+    state_builtin hovered, focused, disabled, selected, held
+    signal changed(bool)
+    transition duration=0.18, easing=bezier(0.2, 0, 0, 1)
+
+    Layers width=50, height=32, on:change=emit(changed) {
+        slot track width=fill, height=fill {
+            Panel frame width=fill, height=22, valign=center, border_color=$sub, border_thickness=2
+            Layers width=fill, height=14, valign=center, padding_left=4, padding_right=4 {
+                slot bar automatic=length by $value in $min..$max {
+                    Rectangle width=fill, height=fill, color=$accent
+                }
+            }
+            slot thumb automatic=position by $value in $min..$max, width=11, height=fill {
+                Rectangle width=fill, height=fill, color=$fg
+            }
+        }
+    }
+
+    when selected frame.border_color=$fg
+}

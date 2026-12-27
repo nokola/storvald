@@ -1,84 +1,140 @@
 // The lab: the ways a page comes and goes, as on Windows Phone
 // (`turnstile.gogo`), tried on pages a phone has. The bar on the left
-// picks the effect. The pages open in the box on the right
-// (`open_pages_inside=true`), each over the one before it: the bar stays.
-// `src/transitions.rs` hears the picks.
+// picks the effect and how it plays. The pages open in the box on the
+// right (`open_pages_inside=true`), each over the one before it: the bar
+// stays. `src/transitions.rs` hears the picks.
 uses "look.gogo"
 uses "lab_look.gogo"
 
-View transitionsRoot background=$back {
+View transitionsRoot background=$panel {
     Row width=fill, height=fill {
-        Column sideBar width=200, height=fill, padding=14, spacing=10, background=#101114 {
-            Label brand text="turnstile lab", font_size=20, font_color=$ink
-            Label about text="Pick how a page comes and goes.", font_color=$dim, wrap=true, width=fill
-            // The effect every page of the stage comes and goes by.
-            Tabs effectTabs width=fill, height=hug, on:change=EffectPicked {
-                template Tab $title="" {
-                    Label title text=$title, font_color=$ink, padding=5
-                    when selected background=$accent
+        // The bar scrolls where the window is too low for all of it.
+        Scroll sideScroll width=316, height=fill {
+            Column sideBar width=fill, padding_left=26, padding_right=18, padding_top=24, padding_bottom=20, spacing=20 {
+                Column width=fill {
+                    Label kicker .Caps text="TURNSTILE.GOGO", font_size=12
+                    gap 6
+                    Label brand .Light text="turnstile lab", font_size=44
+                    gap 10
+                    Label about text="Metro-style 3D page transitions. Pick an effect, then press around the window. Every tile and row opens a real page.", font_size=13, font_color=$sub, wrap=true, width=fill
                 }
-                layout Column spacing=2 {
-                    Tab turnstile title="turnstile"
-                    Tab feather title="feather"
-                    Tab continuum title="continuum"
-                    Tab ripple title="ripple"
-                    Tab swivel title="swivel"
-                    Tab tiles title="tiles"
-                    Tab zipper title="zipper"
-                    Tab domino title="domino"
-                    Tab flap title="flap"
-                    Tab burst title="burst"
-                    Tab revolve title="revolve"
-                    Tab blinds title="blinds"
-                    Tab louvers title="louvers"
+                Column width=fill {
+                    Label effectWord .Caps text="EFFECT", font_size=11, font_color=$sub
+                    gap 6
+                    // The effect every page of the stage comes and goes
+                    // by. The one picked says what it does.
+                    Tabs effectTabs width=fill, height=hug, on:change=EffectPicked {
+                        template Tab $number="", $title="", $about="" {
+                            Row width=fill {
+                                Rectangle bar width=3, height=fill, color=transparent
+                                Label number text=$number, font_size=11, font_color=$sub, width=33, padding_left=5, padding_top=11
+                                Column width=fill, padding_top=4, padding_bottom=5, padding_right=8 {
+                                    Label title .Light text=$title, font_size=21
+                                    Label about text=$about, font_size=12.5, font_color=$sub, wrap=true, width=fill, visibility=gone
+                                }
+                            }
+                            when hovered background=$chip
+                            when selected background=$chip, bar.color=$accent, title.font_color=$accent, about.visibility=visible
+                        }
+                        layout Column {
+                            Tab turnstile number="01", title="turnstile", about="The whole page swings on its left edge, like a revolving door."
+                            Tab feather number="02", title="feather", about="The items peel away one at a time, all hinged on the page's left edge."
+                            Tab ripple number="03", title="ripple", about="Feather as a wave from where you pressed."
+                            Tab continuum number="04", title="continuum", about="What you pressed stays while the page feathers away, then flies into its place on the next page."
+                            Tab swivel number="05", title="swivel", about="Every item flips about its own middle line and lands with a little spring, like a departures board."
+                            Tab tiles number="06", title="tiles", about="Items turn over in a wave from the top left corner, like live tiles."
+                            Tab zipper number="07", title="zipper", about="Every other item swings away from the other edge of the page, like a zip."
+                            Tab flap number="08", title="flap", about="Items hinge on the page's top edge and swing back, like a garage door."
+                            Tab domino number="09", title="domino", about="Items tip over backward one after another, then spring upright on the next page."
+                            Tab revolve number="10", title="revolve", about="The two pages are faces of a cube that pulls back, turns and settles."
+                            Tab blinds number="11", title="blinds", about="The page is cut into strips; each turns over to show the next page on its back."
+                            Tab louvers number="12", title="louvers", about="Strips one under another tilt open from the top down, like a shutter."
+                            Tab burst number="13", title="burst", about="Items blow outward and toward you from where you pressed, and the next page comes in from far away."
+                        }
+                    }
                 }
-            }
-            // On: each page that opens comes by another effect.
-            Row spacing=10 {
-                Toggle shuffle
-                Label shuffleWord text="Shuffle effects", font_color=$ink, valign=center
-            }
-            // Off, for the whole program: nothing moves, and a page fades
-            // only where its transition writes `opacity`.
-            Row spacing=10 {
-                Toggle motion
-                Label motionWord text="Page transitions", font_color=$ink, valign=center
+                Column width=fill, spacing=4 {
+                    // On: each page that opens comes by another effect.
+                    Row width=fill {
+                        Label shuffleWord text="shuffle effects", font_color=$fg, valign=center
+                        gap fill
+                        LabSwitch shuffle on:changed=Shuffle
+                    }
+                    // Off, for the whole program: nothing moves, and a
+                    // page fades only where its transition writes
+                    // `opacity`.
+                    Row width=fill {
+                        Label motionWord text="page transitions", font_color=$fg, valign=center
+                        gap fill
+                        LabSwitch motion on:changed=Motion
+                    }
+                }
+                // How the effects play, for a person who does not open
+                // `turnstile.gogo`. Each slider turns a number of every
+                // effect, on top of what the file writes.
+                Column width=fill {
+                    Label timingWord .Caps text="TIMING", font_size=11, font_color=$sub
+                    gap 6
+                    // 1 is as written; 0.5 plays in twice the time.
+                    Row width=fill {
+                        Label text="speed", font_size=13, font_color=$fg
+                        gap fill
+                        Label speedWord text="1.00×", font_size=12, font_color=$sub
+                    }
+                    LabSlider speed min=0.1, max=2, step=0.05, value=1, on:value_changed=SpeedChanged
+                    gap 6
+                    // 1 is the file's `stagger_by=`; 0 starts every item
+                    // at once.
+                    Row width=fill {
+                        Label text="stagger", font_size=13, font_color=$fg
+                        gap fill
+                        Label staggerWord text="×1.0", font_size=12, font_color=$sub
+                    }
+                    LabSlider stagger min=0, max=3, step=0.1, value=1, on:value_changed=StaggerChanged
+                    gap 6
+                    // How far the camera is from the pages, in widths of
+                    // the stage: a near one turns deep, a far one almost
+                    // flat.
+                    Row width=fill {
+                        Label text="depth", font_size=13, font_color=$fg
+                        gap fill
+                        Label depthWord text="1.6 × width", font_size=12, font_color=$sub
+                    }
+                    LabSlider depth min=0.8, max=4, step=0.1, value=1.6, on:value_changed=DepthChanged
+                }
+                // "replay" plays the open of the page on top again. On
+                // the start page, which no page is under, the three are
+                // disabled.
+                Row spacing=8 {
+                    Button back .Outline text="back"
+                    Button replay .Outline text="replay"
+                    Button home .Outline text="home"
+                }
             }
         }
-        Column width=fill, height=fill {
-            Row titleBar width=fill, padding=12, spacing=12 {
-                // Up here, not under the list of effects: the list fills
-                // the bar on the left to its bottom.
-                Button back .Plain text="Back"
-                Button home .Plain text="Home"
+        Rectangle width=1, height=fill, color=$line
+        Column width=fill, height=fill, padding_left=18, padding_right=18, padding_top=14, padding_bottom=18 {
+            Row titleBar width=fill, spacing=14, padding_left=2, padding_right=2, padding_bottom=12 {
+                Button backRound .Round valign=center {
+                    Image source="res://assets/icons/lab_back.svg", color=$fg, 16x16, halign=center, valign=center
+                }
                 // Where the person is: `start > people > Anna`.
-                Label path text="start", font_color=$ink, width=fill, valign=center
-                Label now text="feather", font_color=$dim, valign=center
-            }
-            // How the effects play, for a person who does not open
-            // `turnstile.gogo`. Each slider turns a number of every effect,
-            // on top of what the file writes; "Replay" plays the open of
-            // the page on top again, and is disabled on the start page. `src/transitions.rs` hears them.
-            Row tuningBar width=fill, padding=12, spacing=10 {
-                // 1 is as written; 0.5 plays in twice the time.
-                Label speedWord text="Speed 1.00x", font_color=$dim, width=92, valign=center
-                Slider speed min=0.1, max=2, step=0.05, value=1, width=fill, valign=center, on:edit=SpeedChanged, on:change=SpeedChanged
-                // 1 is the file's `stagger_by=`; 0 starts every item at once.
-                Label staggerWord text="Stagger 1.0x", font_color=$dim, width=104, valign=center
-                Slider stagger min=0, max=3, step=0.1, value=1, width=fill, valign=center, on:edit=StaggerChanged, on:change=StaggerChanged
-                // The file's `field_of_view=`: a wide one turns deep, a
-                // narrow one almost flat.
-                Label fieldOfViewWord text="Field of view 57°", font_color=$dim, width=124, valign=center
-                Slider fieldOfView min=20, max=120, step=1, value=57, width=fill, valign=center, on:edit=FieldOfViewChanged, on:change=FieldOfViewChanged
-                Button replay .Plain text="Replay"
+                Label path font="res://../../assets/Fonts/Roboto Medium.ttf", text="start", font_size=13, font_color=$fg, width=fill, valign=center
+                // The effect picked, in capitals.
+                Label now .Caps text="FEATHER", font_size=12, font_color=$accent, valign=center
+                Button replayRound .Round valign=center {
+                    Image source="res://assets/icons/lab_replay.svg", color=$fg, 16x16, halign=center, valign=center
+                }
             }
             // The stage. `src/transitions.rs` shows the start page in it; a
             // page opened from one opens over it, in the box.
             //
             // `clip_contents=true`: a box that turns in 3D is drawn past
             // the sides of its page. The stage cuts its pages at its own
-            // sides, so no letter lands on the two bars.
-            ChildPage stage width=fill, height=fill, clip_contents=true, open_pages_inside=true
+            // sides, so no letter lands on the bar.
+            Panel stageFrame width=fill, height=fill, background=$stage, border_color=$line, border_thickness=1 {
+                ChildPage stage width=fill, height=fill, clip_contents=true, open_pages_inside=true
+            }
         }
     }
 }

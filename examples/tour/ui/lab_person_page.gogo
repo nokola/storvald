@@ -1,24 +1,43 @@
-// One person: the big picture the row's small one flies to, then lines
-// that each move by themselves.
+// One person of the lab: a big picture, the name, and what can be done.
+// The picture is where the row's small one lands with `continuum`
+// (`page_shared_as=avatar`).
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labPerson background=$back, padding=20, page_transition=feather {
-    Column spacing=12, width=fill {
-        Row spacing=16 {
-            Panel avatar page_item=true, page_shared_as=avatar, width=120, height=120, background=$accent {
-                Label initial text="", font_size=48, font_color=$ink, halign=center, valign=center
+View labPerson background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="PEOPLE"
+            gap 14
+            Row spacing=26 {
+                Panel avatar page_item=true, page_shared_as=avatar, width=150, height=150, background=$accent {
+                    Label initial font="res://../../assets/Fonts/Roboto Light.ttf", text="", font_size=54, font_color=$fg, halign=center, valign=center
+                }
+                Column valign=bottom {
+                    Label name .PageTitle page_item=true, text=""
+                    Label status page_item=true, text="", font_color=$accent
+                }
             }
-            Column valign=center, spacing=4 {
-                Label name page_item=true, text="", font_size=34, font_color=$ink
-                Label status page_item=true, text="", font_color=$dim
+            gap 24
+            Column width=fill, max_width=720, halign=left, spacing=14 {
+                Column call page_item=true {
+                    Label .RowTitle text="call mobile"
+                    Label number .Sub text="555 0114"
+                }
+                Column text page_item=true {
+                    Label .RowTitle text="text"
+                    Label .Sub text="mobile"
+                }
+                Column mail page_item=true {
+                    Label .RowTitle text="send email"
+                    Label .Sub text="home"
+                }
+                Column wall page_item=true {
+                    Label .RowTitle text="write on wall"
+                    Label .Sub text="last post two days ago"
+                }
             }
         }
-        Label call page_item=true, text="call mobile", font_size=20, font_color=$ink
-        Label number page_item=true, text="555 0114", font_color=$dim
-        Label text page_item=true, text="text", font_size=20, font_color=$ink
-        Label mail page_item=true, text="send email", font_size=20, font_color=$ink
-        Label wall page_item=true, text="write on wall", font_size=20, font_color=$ink
     }
 }

@@ -1,21 +1,28 @@
-// One conversation: the name as a title, and what was said, each line
-// an item. With `zipper` the lines come from the left and the right in
-// turns.
+// One conversation: what was said, on the left, and what was answered,
+// on the right and darker. The title is where the row's name lands
+// with `continuum` (`page_shared_as=name`).
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-style Said background=$row, font_color=$ink, padding=10, corner_radius=10
-style Answered background=$accent, font_color=$ink, padding=10, corner_radius=10, halign=right
+style Said background=$accent, font_color=$fg, font_size=15.5, padding_left=14, padding_right=14, padding_top=10, padding_bottom=9, halign=left
+style Answered background=#105D83, font_color=$fg, font_size=15.5, padding_left=14, padding_right=14, padding_top=10, padding_bottom=9, halign=right
 
-View labConversation background=$back, padding=20, page_transition=feather {
-    Column spacing=10, width=fill {
-        Label title page_item=true, page_shared_as=name, text="", font_size=34, font_color=$ink
-        Label first .Said page_item=true, text="Are you coming on Friday?"
-        Label second .Answered page_item=true, text="Yes. What shall I bring?"
-        Label third .Said page_item=true, text="Only yourself. And maybe bread."
-        Label fourth .Answered page_item=true, text="Bread it is."
-        Label fifth .Said page_item=true, text="See you at seven."
-        Input draft .Plain page_item=true, placeholder_text="type a message", width=fill
+View labConversation background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="MESSAGES"
+            gap 2
+            Label title .PageTitle page_item=true, page_shared_as=name, text=""
+            gap 24
+            Column width=fill, max_width=680, halign=left, spacing=18 {
+                Label first .Said page_item=true, text="Are you coming on Friday?"
+                Label second .Answered page_item=true, text="Yes. What shall I bring?"
+                Label third .Said page_item=true, text="Only yourself. And maybe bread."
+                Label fourth .Answered page_item=true, text="Bread it is."
+                Label fifth .Said page_item=true, text="See you at seven."
+                Input draft page_item=true, placeholder_text="type a message", width=fill, background=#141414, border_color=$sub, border_thickness=2, corner_radius=0, font_color=$fg, padding=10
+            }
+        }
     }
 }

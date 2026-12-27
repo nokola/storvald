@@ -1,17 +1,50 @@
-// Settings: rows. Two of them open a page.
+// The lab's settings: rows, each a name and what it is set to. The
+// first two open a page.
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labSettings background=$back, padding=20, page_transition=feather {
-    Column spacing=8, width=fill {
-        Label title page_item=true, text="settings", font_size=34, font_color=$ink
-        Button accentColor .RowPlate page_item=true, width=fill, text="accent color"
-        Button readMe .RowPlate page_item=true, width=fill, text="about this lab"
-        Label theme page_item=true, text="theme: dark", font_size=20, font_color=$ink
-        Label lock page_item=true, text="lock screen: after 1 minute", font_size=20, font_color=$ink
-        Label sounds page_item=true, text="ringtones and sounds", font_size=20, font_color=$ink
-        Label wifi page_item=true, text="Wi-Fi: home", font_size=20, font_color=$ink
-        Label battery page_item=true, text="battery saver: off", font_size=20, font_color=$ink
+View labSettings background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+            gap 2
+            Label title .PageTitle page_item=true, text="settings"
+            gap 24
+            Column rows width=fill, max_width=720, halign=left {
+                Button accentColor .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="accent color"
+                        Label .Sub text="pick the color of the tiles", font_color=$accent
+                    }
+                }
+                Button readMe .RowPlate page_item=true, width=fill {
+                    Column padding_top=8, padding_bottom=10 {
+                        Label .RowTitle text="about this lab"
+                        Label .Sub text="what the effects are made of"
+                    }
+                }
+                Column theme page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="theme"
+                    Label .Sub text="dark"
+                }
+                Column lock page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="lock screen"
+                    Label .Sub text="after 1 minute"
+                }
+                Column sounds page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="ringtones + sounds"
+                    Label .Sub text="on"
+                }
+                Column wifi page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="Wi-Fi"
+                    Label .Sub text="home"
+                }
+                Column battery page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="battery saver"
+                    Label .Sub text="off"
+                }
+            }
+        }
     }
 }

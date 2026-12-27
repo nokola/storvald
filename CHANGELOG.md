@@ -13,7 +13,7 @@ What changed in Storvald for the people who use it, newest first.
   `$item.direction_from_tap.x` and `.y` (away from where the person pressed),
   `$item.distance_from_tap`, `$item.x`, `$item.y`, `$item.random`. So each item of a page can move
   its own way: `translate.x to=150 * $item.direction_from_tap.x` blows them away from the press,
-  and `offset=0.0004 * $item.distance_from_tap` starts them as a wave. An `each` of an `anim`
+  and `offset=0.0006 * $item.distance_from_tap` starts them as a wave, as `ripple` does. An `each` of an `anim`
   takes `as` too, and knows `index` and `count`.
 - **`translate.z` and `pivot_depth=`: depth for the boxes an anim moves.** `translate.z to=200` in
   an anim brings a box toward you: nearer is larger. `pivot_depth=0.5` on a `page_transition`
@@ -41,8 +41,9 @@ What changed in Storvald for the people who use it, newest first.
   `tiles`, `zipper`, `domino`, `flap`, `burst`, `revolve`, `blinds`, `louvers`. The tour's "Transitions" page is a lab for them: a bar picks
   the effect, and the pages of a small phone (tiles, people, messages, photos, settings, a long
   list) open by it in a box beside the bar. Three sliders play every effect faster or slower,
-  with its items further apart, and under a wider or narrower camera, and "Replay" plays the last
-  open again. A page opened in a box (`open_pages_inside=true`)
+  with its items further apart, and with the camera nearer or further, and "replay" plays the last
+  open again. The lab looks as a Windows Phone did: thin titles, flat tiles 150 a side, and the
+  effects turn on that phone's curves (`bezier(0.7, 0, 0.84, 0)` out, `bezier(0.16, 1, 0.3, 1)` in). A page opened in a box (`open_pages_inside=true`)
   plays the whole transition, as one that covers the window does, and `clip_contents=true` on
   the `ChildPage` line cuts its pages at the box's sides while they turn. In Storvald's
   editor Ctrl+click on `slide` of `page_transition=slide` goes to the block, and the blocks' names

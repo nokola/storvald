@@ -1,19 +1,23 @@
-// Messages: a row a conversation. A press opens it, and with
-// `continuum` the row's name flies to the title there
-// (`page_shared_as=name`): a text flies by the box of its letters.
+// The lab's conversations: a row each. The row's name flies to the
+// title of the conversation with `continuum` (`page_shared_as=name`).
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labMessages background=$back, padding=20, page_transition=feather {
-    Column spacing=10, width=fill {
-        Label title page_item=true, text="messages", font_size=34, font_color=$ink
-        Column rows spacing=6, width=fill {
-            repeat threads by $item.name {
-                Button thread .RowPlate page_item=true, width=fill, on:activate=ThreadOpened {
-                    Column spacing=2 {
-                        Label name page_shared_as=name, text=$item.name, font_size=18, font_color=$ink
-                        Label last text=$item.last, font_color=$dim
+View labMessages background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+            gap 2
+            Label title .PageTitle page_item=true, text="messages"
+            gap 24
+            Column rows width=fill, max_width=720, halign=left {
+                repeat threads by $item.name {
+                    Button thread .RowPlate page_item=true, width=fill, on:activate=ThreadOpened {
+                        Column padding_top=7, padding_bottom=11 {
+                            Label name font="res://../../assets/Fonts/Roboto Light.ttf", page_shared_as=name, text=$item.name, font_size=28, font_color=$fg
+                            Label last text=$item.last, font_size=14.5, font_color=$sub
+                        }
                     }
                 }
             }

@@ -1,28 +1,41 @@
-// The page a tile of the lab's start page opens when it has no page of
-// its own: a block in the tile's color, a title, and boxes that each
-// move by themselves. The block carries the tiles' label: with
-// `continuum` the pressed tile flies here.
+// The page a tile with no page of its own opens: a block in the tile's
+// color, the tile's name, and rows. The block is where the tile lands
+// with `continuum` (`page_shared_as=tile`).
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View turnedRoot background=$back, padding=20, page_transition=feather {
-    Column spacing=12, width=fill {
-        Row spacing=14 {
-            Panel block page_item=true, page_shared_as=tile, width=96, height=96, background=$accent
-            Label title page_item=true, text="", font_size=34, font_color=$ink, valign=center
+View turnedRoot background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+            gap 14
+            Row spacing=26 {
+                Panel block page_item=true, page_shared_as=tile, width=190, height=190, background=$accent
+                Column valign=bottom {
+                    Label title .PageTitle page_item=true, text=""
+                    Label about page_item=true, text="This page stands for the app the tile opens.", font_color=$sub
+                }
+            }
+            gap 24
+            Column rows width=fill, max_width=720, halign=left {
+                Column pinned page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="pinned"
+                    Label .Sub text="on the start screen"
+                }
+                Column notices page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="notifications"
+                    Label .Sub text="on"
+                }
+                Column storage page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="storage"
+                    Label .Sub text="12 MB"
+                }
+                Column version page_item=true, padding_top=8, padding_bottom=10 {
+                    Label .RowTitle text="about"
+                    Label .Sub text="version 1.0"
+                }
+            }
         }
-        Label about page_item=true, text="This page stands for the app the tile opens.", font_color=$ink
-        Row spacing=10 {
-            Panel red page_item=true, width=90, height=90, background=#E51400
-            Panel blue page_item=true, width=90, height=90, background=#1BA1E2
-            Panel green page_item=true, width=90, height=90, background=#60A917
-        }
-        Row spacing=10 {
-            Panel amber page_item=true, width=90, height=90, background=#F0A30A
-            Panel violet page_item=true, width=90, height=90, background=#AA00FF
-            Panel teal page_item=true, width=90, height=90, background=#00ABA9
-        }
-        Label words page_item=true, text="Each box here is one item of the page.", font_color=$dim
     }
 }

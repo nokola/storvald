@@ -1,15 +1,24 @@
-// Accent color: a press on a color makes it the color of the start
-// page's tiles, and goes back.
+// The colors a person picks the accent from: a square each. A pick goes
+// back to the page before.
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labAccent background=$back, padding=20, page_transition=feather {
-    Column spacing=10, width=fill {
-        Label title page_item=true, text="accent color", font_size=34, font_color=$ink
-        Tiles swatches cols=4, spacing=8, width=fill {
-            repeat colors by $item.name {
-                Button swatch page_item=true, height=80, corner_radius=0, background=$item.color, font_color=$ink, text=$item.name, on:activate=AccentPicked
+View labAccent background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="SETTINGS"
+            gap 2
+            Label title .PageTitle page_item=true, text="accent color"
+            gap 14
+            Label about page_item=true, text="Pick one and you go back at once, so you see the way back too.", font_color=$sub
+            gap 22
+            Flow swatches spacing=10, width=fill, max_width=860, halign=left {
+                repeat colors by $item.name {
+                    Button swatch page_item=true, width=112, height=112, corner_radius=0, padding=0, background=$item.color, on:activate=AccentPicked {
+                        Label text=$item.name, font_size=14, font_color=$fg, halign=left, valign=bottom, margin_left=9, margin_bottom=7
+                    }
+                }
             }
         }
     }

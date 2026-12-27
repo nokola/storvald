@@ -1,52 +1,147 @@
 // The lab's first page: tiles, as on a phone's start screen. Each tile
-// is one item of the page. The last three open a page that stands for
-// an app: the tile flies to that page's block (`page_shared_as=tile`)
-// when the effect is `continuum`.
+// is one item of the page. A tile is 150 a side, a wide one two tiles
+// and the room between them, and they stand in blocks of two by two,
+// which wrap as the stage gets narrower. The last four open a page that
+// stands for an app: the tile flies to that page's block
+// (`page_shared_as=tile`) when the effect is `continuum`.
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labStart background=$back, padding=20, page_transition=feather {
-    Column spacing=12, width=fill {
-        Label title page_item=true, text="start", font_size=34, font_color=$ink
-        Tiles tiles cols=4, spacing=8, width=fill {
-            Button people .Tile span=2, page_item=true {
-                Column valign=bottom {
-                    Label text="8", font_size=28, font_color=$ink
-                    Label text="people", font_color=$ink
+View labStart background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+            gap 2
+            Label title .PageTitle page_item=true, text="start"
+            gap 24
+            Flow tiles spacing=10, width=fill {
+                Column spacing=10 {
+                    Button people .Tile width=310, page_item=true {
+                        Layers width=fill, height=fill {
+                            Image source="res://assets/icons/lab_people.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=74, margin_top=40
+                            Label .TileName text="people"
+                            Label .TileCount text="8", halign=right, valign=bottom, margin_right=10, margin_bottom=0
+                        }
+                    }
+                    Row spacing=10 {
+                        Button messages .Tile page_item=true {
+                            Layers width=fill, height=fill {
+                                Image source="res://assets/icons/lab_message.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=28, margin_top=40
+                                Label .TileCount text="5", halign=right, valign=top, margin_right=14, margin_top=30
+                                Label .TileName text="messages"
+                            }
+                        }
+                        Button me .Tile page_item=true, background=#A20025 {
+                            Layers width=fill, height=fill {
+                                Image source="res://assets/icons/lab_person.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
+                                Label .TileName text="me"
+                            }
+                        }
+                    }
                 }
-            }
-            Button messages .Tile page_item=true {
-                Column valign=bottom {
-                    Label text="5", font_size=28, font_color=$ink
-                    Label text="messages", font_color=$ink
+                Button weather .Tile width=310, height=310, page_item=true, background=#00ABA9 {
+                    Layers width=fill, height=fill {
+                        Image source="res://assets/icons/lab_sun.svg", color=$fg, 39x39, halign=right, valign=top, margin_right=10, margin_top=10
+                        Label font="res://../../assets/Fonts/Roboto Light.ttf", text="72°", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
+                        Label .TileLine text="sunny, light breeze", halign=left, valign=top, margin_left=12, margin_top=100
+                        Label .TileLine text="high 74° · low 55°", opacity=0.8, halign=left, valign=top, margin_left=12, margin_top=121
+                        Label .TileName text="weather"
+                    }
                 }
-            }
-            Button photos .Tile page_item=true {
-                Label text="photos", font_color=$ink, valign=bottom
-            }
-            Button settings .Tile page_item=true {
-                Label text="settings", font_color=$ink, valign=bottom
-            }
-            Button longList .Tile page_item=true {
-                Column valign=bottom {
-                    Label text="120", font_size=28, font_color=$ink
-                    Label text="long list", font_color=$ink
+                Column spacing=10 {
+                    Button photos .Tile width=310, page_item=true, background=#1C0F24 {
+                        // The sun's glow is wider than the sky over it.
+                        Layers width=fill, height=fill, clip_contents=true {
+                            Gradient sky angle=180, stops=[#2A1A45@0, #7A3F62@0.5, #D9825F@0.82, #E9A56B@1], width=fill, height=fill
+                            Gradient glow fill=radial, stops=[alpha(#FFC28A, 0.55), alpha(#FFC28A, 0)], 150x150, halign=left, valign=top, margin_left=115, margin_top=-20
+                            Circle sun 20x20, color=#FFD9A0, halign=left, valign=top, margin_left=180, margin_top=45
+                            Rectangle hills width=fill, height=58, valign=bottom, color=#5A3466
+                            Rectangle ground width=fill, height=26, valign=bottom, color=#1C0F24
+                            Label .TileName text="photos"
+                        }
+                    }
+                    Row spacing=10 {
+                        Button calendar .Tile page_item=true {
+                            Layers width=fill, height=fill {
+                                Label font="res://../../assets/Fonts/Roboto Light.ttf", text="27", font_size=81, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=4
+                                Label .TileLine text="sunday", halign=left, valign=top, margin_left=12, margin_top=92
+                                Label .TileName text="calendar"
+                            }
+                        }
+                        Button settings .Tile page_item=true, background=#647687 {
+                            Layers width=fill, height=fill {
+                                Image source="res://assets/icons/lab_gear.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
+                                Label .TileName text="settings"
+                            }
+                        }
+                    }
                 }
-            }
-            Button readMe .Tile span=2, page_item=true {
-                Label text="read me", font_color=$ink, valign=bottom
-            }
-            Button music .Tile page_item=true, page_shared_as=tile, background=#E51400 {
-                Label text="music", font_color=$ink, valign=bottom
-            }
-            Button maps .Tile page_item=true, page_shared_as=tile, background=#60A917 {
-                Label text="maps", font_color=$ink, valign=bottom
-            }
-            Button games .Tile span=2, page_item=true, page_shared_as=tile, background=#AA00FF {
-                Column valign=bottom {
-                    Label text="games", font_color=$ink
-                    Label text="41 of 60 achievements", font_color=$ink
+                Column spacing=10 {
+                    Button readMe .Tile width=310, page_item=true, background=#76608A {
+                        Layers width=fill, height=fill {
+                            Image source="res://assets/icons/lab_code.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=55, margin_top=40
+                            Column halign=right, valign=top, margin_right=15, margin_top=34 {
+                                Label text="how to use", font_size=19, font_color=$fg, halign=right
+                                Label text="turnstile.gogo", font_size=19, font_color=$fg, halign=right
+                            }
+                            Label .TileName text="read me"
+                        }
+                    }
+                    Row spacing=10 {
+                        Button accentColor .Tile page_item=true {
+                            Layers width=fill, height=fill {
+                                Rectangle 19x19, color=#A4C400, halign=left, valign=top, margin_left=11, margin_top=11
+                                Rectangle 19x19, color=#60A917, halign=left, valign=top, margin_left=34, margin_top=11
+                                Rectangle 19x19, color=#008A00, halign=left, valign=top, margin_left=57, margin_top=11
+                                Rectangle 19x19, color=#00ABA9, halign=left, valign=top, margin_left=11, margin_top=34
+                                Rectangle 19x19, color=#1BA1E2, halign=left, valign=top, margin_left=34, margin_top=34
+                                Rectangle 19x19, color=#0050EF, halign=left, valign=top, margin_left=57, margin_top=34
+                                Rectangle 19x19, color=#6A00FF, halign=left, valign=top, margin_left=11, margin_top=57
+                                Rectangle 19x19, color=#AA00FF, halign=left, valign=top, margin_left=34, margin_top=57
+                                Rectangle 19x19, color=#F472D0, halign=left, valign=top, margin_left=57, margin_top=57
+                                Label .TileName text="accent color"
+                            }
+                        }
+                        Button longList .Tile page_item=true, background=#E51400 {
+                            Layers width=fill, height=fill {
+                                Label font="res://../../assets/Fonts/Roboto Light.ttf", text="120", font_size=66, font_color=$fg, halign=left, valign=top, margin_left=8, margin_top=6
+                                Label .TileName text="long list"
+                            }
+                        }
+                    }
+                }
+                Column spacing=10 {
+                    Button games .Tile width=310, page_item=true, page_shared_as=tile, background=#008A00 {
+                        Layers width=fill, height=fill {
+                            Image source="res://assets/icons/lab_gamepad.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=68, margin_top=40
+                            Column halign=right, valign=top, margin_right=15, margin_top=38 {
+                                Label text="41 of 60", font_size=19, font_color=$fg, halign=right
+                                Label text="achievements", font_size=19, font_color=$fg, halign=right
+                            }
+                            Label .TileName text="games"
+                        }
+                    }
+                    Row spacing=10 {
+                        Button music .Tile page_item=true, page_shared_as=tile, background=#FA6800 {
+                            Layers width=fill, height=fill {
+                                Image source="res://assets/icons/lab_music.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
+                                Label .TileName text="music"
+                            }
+                        }
+                        Button store .Tile page_item=true, page_shared_as=tile, background=#60A917 {
+                            Layers width=fill, height=fill {
+                                Image source="res://assets/icons/lab_bag.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
+                                Label .TileName text="store"
+                            }
+                        }
+                    }
+                }
+                Button maps .Tile page_item=true, page_shared_as=tile, background=#0050EF {
+                    Layers width=fill, height=fill {
+                        Image source="res://assets/icons/lab_pin.svg", color=$fg, 51x51, halign=left, valign=top, margin_left=49, margin_top=40
+                        Label .TileName text="maps"
+                    }
                 }
             }
         }

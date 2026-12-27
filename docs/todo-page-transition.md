@@ -479,6 +479,78 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     it turns.
   - 2026-12-27: not built with PT46. The picture a page's strips are
     cut from leaves the Surface out, for the reason PT46 gives.
+  - 2026-12-27 (the user): "let's design PT11". Found:
+    - Only the examples have a `Surface draw=gpu`: the tour's
+      `shop_page` and `world_page`, `examples/world`, the notes'
+      `paper_page`. FanRust's Surfaces are `draw=picture`: quads,
+      which turn already.
+    - Today a debug build stops when such a Surface is turned
+      (`gogo-wgpu` `ui.rs`, "is `draw=gpu` and is turned"), and a
+      release build draws it upright in the place it has at rest. So
+      a page with one cannot take `turnstile` in a debug build.
+    - A child page is drawn with `PagePose`, an offset and an alpha:
+      it stays upright while the item around it turns.
+    - What PT46 says of formats holds for the strips' tile alone,
+      which is `Rgba8Unorm` on every PC and phone. A texture the
+      engine makes for one Surface can have the color format and the
+      depth format of the pass that draws the pages. The page's
+      pipelines then fit it as they are: `draw_surface_gpu` gets a
+      pass on that texture, and no page's code changes.
+  - PROPOSED (Claude), 2026-12-27, not ruled on:
+    - (1) The rule: a `Surface draw=gpu` takes every motion word as
+      any other box does. Where a viewport can show it (in place,
+      moved, larger or smaller) it is drawn as today, with no texture
+      and no extra pass. Where it cannot (a turn in 3D, a 2D
+      `rotate`, a page's strips), the engine draws the Surface into a
+      texture of the Surface's size in pixels first, and shows the
+      texture in its place, as a picture. No new word in gogo, and
+      the debug stop is deleted.
+    - (2) How: in `Program::gpu_draw_as`, before the pass that draws
+      the pages, as the strips' picture is made. The draw walk marks
+      such a Surface; TurboDot opens a pass on the Surface's texture
+      (the pages' color format, a depth buffer of the pages' depth
+      format if they have one, depth 1.0), calls `draw_surface_gpu`
+      with a `SurfacePlace` whose rectangle is the whole texture, and
+      hands the renderer a picture command in the place of
+      `Draw::GpuSurface`. The texture is kept while the Surface needs
+      it and its size holds, and let go the first frame it does not.
+    - (3) Fork, each frame or once: the user's words were "the
+      Surface's last frame". Once: one extra pass at the start; a
+      world stands still while its page turns, and on the way in it
+      jumps ahead when the turn ends. Each frame: the world goes on
+      while it turns, at one extra pass a frame while the turn plays,
+      and no state to keep (when the picture was made, whether it is
+      stale). Claude's pick: each frame. In a page's strips it is
+      once either way: the page's picture is made once.
+    - (4) Fork, `opacity` and `brightness`: today gogo hands the
+      Surface's opacity to the page's code (`SurfacePlace::opacity`),
+      which applies it or not, and `brightness=` does not reach it.
+      USER SEES: a 3D model is there at full strength at once while
+      the page around it fades in. With (1) the texture's quad can
+      take both. Claude's pick: yes, a faded or darkened Surface goes
+      by its texture too, and `SurfacePlace::opacity` is deleted
+      (breaking). Cost: the extra pass while a fade plays, and every
+      frame for a Surface that is half clear at rest.
+    - (5) The texture's colors are multiplied by alpha, and the
+      renderer reads a picture's as not multiplied: a half clear
+      drawing would get dark edges. A picture command gets a bit that
+      says "multiplied", and the shader divides. The same bit mends
+      the darker edges of a page with no background in strips
+      (PT46).
+    - (6) Child page: `PagePose` gets the turn of the item it is in
+      (the hinge, the angles, the camera, in the window's space), and
+      the child's kept draw list is drawn under it: no texture, sharp,
+      and it goes on changing. A box of the child that turns by
+      itself keeps its own turn and loses the parent's, as two nested
+      turns do today. In a page's strips, the child page's draw list
+      is drawn into the page's picture after the box it is in.
+    - <span style='color:gray'>CUT</span> (proposed): hand the page's
+      code the turn as a matrix. No texture, but every page with a
+      Surface writes it into its shaders, a scissor cannot cut a
+      turned rectangle, and a page that leaves it out looks broken.
+    - Stays as it is: "draw into your own texture and show it with
+      `draw=picture`" works today, for a page that wants the picture
+      at rest too.
 
 - <span style='color:lightgreen'>DONE</span> **PT12: strips by texture.**
   `blinds` and `louvers` cut the page into 5 to 14 slats, each on its own
@@ -1351,6 +1423,27 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `ripple` still starts its items by their place in the order from
     the press, not by the distance: the cookbook has the line for a
     true wave (`offset=0.0004 * $item.distance_from_tap`).
+  - 2026-12-27 (the user): "switch ripple". SHIPPED: `ripple` has no
+    `order=` and no `stagger_by=`: each step says
+    `offset=0.0006 * $item.distance_from_tap`, so an item starts later
+    the further its middle is from the press. 0.0006 s for each epx
+    comes to the demo's spread on the lab's stage (about 0.25 s to
+    the far corner). Check:
+    `ripple_starts_each_item_by_its_distance_from_the_press` (the
+    tour), seen red with the offsets by `$item.index`. Not seen in a
+    window by a person.
+    Two things a person can see, not ruled on:
+    - The lab's "Stagger" slider and a block's `stagger_max_total=`
+      do not reach an `offset=` that is a calculation. At "Stagger
+      0.0x" the items of `ripple` still start as a wave, and in a
+      window 2000 epx wide the far item waits 1.2 s. The demo scales
+      its wave so the far item waits no longer than the cap, 0.48 s.
+      PROPOSED (Claude): the slider and `stagger_max_total=` apply to
+      how much later than the earliest item a calculated `offset=`
+      starts an item.
+    - <span style='color:orange'>LATER</span> PT42.5: in the demo the
+      pressed item of `ripple` leaves last (`heroLast`). Ours leaves
+      first, before and after this change: it is the nearest.
   - SHIPPED (2026-12-27): `blinds` (`each page_strip columns=8`) and
     `louvers` (`rows=6`) are in `turnstile.gogo`, with a tab each in
     the lab: thirteen effects, as the demo has. No exit of the two
@@ -1658,6 +1751,78 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     count is written, not worked out from the page's width as the demo
     does; `each page_strip` takes the place of `each page_item` in a
     slot, not both.
+
+## The lab against the demo (2026-12-27)
+
+- 2026-12-27 (the user): "also compare visuals for the html turnstile
+  lab and gogo-s. Gogo's clearly inferior - timings are off, font sizes
+  are disproportional, tiles are showing too long (pixel width) compared
+  to the html, UI for timing is on the turnstile page which makes it
+  weirder than on teh right etc. make ours feel and look more like the
+  html one. IT's a metro style wp inspired", and "any changes that can
+  benefit default gogo control style lmk".
+- Found, timings. Three things made ours feel off:
+  - The curves. The demo leaves by `cubic-bezier(0.7, 0, 0.84, 0)` and
+    arrives by `cubic-bezier(0.16, 1, 0.3, 1)`. Ours said `expo_in` and
+    `expo_out`, which are WPF's with exponent 2: half way through its
+    time `expo_in` is at 27 % of its way, the demo's curve at 3 %.
+  - The fades. The demo writes an item's opacity against how far its
+    turn is, not against time: a leaving item is solid until 60 % of
+    its way, which that curve reaches at 92 % of its time. Ours faded
+    from 61 % of the time, so an item was nearly gone before it had
+    turned 10 degrees. The same on the way in: solid after 3 % of the
+    time, where ours took 20 %.
+  - The camera. The demo's stands 1.6 widths of the stage away (no
+    nearer than 600). Ours is set by `field_of_view=` on the page's
+    HEIGHT (57 degrees): for a stage 930 wide and 560 high it stood 516
+    away, a third of the demo's distance, nearer than the page is
+    wide.
+- SHIPPED (2026-12-27):
+  - `turnstile.gogo`: every block on the demo's curves, written as
+    `bezier(…)`; fades of one or two frames at the end of a leave and
+    the start of an arrival; `swivel` and `domino` land by
+    `bezier(0.45, 1.8, 0.1, 0.9)`, fitted to the demo's spring;
+    `continuum` flies 0.56 s by `bezier(0.2, 0, 0, 1)` and the rest of
+    its page starts 0.11 s later; `revolve` pulls back and darkens in
+    two halves, deepest in the middle; `domino` falls toward the person
+    on Back, as the demo's; `burst` leaves on the demo's softer curve
+    and fades over its last quarter.
+  - The lab's "depth" slider (0.8 to 4 widths, 1.6 at first) takes the
+    place of "Field of view": the lab works out the degrees from the
+    stage's size (`place_camera` in `examples/tour/src/transitions.rs`).
+  - The lab's look: a bar 316 wide on the left with the title, the
+    effects as a numbered list (the one picked says what it does), two
+    switches, the three sliders under "TIMING", and back, replay and
+    home; a round Back and a round Replay over the stage; pages on
+    black with a line in capitals over a thin title 64 high; start
+    tiles 150 a side with icons and numbers, in blocks of two by two
+    that wrap; rows with a thin name and a grey second line. The slider
+    and the switch are widgets of the lab (`LabSlider`, `LabSwitch` in
+    `lab_look.gogo`), drawn as Windows Phone drew them. Twelve icons in
+    `examples/tour/assets/icons/lab_*.svg`.
+  - Checks: the tour's `transitions` tests (14, and 4 with a GPU), with
+    `the_depth_slider_moves_the_camera` in the place of the field of
+    view one; pictures `target/pictures/lab_*.png` looked at beside the
+    user's two screenshots. Not seen in a window by a person.
+- Not built, each a thing a person can see beside the demo:
+  - The tilt of a pressed tile.
+  - The line under the buttons that says what played and how long.
+  - Letters set apart in the lines in capitals: gogo has no word for
+    the room between letters.
+  - The demo's light theme. Ours has "page transitions" in that place.
+  - `tiles` and `burst` start their items by place in the order, the
+    demo by distance (see the note on `ripple` under PT42).
+  - The demo plays `blinds`, `louvers` and `tiles` in the other order
+    on Back; a block has one `order=`.
+- For the user, not ruled on:
+  - `field_of_view=` is measured on the page's height. On a page wider
+    than high, the far side of a page that swings on its left edge
+    comes past the camera. PROPOSED (Claude): measure it on the
+    page's longer side, or add `camera_distance=` in widths as the
+    demo has it.
+  - What the lab had to build as widgets because the built-in ones do
+    not take the words: a Slider's thumb (its shape, size and color),
+    and a Toggle's look as a whole.
 
 ## From the demo
 

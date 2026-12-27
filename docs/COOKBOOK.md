@@ -1860,26 +1860,26 @@ Thirteen such transitions are written out in
 page_transition feather pivot_page=0x0.5, order=top_down, stagger_by=0.042, stagger_max_total=0.48 {
     forward_enter {
         each page_item {
-            rotate.y from=-48, to=0, duration=0.5, easing=expo_out
-            and opacity from=0, to=1, duration=0.1
+            rotate.y from=-48, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            and opacity from=0, to=1, duration=0.02
         }
     }
     forward_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=80, duration=0.28, easing=expo_in
-            and opacity to=0, duration=0.11, offset=0.17
+            rotate.y to=80, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_exit wait_for_completion=true {
         each page_item {
-            rotate.y to=-48, duration=0.28, easing=expo_in
-            and opacity to=0, duration=0.11, offset=0.17
+            rotate.y to=-48, duration=0.28, easing=bezier(0.7, 0, 0.84, 0)
+            and opacity to=0, duration=0.021, offset=0.259
         }
     }
     back_enter {
         each page_item {
-            rotate.y from=80, to=0, duration=0.5, easing=expo_out
-            and opacity from=0, to=1, duration=0.1
+            rotate.y from=80, to=0, duration=0.5, easing=bezier(0.16, 1, 0.3, 1)
+            and opacity from=0, to=1, duration=0.02
         }
     }
 }
@@ -1893,6 +1893,13 @@ View peoplePage page_transition=feather, background=#17181C {
 }
 ```
 
+- The two curves are what makes it a Windows Phone turn.
+  `bezier(0.7, 0, 0.84, 0)` leaves: slow for most of its time, then
+  away at once. `bezier(0.16, 1, 0.3, 1)` arrives: there almost at
+  once, then settling. A box that leaves stays solid until the last
+  frames of its turn, and one that comes is solid from its first, so
+  a person sees the turn and not a fade. `expo_in` and `expo_out` are
+  much gentler curves than these two.
 - `rotate.y` turns a box about the line that goes up and down, as a
   door turns; `rotate.x` about the line that goes across, as a flap
   does. The right side and the top go away for a positive angle.
@@ -1927,8 +1934,8 @@ View peoplePage page_transition=feather, background=#17181C {
   may then be a calculation that reads it:
   `translate.x to=150 * $item.direction_from_tap.x` moves each item
   away from where the person pressed, as `burst` does, and
-  `offset=0.0004 * $item.distance_from_tap` starts each item later the
-  further it is from the press, as a wave.
+  `offset=0.0006 * $item.distance_from_tap` starts each item later the
+  further it is from the press, as a wave: `ripple`.
 - `each page_strip columns=8 { … }` in the place of `each page_item`
   cuts a picture of the page into eight strips side by side, and its
   steps move each strip: `blinds`. `rows=6` cuts it into six, one under

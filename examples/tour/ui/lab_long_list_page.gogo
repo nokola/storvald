@@ -1,17 +1,25 @@
-// A long list: 120 rows, of which the list makes the ones on screen.
-// Only those turn as the page comes and goes.
+// 120 rows in a List, which draws the ones on screen. Each row on screen
+// is one item of the page.
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labLongList background=$back, padding=20, page_transition=feather {
-    Column spacing=10, width=fill, height=fill {
-        Label title page_item=true, text="long list", font_size=34, font_color=$ink
+View labLongList background=$stage, page_transition=feather {
+    Column width=fill, height=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=0 {
+        Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+        gap 2
+        Label title .PageTitle page_item=true, text="long list"
+        gap 14
+        Label about page_item=true, text="120 rows. Only the ones on screen move, and the stagger has a cap, so scroll down and replay: it takes the same time.", font_color=$sub, wrap=true, width=fill, max_width=620, halign=left
+        gap 22
         List list width=fill, height=fill, select=off {
             empty { }
             repeat rows by $item.at {
-                ListItem page_item=true, padding=8 {
-                    Label text=$item.title, font_color=$ink
+                ListItem page_item=true, padding_top=6, padding_bottom=8, corner_radius=0 {
+                    Row spacing=12 {
+                        Label text=$item.number, font_size=13, font_color=$accent, width=40, valign=baseline
+                        Label font="res://../../assets/Fonts/Roboto Light.ttf", text=$item.title, font_size=22, font_color=$fg, valign=baseline
+                    }
                 }
             }
         }

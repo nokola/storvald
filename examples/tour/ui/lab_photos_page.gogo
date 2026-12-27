@@ -1,17 +1,22 @@
-// Photos: a grid. A press opens the photo, and with `continuum` the
-// small one flies to the big one there (`page_shared_as=photo`). With
-// `tiles` they turn over in a wave from the top left corner.
+// The lab's photos: a color stands for each. A press opens it big, and
+// the small one flies there with `continuum` (`page_shared_as=photo`).
 uses "look.gogo"
 uses "lab_look.gogo"
 uses "turnstile.gogo"
 
-View labPhotos background=$back, padding=20, page_transition=feather {
-    Column spacing=10, width=fill {
-        Label title page_item=true, text="photos", font_size=34, font_color=$ink
-        Label count page_item=true, text="12 dusks", font_color=$dim
-        Tiles grid cols=4, spacing=6, width=fill {
-            repeat photos by $item.at {
-                Button photo page_item=true, page_shared_as=photo, height=96, corner_radius=0, background=$item.color, on:activate=PhotoOpened
+View labPhotos background=$stage, page_transition=feather {
+    Scroll width=fill, height=fill {
+        Column width=fill, padding_left=48, padding_right=36, padding_top=28, padding_bottom=64 {
+            Label appTitle .Caps page_item=true, text="TURNSTILE LAB"
+            gap 2
+            Label title .PageTitle page_item=true, text="photos"
+            gap 14
+            Label count page_item=true, text="12 dusks. Try continuum, tiles and burst here.", font_color=$sub
+            gap 22
+            Tiles grid cols=4, spacing=10, width=fill, max_width=1120, halign=left {
+                repeat photos by $item.at {
+                    Button photo page_item=true, page_shared_as=photo, height=130, corner_radius=0, padding=0, background=$item.color, on:activate=PhotoOpened
+                }
             }
         }
     }
