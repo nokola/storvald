@@ -1,7 +1,7 @@
-# `mouse_move` at commit 75b249aa1e6a2f90eb0e007155c9e2f3baf9a857: instructions by function, 120590 in all.
+# `mouse_move` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 120900 in all.
 # A function's own code only: what it calls is counted at the called function.
 16978 gogo_ui::runtime::resolve_into
-16152 gogo_ui::draw::walk'2
+16404 gogo_ui::draw::walk'2
 15878 <gogo_ui::page::Page>::kind_default::{closure#0}
 12044 <gogo_ui::runtime::Resolved>::prop_as_written
 10320 <gogo_ui::page::Page>::prop_by_id
@@ -9,7 +9,7 @@
 5352 gogo_ui::draw::moved_rects
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
-3000 __memcpy_avx_unaligned_erms
+2998 __memcpy_avx_unaligned_erms
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1738 gogo_ui::draw::hit_under_splitters
 1338 <gogo_ui::draw::DrawCache>::patch
@@ -18,23 +18,22 @@
 900 gogo_ui::draw::clips
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
+749 gogo_ui::draw::walk
 738 gogo_ui::draw::is_drawn_at
-738 gogo_ui::draw::walk
+645 <gogo_ui::input::Input>::apply_hover
 510 gogo_ui::draw::shows_a_part
 466 gogo_ui::runtime::settle_seats
-445 <gogo_ui::input::Input>::apply_hover
 438 <gogo_ui::runtime::Runtime>::end_state_anims
 374 gogo_ui::draw::own_opacity
 366 gogo_ui::runtime::find_rule
-341 <gogo_ui::runtime::Runtime>::tick
+363 <gogo_ui::runtime::Runtime>::tick
 338 gogo_ui::input::bar_at
+327 <gogo_ui::runtime::Resolved>::color_by_id
 311 gogo_ui::runtime::kind_visual_default
 302 <alloc::vec::Vec<(gogo_ui::page::NodeId, gogo_ui::anim::Channel, f32)>>::retain::<gogo_ui::runtime::resolve_into::{closure#0}>
-288 <gogo_ui::runtime::Resolved>::color_by_id
 288 <gogo_ui::runtime::Resolved>::follow
 268 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
-241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
 238 <gogo_ui::runtime::Runtime>::frame_retained
 227 <gogo_ui::input::Input>::tick
@@ -44,7 +43,7 @@
 205 <gogo_ui::layout::LayoutCache>::patch
 193 <gogo_ui::draw::DrawCache>::emit
 192 gogo_ui::draw::push_shown
-173 <turbodot::pages::PageUi>::relayout
+184 <turbodot::pages::PageUi>::relayout
 170 <turbodot::pages::PageUi>::frame
 167 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 165 gogo_ui::runtime::deref
@@ -63,9 +62,9 @@
 118 <gogo_ui::runtime::Resolved>::kind_default_of
 116 <gogo_ui::layout::LookCopy>::diff
 115 gogo_ui::input::event_action
-107 <gogo_ui::input::Input>::hover_sample
 104 <gogo_ui::layout::LookCopy>::follow
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
+102 <gogo_ui::input::Input>::hover_sample
 95 <gogo_ui::runtime::Runtime>::root_pose
 95 core::ptr::drop_glue::<gogo_ui::runtime::Resolved>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
@@ -82,10 +81,10 @@
 66 gogo_ui::draw::hit_reaching
 64 <gogo_ui::runtime::Resolved>::num_by_id
 62 <turbodot::pages::PageStack>::next_settled_arrangements
+61 <gogo_ui::runtime::Runtime>::is_moving
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 60 <turbodot::pages::PageUi>::covers
 57 <gogo_ui::frame::KeptFrame>::frame_retained
-57 <gogo_ui::runtime::Runtime>::is_moving
 57 __memset_avx2_unaligned_erms
 55 __memcmp_avx2_movbe
 52 <gogo_ui::input::Input>::unhover
@@ -119,6 +118,7 @@
 20 <turbodot::pages::PageUi>::hit
 19 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<gogo_ui::page::NodeId>>, <gogo_ui::layout::LayoutCache>::patch::{closure#0}>>
 19 <gogo_ui::runtime::Runtime>::follow_layouts
+19 <gogo_ui::runtime::Runtime>::page_strip_draws
 19 <gogo_ui::runtime::Runtime>::show_windows
 18 <gogo_ui::input::EventList as core::ops::drop::Drop>::drop
 18 <gogo_ui::runtime::Resolved>::hidden_by_id

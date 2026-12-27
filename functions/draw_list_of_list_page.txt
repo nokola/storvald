@@ -1,6 +1,6 @@
-# `draw_list_of_list_page` at commit 75b249aa1e6a2f90eb0e007155c9e2f3baf9a857: instructions by function, 2816734 in all.
+# `draw_list_of_list_page` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 2828420 in all.
 # A function's own code only: what it calls is counted at the called function.
-691830 gogo_ui::draw::walk'2
+700268 gogo_ui::draw::walk'2
 590246 <gogo_ui::page::Page>::kind_default::{closure#0}
 499757 <gogo_ui::runtime::Resolved>::override_of_by_id
 392665 <gogo_ui::page::Page>::prop_by_id
@@ -9,18 +9,18 @@
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
 22055 <gogo_ui::runtime::Resolved>::gone_by_id
 13838 gogo_ui::draw::own_opacity
+13038 <gogo_ui::runtime::Resolved>::color_by_id
 12745 gogo_ui::runtime::deref
 12180 gogo_ui::draw::shows_a_part
 11312 <gogo_ui::runtime::Resolved>::font
 10302 gogo_ui::draw::walk::{closure#4}
-9799 <gogo_ui::runtime::Resolved>::color_by_id
 9792 gogo_ui::runtime::shown_for_key
 8888 gogo_ui::draw::text_align
 6664 <gogo_ui::runtime::Resolved>::text_size
 6287 gogo_ui::draw::push_shown
 4080 roundf
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#4}>
-1691 gogo_ui::draw::walk
+1700 gogo_ui::draw::walk
 438 realloc
 324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
