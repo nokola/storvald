@@ -1,7 +1,7 @@
-# `start_program` at commit 9ddcf529b1fc7bfec467a30cb1d505a77b2a6ae7: instructions by function, 816566 in all.
+# `start_program` at commit 6f285b6676bb90b5235a81a6eacf59de9425cc4d: instructions by function, 816508 in all.
 # A function's own code only: what it calls is counted at the called function.
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
-109396 __memcpy_avx_unaligned_erms
+109332 __memcpy_avx_unaligned_erms
 28542 _int_malloc
 27170 parley::shape::shape_text::<()>
 22457 parley_engine::analysis::analyze_text
@@ -111,7 +111,7 @@
 715 <core::char::ToCasefold as core::iter::traits::iterator::Iterator>::next
 714 gogo_ui::draw::walk
 699 <gogo_text::TextEngine>::short_text
-691 __memcmp_avx2_movbe
+697 __memcmp_avx2_movbe
 684 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 682 <&read_fonts::model::font::tables::Tables as read_fonts::table_provider::TableProvider>::gsub
 672 <harfrust::buffer::Buffer>::set_glyph_flags
