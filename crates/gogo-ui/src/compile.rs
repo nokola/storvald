@@ -5063,7 +5063,7 @@ impl Compiler<'_> {
     /// is no slot. All four are written so a reader sees what the page
     /// does at each moment; one that moves nothing is `forward_exit { }`.
     fn compile_page_transition(&mut self, n: &AstNode) {
-        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
+        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pressed_item=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
         let name: String = n.name.clone().unwrap_or_default();
         let mut order: ItemOrder = ItemOrder::File;
         let mut stagger_by: f32 = 0.0;
@@ -5073,6 +5073,7 @@ impl Compiler<'_> {
         let mut field_of_view_deg: f32 = crate::draw::SWING_FOV_DEG;
         let mut pivot_depth: f32 = 0.0;
         let mut is_back_side_hidden: bool = false;
+        let mut is_pressed_item_last: bool = false;
         for p in &n.props {
             match p.key.as_str() {
                 "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
@@ -5110,6 +5111,11 @@ impl Compiler<'_> {
                     Some("shown") => is_back_side_hidden = false,
                     _ => self.error_in(p.origin, "G4009", p.line, "`back_side=` takes `hidden` or `shown`: whether an item the camera sees from behind is drawn, as a mirror image"),
                 },
+                "pressed_item" => match p.value.as_ident() {
+                    Some("last") => is_pressed_item_last = true,
+                    Some("in_order") => is_pressed_item_last = false,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`pressed_item=` takes `last` or `in_order`: whether the item the person pressed leaves after every other one, or at its place in the order"),
+                },
                 "duration_each" | "easing" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
                 other => self.error_in(p.origin, "G4009", p.line, format!("a `page_transition` line takes {HEADER_WORDS} — not `{other}`")),
@@ -5141,7 +5147,7 @@ impl Compiler<'_> {
         if !missing.is_empty() {
             self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` lacks {} — write all four slots; one that moves nothing is `{} {{ }}`", missing.iter().map(|word| format!("`{word}`")).collect::<Vec<String>>().join(", "), missing[0]));
         }
-        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, field_of_view_deg, pivot_depth, is_back_side_hidden, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
+        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, field_of_view_deg, pivot_depth, is_back_side_hidden, is_pressed_item_last, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
         self.page.page_transitions.push(transition);
     }
 

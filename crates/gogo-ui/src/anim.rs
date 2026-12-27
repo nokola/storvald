@@ -872,15 +872,81 @@ pub struct ItemScene {
     pub seed: u32,
 }
 
+/// How the items of one play are spread in time, on top of the seconds
+/// each starts after the first.
+///
+/// Needed because an item's start has two writers in a file: the
+/// block's `stagger_by=`, which is the seconds in the items' list, and a
+/// step's `offset=` that is a calculation (`offset=0.0006 *
+/// $item.distance_from_tap`). A tool's stagger and the block's
+/// `stagger_max_total=` hold for both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ItemSpread {
+    /// Times how much later than the earliest item a step's calculated
+    /// `offset=` starts an item. 1.0: as written. 0.0: every item at
+    /// the earliest one's time.
+    pub scale: f32,
+    /// The most a calculated `offset=` starts an item later than the
+    /// earliest one, in seconds, after `scale`. `None`: as much as it
+    /// comes to.
+    pub max_total_sec: Option<f32>,
+    /// The item that starts after every other one, and how many seconds
+    /// after the last of them (`pressed_item=last`).
+    pub last: Option<(NodeId, f32)>,
+}
+
+impl ItemSpread {
+    /// Every start as the file writes it.
+    pub const AS_WRITTEN: ItemSpread = ItemSpread { scale: 1.0, max_total_sec: None, last: None };
+}
+
+/// What `calc` comes to for the item with `facts`. `None`: no
+/// calculation is written there.
+fn calc_number(page: &Page, calc: Calc, facts: &ItemFacts) -> Option<f32> {
+    let (first, count): (usize, usize) = (calc.first as usize, calc.count as usize);
+    if count == 0 { None } else { page.calc_steps.get(first..first + count).map(|steps| crate::page::work_out(steps, facts)) }
+}
+
 /// `t` with the numbers its calculations come to for the item with
 /// `facts`: its `from`, its `to`, and its `start` later by its
 /// `offset=`.
-fn worked_out(page: &Page, t: &AnimTrack, facts: &ItemFacts) -> AnimTrack {
-    let number = |calc: Calc| -> Option<f32> {
-        let (first, count): (usize, usize) = (calc.first as usize, calc.count as usize);
-        if count == 0 { None } else { page.calc_steps.get(first..first + count).map(|steps| crate::page::work_out(steps, facts)) }
+///
+/// `offset_spread`: the least the step's `offset=` comes to among the
+/// items of the play, and what an item's seconds above that are
+/// multiplied by (`offset_spreads`). `None`: the offset as it comes.
+fn worked_out(page: &Page, t: &AnimTrack, facts: &ItemFacts, offset_spread: Option<(f32, f32)>) -> AnimTrack {
+    let offset: f32 = match (calc_number(page, t.start_calc, facts), offset_spread) {
+        (Some(offset), Some((least, times))) => least + (offset - least) * times,
+        (Some(offset), None) => offset,
+        (None, _) => 0.0,
     };
-    AnimTrack { from: number(t.from_calc).map(Value::VNum).or(t.from), to: number(t.to_calc).map_or(t.to, Value::VNum), start: (t.start + number(t.start_calc).unwrap_or(0.0)).max(0.0), ..*t }
+    AnimTrack { from: calc_number(page, t.from_calc, facts).map(Value::VNum).or(t.from), to: calc_number(page, t.to_calc, facts).map_or(t.to, Value::VNum), start: (t.start + offset).max(0.0), ..*t }
+}
+
+/// For each step of `anim` whose `offset=` is a calculation, in the
+/// file's order: the least it comes to among `items`, and what an
+/// item's seconds above that are multiplied by so that `spread` holds.
+///
+/// Needed before any item's tracks are made: how much later than the
+/// earliest item one starts is known only once every item's offset is.
+fn offset_spreads(page: &Page, anim: StrId, facts_of: &dyn Fn(usize, NodeId) -> ItemFacts, items: &[(NodeId, f32)], spread: ItemSpread) -> Vec<(f32, f32)> {
+    page.anims
+        .iter()
+        .filter(|t| t.anim == anim && t.start_calc.count != 0)
+        .map(|t| {
+            let (mut least, mut most): (f32, f32) = (f32::INFINITY, f32::NEG_INFINITY);
+            for (place, (node, _)) in items.iter().enumerate() {
+                let offset: f32 = calc_number(page, t.start_calc, &facts_of(place, *node)).unwrap_or(0.0);
+                (least, most) = (least.min(offset), most.max(offset));
+            }
+            let widest: f32 = (most - least) * spread.scale;
+            let times: f32 = match spread.max_total_sec {
+                Some(max_total_sec) if widest > max_total_sec => max_total_sec / (most - least),
+                _ => spread.scale,
+            };
+            (if least.is_finite() { least } else { 0.0 }, times)
+        })
+        .collect()
 }
 
 /// The four lists a `Player` keeps: its tracks, its prop tracks, and
@@ -983,7 +1049,7 @@ impl Player {
     ///
     /// `layer`, `live`, `held`, `finish`, `boxes`, `lists_of`: as `new`.
     #[allow(clippy::too_many_arguments)]
-    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: ItemScene, lines: SlotLines, is_every_other_item_mirrored: bool, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
+    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: ItemScene, spread: ItemSpread, lines: SlotLines, is_every_other_item_mirrored: bool, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
         let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
             Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -992,24 +1058,43 @@ impl Player {
         ptracks.clear();
         owns.clear();
         owns_props.clear();
+        let page_box: RectEpx = boxes.first().copied().unwrap_or(RectEpx::ZERO);
+        let facts_of = |place: usize, node: NodeId| -> ItemFacts { ItemFacts::of(place, items.len(), boxes.get(node.index()).copied().unwrap_or(page_box), page_box, scene.pressed_at, scene.seed) };
+        // Made only on a page that has a step with a calculation, and
+        // empty unless one of this anim's `offset=` is one: a page that
+        // slides all day makes no list here.
+        let spreads: Vec<(f32, f32)> = if page.calc_steps.is_empty() || lines != SlotLines::All { Vec::new() } else { offset_spreads(page, anim, &facts_of, items, spread) };
+        // How much later than its place in the order the last item
+        // starts (`ItemSpread::last`). An item's start is its seconds
+        // in `items`, and what the first calculated `offset=` adds.
+        let first_offset: Option<(&AnimTrack, (f32, f32))> = page.anims.iter().find(|t| t.anim == anim && t.start_calc.count != 0).zip(spreads.first().copied());
+        let start_of = |place: usize, node: NodeId, starts_after: f32| -> f32 {
+            starts_after + first_offset.map_or(0.0, |(t, (least, times))| (calc_number(page, t.start_calc, &facts_of(place, node)).unwrap_or(least) - least) * times)
+        };
+        let last_waits: Option<(NodeId, f32)> = spread.last.filter(|_| lines == SlotLines::All).and_then(|(last, after_sec)| {
+            let own: f32 = items.iter().enumerate().find(|(_, (node, _))| *node == last).map(|(place, (node, starts_after))| start_of(place, *node, *starts_after))?;
+            let others: f32 = items.iter().enumerate().filter(|(_, (node, _))| *node != last).map(|(place, (node, starts_after))| start_of(place, *node, *starts_after)).fold(f32::NEG_INFINITY, f32::max);
+            others.is_finite().then_some((last, others + after_sec - own))
+        });
         for (place, &(node, starts_after)) in items.iter().enumerate() {
+            let starts_after: f32 = starts_after + last_waits.filter(|(last, _)| *last == node).map_or(0.0, |(_, waits)| waits);
             let is_mirrored: bool = is_every_other_item_mirrored && place % 2 == 1;
             // Where the item's next `opacity` line starts
             // (`SlotLines::OpacityAtOnce`).
             let mut opacity_end: f32 = 0.0;
             // The item's own numbers, for the steps that read them.
             // Worked out only on a page that has such a step.
-            let facts: Option<ItemFacts> = if page.calc_steps.is_empty() {
-                None
-            } else {
-                let page_box: RectEpx = boxes.first().copied().unwrap_or(RectEpx::ZERO);
-                Some(ItemFacts::of(place, items.len(), boxes.get(node.index()).copied().unwrap_or(page_box), page_box, scene.pressed_at, scene.seed))
-            };
+            let facts: Option<ItemFacts> = if page.calc_steps.is_empty() { None } else { Some(facts_of(place, node)) };
+            // Which of `spreads` the next step with a calculated
+            // `offset=` takes.
+            let mut next_spread: usize = 0;
             for t in page.anims.iter().filter(|t| t.anim == anim) {
+                let offset_spread: Option<(f32, f32)> = if t.start_calc.count != 0 { spreads.get(next_spread).copied() } else { None };
+                next_spread += usize::from(t.start_calc.count != 0);
                 let worked: AnimTrack;
                 let t: &AnimTrack = match &facts {
                     Some(facts) if t.has_calc() => {
-                        worked = worked_out(page, t, facts);
+                        worked = worked_out(page, t, facts, offset_spread);
                         &worked
                     }
                     _ => t,

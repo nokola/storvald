@@ -385,6 +385,7 @@ words! {
     "pivot_page" => "The point of the page its items turn about: `0x0.5` is the left edge.",
     "pivot_item" => "The point of its own box each item turns about: `0.5x1` is the bottom edge.",
     "pivot_depth" => "How far behind the page its items' point is, in widths of the page: `0.5` turns a page as a face of a cube.",
+    "pressed_item" => "`last`: when the page leaves, the item the person pressed goes after every other one. `in_order`, as with no word: at its place in the order.",
     "back_side" => "`hidden`: an item the camera sees from behind is not drawn. `shown`, as with no word: it is drawn as a mirror image.",
     "every_other_item" => "`mirrored`: the second item, the fourth and so on play the mirror image, left to right.",
     "field_of_view" => "How wide the camera sees a box that turns, in degrees: 57 when not written.",

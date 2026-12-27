@@ -3285,7 +3285,7 @@ impl Runtime {
             match lines {
                 SlotLines::All => self.start_player(page, plan.page_anim, finish),
                 // The steps are on the root, which is the one item here.
-                SlotLines::OpacityAtOnce => self.play_item_steps(page, plan.page_anim, &[(NodeId::new(0), 0.0)], crate::anim::ItemScene { pressed_at: None, seed: 0 }, lines, false, finish, &[]),
+                SlotLines::OpacityAtOnce => self.play_item_steps(page, plan.page_anim, &[(NodeId::new(0), 0.0)], crate::anim::ItemScene { pressed_at: None, seed: 0 }, crate::anim::ItemSpread::AS_WRITTEN, lines, false, finish, &[]),
             }
             self.note_page_slot_lanes(plan.page_anim);
         }
@@ -3316,10 +3316,11 @@ impl Runtime {
     /// (`Player::for_items`). `scene`: what the items are measured
     /// against. `rects`: the page's layout.
     #[allow(clippy::too_many_arguments)]
-    fn play_item_steps(&mut self, page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: crate::anim::ItemScene, lines: SlotLines, is_every_other_item_mirrored: bool, finish: Finish, rects: &[RectEpx]) {
+    #[allow(clippy::too_many_arguments)]
+    fn play_item_steps(&mut self, page: &Page, anim: StrId, items: &[(NodeId, f32)], scene: crate::anim::ItemScene, spread: crate::anim::ItemSpread, lines: SlotLines, is_every_other_item_mirrored: bool, finish: Finish, rects: &[RectEpx]) {
         let live: Vec<Motion> = self.live_motion(page);
         let lists_of: Option<Player> = self.spare_players.pop();
-        let mut player = Player::for_items(page, anim, items, scene, lines, is_every_other_item_mirrored, &mut self.motion, &live, &self.held, finish, rects, lists_of);
+        let mut player = Player::for_items(page, anim, items, scene, spread, lines, is_every_other_item_mirrored, &mut self.motion, &live, &self.held, finish, rects, lists_of);
         self.play_live = live;
         self.take_channels_for(&mut player);
         self.players.push(player);
@@ -3816,9 +3817,29 @@ impl Runtime {
             self.page_items_mirrored.extend(items.iter().skip(1).step_by(2).map(|(item, _)| *item));
         }
         let finish: Finish = self.page_slot_finish(slot);
-        self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, lines, is_every_other_item_mirrored, finish, rects);
+        // The item the person pressed, for a block that has it leave
+        // last: the smallest item their finger was on.
+        let pressed: Option<NodeId> = pressed_at.filter(|_| transition.is_pressed_item_last && matches!(slot, PageSlot::ForwardExit | PageSlot::BackExit)).and_then(|at| {
+            let area = |item: &NodeId| -> f32 { rects[item.index()].w.0 * rects[item.index()].h.0 };
+            items.iter().map(|(item, _)| *item).filter(|item| rects[item.index()].contains(at)).min_by(|a, b| area(a).total_cmp(&area(b)))
+        });
+        let spread: crate::anim::ItemSpread = self.item_spread(plan, transition, pressed);
+        self.play_item_steps(page, plan.item_anim, &items, crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays }, spread, lines, is_every_other_item_mirrored, finish, rects);
         self.page_items = items;
         self.note_page_slot_lanes(plan.item_anim);
+    }
+
+    /// How the items of a slot of `transition` are spread in time, on
+    /// top of `stagger_page_items`: a tool's stagger and the block's
+    /// `stagger_max_total=` for the steps whose `offset=` is a
+    /// calculation, and `pressed`, the item that leaves last.
+    ///
+    /// The last item starts two of the slot's `stagger_by` after the
+    /// one before it, and no sooner than 0.06 s after: a block with no
+    /// `stagger_by` still shows it leave by itself.
+    fn item_spread(&self, plan: &PageSlotPlan, transition: &PageTransition, pressed: Option<NodeId>) -> crate::anim::ItemSpread {
+        let scale: f32 = self.page_transition_tuning.stagger_scale.max(0.0);
+        crate::anim::ItemSpread { scale, max_total_sec: transition.stagger_max_total.map(|max_total| max_total * scale), last: pressed.map(|item| (item, 2.0 * (plan.stagger_by * scale).max(0.03))) }
     }
 
     /// Writes each item's start into `items`, which are in the order
@@ -3861,7 +3882,8 @@ impl Runtime {
         let mut layer: Vec<Motion> = vec![Motion::IDENTITY; count + 1];
         let live: Vec<Motion> = layer.clone();
         let scene = crate::anim::ItemScene { pressed_at, seed: self.page_slot_plays };
-        let player = Player::for_items(page, plan.item_anim, &items, scene, SlotLines::All, transition.is_every_other_item_mirrored, &mut layer, &live, &[], Finish::Nothing, &rects, None);
+        let spread: crate::anim::ItemSpread = self.item_spread(plan, transition, None);
+        let player = Player::for_items(page, plan.item_anim, &items, scene, spread, SlotLines::All, transition.is_every_other_item_mirrored, &mut layer, &live, &[], Finish::Nothing, &rects, None);
         // No picture yet, though a play before this one had one: the
         // page may have changed since, while another page covered it.
         self.page_strip_play = Some(StripPlay { slot, player, layer, rects, picture: None, has_ended: false });

@@ -156,17 +156,15 @@ fn stage_page_shows(host: &mut Host<AppState>, path: &str, open_again: impl Fn(&
 /// pages, and no nearer than 600 epx: what the "depth" slider says. Run
 /// by the lab's own page.
 ///
-/// Needed because an effect's `field_of_view=` is measured on a page's
-/// height, and a page of the stage is wider than high: by its height
-/// alone, the far side of a page that swings on its left edge would
-/// come past the camera.
+/// An effect's `field_of_view=` is measured on its page's longer side:
+/// the degrees that put the camera that far from it.
 fn place_camera(host: &mut Host<AppState>) {
     let Some(stage) = host.ui.layout().map(|layout| layout.rect(NAMES.stage)) else { return };
     if stage.w.0 <= 0.0 || stage.h.0 <= 0.0 {
         return;
     }
     let far: f32 = (host.app.lab.depth * stage.w.0).max(600.0);
-    let degrees: f32 = 2.0 * (stage.h.0 / 2.0 / far).atan().to_degrees();
+    let degrees: f32 = 2.0 * (stage.h.0.max(stage.w.0) / 2.0 / far).atan().to_degrees();
     let was: PageTransitionTuning = host.nav.page_transition_tuning();
     host.nav.set_page_transition_tuning(PageTransitionTuning { field_of_view_deg: Some(degrees), ..was });
 }
@@ -1034,10 +1032,13 @@ mod tests {
     }
 
     /// `ripple` starts each item of the page that leaves later the
-    /// further its middle is from the press: 0.0006 s for each epx.
+    /// further its middle is from the press: 0.0006 s for each epx. The
+    /// pressed tile leaves last, 0.06 s after the furthest one
+    /// (`pressed_item=last`).
     ///
     /// Red when the items start one after another by their place in an
-    /// order, each the same time after the one before.
+    /// order, each the same time after the one before, or when the
+    /// pressed tile leaves first.
     #[test]
     fn ripple_starts_each_item_by_its_distance_from_the_press() {
         let mut program: Program<AppState> = lab();
@@ -1045,13 +1046,14 @@ mod tests {
         frame(&mut program, 0.016);
         assert_eq!((program.app().lab.effect, program.ui().text_of(NAMES.now).map(str::to_lowercase).as_deref()), (Effect::Ripple, Some("ripple")));
         let names = lab_start_page::NAMES;
+        // Every item of the start page, `settings` the fifth.
         const PRESSED: usize = 4;
-        let items: [NodeId; 10] = [names.title, names.people, names.messages, names.photos, names.settings, names.long_list, names.read_me, names.music, names.maps, names.games];
+        let items: [NodeId; 16] = [names.title, names.people, names.messages, names.photos, names.settings, names.long_list, names.read_me, names.music, names.maps, names.games, names.app_title, names.me, names.weather, names.calendar, names.accent_color, names.store];
         let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page");
         let middles: Vec<PointEpx> = items.iter().map(|item| ui.layout().expect("laid out").rect(*item).center()).collect();
         tap_in_stage(&mut program, items[PRESSED], 2.0);
         const FRAME_S: f32 = 1.0 / 120.0;
-        let mut started_s: [Option<f32>; 10] = [None; 10];
+        let mut started_s: [Option<f32>; 16] = [None; 16];
         for frames in 0..120 {
             frame(&mut program, FRAME_S);
             program.with_page::<StartPage>(|_, host| {
@@ -1062,12 +1064,23 @@ mod tests {
                 }
             });
         }
-        let first_s: f32 = started_s[PRESSED].expect("the pressed tile turns");
-        for (at, middle) in middles.iter().enumerate() {
-            let far: f32 = (middle.x.0 - middles[PRESSED].x.0).hypot(middle.y.0 - middles[PRESSED].y.0);
-            let after_s: f32 = started_s[at].expect("every item turns within a second") - first_s;
-            assert!((after_s - 0.0006 * far).abs() < 0.015, "item {at}, {far} epx from the press, started {after_s} s after the pressed one");
+        let started_s: Vec<f32> = started_s.iter().map(|started| started.expect("every item turns within a second")).collect();
+        let far = |at: usize| -> f32 { (middles[at].x.0 - middles[PRESSED].x.0).hypot(middles[at].y.0 - middles[PRESSED].y.0) };
+        // The seconds an epx: 0.0006 as written, and less on a page
+        // whose furthest item would wait longer than the block's
+        // `stagger_max_total=0.48`. Read off the two of these items
+        // that are furthest apart.
+        let others = || (0..items.len()).filter(|at| *at != PRESSED);
+        let (nearest, furthest): (usize, usize) = (others().min_by(|a, b| far(*a).total_cmp(&far(*b))).expect("items"), others().max_by(|a, b| far(*a).total_cmp(&far(*b))).expect("items"));
+        let sec_an_epx: f32 = (started_s[furthest] - started_s[nearest]) / (far(furthest) - far(nearest));
+        assert!(sec_an_epx > 0.0003 && sec_an_epx < 0.00062, "{sec_an_epx} s an epx");
+        // Each of the others: later by what it is further away.
+        for at in others() {
+            let after_s: f32 = started_s[at] - started_s[nearest];
+            assert!((after_s - sec_an_epx * (far(at) - far(nearest))).abs() < 0.015, "item {at}, {} epx from the press, started {after_s} s after the nearest, which is {} away", far(at), far(nearest));
         }
+        let last_other_s: f32 = (0..items.len()).filter(|at| *at != PRESSED).map(|at| started_s[at]).fold(0.0, f32::max);
+        assert!((started_s[PRESSED] - last_other_s - 0.06).abs() < 0.015, "the pressed tile started {} s after the last of the others", started_s[PRESSED] - last_other_s);
     }
 
     /// How many strips of its picture the live page `P` is drawn as.

@@ -3301,6 +3301,9 @@ pub struct PageTransition {
     /// `back_side=hidden`: an item the camera sees from behind is not
     /// drawn. False with no word: it is drawn as a mirror image.
     pub is_back_side_hidden: bool,
+    /// `pressed_item=last`: in the two exit slots, the item the person
+    /// pressed starts after every other one.
+    pub is_pressed_item_last: bool,
     /// By `PageSlot::index`.
     pub slots: [PageSlotPlan; 4],
 }

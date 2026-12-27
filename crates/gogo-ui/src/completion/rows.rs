@@ -20,7 +20,7 @@ const TOP: [&str; 15] = ["uses", "theme", "style", "widget", "page", "anim", "pa
 const PAGE_SLOTS: [&str; 4] = ["forward_enter", "forward_exit", "back_exit", "back_enter"];
 
 /// What the line of a `page_transition` takes after its name.
-const OF_A_PAGE_TRANSITION: [&str; 11] = ["order", "stagger_by", "stagger_max_total", "pivot_page", "pivot_item", "pivot_depth", "back_side", "every_other_item", "field_of_view", "duration_each", "easing"];
+const OF_A_PAGE_TRANSITION: [&str; 12] = ["order", "stagger_by", "stagger_max_total", "pressed_item", "pivot_page", "pivot_item", "pivot_depth", "back_side", "every_other_item", "field_of_view", "duration_each", "easing"];
 
 /// What starts a line of a widget's block beside its box.
 const IN_WIDGET: [&str; 11] = ["code", "signal", "state", "state_builtin", "keys", "behavior", "arrangement", "anim", "style", "when", "transition"];
@@ -47,6 +47,7 @@ fn words_of(key: &str) -> Vec<String> {
         "order" => return ItemOrder::WORDS.iter().map(|(word, _)| word.to_string()).collect(),
         "every_other_item" => return owned(&["mirrored"]),
         "back_side" => return owned(&["hidden", "shown"]),
+        "pressed_item" => return owned(&["last", "in_order"]),
         _ => {}
     }
     let Some(key) = PropKey::from_word(key) else { return Vec::new() };

@@ -1169,3 +1169,103 @@ fn a_calculation_is_refused_where_it_cannot_be_worked_out() {
     let said: String = messages("anim a { p.background to=red * 2, duration=0.1 }\nView v { Panel p }");
     assert!(said.contains("G0091: `p.background`: a calculation is a number"), "{said}");
 }
+
+/// The camera of a block's turns is measured on the page's longer side:
+/// a page 800 wide and 400 high has it as far away as one 400 wide and
+/// 800 high.
+///
+/// Red when it is measured on the height alone: the far side of a wide
+/// page that swings on its left edge comes past the camera.
+#[test]
+fn the_camera_of_a_wide_page_is_as_far_as_that_of_a_high_one() {
+    let mut fx = page_turned_under(", field_of_view=90");
+    fx.rt.frame_retained(&mut fx.page, RectEpx::new(0.0, 0.0, 800.0, 400.0), &FixedAdvance, &mut fx.rects, &mut fx.draws, None);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.rt.tick(&mut fx.page, 0.1);
+    fx.rt.frame_retained(&mut fx.page, RectEpx::new(0.0, 0.0, 800.0, 400.0), &FixedAdvance, &mut fx.rects, &mut fx.draws, None);
+    let found = turns(&fx.draws);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!((found[0].3 - Epx(400.0)).abs() < Epx(1e-3), "half the longer side away at 90 degrees: {:?}", found[0].3);
+}
+
+/// A tool's stagger and the block's `stagger_max_total=` hold for a
+/// step whose `offset=` is a calculation: how much later than the
+/// earliest item an item starts is what they stretch and cap.
+/// `near` is pressed, `beside` is 100 away and `far` 500: as written
+/// they start at 0, 0.1 and 0.5 s.
+///
+/// Red when a calculated offset is taken as it comes: a wave in a wide
+/// window takes as long as the window is wide, and a tool's "stagger 0"
+/// leaves it a wave.
+#[test]
+fn a_tools_stagger_and_the_blocks_cap_hold_for_a_calculated_offset() {
+    use gogo_ui::PageTransitionTuning;
+    const STEPS: &str = "translate.x to=100, duration=0.2, easing=linear, offset=0.001 * $item.distance_from_tap";
+    let press: Option<PointEpx> = Some(PointEpx::new(60.0, 260.0));
+    let xs = |fx: &Fx| -> (f32, f32, f32) { (fx.x(fx.node("near")), fx.x(fx.node("beside")), fx.x(fx.node("far"))) };
+
+    // The cap: the far one starts 0.2 s after the pressed one, and the
+    // one beside it a fifth of that.
+    let mut fx = page_of_three("order=file, stagger_max_total=0.2", STEPS);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, press);
+    fx.tick(0.14);
+    let (near_x, beside_x, far_x) = xs(&fx);
+    assert!(near(near_x, 70.0) && near(beside_x, 50.0) && near(far_x, 0.0), "started at 0, 0.04 and 0.2 s: {near_x} {beside_x} {far_x}");
+    fx.tick(0.16);
+    assert!(near(fx.x(fx.node("far")), 50.0), "the far one started at 0.2 s");
+
+    // Half the stagger: 0, 0.05 and 0.25 s.
+    let mut fx = page_of_three("order=file", STEPS);
+    fx.rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 0.5, ..PageTransitionTuning::default() });
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, press);
+    fx.tick(0.15);
+    let (near_x, beside_x, far_x) = xs(&fx);
+    assert!(near(near_x, 75.0) && near(beside_x, 50.0) && near(far_x, 0.0), "{near_x} {beside_x} {far_x}");
+
+    // No stagger: all three at once.
+    let mut fx = page_of_three("order=file", STEPS);
+    fx.rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 0.0, ..PageTransitionTuning::default() });
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, press);
+    fx.tick(0.1);
+    assert_eq!(xs(&fx), (50.0, 50.0, 50.0), "every item as far along");
+}
+
+/// `pressed_item=last` on a block's line: in an exit slot the item the
+/// person pressed starts after every other one, two of the slot's
+/// `stagger_by` after the last of them. In the file's order `far`,
+/// `near` and `beside` start at 0, 0.1 and 0.2 s; with `near` pressed
+/// it starts at 0.4 s. With nothing pressed the order holds.
+///
+/// Red when the pressed item leaves at its place in the order.
+#[test]
+fn the_pressed_item_leaves_after_every_other_one() {
+    const STEPS: &str = "translate.x to=100, duration=0.2, easing=linear";
+    let mut fx = page_of_three("order=file, stagger_by=0.1, pressed_item=last", STEPS);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, Some(PointEpx::new(60.0, 260.0)));
+    fx.tick(0.3);
+    let (far_x, near_x, beside_x): (f32, f32, f32) = (fx.x(fx.node("far")), fx.x(fx.node("near")), fx.x(fx.node("beside")));
+    assert!(near(far_x, 100.0) && near(near_x, 0.0) && near(beside_x, 50.0), "the pressed one waits: {far_x} {near_x} {beside_x}");
+    fx.tick(0.2);
+    assert!(near(fx.x(fx.node("near")), 50.0), "it started at 0.4 s");
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardExit), "the slot lasts until it is gone");
+
+    let mut fx = page_of_three("order=file, stagger_by=0.1, pressed_item=last", STEPS);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None);
+    fx.tick(0.2);
+    assert!(near(fx.x(fx.node("near")), 50.0), "nothing pressed: at its place in the order");
+
+    let said: String = messages("page_transition t pressed_item=first { forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { } }\nView v { }");
+    assert!(said.contains("G4009: `pressed_item=` takes `last` or `in_order`"), "{said}");
+}
+
+/// `pressed_item=last` with a wave: the pressed item is the nearest to
+/// the press, and still leaves after the furthest one.
+#[test]
+fn the_pressed_item_leaves_last_in_a_wave_too() {
+    let mut fx = page_of_three("order=file, pressed_item=last", "translate.x to=100, duration=0.2, easing=linear, offset=0.001 * $item.distance_from_tap");
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, Some(PointEpx::new(60.0, 260.0)));
+    fx.tick(0.5);
+    assert!(near(fx.x(fx.node("near")), 0.0) && near(fx.x(fx.node("beside")), 100.0), "the far one starts at 0.5 s, the pressed one 0.06 s after it");
+    fx.tick(0.16);
+    assert!(near(fx.x(fx.node("near")), 50.0), "{}", fx.x(fx.node("near")));
+}

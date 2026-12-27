@@ -542,7 +542,10 @@ pub(crate) fn seen_by(camera: Option<&PageCamera>, motion: crate::anim::Motion, 
             };
             // A look made before any slot played has no number yet.
             let field_of_view_deg: f32 = if camera.field_of_view_deg > 0.0 { camera.field_of_view_deg } else { SWING_FOV_DEG };
-            (hinge, camera.page.center(), focal_for(camera.page.h, field_of_view_deg), camera.page.w * camera.pivot_depth)
+            // On the page's longer side: by its height alone, the far
+            // side of a wide page that swings on its left edge would
+            // come past the camera.
+            (hinge, camera.page.center(), focal_for(camera.page.h.max(camera.page.w), field_of_view_deg), camera.page.w * camera.pivot_depth)
         }
         None => (own_hinge, rect.center(), own_turn_focal(rect), Epx::ZERO),
     };
