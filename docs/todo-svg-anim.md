@@ -589,6 +589,15 @@ checked: the count of that function changes with where the build puts
 the bytes it compares. No function of the picture code is in the
 difference.
 
+Red at `e19992e` against `9a56f5b`: `dock_drag_step` 541928 to 546744
+(+0.89 %), and eight scenarios up by 0.2 to 0.3 %. In `dock_drag_step`
+the rise is `gogo_ui::layout::LookCopy::diff`, +4732, whose text that
+commit did not change; at the next commit, `f5a862f`, the scenario is
+back at 542039. Red at `f5a862f` too: `dock_drop` +0.25 %, the scenario
+whose `memcmp` count goes up and down from commit to commit. Claude's
+reading, not checked: the compiler builds these two functions from
+other pieces from build to build.
+
 ## If it is built all at once (Claude's proposal, 2026-12-24)
 
 The user: "I'll likely build for ideal end case and all at once". The
