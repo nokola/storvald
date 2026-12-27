@@ -1,10 +1,10 @@
-# `draw_list_of_list_page` at commit 8075db1e1d927320365de7752d9ba1ef901b1540: instructions by function, 2794115 in all.
+# `draw_list_of_list_page` at commit bbf63179d84902d4deccdcff67887b2e130376cb: instructions by function, 2736444 in all.
 # A function's own code only: what it calls is counted at the called function.
 691009 gogo_ui::draw::walk'2
-576992 <gogo_ui::page::Page>::kind_default::{closure#0}
-490899 <gogo_ui::runtime::Resolved>::override_of_by_id
-385698 <gogo_ui::page::Page>::prop_by_id
-374153 <gogo_ui::runtime::Resolved>::prop_as_written
+557093 <gogo_ui::page::Page>::kind_default::{closure#0}
+478056 <gogo_ui::runtime::Resolved>::override_of_by_id
+375643 <gogo_ui::page::Page>::prop_by_id
+362093 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
 22055 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -19,9 +19,9 @@
 8888 gogo_ui::draw::text_align
 6664 <gogo_ui::runtime::Resolved>::text_size
 6287 gogo_ui::draw::push_shown
-5829 <gogo_ui::runtime::Resolved>::letter_spacing
 4080 roundf
 3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
+3015 <gogo_ui::runtime::Resolved>::letter_spacing
 1672 gogo_ui::draw::walk
 804 <core::option::Option<gogo_ui::units::Epx>>::filter::<gogo_ui::draw::walk::{closure#25}>
 438 realloc
