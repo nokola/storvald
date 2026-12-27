@@ -1,17 +1,17 @@
-# `dock_drag_step` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 670863 in all.
+# `dock_drag_step` at commit b2510fe2ec97e5c1264630d9019a4633c5392237: instructions by function, 547405 in all.
 # A function's own code only: what it calls is counted at the called function.
-130241 <gogo_ui::page::Page>::kind_default::{closure#0}
-85654 <gogo_ui::runtime::Resolved>::override_of_by_id
+87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 81970 <gogo_ui::layout::LookCopy>::diff
-81926 <gogo_ui::runtime::Resolved>::prop_as_written
-68099 <gogo_ui::page::Page>::prop_by_id
-49264 gogo_ui::runtime::resolve_into
-34960 gogo_ui::runtime::resolve_into::{closure#47}
+57358 <gogo_ui::runtime::Resolved>::override_of_by_id
+54926 <gogo_ui::runtime::Resolved>::prop_as_written
+49265 gogo_ui::runtime::resolve_into
+45525 <gogo_ui::page::Page>::prop_by_id
+31810 gogo_ui::runtime::resolve_into::{closure#47}
 19130 <gogo_ui::draw::DrawCache>::patch
 14718 <gogo_ui::runtime::Resolved>::follow
 13981 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 13202 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-12141 <gogo_ui::runtime::Resolved>::push_override
+12780 <gogo_ui::runtime::Resolved>::push_override
 10681 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9744 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
 8798 <gogo_ui::layout::LookCopy>::follow
@@ -62,7 +62,7 @@
 72 <gogo_ui::runtime::Runtime>::is_moving
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 gogo_ui::draw::own_opacity
-65 gogo_ui::runtime::compose_anim
+67 gogo_ui::runtime::compose_anim
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
 58 <gogo_ui::runtime::Runtime>::root_pose

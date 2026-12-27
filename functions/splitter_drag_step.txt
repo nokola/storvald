@@ -1,10 +1,10 @@
-# `splitter_drag_step` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 8008362 in all.
+# `splitter_drag_step` at commit b2510fe2ec97e5c1264630d9019a4633c5392237: instructions by function, 7795838 in all.
 # A function's own code only: what it calls is counted at the called function.
-1404605 <gogo_ui::page::Page>::kind_default::{closure#0}
-1267371 <gogo_ui::runtime::Resolved>::override_of_by_id
-992948 <gogo_ui::page::Page>::prop_by_id
-921345 <gogo_ui::runtime::Resolved>::prop_as_written
-734419 gogo_ui::draw::walk'2
+1331468 <gogo_ui::page::Page>::kind_default::{closure#0}
+1219748 <gogo_ui::runtime::Resolved>::override_of_by_id
+954233 <gogo_ui::page::Page>::prop_by_id
+872565 <gogo_ui::runtime::Resolved>::prop_as_written
+732384 gogo_ui::draw::walk'2
 272351 <gogo_ui::runtime::Resolved>::written_from
 182726 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 177212 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
@@ -26,11 +26,11 @@
 49642 <gogo_ui::layout::Lay>::show_under
 46780 <gogo_ui::layout::Lay>::place_children'2
 46713 <gogo_ui::layout::Lay>::main_min
-44105 gogo_ui::runtime::resolve_into
+44106 gogo_ui::runtime::resolve_into
 39508 <gogo_ui::layout::Lay>::bare_image_in_column
 33824 <gogo_ui::runtime::Resolved>::font
 33768 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
-31590 gogo_ui::runtime::resolve_into::{closure#47}
+28755 gogo_ui::runtime::resolve_into::{closure#47}
 28638 <gogo_ui::layout::Lay>::pane_slot
 28570 <gogo_text::TextEngine>::measured_keyed
 26402 <gogo_ui::layout::Lay>::seat
@@ -50,9 +50,9 @@
 13110 <gogo_ui::runtime::Resolved>::color_by_id
 12675 gogo_ui::runtime::deref
 12200 roundf
+12060 <gogo_ui::runtime::Resolved>::push_override
 12043 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
-11457 <gogo_ui::runtime::Resolved>::push_override
-10302 gogo_ui::draw::walk::{closure#4}
+10302 gogo_ui::draw::walk::{closure#3}
 9832 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9532 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
 9261 <gogo_ui::page::Value as core::cmp::PartialEq>::eq
@@ -70,13 +70,13 @@
 4700 <gogo_ui::layout::Lay>::place_alone'2
 4366 <gogo_ui::layout::Lay>::placing_parent_kind
 4119 <gogo_ui::layout::LookCopy>::follow
-3636 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#4}>
+3636 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3355 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 3102 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 2776 <gogo_ui::layout::Lay>::list_fixed_min
 1953 parley::layout::line_break::hanging_whitespace::<()>
-1756 gogo_ui::draw::walk
+1751 gogo_ui::draw::walk
 1608 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
 1549 gogo_ui::input::event_action
 1485 gogo_ui::runtime::settle_seats
@@ -146,11 +146,11 @@
 69 <parley::layout::line_break::BreakLines<()>>::new
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <gogo_text::parley_parts::KeptParley>::break_all_lines
+67 gogo_ui::runtime::compose_anim
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 ceilf
 66 free
 65 <hashbrown::map::HashMap<u64, gogo_text::KeptMeasure, core::hash::BuildHasherDefault<gogo_text::KeyIsItsHash>>>::insert
-65 gogo_ui::runtime::compose_anim
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 61 <gogo_ui::layout::LookCopy>::take
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements
@@ -164,7 +164,7 @@
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 50 gogo_ui::runtime::own_word
-49 gogo_ui::draw::walk::{closure#3}
+49 gogo_ui::draw::walk::{closure#2}
 48 <gogo_ui::runtime::Runtime>::write_pane_size
 47 <gogo_ui::layout::Lay>::place_alone
 46 <gogo_ui::runtime::Runtime>::set_screen

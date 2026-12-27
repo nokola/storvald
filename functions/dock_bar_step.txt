@@ -1,10 +1,10 @@
-# `dock_bar_step` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 8885616 in all.
+# `dock_bar_step` at commit b2510fe2ec97e5c1264630d9019a4633c5392237: instructions by function, 8657351 in all.
 # A function's own code only: what it calls is counted at the called function.
-1511915 <gogo_ui::runtime::Resolved>::override_of_by_id
-1481355 <gogo_ui::page::Page>::kind_default::{closure#0}
-1126605 <gogo_ui::page::Page>::prop_by_id
-988756 <gogo_ui::runtime::Resolved>::prop_as_written
-813379 gogo_ui::draw::walk'2
+1460437 <gogo_ui::runtime::Resolved>::override_of_by_id
+1403190 <gogo_ui::page::Page>::kind_default::{closure#0}
+1085768 <gogo_ui::page::Page>::prop_by_id
+935656 <gogo_ui::runtime::Resolved>::prop_as_written
+811214 gogo_ui::draw::walk'2
 351996 <gogo_ui::runtime::Resolved>::written_from
 202170 <gogo_ui::layout::VisibleChildren as core::iter::traits::iterator::Iterator>::next
 183125 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -24,14 +24,14 @@
 58020 <gogo_ui::layout::Lay>::text_extent
 52466 <gogo_ui::layout::Lay>::show_under
 52096 gogo_text::parley_parts::layout_key
-49887 gogo_ui::runtime::resolve_into
+49888 gogo_ui::runtime::resolve_into
 49475 <gogo_ui::layout::Lay>::place_children'2
 47636 <gogo_ui::layout::Lay>::main_min
 43148 <gogo_ui::layout::Lay>::bare_image_in_column
-35033 gogo_ui::runtime::resolve_into::{closure#47}
 34216 <gogo_ui::runtime::Resolved>::font
 34020 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::measure
 32590 <gogo_ui::layout::Lay>::pane_slot
+31876 gogo_ui::runtime::resolve_into::{closure#47}
 28858 <gogo_text::TextEngine>::measured_keyed
 27805 <gogo_ui::layout::Lay>::seat
 26062 gogo_ui::runtime::shown_for_key
@@ -51,9 +51,9 @@
 13335 core::slice::sort::shared::smallsort::small_sort_network::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 12915 gogo_ui::runtime::deref
 12862 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>'2
+12780 <gogo_ui::runtime::Resolved>::push_override
 12440 roundf
-12141 <gogo_ui::runtime::Resolved>::push_override
-10506 gogo_ui::draw::walk::{closure#4}
+10506 gogo_ui::draw::walk::{closure#3}
 10015 core::slice::sort::stable::drift::sort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9978 core::slice::sort::unstable::quicksort::quicksort::<gogo_ui::page::NodeId, <gogo_ui::page::NodeId as core::cmp::PartialOrd>::lt>
 9810 gogo_ui::draw::shows_a_part
@@ -72,11 +72,11 @@
 4700 <gogo_ui::layout::Lay>::place_alone'2
 4601 <gogo_ui::layout::Lay>::placing_parent_kind
 4399 <gogo_ui::layout::LookCopy>::follow
-3708 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#4}>
+3708 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
 3404 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 2954 <parley::layout::line_break::BreakLines<()>>::start_new_line
 1953 parley::layout::line_break::hanging_whitespace::<()>
-1831 gogo_ui::draw::walk
+1826 gogo_ui::draw::walk
 1813 gogo_ui::runtime::settle_seats
 1789 gogo_ui::input::event_action
 1720 <(gogo_ui::page::NodeId, gogo_ui::page::Prop) as core::slice::cmp::SlicePartialEq<(gogo_ui::page::NodeId, gogo_ui::page::Prop)>>::equal_same_length
@@ -111,7 +111,7 @@
 208 <gogo_ui::draw::DrawCache>::emit
 204 <gogo_ui::input::Input>::tick
 198 <parley::layout::line_break::SubtreeHistory>::current
-196 gogo_ui::draw::walk::{closure#3}
+196 gogo_ui::draw::walk::{closure#2}
 178 gogo_ui::input::is_out_of_sight
 171 <parley::layout::line_break::BreakerState as core::clone::Clone>::clone
 170 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
@@ -159,10 +159,10 @@
 69 <parley::layout::line_break::BreakLines<()>>::new
 69 <turbodot::pages::PageStack>::next_autorepeats
 68 <gogo_text::parley_parts::KeptParley>::break_all_lines
+67 gogo_ui::runtime::compose_anim
 66 <turbodot::pages::PageStack>::one_and_other_slots
 66 ceilf
 66 free
-65 gogo_ui::runtime::compose_anim
 62 <turbodot::pages::PageStack>::next_settled_arrangements
 61 <gogo_ui::layout::LookCopy>::take
 60 <gogo_ui::runtime::Runtime>::take_settled_arrangements

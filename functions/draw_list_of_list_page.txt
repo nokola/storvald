@@ -1,10 +1,10 @@
-# `draw_list_of_list_page` at commit e70d7a3ebe88c87b203e786192d8e1ab18ce6eff: instructions by function, 2828420 in all.
+# `draw_list_of_list_page` at commit b2510fe2ec97e5c1264630d9019a4633c5392237: instructions by function, 2730089 in all.
 # A function's own code only: what it calls is counted at the called function.
-700268 gogo_ui::draw::walk'2
-590246 <gogo_ui::page::Page>::kind_default::{closure#0}
-499757 <gogo_ui::runtime::Resolved>::override_of_by_id
-392665 <gogo_ui::page::Page>::prop_by_id
-386513 <gogo_ui::runtime::Resolved>::prop_as_written
+698238 gogo_ui::draw::walk'2
+557093 <gogo_ui::page::Page>::kind_default::{closure#0}
+478056 <gogo_ui::runtime::Resolved>::override_of_by_id
+375643 <gogo_ui::page::Page>::prop_by_id
+362093 <gogo_ui::runtime::Resolved>::prop_as_written
 97355 <gogo_ui::runtime::Resolved>::written_from
 23171 <gogo_ui::runtime::Resolved>::kind_default_of
 22055 <gogo_ui::runtime::Resolved>::gone_by_id
@@ -13,21 +13,21 @@
 12745 gogo_ui::runtime::deref
 12180 gogo_ui::draw::shows_a_part
 11312 <gogo_ui::runtime::Resolved>::font
-10302 gogo_ui::draw::walk::{closure#4}
+10302 gogo_ui::draw::walk::{closure#3}
 9792 gogo_ui::runtime::shown_for_key
 8888 gogo_ui::draw::text_align
 6664 <gogo_ui::runtime::Resolved>::text_size
 6287 gogo_ui::draw::push_shown
 4080 roundf
-3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#4}>
-1700 gogo_ui::draw::walk
+3618 gogo_ui::draw::push_link_ring::<gogo_ui::draw::walk::{closure#3}>
+1695 gogo_ui::draw::walk
 438 realloc
 324 _int_realloc
 280 <alloc::raw_vec::RawVecInner>::finish_grow
 168 <alloc::raw_vec::RawVec<gogo_ui::draw::Draw>>::grow_one
 162 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 122 _int_malloc
-105 gogo_ui::draw::walk::{closure#3}
+105 gogo_ui::draw::walk::{closure#2}
 54 _int_free_merge_chunk
 54 storvald_perf::counts::counted::<storvald_perf::scenarios::draw_list_of_list_page::{closure#0}>::{closure#0}
 35 gogo_ui::draw::draw
@@ -40,7 +40,7 @@
 17 _int_free_chunk
 14 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::alloc
 9 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
-8 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#9}>
+8 <core::option::Option<gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA>>::or_else::<gogo_ui::draw::walk::{closure#8}>
 3 __rustc::__rust_alloc
 1 __rustc::__rust_no_alloc_shim_is_unstable_v2
 1 storvald_perf_measured
