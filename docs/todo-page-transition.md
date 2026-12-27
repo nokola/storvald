@@ -1350,6 +1350,27 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `* 0.5`; (3) one `/` whose meaning the left side's type decides.
     Claude's pick: (1), and the build's line for `item.index/2` names
     `item.index / 2`. A color's alpha stays a written number.
+  - 2026-12-27 (the user): "Hmm. Adding spaces just for that sound
+    weird. Other options assuming anything goes? Redesign breaking
+    changes ok etc". (1) is dropped. Counted: the alpha suffix is
+    written about 10 times in this repository's `.gogo` files and about
+    11 times in the one program that pins it, so a new spelling for it
+    is a small change. PROPOSED (Claude), not ruled on:
+    - (4) `/` always divides, and a color's alpha is a call, as
+      `round()` and `fill()` are: `alpha($accent, 0.3)`. Each mark has
+      one meaning. The alpha takes an expression for free. The old
+      spelling is refused with a line that names the new one.
+    - (5) `/` divides, and an alpha is written in percent:
+      `black/50%`. Short, as CSS writes it. `/` still has two meanings,
+      told apart by the `%`, and `opacity=0.5` beside `/50%` is two
+      units for one thing.
+    - (6) expressions are fenced: `to=(150 * item.from_tap.x / 2)`.
+      Inside the parentheses `/` divides; outside, `black/0.5` stays.
+      Nothing breaks. Every expression carries its parentheses, and the
+      fence keeps the other value spellings (`220x110`, `"text"/key`,
+      `-4`) out of an expression's way.
+    - Claude's pick: (4). Expressions will be written far more often
+      than an alpha, so the alpha takes the longer spelling.
 - <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
