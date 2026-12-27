@@ -69,10 +69,10 @@ sub-line.
 | PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:red'>TODO</span> |
 | PT25 | A cached page opened again while it slides out is taken back as it is: no `left`, no new page | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
 | PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed |
-| PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:red'>TODO</span> the user's call |
+| PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:red'>TODO</span> PROPOSED 2026-12-27: `pivot_item=`, `mirror_every_other=true` |
 | PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
-| PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:red'>TODO</span> the user's call |
+| PT30 | With page transitions off a page fades in 0.15 s, whatever its block says: the block's own `opacity` lines are not played | <span style='color:red'>TODO</span> DECIDED 2026-12-27: no fade the block does not write; not built yet, two points PROPOSED |
 | PT31 | The OS's "less motion" switch is read on Windows and Android only | <span style='color:red'>TODO</span> macOS, Linux, iOS |
 
 ## Built so far (2026-12-26)
@@ -769,6 +769,28 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   hinge (a box's `pivot=` is the box's, not the effect's). PROPOSED:
   `pivot_item=0.5x1` on the block for `domino`; for `zipper` the user's
   call whether it is worth a word.
+  - 2026-12-27 (the user): "let's design". PROPOSED (Claude):
+    - `pivot_item=0.5x1` on the block's line, beside `pivot_page=`: each
+      item turns about that point of its own box (shares of the box, as
+      `pivot=`). One block takes one of the two; both do not build. The
+      page's one camera stays. It wins over a box's own `pivot=` for the
+      turns of the slot. Without it a page must write `pivot=0.5x1` on
+      every marked box, which puts the effect's hinge into each page.
+    - `mirror_every_other=true` on the block's line: every second item,
+      counted in the block's `order=`, plays the slot as its mirror image
+      left to right. `rotate.y`, `rotate` and `translate.x` change sign,
+      and the x share of `pivot_page=` or `pivot_item=` becomes 1 minus
+      itself. `zipper` is then `feather` with that word. Rows of a list
+      that slide in from the left and the right in turns are the same
+      word with `translate.x`.
+    - Other ways for `zipper`, not picked: a second body for every other
+      item (`each page_item { … } alternate { … }`), which also allows two
+      bodies that have nothing to do with each other and can get out of
+      step; `each odd page_item` and `each even page_item`, two new words
+      for one effect.
+    - Not in this: the demo starts with the other side on Back
+      (`zipLeft`). The four slots are written out here, so Back plays
+      what `back_exit` and `back_enter` say.
 - <span style='color:orange'>LATER</span> **PT28: a box turned at rest.**
   `rotate.x` and `rotate.y` are lanes of an anim, as `swing` was. A
   `Panel card rotate.y=20` does not build. They become properties when a
@@ -792,6 +814,18 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   half a second. USER SEES: every transition looks the same with the
   setting off. The other way, if wanted: play the block's `opacity` lines
   and add the fade only where it has none.
+  - DECIDED 2026-12-27 (the user): "I prefer no fade if not specified and
+    transitions off". So with page transitions off a slot plays its
+    `opacity` lines and nothing else, and a block that writes none has its
+    page there at once. The fixed fade (`PAGE_FADE_SECONDS`,
+    `Runtime::play_page_fade`) goes. Not built yet.
+  - PROPOSED (Claude), 2026-12-27, two points the decision leaves open:
+    - Each `opacity` line plays for its own `duration=` along its own
+      `easing=`, from the slot's start, for every item at once: no
+      `offset=`, no `stagger_by=`. Else `feather` off would still take
+      0.76 s to blink its items out one after another.
+    - No page waits for another (`wait_for_completion=true` is not read):
+      the two pages' fades play together, which is the crossfade.
 - <span style='color:red'>TODO</span> **PT31: the OS's switch on macOS,
   Linux and iOS.** `DeviceFacts::os_motion` answers `OsMotion::Full`
   there, so `OsPreferred` plays. macOS:
