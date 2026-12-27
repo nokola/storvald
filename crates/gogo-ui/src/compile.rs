@@ -1719,19 +1719,20 @@ pub struct NamedPart {
 pub fn no_such_part(file: &str, part: &str, parts: Option<&[String]>) -> Option<String> {
     /// How many of a picture's parts the message lists.
     const MOST_PARTS_LISTED: usize = 12;
-    let Some(parts) = parts else { return Some(format!("`part.{part}`: `{file}` is no SVG, and only an SVG has parts — the page places nothing here")) };
+    let part_written: String = crate::outlines::motion::part_id_as_written(part);
+    let Some(parts) = parts else { return Some(format!("`part.{part_written}`: `{file}` is no SVG, and only an SVG has parts — the page places nothing here")) };
     if parts.iter().any(|have| have == part) {
         return None;
     }
     let have: String = match parts.len() {
         0 => "no element of the file has an `id`: give one to the element you mean".to_string(),
         count => {
-            let listed: Vec<String> = parts.iter().take(MOST_PARTS_LISTED).map(|id| format!("`{id}`")).collect();
+            let listed: Vec<String> = parts.iter().take(MOST_PARTS_LISTED).map(|id| format!("`{}`", crate::outlines::motion::part_id_as_written(id))).collect();
             let more: String = if count > MOST_PARTS_LISTED { format!(" and {} more", count - MOST_PARTS_LISTED) } else { String::new() };
             format!("its parts are {}{more}", listed.join(", "))
         }
     };
-    Some(format!("`part.{part}`: `{file}` has no element with `id=\"{part}\"`, so the page places nothing here — {have}"))
+    Some(format!("`part.{part_written}`: `{file}` has no element with `id=\"{part}\"`, so the page places nothing here — {have}"))
 }
 
 /// An Image line whose picture no `anim … for=` plays
@@ -7170,14 +7171,18 @@ impl Compiler<'_> {
         Some(Prop { key: PropKey::UnusedKeysTo, value })
     }
 
-    /// Refuses each `unused_keys_to=` that names no List or Tree of the
-    /// page (G2039).
-    /// Fills `named_parts` from the part words the file wrote, once the
-    /// tree and the anims exist: only then is it known which Image, and
-    /// so which picture, a word in a `when` or an anim is for.
+    /// Refuses a part's word whose value is no number (G4007), and
+    /// fills `named_parts` from the part words the file wrote. Both
+    /// once the tree and the anims exist: only then is it known which
+    /// Image, and so which picture, a word in a `when` or an anim is
+    /// for.
     ///
-    /// An Image whose `source=` is not written as a file is left out:
-    /// the build cannot know what code shows there.
+    /// Needed because a part's word is a prop named by its whole text,
+    /// which no table gives a kind of value: one with a text or a color
+    /// would build, and the part would stay as its file draws it.
+    ///
+    /// An Image whose `source=` is not written as a file is not in
+    /// `named_parts`: the build cannot know what code shows there.
     fn list_named_parts(&mut self) {
         let written: Vec<(String, u32, String)> = std::mem::take(&mut self.part_words_written);
         if written.is_empty() {
@@ -7188,35 +7193,49 @@ impl Compiler<'_> {
             if self.page.nodes[node].kind != Kind::Image {
                 continue;
             }
-            let Some(Value::VImage(picture)) = self.page.node_props(node).iter().rev().find(|prop| prop.key == PropKey::Source).map(|prop| prop.value) else { continue };
-            if picture == crate::page::NO_IMAGE {
-                continue;
-            }
+            let picture: Option<ImageKey> = match self.page.node_props(node).iter().rev().find(|prop| prop.key == PropKey::Source).map(|prop| prop.value) {
+                Some(Value::VImage(picture)) if picture != crate::page::NO_IMAGE => Some(picture),
+                _ => None,
+            };
             let (first_when, whens) = self.page.nodes[node].whens;
             let when_props = self.page.whens[first_when as usize..(first_when + whens) as usize].iter().flat_map(|when| &self.page.props[when.props.0 as usize..(when.props.0 + when.props.1) as usize]);
+            // Each word with whether its value is a number: an anim's is.
             let prop_words = self.page.node_props(node).iter().chain(when_props).filter_map(|prop| match prop.key {
-                PropKey::Other(word) => Some(word),
+                PropKey::Other(word) => Some((word, matches!(prop.value, Value::VNum(_)))),
                 _ => None,
             });
-            let anim_words = self.page.anims.iter().filter(|track| track.node == node).map(|track| track.channel);
-            let words: Vec<StrId> = prop_words.chain(anim_words).collect();
-            for word in words {
-                let lane: &str = self.page.str(word);
-                let Some((part, _)) = crate::outlines::motion::PartWord::of_lane(lane) else { continue };
-                if self.named_parts.iter().any(|named| named.picture == picture && named.part == part) {
-                    continue;
-                }
+            let anim_words = self.page.anims.iter().filter(|track| track.node == node).map(|track| (track.channel, true));
+            let words: Vec<(StrId, bool)> = prop_words.chain(anim_words).collect();
+            for (word, is_number) in words {
+                let lane: String = self.page.str(word).to_string();
+                let Some((part, part_word)) = crate::outlines::motion::PartWord::of_lane(&lane) else { continue };
                 // The line that wrote the word: the Image's own when it
                 // has the word, else the first that has it (a `when`, an
                 // anim).
                 let own_line: u32 = self.page.nodes[node].line;
-                let wrote = |on_own_line: bool| written.iter().find(move |(written, line, _)| written == lane && (!on_own_line || *line == own_line));
+                let wrote = |on_own_line: bool| written.iter().find(|(written, line, _)| *written == lane && (!on_own_line || *line == own_line));
                 let (line, file): (u32, String) = wrote(true).or_else(|| wrote(false)).map_or((own_line, String::new()), |(_, line, file)| (*line, file.clone()));
-                self.named_parts.push(NamedPart { picture, part: part.to_string(), line, file });
+                if !is_number {
+                    let takes: &str = match part_word {
+                        crate::outlines::motion::PartWord::Opacity => "0 (not seen) to 1",
+                        crate::outlines::motion::PartWord::Rotate => "degrees",
+                        crate::outlines::motion::PartWord::Scale | crate::outlines::motion::PartWord::ScaleX | crate::outlines::motion::PartWord::ScaleY => "1 is the part's own size",
+                        crate::outlines::motion::PartWord::TranslateX | crate::outlines::motion::PartWord::TranslateY => "in the SVG's own units",
+                    };
+                    let shown: String = crate::outlines::motion::part_lane_as_written(&lane);
+                    self.diags.push(Diagnostic { file, ..Diagnostic::error("G4007", line, format!("`{shown}` takes a number: {takes}")) });
+                    continue;
+                }
+                let Some(picture) = picture else { continue };
+                if !self.named_parts.iter().any(|named| named.picture == picture && named.part == part) {
+                    self.named_parts.push(NamedPart { picture, part: part.to_string(), line, file });
+                }
             }
         }
     }
 
+    /// Refuses each `unused_keys_to=` that names no List or Tree of the
+    /// page (G2039).
     fn check_unused_keys_names(&mut self) {
         for (name, line, origin) in std::mem::take(&mut self.unused_keys_names) {
             self.origin = origin;

@@ -15,6 +15,7 @@ What changed in Storvald for the people who use it, newest first.
 - **Your page moves the parts of an SVG.** Each element with an `id` is a part:
   `part.core.opacity=0.5` on the `Image`, `spark.part.rays.rotate` in an anim.
   The words are `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x` and `translate.y`.
+  An `id` such as `left-eye` goes in quotes: `part."left-eye".opacity=0.5`.
   The build warns of an `id` the file does not have.
 - **An SVG's `aria-label`** is what a screen reader says for the `Image` that shows it,
   unless the `Image` has an `accessibility_name=` of its own.

@@ -4847,8 +4847,9 @@ anim appear duration_each=0.2 {                  // each: who / when / what
     `opacity` leaves its move to the file.
   - The same words go on the Image's line (`part.core.opacity=0.5`) and
     in a `when`.
-  - The build warns of an `id` the file does not have (G4008). An `id`
-    a page can write is made of letters, digits and `_`.
+  - An `id` that is no plain word goes in quotes, as the SVG writes it:
+    `spark.part."left-eye".rotate`, `part."Vector 1".opacity=0.5`.
+  - The build warns of an `id` the file does not have (G4008).
   - Not played, or stopped with `restore`, the picture shows at rest: as
     the SVG draws with no animation.
   - Another `source=` on the Image while it plays starts that picture

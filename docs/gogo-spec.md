@@ -182,6 +182,10 @@ identifier — an anim track target or a dotted `when` key. A dot after
 whitespace is style application (`Button b .ToolButton`); `position .x` with a
 space therefore fails loudly (on a node line as "unknown style `.x`", G5002).
 
+**After `part.` a path may hold a quoted `id`**:
+`spark.part."left-eye".rotate` is one identifier too, the element's `id`
+kept as the SVG writes it (see Animations).
+
 **`->` is the transition arrow** (`transition base -> expanded`): a dedicated
 token. `-` is never part of an identifier (identifiers are snake_case, D137) —
 outside `->` and a negative number literal it is a lex error, which keeps the
@@ -1617,8 +1621,14 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`,
   `translate.y`. Dotted words, as every path of gogo: an Image takes no
   block for its parts, so a part is found by reading one line.
-  - Only an Image takes the word, and only these words follow the id
-    (G4007). A part's color and shape stay the file's.
+  - Only an Image takes the word, only these words follow the id, and
+    each takes a number (G4007). A part's color and shape stay the
+    file's.
+  - The id is the SVG's, as it writes it. One that is a plain word
+    stands bare, the defined short form; any other goes in quotes:
+    `part."left-eye".opacity=0.5`, `spark.part."Vector 1".rotate`. The
+    quotes take no escapes and close on their line. `part."core"` and
+    `part.core` are one word.
   - A part turns and grows about its own middle, or about the point its
     `transform-origin` writes in the SVG.
   - The page's value takes the place of what the file's own animation

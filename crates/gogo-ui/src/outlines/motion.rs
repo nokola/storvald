@@ -164,6 +164,23 @@ impl PartWord {
     }
 }
 
+/// A part's `id` as a `.gogo` file writes it after `part.`: bare when
+/// it is a plain word, in quotes when it is not (`"left-eye"`).
+pub fn part_id_as_written(id: &str) -> String {
+    let is_plain_word: bool = id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if is_plain_word { id.to_string() } else { format!("\"{id}\"") }
+}
+
+/// A part's lane (`part.<id>.<word>`) as a `.gogo` file writes it: its
+/// id in quotes when it is no plain word. A text that is no such lane
+/// comes back as it is.
+pub fn part_lane_as_written(lane: &str) -> String {
+    match PartWord::of_lane(lane) {
+        Some((id, word)) => format!("part.{}.{}", part_id_as_written(id), PartWord::WORDS.iter().find(|(_, of)| *of == word).map_or("", |(written, _)| written)),
+        None => lane.to_string(),
+    }
+}
+
 /// What a page gives one word of one part of a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartGiven<'a> {

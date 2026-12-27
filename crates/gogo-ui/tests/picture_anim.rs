@@ -319,3 +319,60 @@ fn the_parts_a_page_names_are_listed_for_the_build() {
     assert!(gogo_ui::compile::no_such_part("spark.svg", "ray", Some(&[])).is_some_and(|why| why.contains("no element of the file has an `id`")));
     assert!(gogo_ui::compile::no_such_part("photo.png", "ray", None).is_some_and(|why| why.contains("is no SVG")));
 }
+
+/// An `id` that is no plain word of gogo goes in quotes after `part.`,
+/// as the SVG writes it: on the Image's line, in a `when` and in an
+/// anim. The same id with no quotes is one error that shows the quotes.
+///
+/// Red when an id with `-`, a digit first, a space or a letter outside
+/// ASCII cannot be named, when the quoted and the bare spelling of a
+/// plain id are two words, or when a bare `part.left-eye` gives errors
+/// that do not say what to write.
+#[test]
+fn an_id_that_is_no_plain_word_goes_in_quotes() {
+    let mut fx = Fx::new("anim think {\n spark.part.\"left-eye\".rotate from=0, to=90, duration=1\n and spark.part.\"core\".scale to=2, duration=1\n}\nView v { Panel box { Image spark 40x40, source=\"res://spark.svg\", part.\"1st\".opacity=0.5, part.\"Vector 1\".translate.x=4, part.\"été\".scale.y=2, part.core.scale=1 } }");
+    assert_eq!(
+        part_words(&mut fx),
+        [("part.1st.opacity".to_string(), 0.5), ("part.Vector 1.translate.x".to_string(), 4.0), ("part.core.scale".to_string(), 1.0), ("part.été.scale.y".to_string(), 2.0)],
+        "the id as the SVG writes it, with no quotes in the word"
+    );
+    fx.play();
+    fx.frame(1.0);
+    let moved: Vec<(String, f32)> = part_words(&mut fx);
+    assert!(moved.contains(&("part.left-eye.rotate".to_string(), 90.0)) && moved.contains(&("part.core.scale".to_string(), 2.0)), "`part.\"core\"` and `part.core` are one word: {moved:?}");
+    let in_when = compile("View v {\n Button b {\n  when held icon.part.\"left-eye\".opacity=0.2\n  Image icon 40x40, source=\"res://icon.svg\"\n }\n}", &|_| None);
+    assert!(!gogo_ui::has_errors(&in_when.diags), "{:#?}", in_when.diags);
+    assert_eq!(in_when.named_parts.iter().map(|named| named.part.as_str()).collect::<Vec<&str>>(), ["left-eye"]);
+    assert_eq!(gogo_ui::compile::no_such_part("icon.svg", "left-eye", Some(&["right-eye".to_string(), "nose".to_string()])).as_deref(), Some("`part.\"left-eye\"`: `icon.svg` has no element with `id=\"left-eye\"`, so the page places nothing here — its parts are `\"right-eye\"`, `nose`"));
+
+    // With no quotes: one error, which shows them.
+    for (bare, quoted) in [("left-eye", "part.\"left-eye\""), ("1st", "part.\"1st\""), ("été", "part.\"été\""), ("a-b-c", "part.\"a-b-c\"")] {
+        for src in [format!("View v {{ Image spark 40x40, source=\"res://spark.svg\", part.{bare}.opacity=0.5 }}"), format!("anim a {{\n spark.part.{bare}.opacity to=0, duration=1\n}}\nView v {{ Image spark 40x40, source=\"res://spark.svg\" }}")] {
+            let c = compile(&src, &|_| None);
+            let errors: Vec<(&str, &str)> = c.diags.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect();
+            assert!(errors.len() == 1 && errors[0].0 == "G4007" && errors[0].1.contains(quoted), "{src}: {errors:#?}");
+        }
+    }
+    assert_eq!(codes("View v { Image spark 40x40, source=\"res://spark.svg\", part.\"\".opacity=0.5 }"), ["G4007"], "no id between the quotes");
+    assert!(codes("View v { Image spark 40x40, source=\"res://spark.svg\", part.\"left-eye.opacity=0.5 }").contains(&"G4007".to_string()), "quotes that do not close");
+}
+
+/// A part's word takes a number. A text, a color, a word or `true` is
+/// refused with G4007, on the Image's line and in a `when`, at the line
+/// that writes it.
+///
+/// Red when such a value builds: the part would stay as its file draws
+/// it, with no message.
+#[test]
+fn a_parts_word_takes_a_number() {
+    for value in ["\"half\"", "#FF0000", "fill", "true"] {
+        let c = compile(&format!("View v {{\n Image spark 40x40, source=\"res://spark.svg\", part.core.opacity={value}\n}}"), &|_| None);
+        let errors: Vec<(&str, u32, &str)> = c.diags.iter().map(|d| (d.code.as_str(), d.line, d.message.as_str())).collect();
+        assert_eq!(errors, [("G4007", 2, "`part.core.opacity` takes a number: 0 (not seen) to 1")], "{value}");
+    }
+    let in_when = compile("View v {\n Button b {\n  when held icon.part.\"left-eye\".rotate=\"a bit\"\n  Image icon 40x40, source=\"res://icon.svg\"\n }\n}", &|_| None);
+    let errors: Vec<(&str, u32, &str)> = in_when.diags.iter().map(|d| (d.code.as_str(), d.line, d.message.as_str())).collect();
+    assert_eq!(errors, [("G4007", 3, "`part.\"left-eye\".rotate` takes a number: degrees")]);
+    assert!(in_when.named_parts.is_empty(), "a word that is refused names no part for the build");
+    assert_eq!(codes("View v { Image spark 40x40, part.core.scale=0.5 }"), Vec::<String>::new(), "a number, on an Image with no picture written");
+}

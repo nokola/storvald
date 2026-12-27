@@ -167,6 +167,18 @@ fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// Whether `c` is read as a letter of a part's `id` written without
+/// quotes, to say that the id wants them (`Lexer::unquoted_part_id`):
+/// what SVG editors write in an id and gogo does not take in a word.
+fn is_in_unquoted_id(c: char) -> bool {
+    is_ident_char(c) || c == '-' || !c.is_ascii() && c.is_alphanumeric()
+}
+
+/// How many bytes the word at the end of `text` is long.
+fn word_len_after(text: &str) -> usize {
+    text.bytes().rev().take_while(|b| IS_WORD_BYTE[*b as usize]).count()
+}
+
 /// `is_ident_char` for each byte, so a word's end is found with one read
 /// a byte. Needed because the test on its own costs a chain of compares
 /// a byte, and words are most of a `.gogo` file.
@@ -346,18 +358,38 @@ impl<'a> Lexer<'a> {
     /// group — the property list of a `transition` target
     /// (`commandBar.{margin, opacity}`), kept in the word as
     /// `commandBar.{margin,opacity}` for the compiler to split.
+    ///
+    /// After `part` comes the `id` of an element of an SVG
+    /// (`part.rays.rotate`), which need not be a word of gogo: one that
+    /// is not goes in quotes (`part."left-eye".rotate`), and is kept in
+    /// the word without them (`part.left-eye.rotate`).
     fn dotted_word(&mut self) -> String {
         let mut word = self.word();
         loop {
             let c = self.peek();
+            let is_part_id_next: bool = c == '.' && (word == "part" || word.ends_with(".part"));
             if c == ':' && self.peek_at(1) == ':' && is_ident_start(self.peek_at(2)) {
                 self.pos += 2;
                 word.push_str("::");
                 word.push_str(&self.word());
+            } else if is_part_id_next && self.peek_at(1) == '"' {
+                self.pos += 2;
+                self.quoted_part_id(&mut word);
+            } else if is_part_id_next && is_in_unquoted_id(self.peek_at(1)) && !is_ident_start(self.peek_at(1)) {
+                // `part.1st`: an id that starts as no word does.
+                self.pos += 1;
+                self.unquoted_part_id(word.len(), &mut word);
             } else if (c == '.' || c == ':') && is_ident_start(self.peek_at(1)) {
                 self.pos += 1;
+                let dot_at: usize = word.len();
                 word.push(c);
                 word.push_str(&self.word());
+                // `part.left-eye`: an id that goes on as no word does.
+                if is_part_id_next && (!self.peek().is_ascii() && self.peek().is_alphanumeric() || self.peek() == '-' && is_in_unquoted_id(self.peek_at(1))) {
+                    word.truncate(dot_at);
+                    self.pos -= word_len_after(&self.text[..self.pos]);
+                    self.unquoted_part_id(dot_at, &mut word);
+                }
             } else if c == '.' && self.peek_at(1) == '{' {
                 self.pos += 2;
                 word.push_str(".{");
@@ -368,6 +400,46 @@ impl<'a> Lexer<'a> {
             }
         }
         word
+    }
+
+    /// The `id` of a part in quotes, from after the opening `"` up to
+    /// and including the closing one: put after `word` as `.<id>`.
+    ///
+    /// The quotes hold the id as the SVG writes it, with no escapes, and
+    /// end on their line.
+    fn quoted_part_id(&mut self, word: &mut String) {
+        let start: usize = self.pos;
+        let rest: &str = &self.text[start..];
+        let line_ends: usize = rest.find('\n').unwrap_or(rest.len());
+        match rest[..line_ends].find('"') {
+            // No id: the word is `part.<word>`, which the compiler
+            // refuses with what a part's word is made of.
+            Some(0) => self.pos += 1,
+            Some(length) => {
+                word.push('.');
+                word.push_str(&rest[..length]);
+                self.pos += length + 1;
+            }
+            None => {
+                self.pos += line_ends;
+                self.error("G4007", "the quotes around a part's `id` close on its line: `part.\"left-eye\".opacity`".to_string());
+            }
+        }
+    }
+
+    /// An `id` of a part that is no word of gogo and has no quotes, from
+    /// its first letter on: an error that shows it in quotes, and the
+    /// id put after `word` as `.<id>`, so the line gives this one error.
+    fn unquoted_part_id(&mut self, word_ends: usize, word: &mut String) {
+        debug_assert_eq!(word_ends, word.len());
+        let start: usize = self.pos;
+        let rest: &str = &self.text[start..];
+        let length: usize = rest.char_indices().find(|(_, c)| !is_in_unquoted_id(*c)).map_or(rest.len(), |(at, _)| at);
+        let id: &str = &rest[..length];
+        word.push('.');
+        word.push_str(id);
+        self.pos += length;
+        self.error("G4007", format!("`part.{id}`: an `id` that is no plain word goes in quotes — write `part.\"{id}\"`"));
     }
 
     /// The inside of a `.{a, b}` group, up to and including its `}`: the

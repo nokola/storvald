@@ -7863,6 +7863,8 @@ View page {
 - **Your page wins.** Where the SVG's own animation moves the same
   part, your `rotate`, `scale` and `translate` take the place of that
   move.
+- **An `id` such as `left-eye`** goes in quotes:
+  `part."left-eye".opacity=0.5`.
 - **A misspelled `id` is a warning of the build** (G4008), which lists
   the ids the file has.
 

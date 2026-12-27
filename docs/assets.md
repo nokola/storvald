@@ -303,8 +303,8 @@ View page {
 - Where the file's own animation moves the part, the page's `rotate`,
   `scale` and `translate` take the place of that move, and the page's
   `opacity` of that fade.
-- An `id` a page can write is made of letters, digits and `_`. Rename
-  an `id` such as `left-eye` in the SVG.
+- An `id` that is no plain word of gogo goes in quotes, as the SVG
+  writes it: `part."left-eye".opacity=0.5`, `part."Vector 1".rotate`.
 - The build warns of an `id` the file does not have (G4008).
 - An Image takes 64 such words at most, and parts sit up to 16 inside
   each other. Elements inside `<defs>`, a clip or a mask are no parts.

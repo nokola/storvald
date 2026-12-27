@@ -2034,6 +2034,11 @@ The message says which of these the line broke:
 - The word after the id is none of `opacity`, `rotate`, `scale`,
   `scale.x`, `scale.y`, `translate.x`, `translate.y`. A part's color
   and shape stay the file's.
+- The `id` is no plain word and has no quotes. One with `-` in it, a
+  digit first, a space or a letter such as `é` goes in quotes, as the
+  SVG writes it: `part."left-eye".opacity=0.5`.
+- The value is no number. `opacity` takes 0 to 1, `rotate` degrees,
+  `scale` 1 for the part's own size, `translate` the SVG's own units.
 
 Wrong:
 
