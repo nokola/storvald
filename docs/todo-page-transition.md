@@ -1884,6 +1884,16 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `pressed_item=last` still holds); the new word `right_left`.
     `blinds`, `louvers` and `tiles` in the tour then play Back from
     the other end, as the demo does.
+  - How to build it (Claude's plan, 2026-12-27; not started):
+    `PageTransition::order` and a new `PageSlotPlan::order`
+    (`None`: the block's) hold an order and whether it is reversed;
+    `Runtime::play_page_slot` and `play_page_strips` (runtime.rs,
+    the two calls of `order_page_items`) take the slot's, and turn
+    the sorted list round for a reversed one; `ItemOrder::RightLeft`
+    beside `BottomUp`; `compile_page_transition` and `slot_each`
+    (compile.rs) read `order=` as a word or as `reversed(<word>)`;
+    the built page's code writes both (`emit.rs`, the `Debug` of
+    `ItemOrder`); the words an editor offers (`completion/rows.rs`).
 
 - <span style='color:lightgreen'>DONE</span> **PT48: a pressed tile does not lean.**
   In the demo a tile leans away under the finger while it is held
@@ -2094,6 +2104,38 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     - The tour's lab look, the docs (spec, REFERENCE, cookbook,
       cards, changelog) and FanRust's files that say `bold` in Rust
       (`FontKey::styled`, seven calls) move with it.
+  - How to build it (Claude's plan, 2026-12-27, from reading the code;
+    not started):
+    - Where bold lives today: `PropKey::Bold` and `PropKey::Italic`;
+      `Runtime::styled_font` (runtime.rs) reads the node's two bools;
+      `Page::styled_font(font, is_bold, is_italic)` and
+      `Page::font_styles` (page.rs) hold, for each font key of the
+      page, the three styled keys made at build time
+      (`font_style::styled_key`: `#bold`, `#italic`, `#bold-italic`)
+      and the `#lines-…` keys; `Node::BOLD_ROOM` / `ITALIC_ROOM` and
+      `TextFormat::can_turn_bold` keep a box's room for a `when`;
+      gogo-text reads the suffix (`split_style`), `Face::bold_weight`
+      (`own_bold_weight`: a variable file's weight axis) and draws a
+      bold thicker where the file has none (`LetterStyle`).
+    - A family resolves to one of its files in gogo-ui, so the text
+      engine keeps working on file keys: `Page` gets the families
+      (name, rows of weight, italic, file key), and
+      `Page::styled_font(font, weight, is_italic)` picks the row,
+      then adds `#bold` when 600 or more is asked and the row is
+      under 600, and `#italic` when italic is asked and the row is
+      upright. Each row's file is a page font (`note_font`), with its
+      styled keys in `font_styles` as any file's.
+    - A variable file needs the weight itself in the key: a new
+      suffix `#w<number>` beside `#bold` (which stays 700), read by
+      gogo-text's `split_style` into the weight a layout asks
+      `fontique` for (`Face::weight_for`), held to the file's axis.
+      The keys are made at build time for the weights the page's
+      files write.
+    - `BOLD_ROOM` becomes the set of weights a box's `when`s can show
+      (a few bits or a short list on the node); the layout measures
+      the widest.
+    - `bold=` on a node, a `Run`, a style, `theme` and a `when`: a
+      new error with the fix, the code in `docs/gogo-errors.md`.
 
 - <span style='color:lightgreen'>DONE</span> **PT52: a faded `draw=gpu` Surface costs a texture, a pass and a picture though its code draws nothing.**
   `crates/gogo-wgpu/src/ui.rs`: `prepare_pages` makes the Surface's
