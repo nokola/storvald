@@ -1,11 +1,11 @@
-# `first_frame_of_controls_page` at commit 2f3474c3448415f87617f3ef9eb47848ad389a1f: instructions by function, 4141919 in all.
+# `first_frame_of_controls_page` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 4145043 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
 260451 <gogo_ui::runtime::Resolved>::override_of_by_id
 226400 <gogo_ui::runtime::Resolved>::prop_as_written
-151700 parley::shape::shape_text::<()>
-134446 __memcpy_avx_unaligned_erms
+154638 parley::shape::shape_text::<()>
+133702 __memcpy_avx_unaligned_erms
 120346 parley_engine::analysis::analyze_text
 89758 gogo_ui::draw::walk'2
 71340 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -39,14 +39,14 @@
 21183 <gogo_ui::layout::Lay>::inner_inset
 20688 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 20554 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
-20542 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 20064 <gogo_ui::runtime::Resolved>::gone_by_id
+19984 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 19406 <parley::resolve::range::RangedStyleBuilder<()>>::finish
+19096 core::str::converts::from_utf8
 18800 <fontique::charmap::Charmap>::map::<char>
 18228 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 17909 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 17852 <gogo_ui::layout::Lay>::content_min'2
-17608 core::str::converts::from_utf8
 17595 gogo_ui::runtime::declared_value
 16668 harfrust::normalize::normalize
 16094 <gogo_ui::layout::Lay>::text_extent

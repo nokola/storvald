@@ -1,6 +1,6 @@
-# `field_letter_typed` at commit 2f3474c3448415f87617f3ef9eb47848ad389a1f: instructions by function, 7238787 in all.
+# `field_letter_typed` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 7256023 in all.
 # A function's own code only: what it calls is counted at the called function.
-631442 parley::shape::shape_text::<()>
+648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
 383850 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 319964 harfrust::ot::lookup::walk_sharing_second_glyph
@@ -35,7 +35,7 @@
 50448 <harfrust::shaper_font::ShaperFont>::default_nominal_glyph
 46926 <parley_engine::shape::atom::ShapedSlice>::text_byte_range
 43380 <parley::layout::data::LayoutData<()>>::process_shaped_run
-39550 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+39172 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 37238 harfrust::ot::layout::apply_layout_table::<harfrust::ot::GsubTable>
 34902 <fontique::family_name::NameKey>::from_str
 32234 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
@@ -49,8 +49,8 @@
 14714 <harfrust::buffer::GlyphInfo>::init_unicode_props
 13202 <harfrust::buffer::Buffer>::sync
 13146 <parley::resolve::range::RangedStyleBuilder<()>>::finish
+12936 core::str::converts::from_utf8
 12348 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
-11928 core::str::converts::from_utf8
 10332 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
 9760 harfrust::ot::lookup::walk_single
 9582 harfrust::shape::zero_mark_widths_by_gdef

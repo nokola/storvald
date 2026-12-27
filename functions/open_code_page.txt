@@ -1,12 +1,12 @@
-# `open_code_page` at commit 2f3474c3448415f87617f3ef9eb47848ad389a1f: instructions by function, 125611513 in all.
+# `open_code_page` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 125536881 in all.
 # A function's own code only: what it calls is counted at the called function.
 52472831 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#1}>
 21122048 <gogo_ui::blocks::Blocks>::push_run
 15001510 gogo_ui::document::read_start_of_code_line::{closure#1}
-14172671 __memcmp_avx2_movbe
-5562830 __memcpy_avx_unaligned_erms
+14095402 __memcmp_avx2_movbe
+5562764 __memcpy_avx_unaligned_erms
 4622470 <gogo_ui::document::DocumentView>::guess_width
-3240434 core::slice::memchr::memchr_aligned
+3240460 core::slice::memchr::memchr_aligned
 1861968 gogo_ui::document::read_start_of_code_line
 1232960 <gogo_ui::document::DocumentView>::lay_out
 1198507 gogo_ui::document::read_code
@@ -14,15 +14,15 @@
 620897 <gogo_ui::document::DocumentView>::end_read
 365118 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 231602 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-222870 __memset_avx2_unaligned_erms
+222877 __memset_avx2_unaligned_erms
 219650 <gogo_ui::blocks::Blocks>::push_words
 143664 <gogo_ui::rich::RichText>::format_id
 134199 <harfrust::ot::lookup::gpos::PairPos1>::from_parts
 106743 gogo_text::parley_parts::rich_keys
-105606 core::str::converts::from_utf8
+105702 core::str::converts::from_utf8
 100390 _int_malloc
 100119 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
-87583 parley::shape::shape_text::<()>
+89908 parley::shape::shape_text::<()>
 86539 parley_engine::analysis::analyze_text
 76712 <gogo_ui::rich::RichText>::push_run
 62256 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
@@ -49,8 +49,8 @@
 19746 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 18530 <harfrust::ot::lookup::coverage::Coverage>::digest
 18284 <harfrust::ot::lookup::gsub::LigatureSubst1>::from_sets
+17748 parley::shape::shape_text::<u16>
 17696 gogo_ui::font_style::split_style
-17449 parley::shape::shape_text::<u16>
 15792 <fontique::charmap::Charmap>::map::<char>
 12785 <core::iter::adapters::flatten::FlatMap<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<parley::layout::data::LineItemData>>, <parley::layout::line::Line<()>>::runs::{closure#0}>, alloc::vec::Vec<f32>, <gogo_text::TextEngine>::fixed_pitch::{closure#0}::{closure#0}> as core::iter::traits::iterator::Iterator>::next
 12480 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
@@ -90,7 +90,7 @@
 5088 <alloc::raw_vec::RawVec<(u32, u32)>>::grow_one
 5018 <gogo_text::TextEngine>::measured_keyed
 5015 _int_free_chunk
-5008 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+4972 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 4840 <gogo_ui::page::Page>::prop_by_id
 4320 <fontique::collection::query::Query>::matches_with::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}>
 4155 <fontique::family_name::NameKey>::from_str
@@ -129,8 +129,8 @@
 1543 <parley::layout::data::LayoutData<u16>>::process_shaped_run
 1508 parley::layout::style_metrics::resolve_style_metrics::<u16>
 1495 <gogo_text::parley_parts::ParleyParts>::places
-1470 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 1463 harfrust::shape::zero_mark_widths_by_gdef
+1456 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 1449 __rustc::__rust_alloc
 1385 <gogo_ui::runtime::Runtime>::new
 1344 <icu_properties::enum_values::GeneralCategory as core::convert::TryFrom<u8>>::try_from

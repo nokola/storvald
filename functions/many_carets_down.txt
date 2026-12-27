@@ -1,6 +1,6 @@
-# `many_carets_down` at commit 2f3474c3448415f87617f3ef9eb47848ad389a1f: instructions by function, 3364890283 in all.
+# `many_carets_down` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 3373695360 in all.
 # A function's own code only: what it calls is counted at the called function.
-324026081 parley::shape::shape_text::<()>
+332829274 parley::shape::shape_text::<()>
 268018976 parley_engine::analysis::analyze_text
 205145937 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 162460427 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
@@ -24,7 +24,7 @@
 47345310 <gogo_ui::document::edit::DocumentRows>::read_line
 44907351 __memset_avx2_unaligned_erms
 40616642 <parley::layout::run::Run<u16>>::line_slice
-40108050 __memcpy_avx_unaligned_erms
+40105926 __memcpy_avx_unaligned_erms
 35272347 <harfrust::buffer::Buffer>::push
 28921404 <parley::layout::line::GlyphRunIter<u16> as core::iter::traits::iterator::Iterator>::next
 28859193 <parley_engine::shape::cluster::CharCluster>::calculate_coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
@@ -38,7 +38,7 @@
 19274706 <parley::layout::data::LayoutData<()>>::process_shaped_run
 19021072 <harfrust::buffer::Buffer>::set_glyph_flags
 17676750 <gogo_ui::document::edit::DocumentRows>::nearest
-15028373 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+15025970 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 11309756 <gogo_ui::document::DocumentView>::show_carets
 10759879 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
 8582645 <gogo_text::parley_parts::ParleyParts>::is_settled
@@ -77,10 +77,10 @@
 110708 unlink_chunk.isra.0
 89345 <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
 83571 <parley::resolve::range::RangedStyleBuilder<()>>::finish
+82236 core::str::converts::from_utf8
 78498 <smallvec::SmallVec<[fontique::collection::query::QueryFont; 1]> as core::iter::traits::collect::Extend<fontique::collection::query::QueryFont>>::extend::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<fontique::font::FontInfo>>, fontique::matching::match_fonts::{closure#1}>, fontique::collection::query::load_bucket::{closure#0}>>
 76629 <harfrust::buffer::Buffer>::sync
 75856 _int_free_maybe_trim
-75828 core::str::converts::from_utf8
 75596 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::realloc
 70512 <alloc::raw_vec::RawVec<(u64, usize)>>::grow_one
 65682 <parley_engine::shape::shaped_text::FontMetrics>::from_harfrust_font
@@ -112,7 +112,7 @@
 29637 <fontique::collection::query::Query>::set_fallbacks::<fontique::fallback::FallbackKey>
 29637 <harfrust::language::Language as core::str::traits::FromStr>::from_str
 29370 core::unicode::unicode_data::conversions::to_lower
-28885 __memcmp_avx2_movbe
+28888 __memcmp_avx2_movbe
 28569 <harfrust::shaper_font::ShaperFont>::new
 27501 <parley_engine::shape::reshape::Reshaper as core::default::Default>::default
 27234 <str>::trim_matches::<<char>::is_whitespace>

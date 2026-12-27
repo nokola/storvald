@@ -1,14 +1,14 @@
-# `long_line_letter_typed` at commit 2f3474c3448415f87617f3ef9eb47848ad389a1f: instructions by function, 198040551 in all.
+# `long_line_letter_typed` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 198135073 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
 29355219 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-8448694 __memcpy_avx_unaligned_erms
+8448706 __memcpy_avx_unaligned_erms
 6390896 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
-2431074 parley::shape::shape_text::<()>
+2497064 parley::shape::shape_text::<()>
 2298495 <icu_segmenter::rule_segmenter_v1::RuleBreakIterator<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 1906508 core::slice::memchr::memchr_aligned
 1885164 gogo_ui::document::pieces::piece_end
@@ -16,14 +16,14 @@
 1656180 parley_engine::shape::shaped_text::push_glyph_buffer
 1629561 <icu_segmenter::line::v1::LineBreakIteratorV1<icu_segmenter::scaffold::Utf8> as core::iter::traits::iterator::Iterator>::next
 1532652 harfrust::ot::lookup::walk_sharing_second_glyph
+1440979 parley::shape::shape_text::<u16>
 1422591 harfrust::ot::layout::apply_forward
-1412478 parley::shape::shape_text::<u16>
 1215954 <parley_engine::shape::atom::Graphemes as core::iter::traits::iterator::Iterator>::next
 1128684 <parley_engine::shape::shaped_text::ShapedText>::push_run
 1120551 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 1116000 <parley_engine::shape::cluster::Mapper>::coverage::<<parley::shape::FontSelector<u16> as parley_engine::shape::shaper::FontSelector>::select_font::{closure#1}::{closure#0}>
 1070338 <parley::layout::line_break::BreakLines<()>>::break_next
-996381 core::str::converts::from_utf8
+996429 core::str::converts::from_utf8
 995644 core::slice::memchr::memrchr_aligned
 984014 <parley::layout::run::Clusters<u16> as core::iter::traits::iterator::Iterator>::next
 890928 <gogo_text::TextEngine>::caret_places
@@ -56,11 +56,11 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124083 __memcmp_avx2_movbe
+124086 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
-112482 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+112464 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
-98233 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
+98219 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 96684 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 95381 <gogo_text::parley_parts::ParleyParts>::build_rich
 84000 <harfrust::buffer::GlyphInfo>::init_unicode_props
