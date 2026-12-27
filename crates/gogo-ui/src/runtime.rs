@@ -12466,15 +12466,15 @@ impl Resolved {
         self.font_size(page, node).unwrap_or_else(|| self.zoomed(node, crate::layout::DEFAULT_FONT_SIZE))
     }
 
-    /// A Label's `letter_spacing=`, in epx as it is drawn (a Zoom's
-    /// scale is in it). `None`: none written, or zero.
+    /// A Label's `letter_spacing=`, in epx as it is drawn: `length`
+    /// has a Zoom's scale in it. `None`: none written, or zero.
     ///
     /// One read for a Label alone: no other kind takes the word.
     pub(crate) fn letter_spacing(&self, page: &Page, node: NodeId) -> Option<Epx> {
         if page.nodes[node].kind != Kind::Label {
             return None;
         }
-        self.length(page, node, PropKey::LetterSpacing).filter(|spacing| *spacing != Epx::ZERO).map(|spacing| self.zoomed(node, spacing))
+        self.length(page, node, PropKey::LetterSpacing).filter(|spacing| *spacing != Epx::ZERO)
     }
 
     /// `font_color=`: own, inherited, or the kind default.

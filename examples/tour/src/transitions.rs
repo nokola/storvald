@@ -855,6 +855,28 @@ mod tests {
         assert!(!is_cut(&lists[0]));
     }
 
+    /// A page in a box turns with the box: each list of a page in the
+    /// stage reaches the renderer inside the turn of the stage's frame,
+    /// the one the lab's own page draws that frame under.
+    ///
+    /// Red when a child page takes its box's place and fade only: the
+    /// frame turns and the page in it stays upright.
+    #[test]
+    fn a_page_in_a_box_that_turns_is_turned_with_it() {
+        let mut program: Program<AppState> = lab_on_people();
+        let is_a_turn = |draw: &Draw| -> bool { matches!(draw, Draw::RotatePush { .. }) };
+        assert!(!program.lists_for_renderer().iter().flatten().any(is_a_turn), "at rest nothing turns");
+        assert!(program.with_page::<TransitionsPage>(|_, host| host.ui.runtime.set_prop(NAMES.stage_frame, prop::ROTATE, 20.0)));
+        frame(&mut program, 0.016);
+        let lists: Vec<Vec<Draw>> = program.lists_for_renderer();
+        let frames_turn: Draw = lists[0].iter().copied().find(is_a_turn).expect("the lab's page turns the stage's frame");
+        let in_stage: Vec<&Vec<Draw>> = lists.iter().skip(1).filter(|list| list.iter().any(|draw| matches!(draw, Draw::Text { .. }))).collect();
+        assert!(!in_stage.is_empty(), "the people page is drawn: {} lists", lists.len());
+        for list in in_stage {
+            assert_eq!((list.first(), list.last()), (Some(&frames_turn), Some(&Draw::RotatePop)), "a list of the page in the stage is inside the frame's turn");
+        }
+    }
+
     /// `continuum`: the picture of the row that was pressed stays lit
     /// while the other rows turn away. Then it flies to the big picture
     /// of the page that opens, which carries the same `page_shared_as=`
@@ -1159,6 +1181,39 @@ mod tests {
         let_the_turn_end(&mut program);
         gpu.draw_program(&mut program).expect("the page is drawn");
         assert_eq!(strips_of::<SettingsPage>(&mut program), 0, "in place, the page is drawn as it is");
+    }
+
+    /// A page in a box is in the strips of the page around it: when the
+    /// lab's own page leaves by `blinds`, the tiles of the page its
+    /// stage shows are in the lab page's picture. In the first instant
+    /// the strips have not turned, and a tile looks as it did.
+    ///
+    /// Red when the picture is of the lab's own boxes alone: the stage
+    /// is empty in the strips.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_page_in_a_box_is_in_the_strips_of_the_page_around_it() {
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        let mut program: Program<AppState> = lab();
+        // The page that opens comes by `blinds` too: it waits its turn,
+        // and does not cover the strips of the page that leaves.
+        program.tap(NAMES.blinds, 1.0);
+        frame(&mut program, 0.016);
+        let whole = gpu.draw_program(&mut program).expect("the page is drawn");
+        let tile: RectEpx = { let ui: &PageUi = program.child_page_ui(NAMES.stage).expect("the stage shows a page"); let rect: RectEpx = ui.layout().expect("laid out").rect(lab_start_page::NAMES.messages); let corner: PointEpx = ui.to_window(PointEpx { x: rect.x, y: rect.y }); RectEpx { x: corner.x, y: corner.y, ..rect } };
+        assert!(program.with_page::<TransitionsPage>(|_, host| host.ui.set_page_transition(Block::Blinds)));
+        program.go(TurnedPage { color: Color::opaque(0x202020), name: "over" });
+        frame(&mut program, 0.001);
+        let cut = gpu.draw_program(&mut program).expect("the page is drawn");
+        assert_eq!(strips_of::<TransitionsPage>(&mut program), 8, "the lab's own page leaves as strips");
+        let (mut same, all): (usize, usize) = (0, (tile.w.0 as usize) * (tile.h.0 as usize));
+        for y in tile.y.0 as u32..(tile.y + tile.h).0 as u32 {
+            for x in tile.x.0 as u32..(tile.x + tile.w).0 as u32 {
+                same += usize::from(whole.at(x, y).iter().zip(cut.at(x, y)).all(|(before, after)| before.abs_diff(after) < 16));
+            }
+        }
+        assert!(whole.at(tile.x.0 as u32 + 4, tile.y.0 as u32 + 4)[2] > 150, "the tile is of the lab's blue: {:?}", whole.at(tile.x.0 as u32 + 4, tile.y.0 as u32 + 4));
+        assert!(same * 100 >= all * 97, "the tile of the page in the stage is in the strips, where it was: {same} of {all} pixels");
     }
 
     /// With "Shuffle effects" on, each page that opens comes by another

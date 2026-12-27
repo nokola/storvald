@@ -1212,6 +1212,7 @@ another kind G2002. The words:
 | `visibility=visible/space_only/gone` | The three-state triad (D133; the bool `visible=` is retired). `gone` hides and releases the space; `space_only` hides but keeps holding its layout slot — toggling it never moves a sibling (WPF Hidden). Hidden is hidden either way: hit-inert and unfocusable; `on:show`/`on:hide` track the pixels. `space_only` holds its slot under any parent. Code flips visible/gone with `Runtime::set_visible`. |
 | `reveal_y=0..1` / `reveal_x=0..1` | The node's LAYOUT SPACE as a fraction — the smooth-slide primitive. `0` conceals (the node earns no room on that axis and its own box shrinks toward the edge it is aligned to: the left or top edge with no alignment, the right with `halign=right`, the middle with `halign=center`. What is INSIDE the box is cut at the part that shows: its text and children draw there only and take no touch outside it. The content keeps its size and travels with the box — it is laid out from the corner where the shown part starts, so a sheet with `valign=bottom` slides out through the bottom), `1` grants it all. The factor applies to the extent the node would otherwise have — natural size when hugged, the **stretched extent when filled** (a `width=fill` label in a 100-wide column at `reveal_x=0.5` gets a 50-wide box; a label with no width word gets half of its own text's width). It's a float, so poses flip it, `transition` rules tween it, anims drive it — and the whole document reflows smoothly. A concealed node is still **alive** (anims run, conditions poll) — `visibility=gone` stays the instant switch and zeroes the space. Any parent: in a container the siblings close up as the box shrinks; under `Layers` the box shows its fraction from the edge its alignment names. The channel exists only where DECLARED: a `when`/anim driving `x.reveal_y` without `reveal_y=` on `x`'s line is a build error. See the COOKBOOK smooth-slide recipe. |
 | `font_size=N` | Font size (epx) of the node's own text and of the Labels inside it that write none of their own — see the font note below the table. |
+| `letter_spacing=N` | On a Label: room added after each letter, in epx. Under zero the letters stand nearer. Capitals in a small size read better with some (`letter_spacing=1.8` at `font_size=13`), a large thin title with a little less (`letter_spacing=-2`). A Label of Markdown or with `Run`s keeps the font's own. |
 | `font_color=#...` | Text color of the node's own text and of the Labels inside it that write none of their own — the text half of `background=` (what WPF calls `Foreground` and CSS calls `color`). Pairs with `font_size`. |
 | `bold=true` / `italic=true` | The node's own text in bold or in italic: a Label's, a Button's, an Input's, a Check's, a Radio's, a Toggle's. Not handed down: a Label inside a bold Button writes its own. A `Run` takes the two words for its words in a sentence (see Rich text). **Where the bold comes from**: a variable font file whose weight axis reaches bold has a bold of its own, and the text is laid out in those letters, which are wider. Any other font file is drawn bold: its regular letters, thicker, in the room the regular text takes. Italic is the same: the file's own from a slant or an italic axis, else the upright letters skewed. **A box a `when` turns bold keeps its room**: with `when selected bold=true` on a box or in its style, the box is as wide and as tall as its text in bold, picked or not, so picking a tab moves no tab. **Its words stay on their lines**: a wrapped text (`wrap=true`) of such a box ends each line where its bold text ends it, bold or not, so no word goes to the next line when the box turns bold; the regular lines end a little before the box's edge. **A `Run` keeps its words' room too**: with `when hovered bold=true` on a `Run`, each word of the link is followed by the room its bold letters would fill, so the words after the link stay where they are when it turns bold (a comma or a full stop against the link moves with it). With an italic `when` the room kept is the upright text's. A bold code writes (`rt.set_prop(node, prop::BOLD, true)`) keeps no room: the box grows, as it does when its text changes. |
 | `clip_text=end` / `clip_text=path` | A Label's text too long for its box is cut instead of running past it. `end` cuts it at the box's edge, or where its `padding_right=` starts. `path` keeps a file path's name and drops folders from its middle (`FanRust/…/ui/effect_select.gogo`); a file name too long on its own is cut at the edge, as `end` cuts. `none`, the default, is written only to turn a cut off in a `when`. **A cut Label asks for no width** (a caption in a tile is cut to the tile), **except in a `Row`**: there a cut Label with no width word (or `width=hug`) is as wide as its words while the Row has room, and the first to give way when the Row runs short, so a "Copy" button after a file's path stays in view (COOKBOOK, a file's path with a button). A Row that hugs in a Row gives way as far as its cut Labels can. A Button, a Check, a Radio and a Toggle take no `clip_text=` (G2002): give them a Label. |
@@ -1224,6 +1225,7 @@ another kind G2002. The words:
 | `touch_margin=7` / `touch_margin_left/top/right/bottom` | On a box that takes input: how far past its rectangle the box still takes the mouse and a finger (a hover, a press, a press's lift). What it draws, its size and its place in the layout do not change: two Buttons 14 apart with `touch_margin=7` leave no place between them that is neither's. A side's own word wins over `touch_margin=`. Where two margins hold one place the box whose rectangle is nearer takes it (as near as each other: the one drawn later). A margin never takes a place a control beside it draws on, and a control drawn over it takes what it draws on; it does take its place from what its box sits on (the List a row is in, a surface a Button floats over). A clipping parent cuts it where it cuts the picture. A `when` can write it (`when hovered touch_margin=20`), and code can (`prop::TOUCH_MARGIN`). 0 or more, and on a box that takes input alone (G0090). |
 | `mouse_buttons=any` | On a box with `on:pointer=` or `on:pointer_multi=`: a press of any mouse button reaches its code, and the sample's `buttons` says which are down (a painting that pans with the middle button). Unwritten, or `primary`: the primary button alone, as a control takes it; a press of another button lands nowhere, its moves and its lift included. Beside such a wire alone (G0088). A Surface that has the mouse (`capture_mouse=`) hears every button whatever this word says. |
 | `keyboard_target=off` | Takes a control out of keyboard focus (the WP app-bar pattern): Tab and the arrows skip it and it never shows a focus indicator. Code may write it (`set_prop_raw` with the word `off`) to take a control out of the Tab order without disabling it; `clear_prop` gives the file's word back. A control switched off while it has the focus keeps its place — Tab goes on from it — and answers no key. |
+| `press_tilt=true` | A box that takes a press leans away under the finger while it is held, about its middle, as a tile of Windows Phone does: pressed at its right edge, that edge goes back. It lies back flat in 0.18 s when the finger lifts. It plays by itself, moves nothing else, and stands still when anims are off. `tap_pulse=true` is the swing after a tap; a box may say both. |
 | `interactive=true/false` | THE input switch: `true` claims input for this control, `false` makes it hit-invisible (unlike `disabled`, no restyle). Per control — never the subtree. Interactive controls answer input by default, everything else is transparent; see Input. |
 | `overlay=true` | THE layout-negotiation switch (D139), completing the node-role trio: `interactive=` is a control's relationship to input routing, `overlay=` to layout negotiation, `visibility=` to rendering presence. It cuts exactly one thing — the box's upward size contribution: no ancestor hug/minimum (and no scroll range) counts it. Everything else is untouched: placement (signed margins may hang it past the parent), draw order (declaration order, as always), clipping (a `Scroll` viewport still cuts it — a box that must beat a scroller is a popup, a different concept), hit-testing (hit order is draw order, last declared wins), focus, event routing. For boxes that sit on a parent without sizing it: touch-slop surfaces, finger pucks, drag markers, badges. Free parents only — permanent law, not a v1 gap: a flowed child holds a SEAT it can't refuse, and `Column { Layers { content ... overlay } }` already spells that case. The overlay's own inside still checks: its children validate against ITS box; a nested overlay is exempt only at its own parent boundary. Refused: with `visibility=space_only` (a seat-holder is not an overlay — a hidden overlay is `gone`), and `fill` on an axis the parent hugs with no non-overlay child (nothing determines the size). |
 | `color` | The fill of nodes that OWN a plain color (`Rectangle`, `Circle`) — their fill *is* their color; it is also an `Arc`'s stroke and the filled part of a `Slider`'s track. On anything else it's an error that points to the right channel: text is `font_color=`, fill is `background=`, a `Gradient` paints its `stops=`, whole-control fade is `opacity=`. |
@@ -2866,8 +2868,7 @@ View main {
   slides in carries the Surface with it, and what clips the Surface cuts
   the drawing, with nothing done in the code. The code is handed the
   rectangle and the part that shows in device pixels, the pixels per
-  epx, the opacity (gogo cannot fade the drawing: the code applies it if
-  it wants) and the target's format (`SurfacePlace`). After the calls
+  epx and the target's format (`SurfacePlace`). After the calls
   gogo sets its own state again, so the code leaves the pass in any
   state.
 - **`depth=true`** on a `draw=gpu` Surface gives its draw calls a depth
@@ -2889,12 +2890,22 @@ View main {
   no smoothing of edges for the whole pass (MSAA): a world that needs
   them draws into a texture of its own and shows it with
   `draw=picture`.
-- **A `draw=gpu` Surface cannot be turned.** A viewport is an upright
-  rectangle. `rotate=` written on the Surface or on a node above it is a
-  build error (G7017); a turn that an anim or the code writes while the
-  program runs stops a debug build with the Surface's name. A phone the
-  user turns needs none of this: the window gets a new size and the
-  Surface a new rectangle.
+- **A `draw=gpu` Surface turns, fades and darkens as any box.**
+  `rotate=`, a 3D turn (`rotate.x`, `rotate.y`, a `page_transition`),
+  `opacity=` and `brightness=`, on the Surface or on a node above it:
+  the code draws as it does at rest, and gogo does the rest. A viewport
+  is an upright rectangle that shows the drawing at full strength, so
+  in such a frame the code's calls go into a texture of the Surface's
+  size first, and the pages' pass shows that texture as a picture. The
+  code is called the same way: its place is the texture's top left,
+  with the same formats. Cost: one more pass in each such frame, and
+  the texture while it lasts; a Surface at rest and solid has neither.
+  What the code writes as alpha is how see-through its picture is: code
+  that draws solid shapes with no blending writes alpha 1. A page
+  shown as strips of its picture (`each page_strip`) has the drawing in
+  that picture, as it is when the picture is made. A host with its own
+  frame loop calls `UiRenderer::render_surface_pictures` before its
+  pass (TurboDot does).
 - **Fingers.** A Surface takes fingers as any box does. With
   `interactive=true` and `on:pointer_multi=<name>` it takes every finger
   that lands on it, each with a press of its own from its landing to its
@@ -5270,12 +5281,18 @@ What `on:` takes:
   A step in a slot names no node and moves the whole page;
   `each page_item { … }` moves each box marked `page_item=true`, those
   on screen, in the block's `order=`, `stagger_by=` apart and never
-  later than `stagger_max_total=` (G4010, G4011). `rotate.y` and
+  later than `stagger_max_total=` (G4010, G4011).
+  `pressed_item=last` on the block's line holds the item the person
+  pressed back until every other one has started, in the two exit
+  slots. A step whose `offset=` is a calculation starts each item by
+  its own number, and `stagger_max_total=` caps how far apart those
+  starts are. `rotate.y` and
   `rotate.x` turn a node in 3D about its pivot, in an anim and in a
   slot; in a slot the hinge is the block's `pivot_page=` point of the
   page or its `pivot_item=` point of each item's own box when it has
   one, and one camera in front of the page's center sees every item,
-  `field_of_view=` degrees wide (57 when not written). `pivot_depth=`
+  `field_of_view=` degrees wide, measured on the page's longer side
+  (57 when not written). `pivot_depth=`
   puts the hinge behind the page, in widths of the page, and
   `back_side=hidden` draws no item the camera sees from behind.
   `translate.z` brings a node toward that camera, in epx: nearer is
@@ -6551,7 +6568,7 @@ glide freezes mid-flight until the next input.
 | `rt.surface_changed(&mut page, surface)` | Says what a `draw=commands` Surface shows is out of date: the next frame asks for its commands again. |
 | `page.surface_commands(node)` | A Surface's commands as written last. A renderer reads them where it meets `Draw::Surface { rect, surface, alpha }` in a draw list, and draws each moved by the rect's corner and faded by `alpha` (`Draw::posed`). `gogo-wgpu` does. |
 | `PictureSurface::find(&page, name)`, `CommandSurface::find`, `GpuSurface::find` | A Surface of a page compiled while the program runs, by its name and its `draw=`. A built page has its Surfaces in `NAMES`. |
-| `Draw::GpuSurface { rect, surface, alpha }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, pass\| ..)` calls the host once for each, with the viewport and the scissor set (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `opacity`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. |
+| `Draw::GpuSurface { rect, surface, alpha, brightness }` | The place of a `Surface draw=gpu` in a draw list. A renderer makes the program's own draw calls there. `gogo-wgpu`: `UiRenderer::render_with(&mut pass, &mut \|place, pass\| ..)` calls the host once for each, with the viewport and the scissor set (`SurfacePlace`: `rect_px`, `visible_px`, `epx`, `target_format`, `depth_format`, `has_depth`, `is_of(&page)`); plain `render` is for a host with no such Surface. A Surface that is turned, faded (`alpha`) or darkened (`brightness`) is shown by a texture the code draws into first: the host calls `UiRenderer::render_surface_pictures(&mut encoder, &mut \|place, pass\| ..)` after `prepare_pages` and before its pass. |
 | `rt.drop_mark(&page)` | The mark of a tab that is dragged, as one draw command, or `None`. A host draws it last, over the page and over the pages it shows in this page's boxes. TurboDot does. |
 | `input.cancel_drag(&mut rt)` | Puts back what a pointer drags: a tab, or the bar of a `Splitter`. A host asks it when Escape is pressed, before it goes back a page; it answers whether something was dragged. TurboDot does. |
 | `input.note_dock_use(&page, &mut rt, node)` | Says that the person uses the pane of a `Dock` that `node` is in. A host calls it when the press went to a page shown in a box of this one, and hands the page the events it returns: the Dock's `change` when another pane is in use now. TurboDot does. |

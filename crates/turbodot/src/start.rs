@@ -2917,6 +2917,15 @@ impl<A: App, H: Hooks<A>> Loop<A, H> {
         let submit_allocs_at: u64 = alloc_count::allocations();
         gfx.ready_depth(target_size);
         let mut encoder = gfx.core.device.create_command_encoder(&Default::default());
+        // A `draw=gpu` Surface that is turned, faded or darkened: its
+        // page draws it into the Surface's own texture, before the pass
+        // that shows the texture.
+        {
+            let program = &self.ui.program;
+            gfx.core.ui_renderer.render_surface_pictures(&mut encoder, &mut |place, pass| {
+                program.draw_gpu_surface(place, pass);
+            });
+        }
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {

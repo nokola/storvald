@@ -1801,8 +1801,9 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     32), and its steps move each strip, in the block's `order=` and
     `stagger_by=` apart (G4010). A slot takes one of the two. The
     picture is made once, when the slot starts, of the page as it is
-    at rest: nothing on the page changes in it while the slot plays,
-    and what a child page or a `Surface draw=gpu` draws is not in it.
+    at rest: nothing on the page changes in it while the slot plays.
+    A page in one of its boxes and what a `Surface draw=gpu` draws
+    are in it, as they are when it is made.
     A page that came in is drawn as it is once the slot ends. A strip
     turns about its own middle, or the block's `pivot_page=` or
     `pivot_item=` point; `as $strip` names it, as an item. With page
@@ -1817,6 +1818,9 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - Header words: `order=` (`file`, `top_down`, `bottom_up`,
     `left_right`, `diagonal`, `from_tap`, `random`), `stagger_by=`,
     `stagger_max_total=` (the longest the last item waits),
+    `pressed_item=last` (the item the person pressed leaves after
+    every other one, in the two exit slots; `in_order` without it: at
+    its place in the order),
     `pivot_page=` (the point of the page that `rotate.x` and `rotate.y`
     turn about; without it, each item's own pivot), `pivot_item=` (that
     point of each item's own box, whatever its `pivot=` says; a block
@@ -1826,8 +1830,13 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     drawn; `shown` without it: drawn as a mirror image),
     `every_other_item=mirrored`,
     `field_of_view=` (how wide the camera sees a box the block turns,
-    in degrees from 1 to 170; 57 without it), `duration_each=`,
-    `easing=`.
+    in degrees from 1 to 170, measured on the page's longer side; 57
+    without it), `duration_each=`, `easing=`.
+  - A step whose `offset=` is a calculation
+    (`offset=0.0006 * $item.distance_from_tap`) starts each item when
+    its number says, with no `stagger_by=`. `stagger_max_total=` holds
+    for it too: it caps how much later than the earliest item the last
+    one starts, and the items between keep their shares.
   - `every_other_item=mirrored`: of the items in the block's `order=`,
     the second, the fourth and so on play each slot as its mirror
     image left to right. Their `rotate.y`, `rotate` and `translate.x`
@@ -1864,8 +1873,10 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - `MotionSetting::AtSpeed(0.5)` on `MotionSettings::page_transitions`
     plays every slot at half the speed its file writes.
     `Runtime::set_page_transition_tuning` is for a tool's sliders: its
-    `stagger_scale` stretches `stagger_by=` and `stagger_max_total=`,
-    and its `field_of_view_deg` takes the place of `field_of_view=`.
+    `stagger_scale` stretches `stagger_by=`, `stagger_max_total=` and
+    how much later than the earliest item a calculated `offset=` starts
+    an item, and its `field_of_view_deg` takes the place of
+    `field_of_view=`.
   - `page_shared_as=<label>` on a box of two pages, and
     `each page_shared_item { fly duration=… }` in an enter slot: the
     box of the page that comes starts on the box of the page that
@@ -2304,8 +2315,10 @@ to the goals rather than to muscle memory from WPF or an engine (`Label`,
   content changed; `clip_contents=` cuts them at the edge) or `gpu` (the
   code makes its own GPU draw calls inside the pass that draws the
   pages, at the Surface's place in paint order, in a viewport on the
-  Surface's rectangle with the scissor on the part that shows; no
-  `rotate=` on it or above it, G7017; `depth=true` gives those calls a
+  Surface's rectangle with the scissor on the part that shows; turned,
+  faded or darkened, by itself or with a node above it, the code draws
+  into a texture of the Surface's size first and gogo shows that;
+  `depth=true` gives those calls a
   depth buffer, and one such Surface in a build gives every frame of the
   program one, so the word is written on the Surface's own line only,
   G7018). A leaf: no

@@ -2113,11 +2113,12 @@ The message says which of these the block broke:
 - A slot is written twice, or a line in the block is none of
   `forward_enter`, `forward_exit`, `back_exit`, `back_enter`.
 - A word after the name is none of `order=`, `stagger_by=`,
-  `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`,
+  `stagger_max_total=`, `pressed_item=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`,
   `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `easing=`,
   or its value is not one that word takes: `field_of_view=` takes
   degrees from 1 to 170, `pivot_depth=` a number from 0 to 10,
-  `back_side=` `hidden` or `shown`.
+  `back_side=` `hidden` or `shown`, `pressed_item=` `last` or
+  `in_order`.
 - Both `pivot_page=` and `pivot_item=` are written. The items turn
   about one point of the page, or each about a point of its own box.
 - `wait_for_completion=` is on an enter slot. Only a page that leaves
@@ -3073,34 +3074,6 @@ Fix:
 ```gogo
 View page {
     Surface board draw=commands, width=fill, height=fill
-}
-```
-
-## G7017 — a turn on a `draw=gpu` Surface
-
-The program's own draw calls for a `draw=gpu` Surface run in a viewport
-on the Surface's rectangle, and a viewport is an upright rectangle. With
-`rotate=` on the Surface, or on a node above it, everything around the
-drawing would turn and the drawing would not.
-
-Wrong:
-
-```gogo error=G7017
-View page {
-    Layers card rotate=8, width=fill, height=fill {
-        Surface model draw=gpu, width=fill, height=fill
-    }
-}
-```
-
-Fix: turn what you draw in your own code, or draw into a texture of your
-own and show it in a `draw=picture` Surface, which gogo turns.
-
-```gogo
-View page {
-    Layers card rotate=8, width=fill, height=fill {
-        Surface model draw=picture, width=fill, height=fill
-    }
 }
 ```
 

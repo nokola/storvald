@@ -2442,13 +2442,15 @@ mod tests {
 
     /// Frames until no page is on its way in or out.
     fn let_the_slides_end(program: &mut Program<AppState>) {
-        for _ in 0..60 {
+        // The shop and the world come by a transition of the lab's file,
+        // which takes longer than a slide.
+        for _ in 0..180 {
             frame(program, 0.016);
             if !program.is_page_arriving_or_leaving() {
                 return;
             }
         }
-        panic!("a page is still on its way after a second");
+        panic!("a page is still on its way after three seconds");
     }
 
     /// The tour's program after its first frame, with no language picked.
@@ -4523,6 +4525,67 @@ mod tests {
         let_the_slides_end(&mut program);
         let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
         assert_eq!(picture.at(20, (SIZE_EPX.h / 2.0).0 as u32), TRIANGLE, "the world, under the page's nodes");
+    }
+
+    /// A `draw=gpu` Surface moves with its page. The shop's model turns
+    /// with the page that comes in by `turnstile`: on the way its lower
+    /// edge slopes, as the page's does. The world is in the strips of
+    /// the page that comes in by `blinds`: on the way it shows across a
+    /// part of the page's width. At rest each fills its Surface.
+    ///
+    /// Red when the code's drawing stays upright in its place at rest
+    /// while the page turns, and when a page's strips leave it out.
+    #[test]
+    #[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+    fn a_gpu_surface_turns_with_its_page_and_is_in_its_strips() {
+        const TRIANGLE: [u8; 4] = [204, 102, 51, 255];
+        let gpu: turbodot::Gpu = turbodot::Gpu::new().expect("this test needs a GPU adapter");
+        // How many pixels of the row `y`, and of the column `x`, show
+        // the code's color.
+        let across = |picture: &turbodot::Picture, y: u32| -> u32 { (0..picture.width).filter(|x| picture.at(*x, y) == TRIANGLE).count() as u32 };
+        let down = |picture: &turbodot::Picture, x: u32| -> u32 { (0..picture.height).filter(|y| picture.at(x, *y) == TRIANGLE).count() as u32 };
+        let mut program: Program<AppState> = started();
+
+        program.go(ShopPage::default());
+        // The model's height at the page's left and at its right, each
+        // frame of the way.
+        let mut sides: Vec<(u32, u32)> = Vec::new();
+        for _ in 0..240 {
+            frame(&mut program, 0.016);
+            let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+            sides.push((down(&picture, 4), down(&picture, picture.width - 5)));
+            if !program.is_page_arriving_or_leaving() {
+                break;
+            }
+        }
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        let at_rest: (u32, u32) = (down(&picture, 4), down(&picture, picture.width - 5));
+        assert!(at_rest.0 > 100 && at_rest.0 == at_rest.1, "at rest the model is upright: {at_rest:?}");
+        assert!(sides.iter().any(|(left, right)| left.abs_diff(*right) >= 4), "on the way the model's lower edge slopes: {sides:?}");
+
+        // From a page with nothing of the model's color: the shop
+        // would show its own while it leaves.
+        program.go(CardPage::default());
+        let_the_slides_end(&mut program);
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        assert_eq!((0..picture.height).map(|y| across(&picture, y)).sum::<u32>(), 0, "the card page has nothing of the world's color");
+        program.go(WorldPage::default());
+        let mut on_the_way: Vec<u32> = Vec::new();
+        let mut row: u32 = 0;
+        for _ in 0..240 {
+            frame(&mut program, 0.016);
+            let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+            let world: RectEpx = program.ui().layout().expect("laid out").rect(WORLD.world);
+            row = ((world.y + world.h / 3.0) * program.px_per_epx()).0 as u32;
+            on_the_way.push(across(&picture, row));
+            if !program.is_page_arriving_or_leaving() {
+                break;
+            }
+        }
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        let at_rest: u32 = across(&picture, row);
+        assert!(at_rest > picture.width / 2, "at rest the world fills its Surface: {at_rest} of {}", picture.width);
+        assert!(on_the_way.iter().any(|shown| *shown > at_rest / 10 && *shown < at_rest * 9 / 10), "on the way the world shows in a part of the strips, {at_rest} at rest: {on_the_way:?}");
     }
 
     /// The tour's program on its tree page.

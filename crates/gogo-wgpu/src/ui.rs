@@ -290,8 +290,10 @@ struct Batch {
 }
 
 /// What draws a `draw=gpu` Surface's own pictures into a pass, at its
-/// place: the code's draw, which `record` calls at the Surface's turn.
-type GpuDraw<'d> = dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>) + 'd;
+/// place: the code's draw, which `render_with` calls at the Surface's
+/// turn, and `render_surface_pictures` for a Surface shown by its
+/// picture.
+pub type GpuDraw<'d> = dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>) + 'd;
 
 /// The two pipelines ONE target format is drawn through: `full` runs
 /// `fs_main`, which draws every kind of quad; `plain` runs `fs_plain`,
@@ -337,7 +339,46 @@ struct Texture {
     /// (`write_image_texture_only`); None for the externals' entries and
     /// the atlas sheets (`AtlasSheetTexture` holds theirs).
     texture: Option<wgpu::Texture>,
+    /// True when the texels' colors are multiplied by their alpha
+    /// already (a tile, `set_external_tile`): an Image that shows it is
+    /// drawn so (`IMAGE_IS_PREMULTIPLIED`).
+    is_premultiplied: bool,
 }
+
+/// The texture a `Surface draw=gpu` is drawn into before the frame's
+/// pass, where a viewport cannot show the drawing: the Surface is turned
+/// (`rotate`, a 3D turn), cut by a wedge, faded or darkened, or the
+/// frame is a tile (`render_pages_to_texture`). The frame then shows the
+/// texture as a picture, which takes all of those.
+///
+/// Kept while the Surface needs it, let go by the first `prepare` whose
+/// frame does not.
+struct SurfacePicture {
+    /// The page the Surface is of, as `SurfacePlace::is_of` compares it.
+    page: usize,
+    surface: NodeId,
+    /// The texture's size in device pixels: the Surface's, rounded up
+    /// (`SURFACE_PICTURE_STEP_PX`).
+    width: u32,
+    height: u32,
+    color_view: wgpu::TextureView,
+    /// A depth buffer of the screen pass's depth format, when that pass
+    /// has one: the code's pipelines name it.
+    depth_view: Option<wgpu::TextureView>,
+    /// The texture's slot in `textures`.
+    slot: TexId,
+    /// Where the code draws in the texture this frame; `None` for a
+    /// frame that does not show the Surface this way.
+    place: Option<SurfacePlace>,
+}
+
+/// A Surface's picture is this many device pixels a side or a multiple
+/// of it.
+///
+/// Needed because a Surface that grows while it turns has another size
+/// each frame: a texture of the exact size would be made anew each
+/// frame.
+const SURFACE_PICTURE_STEP_PX: u32 = 64;
 
 /// One externally-owned image the UI shows (`UiRenderer::external_image`).
 struct External {
@@ -359,6 +400,11 @@ pub struct ExternalImage(u32);
 /// The viewport is on the Surface's rectangle and the scissor on the
 /// part of it that shows, so the code draws as if the Surface were its
 /// whole screen: clip space -1 to 1 is the Surface's rectangle.
+///
+/// A Surface that is turned, faded or darkened is drawn into a texture
+/// of its own first (`UiRenderer::render_surface_pictures`): the place
+/// is then the texture's top left, and the code draws as it does on the
+/// screen. The renderer turns, fades and darkens the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfacePlace {
     /// The page the Surface is of, as `is_of` compares it.
@@ -375,10 +421,6 @@ pub struct SurfacePlace {
     pub visible_px: [u32; 4],
     /// Device pixels per epx.
     pub px_per_epx: PxPerEpx,
-    /// How see-through the Surface is with the nodes above it, 0 to 1.
-    /// gogo cannot fade what the code draws: the code applies it if it
-    /// wants.
-    pub opacity: f32,
     /// The format of the pass's color target: what the code's pipelines
     /// are made for.
     pub target_format: wgpu::TextureFormat,
@@ -512,6 +554,16 @@ pub struct UiRenderer {
     /// paint order. Kept so a frame with such a Surface allocates nothing
     /// once warm.
     gpu_places: Vec<SurfacePlace>,
+    /// The textures of the Surfaces a viewport cannot show
+    /// (`SurfacePicture`).
+    surface_pictures: Vec<SurfacePicture>,
+    /// True while a tile is prepared whose Surfaces the caller draws
+    /// (`render_pages_to_texture`): each `draw=gpu` Surface goes by its
+    /// picture, as the code's pipelines are made for the screen's
+    /// format and not the tile's.
+    are_surfaces_by_picture: bool,
+    /// True once `render_surface_pictures` ran for the prepared frame.
+    are_surface_pictures_drawn: bool,
     /// The widest and tallest viewport the device takes, in device
     /// pixels. A Surface larger than this is not drawn: the device would
     /// refuse the viewport.
@@ -554,6 +606,9 @@ const KIND_ARC: f32 = 7.0;
 /// the radii are sent in the uv slot (unused for untextured quads).
 const KIND_RECT4: f32 = 8.0;
 const KIND_IMAGE: f32 = 5.0;
+/// In an image quad's fourth parameter: the texture's colors are
+/// multiplied by their alpha already (ui.wgsl, kind 5).
+const IMAGE_IS_PREMULTIPLIED: f32 = 1.0;
 /// A mark across its quad (`mark_quad`): two strokes through three points.
 const KIND_MARK: f32 = 9.0;
 const NO_UV: [f32; 4] = [0.0; 4];
@@ -663,6 +718,9 @@ impl UiRenderer {
             images: Vec::new(),
             externals: Vec::new(),
             gpu_places: Vec::new(),
+            surface_pictures: Vec::new(),
+            are_surfaces_by_picture: false,
+            are_surface_pictures_drawn: false,
             max_viewport_px: device.limits().max_texture_dimension_2d as f32,
             target_format,
             depth_format,
@@ -797,7 +855,7 @@ impl UiRenderer {
             layout: &self.tex_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler_pixel) }],
         });
-        Texture { bind_group, bind_group_pixel, width, height, texture: None }
+        Texture { bind_group, bind_group_pixel, width, height, texture: None, is_premultiplied: false }
     }
 
     /// Opens the image `key` (the `source=` id) for a texture the HOST
@@ -859,14 +917,28 @@ impl UiRenderer {
     /// Returns true when it registered the texture, false when that
     /// texture was already the one shown.
     pub fn set_external_image(&mut self, device: &wgpu::Device, image: ExternalImage, texture: Tex_Image_Straight_Srgb_4xU8_RGBA<'_>) -> bool {
-        let raw: &wgpu::Texture = texture.RGBA;
+        self.set_external(device, image, texture.RGBA, false)
+    }
+
+    /// `set_external_image` for a tile this renderer drew
+    /// (`render_to_texture`): its colors are multiplied by their alpha,
+    /// and an Image that shows it is drawn so.
+    ///
+    /// Needed because a tile read as not multiplied is multiplied a
+    /// second time: every half clear pixel of it comes out darker, such
+    /// as the edges of the letters of a page with no background.
+    pub fn set_external_tile(&mut self, device: &wgpu::Device, image: ExternalImage, tile: &Tex_Tile_Premul_Srgb_4xU8_RGBA) -> bool {
+        self.set_external(device, image, &tile.RGBA, true)
+    }
+
+    fn set_external(&mut self, device: &wgpu::Device, image: ExternalImage, raw: &wgpu::Texture, is_premultiplied: bool) -> bool {
         let external: &External = &self.externals[image.0 as usize];
         if external.texture.as_ref() == Some(raw) {
             return false;
         }
         let (width, height) = (raw.width(), raw.height());
         let key: ImageKey = external.key;
-        let entry = self.make_entry(device, raw, width, height);
+        let entry: Texture = Texture { is_premultiplied, ..self.make_entry(device, raw, width, height) };
         match self.slot(key) {
             Some(slot) if slot != ATLAS => self.textures[slot as usize] = entry,
             _ => {
@@ -959,6 +1031,103 @@ impl UiRenderer {
         Self::write(queue, &tex, rgba, width, height, 4);
         entry.texture = Some(tex);
         entry
+    }
+
+    /// The picture of `surface` of `page` for this frame, `size` device
+    /// pixels: its place in `surface_pictures`. Makes the texture when
+    /// the Surface has none, or one too small or much too large.
+    ///
+    /// A Surface drawn twice in a frame has one picture, of the first
+    /// size asked.
+    fn surface_picture(&mut self, device: &wgpu::Device, page: &Page, surface: NodeId, size: [u32; 2], has_depth: bool, px_per_epx: PxPerEpx) -> usize {
+        let page_id: usize = page as *const Page as usize;
+        let step = |side: u32| -> u32 { side.div_ceil(SURFACE_PICTURE_STEP_PX) * SURFACE_PICTURE_STEP_PX };
+        let (width, height): (u32, u32) = (step(size[0]).min(self.max_viewport_px as u32), step(size[1]).min(self.max_viewport_px as u32));
+        let kept: Option<usize> = self.surface_pictures.iter().position(|picture| picture.page == page_id && picture.surface == surface);
+        if let Some(kept) = kept
+            && self.surface_pictures[kept].place.is_some()
+        {
+            return kept;
+        }
+        let place: SurfacePlace = SurfacePlace { page: page_id, surface, rect_px: RectPx::new(0.0, 0.0, size[0] as f32, size[1] as f32), visible_px: [0, 0, size[0], size[1]], px_per_epx, target_format: self.target_format, depth_format: self.depth_format, has_depth };
+        if let Some(kept) = kept
+            && (self.surface_pictures[kept].width, self.surface_pictures[kept].height) == (width, height)
+        {
+            self.surface_pictures[kept].place = Some(place);
+            return kept;
+        }
+        let make = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| -> wgpu::Texture {
+            device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
+        };
+        let color: wgpu::Texture = make("a Surface's picture", self.target_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let color_view: wgpu::TextureView = color.create_view(&Default::default());
+        let depth_view: Option<wgpu::TextureView> = self.depth_format.map(|format| make("a Surface's picture, depth", format, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()));
+        let entry: Texture = Texture { is_premultiplied: true, ..self.make_entry(device, &color, width, height) };
+        match kept {
+            Some(kept) => {
+                let picture: &mut SurfacePicture = &mut self.surface_pictures[kept];
+                (picture.width, picture.height, picture.color_view, picture.depth_view, picture.place) = (width, height, color_view, depth_view, Some(place));
+                self.textures[picture.slot as usize] = entry;
+                kept
+            }
+            None => {
+                let slot: TexId = self.take_slot(entry);
+                self.surface_pictures.push(SurfacePicture { page: page_id, surface, width, height, color_view, depth_view, slot, place: Some(place) });
+                self.surface_pictures.len() - 1
+            }
+        }
+    }
+
+    /// Lets go of the picture of each Surface the prepared frame does
+    /// not show by one.
+    fn release_unused_surface_pictures(&mut self, device: &wgpu::Device) {
+        let mut at: usize = 0;
+        while at < self.surface_pictures.len() {
+            if self.surface_pictures[at].place.is_some() {
+                at += 1;
+                continue;
+            }
+            let slot: TexId = self.surface_pictures.swap_remove(at).slot;
+            self.free_slot(device, slot);
+        }
+    }
+
+    /// Has the code draw each `Surface draw=gpu` of the prepared frame
+    /// that a viewport cannot show (turned, cut by a wedge, faded,
+    /// darkened) into the Surface's own texture: one pass in `encoder`
+    /// for each, cleared, with a depth buffer of the screen pass's depth
+    /// format when that pass has one. `render_with` then shows each
+    /// texture as a picture at the Surface's place.
+    ///
+    /// Call it after `prepare_pages`, before the pass `render_with`
+    /// draws in. A frame with no such Surface makes no pass.
+    ///
+    /// WARNING: what the code writes as alpha is how see-through the
+    /// picture is, and its colors are read as multiplied by that alpha.
+    /// Code that draws solid shapes with no blending writes alpha 1.
+    pub fn render_surface_pictures(&mut self, encoder: &mut wgpu::CommandEncoder, draw_gpu: &mut GpuDraw<'_>) {
+        self.are_surface_pictures_drawn = true;
+        for picture in &self.surface_pictures {
+            let Some(place) = picture.place.as_ref() else { continue };
+            let mut pass: wgpu::RenderPass<'_> = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("a Surface's picture"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &picture.color_view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: picture.depth_view.as_ref().map(|view| wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let [x, y, width, height] = place.visible_px;
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, width, height);
+            draw_gpu(place, &mut pass);
+        }
+    }
+
+    /// For tests: how many Surfaces have a picture of their own right
+    /// now.
+    pub fn debug_surface_picture_count(&self) -> usize {
+        self.surface_pictures.len()
     }
 
     /// Puts `entry` in a slot `release_image` emptied, else a new one.
@@ -1233,6 +1402,7 @@ impl UiRenderer {
         text.start_frame();
         self.free_dropped_big_glyphs(device, text);
         self.prepare_pass(device, pages, px_per_epx, screen, text, locale);
+        self.release_unused_surface_pictures(device);
         if self.has_turned_clip {
             self.make_turned_clip_pipelines(device);
         }
@@ -1408,6 +1578,10 @@ impl UiRenderer {
         self.batches.clear();
         self.has_turned_clip = false;
         self.gpu_places.clear();
+        for picture in &mut self.surface_pictures {
+            picture.place = None;
+        }
+        self.are_surface_pictures_drawn = false;
         self.skipped = 0;
         self.culled = 0;
         self.screen = screen;
@@ -1775,21 +1949,41 @@ impl UiRenderer {
                     let y = r[1] + (r[3] - h) / 2.0;
                     self.push_quad(current, Quad { rect: [x, y, to_px(Epx(1.5)).max(1.0), h], color: color.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_RECT, 0.0], uv: NO_UV, rot, wedge, turn, eye });
                 }
-                Draw::GpuSurface { rect, surface, alpha } => {
+                Draw::GpuSurface { rect, surface, alpha, brightness } => {
                     // The file's line alone says `depth=true`, so the
                     // page knows it.
                     let has_depth: bool = page.is_depth_surface(*surface);
                     debug_assert!(!has_depth || self.depth_format.is_some(), "Surface `{}` says `depth=true`, and this renderer was made for a pass with no depth buffer: hand `UiRenderer::new` the depth format when the build's `HAS_DEPTH_SURFACE` is true, and give the pass a depth buffer of that format", page.str(page.nodes[*surface].name));
+                    let r = px_box(rect);
+                    // A viewport is an upright rectangle that shows the
+                    // code's drawing as the code made it. A Surface that
+                    // is turned, cut by a wedge, faded or darkened is
+                    // drawn into its own texture before the pass, and
+                    // shown here as a picture, which takes all of those.
+                    let is_by_picture: bool = self.are_surfaces_by_picture || rot != NO_ROT || eye[2] > 0.0 || wedge != NO_WEDGE || *alpha < 1.0 || *brightness != 1.0;
+                    if is_by_picture {
+                        let size: [f32; 2] = [r[2].ceil(), r[3].ceil()];
+                        let is_texture_legal: bool = size[0] >= 1.0 && size[1] >= 1.0 && size[0] <= self.max_viewport_px && size[1] <= self.max_viewport_px;
+                        if !is_texture_legal || (self.cull && Self::quad_is_outside(&r, &rot, &eye, current, screen)) {
+                            continue;
+                        }
+                        let picture: usize = self.surface_picture(device, page, *surface, [size[0] as u32, size[1] as u32], has_depth, px_per_epx);
+                        let (tex, width, height): (TexId, f32, f32) = (self.surface_pictures[picture].slot, self.surface_pictures[picture].width as f32, self.surface_pictures[picture].height as f32);
+                        if current_tex != tex || current_pixel {
+                            self.close_batch(&mut batch_first, current, current_tex, current_pixel);
+                            current_tex = tex;
+                            current_pixel = false;
+                        }
+                        // The part of the texture the code drew in: the
+                        // texture is larger (`SURFACE_PICTURE_STEP_PX`).
+                        let uv: [f32; 4] = [0.0, 0.0, size[0] / width, size[1] / height];
+                        self.push_quad(current, Quad { rect: [r[0], r[1], size[0], size[1]], color: [*brightness, *brightness, *brightness, *alpha], border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, IMAGE_IS_PREMULTIPLIED], uv, rot, wedge, turn, eye });
+                        continue;
+                    }
                     // The program's own draw calls run here, between what
                     // was drawn before and what comes after: a batch of
                     // no quads marks the place.
-                    //
-                    // A viewport is an upright rectangle, so a turn or a
-                    // swing in force would turn everything around the
-                    // drawing and not the drawing.
-                    debug_assert!(rot == NO_ROT && eye[2] <= 0.0, "Surface `{}` is `draw=gpu` and is turned (`rotate`, `rotate.x`, `rotate.y`, or the turn of a `tap_pulse`) by itself or by a node above it: the program's own draw calls run in a viewport, which cannot be turned. Turn what you draw in your own code, or draw into a texture and show it with `draw=picture`", page.str(page.nodes[*surface].name));
                     self.close_batch(&mut batch_first, current, current_tex, current_pixel);
-                    let r = px_box(rect);
                     let (clip_left, clip_top, clip_right, clip_bottom): (f32, f32, f32, f32) = match current {
                         Some(clip) => (clip[0] as f32, clip[1] as f32, (clip[0] + clip[2]) as f32, (clip[1] + clip[3]) as f32),
                         None => (0.0, 0.0, screen.w as f32, screen.h as f32),
@@ -1800,7 +1994,7 @@ impl UiRenderer {
                     let bottom: f32 = (r[1] + r[3]).min(clip_bottom).min(screen.h as f32).ceil();
                     let is_viewport_legal: bool = r[2] <= self.max_viewport_px && r[3] <= self.max_viewport_px;
                     if right > left && bottom > top && is_viewport_legal {
-                        self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, opacity: *alpha, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
+                        self.gpu_places.push(SurfacePlace { page: page as *const Page as usize, surface: *surface, rect_px: RectPx::new(r[0], r[1], r[2], r[3]), visible_px: [left as u32, top as u32, (right - left) as u32, (bottom - top) as u32], px_per_epx, target_format: self.target_format, depth_format: self.depth_format, has_depth: has_depth && self.depth_format.is_some() });
                         self.batches.push(Batch { first: batch_first, count: 0, scissor: current, tex: ATLAS, pixel: false, plain: false, turned_clip: false, gpu_surface: Some((self.gpu_places.len() - 1) as u32) });
                     }
                 }
@@ -1884,7 +2078,8 @@ impl UiRenderer {
                     let (whole, uv) = fit.place(r, [ww, wh]);
                     let fitted: [f32; 4] = if *fit == Fit::Cover { r } else { whole };
                     let uv = [(wx + uv[0] * ww) / tw, (wy + uv[1] * wh) / th, (wx + uv[2] * ww) / tw, (wy + uv[3] * wh) / th];
-                    self.push_quad(current, Quad { rect: fitted, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, 0.0], uv, rot, wedge, turn, eye });
+                    let multiplied: f32 = if t.is_premultiplied { IMAGE_IS_PREMULTIPLIED } else { 0.0 };
+                    self.push_quad(current, Quad { rect: fitted, color: tint.to_f32(), border_color: [0.0; 4], params: [0.0, 0.0, KIND_IMAGE, multiplied], uv, rot, wedge, turn, eye });
                 }
                 Draw::ClipPush(rect) if turned_clip_depth > 0 && rot == NO_ROT => {
                     // Inside a 3D turn that turns its clips: the clip's
@@ -2158,7 +2353,9 @@ impl UiRenderer {
     fn quad_is_plain(q: &Quad) -> bool {
         let kind: f32 = q.params[2];
         let borderless_rect: bool = kind == KIND_RECT && q.params[1] == 0.0;
-        q.wedge[3] < 0.0 && (kind == KIND_IMAGE || kind == KIND_GLYPH || borderless_rect)
+        // `fs_plain` reads a picture's colors as not multiplied by alpha.
+        let plain_image: bool = kind == KIND_IMAGE && q.params[3] != IMAGE_IS_PREMULTIPLIED;
+        q.wedge[3] < 0.0 && (plain_image || kind == KIND_GLYPH || borderless_rect)
     }
 
     /// Whether `q` carries a turned clip in its mask slot
@@ -2249,7 +2446,7 @@ impl UiRenderer {
     /// WARNING: a debug build stops when the frame has a `draw=gpu`
     /// Surface: nothing would draw it. `render_with` draws those.
     pub fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
-        debug_assert!(self.gpu_places.is_empty(), "this frame has {} `Surface draw=gpu`, and `UiRenderer::render` draws none: call `render_with` and make the Surface's draw calls there", self.gpu_places.len());
+        debug_assert!(self.gpu_places.is_empty() && self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu`, and `UiRenderer::render` draws none: call `render_with` and make the Surface's draw calls there", self.gpu_places.len() + self.surface_pictures.len());
         let calls: u32 = self.record(pass, &self.pipelines, false, None);
         self.draw_calls = calls;
     }
@@ -2264,7 +2461,11 @@ impl UiRenderer {
     /// the scissor on the part of it that shows (`SurfacePlace`). After
     /// it the renderer sets its own state again, so `draw_gpu` leaves
     /// the pass in any state it likes.
+    ///
+    /// A Surface that is turned, faded or darkened is shown by its
+    /// picture: `render_surface_pictures` draws those, before this pass.
     pub fn render_with(&mut self, pass: &mut wgpu::RenderPass<'_>, draw_gpu: &mut dyn FnMut(&SurfacePlace, &mut wgpu::RenderPass<'_>)) {
+        debug_assert!(self.are_surface_pictures_drawn || self.surface_pictures.is_empty(), "this frame has {} `Surface draw=gpu` that is turned, faded or darkened, and nothing drew its picture: call `render_surface_pictures` after `prepare_pages`, before the pass", self.surface_pictures.len());
         let calls: u32 = self.record(pass, &self.pipelines, false, Some(draw_gpu));
         self.draw_calls = calls;
     }
@@ -2388,9 +2589,30 @@ impl UiRenderer {
     /// page laid out with (`prepare_pages`).
     #[allow(clippy::too_many_arguments)]
     pub fn render_to_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page, text: &mut TextEngine, locale: Option<&Locale>, px_per_epx: PxPerEpx, origin_epx: PointEpx, size_px: WholeSizePx) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
-        let shifted: Vec<Draw> = draws.iter().map(|d| d.posed(-origin_epx.x, -origin_epx.y, 1.0)).collect();
+        self.render_pages_to_texture(device, queue, &[(draws, page)], text, locale, px_per_epx, origin_epx, size_px, None)
+    }
+
+    /// `render_to_texture` for several pages' draw lists in paint order,
+    /// each with the page that owns its strings (`prepare_pages`), and
+    /// with the program's own draw calls for each `Surface draw=gpu` in
+    /// them: `draw_gpu` is called once for each, as
+    /// `render_surface_pictures` calls it, and the tile shows the
+    /// Surface's picture at its place. With `None` the tile leaves such
+    /// a Surface out.
+    ///
+    /// Needed for a page shown as strips of its picture, with the pages
+    /// in its boxes in the picture. The code's pipelines are made for
+    /// the screen's format and not a tile's, so the code cannot draw in
+    /// the tile's own pass.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_pages_to_texture<L: DrawLists + ?Sized>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pages: &L, text: &mut TextEngine, locale: Option<&Locale>, px_per_epx: PxPerEpx, origin_epx: PointEpx, size_px: WholeSizePx, draw_gpu: Option<&mut GpuDraw<'_>>) -> Tex_Tile_Premul_Srgb_4xU8_RGBA {
+        let mut shifted: Vec<(Vec<Draw>, &Page)> = Vec::new();
+        pages.for_each_list(&mut |draws, page| shifted.push((draws.iter().map(|d| d.posed(-origin_epx.x, -origin_epx.y, 1.0)).collect(), page)));
+        let lists: Vec<(&[Draw], &Page)> = shifted.iter().map(|(draws, page)| (draws.as_slice(), *page)).collect();
         let size: WholeSizePx = size_px.at_least_one();
-        self.prepare_pages(device, queue, &[(shifted.as_slice(), page)], px_per_epx, size, text, locale);
+        self.are_surfaces_by_picture = draw_gpu.is_some();
+        self.prepare_pages(device, queue, lists.as_slice(), px_per_epx, size, text, locale);
+        self.are_surfaces_by_picture = false;
         if self.tile_pipelines.is_none() {
             self.tile_pipelines = Some(Self::make_pipelines(device, &self.module, &self.pipeline_layout, Self::TILE_FORMAT, None));
         }
@@ -2410,6 +2632,9 @@ impl UiRenderer {
         });
         let view = tex.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui tile") });
+        if let Some(draw_gpu) = draw_gpu {
+            self.render_surface_pictures(&mut encoder, draw_gpu);
+        }
         let calls: u32 = {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ui tile"),

@@ -16,8 +16,9 @@ it. `draw=` is required, and there is no default:
   its own), inside the pass that draws the pages, at the Surface's place
   among the nodes. gogo sets the viewport to the Surface's rectangle and
   the scissor to the part that shows, so the drawing moves with a page
-  that slides and is cut where the Surface is cut. It cannot be turned:
-  no `rotate=` on it or on a box it is in.
+  that slides and is cut where the Surface is cut. It turns, fades and
+  darkens as any box: gogo then has the code draw into a texture and
+  shows that.
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 

@@ -223,6 +223,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let image_corner = min(in.params.x, min(image_half.x, image_half.y));
             cut = clamp(0.5 - rounded_rect_sdf(in.local - image_half, image_half, image_corner), 0.0, 1.0);
         }
+        // A texture whose colors are multiplied by their alpha already
+        // (a tile, a Surface's picture: `IMAGE_IS_PREMULTIPLIED` in
+        // ui.rs) takes the tint's alpha alone.
+        if (in.params.w > 0.5) {
+            return vec4<f32>(t.rgb * in.color.a, t.a) * cut;
+        }
         return vec4<f32>(t.rgb * t.a, t.a) * cut;
     }
     let half = in.size * 0.5;

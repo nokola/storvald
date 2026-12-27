@@ -1,13 +1,15 @@
 //! A `Surface draw=gpu` in the renderer: the program's own draw calls run
 //! at the Surface's place in the pass, with the viewport on its rectangle
-//! and the scissor on the part of it that shows.
+//! and the scissor on the part of it that shows. A Surface that is
+//! turned, faded or darkened is drawn into a texture of its own first,
+//! and shown as a picture.
 //!
 //! Every test here needs a GPU adapter and is ignored unless asked for.
 
 use gogo_text::TextEngine;
 use gogo_ui::layout::RectEpx;
-use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, GpuSurface, Page, compile, has_errors};
-use gogo_wgpu::{SurfacePlace, UiRenderer};
+use gogo_ui::{Color_Straight_Srgb_4xU8_RGBA, Draw, Fit, GpuSurface, ImageKey, Page, PointEpx, Sampling, compile, has_errors};
+use gogo_wgpu::{SurfacePlace, Tex_Tile_Premul_Srgb_4xU8_RGBA, UiRenderer};
 use gogo_ui::{Epx, PxPerEpx, RectPx, WholeSizePx};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -77,17 +79,17 @@ fn a_gpu_surface_is_handed_its_rectangle_and_the_part_that_shows() {
     let draws: Vec<Draw> = vec![
         quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)),
         // Whole inside the target.
-        Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: node, alpha: 0.5 },
+        Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: node, alpha: 1.0, brightness: 1.0 },
         // Past the target's left and top edge: a page that slides in.
-        Draw::GpuSurface { rect: RectEpx::new(-20.0, -5.0, 50.0, 30.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(-20.0, -5.0, 50.0, 30.0), surface: node, alpha: 1.0, brightness: 1.0 },
         // Inside a clip that cuts its right half.
         Draw::ClipPush(RectEpx::new(40.0, 0.0, 20.0, 80.0)),
-        Draw::GpuSurface { rect: RectEpx::new(50.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(50.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 },
         // Inside the same clip, and wholly outside it: not drawn.
-        Draw::GpuSurface { rect: RectEpx::new(70.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(70.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 },
         Draw::ClipPop,
         // Wholly past the target's right edge: not drawn.
-        Draw::GpuSurface { rect: RectEpx::new(120.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(120.0, 10.0, 20.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 },
         quad(RectEpx::new(0.0, 0.0, 10.0, 10.0)),
     ];
     let places: Vec<SurfacePlace> = places_of(&draws, &page);
@@ -96,7 +98,7 @@ fn a_gpu_surface_is_handed_its_rectangle_and_the_part_that_shows() {
         assert!(place.is_of(&page));
         assert_eq!((place.surface, place.px_per_epx, place.target_format), (node, EPX, FORMAT));
     }
-    assert_eq!((places[0].rect_px, places[0].visible_px, places[0].opacity), (RectPx::new(20.0, 40.0, 60.0, 80.0), [20, 40, 60, 80], 0.5));
+    assert_eq!((places[0].rect_px, places[0].visible_px), (RectPx::new(20.0, 40.0, 60.0, 80.0), [20, 40, 60, 80]));
     assert_eq!((places[1].rect_px, places[1].visible_px), (RectPx::new(-40.0, -10.0, 100.0, 60.0), [0, 0, 60, 50]), "the viewport reaches past the target, the scissor stops at its edge");
     assert_eq!((places[2].rect_px, places[2].visible_px), (RectPx::new(100.0, 20.0, 40.0, 40.0), [100, 20, 20, 40]), "the clip around the Surface cuts it");
     let (other_page, _) = page_with_a_gpu_surface();
@@ -110,7 +112,7 @@ fn a_gpu_surface_is_handed_its_rectangle_and_the_part_that_shows() {
 #[cfg_attr(debug_assertions, should_panic(expected = "call `render_with`"))]
 fn render_without_the_surfaces_draw_calls_stops_a_debug_build() {
     let (page, surface) = page_with_a_gpu_surface();
-    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }];
+    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0, brightness: 1.0 }];
     let (device, queue) = device();
     let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
     let mut text: TextEngine = TextEngine::without_fonts();
@@ -127,18 +129,6 @@ fn render_without_the_surfaces_draw_calls_stops_a_debug_build() {
         multiview_mask: None,
     });
     ui.render(&mut pass);
-}
-
-/// A `draw=gpu` Surface that is turned stops a debug build with the
-/// Surface's name: a viewport is an upright rectangle, so the drawing
-/// would stay upright while everything around it turns.
-#[test]
-#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
-#[cfg_attr(debug_assertions, should_panic(expected = "Surface `world` is `draw=gpu` and is turned"))]
-fn a_turned_gpu_surface_stops_a_debug_build() {
-    let (page, surface) = page_with_a_gpu_surface();
-    let draws: Vec<Draw> = vec![Draw::RotatePush { angle: 30.0, cx: Epx(50.0), cy: Epx(40.0) }, Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0 }, Draw::RotatePop];
-    places_of(&draws, &page);
 }
 
 /// Two triangles over the left half of clip space, in one color.
@@ -175,10 +165,10 @@ fn code_draws_in_a_viewport_on_its_surface() {
         // pipeline is set when the code's calls start.
         quad(RectEpx::new(0.0, 0.0, 2.0, 2.0)),
         // In epx; a device pixel is half of one.
-        Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 },
         // A clip that keeps the left quarter of the second Surface.
         Draw::ClipPush(RectEpx::new(50.0, 40.0, 10.0, 30.0)),
-        Draw::GpuSurface { rect: RectEpx::new(50.0, 40.0, 40.0, 30.0), surface: node, alpha: 1.0 },
+        Draw::GpuSurface { rect: RectEpx::new(50.0, 40.0, 40.0, 30.0), surface: node, alpha: 1.0, brightness: 1.0 },
         Draw::ClipPop,
         // A quad of the page over the first Surface's top left corner.
         quad(RectEpx::new(10.0, 10.0, 5.0, 5.0)),
@@ -246,4 +236,216 @@ fn code_draws_in_a_viewport_on_its_surface() {
     // half is 100..140, of which the clip keeps 100..120.
     assert_eq!((at(100, 80), at(119, 139)), (GREEN, GREEN), "the part of the Surface inside the clip");
     assert_eq!((at(120, 100), at(139, 100)), (CLEAR, CLEAR), "the clip around the Surface cuts the code's drawing");
+}
+
+/// The pixels of a target of `TARGET`, as read back from the GPU.
+struct Pixels {
+    bytes: Vec<u8>,
+    row_bytes: u32,
+}
+
+impl Pixels {
+    fn at(&self, x: u32, y: u32) -> [u8; 4] {
+        let i: usize = (y * self.row_bytes + x * 4) as usize;
+        [self.bytes[i], self.bytes[i + 1], self.bytes[i + 2], self.bytes[i + 3]]
+    }
+
+    /// Reads `texture`, of `TARGET`, after `encoder`'s commands.
+    fn read(device: &wgpu::Device, queue: &wgpu::Queue, mut encoder: wgpu::CommandEncoder, texture: &wgpu::Texture) -> Pixels {
+        // The GPU copies rows at a fixed byte step, wider than a row here.
+        let row_bytes: u32 = (TARGET.w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("readback"), size: (row_bytes * TARGET.h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row_bytes), rows_per_image: Some(TARGET.h) } },
+            wgpu::Extent3d { width: TARGET.w, height: TARGET.h, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(10)) }).expect("the GPU answers within ten seconds");
+        let bytes: Vec<u8> = slice.get_mapped_range().expect("the read is mapped").to_vec();
+        Pixels { bytes, row_bytes }
+    }
+}
+
+/// A pipeline of `FILL_SHADER` for a target of `FORMAT`: the code of a
+/// Surface in these tests.
+fn fill_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("fill"), source: wgpu::ShaderSource::Wgsl(FILL_SHADER.into()) });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("fill"),
+        layout: None,
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// One frame of `draws` with `ui`, the code of each Surface filling the
+/// left half of its clip space green: the Surfaces' pictures first, then
+/// the pass. Returns the target's pixels, and how many times the code
+/// was called for a picture and in the pass.
+fn frame_of(ui: &mut UiRenderer, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw], page: &Page) -> (Pixels, u32, u32) {
+    let mut text: TextEngine = TextEngine::without_fonts();
+    ui.prepare_pages(device, queue, &[(draws, page)], EPX, TARGET, &mut text, None);
+    let pipeline = fill_pipeline(device);
+    let texture = device.create_texture(&wgpu::TextureDescriptor { label: Some("target"), size: wgpu::Extent3d { width: TARGET.w, height: TARGET.h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
+    let view = texture.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let (mut for_pictures, mut in_pass): (u32, u32) = (0, 0);
+    ui.render_surface_pictures(&mut encoder, &mut |_place, pass| {
+        for_pictures += 1;
+        pass.set_pipeline(&pipeline);
+        pass.draw(0..6, 0..1);
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("target"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        ui.render_with(&mut pass, &mut |_place, pass| {
+            in_pass += 1;
+            pass.set_pipeline(&pipeline);
+            pass.draw(0..6, 0..1);
+        });
+    }
+    (Pixels::read(device, queue, encoder, &texture), for_pictures, in_pass)
+}
+
+/// True when each part of `got` is within 2 of `want`: a color blended
+/// on the GPU is rounded once more than the number worked out here.
+fn is_near(got: [u8; 4], want: [u8; 4]) -> bool {
+    got.iter().zip(&want).all(|(got, want)| got.abs_diff(*want) <= 2)
+}
+
+/// A `draw=gpu` Surface turned half way round shows the code's drawing
+/// turned with it: the left half the code fills is on the Surface's
+/// right, and where the code drew nothing the page behind shows. The
+/// code is asked once, for the Surface's picture, and its place is the
+/// picture's top left at the Surface's size. The frame after, at rest,
+/// the code draws in the pass again and the picture is let go.
+///
+/// Red when the Surface is drawn in a viewport whatever turn is in
+/// force: the green half stays on the left.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_turned_gpu_surface_shows_its_drawing_turned() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let node = surface.node();
+    // The Surface: device pixels 20..80 by 20..60, its middle at 50, 40.
+    let at_rest: Draw = Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 };
+    let turned: Vec<Draw> = vec![quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)), Draw::RotatePush { angle: 180.0, cx: Epx(25.0), cy: Epx(20.0) }, at_rest, Draw::RotatePop];
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let mut places: Vec<SurfacePlace> = Vec::new();
+    {
+        let mut text: TextEngine = TextEngine::without_fonts();
+        ui.prepare_pages(&device, &queue, &[(turned.as_slice(), &page)], EPX, TARGET, &mut text, None);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        ui.render_surface_pictures(&mut encoder, &mut |place, _pass| places.push(*place));
+        queue.submit([encoder.finish()]);
+    }
+    assert_eq!(places.len(), 1);
+    assert_eq!((places[0].rect_px, places[0].visible_px, places[0].surface), (RectPx::new(0.0, 0.0, 60.0, 40.0), [0, 0, 60, 40], node), "the code draws at the picture's top left, at the Surface's size");
+    let (pixels, for_pictures, in_pass) = frame_of(&mut ui, &device, &queue, &turned, &page);
+    assert_eq!((for_pictures, in_pass, ui.debug_surface_picture_count()), (1, 0, 1), "the code draws the picture, and nothing in the pass");
+    assert_eq!((pixels.at(65, 40), pixels.at(79, 21), pixels.at(51, 58)), (GREEN, GREEN, GREEN), "the half the code fills is on the right: the drawing turned with its Surface");
+    assert_eq!((pixels.at(35, 40), pixels.at(21, 58), pixels.at(48, 22)), (WHITE, WHITE, WHITE), "where the code drew nothing, the page behind shows");
+    assert_eq!((pixels.at(85, 40), pixels.at(50, 65)), (WHITE, WHITE), "nothing of the picture beside the Surface");
+
+    let rest: Vec<Draw> = vec![quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)), at_rest];
+    let (pixels, for_pictures, in_pass) = frame_of(&mut ui, &device, &queue, &rest, &page);
+    assert_eq!((for_pictures, in_pass, ui.debug_surface_picture_count()), (0, 1, 0), "at rest the code draws in the pass, and the picture is let go");
+    assert_eq!((pixels.at(35, 40), pixels.at(65, 40)), (GREEN, WHITE));
+}
+
+/// A faded `draw=gpu` Surface shows the code's drawing that much
+/// see-through, and a darkened one that much darker: gogo applies both,
+/// and the code draws as it always does.
+///
+/// Red when `opacity` or `brightness` does not reach what the code
+/// draws: the green is at full strength.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_faded_or_darkened_gpu_surface_shows_its_drawing_so() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let node = surface.node();
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let rect: RectEpx = RectEpx::new(10.0, 10.0, 30.0, 20.0);
+    let faded: Vec<Draw> = vec![quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)), Draw::GpuSurface { rect, surface: node, alpha: 0.5, brightness: 1.0 }];
+    let (pixels, for_pictures, in_pass) = frame_of(&mut ui, &device, &queue, &faded, &page);
+    assert_eq!((for_pictures, in_pass), (1, 0));
+    assert!(is_near(pixels.at(35, 40), [128, 255, 128, 255]), "half green over white: {:?}", pixels.at(35, 40));
+    assert_eq!(pixels.at(65, 40), WHITE, "the half the code left empty");
+    let darkened: Vec<Draw> = vec![quad(RectEpx::new(0.0, 0.0, 100.0, 80.0)), Draw::GpuSurface { rect, surface: node, alpha: 1.0, brightness: 0.5 }];
+    let (pixels, for_pictures, in_pass) = frame_of(&mut ui, &device, &queue, &darkened, &page);
+    assert_eq!((for_pictures, in_pass), (1, 0));
+    assert!(is_near(pixels.at(35, 40), [0, 128, 0, 255]), "green at half its brightness: {:?}", pixels.at(35, 40));
+    assert_eq!(pixels.at(65, 40), WHITE);
+}
+
+/// A frame with a turned `draw=gpu` Surface whose picture nothing drew
+/// stops a debug build: the user would see an empty place and no reason.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+#[cfg_attr(debug_assertions, should_panic(expected = "call `render_surface_pictures`"))]
+fn render_with_without_the_surfaces_pictures_stops_a_debug_build() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let draws: Vec<Draw> = vec![Draw::RotatePush { angle: 30.0, cx: Epx(50.0), cy: Epx(40.0) }, Draw::GpuSurface { rect: RectEpx::new(10.0, 20.0, 30.0, 40.0), surface: surface.node(), alpha: 1.0, brightness: 1.0 }, Draw::RotatePop];
+    places_of(&draws, &page);
+}
+
+/// A tile drawn with the code of its Surfaces (`render_pages_to_texture`)
+/// shows a `draw=gpu` Surface's drawing at its place, and a tile drawn
+/// without leaves the Surface out. An Image that shows such a tile
+/// (`set_external_tile`) draws its half clear pixels as they are: a tile
+/// read as an ordinary picture is multiplied by its alpha a second time.
+///
+/// Red when a tile skips the Surface, and when `set_external_tile` shows
+/// the tile as `set_external_image` does: the half clear quad comes out
+/// at a quarter.
+#[test]
+#[ignore = "needs a GPU adapter: run with --include-ignored on a machine that has one"]
+fn a_tile_shows_its_gpu_surface_and_is_shown_as_multiplied() {
+    let (page, surface) = page_with_a_gpu_surface();
+    let node = surface.node();
+    let half_white: Draw = Draw::Quad { rect: RectEpx::new(60.0, 10.0, 20.0, 20.0), color: Color_Straight_Srgb_4xU8_RGBA([255, 255, 255, 128]), corner: Epx(0.0), border: Epx(0.0), border_color: Color_Straight_Srgb_4xU8_RGBA::TRANSPARENT };
+    let draws: Vec<Draw> = vec![Draw::GpuSurface { rect: RectEpx::new(10.0, 10.0, 30.0, 20.0), surface: node, alpha: 1.0, brightness: 1.0 }, half_white];
+    let (device, queue) = device();
+    let mut ui: UiRenderer = UiRenderer::new(&device, FORMAT, None);
+    let pipeline = fill_pipeline(&device);
+    let mut text: TextEngine = TextEngine::without_fonts();
+    let mut calls: u32 = 0;
+    let tile: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_pages_to_texture(&device, &queue, &[(draws.as_slice(), &page)], &mut text, None, EPX, PointEpx::ZERO, TARGET, Some(&mut |_place, pass| {
+        calls += 1;
+        pass.set_pipeline(&pipeline);
+        pass.draw(0..6, 0..1);
+    }));
+    assert_eq!(calls, 1, "the code draws the Surface's picture for the tile");
+    let pixels: Pixels = Pixels::read(&device, &queue, device.create_command_encoder(&Default::default()), &tile.RGBA);
+    assert_eq!((pixels.at(35, 40), pixels.at(65, 40)), (GREEN, CLEAR), "the tile has the code's drawing, in the Surface's left half");
+    assert!(is_near(pixels.at(140, 40), [128, 128, 128, 128]), "half white, multiplied by its alpha: {:?}", pixels.at(140, 40));
+    let without: Tex_Tile_Premul_Srgb_4xU8_RGBA = ui.render_to_texture(&device, &queue, &draws, &page, &mut text, None, EPX, PointEpx::ZERO, TARGET);
+    let pixels: Pixels = Pixels::read(&device, &queue, device.create_command_encoder(&Default::default()), &without.RGBA);
+    assert_eq!(pixels.at(35, 40), CLEAR, "a tile drawn without the code leaves the Surface out");
+
+    // The tile shown by an Image, over nothing: each pixel as the tile
+    // has it.
+    let key: ImageKey = ImageKey::new(0);
+    let external = ui.external_image(key);
+    ui.set_external_tile(&device, external, &tile);
+    let shown: Vec<Draw> = vec![Draw::Image { rect: RectEpx::new(0.0, 0.0, 100.0, 80.0), image: key, tint: Color_Straight_Srgb_4xU8_RGBA::opaque(0xFFFFFF), fit: Fit::Distort, window: None, sampling: Sampling::Smooth }];
+    let (pixels, _, _) = frame_of(&mut ui, &device, &queue, &shown, &page);
+    assert!(is_near(pixels.at(140, 40), [128, 128, 128, 128]), "the half clear quad, as the tile has it: {:?}", pixels.at(140, 40));
+    assert_eq!(pixels.at(35, 40), GREEN);
 }

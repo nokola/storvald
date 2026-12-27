@@ -1269,3 +1269,42 @@ fn the_pressed_item_leaves_last_in_a_wave_too() {
     fx.tick(0.16);
     assert!(near(fx.x(fx.node("near")), 50.0), "{}", fx.x(fx.node("near")));
 }
+
+/// A host that draws something of its own in a box (another page) reads
+/// the turn the box is drawn under: the command the draw list has for
+/// the nearest box that turns, from that box up. A turn in 3D for
+/// `rotate.y`, with the boxes above moved as an anim moves them; a
+/// `rotate` for a box turned flat; none for a box that stands upright.
+///
+/// Red when the host is told nothing, or a turn that is not the one
+/// drawn: a child page stays upright in a box that turns, or turns
+/// about another point than its box.
+#[test]
+fn a_host_reads_the_turn_a_box_is_drawn_under() {
+    use gogo_ui::anim::Finish;
+    use gogo_ui::{KeptFrame, drawn_turn};
+    let mut fx = Fx::new(
+        "anim lean { card.rotate.y to=40, duration=1, easing=linear\n and outer.translate.x to=30, duration=1, easing=linear }
+        View v { Layers outer width=fill, height=fill {
+            Panel card width=200, height=100, halign=left, valign=top { Panel inner width=50, height=50 }
+            Panel spun rotate=20, width=100, height=100, halign=right, valign=bottom { Panel in_spun width=10, height=10 }
+            Panel still width=10, height=10, halign=right, valign=top
+        } }",
+    );
+    let lean: StrId = fx.page.intern_lookup("lean");
+    let mut kept: KeptFrame = KeptFrame::default();
+    let mut draws: Vec<Draw> = Vec::new();
+    kept.frame_retained(&mut fx.rt, &mut fx.page, VIEW, &FixedAdvance, &mut draws, None);
+    assert_eq!(drawn_turn(&fx.page, kept.frame(), fx.node("inner")), None, "at rest the card is upright");
+    fx.rt.play_id(&fx.page, lean, Finish::Nothing);
+    fx.rt.tick(&mut fx.page, 0.5);
+    kept.frame_retained(&mut fx.rt, &mut fx.page, VIEW, &FixedAdvance, &mut draws, None);
+    let in_3d: Vec<Draw> = draws.iter().filter(|draw| matches!(draw, Draw::TurnPush { .. })).copied().collect();
+    let flat: Vec<Draw> = draws.iter().filter(|draw| matches!(draw, Draw::RotatePush { .. })).copied().collect();
+    assert_eq!((in_3d.len(), flat.len()), (1, 1), "the card's turn and the flat one: {in_3d:?} {flat:?}");
+    assert!(matches!(in_3d[0], Draw::TurnPush { rotate_y, .. } if (rotate_y - 20.0).abs() < 0.001), "half way to 40 degrees: {:?}", in_3d[0]);
+    assert_eq!(drawn_turn(&fx.page, kept.frame(), fx.node("inner")), Some(in_3d[0]), "a box in the card: the card's turn, as drawn");
+    assert_eq!(drawn_turn(&fx.page, kept.frame(), fx.node("card")), Some(in_3d[0]), "the card itself");
+    assert_eq!(drawn_turn(&fx.page, kept.frame(), fx.node("in_spun")), Some(flat[0]), "a box in the one turned flat");
+    assert_eq!(drawn_turn(&fx.page, kept.frame(), fx.node("still")), None, "a box beside them stands upright");
+}

@@ -53,7 +53,7 @@ sub-line.
 | PT8 | Motion words: `rotate.x`, `rotate.y`, `pivot_in=page`, `order=`, `stagger_max=`; `swing` becomes `rotate.y` | <span style='color:lightgreen'>DONE</span> 2026-12-26; agreed 2026-12-24; `pivot_in=page` is now `pivot_page=` and `stagger_max=` is now `stagger_max_total=` (2026-12-25) |
 | PT9 | Code names a transition for one open: a generated `enum PageTransition` | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT10 | Less motion: a setting per kind of motion, `On`, `Off` or `OsPreferred`; a page transition that is off plays a crossfade | <span style='color:lightgreen'>DONE</span> 2026-12-26; decided 2026-12-24 |
-| PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:deepskyblue'>DECIDED</span> 2026-12-25: the Surface's last frame as a picture |
+| PT11 | A `draw=gpu` Surface or a child page inside an item that turns | <span style='color:lightgreen'>DONE</span> 2026-12-27: the Surface is drawn into a texture each frame it is turned, faded or darkened; a child page takes its box's turn; both are in a page's strips |
 | PT12 | Strips (`blinds`, `louvers`): each page drawn once into a texture | <span style='color:lightgreen'>DONE</span> 2026-12-27: built as PT46, `each page_strip` |
 | PT13 | A hero item that flies from one page to the next (`continuum`) | <span style='color:lightgreen'>DONE</span> 2026-12-27: the flight (2026-12-26), the animation box, the build check (PT36), and it reaches the screen (PT33) |
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
@@ -88,6 +88,9 @@ sub-line.
 | PT43 | A step's number cannot depend on the item it moves (its place in the order, where the person pressed) | <span style='color:lightgreen'>DONE</span> 2026-12-27: calculations in a step, `each … as $item`, `alpha()` |
 | PT44 | A box cannot move toward the person, and its hinge cannot be behind it; boxes share a camera only in a page transition | <span style='color:lightgreen'>DONE</span> 2026-12-27: `translate.z`, `pivot_depth=`; the shared camera for other boxes is LATER |
 | PT45 | A box cannot be darkened without changing its colors | <span style='color:lightgreen'>DONE</span> 2026-12-27: `brightness=` |
+| PT47 | The demo plays `blinds`, `louvers` and `tiles` in the other order on Back; a block has one `order=` | <span style='color:red'>TODO</span> designed 2026-12-27 (`order_on_back=reversed`), not ruled on |
+| PT48 | A pressed tile does not lean under the finger | <span style='color:lightgreen'>DONE</span> 2026-12-27: `press_tilt=true` |
+| PT49 | gogo has no word for the room between letters | <span style='color:lightgreen'>DONE</span> 2026-12-27: `letter_spacing=` on a Label |
 | PT46 | A box cannot be drawn once into a picture and shown in pieces (strips; PT11, PT12) | <span style='color:lightgreen'>DONE</span> 2026-12-27: `each page_strip`; PT46.1 (any other box) is LATER, PT11 its own item |
 
 ## Built so far (2026-12-27)
@@ -116,7 +119,10 @@ pixels.
 | PT24 | Storvald's editor: Ctrl+click on a block's name goes to the block, in the file or in one it uses; the names are offered after `page_transition=` | `each_kind_of_name_leads_to_its_line`, `the_page_transitions_a_file_can_name` |
 | PT22 | `Runtime::is_on_show_playing`, `is_on_hide_playing`; `play_hook` and `Hook` are gone | `code_asks_whether_a_nodes_on_show_or_on_hide_plays` |
 | PT10, PT30 | `MotionSetting`, `MotionSettings`, `OsMotion`; `host.nav.set_motion_settings`, `Program::set_motion_settings`; with page transitions off a slot plays its `opacity` lines alone; an anim at its end at once; `DeviceFacts::os_motion` on Windows and Android. PENDING - the OS on macOS, Linux and iOS (PT31) | `less_motion::` in `crates/gogo-ui/tests/less_motion.rs`, `a_page_plays_its_opacity_lines_alone_while_page_transitions_are_off` (`examples/notes`) |
-| PT11 | PENDING - not started | - |
+| PT11 | a `Surface draw=gpu` drawn into a texture of its own in a frame where it is turned, cut by a wedge, faded or darkened (`UiRenderer::render_surface_pictures`), and in a page's strips; `SurfacePlace::opacity` is gone and G7017 is retired; a child page turns with its box (`PagePose::turn`, `gogo_ui::drawn_turn`) and is in its parent page's strips; a tile is shown as multiplied by alpha (`set_external_tile`) | `a_turned_gpu_surface_shows_its_drawing_turned`, `a_faded_or_darkened_gpu_surface_shows_its_drawing_so`, `a_tile_shows_its_gpu_surface_and_is_shown_as_multiplied` (`gogo-wgpu`, GPU); `a_host_reads_the_turn_a_box_is_drawn_under` (`gogo-ui`); `a_gpu_surface_turns_with_its_page_and_is_in_its_strips`, `a_page_in_a_box_is_in_the_strips_of_the_page_around_it` (the tour, GPU), `a_page_in_a_box_that_turns_is_turned_with_it` (the tour) |
+| PT42.5 | `pressed_item=last`; a tool's stagger and `stagger_max_total=` hold for a calculated `offset=`; `field_of_view=` on the page's longer side | `the_pressed_item_leaves_after_every_other_one`, `the_pressed_item_leaves_last_in_a_wave_too`, `a_tools_stagger_and_the_blocks_cap_hold_for_a_calculated_offset`, `the_camera_of_a_wide_page_is_as_far_as_that_of_a_high_one` |
+| PT48 | `press_tilt=true` | `press_tilt_leans_under_the_finger_and_lies_back` (`gogo-ui`, `input.rs`) |
+| PT49 | `letter_spacing=` on a Label, through layout, the text engine and both renderers | `letter_spacing_widens_a_label_and_reaches_the_renderer` (`gogo-ui`), `letter_spacing_moves_each_glyph_and_widens_the_text` (`gogo-text`) |
 
 ## What exists today
 
@@ -467,7 +473,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     they play again, unless code stopped it meanwhile: a page under the
     Settings page gets its spinner back with no code.
 
-- <span style='color:deepskyblue'>DECIDED</span> **PT11: a `draw=gpu` Surface or a
+- <span style='color:lightgreen'>DONE</span> **PT11: a `draw=gpu` Surface or a
   child page inside an item that turns.** PROPOSED (Claude).
   - DECIDED 2026-12-25 (the user): "Show the Surface's last frame as a
     picture while the transition plays -> yes".
@@ -551,6 +557,44 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     - Stays as it is: "draw into your own texture and show it with
       `draw=picture`" works today, for a page that wants the picture
       at rest too.
+  - DECIDED 2026-12-27 (the user): "go with your picks for PT11 and
+    both rulings, build all". So: each frame, fades and `brightness=`
+    too, and the child page.
+  - SHIPPED (2026-12-27), as (1) to (6) say, with these differences:
+    - (5) is the texture's type, not a bit on each picture command:
+      `UiRenderer::set_external_tile` takes a tile and marks its
+      texture as multiplied by alpha, and each Image that shows it is
+      drawn so. A Surface's own picture is marked the same way. No
+      draw command grew.
+    - The Surface's texture is a multiple of 64 device pixels a side,
+      and the code draws in its top left part: a Surface whose size
+      changes while it turns would otherwise get a new texture each
+      frame.
+    - The build's refusal of `rotate=` on such a Surface (G7017) is
+      retired, with its section of `gogo-errors.md`.
+    - A host with its own frame loop calls
+      `UiRenderer::render_surface_pictures` after `prepare_pages` and
+      before its pass; a debug build stops with that line when it
+      does not. TurboDot's two hosts do.
+    - The child page: `gogo_ui::drawn_turn` reads the turn a box is
+      drawn under, `PagePose` carries it as `PageTurn`, and the child
+      page's lists reach the renderer inside it, with what cuts the
+      page at its box. In strips: the picture is made of the page's
+      list and those of the pages in its boxes
+      (`UiRenderer::render_pages_to_texture`).
+    - The tour shows both: its shop page comes by `turnstile` and its
+      world page by `blinds`.
+    - Limits, each a thing a person can see: a child page takes the
+      nearest turn only, and what a box above that one does to its
+      size (`scale`, `translate.z`, as `burst` writes) does not reach
+      the child page, as before. A press on a child page while its box
+      is turned was not checked. A Surface half clear at rest costs
+      the extra pass every frame.
+    - Checks: see "Built so far". Each was seen red with the code
+      broken in place. Pictures looked at: the shop's model with a
+      sloped lower edge while its page turns, the world in the eight
+      strips of its page, the lab's page as strips with the stage's
+      tiles in them. Not seen in a window by a person.
 
 - <span style='color:lightgreen'>DONE</span> **PT12: strips by texture.**
   `blinds` and `louvers` cut the page into 5 to 14 slats, each on its own
@@ -1432,7 +1476,9 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `ripple_starts_each_item_by_its_distance_from_the_press` (the
     tour), seen red with the offsets by `$item.index`. Not seen in a
     window by a person.
-    Two things a person can see, not ruled on:
+    Two things a person can see, ruled on 2026-12-27 (the user: "go
+    with your picks for PT11 and both rulings, build all", "Pressed
+    item leaving last - yes"):
     - The lab's "Stagger" slider and a block's `stagger_max_total=`
       do not reach an `offset=` that is a calculation. At "Stagger
       0.0x" the items of `ripple` still start as a wave, and in a
@@ -1441,9 +1487,17 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       PROPOSED (Claude): the slider and `stagger_max_total=` apply to
       how much later than the earliest item a calculated `offset=`
       starts an item.
-    - <span style='color:orange'>LATER</span> PT42.5: in the demo the
+      - SHIPPED (2026-12-27): as proposed. The earliest item keeps
+        its start; the others keep their shares of the spread.
+        `ripple` and `burst` say `stagger_max_total=0.48`.
+    - <span style='color:lightgreen'>DONE</span> PT42.5: in the demo the
       pressed item of `ripple` leaves last (`heroLast`). Ours leaves
       first, before and after this change: it is the nearest.
+      - SHIPPED (2026-12-27): `pressed_item=last` on a block's line
+        (`in_order` without it). The pressed item is the smallest
+        item under the press. It starts after the last of the others
+        by twice the block's `stagger_by=`, 0.06 s at least, in the
+        two exit slots. `ripple` and `continuum` say it.
   - SHIPPED (2026-12-27): `blinds` (`each page_strip columns=8`) and
     `louvers` (`rows=6`) are in `turnstile.gogo`, with a tab each in
     the lab: thirteen effects, as the demo has. No exit of the two
@@ -1752,6 +1806,72 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     does; `each page_strip` takes the place of `each page_item` in a
     slot, not both.
 
+- <span style='color:red'>TODO</span> **PT47: the other order on Back.**
+  The demo plays `blinds`, `louvers` and `tiles` last strip first on
+  Back: what came in from the left goes out to the left. A block has
+  one `order=`, for its four slots.
+  USER SEES, if left: on Back the strips turn from the same side as on
+  the way forward, so Back does not look like the way forward undone.
+  - 2026-12-27 (the user): "Design opposite order on back".
+  - PROPOSED (Claude), not ruled on:
+    - (A) `order_on_back=reversed` on the block's line (`same` without
+      it): `back_exit` and `back_enter` take the items, or the strips,
+      in the block's `order=` from its other end. One word, beside
+      `order=` in the list an editor offers. `order=random` stays
+      random; `from_tap` reversed is the farthest first;
+      `pressed_item=last` still holds.
+    - (B) `order=` on a slot's `each` line
+      (`each page_strip columns=8, order=right_left`): any slot, any
+      order. It needs the missing opposites as words (`right_left`,
+      and one each for `diagonal` and `from_tap`), and a reader has to
+      compare four lines to see that Back is the other way.
+    - (C) Nothing new: Back's slots write
+      `offset=0.04 * ($item.count - 1 - $item.index)`. It builds today,
+      for items and for strips, and `stagger_max_total=` caps it since
+      2026-12-27. Each step of the slot carries the calculation.
+    - Claude's pick: (A). It says the one thing the demo does, in one
+      place, and (C) stays for a slot that wants something else.
+  Check: on Back the last item in `order=` starts first.
+  DESIGN, confidence medium.
+
+- <span style='color:lightgreen'>DONE</span> **PT48: a pressed tile does not lean.**
+  In the demo a tile leans away under the finger while it is held
+  (`Turnstile.tilt`). gogo had `tap_pulse=true`, a swing about the
+  left edge after a tap: FanRust's buttons use that.
+  USER SEES: a pressed tile showed a lighter plate and stood flat.
+  - 2026-12-27 (the user): "Build the tilt of pressed tile, I thought
+    we had something like that that fanrust uses".
+  - SHIPPED (2026-12-27): `press_tilt=true`, a property of every box
+    that takes a press. With the demo's numbers: up to
+    `1500 / width` degrees each way (1.5 at least, 10 at most), 1.5 %
+    to 4.5 % smaller, a camera 2.5 widths away (500 epx at least), and
+    0.18 s back when the finger lifts. It stands still when anims are
+    off. The lab's tiles, rows, photos and color swatches say it.
+    Check: `press_tilt_leans_under_the_finger_and_lies_back`, seen red
+    with the let-go taken out. Not seen in a window by a person.
+
+- <span style='color:lightgreen'>DONE</span> **PT49: no word for the room between letters.**
+  The demo sets its lines in capitals apart (`letter-spacing: .14em`)
+  and its large thin titles a little nearer.
+  USER SEES: the lab's capitals stood tighter than the demo's.
+  - 2026-12-27 (the user): "Text - i thought we have family with
+    weights already? Add spacing". Found: gogo has no family with
+    weights. `font=` names one file, and `bold=true` picks the bold of
+    a file that has one.
+  - SHIPPED (2026-12-27): `letter_spacing=` on a Label, in epx, also
+    under zero. Layout measures with it
+    (`TextMeasure::measure_spaced`), the text engine lays the letters
+    out with it (`TextPx::letter_spacing`), and the draw list carries
+    it right before the text (`Draw::TextLook`), for both renderers.
+    The lab's `Caps`, `PageTitle` and `TileCount` styles say it.
+    Limits: a Label of Markdown or with `Run`s keeps the font's own,
+    and so do a Button's and an Input's text.
+    Checks: `letter_spacing_widens_a_label_and_reaches_the_renderer`
+    (seen red with the command not sent),
+    `letter_spacing_moves_each_glyph_and_widens_the_text` (seen red
+    while a short text was laid out without it); the lab's picture
+    looked at.
+
 ## The lab against the demo (2026-12-27)
 
 - 2026-12-27 (the user): "also compare visuals for the html turnstile
@@ -1806,20 +1926,32 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     user's two screenshots. Not seen in a window by a person.
 - Not built, each a thing a person can see beside the demo:
   - The tilt of a pressed tile.
+    - SHIPPED (2026-12-27): PT48.
   - The line under the buttons that says what played and how long.
   - Letters set apart in the lines in capitals: gogo has no word for
     the room between letters.
+    - SHIPPED (2026-12-27): PT49.
   - The demo's light theme. Ours has "page transitions" in that place.
   - `tiles` and `burst` start their items by place in the order, the
     demo by distance (see the note on `ripple` under PT42).
+    - SHIPPED (2026-12-27): `burst` starts its items by their distance
+      from the press. `tiles` stays by place in the order: written as
+      `offset=0.25 * ($item.x + $item.y)` it waited before its first
+      item moved, because a line as wide as the page has its middle
+      half way across, and the earliest start is kept as written. A
+      wave by a box's corner needs the corner as a number of `$item`.
   - The demo plays `blinds`, `louvers` and `tiles` in the other order
     on Back; a block has one `order=`.
-- For the user, not ruled on:
+    - 2026-12-27 (the user): "Design opposite order on back". PT47.
+- For the user:
   - `field_of_view=` is measured on the page's height. On a page wider
     than high, the far side of a page that swings on its left edge
     comes past the camera. PROPOSED (Claude): measure it on the
     page's longer side, or add `camera_distance=` in widths as the
     demo has it.
+    - DECIDED 2026-12-27 (the user): "go with your picks for PT11 and
+      both rulings". SHIPPED: on the longer side. A page higher than
+      wide looks as before.
   - What the lab had to build as widgets because the built-in ones do
     not take the words: a Slider's thumb (its shape, size and color),
     and a Toggle's look as a whole.

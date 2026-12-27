@@ -552,21 +552,24 @@ fn a_gpu_surface_takes_no_word_of_another_draw() {
     }
 }
 
-/// A `draw=gpu` Surface cannot be turned: the program's own draw calls
-/// run in a viewport, which is an upright rectangle. A turn written on
-/// the Surface, or on a node above it, is an error at the Surface's line.
-/// A turn of 0, and a turn beside the Surface, are none.
+/// A `draw=gpu` Surface takes a turn as the other two kinds do, written
+/// on it or on a node above it: the code draws into a texture, and gogo
+/// turns that. The turn is in the draw list around the Surface's place.
+///
+/// Red when the build refuses the turn, as it did while the code's
+/// drawing could only stand upright.
 #[test]
-fn a_turn_on_a_gpu_surface_or_above_it_does_not_compile() {
-    let on_it: String = message("View v { Surface world draw=gpu, rotate=10, width=10, height=10 }", "G7017");
-    assert!(on_it.contains("`rotate=` is written on it"), "{on_it}");
-    let above: String = message("View v { Layers box rotate=45, width=fill, height=fill {\n Panel inner width=fill, height=fill {\n  Surface world draw=gpu, width=fill, height=fill\n }\n} }", "G7017");
-    assert!(above.contains("on `Layers`, a node above it") && above.contains("draw=picture"), "{above}");
-    assert!(codes("View v { Layers box rotate=0, width=fill, height=fill {\n Surface world draw=gpu, width=fill, height=fill\n} }").is_empty(), "a turn of 0 turns nothing");
-    assert!(codes("View v { Layers l width=fill, height=fill {\n Rectangle beside 10x10, rotate=45, color=#FF0000FF\n Surface world draw=gpu, width=fill, height=fill\n} }").is_empty(), "a turned node beside the Surface");
-    // The other two kinds turn: gogo draws them.
+fn a_turn_on_a_gpu_surface_or_above_it_compiles_and_is_drawn() {
+    assert!(codes("View v { Surface world draw=gpu, rotate=10, width=10, height=10 }").is_empty());
+    assert!(codes("View v { Layers box rotate=45, width=fill, height=fill {\n Panel inner width=fill, height=fill {\n  Surface world draw=gpu, width=fill, height=fill\n }\n} }").is_empty());
     assert!(codes("View v { Surface s draw=picture, rotate=10, width=10, height=10 }").is_empty());
     assert!(codes("View v { Surface s draw=commands, rotate=10, width=10, height=10 }").is_empty());
+    let mut fx = Fx::new("View v { Layers box rotate=45, width=100, height=100 {\n Surface world draw=gpu, width=fill, height=fill\n} }");
+    fx.frame(400.0, 800.0);
+    let turn: usize = fx.draws.iter().position(|d| matches!(d, Draw::RotatePush { .. })).expect("the box's turn");
+    let surface: usize = fx.draws.iter().position(|d| matches!(d, Draw::GpuSurface { .. })).expect("the Surface's place");
+    let end: usize = fx.draws.iter().position(|d| matches!(d, Draw::RotatePop)).expect("the turn's end");
+    assert!(turn < surface && surface < end, "the Surface's place is inside the turn: {:?}", fx.draws);
 }
 
 /// The page's draw list holds a `draw=gpu` Surface's place, in paint
@@ -580,13 +583,13 @@ fn a_gpu_surface_puts_its_place_in_the_draw_list() {
     assert_eq!(SurfaceDraw::of(&fx.page, world), Some(SurfaceDraw::Gpu));
     fx.frame(400.0, 800.0);
     let marks: Vec<&Draw> = fx.draws.iter().filter(|d| matches!(d, Draw::GpuSurface { .. })).collect();
-    assert_eq!(marks, [&Draw::GpuSurface { rect: RectEpx::new(20.0, 30.0, 200.0, 100.0), surface: world.node(), alpha: 0.5 }], "one place: a Surface that does not show has none");
+    assert_eq!(marks, [&Draw::GpuSurface { rect: RectEpx::new(20.0, 30.0, 200.0, 100.0), surface: world.node(), alpha: 0.5, brightness: 1.0 }], "one place: a Surface that does not show has none");
     let at: usize = fx.draws.iter().position(|d| matches!(d, Draw::GpuSurface { .. })).unwrap();
     assert!(matches!(fx.draws[at - 1], Draw::Quad { .. }) && matches!(fx.draws[at + 1], Draw::Text { .. }), "over what comes before it, under what comes after: {:?}", fx.draws);
     // gogo asks for no commands of it: the code draws when the frame is drawn.
     assert_eq!(fx.rt.next_surface_to_draw(), None);
     // The place moves and fades with a page that slides.
-    assert_eq!(fx.draws[at].posed(Epx(10.0), Epx(-5.0), 0.5), Draw::GpuSurface { rect: RectEpx::new(30.0, 25.0, 200.0, 100.0), surface: world.node(), alpha: 0.25 });
+    assert_eq!(fx.draws[at].posed(Epx(10.0), Epx(-5.0), 0.5), Draw::GpuSurface { rect: RectEpx::new(30.0, 25.0, 200.0, 100.0), surface: world.node(), alpha: 0.25, brightness: 1.0 });
 }
 
 /// The build writes a `draw=gpu` Surface's name as a `GpuSurface`.

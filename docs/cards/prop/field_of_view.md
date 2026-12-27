@@ -13,5 +13,5 @@ View page page_transition=deep_turn {
 }
 ```
 
-- The camera is in front of the page's middle, as far away as makes the page fill its view: a wider view puts it nearer.
+- The camera is in front of the page's middle, as far away as makes the page's longer side fill its view: a wider view puts it nearer.
 - A box that an anim turns outside a `page_transition` keeps 57 degrees.

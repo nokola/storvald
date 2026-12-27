@@ -1,8 +1,11 @@
 // A model the page's code draws with GPU calls of its own, in the pass
-// that draws the pages, with a bar of plain nodes over it.
+// that draws the pages, with a bar of plain nodes over it. The page
+// comes and goes by `turnstile`: the model turns with it, and the
+// page's code draws as it does at rest.
 uses "look.gogo"
+uses "turnstile.gogo"
 
-View shopPage background=$back {
+View shopPage background=$back, page_transition=turnstile {
     Layers width=fill, height=fill {
         Surface model draw=gpu, width=fill, height=300, valign=top
         Panel buyBar background=$plate, valign=bottom, width=fill, height=56

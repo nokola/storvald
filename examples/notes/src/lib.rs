@@ -2434,7 +2434,8 @@ mod tests {
     }
 
     /// Page's own GPU picture comes in with its nodes: where an anim
-    /// has page's root, and as see-through.
+    /// has page's root, and as see-through. So does what the page's
+    /// code draws in a `draw=gpu` Surface.
     ///
     /// Needed because the picture is not a node: with no word from the
     /// engine it would sit in place, solid, while its page slides in
@@ -2474,16 +2475,28 @@ mod tests {
         let on_the_margin: [u8; 4] = picture.at(margin_x.round() as u32, y);
         let beside_it: [u8; 4] = picture.at(margin_x.round() as u32 - 6, y);
         assert!(on_the_margin[0].abs_diff(crate::paper_page::MARGIN[0]) > 15, "the home page shows through the margin line: {on_the_margin:?}");
-        // The stamp is GPU draw calls of the page's own, in a viewport
-        // on its Surface: it moves with the page, whole, where the paper
-        // and the line fade.
+        // The stamp is GPU draw calls of the page's own: it moves and
+        // fades with the page too, as the paper and the line do. The
+        // page's code draws it solid, and gogo fades its picture.
         let stamp: RectEpx = program.ui().layout().expect("laid out").rect(crate::ui::paper_page::NAMES.stamp);
         let stamp_middle: PointEpx = PointEpx { x: stamp.x + stamp.w / 2.0 + pose.offset_x, y: stamp.y + stamp.h / 2.0 + pose.offset_y };
         assert!(stamp_middle.x >= Epx(0.0) && stamp_middle.y >= Epx(0.0), "the stamp is inside the picture: {stamp_middle:?}, {pose:?}");
-        assert_eq!(picture.at(stamp_middle.x.0 as u32, stamp_middle.y.0 as u32), crate::paper_page::STAMP, "the stamp where the page is now");
+        let faded_stamp: [u8; 4] = picture.at(stamp_middle.x.0 as u32, stamp_middle.y.0 as u32);
+        let beside_stamp: [u8; 4] = picture.at(stamp_middle.x.0 as u32, (stamp.y + pose.offset_y).0 as u32 - 4);
+        assert!((0..3).any(|c| faded_stamp[c].abs_diff(crate::paper_page::STAMP[c]) > 15), "the home page shows through the stamp: {faded_stamp:?}");
+        assert!((0..3).any(|c| faded_stamp[c].abs_diff(beside_stamp[c]) > 15), "the stamp shows where the page is now: {faded_stamp:?} beside {beside_stamp:?}");
         // The line is drawn over the paper, each as clear as the page:
         // redder than the paper beside it, and not yet its own red.
         assert!(on_the_margin[0] > beside_it[0] + 20, "the margin line shows where the page is now: {on_the_margin:?} beside {beside_it:?}");
+        // In place, the stamp is as the code draws it.
+        for _ in 0..240 {
+            frame(&mut program, 0.016);
+            if !program.is_page_arriving_or_leaving() {
+                break;
+            }
+        }
+        let picture: turbodot::Picture = gpu.draw_program(&mut program).expect("the pages are drawn");
+        assert_eq!(picture.at((stamp.x + stamp.w / 2.0).0 as u32, (stamp.y + stamp.h / 2.0).0 as u32), crate::paper_page::STAMP, "the stamp at rest, solid");
     }
 
     /// Page's own picture shows under its nodes, and engine calls page's

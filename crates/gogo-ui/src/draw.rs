@@ -282,9 +282,13 @@ pub enum Draw {
     /// The place of a `Surface draw=gpu` in the list: the program's own
     /// GPU draw calls run here, between what was drawn before and what
     /// comes after, with the viewport on `rect` and the scissor on the
-    /// part of it that shows. `alpha`: how see-through the Surface is;
-    /// the code applies it if it wants.
-    GpuSurface { rect: RectEpx, surface: NodeId, alpha: f32 },
+    /// part of it that shows.
+    ///
+    /// `alpha`: how see-through the Surface is. `brightness`: how dark,
+    /// 1 as the code draws it. A renderer applies both, and a turn in
+    /// force too: where a viewport cannot show the drawing, the code
+    /// draws into a texture first and the renderer shows that.
+    GpuSurface { rect: RectEpx, surface: NodeId, alpha: f32, brightness: f32 },
 }
 
 impl Draw {
@@ -315,6 +319,7 @@ impl Draw {
                     dark(color);
                 }
             }
+            Draw::GpuSurface { brightness: own, .. } => *own *= brightness,
             _ => {}
         }
     }
@@ -354,7 +359,7 @@ impl Draw {
             Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned } => Draw::TurnPush { rotate_x: *rotate_x, rotate_y: *rotate_y, hinge_x: *hinge_x + dx, hinge_y: *hinge_y + dy, eye_x: *eye_x + dx, eye_y: *eye_y + dy, focal: *focal, is_clip_turned: *is_clip_turned },
             Draw::TurnPop => Draw::TurnPop,
             Draw::Surface { rect, surface, alpha: own } => Draw::Surface { rect: mv(rect), surface: *surface, alpha: own * alpha },
-            Draw::GpuSurface { rect, surface, alpha: own } => Draw::GpuSurface { rect: mv(rect), surface: *surface, alpha: own * alpha },
+            Draw::GpuSurface { rect, surface, alpha: own, brightness } => Draw::GpuSurface { rect: mv(rect), surface: *surface, alpha: own * alpha, brightness: *brightness },
         }
     }
 
@@ -380,7 +385,7 @@ impl Draw {
             Draw::Mark { rect, mark, color, thickness } => Draw::Mark { rect: r(rect), mark: *mark, color: *color, thickness: *thickness * scale },
             Draw::Image { rect, image, tint, fit, window, sampling } => Draw::Image { rect: r(rect), image: *image, tint: *tint, fit: *fit, window: *window, sampling: *sampling },
             Draw::PictureLook { look } => Draw::PictureLook { look: *look },
-            Draw::TextLook { letter_spacing } => Draw::TextLook { letter_spacing: *letter_spacing },
+            Draw::TextLook { letter_spacing } => Draw::TextLook { letter_spacing: *letter_spacing * scale },
             Draw::PicturePart { lane, value } => Draw::PicturePart { lane: *lane, value: *value },
             Draw::Gradient { rect, kind, angle, corner, period, stops } => Draw::Gradient { rect: r(rect), kind: *kind, angle: *angle, corner: *corner * scale, period: *period, stops: *stops },
             Draw::GradientStop { pos, color } => Draw::GradientStop { pos: *pos, color: *color },
@@ -399,7 +404,7 @@ impl Draw {
             Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned } => Draw::TurnPush { rotate_x: *rotate_x, rotate_y: *rotate_y, hinge_x: x(*hinge_x), hinge_y: y(*hinge_y), eye_x: x(*eye_x), eye_y: y(*eye_y), focal: *focal * scale, is_clip_turned: *is_clip_turned },
             Draw::TurnPop => Draw::TurnPop,
             Draw::Surface { rect, surface, alpha } => Draw::Surface { rect: r(rect), surface: *surface, alpha: *alpha },
-            Draw::GpuSurface { rect, surface, alpha } => Draw::GpuSurface { rect: r(rect), surface: *surface, alpha: *alpha },
+            Draw::GpuSurface { rect, surface, alpha, brightness } => Draw::GpuSurface { rect: r(rect), surface: *surface, alpha: *alpha, brightness: *brightness },
         }
     }
 
@@ -1834,7 +1839,7 @@ fn walk(page: &Page, res: &Resolved, rects: &[RectEpx], id: NodeId, opacity: f32
         // when the frame is drawn (`Draw::GpuSurface`).
         Kind::Surface if res.ident(page, id, PropKey::Draw) == Some("gpu") => {
             if rect.w > Epx(0.0) && rect.h > Epx(0.0) && opacity > 0.0 {
-                out.push(Draw::GpuSurface { rect, surface: id, alpha: opacity });
+                out.push(Draw::GpuSurface { rect, surface: id, alpha: opacity, brightness: 1.0 });
             }
         }
         // A `draw=picture` Surface shows the picture code handed it
@@ -2300,6 +2305,46 @@ pub fn drawn_shift(page: &Page, f: Frame<'_>, node: NodeId) -> DrawnShift {
         at = res.placed_parent(page, at);
     }
     shift
+}
+
+/// The turn the box `node` is drawn under on frame `f`: the command the
+/// draw walk writes for the nearest box that an anim turns, from `node`
+/// up. A `Draw::TurnPush` for a turn in 3D (`rotate.x`, `rotate.y`, a
+/// `page_transition`), a `Draw::RotatePush` for `rotate`. `None`: every
+/// box from `node` up is upright.
+///
+/// Needed by a host that draws something of its own in a node's
+/// rectangle (another page): it puts the command before its own and the
+/// matching pop after them, and what it draws turns with the box.
+///
+/// Limits: one turn, the nearest, as the renderer keeps one. What a box
+/// above the one that turns does to its size (`scale`, `translate.z`)
+/// is not counted, as `drawn_shift` counts none of it.
+pub fn drawn_turn(page: &Page, f: Frame<'_>, node: NodeId) -> Option<Draw> {
+    let (res, rects): (&Resolved, &[RectEpx]) = (f.look(), f.rects());
+    let mut at: NodeId = node;
+    while at != NO_NODE && at.index() < rects.len() {
+        let motion: crate::anim::Motion = res.motion_of(at);
+        if motion.rotate != 0.0 || motion.rotate_x != 0.0 || motion.rotate_y != 0.0 {
+            // The box where the boxes above it have moved it.
+            let above: DrawnShift = drawn_shift(page, f, res.placed_parent(page, at));
+            let base: RectEpx = RectEpx { x: rects[at].x + above.offset_x, y: rects[at].y + above.offset_y, ..rects[at] };
+            let pivot: (f32, f32) = pivot_frac(page, res, at);
+            // A box seen from behind that hides its back side is not
+            // drawn, and neither is what a host draws in it: the host
+            // reads that from the box (`drawn_box`), not from here.
+            let (motion, turn): (crate::anim::Motion, Option<Draw>) = seen_in_depth(res, rects, at, motion, base, pivot)?;
+            if turn.is_some() {
+                return turn;
+            }
+            if motion.rotate != 0.0 {
+                let rect: RectEpx = moved(base, &motion, pivot);
+                return Some(Draw::RotatePush { angle: motion.rotate, cx: rect.x + rect.w * pivot.0, cy: rect.y + rect.h * pivot.1 });
+            }
+        }
+        at = res.placed_parent(page, at);
+    }
+    None
 }
 
 /// The top-most node under (x, y) that takes input — walking the paint

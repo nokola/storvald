@@ -807,8 +807,9 @@ it. `draw=` is required, and there is no default:
   its own), inside the pass that draws the pages, at the Surface's place
   among the nodes. gogo sets the viewport to the Surface's rectangle and
   the scissor to the part that shows, so the drawing moves with a page
-  that slides and is cut where the Surface is cut. It cannot be turned:
-  no `rotate=` on it or on a box it is in.
+  that slides and is cut where the Surface is cut. It turns, fades and
+  darkens as any box: gogo then has the code draw into a texture and
+  shows that.
   `depth=true` gives the calls a depth buffer, for 3D: what is nearer
   hides what is farther.
 
@@ -1393,7 +1394,7 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
 
-What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `pressed_item=`, `pivot_page=`, `pivot_item=`, `pivot_depth=`, `back_side=`, `every_other_item=`, `field_of_view=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -1414,12 +1415,12 @@ What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `p
 - **Size**: `width=`, `height=`, `size=`, `min_width=`, `min_height=`, `min_size=`, `max_width=`, `max_height=`, `aspect=`
 - **Place**: `halign=`, `valign=`, `margin=`, `padding=`, `spacing=`, `orientation=`, `overlay=`, `side=`, `align=`, `allow=`, `seat=`
 - **Look**: `background=`, `color=`, `color.a=`, `opacity=`, `brightness=`, `visibility=`, `corner_radius=`, `border_thickness=`, `border_color=`, `border_dash=`, `clip_contents=`
-- **Text**: `text=`, `font=`, `font_size=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
+- **Text**: `text=`, `font=`, `font_size=`, `letter_spacing=`, `font_color=`, `bold=`, `italic=`, `underline=`, `wrap=`, `clip_text=`, `text_fit=`, `text_flip=`, `horizontal_alignment=`, `vertical_alignment=`, `text_theme=`, `url=`
 - **Pictures**: `source=`, `fit=`, `window=`, `sampling=`, `loading=`, `release=`
 - **Shapes**: `sweep=`, `thickness=`, `dash=`, `stops=`, `fill=`, `angle=`, `repeat=`
 - **Turn, move, grow**: `scale=`, `scale.x=`, `scale.y=`, `rotate=`, `translate.x=`, `translate.y=`, `translate.z` in an anim, `pivot=`, `reveal_x=`, `reveal_y=`, `zoom=`
 - **Values and picks**: `value=`, `min=`, `max=`, `step=`, `selected=`, `toggle=`, `select=`, `disabled=`, `disabled_opacity=`, `automatic=`
-- **Press and keys**: `interactive=`, `touch_margin=`, `touch_target=`, `tap_pulse=`, `mouse_buttons=`, `keyboard_target=`, `keys=`, `autorepeat_after_sec=`, `autorepeat_per_sec=`, `autorepeat_speed_up_sec=`, `accessibility_name=`
+- **Press and keys**: `interactive=`, `touch_margin=`, `touch_target=`, `tap_pulse=`, `press_tilt=`, `mouse_buttons=`, `keyboard_target=`, `keys=`, `autorepeat_after_sec=`, `autorepeat_per_sec=`, `autorepeat_speed_up_sec=`, `accessibility_name=`
 - **Fields and long texts**: `placeholder_text=`, `max_length=`, `multiline=`, `commit_on_enter=`, `unused_keys_to=`, `editable=`, `line_numbers=`, `scroll_past_end=`, `selection_color=`, `highlight_color=`, `caret_line_color=`
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
@@ -3826,7 +3827,7 @@ View page page_transition=deep_turn {
 }
 ```
 
-- The camera is in front of the page's middle, as far away as makes the page fill its view: a wider view puts it nearer.
+- The camera is in front of the page's middle, as far away as makes the page's longer side fill its view: a wider view puts it nearer.
 - A box that an anim turns outside a `page_transition` keeps 57 degrees.
 
 <!-- property fill, step fill -->
@@ -4122,6 +4123,19 @@ Tree files width=240, height=120 {
 ```
 
 A folder with nothing in it yet is no leaf: it can be opened, and the code then fills it (`on:open=`).
+
+<!-- property letter_spacing, step letter_spacing -->
+On a Label: room added after each letter, in epx. Under zero the letters stand nearer.
+
+```gogo
+Column spacing=4 {
+    Label kicker text="SETTINGS", font_size=13, letter_spacing=1.8
+    Label title text="display", font_size=64, letter_spacing=-2
+}
+```
+
+- Small capitals read better with some room, a large thin title with a little less.
+- A Label of Markdown or with `Run`s keeps the font's own spacing.
 
 <!-- property level, step level -->
 How deep a row of a `Tree` is, from 0. The row belongs to the one above it that is less deep: it shows while that one is open.
@@ -4618,6 +4632,43 @@ The words in an `Input` while it is empty. What is typed is `text=`.
 ```gogo
 Input searchBox placeholder_text="Search brushes…", width=220
 ```
+
+<!-- property press_tilt, step press_tilt -->
+With `press_tilt=true` a box that takes a press leans away under the finger while it is held, as a tile of Windows Phone does: pressed at its right edge, that edge goes back. It lies back flat when the finger lifts.
+
+```gogo
+style Tile width=150, height=150, corner_radius=0, press_tilt=true
+
+Button mail .Tile text="Mail"
+```
+
+- It plays by itself and moves nothing else on the page. A wide box leans less than a small one.
+- `tap_pulse=true` is the swing after a tap. A box may say both.
+
+<!-- property pressed_item, step pressed_item -->
+On a `page_transition`: `pressed_item=last` holds the item the person pressed back until every other one has started to leave, as a pressed tile of Windows Phone does. `in_order` when not written: it leaves at its place in the block's `order=`.
+
+```gogo
+page_transition rows order=top_down, stagger_by=0.05, pressed_item=last {
+    forward_enter { }
+    forward_exit {
+        each page_item { opacity to=0, duration=0.2 }
+    }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=rows {
+    Column spacing=8 {
+        Button first page_item=true, text="Milk"
+        Button second page_item=true, text="Bread"
+        Button third page_item=true, text="Eggs"
+    }
+}
+```
+
+- A press on "Milk": "Bread" and "Eggs" fade first, "Milk" after them.
+- It holds for `forward_exit` and `back_exit`. After a key no item was pressed, and none is held back.
 
 <!-- property release, step release -->
 With `release=unused` the memory of an Image's picture is freed once no page has it any more, and it is read again when one does. For large pictures that show now and then. Without it a picture stays ready until the program ends.
@@ -7023,6 +7074,9 @@ View listPage page_transition=rows, background=#17181C {
   rows at 0.04 would take 1.6 seconds, and with
   `stagger_max_total=0.3` the gap shrinks so that the last row starts
   at 0.3.
+- `pressed_item=last` on the block's line: the row the person pressed
+  leaves after every other one, as on Windows Phone. It holds for the
+  two exit slots, and does nothing after a key.
 - A slot takes bare steps for the whole page and one `each page_item`,
   in any order. A `page_item` inside another does not build.
 
@@ -7105,6 +7159,8 @@ View peoplePage page_transition=feather, background=#17181C {
 - `field_of_view=90` on the block's line is how wide the camera sees
   the boxes the block turns, in degrees from 1 to 170: a wide one turns
   deep, a narrow one almost flat. 57 with no word, as on Windows Phone.
+  It is measured on the page's longer side, so a wide window turns as
+  deep as a high one.
 - `translate.z to=260` brings a box toward you, in epx: nearer is
   larger, and further from the page's middle. Under zero it goes away.
 - `pivot_depth=0.5` puts the point the items turn about behind the
@@ -7123,9 +7179,9 @@ View peoplePage page_transition=feather, background=#17181C {
   cuts a picture of the page into eight strips side by side, and its
   steps move each strip: `blinds`. `rows=6` cuts it into six, one under
   another: `louvers`. The picture is made once, when the slot starts.
-  What changes on the page while the slot plays is not seen in it, and
-  neither is what a child page or a `Surface draw=gpu` draws: give
-  such a page another transition.
+  What changes on the page while the slot plays is not seen in it. A
+  page in one of its boxes and what a `Surface draw=gpu` draws are in
+  the picture, as they are when it is made.
 - For a strip of the page that comes to start as its twin of the page
   that goes ends, no exit waits, and the enter's line starts later by
   the exit's time: `each page_strip columns=8, offset=0.28 { … }`.
@@ -7142,7 +7198,8 @@ View peoplePage page_transition=feather, background=#17181C {
 - A tool with sliders turns two numbers of every block at once, on top
   of what the files write:
   `host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, field_of_view_deg: Some(90.0) })`.
-  `stagger_scale` stretches `stagger_by=` and `stagger_max_total=`, and
+  `stagger_scale` stretches `stagger_by=`, `stagger_max_total=` and
+  the starts a calculated `offset=` gives the items, and
   `field_of_view_deg` takes the place of each block's `field_of_view=`.
   The tour's "Transitions" page has a slider for each. A program's own
   look belongs in its file.
@@ -7155,9 +7212,9 @@ View peoplePage page_transition=feather, background=#17181C {
   `clip_contents=true` on the `ChildPage` line: the box cuts its pages
   at its own sides, and no letter lands on the bar beside it. The
   tour's `transitions_page.gogo` does.
-- A `Surface` with `draw=gpu` in a box that turns stops a debug build:
-  the program's own draw calls cannot be turned. Leave that box
-  unmarked, or move the whole page with `translate` and `opacity`.
+- A `Surface` with `draw=gpu` turns with its page or its item, and a
+  page in a box (`ChildPage`) turns with the box: nothing to write.
+  The tour's shop page comes in by `turnstile` with its model.
 - The first transition of a program that turns a row under a list's
   edge compiles a shader: that frame takes longer.
 
@@ -9904,13 +9961,15 @@ own frame loop calls `UiRenderer::render_with` in place of `render` and
 makes the calls in the closure it hands over.
 
 `place` says the rectangle and the part that shows in device pixels, the
-pixels per epx, the opacity and the target's format. gogo cannot fade
-what the code draws: the code applies `place.opacity` if it wants. After
-the calls gogo sets its own state again, so the code leaves the pass in
-any state.
+pixels per epx and the target's format. After the calls gogo sets its
+own state again, so the code leaves the pass in any state.
 
-A `draw=gpu` Surface cannot be turned: `rotate=` on it or on a node above
-it is an error (G7017). Turn what you draw in your own code.
+The Surface turns, fades and darkens as any box: `rotate=`, a
+`page_transition` that turns its page, `opacity=`, `brightness=`. Your
+code draws as it does at rest. In a frame where the Surface is turned,
+faded or darkened, gogo has the code draw into a texture of the
+Surface's size and shows that: one more pass in such a frame, none at
+rest. What your code writes as alpha is how see-through the picture is.
 
 ### A 3D world needs a depth buffer: `depth=true`
 

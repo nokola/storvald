@@ -1837,6 +1837,9 @@ View listPage page_transition=rows, background=#17181C {
   rows at 0.04 would take 1.6 seconds, and with
   `stagger_max_total=0.3` the gap shrinks so that the last row starts
   at 0.3.
+- `pressed_item=last` on the block's line: the row the person pressed
+  leaves after every other one, as on Windows Phone. It holds for the
+  two exit slots, and does nothing after a key.
 - A slot takes bare steps for the whole page and one `each page_item`,
   in any order. A `page_item` inside another does not build.
 
@@ -1922,6 +1925,8 @@ View peoplePage page_transition=feather, background=#17181C {
 - `field_of_view=90` on the block's line is how wide the camera sees
   the boxes the block turns, in degrees from 1 to 170: a wide one turns
   deep, a narrow one almost flat. 57 with no word, as on Windows Phone.
+  It is measured on the page's longer side, so a wide window turns as
+  deep as a high one.
 - `translate.z to=260` brings a box toward you, in epx: nearer is
   larger, and further from the page's middle. Under zero it goes away.
 - `pivot_depth=0.5` puts the point the items turn about behind the
@@ -1940,9 +1945,9 @@ View peoplePage page_transition=feather, background=#17181C {
   cuts a picture of the page into eight strips side by side, and its
   steps move each strip: `blinds`. `rows=6` cuts it into six, one under
   another: `louvers`. The picture is made once, when the slot starts.
-  What changes on the page while the slot plays is not seen in it, and
-  neither is what a child page or a `Surface draw=gpu` draws: give
-  such a page another transition.
+  What changes on the page while the slot plays is not seen in it. A
+  page in one of its boxes and what a `Surface draw=gpu` draws are in
+  the picture, as they are when it is made.
 - For a strip of the page that comes to start as its twin of the page
   that goes ends, no exit waits, and the enter's line starts later by
   the exit's time: `each page_strip columns=8, offset=0.28 { … }`.
@@ -1959,7 +1964,8 @@ View peoplePage page_transition=feather, background=#17181C {
 - A tool with sliders turns two numbers of every block at once, on top
   of what the files write:
   `host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, field_of_view_deg: Some(90.0) })`.
-  `stagger_scale` stretches `stagger_by=` and `stagger_max_total=`, and
+  `stagger_scale` stretches `stagger_by=`, `stagger_max_total=` and
+  the starts a calculated `offset=` gives the items, and
   `field_of_view_deg` takes the place of each block's `field_of_view=`.
   The tour's "Transitions" page has a slider for each. A program's own
   look belongs in its file.
@@ -1972,9 +1978,9 @@ View peoplePage page_transition=feather, background=#17181C {
   `clip_contents=true` on the `ChildPage` line: the box cuts its pages
   at its own sides, and no letter lands on the bar beside it. The
   tour's `transitions_page.gogo` does.
-- A `Surface` with `draw=gpu` in a box that turns stops a debug build:
-  the program's own draw calls cannot be turned. Leave that box
-  unmarked, or move the whole page with `translate` and `opacity`.
+- A `Surface` with `draw=gpu` turns with its page or its item, and a
+  page in a box (`ChildPage`) turns with the box: nothing to write.
+  The tour's shop page comes in by `turnstile` with its model.
 - The first transition of a program that turns a row under a list's
   edge compiles a shader: that frame takes longer.
 
@@ -4891,13 +4897,15 @@ own frame loop calls `UiRenderer::render_with` in place of `render` and
 makes the calls in the closure it hands over.
 
 `place` says the rectangle and the part that shows in device pixels, the
-pixels per epx, the opacity and the target's format. gogo cannot fade
-what the code draws: the code applies `place.opacity` if it wants. After
-the calls gogo sets its own state again, so the code leaves the pass in
-any state.
+pixels per epx and the target's format. After the calls gogo sets its
+own state again, so the code leaves the pass in any state.
 
-A `draw=gpu` Surface cannot be turned: `rotate=` on it or on a node above
-it is an error (G7017). Turn what you draw in your own code.
+The Surface turns, fades and darkens as any box: `rotate=`, a
+`page_transition` that turns its page, `opacity=`, `brightness=`. Your
+code draws as it does at rest. In a frame where the Surface is turned,
+faded or darkened, gogo has the code draw into a texture of the
+Surface's size and shows that: one more pass in such a frame, none at
+rest. What your code writes as alpha is how see-through the picture is.
 
 ### A 3D world needs a depth buffer: `depth=true`
 

@@ -5,6 +5,7 @@
 // stays. `src/transitions.rs` hears the picks.
 uses "look.gogo"
 uses "lab_look.gogo"
+uses "turnstile.gogo"
 
 View transitionsRoot background=$panel {
     Row width=fill, height=fill {

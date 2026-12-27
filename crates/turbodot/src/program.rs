@@ -2481,7 +2481,7 @@ impl<A: App> Program<A> {
                 page.screen = Some(clip.map_or(screen, |clip| clip.intersect(&screen)));
                 let moves: bool = page.frame(dt, size_px, self.px_per_epx, &self.platform.on_device(size).in_class(class), &self.assets);
                 // The root's own slide is in the page's size: smaller with it.
-                let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, alpha: pose.alpha });
+                let root_pose: Option<PagePose> = page.root_pose().map(|pose| PagePose { offset_x: pose.offset_x * fit.scale, offset_y: pose.offset_y * fit.scale, ..pose });
                 page.pose = PagePose::both(node_pose, root_pose);
                 moves
             }
@@ -4305,21 +4305,36 @@ impl<A: App> Program<A> {
             // (`each page_strip`): the picture, drawn once, of the page
             // as it is at rest. Made here, before the frame is drawn, so
             // no frame shows the page whole in between.
-            if page_ui.runtime.page_strips_want_picture() && page_ui.kept.is_laid_out() && self.size != SizeEpx::ZERO {
+            let wants_picture: bool = page_ui.runtime.page_strips_want_picture() && page_ui.kept.is_laid_out() && self.size != SizeEpx::ZERO;
+            if wants_picture {
                 let px_per_epx: PxPerEpx = page_ui.laid_out_px_per_epx();
                 let place: RectEpx = page_ui.viewport.unwrap_or(RectEpx { x: gogo_ui::Epx::ZERO, y: gogo_ui::Epx::ZERO, w: self.size.w, h: self.size.h });
                 let picture_px: WholeSizePx = (SizeEpx { w: place.w, h: place.h } * px_per_epx).to_whole().at_least_one();
                 // Named by page: the next page in this place takes the
                 // key over.
                 let key: ImageKey = self.assets.images.intern(&format!("turbodot://page/{}/strips", id.index()));
-                let placement = crate::pages::TexturePlacement { px_per_epx, origin_epx: gogo_ui::PointEpx { x: place.x, y: place.y }, size_px: picture_px, turn: None };
-                let tile: gogo_wgpu::Tex_Tile_Premul_Srgb_4xU8_RGBA = page_ui.draw_to_texture_with_by_id(renderer, &gpu.device, &gpu.queue, &self.assets, NodeId::new(0), placement);
+                let tile: gogo_wgpu::Tex_Tile_Premul_Srgb_4xU8_RGBA = {
+                    // The page's own list with those of the pages in
+                    // its boxes, as a frame hands them to the renderer:
+                    // a child page is in the picture, after the box it
+                    // is in.
+                    let mut lists: Vec<(Vec<Draw>, &gogo_ui::Page)> = Vec::new();
+                    self.list_page_and_children(id, true, &mut |draws, page| lists.push((draws.to_vec(), page)));
+                    let lists: Vec<(&[Draw], &gogo_ui::Page)> = lists.iter().map(|(draws, page)| (draws.as_slice(), *page)).collect();
+                    let mut text = self.assets.text.borrow_mut();
+                    // A `draw=gpu` Surface of these pages is in the
+                    // picture as its code draws it now, once: the code
+                    // is asked here, as a frame asks it.
+                    renderer.render_pages_to_texture(&gpu.device, &gpu.queue, lists.as_slice(), &mut text, self.assets.locale.as_deref(), px_per_epx, gogo_ui::PointEpx { x: place.x, y: place.y }, picture_px, Some(&mut |place, pass| {
+                        self.draw_gpu_surface_body(place, pass);
+                    }))
+                };
                 let external: gogo_wgpu::ExternalImage = renderer.external_image(key);
-                // The tile's colors are multiplied by alpha and the
-                // renderer reads a picture's as not multiplied: the same
-                // for a page with a background, which is solid.
-                renderer.set_external_image(&gpu.device, external, gogo_wgpu::Tex_Image_Straight_Srgb_4xU8_RGBA::new(&tile.RGBA));
+                // As a tile: its colors are multiplied by alpha, and
+                // the strips are drawn so.
+                renderer.set_external_tile(&gpu.device, external, &tile);
                 self.assets.images.set_size(key, picture_px);
+                let page_ui: &mut PageUi = self.stack.get_mut(id);
                 page_ui.strip_picture = Some(key);
                 page_ui.runtime.set_page_strip_picture(key, picture_px);
                 let size_px: WholeSizePx = (self.size * self.px_per_epx).to_whole().at_least_one();
@@ -6032,11 +6047,18 @@ impl<A> Program<A> {
     /// a box) is not drawn, and neither is one that waits to enter.
     /// Allocates nothing.
     fn list_page_with_children<'a>(&'a self, id: PageId, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
+        self.list_page_and_children(id, false, f);
+    }
+
+    /// `list_page_with_children`. `is_for_strips_picture`: the page's
+    /// own commands and its child pages even while a slot shows the
+    /// page as strips: what the strips' picture is made of.
+    fn list_page_and_children<'a>(&'a self, id: PageId, is_for_strips_picture: bool, f: &mut dyn FnMut(&[Draw], &'a gogo_ui::Page)) {
         let page: &'a PageUi = self.stack.get(id);
         let cut: Option<RectEpx> = self.box_cut_of(id);
         // A slot shows the page as strips of its picture: they are drawn
-        // in its place. Its child pages are not in that picture.
-        if page.is_drawn_as_strips {
+        // in its place. Its child pages are in that picture.
+        if page.is_drawn_as_strips && !is_for_strips_picture {
             self.list_draws(page, &page.strip_draws, cut, f);
             return;
         }
@@ -6122,6 +6144,10 @@ impl<A> Program<A> {
         }
         let mut posed = self.posed.borrow_mut();
         posed.clear();
+        // A child page in a box that turns: around all of its list, the
+        // clips too, so the page is cut at its box as the box is seen.
+        let turn: Option<(Draw, Draw)> = page.pose.and_then(|pose| pose.turn).map(crate::pages::PageTurn::push_and_pop);
+        posed.extend(turn.map(|(push, _)| push));
         // A page laid out at a size of its own shows only what is on its
         // screen, as on a device. Each part of its list is clipped by
         // itself: the CPU's first frame ends a clip with the list it
@@ -6135,6 +6161,7 @@ impl<A> Program<A> {
         if cut.is_some() {
             posed.push(Draw::ClipPop);
         }
+        posed.extend(turn.map(|(_, pop)| pop));
         f(posed.as_slice(), &page.page);
     }
 }

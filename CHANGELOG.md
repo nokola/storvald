@@ -4,6 +4,33 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **Breaking: a `Surface draw=gpu` turns, fades and darkens with its page.** `rotate=`, a
+  `page_transition` that turns its page, `opacity=` and `brightness=` now reach what your code
+  draws there: in such a frame gogo has the code draw into a texture and shows that. The build
+  no longer refuses `rotate=` on such a Surface (G7017 is retired), and a debug build no longer
+  stops when one turns. `SurfacePlace::opacity` is gone: gogo fades the drawing. A program with
+  its own frame loop calls `UiRenderer::render_surface_pictures` before its pass; a TurboDot
+  program changes nothing. `Draw::GpuSurface` has a `brightness`.
+- **A page in a box turns with the box.** A `ChildPage` in an item that a `page_transition` or
+  an anim turns was drawn upright. `PagePose` has a `turn` (breaking for code that writes one
+  out: add `..PagePose::IN_PLACE`). A page shown as strips (`each page_strip`) has the pages in
+  its boxes and its `draw=gpu` Surfaces in the picture.
+- **`pressed_item=last` on a `page_transition`.** The item the person pressed leaves after
+  every other one, as a pressed tile of Windows Phone does. `ripple` and `continuum` in
+  `examples/tour/ui/turnstile.gogo` say it.
+- **`press_tilt=true`: a pressed box leans away under the finger.** About its middle, while it
+  is held, and it lies back when the finger lifts. `tap_pulse=true` is still the swing after a
+  tap.
+- **`letter_spacing=` on a Label.** Room after each letter, in epx; under zero the letters stand
+  nearer.
+- **`stagger_max_total=` and a tool's stagger hold for a calculated `offset=`.** A wave written
+  as `offset=0.0006 * $item.distance_from_tap` took as long as the window is wide. The cap now
+  limits how much later than the earliest item the last one starts.
+- **`field_of_view=` is measured on the page's longer side.** A wide page that swings on its
+  left edge came past the camera. A page higher than wide looks as before.
+- **A tile shown as a picture keeps its half clear pixels.** `UiRenderer::set_external_tile`
+  shows a tile `render_to_texture` drew; the strips of a page with no background had darker
+  edges on its letters.
 - **Breaking: a color's alpha is `alpha(black, 0.5)`.** `black/0.5` no longer builds: `/` divides.
   The build's line names the call to write. A gradient stop's place goes after it:
   `alpha(black, 0.5)@1`.

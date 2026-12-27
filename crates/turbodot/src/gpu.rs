@@ -154,6 +154,9 @@ impl Gpu {
         let view = texture.create_view(&Default::default());
         let depth: Option<wgpu::TextureView> = depth_format.map(|depth_format| depth_buffer(&self.device, depth_format, size));
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        renderer.render_surface_pictures(&mut encoder, &mut |place, pass| {
+            program.draw_gpu_surface(place, pass);
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("a program's picture"),

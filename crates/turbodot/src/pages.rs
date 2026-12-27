@@ -891,24 +891,57 @@ impl PageFit {
 }
 
 /// Where a page is drawn this frame against where it is laid out:
-/// moved by the offset, in epx, and faded to `alpha`. A host's own
-/// slide sets it. A program sets it from what the page's
-/// `page_transition` does to the whole page, and for a child page in
-/// a node that an anim moves.
+/// moved by the offset, in epx, faded to `alpha`, and turned as `turn`
+/// says. A host's own slide sets it. A program sets it from what the
+/// page's `page_transition` does to the whole page, and for a child
+/// page in a node that an anim moves or turns.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PagePose {
     pub offset_x: Epx,
     pub offset_y: Epx,
     pub alpha: f32,
+    /// The turn of the box the page is in. `None`: upright.
+    pub turn: Option<PageTurn>,
 }
 
 impl PagePose {
-    /// Two poses as one: offsets added, alphas multiplied. `None`: in
-    /// place, not faded.
+    /// In place, not faded, upright: what a pose is made from with
+    /// `..PagePose::IN_PLACE`.
+    pub const IN_PLACE: PagePose = PagePose { offset_x: Epx::ZERO, offset_y: Epx::ZERO, alpha: 1.0, turn: None };
+
+    /// Two poses as one: offsets added, alphas multiplied, and the turn
+    /// of `second`, else that of `first`: the renderer keeps one turn,
+    /// the nearest. `None`: in place, not faded.
     pub fn both(first: Option<PagePose>, second: Option<PagePose>) -> Option<PagePose> {
         match (first, second) {
-            (Some(a), Some(b)) => Some(PagePose { offset_x: a.offset_x + b.offset_x, offset_y: a.offset_y + b.offset_y, alpha: a.alpha * b.alpha }),
+            (Some(a), Some(b)) => Some(PagePose { offset_x: a.offset_x + b.offset_x, offset_y: a.offset_y + b.offset_y, alpha: a.alpha * b.alpha, turn: b.turn.or(a.turn) }),
             (a, b) => a.or(b),
+        }
+    }
+}
+
+/// The turn a child page is drawn under: that of the box it is in, as
+/// an anim or a `page_transition` of the box's page turns that box or a
+/// box around it (`gogo_ui::drawn_turn`), in the window's epx.
+///
+/// A box of the child page that turns by itself keeps its own turn and
+/// loses this one: the renderer keeps one turn for a box, the nearest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageTurn(Draw);
+
+impl PageTurn {
+    /// The same turn, moved with the page whose box it is of.
+    fn moved(self, dx: Epx, dy: Epx) -> PageTurn {
+        PageTurn(self.0.posed(dx, dy, 1.0))
+    }
+
+    /// The commands that open and close the turn around a page's list.
+    /// A turn in 3D turns the clips inside it too: what cuts the page
+    /// at its box turns with the box.
+    pub(crate) fn push_and_pop(self) -> (Draw, Draw) {
+        match self.0 {
+            Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, .. } => (Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, is_clip_turned: true }, Draw::TurnPop),
+            push => (push, Draw::RotatePop),
         }
     }
 }
@@ -1327,7 +1360,12 @@ impl PageUi {
             return None;
         }
         let shift: gogo_ui::DrawnShift = gogo_ui::drawn_shift(&self.page, self.kept.frame(), node);
-        let within_page: Option<PagePose> = if shift == gogo_ui::DrawnShift::NONE { None } else { Some(PagePose { offset_x: shift.offset_x, offset_y: shift.offset_y, alpha: shift.opacity }) };
+        // The turn is in this page's layout: moved with the page.
+        let turn: Option<PageTurn> = gogo_ui::drawn_turn(&self.page, self.kept.frame(), node).map(|turn| {
+            let (dx, dy): (Epx, Epx) = self.pose.map_or((Epx::ZERO, Epx::ZERO), |pose| (pose.offset_x, pose.offset_y));
+            PageTurn(turn).moved(dx, dy)
+        });
+        let within_page: Option<PagePose> = if shift == gogo_ui::DrawnShift::NONE && turn.is_none() { None } else { Some(PagePose { offset_x: shift.offset_x, offset_y: shift.offset_y, alpha: shift.opacity, turn }) };
         PagePose::both(self.pose, within_page)
     }
 
@@ -1338,7 +1376,7 @@ impl PageUi {
     /// where gogo would draw every node again on each frame.
     pub fn root_pose(&self) -> Option<PagePose> {
         let shift: gogo_ui::DrawnShift = self.runtime.root_pose();
-        if shift == gogo_ui::DrawnShift::NONE { None } else { Some(PagePose { offset_x: shift.offset_x, offset_y: shift.offset_y, alpha: shift.opacity }) }
+        if shift == gogo_ui::DrawnShift::NONE { None } else { Some(PagePose { offset_x: shift.offset_x, offset_y: shift.offset_y, alpha: shift.opacity, turn: None }) }
     }
 
     /// Whether the page's root shows at all.

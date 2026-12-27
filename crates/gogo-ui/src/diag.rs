@@ -267,7 +267,6 @@ pub const REGISTRY: &[(&str, &str)] = &[
     ("G7014", "a child inside a shape (Rectangle, Circle, Arc, Gradient, Image) or a Surface"),
     ("G7015", "a Surface without `draw=`, or `draw=` written in a `when`"),
     ("G7016", "a word of another `draw=` on a Surface — `fit=`, `window=`, `sampling=` are a `draw=picture` Surface's, `clip_contents=` a `draw=commands` one's, `depth=` a `draw=gpu` one's"),
-    ("G7017", "`rotate=` on a `draw=gpu` Surface or on a node above it — a viewport is an upright rectangle"),
     ("G7018", "`depth=` written in a `when`, or not written out as `true` or `false` — whether the program has a depth buffer is fixed when it is built"),
     ("G7019", "a Popup that is the file's root — a Popup is written inside the node it opens beside"),
     ("G7020", "a Popup with no `side=`, or a `side=` or `align=` that names none — `side=top|bottom|left|right`, `align=start|center|end`"),
@@ -334,5 +333,7 @@ pub const SHARED_WITH_ADDON: &[&str] = &[
 /// the widget redesign was being built (2026-11-28) and is cited in its
 /// notes with that meaning. G2037 ("a `Run` that formats a part of
 /// Markdown, with a press or a state") went with part `Run`s: a text
-/// theme gives the parts their looks.
-pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G2032", "G2037", "G5013", "G5104", "G7013"];
+/// theme gives the parts their looks. G7017 ("`rotate=` on a `draw=gpu`
+/// Surface or on a node above it") went when such a Surface began to
+/// turn: the code draws into a texture and gogo turns that.
+pub const RETIRED: &[&str] = &["G0010", "G0042", "G0043", "G0053", "G0080", "G1007", "G1008", "G1012", "G2032", "G2037", "G5013", "G5104", "G7013", "G7017"];
