@@ -500,7 +500,7 @@ impl OutlineDrawer {
             match command {
                 Command::Fill(fill) => {
                     set_shape_rule(ctx, &fill.shape);
-                    set_paint(ctx, &fill.paint, look, to_pixels);
+                    set_paint(ctx, &fill.paint, look, pose, to_pixels);
                     cut_into_lines(&fill.shape, to_pixels, path, lines);
                     ctx.fill_path(lines);
                     ctx.set_aliasing_threshold(None);
@@ -510,7 +510,7 @@ impl OutlineDrawer {
                     strokes_seen += 1;
                     ctx.set_fill_rule(Fill::NonZero);
                     ctx.set_aliasing_threshold(stroke.shape.crisp.then_some(127));
-                    set_paint(ctx, &stroke.paint, look, to_pixels);
+                    set_paint(ctx, &stroke.paint, look, pose, to_pixels);
                     path_of(&stroke.shape, path);
                     // A line that keeps its width is made in the pixels
                     // drawn, as wide as the picture's own size asks; any
@@ -644,10 +644,16 @@ fn scaled_pixels(sizes: &[Pixels], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// Makes `paint` what `ctx` fills with. `to_pixels`: from the space the
+/// Makes `paint` what `ctx` fills with. `pose`: what the picture's
+/// tracks give a paint they change. `to_pixels`: from the space the
 /// painted shape is in to the pixels drawn, for a gradient.
-fn set_paint(ctx: &mut RenderContext, paint: &Paint, look: PictureLook, to_pixels: Affine) {
+fn set_paint(ctx: &mut RenderContext, paint: &Paint, look: PictureLook, pose: &Pose, to_pixels: Affine) {
     match paint {
+        Paint::Tracked { .. } => {
+            ctx.reset_paint_transform();
+            let [r, g, b, a] = paint.tracked_color(pose).map_or([0; 4], |c| c.0);
+            ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(r, g, b, a));
+        }
         Paint::Solid(c) => {
             ctx.reset_paint_transform();
             ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(c.0[0], c.0[1], c.0[2], c.0[3]));

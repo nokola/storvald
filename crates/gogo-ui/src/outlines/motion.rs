@@ -11,6 +11,9 @@
 //! the end), so a file plays here as it plays in a browser. Colors are
 //! the one difference: gogo mixes them its own way.
 
+use crate::color::mix_rgba;
+use crate::page::Color_Straight_Srgb_4xU8_RGBA;
+
 /// A time on a picture's own clock, in seconds from the start of a play.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct Seconds(pub f32);
@@ -123,6 +126,27 @@ impl StrokeId {
     }
 }
 
+/// Which paint of a picture a track changes: the number its
+/// `outlines::Paint::Tracked` carries. Shapes that take a color from one
+/// place, as an element's `fill` that the shapes inside it share, carry
+/// the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PaintId(pub u16);
+
+impl PaintId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// What the tracks give a paint at a time. `None`: the paint's own, as
+/// its `outlines::Paint::Tracked` holds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaintPose {
+    pub color: Option<Color_Straight_Srgb_4xU8_RGBA>,
+    pub opacity: Option<f32>,
+}
+
 /// Where every part of a picture is at a time: what `Motion::pose_at`
 /// fills and a drawing reads.
 ///
@@ -136,9 +160,17 @@ pub struct Pose {
     /// `StrokeId`; `None`, or no entry, for a stroke at its own
     /// `outlines::Stroke::dash_offset`.
     pub dash_offsets: Vec<Option<f32>>,
+    /// The color and the opacity of each paint that a track changes, by
+    /// `PaintId`; no entry for a paint no track of the time changes.
+    pub paints: Vec<PaintPose>,
 }
 
 impl Pose {
+    /// What the tracks give the paint `id`: nothing where no track says.
+    pub fn paint(&self, id: PaintId) -> PaintPose {
+        self.paints.get(id.index()).copied().unwrap_or_default()
+    }
+
     /// Where the dashes of the stroke `id` start, when a track says.
     pub fn dash_offset(&self, id: StrokeId) -> Option<f32> {
         self.dash_offsets.get(id.index()).copied().flatten()
@@ -534,6 +566,13 @@ pub enum TrackKeys {
     /// Where the dashes of a stroke start, in place of its
     /// `outlines::Stroke::dash_offset`: a line that draws itself.
     StrokeDashOffset(StrokeId, Vec<Key<f32>>),
+    /// A paint's color, in place of its own. Two keys mix in Oklab, as
+    /// every color of gogo does (`color::mix_rgba`), where a browser
+    /// mixes the sRGB numbers.
+    PaintColor(PaintId, Vec<Key<Color_Straight_Srgb_4xU8_RGBA>>),
+    /// A paint's opacity (`fill-opacity`, `stroke-opacity`), in place of
+    /// its own.
+    PaintOpacity(PaintId, Vec<Key<f32>>),
 }
 
 /// One value of a picture that changes over time: a part's transform or
@@ -583,6 +622,7 @@ impl Motion {
         pose.parts.clear();
         pose.parts.extend(self.parts.iter().map(|part| PartPose { transform: part.to_parent.times(part.rest_transform), opacity: part.rest_opacity }));
         pose.dash_offsets.clear();
+        pose.paints.clear();
     }
 
     /// Fills `pose` with where every part is at `time`.
@@ -609,6 +649,20 @@ impl Motion {
                         pose.dash_offsets.resize(stroke_id.index() + 1, None);
                     }
                     pose.dash_offsets[stroke_id.index()] = Some(from.value + (to.value - from.value) * between);
+                }
+                TrackKeys::PaintColor(paint_id, keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    if pose.paints.len() <= paint_id.index() {
+                        pose.paints.resize(paint_id.index() + 1, PaintPose::default());
+                    }
+                    pose.paints[paint_id.index()].color = Some(mix_rgba(from.value, to.value, between));
+                }
+                TrackKeys::PaintOpacity(paint_id, keys) => {
+                    let Some((from, to, between)) = keys_around(keys, share) else { continue };
+                    if pose.paints.len() <= paint_id.index() {
+                        pose.paints.resize(paint_id.index() + 1, PaintPose::default());
+                    }
+                    pose.paints[paint_id.index()].opacity = Some((from.value + (to.value - from.value) * between).clamp(0.0, 1.0));
                 }
             }
         }
@@ -806,6 +860,25 @@ mod tests {
         assert_eq!(pose.parts[1].opacity, 0.4, "and after it ends");
         motion.rest_pose(&mut pose);
         assert_eq!(pose.parts[0].transform, Affine::translate(100.0, 0.0));
+    }
+
+    #[test]
+    fn a_paints_color_mixes_in_oklab_and_its_opacity_by_number() {
+        let (red, blue) = (Color_Straight_Srgb_4xU8_RGBA([255, 0, 0, 255]), Color_Straight_Srgb_4xU8_RGBA([0, 0, 255, 255]));
+        let motion = Motion {
+            parts: Vec::new(),
+            tracks: vec![
+                MotionTrack { timing: timing(2.0, 0.0, 1.0, Direction::Forward, Outside::Rest), keys: TrackKeys::PaintColor(PaintId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: red }, Key { at: 1.0, easing: KeyEasing::Linear, value: blue }]) },
+                MotionTrack { timing: timing(2.0, 0.0, 1.0, Direction::Forward, Outside::Rest), keys: TrackKeys::PaintOpacity(PaintId(1), vec![Key { at: 0.0, easing: KeyEasing::Linear, value: 1.0 }, Key { at: 1.0, easing: KeyEasing::Linear, value: 0.0 }]) },
+            ],
+        };
+        let mut pose = Pose::default();
+        motion.pose_at(Seconds(1.0), &mut pose);
+        assert_eq!(pose.paint(PaintId(1)), PaintPose { color: Some(mix_rgba(red, blue, 0.5)), opacity: Some(0.5) });
+        assert_ne!(mix_rgba(red, blue, 0.5), Color_Straight_Srgb_4xU8_RGBA([128, 0, 128, 255]), "not the middle of the sRGB numbers");
+        assert_eq!(pose.paint(PaintId(0)), PaintPose::default(), "a paint no track names keeps its own");
+        motion.pose_at(Seconds(3.0), &mut pose);
+        assert_eq!(pose.paint(PaintId(1)), PaintPose::default(), "after the tracks' end the paint is its own again");
     }
 
     #[test]

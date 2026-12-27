@@ -5514,6 +5514,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "svgtypes",
  "toml",
  "trash",
  "turbodot-wgpu",

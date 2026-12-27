@@ -27,7 +27,7 @@ fn examples() -> Vec<(String, String)> {
 #[test]
 fn every_example_is_read_with_its_motion() {
     let examples = examples();
-    assert_eq!(examples.len(), 123, "the examples in tests/svg_motion");
+    assert_eq!(examples.len(), 124, "the examples in tests/svg_motion");
     let mut read: usize = 0;
     // The files with a stroke kept as a stroke: one that keeps its width
     // in a part, or whose dashes move.
@@ -186,7 +186,7 @@ fn a_time_of_each_example_is_drawn_as_resvg_draws_it_stopped_there() {
             }
         }
     }
-    assert_eq!(compared, (123 - REFUSED.len()) * 5);
+    assert_eq!(compared, (124 - REFUSED.len()) * 5);
     assert!(failed.is_empty(), "pixels unlike resvg's:\n{}", failed.join("\n"));
 }
 
@@ -377,4 +377,64 @@ fn an_animate_motion_turns_its_element_the_way_the_path_goes() {
     assert_eq!([bar(back, 1.5, 24), bar(back, 1.5, 16)], [0, 2], "turned about, the bar stands over its place");
     let fixed: &str = r#"<animateMotion path="M10 10h20v20" dur="2s" rotate="90"/>"#;
     assert_eq!(bar(fixed, 0.5, 14), 2, "a number of degrees turns the bar by that much all the way");
+}
+
+/// The color of the pixel (`x`, `y`) of `svg`, drawn at its own size at
+/// `seconds` (`None`: at rest): red, green, blue and alpha, the color
+/// multiplied by its alpha.
+fn pixel_drawn(svg: &str, seconds: Option<f32>, x: u32, y: u32) -> [u8; 4] {
+    let outlines: Outlines = svg_outlines(svg.as_bytes()).unwrap_or_else(|e| panic!("{}: {} {}", e.line, e.code, e.message));
+    let (w, h) = (outlines.size[0] as u32, outlines.size[1] as u32);
+    let pixels: Vec<u8> = gogo_text::OutlineDrawer::default().pixels(&outlines, w, h, gogo_ui::PictureLook { time: seconds.map(Seconds), ..gogo_ui::PictureLook::AT_REST }).to_vec();
+    let at: usize = ((y * w + x) * 4) as usize;
+    [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
+}
+
+/// Whether two colors are the same within one step of each number.
+fn is_near(a: [u8; 4], b: [u8; 4]) -> bool {
+    (0..4).all(|i| a[i].abs_diff(b[i]) <= 1)
+}
+
+/// A `fill`, a `stroke` or a `color` that an animation changes is drawn
+/// in the color of the time, mixed in Oklab as every color of gogo is,
+/// on each shape that takes the color: the element, and the shapes
+/// inside it that have none of their own.
+///
+/// Red when the color is the middle of the sRGB numbers (what a browser
+/// shows), when a shape with a color of its own changes too, or when
+/// the picture at rest shows a color of the animation.
+#[test]
+fn a_color_that_an_animation_changes_is_drawn_mixed_in_oklab() {
+    use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA as Rgba;
+    let (red, green, blue) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]);
+    let half: [u8; 4] = gogo_ui::color::mix_rgba(Rgba(red), Rgba(blue), 0.5).0;
+    assert!(!is_near(half, [128, 0, 128, 255]), "Oklab's middle of red and blue is not sRGB's: {half:?}");
+    let picture = |style: &str, shapes: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8"><style>{style}</style>{shapes}</svg>"##);
+    // The element itself, next to a shape nothing changes.
+    let own: String = picture("@keyframes c{from{fill:#f00}to{fill:#00f}}", r##"<rect width="8" height="8" fill="#f00" style="animation:c 1s linear both"/><rect x="8" width="8" height="8" fill="#0f0"/>"##);
+    assert_eq!([pixel_drawn(&own, None, 4, 4), pixel_drawn(&own, Some(0.0), 4, 4), pixel_drawn(&own, Some(2.0), 4, 4)], [red, red, blue]);
+    assert!(is_near(pixel_drawn(&own, Some(0.5), 4, 4), half), "{:?}", pixel_drawn(&own, Some(0.5), 4, 4));
+    assert_eq!(pixel_drawn(&own, Some(0.5), 12, 4), green);
+    // A group's color: the shape with none of its own takes it, from
+    // the group's own color on (`to` alone).
+    let around: String = picture("@keyframes c{to{fill:#00f}}", r##"<g fill="#f00" style="animation:c 1s linear both"><rect width="8" height="8"/><rect x="8" width="8" height="8" fill="#0f0"/></g>"##);
+    assert!(is_near(pixel_drawn(&around, Some(0.5), 4, 4), half));
+    assert_eq!([pixel_drawn(&around, Some(0.5), 12, 4), pixel_drawn(&around, None, 4, 4)], [green, red]);
+    // `color`, which a `currentColor` inside reads.
+    let current: String = picture("@keyframes c{to{color:#00f}}", r##"<g color="#f00" style="animation:c 1s linear both"><rect width="8" height="8" fill="currentColor"/></g>"##);
+    assert!(is_near(pixel_drawn(&current, Some(0.5), 4, 4), half));
+    // A line's color.
+    let line: String = picture("@keyframes c{to{stroke:#00f}}", r##"<path d="M0 4H16" fill="none" stroke="#f00" stroke-width="8" style="animation:c 1s linear both"/>"##);
+    assert!(is_near(pixel_drawn(&line, Some(0.5), 4, 4), half));
+    // A paint's opacity: half of it at half time, over a color nothing
+    // changes.
+    let fades: String = picture("@keyframes o{to{fill-opacity:0}}", r##"<rect width="8" height="8" fill="#f00" style="animation:o 1s linear both"/>"##);
+    assert!(is_near(pixel_drawn(&fades, Some(0.5), 4, 4), [128, 0, 0, 128]), "{:?}", pixel_drawn(&fades, Some(0.5), 4, 4));
+    assert_eq!([pixel_drawn(&fades, None, 4, 4), pixel_drawn(&fades, Some(2.0), 4, 4)], [red, [0, 0, 0, 0]]);
+    // SVG's own elements.
+    let animate: String = picture("", r##"<rect width="8" height="8" fill="#f00"><animate attributeName="fill" values="#f00;#00f" dur="1s" fill="freeze"/></rect>"##);
+    assert!(is_near(pixel_drawn(&animate, Some(0.5), 4, 4), half));
+    assert_eq!(pixel_drawn(&animate, Some(2.0), 4, 4), blue);
+    let set: String = picture("", r##"<rect width="8" height="8" fill="#f00"><set attributeName="fill" to="#00f" begin="0.5s"/></rect>"##);
+    assert_eq!([pixel_drawn(&set, Some(0.25), 4, 4), pixel_drawn(&set, Some(0.75), 4, 4)], [red, blue]);
 }

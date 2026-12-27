@@ -151,8 +151,12 @@ The message names the value. What the import reads:
   no unit and angles in `deg`, `rad`, `grad` or `turn`.
 - `transform-origin`: lengths, percentages and `left`, `center`, `right`,
   `top`, `bottom`. `transform-box`: `view-box` or `fill-box`.
-- `opacity`: a number or a percentage.
+- `opacity`, `fill-opacity`, `stroke-opacity`: a number or a percentage.
 - `stroke-dashoffset`: a number, with `px` or no unit.
+- `fill`, `stroke`, `color`: a color written as `#hex`, `rgb(…)`,
+  `hsl(…)` or a name, and `none` or `transparent`. Not `currentColor`
+  and not a gradient, in the keyframes or on the element itself: the
+  import mixes written colors. Not a color that a gradient's stop takes.
 - A rule's selector, when the rule holds an `animation`: a tag, `.class`,
   `#id`, and those inside each other (`g .dot`, `g > path`). Not
   `:hover`, not `[attribute]`.
@@ -160,10 +164,11 @@ The message names the value. What the import reads:
 ## A0013 — an animation that changes a property the import does not move
 
 The import moves an element's `transform`, `opacity` and
-`stroke-dashoffset`. The `@keyframes` or the animation element the
-message names changes another property, such as `fill`, `d` or `r`.
-Remove that property from the animation, or show the motion with the
-three it moves.
+`stroke-dashoffset`, and changes its `fill`, `stroke`, `color`,
+`fill-opacity` and `stroke-opacity`. The `@keyframes` or the animation
+element the message names changes another property, such as `d` or `r`.
+Remove that property from the animation, or show the motion with those
+it reads.
 
 ## A0014 — an animation that names keyframes the SVG does not have
 

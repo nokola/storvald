@@ -20,7 +20,9 @@ use gogo_ui::outlines::motion::{Direction, Key, KeyEasing, Outside, Seconds, Ste
 
 use usvg::tiny_skia_path::{self, PathSegment};
 
-use super::svg_motion::{PlannedKeys, PlannedTrack, share, units};
+use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
+
+use super::svg_motion::{Painted, PlannedKeys, PlannedTrack, color, own_color_is_not_written, share, units};
 
 /// The tags of the elements this module reads.
 pub(super) const TAGS: [&str; 4] = ["animate", "animateTransform", "set", "animateMotion"];
@@ -31,6 +33,11 @@ pub(super) struct Own<'a> {
     pub steps: &'a [TransformStep],
     pub opacity: f32,
     pub dash_offset: f32,
+    /// The element's own `fill`, `stroke` and `color`, in the order of
+    /// `Painted::ALL`. `None`: no written color.
+    pub colors: [Option<Color_Straight_Srgb_4xU8_RGBA>; 3],
+    /// Its own `fill-opacity` and `stroke-opacity`, in that order too.
+    pub paint_opacities: [f32; 3],
 }
 
 /// An animation element of an SVG, with the element it changes.
@@ -248,7 +255,24 @@ fn track_of(element: roxmltree::Node, document: &roxmltree::Document, own: &Own<
             }
             PlannedKeys::Transform(keys(values, &times, easing_at))
         }
-        other => return Err(refused("A0013", format!("`<{tag}>` changes `{other}`: the import moves `transform` (with `<animateTransform>`), `opacity` and `stroke-dashoffset`"))),
+        "fill" | "stroke" | "color" => {
+            let of: usize = Painted::ALL.iter().position(|painted| painted.color_name() == attribute).unwrap_or(0);
+            let mut values: Vec<Color_Straight_Srgb_4xU8_RGBA> = written.iter().map(|value| color(value).ok_or_else(|| refused("A0011", format!("`{value}` for `{attribute}` on `<{tag}>`: the import mixes a color written as `#hex`, `rgb(…)`, `hsl(…)` or a name")))).collect::<Result<Vec<_>, Diagnostic>>()?;
+            let Some(own_color) = own.colors[of] else { return Err(refused("A0011", own_color_is_not_written(attribute))) };
+            if starts_from_own {
+                values.insert(0, own_color);
+            }
+            PlannedKeys::Color(Painted::ALL[of], keys(values, &times, easing_at))
+        }
+        "fill-opacity" | "stroke-opacity" => {
+            let of: usize = Painted::ALL.iter().position(|painted| painted.opacity_name() == Some(attribute)).unwrap_or(0);
+            let mut values: Vec<f32> = written.iter().map(|value| share(value).map(|o| o.clamp(0.0, 1.0)).ok_or_else(|| refused("A0011", format!("`{value}` for `{attribute}` on `<{tag}>`: the import reads a number or a percentage")))).collect::<Result<Vec<f32>, Diagnostic>>()?;
+            if starts_from_own {
+                values.insert(0, own.paint_opacities[of]);
+            }
+            PlannedKeys::PaintOpacity(Painted::ALL[of], keys(values, &times, easing_at))
+        }
+        other => return Err(refused("A0013", format!("`<{tag}>` changes `{other}`: the import moves `transform` (with `<animateTransform>`), `opacity` and `stroke-dashoffset`, and changes `fill`, `stroke`, `color` and their opacities"))),
     };
     Ok(Some(PlannedTrack { timing, keys: planned }))
 }

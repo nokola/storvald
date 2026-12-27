@@ -85,7 +85,7 @@ live = ["window", "hot-reload", "dep:rinko-player"]
 # for the line of what it refuses), and drawn into pixels for an SVG the
 # settings say to keep as a picture (`resvg`). A build script turns it on;
 # a program you ship leaves it off, and carries none of these crates.
-import = ["dep:usvg", "dep:resvg", "dep:roxmltree", "dep:toml", "dep:globset"]
+import = ["dep:usvg", "dep:resvg", "dep:roxmltree", "dep:svgtypes", "dep:toml", "dep:globset"]
 # With `default-features = false` only gogo's language is built: that is
 # what a build script takes for `turbodot::build::pages`, so it compiles
 # no text engine, no window and no GPU crate (`tests/manifest.rs` holds
@@ -203,6 +203,9 @@ resvg = { version = "0.51.0", default-features = false, optional = true }
 # `import`: the line of an SVG's element the import refuses. The version
 # usvg reads SVG with, so nothing more is built.
 roxmltree = { version = "0.21.3", optional = true }
+# `import`: a color an SVG's animation names (`#f80`, `rgb(…)`, a name).
+# The version usvg reads colors with, so nothing more is built.
+svgtypes = { version = "0.16.2", optional = true }
 # What a page keeps to come back after the OS ended the program
 # (`Restorable`), written as JSON a person can read (`SavedPages`).
 serde = { version = "1.0.230", features = ["derive"], optional = true }

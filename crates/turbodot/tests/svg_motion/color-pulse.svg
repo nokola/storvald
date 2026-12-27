@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 28" width="72" height="28">
+  <style>
+    @keyframes warm { from { fill: #2f6fed } 50% { fill: #f2a33a } to { fill: #2f6fed } }
+    @keyframes edge { to { stroke: rgb(20, 160, 90) } }
+    @keyframes fade { 50% { fill-opacity: 0.2 } }
+    @keyframes hop { 50% { transform: translateY(-4px) } }
+    .dots { animation: warm 2.4s linear infinite }
+    .ring { animation: edge 1.6s ease-in-out infinite alternate }
+    .tile { animation: fade 2s linear infinite, hop 2s ease-in-out infinite }
+  </style>
+  <g class="dots" fill="#2f6fed">
+    <circle cx="10" cy="14" r="6"/>
+    <circle cx="26" cy="14" r="6"/>
+    <circle cx="18" cy="14" r="3" fill="#222"/>
+  </g>
+  <circle class="ring" cx="44" cy="14" r="7" fill="none" stroke="#d6336c" stroke-width="3"/>
+  <rect class="tile" x="56" y="8" width="12" height="12" rx="2" fill="#7a4fd6"/>
+</svg>

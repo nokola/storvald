@@ -21,8 +21,8 @@ mod svg_smil;
 use std::io::Read;
 
 use gogo_ui::Diagnostic;
-use gogo_ui::outlines::motion::{Affine, Key, Motion, MotionTrack, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
-use gogo_ui::outlines::{Cap, Circle, Command, Fill, Group, Join, LinearGradient, MAX_DASHES, MAX_KEYS, MAX_NESTING, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Stroke, Verb};
+use gogo_ui::outlines::motion::{Affine, Key, Motion, MotionTrack, PaintId, Part, PartId, PartPose, Pose, Seconds, StrokeId, Timing, TrackKeys, affine_of_steps};
+use gogo_ui::outlines::{Cap, Circle, Command, Fill, Group, Join, LinearGradient, MAX_DASHES, MAX_KEYS, MAX_NESTING, MAX_PAINTS, MAX_PARTS, MAX_STEPS, MAX_TRACKS, Outlines, Paint, PastEnds, Path, Pixels, RadialGradient, Shape, Stops, Stroke, Verb};
 use gogo_ui::page::Color_Straight_Srgb_4xU8_RGBA;
 use usvg::tiny_skia_path::{self, PathSegment};
 use usvg::{Node, Transform};
@@ -125,6 +125,23 @@ pub fn svg_still_at(svg: &[u8], time: Seconds) -> Result<String, Diagnostic> {
     if let Some([r, g, b]) = plan.current_color {
         text = text.replacen(&format!(" color=\"#{r:02x}{g:02x}{b:02x}\""), "", 1);
     }
+    // Each color and opacity that an animation changes, in the place of
+    // its stand-in: what its own tracks give it at the time, played as
+    // paints of a picture with nothing else in it.
+    let colors: usize = plan.colors.len();
+    let color_tracks = plan.colors.iter().enumerate().flat_map(|(at, planned)| planned.tracks.iter().map(move |(timing, keys)| MotionTrack { timing: *timing, keys: TrackKeys::PaintColor(PaintId(at as u16), keys.clone()) }));
+    let opacity_tracks = plan.opacities.iter().enumerate().flat_map(|(at, planned)| planned.tracks.iter().map(move |(timing, keys)| MotionTrack { timing: *timing, keys: TrackKeys::PaintOpacity(PaintId((colors + at) as u16), keys.clone()) }));
+    let paints = Motion { parts: Vec::new(), tracks: color_tracks.chain(opacity_tracks).collect() };
+    paints.pose_at(time, &mut pose);
+    for (at, planned) in plan.colors.iter().enumerate() {
+        let [r, g, b] = planned.stand_in;
+        let [red, green, blue, alpha] = pose.paint(PaintId(at as u16)).color.unwrap_or(planned.rest).0;
+        text = text.replacen(&format!(":#{r:02x}{g:02x}{b:02x}"), &format!(":rgba({red},{green},{blue},{})", alpha as f32 / 255.0), 1);
+    }
+    for (at, planned) in plan.opacities.iter().enumerate() {
+        let opacity: f32 = pose.paint(PaintId((colors + at) as u16)).opacity.unwrap_or(planned.rest);
+        text = text.replacen(&format!("-opacity:{:.4}", planned.stand_in), &format!("-opacity:{opacity}"), 1);
+    }
     Ok(text)
 }
 
@@ -184,6 +201,18 @@ pub fn svg_motion_story(svg: &[u8]) -> Result<String, Diagnostic> {
             let _ = writeln!(story, "  {what}: {}", timing_words(&track.timing, keys));
         }
     }
+    for planned in &plan.colors {
+        let _ = writeln!(story, "line {}:", planned.line);
+        for (timing, keys) in &planned.tracks {
+            let _ = writeln!(story, "  {}: {}", planned.painted.color_name(), timing_words(timing, keys.len()));
+        }
+    }
+    for planned in &plan.opacities {
+        let _ = writeln!(story, "line {}:", planned.line);
+        for (timing, keys) in &planned.tracks {
+            let _ = writeln!(story, "  {}: {}", planned.painted.opacity_name().unwrap_or(""), timing_words(timing, keys.len()));
+        }
+    }
     Ok(story)
 }
 
@@ -201,7 +230,7 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         Some([_, _, w, h]) => [*w, *h],
         _ => [size.width(), size.height()],
     };
-    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0 };
+    let mut walk = Walk { lines: Lines { document: &document }, plan: &plan, current_color: plan.current_color.map(|[r, g, b]| usvg::Color::new_rgb(r, g, b)), view_size, commands: Vec::new(), motion: Motion::default(), part_ids: vec![None; plan.parts.len()], part_depth: 0, dash_tracks: Vec::new(), dash_planned: 0, dash_strokes: Vec::new(), strokes: 0, tracked_paints: Vec::new() };
     walk.group(tree.root(), Transform::identity(), Transform::identity())?;
     let Walk { commands, motion, part_ids, dash_strokes, .. } = walk;
     let (mut open, mut deepest): (usize, usize) = (0, 0);
@@ -213,8 +242,17 @@ fn read_svg(svg: &[u8]) -> Result<ReadSvg, Diagnostic> {
         }
         deepest = deepest.max(open);
     }
-    let most_keys: usize = motion.tracks.iter().map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.len(), TrackKeys::PartOpacity(_, keys) | TrackKeys::StrokeDashOffset(_, keys) => keys.len() }).max().unwrap_or(0);
-    let most_steps: usize = motion.tracks.iter().filter_map(|t| match &t.keys { TrackKeys::PartTransform(_, keys) => keys.iter().map(|k| k.value.len()).max(), TrackKeys::PartOpacity(..) | TrackKeys::StrokeDashOffset(..) => None }).max().unwrap_or(0);
+    let most_keys: usize = motion
+        .tracks
+        .iter()
+        .map(|t| match &t.keys {
+            TrackKeys::PartTransform(_, keys) => keys.len(),
+            TrackKeys::PartOpacity(_, keys) | TrackKeys::StrokeDashOffset(_, keys) | TrackKeys::PaintOpacity(_, keys) => keys.len(),
+            TrackKeys::PaintColor(_, keys) => keys.len(),
+        })
+        .max()
+        .unwrap_or(0);
+    let most_steps: usize = motion.tracks.iter().filter_map(|t| if let TrackKeys::PartTransform(_, keys) = &t.keys { keys.iter().map(|k| k.value.len()).max() } else { None }).max().unwrap_or(0);
     for (what, count, most) in [("groups and animated elements inside each other", deepest, MAX_NESTING), ("animated properties", motion.tracks.len(), MAX_TRACKS), ("keyframes in one animation", most_keys, MAX_KEYS), ("functions in one `transform`", most_steps, MAX_STEPS)] {
         if count > most {
             return Err(Diagnostic::error("A0016", 0, format!("{count} {what}: a picture holds {most} at most")));
@@ -496,6 +534,58 @@ struct Walk<'a, 'input> {
     dash_strokes: Vec<DashStroke>,
     /// How many strokes are kept as strokes so far.
     strokes: u16,
+    /// The paints that tracks change, in the order of their `PaintId`:
+    /// which of `Plan::colors` and of `Plan::opacities` each takes, and
+    /// its own color and opacity. Shapes with the same four share one.
+    tracked_paints: Vec<(Option<usize>, Option<usize>, Color_Straight_Srgb_4xU8_RGBA, u32)>,
+}
+
+impl Walk<'_, '_> {
+    /// The paint of a shape whose color or opacity an animation
+    /// changes: one that `usvg` gave a stand-in of `Plan::colors` or of
+    /// `Plan::opacities`. The first shape of a paint brings the paint's
+    /// tracks into the picture's motion.
+    ///
+    /// Returns `None` for a shape no animation paints.
+    fn tracked_paint(&mut self, paint: &usvg::Paint, opacity: f32, line: u32) -> Result<Option<Paint>, Diagnostic> {
+        let plan: &svg_motion::Plan = self.plan;
+        let stands_for = |c: &usvg::Color| plan.colors.iter().position(|planned| planned.stand_in == [c.red, c.green, c.blue]);
+        let color_at: Option<usize> = match paint {
+            usvg::Paint::Color(c) => stands_for(c),
+            usvg::Paint::LinearGradient(gradient) if gradient.stops().iter().any(|stop| stands_for(&stop.color()).is_some()) => return Err(Diagnostic::error("A0012", line, "a gradient with a stop in a color that an animation changes: the import changes the color of a shape, not of a gradient's stop")),
+            usvg::Paint::RadialGradient(gradient) if gradient.stops().iter().any(|stop| stands_for(&stop.color()).is_some()) => return Err(Diagnostic::error("A0012", line, "a gradient with a stop in a color that an animation changes: the import changes the color of a shape, not of a gradient's stop")),
+            _ => None,
+        };
+        let opacity_at: Option<usize> = plan.opacities.iter().position(|planned| (planned.stand_in - opacity).abs() < 2e-5);
+        if color_at.is_none() && opacity_at.is_none() {
+            return Ok(None);
+        }
+        let color: Color_Straight_Srgb_4xU8_RGBA = match (color_at, paint) {
+            (Some(at), _) => plan.colors[at].rest,
+            (None, usvg::Paint::Color(c)) if Some(*c) != self.current_color => Color_Straight_Srgb_4xU8_RGBA([c.red, c.green, c.blue, 255]),
+            _ => return Err(Diagnostic::error("A0012", line, "an animated `fill-opacity` or `stroke-opacity` on a shape painted with `currentColor` or a gradient: the import changes the opacity of a written color")),
+        };
+        let opacity: f32 = opacity_at.map_or(opacity, |at| plan.opacities[at].rest).clamp(0.0, 1.0);
+        let wanted = (color_at, opacity_at, color, opacity.to_bits());
+        let id: usize = match self.tracked_paints.iter().position(|tracked| *tracked == wanted) {
+            Some(id) => id,
+            None => {
+                if self.tracked_paints.len() >= MAX_PAINTS {
+                    return Err(Diagnostic::error("A0016", line, format!("more than {MAX_PAINTS} colors that animations change: a picture holds {MAX_PAINTS} at most")));
+                }
+                let id = PaintId(self.tracked_paints.len() as u16);
+                self.tracked_paints.push(wanted);
+                if let Some(at) = color_at {
+                    self.motion.tracks.extend(plan.colors[at].tracks.iter().map(|(timing, keys)| MotionTrack { timing: *timing, keys: TrackKeys::PaintColor(id, keys.clone()) }));
+                }
+                if let Some(at) = opacity_at {
+                    self.motion.tracks.extend(plan.opacities[at].tracks.iter().map(|(timing, keys)| MotionTrack { timing: *timing, keys: TrackKeys::PaintOpacity(id, keys.clone()) }));
+                }
+                id.index()
+            }
+        };
+        Ok(Some(Paint::Tracked { paint: PaintId(id as u16), color, opacity }))
+    }
 }
 
 /// A stroke whose dashes a track moves: which part of `Plan::parts` its
@@ -634,6 +724,9 @@ impl Walk<'_, '_> {
                 svg_motion::PlannedKeys::Opacity(keys) => TrackKeys::PartOpacity(id, keys.clone()),
                 // A track of each stroke inside, made where the stroke is.
                 svg_motion::PlannedKeys::DashOffset(_) => continue,
+                // No part's: `svg_motion::plan` keeps these in
+                // `Plan::colors` and `Plan::opacities`.
+                svg_motion::PlannedKeys::Color(..) | svg_motion::PlannedKeys::PaintOpacity(..) => continue,
             };
             self.motion.tracks.push(MotionTrack { timing: track.timing, keys });
         }
@@ -674,6 +767,15 @@ impl Walk<'_, '_> {
         // measured in the picture's own pixels as written.
         let grows: f32 = if keeps_width { 1.0 } else { (transform.sx * transform.sy - transform.kx * transform.ky).abs().sqrt() };
         let first_command: usize = self.commands.len();
+        let line_of_path: u32 = self.lines.of_id(path.id());
+        let tracked_fill: Option<Paint> = match path.fill() {
+            Some(fill) => self.tracked_paint(fill.paint(), fill.opacity().get(), line_of_path)?,
+            None => None,
+        };
+        let tracked_stroke: Option<Paint> = match path.stroke() {
+            Some(stroke) => self.tracked_paint(stroke.paint(), stroke.opacity().get(), line_of_path)?,
+            None => None,
+        };
         let (lines, current_color) = (&self.lines, self.current_color);
         let line = || lines.of_id(path.id());
         let fill = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
@@ -683,14 +785,20 @@ impl Walk<'_, '_> {
             if bounds.width() == 0.0 || bounds.height() == 0.0 {
                 return Ok(());
             }
-            let paint: Paint = paint(fill.paint(), fill.opacity().get(), transform, current_color, line)?;
+            let paint: Paint = match &tracked_fill {
+                Some(tracked) => tracked.clone(),
+                None => paint(fill.paint(), fill.opacity().get(), transform, current_color, line)?,
+            };
             let shape = Shape { path: outline_path(path.data(), transform), even_odd: fill.rule() == usvg::FillRule::EvenOdd, crisp };
             out.push(Command::Fill(Fill { shape, paint }));
             Ok(())
         };
         let stroke = |out: &mut Vec<Command>| -> Result<(), Diagnostic> {
             let Some(stroke) = path.stroke() else { return Ok(()) };
-            let paint: Paint = paint(stroke.paint(), stroke.opacity().get(), transform, current_color, line)?;
+            let paint: Paint = match &tracked_stroke {
+                Some(tracked) => tracked.clone(),
+                None => paint(stroke.paint(), stroke.opacity().get(), transform, current_color, line)?,
+            };
             if is_kept_a_stroke {
                 let dashes: Vec<f32> = stroke.dasharray().map(|dashes| dashes.iter().map(|dash| dash * grows).collect()).unwrap_or_default();
                 if dashes.len() > MAX_DASHES {
