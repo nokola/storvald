@@ -93,11 +93,12 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`ab2d133`, FanRust D362) and writes none of the new words: on a phone a
-start and a slide cost what they did. No turn, no fade and no flight was
-seen on a phone. On a PC the tour's lab was looked at as pictures
-(`target/pictures/lab_*.png`), not in a window: the other checks read
-numbers and draw lists, and one reads pixels.
+(`b2510fe`, FanRust D363) and writes none of the new words but
+`alpha()`: on a phone a start and a slide cost what they did. No turn,
+no fade, no flight and no strip was seen on a phone. On a PC the tour's
+lab was looked at as pictures (`target/pictures/lab_*.png`), not in a
+window: the other checks read numbers and draw lists, and a few read
+pixels.
 
 | id | Built | The check that goes red without it |
 |---|---|---|
@@ -878,7 +879,24 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     page's file writes it or code, an anim or a `transition` writes
     it now (`Resolved::brightness`); check
     `brightness_from_code_and_from_a_when_on_a_page_that_declares_none`.
-    The job's counts for the fix are to be read at the next push.
+    The job's counts at `b2510fe`, against `50aa14c`: a dock drag step
+    547,405 (+1.4 %), a slider drag step +1.0 %, a mouse move +1.1 %,
+    a scroll step +0.9 %, a text change +0.9 %, the draw list of the
+    list page +0.8 %, a dock drop +0.7 %. So the fix took back all but
+    about 1 %.
+  - 2026-12-27, at `e70d7a3` (PT46): a still frame and a frame of a
+    slide +30 instructions each (2449 to 2479, 3009 to 3039): each tick
+    asks whether a slot shows the page as strips. A page opened +2 %
+    over the day (141,874 to 144,734): its runtime asks once whether
+    the page writes `brightness`, and holds the strips' play. For the
+    perf pass: one flag for "a page slot plays" in front of the tick's
+    page-slot checks.
+  - 2026-12-27, FanRust pins `b2510fe` (D363). On the OnePlus a slide's
+    frame reads the same (4.2 to 4.3 ms, 188 allocations) and a start
+    too: 740 against 734 ms over eleven starts each. The build that
+    starts second in a pair reads about 20 ms higher there, so half the
+    pairs were run in the other order. GitHub at `b2510fe`: every job
+    green, both macOS jobs too, but `counts`.
     What stays: a `Motion` is two numbers larger, and the walk calls
     `seen_in_depth` for each box, which returns at once for a flat
     one.
