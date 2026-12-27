@@ -1,4 +1,4 @@
-# `slider_drag_step` at commit 9ddd627581eee7786dea5851d2324d29d096108b: instructions by function, 61703 in all.
+# `slider_drag_step` at commit c808c5702c7d27abd30b7029aea88f4f7c0fd8ba: instructions by function, 61699 in all.
 # A function's own code only: what it calls is counted at the called function.
 14166 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
@@ -6,7 +6,7 @@
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3351 __memcpy_avx_unaligned_erms
+3327 __memcpy_avx_unaligned_erms
 2424 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1100 <gogo_ui::layout::LookCopy>::diff
@@ -15,15 +15,15 @@
 738 gogo_ui::draw::walk
 736 gogo_ui::input::event_action
 466 gogo_ui::runtime::settle_seats
-385 <gogo_ui::runtime::Runtime>::tick
+388 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
 332 <gogo_ui::input::Input>::touch_press
 311 <gogo_ui::runtime::Resolved>::follow
 308 <gogo_ui::runtime::Resolved>::gone_by_id
 306 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
+251 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
 235 <gogo_ui::runtime::Runtime>::frame_retained
-230 __memcmp_avx2_movbe
 211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
@@ -93,8 +93,8 @@
 34 gogo_ui::zoom::settle
 32 <gogo_ui::runtime::Resolved>::num_by_id
 32 gogo_ui::input::value_of
-29 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 29 gogo_ui::runtime::push_tail
+25 <alloc::rcs::arc::Arc<alloc::vec::Vec<gogo_ui::units::RectEpx>>>::make_mut
 24 <turbodot::program::Program<storvald_perf::AppState>>::end_ways
 24 core::iter::traits::iterator::Iterator::any::check::<&(gogo_ui::page::NodeId, gogo_ui::page::Prop), gogo_ui::layout::keys_differ<gogo_ui::layout::mark_differing::{closure#0}>::{closure#1}>::{closure#0}
 24 gogo_ui::layout::sym_diff_nodes
