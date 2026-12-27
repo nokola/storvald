@@ -1,11 +1,11 @@
-# `long_line_letter_typed` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 198135073 in all.
+# `long_line_letter_typed` at commit 012cb8a534eb49feab494efb80ca1cec6e160b28: instructions by function, 198135104 in all.
 # A function's own code only: what it calls is counted at the called function.
 41693102 <gogo_ui::syntax::Syntax>::words::<gogo_ui::document::read_start_of_code_line::{closure#0}>
 29576239 <gogo_ui::document::PiecesOut>::push
 29355219 <gogo_ui::blocks::Blocks>::push_run
 20166863 <gogo_ui::document::PiecesOut>::push::{closure#0}
 19374899 <gogo_ui::rich::TextFormat as core::cmp::PartialEq>::eq
-8448706 __memcpy_avx_unaligned_erms
+8448708 __memcpy_avx_unaligned_erms
 6390896 <gogo_ui::blocks::Blocks>::is_same_block
 3008313 parley_engine::analysis::analyze_text
 2497064 parley::shape::shape_text::<()>
@@ -56,11 +56,11 @@
 141689 <std::hash::random::DefaultHasher as core::hash::Hasher>::write
 135144 <gogo_ui::rich::RichText>::format_id
 125906 <gogo_ui::rich::RichText>::push_run
-124086 __memcmp_avx2_movbe
+124083 __memcmp_avx2_movbe
 113969 parley::analysis::analyze_text::<u16>
-112464 <parley::builder::RangedBuilder<()>>::build_into::<&str>
+112482 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 109572 <parley::layout::data::LayoutData<u16>>::process_shaped_run
-98219 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
+98233 <parley::builder::StyleRunBuilder<u16>>::build_into::<&str>
 96684 <parley::layout::line_break::LineBoxMetrics>::add_text_boxes::<u16>
 95381 <gogo_text::parley_parts::ParleyParts>::build_rich
 84000 <harfrust::buffer::GlyphInfo>::init_unicode_props
@@ -332,7 +332,7 @@
 74 <gogo_ui::draw::DrawCache>::run
 74 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
 74 gogo_text::parley_parts::laid_key
-72 0x0000000005213680
+72 0x0000000005214680
 72 <alloc::raw_vec::RawVec<u16>>::grow_one
 72 <alloc::vec::splice::Splice<core::str::iter::Bytes> as core::ops::drop::Drop>::drop
 71 <gogo_edit::edit::TextEdit>::brackets_at

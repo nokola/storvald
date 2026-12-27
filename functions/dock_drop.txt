@@ -1,13 +1,13 @@
-# `dock_drop` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 2230944 in all.
+# `dock_drop` at commit 012cb8a534eb49feab494efb80ca1cec6e160b28: instructions by function, 2222479 in all.
 # A function's own code only: what it calls is counted at the called function.
 723735 <gogo_ui::runtime::Runtime>::play_action
 227662 <gogo_ui::page::Page>::kind_default::{closure#0}
 169493 <gogo_ui::runtime::Resolved>::override_of_by_id
 167104 gogo_ui::runtime::resolve_into
 156933 <gogo_ui::runtime::Resolved>::prop_as_written
-124307 __memcmp_avx2_movbe
 121417 <gogo_ui::page::Page>::prop_by_id
 119492 __memcpy_avx_unaligned_erms
+115844 __memcmp_avx2_movbe
 47284 gogo_ui::draw::walk'2
 44412 <gogo_ui::tree::PlacedTree>::build
 29008 <gogo_ui::tree::Subtree as core::iter::traits::iterator::Iterator>::next
@@ -157,8 +157,8 @@
 78 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::bar_count::{closure#0}>
 76 <gogo_ui::runtime::Runtime>::drop_in_dock
 75 <alloc::vec::Vec<&gogo_ui::page::Transition> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&gogo_ui::page::Transition, core::iter::adapters::filter::Filter<core::slice::iter::Iter<gogo_ui::page::Transition>, gogo_ui::runtime::find_rule::{closure#3}>>>::from_iter
-74 <gogo_ui::input::Input>::touch
 72 <alloc::raw_vec::RawVec<char>>::grow_one
+72 <gogo_ui::input::Input>::touch
 70 <gogo_ui::runtime::Runtime>::picked_tab_row::<gogo_ui::page::NodeId>
 69 <turbodot::pages::PageStack>::next_autorepeats
 67 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::give_nodes::{closure#1}>

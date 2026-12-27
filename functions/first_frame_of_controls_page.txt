@@ -1,4 +1,4 @@
-# `first_frame_of_controls_page` at commit f6f9247314c6bda4f4b07029f9412b426bfb0300: instructions by function, 4145043 in all.
+# `first_frame_of_controls_page` at commit 012cb8a534eb49feab494efb80ca1cec6e160b28: instructions by function, 4145617 in all.
 # A function's own code only: what it calls is counted at the called function.
 381283 <gogo_ui::page::Page>::kind_default::{closure#0}
 299058 <gogo_ui::page::Page>::prop_by_id
@@ -39,8 +39,8 @@
 21183 <gogo_ui::layout::Lay>::inner_inset
 20688 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 20554 parley_engine::shape::shaper::shape_segment::<parley::shape::FontSelector<()>>::{closure#0}
+20542 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 20064 <gogo_ui::runtime::Resolved>::gone_by_id
-19984 <parley::builder::RangedBuilder<()>>::build_into::<&str>
 19406 <parley::resolve::range::RangedStyleBuilder<()>>::finish
 19096 core::str::converts::from_utf8
 18800 <fontique::charmap::Charmap>::map::<char>
@@ -114,8 +114,8 @@
 5994 <gogo_ui::layout::Lay>::across_row
 5890 <fontique::family_name::FamilyNameMap>::get
 5828 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
+5762 __memcmp_avx2_movbe
 5750 <gogo_ui::layout::Lay>::reveal
-5746 __memcmp_avx2_movbe
 5580 <fontique::collection::query::QueryState>::clear
 5456 <parley::layout::line_break::BreakLines<()> as core::ops::drop::Drop>::drop
 5394 <parley::layout::line_break::BreakLines<u16>>::reset_line
@@ -332,7 +332,7 @@
 88 <turbodot::pages::PageStack>::one_and_other_slots
 84 gogo_ui::layout::scroll_axes_of
 78 <[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search_by::<<[font_types::raw::BigEndian<font_types::glyph_id::GlyphId16>]>::binary_search::{closure#0}>
-74 0x0000000005213680
+74 0x0000000005214680
 74 gogo_ui::runtime::compose_anim::{closure#0}
 73 <gogo_ui::runtime::Runtime>::end_state_anims
 72 <gogo_ui::layout::LayoutCache>::remember_part
