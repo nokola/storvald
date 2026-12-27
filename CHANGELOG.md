@@ -10,6 +10,10 @@ What changed in Storvald for the people who use it, newest first.
   SVG's own `<animateTransform>`, `<animate>`, `<set>` and `<animateMotion>` play too.
   Colors change as well: `fill`, `stroke`, `color` and their opacities, mixed in Oklab.
   So do a shape's numbers: `d`, `r`, `cx`, `width`, `stroke-width`, `stroke-dasharray` and the like.
+  Animation elements may start each other (`begin="a.end"`), and a picture whose animations wait for a click
+  is started by your page. An icon in `currentColor` can go to a written color and back.
+- **`easing=bezier(0.42, 0, 1, 1)`** is a curve of your own on an anim or one of its lines:
+  the four numbers CSS writes in `cubic-bezier(…)`.
 - **`color=` on an `Image`** is the color of the `currentColor` shapes of its SVG:
   one icon file shows in any color.
 - **`cargo turbodot assets motion <file>`** prints what moves in an SVG: how long it

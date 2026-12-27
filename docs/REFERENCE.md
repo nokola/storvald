@@ -4919,6 +4919,14 @@ ease-out. Parameters are written as sibling props next to `easing=`:
 line.scale.y to=1.5, duration=0.5, easing=bounce_out, bounces=1, bounciness=3
 ```
 
+A curve of your own is `bezier(x1, y1, x2, y2)`: the curve CSS writes
+`cubic-bezier(…)`, with its four numbers inside the word. `x1` and `x2`
+are from 0 to 1. It takes no suffix and no parameter words.
+
+```gogo partial
+line.scale.y to=1.5, duration=0.5, easing=bezier(0.3, 1.6, 0.6, 1)
+```
+
 ### Playing
 
 On a page compiled while the program runs, an anim is found by its name

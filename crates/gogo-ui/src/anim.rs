@@ -24,6 +24,10 @@ pub enum Curve {
     Back,
     Bounce,
     Elastic,
+    /// `bezier(x1, y1, x2, y2)`: the curve CSS writes
+    /// `cubic-bezier(…)`. It has no `_in`, `_out` or `_in_out`: its
+    /// four numbers are the whole curve.
+    Bezier,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,13 +57,14 @@ pub struct Easing {
     /// The curve's parameters in `PARAMS_FOR_CURVE` order; `None` = the
     /// WPF default (Expo exponent 2, Power 2, Back amplitude 1, Bounce 3
     /// bounces at bounciness 2, Elastic 3 oscillations at springiness 3).
-    pub params: [Option<f32>; 2],
+    /// For `Curve::Bezier`: x1, y1, x2, y2, all four written.
+    pub params: [Option<f32>; 4],
 }
 
 impl Easing {
-    pub const LINEAR: Easing = Easing { curve: Curve::Linear, mode: Mode::Out, params: [None, None] };
+    pub const LINEAR: Easing = Easing { curve: Curve::Linear, mode: Mode::Out, params: [None; 4] };
     /// `cubic_out`: fast off the mark, easing into the end.
-    pub const CUBIC_OUT: Easing = Easing { curve: Curve::Cubic, mode: Mode::Out, params: [None, None] };
+    pub const CUBIC_OUT: Easing = Easing { curve: Curve::Cubic, mode: Mode::Out, params: [None; 4] };
 
     /// `cubic_out`, `back_in_out`, bare `cubic` = ease-out (spec). A
     /// parameter list may follow: `bounce_out(1,2.4)` — the form the
@@ -70,7 +75,11 @@ impl Easing {
             Some((n, rest)) => (n, Some(rest.trim_end_matches(')'))),
             None => (name, None),
         };
-        let (base, mode) = if let Some(b) = name.strip_suffix("_in_out") {
+        let (base, mode) = if name == "bezier" {
+            (name, Mode::Out)
+        } else if name.starts_with("bezier") {
+            return None;
+        } else if let Some(b) = name.strip_suffix("_in_out") {
             (b, Mode::InOut)
         } else if let Some(b) = name.strip_suffix("_out") {
             (b, Mode::Out)
@@ -92,23 +101,33 @@ impl Easing {
             "back" => Curve::Back,
             "bounce" => Curve::Bounce,
             "elastic" => Curve::Elastic,
+            "bezier" => Curve::Bezier,
             _ => return None,
         };
-        let mut params: [Option<f32>; 2] = [None, None];
+        let mut params: [Option<f32>; 4] = [None; 4];
         if let Some(text) = param_text {
-            for (i, part) in text.split(',').enumerate().take(2) {
+            for (i, part) in text.split(',').enumerate().take(4) {
                 let part = part.trim();
                 if !part.is_empty() {
                     params[i] = part.parse().ok();
                 }
             }
         }
+        // A bezier is its four numbers, with x1 and x2 inside the
+        // time it bends.
+        if curve == Curve::Bezier && !matches!(params, [Some(x1), Some(_), Some(x2), Some(_)] if (0.0..=1.0).contains(&x1) && (0.0..=1.0).contains(&x2)) {
+            return None;
+        }
         Some(Easing { curve, mode, params })
     }
 
     /// The one-word form `parse` reads back: `bounce_out(1,2.4)`.
     pub fn to_word(&self) -> String {
+        if let (Curve::Bezier, [Some(x1), Some(y1), Some(x2), Some(y2)]) = (self.curve, self.params) {
+            return format!("bezier({x1},{y1},{x2},{y2})");
+        }
         let base = match self.curve {
+            Curve::Bezier => "bezier",
             Curve::Linear => "linear",
             Curve::Sine => "sine",
             Curve::Quad => "quad",
@@ -139,6 +158,9 @@ impl Easing {
     /// Eased progress for `t` in 0..1 (WPF EasingFunctionBase math).
     pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
+        if let (Curve::Bezier, [Some(x1), Some(y1), Some(x2), Some(y2)]) = (self.curve, self.params) {
+            return crate::outlines::motion::KeyEasing::Bezier([x1, y1, x2, y2]).apply(t);
+        }
         match self.mode {
             Mode::In => ease_in(self.curve, self.params, t),
             Mode::Out => 1.0 - ease_in(self.curve, self.params, 1.0 - t),
@@ -154,11 +176,12 @@ impl Easing {
 }
 
 /// The ease-in shapes (WPF *Ease.EaseInCore).
-fn ease_in(curve: Curve, params: [Option<f32>; 2], t: f32) -> f32 {
+fn ease_in(curve: Curve, params: [Option<f32>; 4], t: f32) -> f32 {
     let p0 = |default: f32| params[0].unwrap_or(default);
     let p1 = |default: f32| params[1].unwrap_or(default);
     match curve {
-        Curve::Linear => t,
+        // `Easing::apply` plays a bezier itself.
+        Curve::Linear | Curve::Bezier => t,
         Curve::Sine => 1.0 - (std::f32::consts::FRAC_PI_2 * (1.0 - t)).sin(),
         Curve::Quad => t * t,
         Curve::Cubic => t * t * t,
@@ -565,6 +588,10 @@ pub struct Player {
     pub is_picture_off_screen: bool,
 }
 
+/// The four lists a `Player` keeps: its tracks, its prop tracks, and
+/// what each kind owns.
+type PlayerLists = (Vec<Track>, Vec<PropTrack>, Vec<(NodeId, Channel)>, Vec<(NodeId, PropKey)>);
+
 impl Player {
     /// Instantiates the anim's tracks for the page. A track's authored
     /// `from=` is written at play start and held until the track begins
@@ -593,7 +620,7 @@ impl Player {
     /// new lists at every start, each start allocated.
     #[allow(clippy::too_many_arguments)]
     pub fn new(page: &Page, anim: StrId, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], pvals: &mut Vec<(NodeId, PropKey, Value)>, plive: &[(NodeId, PropKey, Value)], pheld: &[(NodeId, PropKey, Value)], variant: StrId, finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
-        let (mut tracks, mut ptracks, mut owns, mut owns_props): (Vec<Track>, Vec<PropTrack>, Vec<(NodeId, Channel)>, Vec<(NodeId, PropKey)>) = match lists_of {
+        let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
             Some(mut ended) => {
                 ended.tracks.clear();
                 ended.ptracks.clear();
@@ -949,11 +976,24 @@ mod tests {
         }
         // Parameters change the curve (crop_page: bounces=1, bounciness=2.4).
         let p = Easing::parse("bounce_out(1,2.4)").unwrap();
-        assert_eq!(p.params, [Some(1.0), Some(2.4)]);
+        assert_eq!(p.params, [Some(1.0), Some(2.4), None, None]);
         assert_eq!(p.to_word(), "bounce_out(1,2.4)");
         assert!((p.apply(0.5) - e.apply(0.5)).abs() > 1e-3);
         assert!((0..=20).all(|i| p.apply(i as f32 / 20.0).is_finite()));
         assert!((Easing::parse("power_in(3)").unwrap().apply(0.5) - 0.125).abs() < 1e-5);
+    }
+
+    /// `bezier(…)` is the curve CSS writes `cubic-bezier(…)`: CSS's
+    /// `ease-in` is 0.315 of the way at half time.
+    #[test]
+    fn a_bezier_bends_time_as_css_does() {
+        let ease_in = Easing::parse("bezier(0.42,0,1,1)").unwrap();
+        assert!((ease_in.apply(0.5) - 0.315).abs() < 2e-3, "{}", ease_in.apply(0.5));
+        assert_eq!((ease_in.apply(0.0), ease_in.apply(1.0)), (0.0, 1.0));
+        assert_eq!(ease_in.to_word(), "bezier(0.42,0,1,1)");
+        // Above 1 on the way: a curve that goes past its end and comes back.
+        assert!(Easing::parse("bezier(0.3,1.6,0.6,1)").unwrap().apply(0.5) > 1.0);
+        assert_eq!([Easing::parse("bezier"), Easing::parse("bezier(0.4,0,1)"), Easing::parse("bezier(1.2,0,1,1)"), Easing::parse("bezier_in(0.4,0,1,1)")], [None, None, None, None]);
     }
 
     #[test]

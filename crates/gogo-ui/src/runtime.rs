@@ -129,11 +129,11 @@ impl Pulse {
     fn angle(&self) -> f32 {
         if self.elapsed < TAP_PULSE_OUT_SEC {
             let t: f32 = self.elapsed / TAP_PULSE_OUT_SEC;
-            let e = Easing { curve: crate::anim::Curve::Quad, mode: crate::anim::Mode::Out, params: [None, None] };
+            let e = Easing { curve: crate::anim::Curve::Quad, mode: crate::anim::Mode::Out, params: [None; 4] };
             TAP_PULSE_ANGLE_DEG * e.apply(t)
         } else {
             let t: f32 = ((self.elapsed - TAP_PULSE_OUT_SEC) / TAP_PULSE_BACK_SEC).clamp(0.0, 1.0);
-            let e = Easing { curve: crate::anim::Curve::Back, mode: crate::anim::Mode::Out, params: [Some(0.5), None] };
+            let e = Easing { curve: crate::anim::Curve::Back, mode: crate::anim::Mode::Out, params: [Some(0.5), None, None, None] };
             TAP_PULSE_ANGLE_DEG * (1.0 - e.apply(t))
         }
     }

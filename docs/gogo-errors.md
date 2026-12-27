@@ -425,7 +425,9 @@ the other is fine, each step starts at its own `from=` (a blink).
 
 ## G0065 — `easing=` takes a name
 
-An easing word (`cubic_out`, `bounce_out`, …), not a number.
+An easing word (`cubic_out`, `bounce_out`, …), not a number. A curve of
+your own is `bezier(x1, y1, x2, y2)`, four numbers with `x1` and `x2`
+from 0 to 1; it takes no parameter words such as `amplitude=`.
 
 ## G0066 — the words of an anim line
 

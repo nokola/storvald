@@ -4829,8 +4829,29 @@ impl<'a> Compiler<'a> {
     /// (`bounces=1, bounciness=2.4`) as one interned word the runtime
     /// parses back (`bounce_out(1,2.4)`); `None` = no `easing=` here. A
     /// parameter the curve does not take, or an unknown name, is an error.
+    ///
+    /// `easing=bezier(x1, y1, x2, y2)` is a curve of the page's own:
+    /// its four numbers are inside the word, as CSS writes
+    /// `cubic-bezier(…)`, and it takes no parameter words.
     fn easing_spec(&mut self, props: &[AstProp], line: u32) -> Option<StrId> {
-        let word = props.iter().find(|p| p.key == "easing")?.value.as_ident().map(str::to_string);
+        let value: &AstValue = &props.iter().find(|p| p.key == "easing")?.value;
+        let is_bezier: bool = matches!(value, AstValue::Call { name, .. } if name == "bezier") || value.as_ident() == Some("bezier");
+        if is_bezier {
+            let numbers: Vec<f32> = match value {
+                AstValue::Call { args, .. } => args.iter().map(|arg| arg.as_num().unwrap_or(f32::NAN)).collect(),
+                _ => Vec::new(),
+            };
+            let word: String = format!("bezier({})", numbers.iter().map(f32::to_string).collect::<Vec<String>>().join(","));
+            let Some(easing) = Easing::parse(&word) else {
+                self.error("G0065", line, "`easing=bezier(…)` takes four numbers, `bezier(x1, y1, x2, y2)`, with `x1` and `x2` from 0 to 1: the curve CSS writes `cubic-bezier(…)`");
+                return None;
+            };
+            for p in props.iter().filter(|p| EASING_PARAM_KEYS.contains(&p.key.as_str())) {
+                self.error_in(p.origin, "G0065", p.line, format!("`bezier(…)` takes no `{}=`: its four numbers are the whole curve", p.key));
+            }
+            return Some(self.intern(&easing.to_word()));
+        }
+        let word = value.as_ident().map(str::to_string);
         let Some(word) = word else {
             self.error("G0065", line, "`easing=` takes a name like `cubic_out`");
             return None;
@@ -12898,6 +12919,19 @@ mod anim_tests {
         assert_eq!(tracks[3], ("a", "opacity", None, 1.0, 0.95, 0.1));
         assert_eq!(p.str(p.anims[2].easing), "back_out");
         assert_eq!(p.str(p.anims[0].easing), "cubic_out");
+    }
+
+    /// `easing=bezier(…)` is one word with its four numbers in it, on
+    /// an anim's header and on a line; what is no curve is refused.
+    #[test]
+    fn a_bezier_is_an_easing_with_its_numbers_inside() {
+        let c = compile("anim slide duration_each=0.5, easing=bezier(0.42, 0, 1, 1) {\n a.translate.x from=-60, to=0\n then a.opacity from=0, to=1, duration=0.2, easing=bezier(0.3, 1.6, 0.6, 1)\n}\nView page {\n Panel a 10x10\n}\n", &|_| None);
+        assert!(!crate::diag::has_errors(&c.diags), "{:#?}", c.diags);
+        assert_eq!([c.page.str(c.page.anims[0].easing), c.page.str(c.page.anims[1].easing)], ["bezier(0.42,0,1,1)", "bezier(0.3,1.6,0.6,1)"]);
+        for refused in ["easing=bezier", "easing=bezier(0.42, 0, 1)", "easing=bezier(1.5, 0, 1, 1)", "easing=bezier(0.42, 0, 1, 1), amplitude=2"] {
+            let c = compile(&format!("anim slide {{\n a.translate.x from=-60, to=0, duration=0.2, {refused}\n}}\nView page {{\n Panel a 10x10\n}}\n"), &|_| None);
+            assert!(c.diags.iter().any(|d| d.code == "G0065"), "`{refused}`: {:#?}", c.diags);
+        }
     }
 
     /// Every widget instance's descendant `when` lands on ITS OWN body
