@@ -1371,6 +1371,32 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       `-4`) out of an expression's way.
     - Claude's pick: (4). Expressions will be written far more often
       than an alpha, so the alpha takes the longer spelling.
+  - 2026-12-27 (the user): "What about the other gogo spellings?"
+    Each value spelling of `lexer.rs` checked against a bare expression
+    (`+ - * /`, parentheses, with (4)):
+    - no clash: `"text"/key` (after a string only), `white@0.24`
+      (after a color, in `stops=` only), `220x110` (an `x` that touches
+      a number; multiplying is `*`), `animals[12]`, `$min..$max`,
+      `.Style` (a dot after a space), `->`, `36epx`, calls
+      (`round(n, step)`), lists. A name never holds `-`, so `a-b` is a
+      subtraction, which CSS cannot say.
+    - `-4`: the lexer reads a `-` that touches a digit as part of the
+      number, so `$a -1` and `$a-1` come as a value and then `-1`. The
+      parser reads a negative number after a value as a subtraction.
+      Nothing for the writer to know.
+    - `50%`: a `%` that touches a number is a percent. A remainder
+      written `%` would clash as `/` did (`10%3`). PROPOSED: no `%`
+      operator; "every second item" is a fact or a call (`mod(a, 2)`).
+    - `//` starts a comment, so no operator can be spelled `//`, and
+      `$w //2` ends at `$w`.
+    - the facts' own spelling: a bare word in a step is a keyword
+      today (`from=current`, `easing=expo_out`), and what is looked up
+      is a `$` ref. A `repeat`'s row is `$item` already
+      (`repeat rows by $item.file`, or a name of its own after `as`).
+      PROPOSED: the facts are `$item.index`, `$item.from_tap.x`: `$item`
+      is the one a `repeat` or an `each` is at. The two never meet: an
+      `each` is in an `anim` or a `page_transition`, outside every
+      `repeat`. Other names: `$each.index`.
 - <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
