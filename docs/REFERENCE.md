@@ -6376,7 +6376,7 @@ assert!(!host.rt.is_changed(readme));
   file, and a phone's on-screen keyboard (a keyboard with keys types).
 
 The tour's text page (`examples/tour/ui/text_page.gogo`, opened from the
-list of `cargo run -p turbodot-example-tour`) shows all of this at work:
+list of `cargo run --example tour`) shows all of this at work:
 a sample with every part, a text theme with a dark look of its own, a
 reply that arrives a word at a time, and a quote of the selection.
 COOKBOOK.md has a recipe for each.

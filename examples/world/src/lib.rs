@@ -10,7 +10,7 @@
 //! One `Surface` that says `depth=true` gives every frame of the program
 //! a depth buffer. A program with none never makes one.
 //!
-//! Run it with `cargo run -p turbodot-example-world`.
+//! Run it with `cargo run --example world`.
 
 mod pause_page;
 mod world_page;
@@ -53,8 +53,11 @@ impl Default for AppState {
 /// Opens window on the world page, stays until window is closed. Debug
 /// build: the page follows its `.gogo` file.
 ///
+/// Needed so `src/main.rs` and `examples/world.rs` open one and the same
+/// program.
+///
 /// Returns why page or window could not show.
-fn main() -> Result<(), String> {
+pub fn run_in_window() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), WorldPage::default())?;
     turbodot::start(StartOptions::window("World", SizeEpx::new(960.0, 640.0)), program)
 }

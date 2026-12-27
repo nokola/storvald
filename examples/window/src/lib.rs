@@ -1,7 +1,9 @@
 //! A gogo page in a window: the three crates of this repository working
 //! together, with the page reloaded whenever its file is saved.
 //!
-//!     cargo run -p gogo-example-window
+//! ```text
+//! cargo run --example window
+//! ```
 //!
 //! Then open `examples/window/ui/hello.gogo` in an editor, change a color
 //! or a text, and save: the window follows within a quarter of a second.
@@ -321,7 +323,11 @@ impl ApplicationHandler for App {
     }
 }
 
-fn main() {
+/// Opens the window on the page, stays until the window is closed.
+///
+/// Needed so `src/main.rs` and `examples/window.rs` open one and the same
+/// program.
+pub fn run_in_window() {
     let event_loop = EventLoop::new().expect("an event loop");
     let mut app = App::new();
     let proxy = event_loop.create_proxy();

@@ -1,6 +1,6 @@
 //! Opens the tour (`lib.rs`) in a window on a PC, on a list with a button
 //! per page, and stays until the window is closed. Run it with
-//! `cargo run -p turbodot-example-tour`. Esc is back.
+//! `cargo run --example tour`. Esc is back.
 //!
 //! Needed so a reader of the docs can see each recipe's page at work, not
 //! only its code: no page of the tour opens the others. The docs and the
@@ -9,32 +9,32 @@
 use turbodot::prelude::*;
 use turbodot::Program;
 
-use turbodot_example_tour::AppState;
-use turbodot_example_tour::card::CardPage;
-use turbodot_example_tour::collage::CollagePage;
-use turbodot_example_tour::counter::CounterPage;
-use turbodot_example_tour::downloads::DownloadsPage;
-use turbodot_example_tour::transitions::TransitionsPage;
-use turbodot_example_tour::zoom::ZoomPage;
-use turbodot_example_tour::drawer::DrawerPage;
-use turbodot_example_tour::edit::EditPage;
-use turbodot_example_tour::find::FindPage;
-use turbodot_example_tour::fit::FitPage;
-use turbodot_example_tour::gallery::GalleryPage;
-use turbodot_example_tour::help::HelpPage;
-use turbodot_example_tour::home::HomePage;
-use turbodot_example_tour::screen_size::ScreenPage;
-use turbodot_example_tour::settings::SettingsPage;
-use turbodot_example_tour::shop::ShopPage;
-use turbodot_example_tour::tabs::TabsPage;
-use turbodot_example_tour::panes::PanesPage;
-use turbodot_example_tour::benches::BenchesPage;
-use turbodot_example_tour::desk::DeskPage;
-use turbodot_example_tour::tree::TreePage;
-use turbodot_example_tour::tree_counts::TreeCountsPage;
-use turbodot_example_tour::text::TextPage;
-use turbodot_example_tour::ui::tour_list_page::{Handler, PAGE};
-use turbodot_example_tour::world::WorldPage;
+use crate::AppState;
+use crate::card::CardPage;
+use crate::collage::CollagePage;
+use crate::counter::CounterPage;
+use crate::downloads::DownloadsPage;
+use crate::transitions::TransitionsPage;
+use crate::zoom::ZoomPage;
+use crate::drawer::DrawerPage;
+use crate::edit::EditPage;
+use crate::find::FindPage;
+use crate::fit::FitPage;
+use crate::gallery::GalleryPage;
+use crate::help::HelpPage;
+use crate::home::HomePage;
+use crate::screen_size::ScreenPage;
+use crate::settings::SettingsPage;
+use crate::shop::ShopPage;
+use crate::tabs::TabsPage;
+use crate::panes::PanesPage;
+use crate::benches::BenchesPage;
+use crate::desk::DeskPage;
+use crate::tree::TreePage;
+use crate::tree_counts::TreeCountsPage;
+use crate::text::TextPage;
+use crate::ui::tour_list_page::{Handler, PAGE};
+use crate::world::WorldPage;
 
 /// List of the tour's pages, a button each (`ui/tour_list_page.gogo`).
 struct TourListPage;
@@ -85,21 +85,26 @@ impl Page<AppState> for TourListPage {
 ///
 /// Returns why the pages could not show.
 fn program_on_the_list() -> Result<Program<AppState>, String> {
-    let mut program: Program<AppState> = turbodot_example_tour::program(None)?;
+    let mut program: Program<AppState> = crate::program(None)?;
     program.go(TourListPage);
     Ok(program)
 }
 
+/// Opens the tour's window on the list, stays until the window is closed.
+///
+/// Needed so `src/main.rs` and `examples/tour.rs` open one and the same
+/// program.
+///
 /// Returns why the pages or the window could not show.
-fn main() -> Result<(), String> {
-    turbodot::start(turbodot_example_tour::window_options(), program_on_the_list()?)
+pub fn run_in_window() -> Result<(), String> {
+    turbodot::start(crate::window_options(), program_on_the_list()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const LIST: turbodot_example_tour::ui::tour_list_page::Names = turbodot_example_tour::ui::tour_list_page::NAMES;
+    const LIST: crate::ui::tour_list_page::Names = crate::ui::tour_list_page::NAMES;
 
     /// Size the tests lay pages out for, in epx: the window's.
     const SIZE_EPX: SizeEpx = SizeEpx::new(960.0, 640.0);

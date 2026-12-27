@@ -27,7 +27,7 @@
 //!   whose signal plays an anim (`play(flash)`), a ShapePicker, and a
 //!   `choice` of its own, heard as its enum (`counter_page::Speed`).
 //!
-//! Run it with `cargo run -p turbodot-example-widgets`.
+//! Run it with `cargo run --example widgets`.
 
 mod counter_page;
 mod drawer;
@@ -45,8 +45,11 @@ use turbodot::gogo::SizeEpx;
 
 /// Opens a window on the counter page, stays until it is closed.
 ///
+/// Needed so `src/main.rs` and `examples/widgets.rs` open one and the same
+/// program.
+///
 /// Returns why the page or the window could not show.
-fn main() -> Result<(), String> {
+pub fn run_in_window() -> Result<(), String> {
     let program: Program<()> = Program::new(&ui::BUILT, (), CounterPage::new())?;
     turbodot::start(StartOptions::window("Widgets", SizeEpx::new(480.0, 640.0)), program)
 }

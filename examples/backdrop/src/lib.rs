@@ -17,7 +17,7 @@
 //!
 //! The back stack is only what the user walks: home, tools, pen.
 //!
-//! Run it with `cargo run -p turbodot-example-backdrop`.
+//! Run it with `cargo run --example backdrop`.
 
 mod board_page;
 mod help_page;
@@ -51,8 +51,11 @@ impl turbodot::App for AppState {}
 /// Opens window on the home page, stays until window is closed. Debug
 /// build: the pages follow their `.gogo` files.
 ///
+/// Needed so `src/main.rs` and `examples/backdrop.rs` open one and the same
+/// program.
+///
 /// Returns why page or window could not show.
-fn main() -> Result<(), String> {
+pub fn run_in_window() -> Result<(), String> {
     let program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState::default(), HomePage)?;
     turbodot::start(StartOptions::window("Backdrop", SizeEpx::new(640.0, 400.0)), program)
 }

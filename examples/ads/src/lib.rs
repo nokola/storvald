@@ -15,7 +15,7 @@
 //! and loads no ad, so on a PC the plate stays. An app writes the same
 //! five functions over its real SDK.
 //!
-//! Run it with `cargo run -p turbodot-example-ads`.
+//! Run it with `cargo run --example ads`.
 
 mod help_page;
 mod home_page;
@@ -91,8 +91,11 @@ impl AdService for PretendAds {
 /// Opens window on the home page, stays until window is closed. Debug
 /// build: the pages follow their `.gogo` files.
 ///
+/// Needed so `src/main.rs` and `examples/ads.rs` open one and the same
+/// program.
+///
 /// Returns why page or window could not show.
-fn main() -> Result<(), String> {
+pub fn run_in_window() -> Result<(), String> {
     let mut program: Program<AppState> = Program::following_page_files(&ui::BUILT, AppState, HomePage)?;
     program.set_ad_service(PretendAds::default());
     turbodot::start(StartOptions::window("Ads", SizeEpx::new(360.0, 640.0)), program)

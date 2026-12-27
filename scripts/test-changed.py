@@ -47,7 +47,7 @@ TESTS = [
     ("docs/todo-", []),
     # TurboDot with Storvald: that turns on the feature this test needs.
     ("docs/", ["gogo-ui --test docs_examples --test docs_tables", "turbodot -p storvald --test asset_errors", "storvald --test suite -- docs_copy:: catalog_copy::"]),
-    ("README.md", ["gogo-ui --test docs_examples"]),
+    ("README.md", ["gogo-ui --test docs_examples", "storvald --test suite -- examples::"]),
     ("CHANGELOG.md", ["storvald --test suite -- changelog::"]),
     ("CONTRIBUTING.md", []),
     (".claude/", ["storvald --test suite -- agent_copies::"]),

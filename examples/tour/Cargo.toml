@@ -7,7 +7,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# A window, for `src/main.rs`: it opens the tour's pages from a list.
+# A window, for `src/tour_list.rs`: it opens the tour's pages from a list.
 # `hot-reload`: a debug build follows the pages' files in `ui/` while its
 # window is open. The tests draw the pages with no window.
 [dependencies]

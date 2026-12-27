@@ -19,6 +19,7 @@ mod changelog;
 mod chat;
 mod command;
 mod error_catalog_copy;
+mod examples;
 mod file_menu;
 mod gogo_docs_copy;
 mod home;

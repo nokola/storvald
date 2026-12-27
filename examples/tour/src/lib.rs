@@ -13,8 +13,11 @@
 //! for the ones that use names a build writes: those are in
 //! `built_names` here, with a small host of their own.
 //!
-//! `main.rs` opens the pages in a window, from a list:
-//! `cargo run -p turbodot-example-tour`.
+//! `tour_list.rs` opens the pages in a window, from a list:
+//! `cargo run --example tour`.
+
+mod tour_list;
+pub use tour_list::run_in_window;
 
 turbodot::built_pages!();
 
@@ -653,7 +656,7 @@ pub mod update {
 }
 
 /// Recipe "How does my window open where the user left it?": what
-/// `main.rs` starts the window with.
+/// `tour_list.rs` starts the window with.
 pub fn window_options() -> StartOptions {
     StartOptions { remembers_window: true, ..StartOptions::window("TurboDot tour", SizeEpx::new(960.0, 640.0)) }
 }

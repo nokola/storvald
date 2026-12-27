@@ -7,7 +7,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# A library the PC's `main.rs` and Android's `android_main` both start;
+# A library the PC's `run_in_window` and Android's `android_main` both start;
 # Android loads it as a native library.
 [lib]
 crate-type = ["lib", "cdylib"]

@@ -1,7 +1,7 @@
 //! Small notes program on TurboDot, in the shape every client has: one
 //! line builds pages (`build.rs`), one declares them, `program` makes the
-//! program, plus a struct and a `.gogo` file per page. `main.rs` shows it
-//! in a window on a PC; `android_main` makes it an Android app
+//! program, plus a struct and a `.gogo` file per page. `run_in_window` shows
+//! it in a window on a PC; `android_main` makes it an Android app
 //! (`cargo turbodot android apk --variant dev -p turbodot-example-notes`).
 //!
 //! - `home_page`: the notes. Opens the other two pages.
@@ -13,7 +13,7 @@
 //! - `footer_page`: child page of the home page and of the edit page.
 //! - `toast_page`: layer above every page, shows a line for a moment.
 //!
-//! Run it with `cargo run -p turbodot-example-notes`. Esc is back.
+//! Run it with `cargo run --example notes`. Esc is back.
 
 mod clear_page;
 mod dropped_page;
@@ -67,6 +67,16 @@ pub fn program() -> Result<Program<AppState>, String> {
     program.restorable::<edit_page::EditPage, _>();
     program.restorable::<settings_page::SettingsPage, _>();
     Ok(program)
+}
+
+/// Opens the program in a window on a PC, stays until the window is closed.
+///
+/// Needed so `src/main.rs` and `examples/notes.rs` open one and the same
+/// program.
+///
+/// Returns why the pages or the window could not show.
+pub fn run_in_window() -> Result<(), String> {
+    turbodot::start(turbodot::StartOptions::window("Notes", turbodot::gogo::SizeEpx::new(960.0, 640.0)), program()?)
 }
 
 /// Opens the program as an Android app, from TurboDot's activity.

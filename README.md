@@ -13,6 +13,27 @@
 Gogo UI is published and in production use. TurboDot and Storvald are in development: TurboDot is on
 crates.io, and its API changes between versions.
 
+## Run the examples
+
+```text
+git clone https://github.com/nokola/storvald
+cd storvald
+cargo run --example tour
+```
+
+| Example | Shows |
+|---|---|
+| `tour` | TurboDot's recipes, a page each, opened from a list |
+| `notes` | Small notes app, for a PC and for Android |
+| `widgets` | Widgets with code of their own |
+| `world` | 3D cube under a page's buttons |
+| `backdrop` | One board drawn behind several pages |
+| `ads` | Ad banner in a page |
+| `inside` | Other programs running inside one window |
+| `window` | Gogo page in a window, with no TurboDot |
+
+Each is a folder in [examples/](examples).
+
 Storvald aims to be a capable AI-first creative environment for unslop games and apps.
 
 Unlike previous-era editors optimized for 90% human involvement, Storvald embraces **AI-first with strong checks**, **quality assurances**, and workflows to create **higher quality, less slop output** with **efficient token use**.
@@ -129,7 +150,7 @@ source is [crates/gogo-ui/examples/first_page.rs](crates/gogo-ui/examples/first_
 To see a page on screen:
 
 ```text
-cargo run -p gogo-example-window
+cargo run --example window
 ```
 
 This opens a window with a title, a counter and a button; a click on the
@@ -140,7 +161,7 @@ While the example above runs, open
 color or a text and save: the window follows within a quarter of a second,
 and a mistake prints its diagnostics and keeps the last good page. 
 
-Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the whole host: a window, a GPU device, frame loop, and tap handling.
+Source, [examples/window/src/lib.rs](examples/window/src/lib.rs), contains the whole host: a window, a GPU device, frame loop, and tap handling.
 
 
 ## What is here
@@ -160,7 +181,7 @@ Source, [examples/window/src/main.rs](examples/window/src/main.rs), contains the
 | `docs/gogo-errors.md` | one teaching entry per diagnostic code, with a checked wrong-and-fixed example for the common ones |
 | `docs/gogo-design.md` | how the crate works inside |
 | `docs/examples/` | the sample project the docs speak about: a shared theme, a guided tour in one file, and `host_tour.rs`, the host program the docs' Rust examples of gogo are cut from |
-| `examples/tour` | the TurboDot program the docs' Rust examples of TurboDot are cut from, with a test for each recipe. `cargo run -p turbodot-example-tour` opens its pages in a window |
+| `examples/tour` | the TurboDot program the docs' Rust examples of TurboDot are cut from, with a test for each recipe. `cargo run --example tour` opens its pages in a window |
 | `docs/design/` | notes from when the language was designed; history, not reference |
 | `vscode/` | the VS Code extension: syntax colors, comment toggling, brackets |
 | `scripts/test-packages.sh` | packs each crate the way crates.io gets it and runs its tests from the package |

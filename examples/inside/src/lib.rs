@@ -10,8 +10,10 @@
 //!
 //! Run it with
 //!
-//!     cargo build -p turbodot-example-notes -p turbodot-example-world
-//!     cargo run -p turbodot-example-inside
+//! ```text
+//! cargo build -p turbodot-example-notes -p turbodot-example-world
+//! cargo run --example inside
+//! ```
 
 mod programs_page;
 
@@ -24,8 +26,11 @@ use turbodot::{Program, StartOptions};
 /// Opens window on the page, stays until window is closed. Debug build: the
 /// page follows its `.gogo` file.
 ///
+/// Needed so `src/main.rs` and `examples/inside.rs` open one and the same
+/// program.
+///
 /// Returns why page or window could not show.
-fn main() -> Result<(), String> {
+pub fn run_in_window() -> Result<(), String> {
     let program: Program<()> = Program::following_page_files(&ui::BUILT, (), ProgramsPage::new())?;
     turbodot::start(StartOptions::window("Programs", SizeEpx::new(1100.0, 700.0)), program)
 }
