@@ -1,37 +1,37 @@
-# `slider_drag_step` at commit c808c5702c7d27abd30b7029aea88f4f7c0fd8ba: instructions by function, 61699 in all.
+# `slider_drag_step` at commit 6acbf4f40a4626070b7cbbc6025aa02979aafc7b: instructions by function, 61694 in all.
 # A function's own code only: what it calls is counted at the called function.
-14166 gogo_ui::draw::walk'2
+14163 gogo_ui::draw::walk'2
 5924 <gogo_ui::page::Page>::kind_default::{closure#0}
 5755 <gogo_ui::runtime::Resolved>::prop_as_written
 5025 <gogo_ui::runtime::Resolved>::override_of_by_id
 4599 <gogo_ui::page::Page>::prop_by_id
 3993 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
-3327 __memcpy_avx_unaligned_erms
+3351 __memcpy_avx_unaligned_erms
 2424 gogo_ui::runtime::resolve_into
 1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
 1100 <gogo_ui::layout::LookCopy>::diff
 920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 741 <gogo_ui::draw::DrawCache>::patch
-738 gogo_ui::draw::walk
 736 gogo_ui::input::event_action
+728 gogo_ui::draw::walk
 466 gogo_ui::runtime::settle_seats
-388 <gogo_ui::runtime::Runtime>::tick
+394 <gogo_ui::runtime::Runtime>::tick
 353 <gogo_ui::input::Input>::tell_kept
 332 <gogo_ui::input::Input>::touch_press
 311 <gogo_ui::runtime::Resolved>::follow
+309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 308 <gogo_ui::runtime::Resolved>::gone_by_id
-306 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-251 __memcmp_avx2_movbe
 240 <gogo_ui::runtime::Resolved>::snap_slider
-235 <gogo_ui::runtime::Runtime>::frame_retained
+234 <gogo_ui::runtime::Runtime>::frame_retained
+223 __memcmp_avx2_movbe
 211 <gogo_ui::input::Input>::tick
 205 <gogo_ui::layout::LayoutCache>::patch
 204 gogo_ui::draw::own_opacity
+193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
 192 <gogo_ui::runtime::Resolved>::color_by_id
-191 <gogo_ui::draw::DrawCache>::emit
 189 gogo_ui::runtime::resolve_into::{closure#47}
-185 <turbodot::pages::PageUi>::relayout
+187 <turbodot::pages::PageUi>::relayout
 180 gogo_ui::draw::shows_a_part
 180 roundf
 170 <turbodot::pages::PageUi>::frame

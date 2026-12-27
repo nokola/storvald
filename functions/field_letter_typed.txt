@@ -1,4 +1,4 @@
-# `field_letter_typed` at commit c808c5702c7d27abd30b7029aea88f4f7c0fd8ba: instructions by function, 7255847 in all.
+# `field_letter_typed` at commit 6acbf4f40a4626070b7cbbc6025aa02979aafc7b: instructions by function, 7255808 in all.
 # A function's own code only: what it calls is counted at the called function.
 648048 parley::shape::shape_text::<()>
 547012 parley_engine::analysis::analyze_text
@@ -18,7 +18,7 @@
 185016 <parley::layout::run::Glyphs as core::iter::traits::iterator::Iterator>::next
 178146 <<harfrust::ot::lookup::gpos::PairKern1 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
 150544 harfrust::shape::shape_with_font
-128186 __memcpy_avx_unaligned_erms
+128174 __memcpy_avx_unaligned_erms
 100896 <read_fonts::tables::cmap::Cmap4>::lookup_glyph_id
 98794 <fontique::charmap::Charmap>::map::<char>
 87330 <<harfrust::ot::lookup::gpos::PairKern2 as harfrust::ot::lookup::IntoKind>::FNS::APPLY_SHARING::{closure#0} as core::ops::function::FnOnce<(&harfrust::ot::lookup::CachedSubtable, &mut harfrust::ot::apply::ApplyContext, u32, &mut harfrust::ot::lookup::gpos::SecondGlyph)>>::call_once
@@ -96,7 +96,7 @@
 3948 <fontique::collection::query::Query>::set_families::<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<fontique::family::FamilyId>>, fontique::collection::query::QueryFamily::Id>>
 3780 <fontique::collection::query::QueryState>::clear
 3654 <parley::layout::line_break::BreakLines<u16>>::reset_line
-3617 __memcmp_avx2_movbe
+3595 __memcmp_avx2_movbe
 3570 <alloc::vec::Vec<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>> as alloc::vec::spec_extend::SpecExtend<smallvec::SmallVec<[parlance::tag::FontFeature; 8]>, core::iter::adapters::map::Map<core::slice::iter::Iter<parley::resolve::ResolvedStyle<()>>, parley::shape::shape_text<()>::{closure#0}>>>::spec_extend
 3570 <parley::context::LayoutContext<()>>::ranged_builder
 3426 <gogo_ui::runtime::Resolved>::override_of_by_id
@@ -187,8 +187,8 @@
 756 <alloc::vec::Vec<usize>>::retain::<parley::builder::build_into_layout<u16>::{closure#3}>
 756 core::ptr::drop_glue::<harfrust::buffer::Buffer>
 756 parley_engine::shape::shaper::features_to_harfrust
-741 gogo_ui::draw::walk'2
-725 gogo_ui::draw::walk
+734 gogo_ui::draw::walk'2
+715 gogo_ui::draw::walk
 714 <parley_engine::lru_cache::Entry<(parley_engine::shape::cache::ShapeDataKey, harfrust::plan::ShapePlan)>>::or_insert_with::<parley_engine::shape::shaper::shape_segment<parley::shape::FontSelector<u16>>::{closure#0}::{closure#3}>
 714 harfrust::ot::gpos::position_finish_offsets
 709 <turbodot::alloc_count::CountingAlloc as core::alloc::global::GlobalAlloc>::dealloc
@@ -209,7 +209,7 @@
 404 __rustc::__rust_dealloc
 379 _int_realloc
 365 realloc
-363 <gogo_ui::runtime::Runtime>::frame_retained
+362 <gogo_ui::runtime::Runtime>::frame_retained
 336 <fontique::fallback::FallbackMap>::get::<fontique::fallback::FallbackKey>
 336 <parley::layout::data::LineData>::style_baseline
 336 <parley::resolve::ResolveContext>::variations
@@ -219,8 +219,8 @@
 322 <gogo_ui::field::FieldView>::lay_out
 322 __libc_malloc2
 311 <gogo_ui::runtime::Resolved>::follow
-306 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
-304 <gogo_ui::runtime::Runtime>::tick
+310 <gogo_ui::runtime::Runtime>::tick
+309 <turbodot::program::Program<storvald_perf::AppState>>::frame_body
 283 <gogo_ui::input::Input>::key
 252 harfrust::plan::features_equivalent
 248 <gogo_ui::layout::Lay>::field_height
@@ -237,12 +237,12 @@
 216 <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
 204 <gogo_ui::input::Input>::tick
 202 gogo_ui::field::push_draws
+193 <gogo_ui::draw::DrawCache>::emit
 192 <gogo_ui::layout::LookCopy>::follow
-191 <gogo_ui::draw::DrawCache>::emit
 190 <gogo_ui::layout::Lay>::content_min
 188 <gogo_edit::edit::TextEdit>::type_text
 188 <turbodot::program::Program<storvald_perf::AppState>>::key_body
-185 <turbodot::pages::PageUi>::relayout
+187 <turbodot::pages::PageUi>::relayout
 175 gogo_ui::input::event_action
 175 gogo_ui::runtime::deref
 170 <turbodot::pages::PageUi>::frame
