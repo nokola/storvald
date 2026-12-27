@@ -131,3 +131,33 @@ How it's tested:
 ## Where to get it
 
 Rinko is part of the [Storvald repo on GitHub](https://github.com/nokola/storvald). You can use it standalone, or have [Storvald](https://storvald.dev) manage it for you. It just works ™️🤞 LMK of any bugs you encounter on GitHub.
+
+## Why not just call `std`? Isn't that easier?
+
+Why does Rinko care what's inside Rust's standard library? Can't it just forward the call?
+
+It does, wherever it can. For example, `std::fs::read_to_string("a.txt")` function ships in Rust compiled, so Rinko calls it and knows nothing about its insides.
+
+But a lot of `std` is generic, and generic code isn't compiled until somebody uses it:
+
+```rust
+struct Moon { name: String, size: f32 }
+
+let mut moons: Vec<Moon> = Vec::new();
+moons.push(moon);
+moons.iter().filter(|m| m.size > 1.0).count();
+```
+
+There is no compiled `Vec<Moon>::push` anywhere, because nobody at Rust knew about `Moon`. rustc makes that function while it builds the app, from the source of `std`. The same goes for `filter` with a closure. So Rinko has to do it too: read the source of `std`, and make machine code from it.
+
+Rust source code is full of things only `std` may use, such as built-in functions of the compiler that have no body. Macros e.g. `println!("{x}")` turn into calls of private formatting functions. When a new Rust version changes any of this, Rinko has to re-understand it.
+
+Each new Rust version can need an update of Rinko. We test with Rust's beta, which comes out six weeks early, so the update is usually ready before you need it.
+
+**What about dynamic dispatch?** One compiled `push` for all types, which is told how large a `Moon` is and how to drop it. Swift can work like that. In Rust there are three catches:
+
+- **Somebody has to write it.** `std` isn't built that way, so we'll need our own `Vec`, `HashMap`, `Option`, iterators and so on. Then the same for every crate with generics, such as `serde`.
+- **The data has to match.** `Vec<Moon>` also goes to crates that rustc compiled, and both sides must agree on every byte of it.
+- **It's slow.** Each `push` and each step of a loop would go through a pointer, and nothing could be merged into the code around it.
+
+Rinko reads the source. It gets all of `std` and all crates that way, at nearly full speed. It pays with a small fix now and then when Rust changes.
