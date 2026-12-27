@@ -88,7 +88,7 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`9ddcf52`, FanRust D360) and writes none of the new words: on a phone a
+(`6f285b6`, FanRust D361) and writes none of the new words: on a phone a
 start and a slide cost what they did. No turn, no fade and no flight was
 seen on a phone. On a PC the tour's lab was looked at as pictures
 (`target/pictures/lab_*.png`), not in a window: the other checks read
@@ -837,6 +837,9 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     open orders the drawn pages, which now asks one more question
     (`topmost_hiding_backdrop`). On the phone a start and a slide cost
     what they did (FanRust D360).
+  - 2026-12-27, at `6f285b6` against `9ddcf52` (PT38): no count moved
+    by more than 0.1 %, and the job passed. On the phone a start and a
+    slide cost what they did (FanRust D361).
 - <span style='color:lightgreen'>DONE</span> **PT27: `zipper` and `domino`.** The
   demo's `zipper` hinges every other item on the page's right edge, and
   `domino` hinges each item on its own bottom edge. A block has one
