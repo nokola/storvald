@@ -1337,6 +1337,19 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   - Claude's pick: (b), in an anim's steps only at first, with a parser
     that takes any number expression so `$spacing * 2` is the same work
     later.
+  - 2026-12-27 (the user): "For color/0.5 which we use for opacity
+    today - does it work wjth expressions?" Found: `/0.5` is part of a
+    color's spelling, read by the lexer after a word, a hex color or a
+    `$ref`, where it touches the value and a digit follows; only a
+    written number from 0 to 1 (`$accent/$fade` does not build). It is
+    no division. An expression's division would be spelled the same:
+    `item.index/2` reads today as an opacity of 2 (G0007). PROPOSED
+    (Claude), not ruled on: (1) `/` with a space on each side divides,
+    `/` that touches stays the color's alpha, as a dot that touches is
+    a path and a dot after a space is a style; (2) no division, write
+    `* 0.5`; (3) one `/` whose meaning the left side's type decides.
+    Claude's pick: (1), and the build's line for `item.index/2` names
+    `item.index / 2`. A color's alpha stays a written number.
 - <span style='color:red'>TODO</span> **PT44: 3D for every box.** How the demo is built:
   every item has one pose of nine numbers (three turns, three moves, the
   camera's distance, a scale, a brightness) and a hinge with a depth,
