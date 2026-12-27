@@ -56,11 +56,25 @@ sub-line.
   Lottie: "can we add those too?".
 
 - On how a file's colors mix (SA-P12): "mix in Oklab."
+
+- 2026-12-26, on Claude's picks for parts named from gogo, the
+  `bezier` spelling, tied starts and a key in the page's color: "yes to
+  all except" the two below. On a start on an event: "go with your
+  suggestion A".
+- On the tab that opens an `.svg` by itself: "play and redraw each
+  frame, have play/pause and time slider".
+- On the rest pose when motion is off: "I thought there is? one that
+  had on/off/system or something like taht". There is, decided and not
+  built: PT10 in [todo-page-transition.md](todo-page-transition.md)
+  (`MotionSetting`: `On`, `Off`, `OsPreferred`). Its rule covers an
+  `anim … for=` as any anim: one with an end goes to its end at once,
+  one with `repeat=forever` stops where it is or does not start. So a
+  picture needs no setting of its own, and follows PT10 when PT10 is
+  built.
 - On Lottie (SA-P13): "Lottie - make the format now, keep the last part
   in separate SA".
 
-SA-P1 and SA-P3 to SA-P13 are decided, SA-P2 is cut. SA-P14 and SA-P15
-are shown to the user on 2026-12-26 and not picked.
+SA-P1 and SA-P3 to SA-P15 are decided, SA-P2 is cut.
 gogo's rule: a design change is run by the user before it is built, so a
 new one found while building goes to the user first.
 
@@ -303,9 +317,12 @@ says so.
     last part in separate SA". The bytes are made ready in SA5; the
     reader is a step of its own, SA18, outside the one build.
 
-- <span style='color:red'>TODO</span> **SA-P14: an animation element that starts
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P14: an animation element that starts
   on another one or on a click** (`begin="a.end"`, `begin="click"`),
-  refused today with A0011. Shown to the user on 2026-12-26, not picked.
+  refused today with A0011. Shown to the user on 2026-12-26.
+  DECIDED 2026-12-26 (the user): tied starts are worked out at the
+  import ("yes to all"); on an event, "go with your suggestion A": the
+  page starts it.
   Two cases, apart:
   - *Tied to another animation* (`a.end`, `a.begin+0.5s`,
     `a.repeat(2)`, a list such as `0s; c.end`, and `end=`,
@@ -331,9 +348,10 @@ says so.
       Reads any file, but an `Image` then has several clocks, the
       bytes group tracks by clock, and gogo gets a new word.
     - Stay refused.
-- <span style='color:red'>TODO</span> **SA-P15: a color that changes on an element
+- <span style='color:deepskyblue'>DECIDED</span> **SA-P15: a color that changes on an element
   whose own color is `currentColor`** (refused today with A0012). Shown
-  to the user on 2026-12-26, not picked. Why refused: a key holds a
+  to the user on 2026-12-26. DECIDED 2026-12-26 (the user): "yes to
+  all": a key may say "the page's color". Why refused: a key holds a
   written color, and the page's color is known only when the picture is
   drawn. Claude's proposal: a key may say "the page's color", mixed
   with the `Image`'s `color=` at the frame that draws it, so an icon in
@@ -354,7 +372,7 @@ says so.
 | SA7 | **An `Image` plays its SVG's motion: `anim … for=`, and `color=`**, redrawn whole each frame while it plays (SA-P5) and kept as today's one picture while it does not. The anim engine gets a repeat for each lane, a start shift, and the four CSS curves. Checks: pixels at a few times against `resvg` drawing the same pose (the import writes that pose as a still SVG); a hidden or stopped `Image` asks for no frames; no allocation in a frame while one plays | <span style='color:lightgreen'>DONE</span> 2026-12-26. A repeat for each lane, a start shift and the CSS curves live in the picture's own tracks (`outlines::motion`), not in the anim engine: an anim plays the picture's clock. Allocations in a frame: none in gogo's runtime (`anim_allocations.rs`) and none in the text engine's own code; `vello_cpu` 0.5.0 makes 4 each time it draws and 4 more for each see-through or clipped group, and `kurbo` 0.13 makes 1 for each line kept as a line and about 2 more when its dashes move (`outline_allocations.rs` pins the counts) |
 | SA8 | **The rare ones**: a line that draws itself (`untangling.svg`), a line that keeps its width (6 files), `skewY` (`superhero.svg`), the `<svg>` inside an `<svg>` (6 files) | <span style='color:lightgreen'>DONE</span> 2026-12-26: a stroke stays a stroke (`Command::Stroke`) where its dashes move (`stroke-dashoffset` keys, `pathLength` too) or where it keeps its width inside an element that moves (18 files, not 6, have the word). 122 of 123 files import. `skewY` and the inner `<svg>` needed nothing. A line that keeps its width outside an element that moves is still a filled shape: at a view box of another size than the picture it is as wide as the view box makes it, not as a browser's |
 | SA9 | **Working with it**: a saved SVG moves in the running preview; a time slider in Storvald's preview; the rest pose when motion is turned off; `aria-label` as the words for a screen reader | <span style='color:red'>TODO</span>: a saved SVG moves in Storvald's preview of a page that plays it (`project.rs`, `a_previews_svg_plays_its_motion`). Not built: the time slider, the rest pose when motion is turned off (no such setting exists yet), `aria-label` as the words for a screen reader, and motion in the tab that opens an `.svg` by itself |
-| SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:red'>TODO</span> (joined the one build, see below): `cargo turbodot assets motion <file>` is built. Not built: parts named from gogo, `easing=bezier(…)`. Both wait for the user (2026-12-26). Parts: which elements the import keeps apart (every one with an `id`, or only those a page names, which the build must then tell the import), which words a part takes (`opacity`, `rotate`, `scale`, `translate.x`, `translate.y`, `color`), and whether a page's value takes the place of the file's own motion or adds to it. `bezier`: four numbers with commas inside one header value is new grammar (`easing=bezier(0.42, 0, 1, 1)`), where today's curves take their numbers as words of their own (`easing=back_out, amplitude=2`) |
+| SA10 | **Parts moved from gogo**: a part of an SVG named by dotted words (SA-P11): `part.<id>.<word>` on the `Image`'s line, `<image>.part.<id>.<word>` in a normal `anim`; `cargo turbodot assets motion <file>` prints a file's motion as gogo text; `easing=bezier(…)` as a word a page can write | <span style='color:red'>TODO</span> (joined the one build, see below): `cargo turbodot assets motion <file>` is built. Not built: parts named from gogo, `easing=bezier(…)`. DECIDED 2026-12-26 (the user, "yes to all" of Claude's picks): every element with an `id` is a part; a part takes `opacity`, `rotate`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`; a page's value takes the place of the file's own track for that word; a part turns about its own middle unless the SVG writes a `transform-origin`; the curve is written `easing=bezier(0.42, 0, 1, 1)`. The questions as they were asked: Parts: which elements the import keeps apart (every one with an `id`, or only those a page names, which the build must then tell the import), which words a part takes (`opacity`, `rotate`, `scale`, `translate.x`, `translate.y`, `color`), and whether a page's value takes the place of the file's own motion or adds to it. `bezier`: four numbers with commas inside one header value is new grammar (`easing=bezier(0.42, 0, 1, 1)`), where today's curves take their numbers as words of their own (`easing=back_out, amplitude=2`) |
 | SA11 | **Speedups, only if SA2's timing asks**: parts that only slide or fade drawn once and moved as quads; still parts kept as one layer; a short loop's frames kept in the atlas | <span style='color:orange'>LATER</span> |
 | SA12 | **Bytes loaded while running** (with AS12): a door in code that hands bytes to an `Image`, limits on parts, lanes and points, a rule for a name the page writes and the file lacks | <span style='color:orange'>LATER</span> |
 | SA13 | **More to read**: `steps()`, `cubic-bezier()`, a color that changes, `trim_start`, `trim_end` and `morph` as words, SVG's own animation elements, a Lottie file read onto the same bytes | <span style='color:orange'>LATER</span> (none is in the set). 2026-12-24, the user: "can we add those too?": the sub-steps below; `trim_start`, `trim_end` and `morph` as words a page writes stay later |
