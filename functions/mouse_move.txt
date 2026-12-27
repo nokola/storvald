@@ -1,6 +1,6 @@
-# `mouse_move` at commit 0cd87b745ebbeb7e7f0f60396a5396e18221c672: instructions by function, 119200 in all.
+# `mouse_move` at commit 22031d3ffea967636d863dd42dca118b8cf9bb45: instructions by function, 119164 in all.
 # A function's own code only: what it calls is counted at the called function.
-16980 gogo_ui::runtime::resolve_into
+16976 gogo_ui::runtime::resolve_into
 16180 gogo_ui::draw::walk'2
 15331 <gogo_ui::page::Page>::kind_default::{closure#0}
 11564 <gogo_ui::runtime::Resolved>::prop_as_written
@@ -10,11 +10,11 @@
 3879 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_desugared::<gogo_ui::tree::Children>
 3728 gogo_ui::draw::hit_walk::<false, false>
 2998 __memcpy_avx_unaligned_erms
-1758 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
-1746 gogo_ui::draw::hit_under_splitters
-1338 <gogo_ui::draw::DrawCache>::patch
+1752 gogo_ui::layout::follow_table::<gogo_ui::units::RectEpx>
+1738 gogo_ui::draw::hit_under_splitters
+1341 <gogo_ui::draw::DrawCache>::patch
 924 <gogo_ui::runtime::Resolved>::gone_by_id
-920 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
+906 gogo_ui::layout::follow_table::<gogo_ui::units::PointEpx>
 900 gogo_ui::draw::clips
 792 gogo_ui::runtime::when_writes
 774 <gogo_ui::runtime::Runtime>::write_state
@@ -36,8 +36,8 @@
 264 <alloc::vec::drain::Drain<gogo_ui::runtime::StateAnim> as core::iter::traits::iterator::Iterator>::partition::<alloc::vec::Vec<gogo_ui::runtime::StateAnim>, <gogo_ui::runtime::Runtime>::end_state_anims::{closure#0}>
 241 <gogo_ui::scroll_bar::ScrollBars>::mouse_over::<core::iter::sources::from_fn::FromFn<<gogo_ui::input::Input>::apply_hover::{closure#2}>>
 240 roundf
-238 <gogo_ui::runtime::Runtime>::frame_retained
 227 <gogo_ui::input::Input>::tick
+226 <gogo_ui::runtime::Runtime>::frame_retained
 219 <gogo_ui::input::Input>::tell_kept
 218 gogo_ui::scroll_bar::bars_of
 210 gogo_ui::runtime::shown_for_key
@@ -72,8 +72,8 @@
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 94 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
 83 <turbodot::program::Program<storvald_perf::AppState>>::hover_sample_body
+81 <gogo_ui::runtime::Runtime>::compose_motion
 80 <gogo_ui::runtime::Resolved>::slider_value
-76 <gogo_ui::runtime::Runtime>::compose_motion
 74 <gogo_ui::draw::DrawCache>::run
 74 gogo_ui::runtime::compose_anim::{closure#0}
 72 <gogo_ui::layout::LayoutCache>::remember_part
