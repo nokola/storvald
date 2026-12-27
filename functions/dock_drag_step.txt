@@ -1,4 +1,4 @@
-# `dock_drag_step` at commit b79ef6032ae6afdd5e1a58a1a926693827915ae5: instructions by function, 542071 in all.
+# `dock_drag_step` at commit 81f8f601c8049c77f65bf656fe4f9c6977839ca5: instructions by function, 542043 in all.
 # A function's own code only: what it calls is counted at the called function.
 87161 <gogo_ui::page::Page>::kind_default::{closure#0}
 85008 <gogo_ui::layout::LookCopy>::diff
@@ -41,11 +41,11 @@
 145 __memcmp_avx2_movbe
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Fling>, core::slice::iter::Iter<gogo_ui::input::Fling>>, <gogo_ui::input::Input>::tell_kept::{closure#4}>>
 141 <alloc::vec::Vec<gogo_ui::page::NodeId>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::option::Iter<gogo_ui::input::Press>, core::slice::iter::Iter<gogo_ui::input::Press>>, <gogo_ui::input::Input>::tell_kept::{closure#0}>>
-139 <gogo_ui::runtime::Runtime>::resolve_retained
 135 <turbodot::program::Program<storvald_perf::AppState>>::frame_pages
 134 gogo_ui::placement::size_of
 122 <turbodot::program::Program<storvald_perf::AppState>>::tell_page_laid_out
 121 <gogo_text::EpxMeasure as gogo_ui::layout::TextMeasure>::identity
+121 <gogo_ui::runtime::Runtime>::resolve_retained
 116 <gogo_ui::input::Input>::follow_runtime
 110 <turbodot::program::Program<storvald_perf::AppState>>::pointer_body
 103 <turbodot::program::Program<storvald_perf::AppState>>::do_what_layouts_left
@@ -69,13 +69,13 @@
 53 <gogo_ui::runtime::Runtime>::landing_at
 52 <gogo_ui::dock::Part>::each_open::<<gogo_ui::dock::Dock>::group_count::{closure#0}>
 52 <gogo_ui::runtime::Runtime>::glide_in_place
-50 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 50 <turbodot::pages::PageUi>::root_pose
 50 <turbodot::program::Program<storvald_perf::AppState>>::place_code_pictures
 46 <gogo_ui::runtime::Runtime>::set_screen
 44 <turbodot::pages::PageStack>::get
 44 <turbodot::pages::PageStack>::one_and_other_slots
 43 <turbodot::pages::PageStack>::next_selects
+40 <alloc::vec::Vec<gogo_ui::anim::Player> as core::ops::drop::Drop>::drop
 40 roundf
 37 <gogo_ui::dock::Part>::find::<<gogo_ui::dock::Dock>::landing_at::{closure#1}>'2
 37 <gogo_ui::runtime::Runtime>::compose_motion
