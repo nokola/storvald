@@ -68,7 +68,7 @@ sub-line.
 | PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:lightgreen'>DONE</span> 2026-12-27: the user deleted the file |
 | PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:lightgreen'>DONE</span> 2026-12-27: go to the block, and its names offered; the editor renames no name of any kind |
 | PT25 | A cached page opened again while it slides out is taken back as it is: no `left`, no new page | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
-| PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed, then up 1.2 % at `ab2d133` |
+| PT26 | GitHub's speed job is red at `525c69a`: four counts rose by 0.2 to 1 %, five fell by 0.6 to 24 % | <span style='color:orange'>LATER</span> one perf pass at the end; `still_frame` fixed, then up 1.2 % at `ab2d133`; +22 instructions more at `bbf6317` |
 | PT27 | `zipper` and `domino` need two words the design does not have | <span style='color:lightgreen'>DONE</span> 2026-12-27: `pivot_item=`, `every_other_item=mirrored` |
 | PT28 | `rotate.x` and `rotate.y` are words of an anim only: no box stands turned at rest | <span style='color:orange'>LATER</span> |
 | PT29 | Speed of a turn: a shader is compiled at the first cut that turns; a whole page that turns is drawn again each frame | <span style='color:orange'>LATER</span> measure on a phone first |
@@ -96,9 +96,12 @@ sub-line.
 ## Built so far (2026-12-27)
 
 Checked by `python scripts/test-all.py` on a PC. FanRust pins all of it
-(`b2510fe`, FanRust D363) and writes none of the new words but
-`alpha()`: on a phone a start and a slide cost what they did. No turn,
-no fade, no flight and no strip was seen on a phone. On a PC the tour's
+(`bbf6317`, FanRust D364) and writes none of the new words but
+`alpha()`: on a phone a start and a slide cost what they did. One of
+its pages has a `Surface draw=gpu` as large as the window: that
+Surface now goes through a texture while the page fades (PT11), also
+while its code draws nothing there. No turn, no flight and no strip
+was seen on a phone. On a PC the tour's
 lab was looked at as pictures (`target/pictures/lab_*.png`), not in a
 window: the other checks read numbers and draw lists, and a few read
 pixels.
@@ -1013,6 +1016,26 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     starts second in a pair reads about 20 ms higher there, so half the
     pairs were run in the other order. GitHub at `b2510fe`: every job
     green, both macOS jobs too, but `counts`.
+  - 2026-12-27, at `bbf6317` (PT11, PT48, PT49, `letter_spacing=`),
+    against `07d4205`. A page opened +1.4 % (144,734 to 146,799): its
+    runtime asks once more whether the page writes a word
+    (`letter_spacing`). A still frame +22 instructions (2479 to 2501)
+    and a frame of a slide +19 (3039 to 3058): not looked into function
+    by function; each tick now also asks whether a box is tilted by a
+    press, and each prepare whether a Surface's picture is still used.
+    The list page's first frame drawn again +0.55 %, a splitter drag
+    step +0.41 %, a dock bar step +0.37 %, a text change +0.33 %, the
+    list page's draw list +0.23 %. Down: `color_code` 1.0 %, a dock
+    drag step 0.4 %. At `8075db1`, one commit before, the draw list
+    was +2.35 %: the fix is in PT49's entry. For the perf pass: the
+    same one flag as above, for "a box is tilted by a press" too.
+  - 2026-12-27, FanRust pins `bbf6317` (D364). On the OnePlus a slide's
+    frame reads the same (4.0 to 4.2 ms, 188 allocations). A start
+    reads the same as far as that phone can tell: 750 against 733 ms
+    over eleven starts each, 750 against 746 ms over the last six of
+    each (the older build's own starts rose by 45 ms over the half
+    hour). GitHub at `bbf6317`: every job green but `counts`;
+    `build-mac` was cancelled, not failed.
     What stays: a `Motion` is two numbers larger, and the walk calls
     `seen_in_depth` for each box, which returns at once for a flat
     one.
@@ -1878,7 +1901,8 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     every Label. Since the commit after it, a page that writes
     `letter_spacing` nowhere reads nothing, as with `brightness`
     (`Resolved::letter_spacing`). The counts of that commit are in
-    PT26's line when the job has run.
+    PT26's entry: about a fifth of a percent is left on that draw
+    list.
 
 ## The lab against the demo (2026-12-27)
 
