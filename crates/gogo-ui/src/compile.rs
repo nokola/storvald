@@ -1199,7 +1199,7 @@ fn wrong_kind(key: PropKey, kind: Kind) -> String {
         PropKey::Value | PropKey::Min | PropKey::Max | PropKey::Step => format!("`{word}=` belongs to a Slider, a Toggle or a choice — a {name} holds no value"),
         PropKey::ToggleMode if is_press => format!("`toggle=` is a Button's word (a Button that stays down until the next tap) — a {name} keeps its state from tap to tap already"),
         PropKey::ToggleMode => format!("`toggle=` is a Button's word (a Button that stays down until the next tap) — a {name} takes no taps"),
-        PropKey::SelectedProp | PropKey::TapPulse => format!("`{word}=` belongs to a press surface (Button, Check, Toggle, Radio, ListItem) — a {name} is not pressed"),
+        PropKey::SelectedProp | PropKey::TapPulse | PropKey::PressTilt => format!("`{word}=` belongs to a press surface (Button, Check, Toggle, Radio, ListItem) — a {name} is not pressed"),
         PropKey::AutorepeatAfterSec | PropKey::AutorepeatPerSec | PropKey::AutorepeatSpeedUpSec => format!("`{word}=` is a Button's word (a Button that repeats while held) — a {name} does not repeat"),
         PropKey::Select => format!("`select=` is a List word — a {name} selects nothing"),
         PropKey::Automatic => format!("`automatic=` is a slot word — a {name} is not a slot"),

@@ -263,6 +263,7 @@ words! {
     "release" => "`unused`: frees the picture's memory while no page shows it.",
     "touch_target" => "`off`: it is small on purpose.",
     "tap_pulse" => "`true`: it swings a little when it is tapped.",
+    "press_tilt" => "`true`: while it is pressed it leans away under the finger, as a tile of Windows Phone does.",
     "autorepeat_after_sec" => "How many seconds a press lasts before it repeats.",
     "autorepeat_per_sec" => "How many times a second it repeats while it is held.",
     "autorepeat_speed_up_sec" => "How many seconds it takes to repeat at full speed.",

@@ -114,6 +114,39 @@ pub const TAP_PULSE_OUT_SEC: f32 = 0.05;
 /// The swing back — the shipped second track (0.12 s, back out 0.5).
 pub const TAP_PULSE_BACK_SEC: f32 = 0.12;
 
+/// How long a `press_tilt` box takes to lie flat again once let go.
+pub const PRESS_TILT_BACK_SEC: f32 = 0.18;
+
+/// One `press_tilt` box that is pressed, or on its way back to flat.
+#[derive(Clone, Copy, Debug)]
+struct Tilt {
+    node: NodeId,
+    /// As `Motion::rotate_x` and `Motion::rotate_y`, while pressed.
+    rotate_x: f32,
+    rotate_y: f32,
+    /// As both of `Motion::scale`, while pressed.
+    scale: f32,
+    /// Seconds since the press ended. `None`: still pressed.
+    let_go_for_sec: Option<f32>,
+}
+
+impl Tilt {
+    /// How much of the lean is left: 1 while pressed, 0 once flat. It
+    /// lies back fast and settles (`bezier(0.16, 1, 0.3, 1)`).
+    fn left(&self) -> f32 {
+        const BACK: Easing = Easing { curve: crate::anim::Curve::Bezier, mode: crate::anim::Mode::Out, params: [Some(0.16), Some(1.0), Some(0.3), Some(1.0)] };
+        self.let_go_for_sec.map_or(1.0, |sec| 1.0 - BACK.apply((sec / PRESS_TILT_BACK_SEC).min(1.0)))
+    }
+
+    /// What the box's motion takes now: `rotate.x`, `rotate.y`, and its
+    /// scale on both sides.
+    fn lanes(&self) -> [(Channel, f32); 4] {
+        let left: f32 = self.left();
+        let scale: f32 = 1.0 + (self.scale - 1.0) * left;
+        [(Channel::RotateX, self.rotate_x * left), (Channel::RotateY, self.rotate_y * left), (Channel::ScaleX, scale), (Channel::ScaleY, scale)]
+    }
+}
+
 /// One `tap_pulse` swing in flight on a node.
 #[derive(Clone, Copy, Debug)]
 struct Pulse {
@@ -1411,6 +1444,9 @@ pub struct Runtime {
     /// The `tap_pulse` swings in flight (`tap_pulse`), one per node — a
     /// second tap restarts the node's swing, Storyboard-style.
     pulses: Vec<Pulse>,
+    /// The `press_tilt` boxes that lean now: pressed, or on their way
+    /// back to flat. One a node.
+    tilts: Vec<Tilt>,
     /// Name of the `page_transition` code picked for the page
     /// (`set_page_transition`). `NO_STR`: the root's `page_transition=`
     /// says which.
@@ -1889,6 +1925,7 @@ impl Runtime {
             last_rects: Vec::new(),
             raised: Vec::new(),
             pulses: Vec::new(),
+            tilts: Vec::new(),
             page_transition_picked: NO_STR,
             pending_page_slot: None,
             page_slot_anims: Vec::new(),
@@ -2161,6 +2198,7 @@ impl Runtime {
             play_live: _,
             entrance_nodes: _,
             pulses: _,
+            tilts: _,
             glide_start: _,
             glide_node_rules: _,
             rect_tweens: _,
@@ -2599,7 +2637,7 @@ impl Runtime {
 
     /// Something is moving: keep redrawing.
     pub fn animating(&self) -> bool {
-        !self.tweens.is_empty() || !self.players.is_empty() || !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.pulses.is_empty()
+        !self.tweens.is_empty() || !self.players.is_empty() || !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.pulses.is_empty() || self.tilts.iter().any(|tilt| tilt.let_go_for_sec.is_some())
     }
 
     /// Starts a press surface's `tap_pulse` feedback: the WP turnstile
@@ -2629,6 +2667,53 @@ impl Runtime {
         self.pulses.retain(|p| p.node != node);
         self.pulses.push(Pulse { node, elapsed: 0.0 });
         self.dirty = true;
+    }
+
+    /// A `press_tilt` box is pressed at `at`, or the finger on it moved
+    /// there: the box, laid out at `rect`, leans about its middle so the
+    /// place under the finger goes away from the person, and is a little
+    /// smaller. The input layer calls it for every node whose
+    /// `press_tilt=true`, and the lean ends with the node's `held`.
+    ///
+    /// The numbers are Windows Phone's tilt: a small box leans up to 10
+    /// degrees at its edge, a box 1000 wide up to 1.5, so a wide row
+    /// does not fold away; a press in the middle leans nothing and
+    /// shrinks the box most, to 0.955.
+    pub fn press_tilt(&mut self, node: impl NodeName, at: PointEpx, rect: RectEpx) {
+        let node: NodeId = node.node();
+        if !self.plays_other_anims() || rect.w.0 <= 0.0 || rect.h.0 <= 0.0 {
+            return;
+        }
+        // Where the finger is in the box, from -0.5 to 0.5 each way.
+        let (across, down): (f32, f32) = (((at.x - rect.x) / rect.w).clamp(0.0, 1.0) - 0.5, ((at.y - rect.y) / rect.h).clamp(0.0, 1.0) - 0.5);
+        let (most_y, most_x): (f32, f32) = ((1500.0 / rect.w.0).clamp(1.5, 10.0), (1500.0 / rect.h.0).clamp(1.5, 10.0));
+        let middle: f32 = 1.0 - (across.hypot(down) * 2.0).min(1.0);
+        let tilt = Tilt { node, rotate_x: -down * 2.0 * most_x, rotate_y: across * 2.0 * most_y, scale: 0.985 - 0.03 * middle, let_go_for_sec: None };
+        match self.tilts.iter_mut().find(|tilt| tilt.node == node) {
+            Some(known) => *known = tilt,
+            None => self.tilts.push(tilt),
+        }
+        self.dirty = true;
+    }
+
+    /// The press on a `press_tilt` box ended: it lies flat again over
+    /// `PRESS_TILT_BACK_SEC`.
+    fn let_go_press_tilt(&mut self, node: NodeId) {
+        if let Some(tilt) = self.tilts.iter_mut().find(|tilt| tilt.node == node && tilt.let_go_for_sec.is_none()) {
+            tilt.let_go_for_sec = Some(0.0);
+            self.dirty = true;
+        }
+    }
+
+    /// How `node` leans now by its `press_tilt`: degrees of `rotate.x`
+    /// and `rotate.y`, and its scale. Flat and 1 for a box that does
+    /// not lean.
+    pub fn press_tilt_of(&self, node: impl NodeName) -> (f32, f32, f32) {
+        let node: NodeId = node.node();
+        self.tilts.iter().find(|tilt| tilt.node == node).map_or((0.0, 0.0, 1.0), |tilt| {
+            let lanes: [(Channel, f32); 4] = tilt.lanes();
+            (lanes[0].1, lanes[1].1, lanes[2].1)
+        })
     }
 
     /// The `tap_pulse` swing angle on `node` right now, degrees about its
@@ -2789,6 +2874,7 @@ impl Runtime {
         self.tweens.clear();
         self.rect_tweens.clear();
         self.pulses.clear();
+        self.tilts.clear();
         for glide in &mut self.auto_glides {
             glide.elapsed = glide.duration;
         }
@@ -4791,6 +4877,7 @@ impl Runtime {
         self.changes.retain(|(node, ..)| !is_in(node));
         self.tweens.retain(|t| !is_in(&t.node));
         self.pulses.retain(|p| !is_in(&p.node));
+        self.tilts.retain(|tilt| !is_in(&tilt.node));
         self.auto_glides.retain(|g| !is_in(&g.node));
         self.customs.retain(|(node, _)| !is_in(node));
         for at in 0..self.widget_poses.len() {
@@ -6575,7 +6662,7 @@ impl Runtime {
     /// code-opened band). The Godot addon polled its `gogo_anims` group
     /// the same way: every pump keeps its membership current.
     pub fn is_moving(&self) -> bool {
-        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_clock_standing()) || !self.pulses.is_empty() || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving() || self.page_strip_play.as_ref().is_some_and(|play| !play.has_ended)
+        !self.rect_tweens.is_empty() || !self.auto_glides.is_empty() || !self.tweens.is_empty() || self.players.iter().any(|p| !p.is_clock_standing()) || !self.pulses.is_empty() || self.tilts.iter().any(|tilt| tilt.let_go_for_sec.is_some()) || !self.changes.is_empty() || self.is_hover_owed || self.scroll_bars.is_moving() || self.bar_lights_in.is_some() || self.zooms.is_moving() || self.page_strip_play.as_ref().is_some_and(|play| !play.has_ended)
     }
 
     pub fn tick(&mut self, page: &mut Page, dt: f32) -> bool {
@@ -6645,6 +6732,13 @@ impl Runtime {
                 p.elapsed += other_dt;
             }
             self.pulses.retain(|p| p.elapsed < TAP_PULSE_OUT_SEC + TAP_PULSE_BACK_SEC);
+            moving = true;
+        }
+        if self.tilts.iter().any(|tilt| tilt.let_go_for_sec.is_some()) {
+            for sec in self.tilts.iter_mut().filter_map(|tilt| tilt.let_go_for_sec.as_mut()) {
+                *sec += other_dt;
+            }
+            self.tilts.retain(|tilt| tilt.let_go_for_sec.is_none_or(|sec| sec < PRESS_TILT_BACK_SEC));
             moving = true;
         }
         let before = self.tweens.len();
@@ -9137,6 +9231,10 @@ impl Runtime {
     /// What `set_state` does, by the id of the node.
     fn set_state_by_id(&mut self, node: NodeId, bit: u16, on: bool) {
         self.write_state(node, bit, on, true);
+        // A `press_tilt` box leans for as long as it is held.
+        if bit & HELD != 0 && !on && !self.tilts.is_empty() {
+            self.let_go_press_tilt(node);
+        }
     }
 
     /// Holds states `bits` on `node` (`HOVERED | HELD`, …): the node shows
@@ -10311,7 +10409,7 @@ impl Runtime {
     /// `ResolveChanges::restamped`, where the draw cache and a host's
     /// copy of the look find it.
     pub fn compose_motion(&mut self) {
-        let Runtime { resolved, held, players, motion, pulses, is_root_posed_by_host, resolve_changes, retained, .. } = self;
+        let Runtime { resolved, held, players, motion, pulses, tilts, is_root_posed_by_host, resolve_changes, retained, .. } = self;
         let n: usize = resolved.motion.len();
         let mut stamp = |node: NodeId, channel: Channel, v: f32| {
             // Host draws these itself (`is_root_posed_by_host`).
@@ -10339,6 +10437,15 @@ impl Runtime {
         }
         for p in pulses.iter() {
             stamp(p.node, Channel::Swing, p.angle());
+        }
+        // The same boxes as the resolve leaned: one that an anim turns
+        // or scales now is the anim's.
+        for tilt in tilts.iter() {
+            if resolved.press_tilted.contains(&tilt.node) {
+                for (channel, v) in tilt.lanes() {
+                    stamp(tilt.node, channel, v);
+                }
+            }
         }
     }
 
@@ -11297,6 +11404,9 @@ pub struct Resolved {
     /// Code, an anim or a `transition` writes `brightness` now: the tail
     /// of `overrides` holds it.
     pub(crate) tail_writes_brightness: bool,
+    /// The boxes a press leans now (`press_tilt=true`): the draw walk
+    /// sees each by a camera of its own (`draw::press_tilt_focal`).
+    pub(crate) press_tilted: Vec<NodeId>,
     /// `Runtime::is_touch_margin_written_by_code`, copied at each
     /// resolve.
     pub is_touch_margin_written_by_code: bool,
@@ -11725,6 +11835,7 @@ impl Clone for Resolved {
         self.page_hides_back_side = from.page_hides_back_side;
         self.page_writes_brightness = from.page_writes_brightness;
         self.tail_writes_brightness = from.tail_writes_brightness;
+        self.press_tilted.clone_from(&from.press_tilted);
         self.placement.clone_from(&from.placement);
         self.overrides.clone_from(&from.overrides);
         self.override_span.clone_from(&from.override_span);
@@ -12614,6 +12725,23 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     for p in &rt.pulses {
         apply(p.node, Channel::Swing, p.angle());
     }
+    // A `press_tilt` box leans. One that an anim turns or scales now is
+    // the anim's: the page that leaves takes the pressed tile with it.
+    //
+    // Written into the motion with no mark in `anim_owned`: a mark
+    // there would have the page's camera take the lean for a turn of
+    // the page's block.
+    r.press_tilted.clear();
+    for tilt in &rt.tilts {
+        let lanes: [(Channel, f32); 4] = tilt.lanes();
+        if tilt.node.index() < r.anim_owned.len() && r.anim_owned[tilt.node] & lanes.iter().fold(0, |bits, (channel, _)| bits | channel.bit()) == 0 {
+            for (channel, v) in lanes {
+                r.motion[tilt.node].set(channel, v);
+            }
+            touched.push(tilt.node);
+            r.press_tilted.push(tilt.node);
+        }
+    }
     r.page_writes_brightness = rt.page_writes_brightness;
     // A node that a `page_transition` turns is seen by the page's
     // camera (`draw::seen_in_depth`).
@@ -12725,7 +12853,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, page_pivot_depth: 0.0, page_hides_back_side: false, page_writes_brightness: rt.page_writes_brightness, tail_writes_brightness: false, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, page_pivot_depth: 0.0, page_hides_back_side: false, page_writes_brightness: rt.page_writes_brightness, tail_writes_brightness: false, press_tilted: Vec::new(), placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);

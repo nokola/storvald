@@ -23,10 +23,9 @@ style PageTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=64, 
 // The second line under a title or a name.
 style Sub font_size=14, font_color=$sub
 
-// A tile of the start page: a flat square, 150 a side.
-style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width=150, height=150 {
-    when held opacity=0.8
-}
+// A tile of the start page: a flat square, 150 a side. Pressed, it
+// leans away under the finger, and shows no other pressed look.
+style Tile background=$accent, font_color=$fg, padding=0, corner_radius=0, width=150, height=150, press_tilt=true
 // What a tile is called, at its bottom left.
 style TileName font_color=$fg, halign=left, valign=bottom, margin_left=11, margin_bottom=8
 // A tile's number, in thin letters.
@@ -34,10 +33,10 @@ style TileCount font="res://../../assets/Fonts/Roboto Light.ttf", font_size=51, 
 // A line of words on a tile.
 style TileLine font_size=16.5, font_color=$fg
 
-// A row a press opens: no plate until the mouse is over it.
-style RowPlate background=transparent, font_color=$fg, padding=0, corner_radius=0 {
+// A row a press opens: no plate until the mouse is over it. Pressed,
+// it leans away under the finger.
+style RowPlate background=transparent, font_color=$fg, padding=0, corner_radius=0, press_tilt=true {
     when hovered background=$chip
-    when held background=$line
 }
 // A row's name, and the line under it.
 style RowTitle font="res://../../assets/Fonts/Roboto Light.ttf", font_size=26, font_color=$fg

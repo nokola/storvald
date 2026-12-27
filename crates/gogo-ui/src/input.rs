@@ -5181,6 +5181,11 @@ impl Input {
                 let scroll: Option<NodeId> = if is_selecting { None } else { scroll };
                 if pressed {
                     rt.set_state(node, HELD, true);
+                    // `press_tilt=true`: the box leans away under the
+                    // finger for as long as it is held.
+                    if res.bool(page, node, PropKey::PressTilt).unwrap_or(false) {
+                        rt.press_tilt(node, t.at, rects[node]);
+                    }
                     if let Some(action) = event_action(page, node, "press") {
                         self.push_event(page, rt, &mut events, node, EventKind::Press, Some(action));
                     }
@@ -5412,6 +5417,11 @@ impl Input {
                     // (GPAR50): moved and turned with the boxes it is in.
                     let inside = crate::draw::drawn_contains(page, f, p.node, t.at);
                     rt.set_state(p.node, HELD, inside);
+                    // The lean follows the finger, and ends with `held`
+                    // where the finger slides off.
+                    if inside && res.bool(page, p.node, PropKey::PressTilt).unwrap_or(false) {
+                        rt.press_tilt(p.node, t.at, rects[p.node]);
+                    }
                 }
                 p.last = t.at;
                 p.last_px = t.window_px;
@@ -6042,6 +6052,52 @@ mod tests {
             let f = self.lay();
             self.input.tick(&self.page, &mut self.rt, f.frame(), dt)
         }
+    }
+
+    /// `press_tilt=true`: while a box is pressed it leans about its
+    /// middle so the place under the finger goes away from the person,
+    /// it follows the finger, and it lies flat again 0.18 s after the
+    /// press ends, with no transform left.
+    ///
+    /// Red when a press leans nothing, or when the lean stays after the
+    /// finger lifts.
+    #[test]
+    fn press_tilt_leans_under_the_finger_and_lies_back() {
+        let mut fx = Fx::new("View v { Button b press_tilt=true, width=150, height=150 }");
+        let b = fx.page.find("b").unwrap();
+        let f = fx.lay();
+        let rects = f.rects();
+        fx.rt.glide(rects.to_vec());
+        let r = rects[b];
+        // Near the middle of its right edge: 0.4 of the way from the
+        // middle, so 8 of the 10 degrees a box this small leans.
+        fx.touch(Phase::Down, r.x + r.w * 0.9, r.y + r.h / 2.0, 0.0);
+        let (about_x, about_y, scale) = fx.rt.press_tilt_of(b);
+        assert!(about_x.abs() < 1e-4 && (about_y - 8.0).abs() < 1e-3 && (scale - 0.979).abs() < 1e-4, "the right side goes away: {about_x} {about_y} {scale}");
+        assert!(!fx.rt.animating(), "a lean that is held moves nothing");
+        let f = fx.lay();
+        let m = f.look().motion[b];
+        assert!((m.rotate_y - 8.0).abs() < 1e-3 && (m.scale[0] - 0.979).abs() < 1e-4 && m.scale[0] == m.scale[1], "{m:?}");
+        // The draw walk leans it about its middle, by a camera 500 away.
+        let draws = crate::draw::draw(&fx.page, f.frame());
+        let push = draws.iter().find_map(|d| if let crate::draw::Draw::TurnPush { rotate_x, rotate_y, hinge_x, hinge_y, eye_x, eye_y, focal, .. } = d { Some((*rotate_x, *rotate_y, *hinge_x, *hinge_y, *eye_x, *eye_y, *focal)) } else { None }).expect("a turn");
+        let middle = r.center();
+        assert!((push.1 - 8.0).abs() < 1e-3 && (push.2 - middle.x).abs() < Epx(1e-3) && (push.3 - middle.y).abs() < Epx(1e-3) && push.4 == push.2 && push.5 == push.3 && push.6 == Epx(500.0), "{push:?}");
+        // The finger moves to the top left: the lean follows it.
+        fx.touch(Phase::Move, r.x + r.w * 0.1, r.y + r.h * 0.1, 0.05);
+        let (about_x, about_y, _) = fx.rt.press_tilt_of(b);
+        assert!((about_x - 8.0).abs() < 1e-3 && (about_y + 8.0).abs() < 1e-3, "the top and the left go away: {about_x} {about_y}");
+        // Let go: flat again within 0.18 s, and no transform left.
+        fx.touch(Phase::Up, r.x + r.w * 0.1, r.y + r.h * 0.1, 0.1);
+        assert!(fx.rt.animating(), "it lies back");
+        fx.rt.tick(&mut fx.page, 0.05);
+        let (about_x, _, _) = fx.rt.press_tilt_of(b);
+        assert!(about_x > 0.0 && about_x < 2.0, "most of the way back after 0.05 s: {about_x}");
+        fx.rt.tick(&mut fx.page, crate::runtime::PRESS_TILT_BACK_SEC);
+        assert_eq!(fx.rt.press_tilt_of(b), (0.0, 0.0, 1.0));
+        assert!(!fx.rt.animating());
+        let res = resolve(&fx.page, &fx.rt);
+        assert_eq!(res.motion[b], crate::anim::Motion::IDENTITY, "no standing transform once it is flat");
     }
 
     /// `tap_pulse=true`: a completed tap swings the box like a turnstile

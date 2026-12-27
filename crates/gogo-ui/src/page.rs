@@ -1322,6 +1322,9 @@ pub enum PropKey {
     Release,
     TouchTarget,
     TapPulse,
+    /// `press_tilt=true` on a press surface: while it is pressed the box
+    /// leans away under the finger (`Runtime::press_tilt`).
+    PressTilt,
     /// `page_transition=<name>` on a page's root: the `page_transition`
     /// block the page plays as it comes onto the screen and leaves it.
     /// Named apart from the `PageTransition` a page holds.
@@ -1617,6 +1620,7 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("release", PropKey::Release),
     ("touch_target", PropKey::TouchTarget),
     ("tap_pulse", PropKey::TapPulse),
+    ("press_tilt", PropKey::PressTilt),
     ("page_transition", PropKey::PageTransitionProp),
     ("page_item", PropKey::PageItem),
     ("page_shared_as", PropKey::PageSharedAs),
@@ -1994,7 +1998,7 @@ const PADDING: &[PropKey] = &[PropKey::Padding, PropKey::PaddingLeft, PropKey::P
 const TEXT: &[PropKey] = &[PropKey::Text, PropKey::FontSize, PropKey::FontColor, PropKey::Bold, PropKey::Italic, PropKey::Wrap, PropKey::ClipText, PropKey::TextHalign, PropKey::TextValign];
 /// A press surface's words (`disabled=` is every box's: it cascades down
 /// a subtree, so a Panel can switch off everything in it).
-const PRESS: &[PropKey] = &[PropKey::TapPulse];
+const PRESS: &[PropKey] = &[PropKey::TapPulse, PropKey::PressTilt];
 /// The shared row: a box with a plate and padding, and no word of its own.
 const SHARED: &[&[PropKey]] = &[BOX, PLATE, PADDING];
 

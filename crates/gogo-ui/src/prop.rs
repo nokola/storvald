@@ -646,6 +646,7 @@ keys! {
     CLIP_CONTENTS: bool = ClipContents;
     FULL_ROW: bool = FullRow;
     TAP_PULSE: bool = TapPulse;
+    PRESS_TILT: bool = PressTilt;
     PAGE_ITEM: bool = PageItem;
     CAPTURE_MOUSE: bool = CaptureMouse;
     DEPTH: bool = Depth;

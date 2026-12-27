@@ -428,6 +428,17 @@ pub fn swing_focal(height: Epx) -> Epx {
     focal_for(height, SWING_FOV_DEG)
 }
 
+/// The camera distance (epx) for a box `width` wide that a press leans
+/// (`press_tilt=true`): two and a half of its widths, and no nearer
+/// than 500.
+///
+/// Needed apart from `own_turn_focal`: a lean is a few degrees, and by
+/// a camera as near as a turn's the side under the finger would shrink
+/// more than it leans.
+pub fn press_tilt_focal(width: Epx) -> Epx {
+    (width * 2.5).max(Epx(500.0))
+}
+
 /// The camera distance (epx) at which a box `height` epx tall fills a
 /// view `field_of_view_deg` degrees wide: a `page_transition`'s
 /// `field_of_view=`.
@@ -479,6 +490,8 @@ pub(crate) struct PageCamera {
 /// - Any other `rotate.x`, `rotate.y` or `translate.z`: the camera is in
 ///   front of the node's center, the hinge is the node's pivot.
 /// - The `tap_pulse` turnstile: a door on the node's left edge.
+/// - A box a press leans (`press_tilt`): about its middle, by a camera
+///   further away (`press_tilt_focal`).
 fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::anim::Motion, base: RectEpx, pivot: (f32, f32)) -> Option<(crate::anim::Motion, Option<Draw>)> {
     if motion.rotate_x == 0.0 && motion.rotate_y == 0.0 && motion.translate_z == Epx::ZERO {
         return Some((motion, None));
@@ -488,6 +501,11 @@ fn seen_in_depth(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: crate::a
         let rect: RectEpx = moved(base, &motion, pivot);
         let center: PointEpx = rect.center();
         return Some((motion, Some(Draw::TurnPush { rotate_x: 0.0, rotate_y: motion.rotate_y, hinge_x: rect.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: swing_focal(rect.h), is_clip_turned: false })));
+    }
+    if owned & crate::anim::PAGE_TURN_BIT == 0 && res.press_tilted.contains(&id) {
+        let rect: RectEpx = moved(base, &motion, pivot);
+        let center: PointEpx = rect.center();
+        return Some((motion, Some(Draw::TurnPush { rotate_x: motion.rotate_x, rotate_y: motion.rotate_y, hinge_x: center.x, hinge_y: center.y, eye_x: center.x, eye_y: center.y, focal: press_tilt_focal(rect.w), is_clip_turned: false })));
     }
     let camera: Option<PageCamera> = rects.first().filter(|_| owned & crate::anim::PAGE_TURN_BIT != 0).map(|page| PageCamera {
         page: *page,

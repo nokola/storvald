@@ -15,7 +15,7 @@ View labAccent background=$stage, page_transition=feather {
             gap 22
             Flow swatches spacing=10, width=fill, max_width=860, halign=left {
                 repeat colors by $item.name {
-                    Button swatch page_item=true, width=112, height=112, corner_radius=0, padding=0, background=$item.color, on:activate=AccentPicked {
+                    Button swatch page_item=true, width=112, height=112, corner_radius=0, padding=0, press_tilt=true, background=$item.color, on:activate=AccentPicked {
                         Label text=$item.name, font_size=14, font_color=$fg, halign=left, valign=bottom, margin_left=9, margin_bottom=7
                     }
                 }
