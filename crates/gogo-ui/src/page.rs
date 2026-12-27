@@ -3033,11 +3033,18 @@ pub struct PageTransition {
     /// point of `item_pivot` is as far from the right edge as it is from
     /// the left for the others.
     pub is_every_other_item_mirrored: bool,
+    /// `field_of_view=`: how wide the camera sees a box that a slot turns
+    /// in 3D, in degrees. 57 with no word, Windows Phone's. A smaller
+    /// number is a camera farther away and a flatter turn.
+    pub field_of_view_deg: f32,
     /// By `PageSlot::index`.
     pub slots: [PageSlotPlan; 4],
 }
 
 impl PageTransition {
+    /// What `field_of_view=` takes, in degrees.
+    pub const FIELD_OF_VIEW_DEG: std::ops::RangeInclusive<f32> = 1.0..=170.0;
+
     pub fn slot(&self, slot: PageSlot) -> &PageSlotPlan {
         &self.slots[slot.index()]
     }

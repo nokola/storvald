@@ -338,17 +338,20 @@ fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemO
     }
 }
 
-/// A page build's typed handle of a `page_transition` block (`enum
-/// PageTransition` in the generated module, one variant per block the
-/// page's file sees): `Runtime::set_page_transition` takes one, so a
-/// misspelled name does not build.
+/// A build's typed handle of a `page_transition` block: `enum
+/// PageTransition` in the generated module of the file that writes the
+/// block, one variant per block. `Runtime::set_page_transition` takes
+/// one, so a misspelled name does not build, and the same value names
+/// the block on every page whose file uses that file.
 pub trait PageTransitionName: Copy {
-    /// The block's name, as a string of its page.
-    fn id(self) -> StrId;
+    /// The block's name, as its file writes it.
+    fn name(self) -> &'static str;
 }
 
-impl PageTransitionName for StrId {
-    fn id(self) -> StrId {
+/// The block's name itself, for a page compiled while the program runs:
+/// no build wrote an enum for it.
+impl PageTransitionName for &'static str {
+    fn name(self) -> &'static str {
         self
     }
 }
@@ -1436,6 +1439,9 @@ pub struct Runtime {
     page_shared_skip: Vec<NodeId>,
     /// Which motion the program plays (`set_motion`).
     motion_settings: MotionSettings,
+    /// What a tool turns on top of the blocks' own numbers
+    /// (`set_page_transition_tuning`).
+    page_transition_tuning: crate::anim::PageTransitionTuning,
     /// What the device's OS asks of motion (`set_motion`).
     os_motion: OsMotion,
     /// Anims that never end, asked to play while the program plays no
@@ -1870,6 +1876,7 @@ impl Runtime {
             page_shared_flight: NO_STR,
             page_shared_skip: Vec::new(),
             motion_settings: MotionSettings::default(),
+            page_transition_tuning: crate::anim::PageTransitionTuning::default(),
             os_motion: OsMotion::Full,
             anims_waiting_for_motion: Vec::new(),
             page_slot_plays: 0,
@@ -2094,6 +2101,7 @@ impl Runtime {
             page_items: _,
             // Carried: the program's, not the page's.
             motion_settings,
+            page_transition_tuning,
             os_motion,
             motion: _,
             held: _,
@@ -2168,6 +2176,7 @@ impl Runtime {
         rt.picture_motion_ends = picture_motion_ends.clone();
         rt.picture_accessibility_names = picture_accessibility_names.clone();
         rt.motion_settings = *motion_settings;
+        rt.page_transition_tuning = *page_transition_tuning;
         rt.os_motion = *os_motion;
         // A node the file gained starts as the file says.
         if numbers.are_same() {
@@ -2750,6 +2759,25 @@ impl Runtime {
         }
     }
 
+    /// Says what a tool turns on top of the numbers page's
+    /// `page_transition` blocks write, from the next slot played on.
+    ///
+    /// Needed by host, which holds the tuning for every page: a lab's
+    /// sliders, a preview's.
+    pub fn set_page_transition_tuning(&mut self, tuning: crate::anim::PageTransitionTuning) {
+        if self.page_transition_tuning != tuning {
+            self.page_transition_tuning = tuning;
+            self.dirty = true;
+        }
+    }
+
+    /// The camera's field of view for the boxes `transition` turns, in
+    /// degrees: its `field_of_view=`, or what a tool wrote in its place.
+    fn page_field_of_view_deg(&self, transition: &PageTransition) -> f32 {
+        let written: f32 = self.page_transition_tuning.field_of_view_deg.unwrap_or(transition.field_of_view_deg);
+        written.clamp(*PageTransition::FIELD_OF_VIEW_DEG.start(), *PageTransition::FIELD_OF_VIEW_DEG.end())
+    }
+
     /// True when a page's `page_transition` plays as written. False:
     /// each slot plays its `opacity` lines alone
     /// (`SlotLines::OpacityAtOnce`).
@@ -3151,8 +3179,16 @@ impl Runtime {
     ///
     /// Needed by code that knows more than the file: a page that opens
     /// one way from a list and another way from a notification.
-    pub fn set_page_transition<T: PageTransitionName>(&mut self, transition: T) {
-        self.page_transition_picked = transition.id();
+    ///
+    /// WARNING: a debug build stops when page's file does not see the
+    /// block (it has no `uses` line for the file that writes it); a
+    /// release build keeps the block page had.
+    pub fn set_page_transition<T: PageTransitionName>(&mut self, page: &Page, transition: T) {
+        let name: &str = transition.name();
+        match page.page_transitions.iter().find(|block| page.str(block.name) == name) {
+            Some(block) => self.page_transition_picked = block.name,
+            None => debug_assert!(false, "page `{}` does not see `page_transition {name}`: its file needs a `uses` line for the file that writes the block", page.nodes.first().map_or("", |root| page.str(root.name))),
+        }
     }
 
     /// True when `slot` of page's `page_transition` says the other page
@@ -3668,6 +3704,7 @@ impl Runtime {
             // marked in it here, as the next resolve marks them. Else
             // their first frame would be drawn by a camera each.
             self.resolved.page_item_pivot = transition.item_pivot;
+            self.resolved.page_field_of_view_deg = self.page_field_of_view_deg(&transition);
             for (node, channel) in &self.page_slot_lanes {
                 if matches!(channel, Channel::RotateX | Channel::RotateY) && node.index() < self.resolved.anim_owned.len() {
                     self.resolved.anim_owned[*node] |= crate::anim::PAGE_TURN_BIT;
@@ -3718,9 +3755,13 @@ impl Runtime {
         // Each starts `stagger_by` after the one before, and the last no
         // later than `stagger_max_total`.
         let gaps: f32 = (items.len() - 1) as f32;
-        let gap: f32 = match transition.stagger_max_total {
-            Some(max_total) if gaps > 0.0 && plan.stagger_by * gaps > max_total => max_total / gaps,
-            _ => plan.stagger_by,
+        // A tool's scale stretches both, so a stagger at its cap grows
+        // too.
+        let scale: f32 = self.page_transition_tuning.stagger_scale.max(0.0);
+        let stagger_by: f32 = plan.stagger_by * scale;
+        let gap: f32 = match transition.stagger_max_total.map(|max_total| max_total * scale) {
+            Some(max_total) if gaps > 0.0 && stagger_by * gaps > max_total => max_total / gaps,
+            _ => stagger_by,
         };
         for (place, item) in items.iter_mut().enumerate() {
             item.1 = place as f32 * gap;
@@ -6382,11 +6423,13 @@ impl Runtime {
             // time belongs to its tweens-to-be.
             self.pending_change_dt += dt;
         }
+        // `MotionSetting::AtSpeed`: each kind of motion has its own clock.
+        let (slot_dt, other_dt): (f32, f32) = (dt * self.motion_settings.page_transitions.speed(), dt * self.motion_settings.other_anims.speed());
         for t in &mut self.tweens {
-            t.elapsed += dt;
+            t.elapsed += other_dt;
         }
         for t in &mut self.rect_tweens {
-            t.3 += dt;
+            t.3 += other_dt;
         }
         moving |= !self.rect_tweens.is_empty() || !self.auto_glides.is_empty();
         moving |= self.zooms.tick(dt);
@@ -6406,7 +6449,7 @@ impl Runtime {
         }
         if !self.pulses.is_empty() {
             for p in &mut self.pulses {
-                p.elapsed += dt;
+                p.elapsed += other_dt;
             }
             self.pulses.retain(|p| p.elapsed < TAP_PULSE_OUT_SEC + TAP_PULSE_BACK_SEC);
             moving = true;
@@ -6429,13 +6472,14 @@ impl Runtime {
             // each other is at its end. A page's slots are not such
             // anims.
             let player: &mut Player = &mut players[at];
-            let is_held_back: bool = !plays_other_anims && !self.page_slot_anims.contains(&player.anim);
+            let is_of_page_slot: bool = self.page_slot_anims.contains(&player.anim);
+            let is_held_back: bool = !plays_other_anims && !is_of_page_slot;
             player.is_stopped_for_less_motion = is_held_back && player.is_endless();
             if is_held_back && !player.is_endless() {
                 player.elapsed = player.length();
             }
             // A picture off screen: its clock stands.
-            if player.is_clock_standing() || player.tick(dt, &mut self.motion, &mut self.prop_anim) {
+            if player.is_clock_standing() || player.tick(if is_of_page_slot { slot_dt } else { other_dt }, &mut self.motion, &mut self.prop_anim) {
                 at += 1;
             } else {
                 ended.push(players.remove(at));
@@ -11021,6 +11065,10 @@ pub struct Resolved {
     /// (`pivot_page=`, `pivot_item=`). Read only for a node with
     /// `PAGE_TURN_BIT`.
     pub page_item_pivot: ItemPivot,
+    /// How wide the camera sees the items of the page's
+    /// `page_transition`, in degrees (`field_of_view=`). Read only for a
+    /// node with `PAGE_TURN_BIT`.
+    pub page_field_of_view_deg: f32,
     /// `Runtime::is_touch_margin_written_by_code`, copied at each
     /// resolve.
     pub is_touch_margin_written_by_code: bool,
@@ -11444,6 +11492,7 @@ impl Clone for Resolved {
         self.anim_owned.clone_from(&from.anim_owned);
         self.anim_owned_props.clone_from(&from.anim_owned_props);
         self.page_item_pivot = from.page_item_pivot;
+        self.page_field_of_view_deg = from.page_field_of_view_deg;
         self.placement.clone_from(&from.placement);
         self.overrides.clone_from(&from.overrides);
         self.override_span.clone_from(&from.override_span);
@@ -12318,6 +12367,7 @@ fn compose_anim(page: &Page, rt: &Runtime, r: &mut Resolved, touched: &mut Vec<N
     // camera (`draw::turn_of`).
     if !rt.page_slot_lanes.is_empty() {
         r.page_item_pivot = rt.page_transition(page).map_or(ItemPivot::Own, |transition| transition.item_pivot);
+        r.page_field_of_view_deg = rt.page_transition(page).map_or(crate::draw::SWING_FOV_DEG, |transition| rt.page_field_of_view_deg(transition));
         // Only a turn an anim holds now, which the loops above marked:
         // a slot that ended and put its lanes back turns nothing, and
         // its page may stay on screen (a shared item still flies).
@@ -12419,7 +12469,7 @@ fn ladder_of(rt: &Runtime) -> LadderNode {
 }
 
 fn resolve_ladder(page: &Page, rt: &Runtime) -> Resolved {
-    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
+    let mut r = Resolved { anim_owned: vec![0; page.nodes.len()], anim_owned_props: Vec::new(), page_item_pivot: ItemPivot::Own, page_field_of_view_deg: crate::draw::SWING_FOV_DEG, placement: Vec::with_capacity(page.nodes.len()), overrides: Vec::new(), override_span: Vec::with_capacity(page.nodes.len()), override_tail: 0, is_text_styled_by_code: rt.is_text_styled_by_code, is_touch_margin_written_by_code: rt.is_touch_margin_written_by_code, tail_newest: Vec::new(), tail_older: Vec::new(), variant: rt.variant, scroll: rt.scroll.clone(), safe: rt.safe, shows_ads: rt.shows_ads, motion: vec![Motion::IDENTITY; page.nodes.len()], seat: vec![NO_NODE; page.nodes.len()], states: rt.states.clone(), raised: rt.raised.clone(), locale: rt.locale.clone(), row_windows: Vec::new(), window_rows: Vec::new(), host_seats: rt.host_seats().copied().collect(), dock_bars: rt.dock_bars.clone(), repeat_rows: rt.pools.iter().map(|p| (p.repeat, p.live.iter().map(|s| p.slots[*s as usize]).collect())).collect(), tree: PlacedTree::default(), hiding: rt.players.iter().filter(|p| !p.stopped).filter_map(|p| match p.finish { Finish::HideWhen(n) => Some(n), _ => None }).collect(), auto: Vec::new(), presence: Vec::new(), knob: Vec::new(), bars: Vec::new(), caret: rt.caret, focused_link: rt.focused_link, selection: rt.selection, composed: rt.composed, sel_handles: rt.sel_handles, tap_places: Vec::new(), zoom: Default::default() };
     let ladder = ladder_of(rt);
     for i in 0..page.nodes.len() {
         let id = NodeId::from_index(i);

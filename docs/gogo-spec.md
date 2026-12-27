@@ -1782,7 +1782,9 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
     turn about; without it, each item's own pivot), `pivot_item=` (that
     point of each item's own box, whatever its `pivot=` says; a block
     takes one of the two, G4009), `every_other_item=mirrored`,
-    `duration_each=`, `easing=`.
+    `field_of_view=` (how wide the camera sees a box the block turns,
+    in degrees from 1 to 170; 57 without it), `duration_each=`,
+    `easing=`.
   - `every_other_item=mirrored`: of the items in the block's `order=`,
     the second, the fourth and so on play each slot as its mirror
     image left to right. Their `rotate.y`, `rotate` and `translate.x`
@@ -1802,9 +1804,18 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   - `Runtime::end_page_slots_now` takes the playing slots to their
     end: a host calls it when the person goes on while a transition
     plays.
-  - The build gives each page module that sees a block
-    `enum PageTransition`, and `Runtime::set_page_transition` picks
-    another block of the page from code.
+  - The build writes `enum PageTransition` once for each file that
+    writes blocks: in the page's module for a page's own blocks, and in
+    a module named as the file for a file that pages use
+    (`turnstile.gogo` is `turnstile`). `Runtime::set_page_transition`
+    picks another block the page sees from code, by a variant or by
+    the block's name; a debug build stops at a block the page's file
+    does not see.
+  - `MotionSetting::AtSpeed(0.5)` on `MotionSettings::page_transitions`
+    plays every slot at half the speed its file writes.
+    `Runtime::set_page_transition_tuning` is for a tool's sliders: its
+    `stagger_scale` stretches `stagger_by=` and `stagger_max_total=`,
+    and its `field_of_view_deg` takes the place of `field_of_view=`.
   - `page_shared_as=<label>` on a box of two pages, and
     `each page_shared_item { fly duration=… }` in an enter slot: the
     box of the page that comes starts on the box of the page that

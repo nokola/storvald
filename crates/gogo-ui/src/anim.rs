@@ -600,16 +600,23 @@ impl PropTrack {
     }
 }
 
-/// Whether one kind of motion plays (`MotionSettings`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Whether one kind of motion plays, and how fast (`MotionSettings`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum MotionSetting {
-    /// Plays.
+    /// Plays, as fast as its file writes it.
     #[default]
     On,
     /// Does not play.
     Off,
     /// Plays unless the device's OS asks for less motion (`OsMotion`).
     OsPreferred,
+    /// Plays that many times as fast as its file writes it: `0.5` at
+    /// half speed, so each `duration=`, `offset=` and `stagger_by=` takes
+    /// twice as long. `AtSpeed(1.0)` is `On`; zero and less is `Off`.
+    ///
+    /// Needed to look at a motion slowly while it is tuned, and by a
+    /// Settings page that offers faster or slower animations.
+    AtSpeed(f32),
 }
 
 impl MotionSetting {
@@ -620,6 +627,18 @@ impl MotionSetting {
             MotionSetting::On => true,
             MotionSetting::Off => false,
             MotionSetting::OsPreferred => os == OsMotion::Full,
+            MotionSetting::AtSpeed(speed) => speed > 0.0,
+        }
+    }
+
+    /// How many times as fast as written this kind of motion plays,
+    /// while it plays.
+    pub fn speed(self) -> f32 {
+        match self {
+            // Zero and less is `Off`: what still plays then (a slot's
+            // `opacity` lines) plays as written, and ends.
+            MotionSetting::AtSpeed(speed) if speed > 0.0 => speed,
+            MotionSetting::AtSpeed(_) | MotionSetting::On | MotionSetting::Off | MotionSetting::OsPreferred => 1.0,
         }
     }
 }
@@ -629,7 +648,7 @@ impl MotionSetting {
 /// Needed because some people get sick from motion on a screen, and some
 /// want the page transitions and nothing else: an app's own Settings
 /// page writes one field without the other.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MotionSettings {
     /// A page's `page_transition`. Off: each slot plays its `opacity`
     /// lines and nothing else (`SlotLines::OpacityAtOnce`), so a block
@@ -644,6 +663,29 @@ pub struct MotionSettings {
     /// Not covered: scrolling, the caret's blink, what code moves frame
     /// by frame.
     pub other_anims: MotionSetting,
+}
+
+/// What a tool turns on top of what the `page_transition` blocks write,
+/// for every block a page plays.
+///
+/// Needed by a lab's sliders and a preview's: a person who does not
+/// read the file tries a wider stagger or a flatter turn, and sees it at
+/// the next move. A program's own look belongs in its file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageTransitionTuning {
+    /// Times each block's `stagger_by=` and `stagger_max_total=`: with
+    /// 2.0 twice as long passes between one item's start and the next
+    /// one's. 1.0: as written.
+    pub stagger_scale: f32,
+    /// In place of each block's `field_of_view=`, in degrees. `None`: as
+    /// written.
+    pub field_of_view_deg: Option<f32>,
+}
+
+impl Default for PageTransitionTuning {
+    fn default() -> PageTransitionTuning {
+        PageTransitionTuning { stagger_scale: 1.0, field_of_view_deg: None }
+    }
 }
 
 /// What the device's OS asks of motion: the person's own setting there

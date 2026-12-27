@@ -432,7 +432,7 @@ pub use picture::{Buf_Straight_Srgb_4xU8_RGBA, Picture};
 pub use app::{App, AppHost, AppPlatform};
 #[cfg(feature = "ui")]
 pub use device_facts::{DeviceFacts, DeviceRef, FixedDeviceFacts, LocalDate, Os};
-pub use gogo_ui::{MotionSetting, MotionSettings, OsMotion};
+pub use gogo_ui::{MotionSetting, MotionSettings, OsMotion, PageTransitionTuning};
 #[cfg(feature = "ui")]
 pub use language::Language;
 #[cfg(all(feature = "window", not(target_os = "android")))]
@@ -487,7 +487,7 @@ pub use start_options::{DrawWith, StartOptions};
 pub mod prelude {
     pub use crate::pages::{PageUi, TexturePlacement};
     pub use crate::Layout;
-    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, MotionSetting, MotionSettings, Music, OffScreenPage, Os, OsMotion, Page, PageEvent, PageGpu, PageKind, PageZoom, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomLevels, ZoomPart};
+    pub use crate::{Back, BuiltPage, CachedPage, DeviceFacts, Fonts, GroupProgress, Host, Language, LoadGroup, LocalDate, MotionSetting, MotionSettings, Music, OffScreenPage, Os, OsMotion, Page, PageEvent, PageGpu, PageKind, PageTransitionTuning, PageZoom, PickedImage, Restorable, SaveFailure, SaveHost, SavePlace, SavedImage, TitleBar, Waker, WheelStep, ZoomLevels, ZoomPart};
     pub use gogo_ui::rich::{LinkId, RichStr, RichText, TextFormat};
     pub use gogo_ui::runtime::{Item, ItemKey, ItemValue, RowAtTop};
     pub use gogo_ui::{SavedBox, SavedLayout, SavedPart};

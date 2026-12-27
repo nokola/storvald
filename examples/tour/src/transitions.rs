@@ -4,10 +4,12 @@
 //! in the box on the right, each by the effect picked.
 
 use turbodot::gogo::{Color_Straight_Srgb_4xU8_RGBA as Color, PageTransitionName};
+use turbodot::{Nav, PageTransitionTuning};
 use turbodot::prelude::*;
 
 use crate::AppState;
 use crate::ui::transitions_page::{Handler, NAMES};
+use crate::ui::turnstile::PageTransition as Block;
 use crate::ui::{lab_accent_page, lab_conversation_page, lab_long_list_page, lab_messages_page, lab_people_page, lab_person_page, lab_photo_page, lab_photos_page, lab_read_me_page, lab_settings_page, lab_start_page, turned_page};
 
 /// One of the nine effects: a tab of the bar's list.
@@ -17,17 +19,7 @@ const EFFECTS: [Effect; 9] = [Effect::Turnstile, Effect::Feather, Effect::Contin
 
 /// The effect's name, as `turnstile.gogo` writes its block.
 pub fn name_of(effect: Effect) -> &'static str {
-    match effect {
-        Effect::Turnstile => "turnstile",
-        Effect::Feather => "feather",
-        Effect::Continuum => "continuum",
-        Effect::Ripple => "ripple",
-        Effect::Swivel => "swivel",
-        Effect::Tiles => "tiles",
-        Effect::Zipper => "zipper",
-        Effect::Domino => "domino",
-        Effect::Flap => "flap",
-    }
+    block_of(effect).name()
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -81,11 +73,20 @@ pub struct Lab {
     shuffled: u32,
     /// The color of the start page's tiles.
     pub accent: Color,
+    /// How fast the effects play, as the "Speed" slider has it: 1 as
+    /// written. Kept here for when "Page transitions" is turned on again.
+    speed: f32,
+    /// Opens the page on top of the stage once more, for "Replay". None
+    /// on the start page, which no page is under.
+    open_again: Option<OpenAgain>,
 }
+
+/// Opens a page in the stage; the lab's page calls it.
+type OpenAgain = Box<dyn Fn(&mut Nav<AppState>)>;
 
 impl Default for Lab {
     fn default() -> Lab {
-        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1 }
+        Lab { effect: Effect::Feather, is_shuffled: false, shuffled: 1, accent: ACCENTS[0].1, speed: 1.0, open_again: None }
     }
 }
 
@@ -98,53 +99,57 @@ impl Lab {
     }
 }
 
-/// The block of a stage page's file that is an effect: a function from
-/// `Effect` to the `PageTransition` enum of that file's module.
+/// The block of `turnstile.gogo` that is an effect of the bar's list.
 ///
-/// Needed because each file numbers the blocks it uses by itself, so each
-/// page's module has an enum of its own for them.
-macro_rules! block_of {
-    ($page:ident) => {
-        |effect: Effect| -> $page::PageTransition {
-            use $page::PageTransition as Block;
-            match effect {
-                Effect::Turnstile => Block::Turnstile,
-                Effect::Feather => Block::Feather,
-                Effect::Continuum => Block::Continuum,
-                Effect::Ripple => Block::Ripple,
-                Effect::Swivel => Block::Swivel,
-                Effect::Tiles => Block::Tiles,
-                Effect::Zipper => Block::Zipper,
-                Effect::Domino => Block::Domino,
-                Effect::Flap => Block::Flap,
-            }
-        }
-    };
+/// One enum for every page of the stage: each of them uses that file, and
+/// the build writes the file's blocks once, as `ui::turnstile`.
+fn block_of(effect: Effect) -> Block {
+    match effect {
+        Effect::Turnstile => Block::Turnstile,
+        Effect::Feather => Block::Feather,
+        Effect::Continuum => Block::Continuum,
+        Effect::Ripple => Block::Ripple,
+        Effect::Swivel => Block::Swivel,
+        Effect::Tiles => Block::Tiles,
+        Effect::Zipper => Block::Zipper,
+        Effect::Domino => Block::Domino,
+        Effect::Flap => Block::Flap,
+    }
 }
 
 /// The page that runs comes and goes by the effect picked, from now on.
 /// A stage page calls it before each of its moves: in `loaded` for how
 /// it comes in, in `back` for how it leaves.
-fn play_picked<T: PageTransitionName>(host: &mut Host<AppState>, block_of: impl Fn(Effect) -> T) {
+fn play_picked(host: &mut Host<AppState>) {
     host.ui.set_page_transition(block_of(host.app.lab.effect));
 }
 
 /// A stage page shows, on its open and when the page over it left: it
 /// comes back by the effect picked, and the lab's bar on top says where
-/// the person is.
-fn stage_page_shows<T: PageTransitionName>(host: &mut Host<AppState>, path: &str, block_of: impl Fn(Effect) -> T) {
-    play_picked(host, block_of);
+/// the person is. `open_again` opens one more of the page, for "Replay".
+fn stage_page_shows(host: &mut Host<AppState>, path: &str, open_again: impl Fn(&mut Nav<AppState>) + 'static) {
+    play_picked(host);
+    replay_opens(host, Some(Box::new(open_again)));
     host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, path));
+}
+
+/// What "Replay" opens from now on: one more of the page on top of the
+/// stage. None on the start page, which no page is under: the button is
+/// then disabled.
+fn replay_opens(host: &mut Host<AppState>, open_again: Option<OpenAgain>) {
+    let is_disabled: bool = open_again.is_none();
+    host.app.lab.open_again = open_again;
+    host.with_parent_page::<TransitionsPage>(|_, host| host.ui.runtime.set_prop(NAMES.replay, prop::DISABLED, is_disabled));
 }
 
 /// A stage page is about to open another: with "Shuffle effects" on,
 /// another effect is picked first, and both pages move by it.
-fn stage_page_opens<T: PageTransitionName>(host: &mut Host<AppState>, block_of: impl Fn(Effect) -> T) {
+fn stage_page_opens(host: &mut Host<AppState>) {
     if host.app.lab.is_shuffled {
         host.app.lab.shuffle();
         host.with_parent_page::<TransitionsPage>(|_, host| show_effect(host));
     }
-    play_picked(host, block_of);
+    play_picked(host);
 }
 
 /// The lab's bar shows the effect picked: in its list and on top.
@@ -182,7 +187,41 @@ impl Page<AppState> for TransitionsPage {
             // writes `opacity`. Other anims are left as they are.
             Handler::Motion(is_played) => {
                 let was: MotionSettings = host.nav.motion_settings();
-                host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::On } else { MotionSetting::Off }, ..was });
+                let speed: f32 = host.app.lab.speed;
+                host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::AtSpeed(speed) } else { MotionSetting::Off }, ..was });
+            }
+            // Every effect plays at this speed, the lab's own or not:
+            // half takes twice the time. Other anims are left as they
+            // are.
+            Handler::SpeedChanged(speed) => {
+                let was: MotionSettings = host.nav.motion_settings();
+                if was.page_transitions != MotionSetting::Off {
+                    host.nav.set_motion_settings(MotionSettings { page_transitions: MotionSetting::AtSpeed(speed), ..was });
+                }
+                host.app.lab.speed = speed;
+                host.ui.set_text(NAMES.speed_word, &format!("Speed {speed:.2}x"));
+            }
+            // On top of each effect's `stagger_by=`: at 2 its items start
+            // twice as far apart, at 0 all at once.
+            Handler::StaggerChanged(stagger_scale) => {
+                let was: PageTransitionTuning = host.nav.page_transition_tuning();
+                host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale, ..was });
+                host.ui.set_text(NAMES.stagger_word, &format!("Stagger {stagger_scale:.1}x"));
+            }
+            // In place of each effect's `field_of_view=`.
+            Handler::FieldOfViewChanged(degrees) => {
+                let was: PageTransitionTuning = host.nav.page_transition_tuning();
+                host.nav.set_page_transition_tuning(PageTransitionTuning { field_of_view_deg: Some(degrees), ..was });
+                host.ui.set_text(NAMES.field_of_view_word, &format!("Field of view {degrees:.0}\u{b0}"));
+            }
+            // The page on top leaves and one more of it opens: a new
+            // open ends the leave at once, so the person sees the open
+            // alone.
+            Handler::Replay => {
+                if let Some(open_again) = &host.app.lab.open_again {
+                    host.nav.back();
+                    open_again(host.nav);
+                }
             }
             // As the back key: the page opened last in the stage leaves.
             Handler::Back => host.nav.back(),
@@ -207,7 +246,7 @@ impl Page<AppState> for StartPage {
         for (tile, (_, color)) in [(TILES.music, ACCENTS[1]), (TILES.maps, ACCENTS[2]), (TILES.games, ACCENTS[4])] {
             host.ui.runtime.set_prop(tile, prop::BACKGROUND, color);
         }
-        play_picked(host, block_of!(lab_start_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
@@ -216,12 +255,14 @@ impl Page<AppState> for StartPage {
         for tile in [TILES.people, TILES.messages, TILES.photos, TILES.settings, TILES.long_list, TILES.read_me] {
             host.ui.runtime.set_prop(tile, prop::BACKGROUND, host.app.lab.accent);
         }
-        stage_page_shows(host, "start", block_of!(lab_start_page));
+        play_picked(host);
+        replay_opens(host, None);
+        host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, "start"));
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
         use lab_start_page::Handler as Tile;
-        stage_page_opens(host, block_of!(lab_start_page));
+        stage_page_opens(host);
         match event.handler {
             Tile::People => host.nav.go(PeoplePage),
             Tile::Messages => host.nav.go(MessagesPage),
@@ -250,15 +291,16 @@ impl Page<AppState> for TurnedPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(turned_page::NAMES.title, self.name);
         host.ui.runtime.set_prop(turned_page::NAMES.block, prop::BACKGROUND, self.color);
-        play_picked(host, block_of!(turned_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, &format!("start > {}", self.name), block_of!(turned_page));
+        let (name, color): (&'static str, Color) = (self.name, self.color);
+        stage_page_shows(host, &format!("start > {name}"), move |nav| nav.open_inside(NAMES.stage, TurnedPage { name, color }));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(turned_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -288,15 +330,15 @@ impl Page<AppState> for PeoplePage {
             })
             .collect();
         host.ui.set_items(lab_people_page::NAMES.people, &rows).expect("each person once");
-        play_picked(host, block_of!(lab_people_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > people", block_of!(lab_people_page));
+        stage_page_shows(host, "start > people", |nav| nav.open_inside(NAMES.stage, PeoplePage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_people_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -304,7 +346,7 @@ impl Page<AppState> for PeoplePage {
         match event.handler {
             // The handler of a `repeat` row carries which row it is.
             lab_people_page::Handler::PersonOpened(at) => {
-                stage_page_opens(host, block_of!(lab_people_page));
+                stage_page_opens(host);
                 host.nav.go(PersonPage { at });
             }
         }
@@ -328,15 +370,16 @@ impl Page<AppState> for PersonPage {
         host.ui.set_text(PERSON.initial, &name[..1]);
         // The same color as the row's small picture, which flies here.
         host.ui.runtime.set_prop(PERSON.avatar, prop::BACKGROUND, ACCENTS[self.at % ACCENTS.len()].1);
-        play_picked(host, block_of!(lab_person_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, &format!("start > people > {}", PEOPLE[self.at].0), block_of!(lab_person_page));
+        let at: usize = self.at;
+        stage_page_shows(host, &format!("start > people > {}", PEOPLE[at].0), move |nav| nav.open_inside(NAMES.stage, PersonPage { at }));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_person_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -355,22 +398,22 @@ impl Page<AppState> for MessagesPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let rows: Vec<Item> = THREADS.iter().map(|(name, last)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("last".to_string(), ItemValue::Str(last.to_string()))])).collect();
         host.ui.set_items(lab_messages_page::NAMES.threads, &rows).expect("each name once");
-        play_picked(host, block_of!(lab_messages_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > messages", block_of!(lab_messages_page));
+        stage_page_shows(host, "start > messages", |nav| nav.open_inside(NAMES.stage, MessagesPage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_messages_page));
+        play_picked(host);
         Back::Leave
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
         match event.handler {
             lab_messages_page::Handler::ThreadOpened(at) => {
-                stage_page_opens(host, block_of!(lab_messages_page));
+                stage_page_opens(host);
                 host.nav.go(ConversationPage { name: THREADS[at].0 });
             }
         }
@@ -388,15 +431,16 @@ impl Page<AppState> for ConversationPage {
 
     fn loaded(&mut self, host: &mut Host<AppState>) {
         host.ui.set_text(lab_conversation_page::NAMES.title, self.name);
-        play_picked(host, block_of!(lab_conversation_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, &format!("start > messages > {}", self.name), block_of!(lab_conversation_page));
+        let name: &'static str = self.name;
+        stage_page_shows(host, &format!("start > messages > {name}"), move |nav| nav.open_inside(NAMES.stage, ConversationPage { name }));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_conversation_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -418,22 +462,22 @@ impl Page<AppState> for PhotosPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let photos: Vec<Item> = (0..PHOTOS).map(|at| Item::Record(vec![("at".to_string(), ItemValue::Int(at)), ("color".to_string(), ItemValue::Color(photo_color(at)))])).collect();
         host.ui.set_items(lab_photos_page::NAMES.photos, &photos).expect("each photo once");
-        play_picked(host, block_of!(lab_photos_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > photos", block_of!(lab_photos_page));
+        stage_page_shows(host, "start > photos", |nav| nav.open_inside(NAMES.stage, PhotosPage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_photos_page));
+        play_picked(host);
         Back::Leave
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
         match event.handler {
             lab_photos_page::Handler::PhotoOpened(at) => {
-                stage_page_opens(host, block_of!(lab_photos_page));
+                stage_page_opens(host);
                 host.nav.go(PhotoPage { at: at as i64 });
             }
         }
@@ -450,7 +494,9 @@ impl PhotoPage {
     fn show_photo(&self, host: &mut Host<AppState>) {
         host.ui.runtime.set_prop(lab_photo_page::NAMES.picture, prop::BACKGROUND, photo_color(self.at));
         host.ui.set_text(lab_photo_page::NAMES.title, &format!("dusk {}", self.at + 1));
-        host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, &format!("start > photos > dusk {}", self.at + 1)));
+        let at: i64 = self.at;
+        replay_opens(host, Some(Box::new(move |nav| nav.open_inside(NAMES.stage, PhotoPage { at }))));
+        host.with_parent_page::<TransitionsPage>(|_, host| host.ui.set_text(NAMES.path, &format!("start > photos > dusk {}", at + 1)));
     }
 }
 
@@ -459,16 +505,16 @@ impl Page<AppState> for PhotoPage {
     type Handler = lab_photo_page::Handler;
 
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        play_picked(host, block_of!(lab_photo_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        play_picked(host, block_of!(lab_photo_page));
+        play_picked(host);
         self.show_photo(host);
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_photo_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -490,20 +536,20 @@ impl Page<AppState> for SettingsPage {
     type Handler = lab_settings_page::Handler;
 
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        play_picked(host, block_of!(lab_settings_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > settings", block_of!(lab_settings_page));
+        stage_page_shows(host, "start > settings", |nav| nav.open_inside(NAMES.stage, SettingsPage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_settings_page));
+        play_picked(host);
         Back::Leave
     }
 
     fn handle(&mut self, host: &mut Host<AppState>, event: PageEvent<Self::Handler>) {
-        stage_page_opens(host, block_of!(lab_settings_page));
+        stage_page_opens(host);
         match event.handler {
             lab_settings_page::Handler::AccentColor => host.nav.go(AccentPage),
             lab_settings_page::Handler::ReadMe => host.nav.go(ReadMePage),
@@ -521,15 +567,15 @@ impl Page<AppState> for AccentPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let colors: Vec<Item> = ACCENTS.iter().map(|(name, color)| Item::Record(vec![("name".to_string(), ItemValue::Str(name.to_string())), ("color".to_string(), ItemValue::Color(*color))])).collect();
         host.ui.set_items(lab_accent_page::NAMES.colors, &colors).expect("each color once");
-        play_picked(host, block_of!(lab_accent_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > settings > accent color", block_of!(lab_accent_page));
+        stage_page_shows(host, "start > settings > accent color", |nav| nav.open_inside(NAMES.stage, AccentPage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_accent_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -554,15 +600,15 @@ impl Page<AppState> for LongListPage {
     fn loaded(&mut self, host: &mut Host<AppState>) {
         let rows: Vec<Item> = (1..=120).map(|at| Item::Record(vec![("at".to_string(), ItemValue::Int(at)), ("title".to_string(), ItemValue::Str(format!("row {at}")))])).collect();
         host.ui.set_items(lab_long_list_page::NAMES.rows, &rows).expect("each row once");
-        play_picked(host, block_of!(lab_long_list_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > long list", block_of!(lab_long_list_page));
+        stage_page_shows(host, "start > long list", |nav| nav.open_inside(NAMES.stage, LongListPage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_long_list_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -579,15 +625,15 @@ impl Page<AppState> for ReadMePage {
     type Handler = lab_read_me_page::Handler;
 
     fn loaded(&mut self, host: &mut Host<AppState>) {
-        play_picked(host, block_of!(lab_read_me_page));
+        play_picked(host);
     }
 
     fn show(&mut self, host: &mut Host<AppState>) {
-        stage_page_shows(host, "start > read me", block_of!(lab_read_me_page));
+        stage_page_shows(host, "start > read me", |nav| nav.open_inside(NAMES.stage, ReadMePage));
     }
 
     fn back(&mut self, host: &mut Host<AppState>) -> Back {
-        play_picked(host, block_of!(lab_read_me_page));
+        play_picked(host);
         Back::Leave
     }
 
@@ -611,15 +657,9 @@ mod tests {
     }
 
     /// Frames until no page is on its way: a turn of many items takes
-    /// longer than a slide.
+    /// longer than a slide, and the "Speed" slider makes it longer still.
     fn let_the_turn_end(program: &mut Program<AppState>) {
-        for _ in 0..300 {
-            frame(program, 0.016);
-            if !program.is_page_arriving_or_leaving() {
-                return;
-            }
-        }
-        panic!("a page is still on its way after four seconds");
+        frames_of_the_turn(program);
     }
 
     /// The lab, with its start page at rest.
@@ -905,6 +945,172 @@ mod tests {
         assert_eq!(program.child_page::<ConversationPage>(NAMES.stage).map(|page| page.name), Some("Anna"));
     }
 
+    /// A drag of `slider` of the lab's bar from its middle past one of
+    /// its ends, the right one with `is_to_max`: the slider takes its
+    /// `max=`, or its `min=`.
+    fn slide_to_end(program: &mut Program<AppState>, slider: NodeId, is_to_max: bool, t: f64) {
+        let rect: RectEpx = program.ui().layout().expect("laid out").rect(slider);
+        let middle: PointEpx = rect.center();
+        let past_the_end: PointEpx = PointEpx::new(if is_to_max { (rect.x + rect.w).0 + 50.0 } else { rect.x.0 - 50.0 }, middle.y.0);
+        program.touch(Phase::Down, middle, t);
+        program.touch(Phase::Move, past_the_end, t + 0.05);
+        program.touch(Phase::Up, past_the_end, t + 0.1);
+        frame(program, 0.0);
+    }
+
+    /// How many frames of a sixtieth of a second pass until no page is on
+    /// its way.
+    fn frames_of_the_turn(program: &mut Program<AppState>) -> usize {
+        for frames in 1..2000 {
+            frame(program, 1.0 / 60.0);
+            if !program.is_page_arriving_or_leaving() {
+                return frames;
+            }
+        }
+        panic!("a page is still on its way after half a minute");
+    }
+
+    /// The "Speed" slider plays every effect faster or slower: at its
+    /// left end, 0.1, a page takes ten times as long to open. "Page
+    /// transitions" off and on again keeps the speed.
+    ///
+    /// Red when the slider's number does not reach the clock the slots
+    /// play by.
+    #[test]
+    fn the_speed_slider_plays_every_effect_slower() {
+        let mut program: Program<AppState> = lab();
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 1.0);
+        let as_written: usize = frames_of_the_turn(&mut program);
+        assert!(program.back());
+        let_the_turn_end(&mut program);
+
+        slide_to_end(&mut program, NAMES.speed, false, 2.0);
+        assert_eq!(program.motion_settings().page_transitions, MotionSetting::AtSpeed(0.1));
+        assert_eq!(program.ui().text_of(NAMES.speed_word), Some("Speed 0.10x"));
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 3.0);
+        let at_a_tenth: usize = frames_of_the_turn(&mut program);
+        assert!((as_written * 10).abs_diff(at_a_tenth) <= 12, "{at_a_tenth} frames at a tenth of the speed, {as_written} as written");
+
+        program.tap(NAMES.motion, 4.0);
+        frame(&mut program, 0.016);
+        assert_eq!(program.motion_settings().page_transitions, MotionSetting::Off);
+        program.tap(NAMES.motion, 4.5);
+        frame(&mut program, 0.016);
+        assert_eq!(program.motion_settings().page_transitions, MotionSetting::AtSpeed(0.1));
+    }
+
+    /// How anims have the first and the last row of the people page.
+    fn first_and_last_row(program: &mut Program<AppState>) -> (String, String) {
+        let (first, last): (NodeId, NodeId) = (row_in_stage(program, lab_people_page::NAMES.people, 0), row_in_stage(program, lab_people_page::NAMES.people, PEOPLE.len() - 1));
+        let mut rows: (String, String) = (String::new(), String::new());
+        program.with_page::<PeoplePage>(|_, host| rows = (format!("{:?}", host.ui.runtime.motion[first]), format!("{:?}", host.ui.runtime.motion[last])));
+        rows
+    }
+
+    /// The "Stagger" slider turns how far apart the items of a page
+    /// start: at 0 every row of the people page turns in at once, and as
+    /// written the last row is behind the first.
+    ///
+    /// Red when the slider's number does not reach the effects.
+    #[test]
+    fn the_stagger_slider_starts_every_item_at_once() {
+        let mut program: Program<AppState> = lab();
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 1.0);
+        until_drawn::<PeoplePage>(&mut program);
+        frame(&mut program, 0.1);
+        let (first, last): (String, String) = first_and_last_row(&mut program);
+        assert_ne!(first, last, "as written, the last row starts later");
+        let_the_turn_end(&mut program);
+        assert!(program.back());
+        let_the_turn_end(&mut program);
+
+        slide_to_end(&mut program, NAMES.stagger, false, 2.0);
+        assert_eq!(program.page_transition_tuning().stagger_scale, 0.0);
+        assert_eq!(program.ui().text_of(NAMES.stagger_word), Some("Stagger 0.0x"));
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 3.0);
+        until_drawn::<PeoplePage>(&mut program);
+        frame(&mut program, 0.1);
+        let (first, last): (String, String) = first_and_last_row(&mut program);
+        assert_eq!(first, last, "with no stagger every row is as far along");
+    }
+
+    /// How far the camera is from the first box of the start page that
+    /// turns.
+    fn camera_distance(program: &mut Program<AppState>) -> f32 {
+        let mut focal: Option<f32> = None;
+        program.with_page::<StartPage>(|_, host| {
+            focal = host.ui.draws.iter().find_map(|draw| match draw {
+                Draw::TurnPush { focal, .. } => Some(focal.0),
+                _ => None,
+            })
+        });
+        focal.expect("a box of the start page turns")
+    }
+
+    /// The "Field of view" slider sets how wide the camera sees a box
+    /// that turns: at its right end, 120 degrees, the camera stands much
+    /// nearer than the 57 degrees the effects have as written.
+    ///
+    /// Red when the slider's number does not reach the boxes that turn.
+    #[test]
+    fn the_field_of_view_slider_moves_the_camera() {
+        let mut program: Program<AppState> = lab();
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 1.0);
+        frame(&mut program, 0.1);
+        let as_written: f32 = camera_distance(&mut program);
+        let_the_turn_end(&mut program);
+        assert!(program.back());
+        let_the_turn_end(&mut program);
+
+        slide_to_end(&mut program, NAMES.field_of_view, true, 2.0);
+        assert_eq!(program.page_transition_tuning().field_of_view_deg, Some(120.0));
+        assert_eq!(program.ui().text_of(NAMES.field_of_view_word), Some("Field of view 120\u{b0}"));
+        tap_in_stage(&mut program, lab_start_page::NAMES.settings, 3.0);
+        frame(&mut program, 0.1);
+        let wide: f32 = camera_distance(&mut program);
+        // tan(28.5 degrees) / tan(60 degrees): the two distances for one
+        // height.
+        assert!((wide / as_written - 0.3135).abs() < 0.002, "{wide} at 120 degrees, {as_written} at 57");
+    }
+
+    /// "Replay" plays the open of the page on top once more: the page
+    /// under it turns away, then one more of the same page turns in. On
+    /// the start page, which no page is under, it does nothing.
+    #[test]
+    fn replay_opens_the_page_on_top_again() {
+        let mut program: Program<AppState> = lab();
+        program.tap(NAMES.replay, 1.0);
+        frame(&mut program, 0.016);
+        assert!(!program.is_page_arriving_or_leaving() && program.live_page_count() == 2, "nothing to play again on the start page");
+
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 2.0);
+        let_the_turn_end(&mut program);
+        let anna: NodeId = row_in_stage(&program, lab_people_page::NAMES.people, 0);
+        tap_in_stage(&mut program, anna, 3.0);
+        let_the_turn_end(&mut program);
+        assert_eq!(program.child_page::<PersonPage>(NAMES.stage).map(|page| page.at), Some(0));
+
+        program.tap(NAMES.replay, 4.0);
+        frame(&mut program, 0.1);
+        assert!(program.is_drawn::<PeoplePage>() && turned_boxes::<PeoplePage>(&mut program) > 0, "the people page turns away again");
+        assert!(!program.is_drawn::<PersonPage>(), "the person's page waits for it");
+        until_drawn::<PersonPage>(&mut program);
+        frame(&mut program, 0.05);
+        assert!(turned_boxes::<PersonPage>(&mut program) > 0, "then the person's page turns in");
+        let_the_turn_end(&mut program);
+        assert_eq!(program.child_page::<PersonPage>(NAMES.stage).map(|page| page.at), Some(0));
+        assert_eq!(program.live_page_count(), 4, "the lab, the start page, the people page and one page of the person");
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > people > Anna"));
+
+        // Once more, and back: the people page is under it as before.
+        program.tap(NAMES.replay, 5.0);
+        let_the_turn_end(&mut program);
+        assert!(program.back());
+        let_the_turn_end(&mut program);
+        assert!(program.child_page::<PeoplePage>(NAMES.stage).is_some());
+        assert_eq!(program.ui().text_of(NAMES.path), Some("start > people"));
+    }
+
     /// A press on a color of the accent page makes it the color the lab
     /// keeps, and goes back to the settings page.
     #[test]
@@ -1041,5 +1247,20 @@ mod tests {
             program.tap(NAMES.home, 10.0);
             let_the_turn_end(&mut program);
         }
+
+        // The three sliders: a wide camera, items far apart, a third of
+        // the speed. Then "Replay" on the people page.
+        slide_to_end(&mut program, NAMES.field_of_view, true, 11.0);
+        slide_to_end(&mut program, NAMES.stagger, true, 12.0);
+        let speed: RectEpx = program.ui().layout().expect("laid out").rect(NAMES.speed);
+        let slow: PointEpx = PointEpx::new((speed.x + speed.w * 0.25).0, speed.center().y.0);
+        program.touch(Phase::Down, slow, 13.0);
+        program.touch(Phase::Up, slow, 13.05);
+        program.tap(NAMES.feather, 14.0);
+        frame(&mut program, 0.016);
+        tap_in_stage(&mut program, lab_start_page::NAMES.people, 15.0);
+        film(&mut program, "tuned", 14);
+        program.tap(NAMES.replay, 16.0);
+        film(&mut program, "replay", 14);
     }
 }

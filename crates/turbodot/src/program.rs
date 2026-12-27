@@ -700,6 +700,28 @@ impl<A: App> Program<A> {
         self.nav.motion_settings
     }
 
+    /// Turns two numbers of every `page_transition` block the program
+    /// plays, on top of what the blocks write, now: how far apart the
+    /// items start, and how wide the camera sees a box that turns. Every
+    /// page made later plays the same. As
+    /// `Nav::set_page_transition_tuning`, from outside a page.
+    pub fn set_page_transition_tuning(&mut self, tuning: crate::PageTransitionTuning) {
+        door!(self.set_page_transition_tuning_body(tuning: crate::PageTransitionTuning))
+    }
+
+    fn set_page_transition_tuning_body(&mut self, tuning: crate::PageTransitionTuning) {
+        self.nav.page_transition_tuning = tuning;
+        for (_, page_ui) in self.stack.iter_mut() {
+            page_ui.runtime.set_page_transition_tuning(tuning);
+        }
+    }
+
+    /// The tuning the program plays its page transitions with
+    /// (`set_page_transition_tuning`).
+    pub fn page_transition_tuning(&self) -> crate::PageTransitionTuning {
+        self.nav.page_transition_tuning
+    }
+
     /// Reads what the device's OS asks of motion, and tells every page
     /// when it is not what the program read last.
     fn follow_os_motion(&mut self) {
@@ -4910,6 +4932,7 @@ impl<A: App> Program<A> {
             Request::AdsEnabled(is_enabled) => self.set_ads_enabled(is_enabled),
             Request::ThemeVariant(variant) => self.set_theme_variant(&variant),
             Request::MotionSettings(settings) => self.set_motion_settings(settings),
+            Request::PageTransitionTuning(tuning) => self.set_page_transition_tuning(tuning),
             Request::SetChildPage { parent, node, page } => self.set_child_page(parent, node, page),
             Request::RemoveChildPage { parent, node } => self.remove_child_page(parent, node),
             Request::ShowChildPage { parent, node, key, make } => self.show_child_page(parent, node, key, make),
@@ -5064,6 +5087,7 @@ impl<A: App> Program<A> {
         // Which motion the program plays, before page plays the slot
         // it comes in by.
         page_ui.runtime.set_motion(&page_ui.page, self.nav.motion_settings, self.facts.os_motion);
+        page_ui.runtime.set_page_transition_tuning(self.nav.page_transition_tuning);
         // The program's theme variant, before page's `loaded` too: a
         // style's format code reads there is in its colors.
         if !self.nav.theme_variant.is_empty() {

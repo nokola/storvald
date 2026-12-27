@@ -2081,8 +2081,9 @@ The message says which of these the block broke:
   `forward_enter`, `forward_exit`, `back_exit`, `back_enter`.
 - A word after the name is none of `order=`, `stagger_by=`,
   `stagger_max_total=`, `pivot_page=`, `pivot_item=`,
-  `every_other_item=`, `duration_each=`, `easing=`, or its value is not
-  one that word takes.
+  `every_other_item=`, `field_of_view=`, `duration_each=`, `easing=`,
+  or its value is not one that word takes: `field_of_view=` takes
+  degrees from 1 to 170.
 - Both `pivot_page=` and `pivot_item=` are written. The items turn
   about one point of the page, or each about a point of its own box.
 - `wait_for_completion=` is on an enter slot. Only a page that leaves

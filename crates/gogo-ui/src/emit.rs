@@ -838,31 +838,49 @@ fn emit_anims(page: &Page, out: &mut String) -> Result<(), String> {
     Ok(())
 }
 
-/// The `page_transition` blocks the page sees as code: `enum
-/// PageTransition`, one variant per block, `#[repr(u32)]` = the name's
-/// string id, plus the `PageTransitionName` impl. So
-/// `Runtime::set_page_transition(PageTransition::Feather)` cannot
-/// misspell. `Err` when two names spell one variant.
-fn emit_page_transitions(page: &Page, out: &mut String) -> Result<(), String> {
-    if page.page_transitions.is_empty() {
-        return Ok(());
+/// The `page_transition` blocks a file writes as code, for the module
+/// of that file: `enum PageTransition`, one variant per block, plus the
+/// `PageTransitionName` impl that says each one's name. So
+/// `Runtime::set_page_transition(&page, PageTransition::Feather)` cannot
+/// misspell, and one value names the block on every page whose file
+/// uses that file. `names`: the blocks, as the file writes them.
+/// Nothing for a file with no block. `Err` when two names spell one
+/// variant.
+pub(crate) fn page_transition_enum(names: &[&str]) -> Result<String, String> {
+    let mut out = String::new();
+    if names.is_empty() {
+        return Ok(out);
     }
-    let mut variants: Vec<String> = Vec::with_capacity(page.page_transitions.len());
-    for transition in &page.page_transitions {
-        let name: &str = page.str(transition.name);
+    let mut variants: Vec<String> = Vec::with_capacity(names.len());
+    for name in names {
         let variant: String = key_variant(name);
         if let Some(other) = variants.iter().position(|known| *known == variant) {
-            return Err(format!("page_transitions `{}` and `{name}` both become `PageTransition::{variant}` — rename one\n", page.str(page.page_transitions[other].name)));
+            return Err(format!("page_transitions `{}` and `{name}` both become `PageTransition::{variant}` — rename one\n", names[other]));
         }
         variants.push(variant);
     }
-    out.push_str("    /// The `page_transition` blocks the page sees — `Runtime::set_page_transition` takes one.\n");
-    out.push_str("    #[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    #[repr(u32)]\n    pub enum PageTransition {\n");
-    for (transition, variant) in page.page_transitions.iter().zip(&variants) {
-        out.push_str(&format!("        {variant} = {},\n", transition.name.index()));
+    out.push_str("    /// The `page_transition` blocks this file writes — `Runtime::set_page_transition` takes one.\n");
+    out.push_str("    #[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    pub enum PageTransition {\n");
+    for variant in &variants {
+        out.push_str(&format!("        {variant},\n"));
     }
     out.push_str("    }\n\n");
-    out.push_str("    impl gogo_ui::PageTransitionName for PageTransition {\n        fn id(self) -> gogo_ui::StrId {\n            gogo_ui::StrId::new(self as u32)\n        }\n    }\n\n");
+    out.push_str("    impl gogo_ui::PageTransitionName for PageTransition {\n        fn name(self) -> &'static str {\n            match self {\n");
+    for (name, variant) in names.iter().zip(&variants) {
+        out.push_str(&format!("                PageTransition::{variant} => {name:?},\n"));
+    }
+    out.push_str("            }\n        }\n    }\n\n");
+    Ok(out)
+}
+
+/// `page_transition_enum` of the blocks page's own file writes.
+/// `files`: the file each block of `Page::page_transitions` is written
+/// in (`Compiled::page_transition_files`); a block past its end counts
+/// as the page's own, so a page emitted by itself names every block it
+/// sees.
+fn emit_page_transitions(page: &Page, files: &[String], out: &mut String) -> Result<(), String> {
+    let own: Vec<&str> = page.page_transitions.iter().enumerate().filter(|(at, _)| files.get(*at).is_none_or(String::is_empty)).map(|(_, transition)| page.str(transition.name)).collect();
+    out.push_str(&page_transition_enum(&own)?);
     Ok(())
 }
 
@@ -1952,12 +1970,12 @@ pub fn emit_rust_with(page: &Page, module: &str, code: &WidgetCode<'_>) -> Resul
 /// variant per signal a `ChildPage` line wires, with the value's type
 /// the child page's file gives it.
 pub fn emit_rust_among(page: &Page, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<String, String> {
-    emit_rust_numbered(page, None, module, code, pages)
+    emit_rust_numbered(page, None, module, code, pages, &[])
 }
 
 /// `emit_rust_among`, with `numbers` for the page's nodes. `None`: those of the
 /// file's order.
-pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)]) -> Result<String, String> {
+pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module: &str, code: &WidgetCode<'_>, pages: &[(String, Vec<SignalDecl>)], transition_files: &[String]) -> Result<String, String> {
     // A row's box is made when the row is: the build has no one node to
     // type, and no one node a signal could come from.
     for index in 0..page.nodes.len() {
@@ -1973,7 +1991,7 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
     emit_theme(page, &mut out);
     emit_text_styles(page, &mut out);
     emit_anims(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
-    emit_page_transitions(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
+    emit_page_transitions(page, transition_files, &mut out).map_err(|e| format!("{module}: {e}"))?;
     let first_part: String = std::mem::take(&mut out);
     let data: String = match numbers {
         Some(numbers) => {

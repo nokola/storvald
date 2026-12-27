@@ -94,7 +94,7 @@ pub use locale::{KeyName, Keys, Locale};
 pub use runtime::{AnimName, PageTransitionName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, TextStyleName, ThemeName};
 pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StyleFormat, StrId, TextPart, TextThemeDef, Value, Visibility};
 pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
-pub use anim::{Easing, Finish, Motion, MotionSetting, MotionSettings, OsMotion};
+pub use anim::{Easing, Finish, Motion, MotionSetting, MotionSettings, OsMotion, PageTransitionTuning};
 pub use saved_layout::{SavedBox, SavedLayout, SavedPart};
 pub use runtime::{EditError, ItemKey, Resolved, RowAtTop, Runtime, resolve, resolve_animated};
 pub use menu::{MenuInfo, MenuKeys};
@@ -407,6 +407,9 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
     let mut widgets: Vec<compile::WidgetInfo> = Vec::new();
     // (module, compiled page, path) to emit once every page compiled.
     let mut to_emit: Vec<(String, std::path::PathBuf)> = Vec::new();
+    // For each compiled page, the file each of its `page_transition`
+    // blocks is written in.
+    let mut transition_files: Vec<Vec<String>> = Vec::new();
     // Every page with its file, the files it `uses` and what they all say:
     // the `BUILD` table a hot reload compares the files with.
     let mut built: Vec<emit::BuiltPageRow> = Vec::new();
@@ -484,6 +487,7 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         }
         to_emit.push((module.clone(), path.clone()));
         page_signals.push((module.clone(), compiled.page_signals));
+        transition_files.push(compiled.page_transition_files);
         compiled_pages.push((module, compiled.page));
     }
     // The built-in edit bar page, compiled with the app's key table so
@@ -502,6 +506,7 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         modules.push(EDIT_BAR_MODULE.to_string());
         // The edit bar's text is inside gogo: it has no file to follow.
         built.push(emit::BuiltPageRow { module: EDIT_BAR_MODULE.to_string(), file: String::new(), uses: Vec::new(), text: 0 });
+        transition_files.push(Vec::new());
         compiled_pages.push((EDIT_BAR_MODULE.to_string(), compiled.page));
     }
     // A box flies between two pages that carry one label: a label only
@@ -531,7 +536,7 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
         Some(_) => compiled_pages.iter().map(|(module, page)| (module.clone(), kept.numbers_of(module, page))).collect(),
         None => Vec::new(),
     };
-    let emitted: Vec<Result<String, String>> = emit_side_by_side(&mut compiled_pages, &mut kept_pages, &code, &page_signals);
+    let emitted: Vec<Result<String, String>> = emit_side_by_side(&mut compiled_pages, &mut kept_pages, &code, &page_signals, &transition_files);
     for ((module, _), emitted) in compiled_pages.iter().zip(emitted) {
         let shown: String = match to_emit.iter().find(|(m, _)| m == module) {
             Some((_, path)) => path.display().to_string(),
@@ -542,6 +547,38 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
             Err(e) => errors.push_str(&format!("{shown}: {e}")),
         }
         source.push('\n');
+    }
+    // One module for each file that writes `page_transition` blocks and
+    // is no page: `enum PageTransition` of its blocks. Code names a block
+    // by it on every page that uses the file. A page's own blocks are in
+    // the page's module.
+    {
+        let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
+        for ((_, page), of_blocks) in compiled_pages.iter().zip(&transition_files) {
+            for (block, file) in page.page_transitions.iter().zip(of_blocks).filter(|(_, file)| !file.is_empty()) {
+                let name: &str = page.str(block.name);
+                match files.iter_mut().find(|(known, _)| *known == file.as_str()) {
+                    Some((_, names)) if !names.contains(&name) => names.push(name),
+                    Some(_) => {}
+                    None => files.push((file.as_str(), vec![name])),
+                }
+            }
+        }
+        for (file, names) in &files {
+            let module: String = file.strip_suffix(".gogo").unwrap_or(file).chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '_' }).collect();
+            // A page that another page uses: its module has the enum.
+            if to_emit.iter().any(|(_, path)| path.as_path() == dir.join(file).as_path()) {
+                continue;
+            }
+            if modules.contains(&module) {
+                errors.push_str(&format!("{}: its `page_transition` blocks go into module `{module}`, which is a page's — rename the file or the page\n", dir.join(file).display()));
+                continue;
+            }
+            match emit::page_transition_enum(names) {
+                Ok(code) => source.push_str(&format!("/// The `page_transition` blocks of `{file}`.\n#[allow(unused_imports, clippy::all)]\npub mod {module} {{\n    use super::gogo_ui;\n\n{code}}}\n\n")),
+                Err(e) => errors.push_str(&format!("{}: {e}", dir.join(file).display())),
+            }
+        }
     }
     // One `<Widget>Names` struct per widget the build instances.
     {
@@ -755,14 +792,14 @@ pub fn pages_source(dir: &Path, out: &Path, options: BuildOptions<'_>) -> Result
 ///
 /// Needed because it takes longer than all else of a build, and no page waits
 /// for another one.
-fn emit_side_by_side(pages: &mut [(String, Page)], kept_numbers: &mut [(String, KeptPage)], code: &emit::WidgetCode<'_>, page_signals: &[(String, Vec<compile::SignalDecl>)]) -> Vec<Result<String, String>> {
+fn emit_side_by_side(pages: &mut [(String, Page)], kept_numbers: &mut [(String, KeptPage)], code: &emit::WidgetCode<'_>, page_signals: &[(String, Vec<compile::SignalDecl>)], transition_files: &[Vec<String>]) -> Vec<Result<String, String>> {
     let mut numbers = kept_numbers.iter_mut().map(|(_, numbers)| numbers);
     std::thread::scope(|scope| {
         let mut begun = Vec::with_capacity(pages.len());
         // `&mut`: a page has cells in it, so two threads can't both read one.
-        for (module, page) in pages.iter_mut() {
+        for ((module, page), of_blocks) in pages.iter_mut().zip(transition_files) {
             let numbers: Option<&mut KeptPage> = numbers.next();
-            begun.push(scope.spawn(move || emit::emit_rust_numbered(page, numbers.as_deref().filter(|numbers| !numbers.is_in_file_order()), module, code, page_signals)));
+            begun.push(scope.spawn(move || emit::emit_rust_numbered(page, numbers.as_deref().filter(|numbers| !numbers.is_in_file_order()), module, code, page_signals, of_blocks)));
         }
         begun.into_iter().map(|one| one.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     })

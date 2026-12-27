@@ -1335,6 +1335,9 @@ pub struct Compiler<'a> {
     /// `page_transition` blocks, compiled after the anims: their bare
     /// steps move the page's root.
     page_transition_decls: Vec<AstNode>,
+    /// The file each block of `Page::page_transitions` is written in, as
+    /// an origin (`enter_origin`).
+    page_transition_origins: Vec<u16>,
     /// Every Image line with a picture file, as it was compiled; after
     /// the anims, those no `anim … for=` names go to `unplayed_pictures`.
     image_lines: Vec<UnplayedPicture>,
@@ -1651,6 +1654,14 @@ pub struct Compiled {
     /// `id`, and warns of a part that the picture does not have, which
     /// the page would place without anything to see.
     pub named_parts: Vec<NamedPart>,
+    /// The file each block of `Page::page_transitions` is written in, in
+    /// the blocks' order: as the loader was asked for it
+    /// (`styles/slide.gogo`), or `""` for the file compiled.
+    ///
+    /// Needed by the build: it writes one `enum PageTransition` a file
+    /// that writes blocks, in that file's module, so code names a block
+    /// the same way on every page that uses the file.
+    pub page_transition_files: Vec<String>,
     /// The nodes written in a `uses` file, each with that file's place
     /// in `uses` plus one, lowest node first (`file_of`).
     node_origins: Vec<(NodeId, u16)>,
@@ -1936,6 +1947,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
         page_transition_decls: Vec::new(),
+        page_transition_origins: Vec::new(),
         image_lines: Vec::new(),
         unplayed_pictures: Vec::new(),
         part_words_written: Vec::new(),
@@ -2064,7 +2076,8 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         let colors: ColorNames = c.color_names();
         c.written_names.set_colors(colors);
     }
-    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, named_parts: c.named_parts, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
+    let page_transition_files: Vec<String> = c.page_transition_origins.iter().map(|origin| c.uses_read.get((*origin as usize).wrapping_sub(1)).filter(|file| !is_own_file(file)).cloned().unwrap_or_default()).collect();
+    Compiled { page: c.page, diags: c.diags, keys: c.local_keys, images: c.local_images, uses: c.uses_read.into_iter().filter(|file| !is_own_file(file)).collect(), widgets, page_signals: c.page_signals, unplayed_pictures: c.unplayed_pictures, named_parts: c.named_parts, page_transition_files, node_origins: c.node_origins, word_lines: c.word_lines, written_names: c.written_names }
 }
 
 /// A number for what an `atlas` line says: its name, its words and the
@@ -5015,6 +5028,7 @@ impl Compiler<'_> {
         for decl in &decls {
             let outer: u16 = self.enter_origin(decl.origin);
             self.compile_page_transition(decl);
+            self.page_transition_origins.resize(self.page.page_transitions.len(), self.origin);
             self.origin = outer;
         }
         self.check_page_transition_words();
@@ -5027,13 +5041,14 @@ impl Compiler<'_> {
     /// is no slot. All four are written so a reader sees what the page
     /// does at each moment; one that moves nothing is `forward_exit { }`.
     fn compile_page_transition(&mut self, n: &AstNode) {
-        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `duration_each=` and `easing=` (+ its parameters)";
+        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `pivot_item=`, `every_other_item=`, `field_of_view=`, `duration_each=` and `easing=` (+ its parameters)";
         let name: String = n.name.clone().unwrap_or_default();
         let mut order: ItemOrder = ItemOrder::File;
         let mut stagger_by: f32 = 0.0;
         let mut stagger_max_total: Option<f32> = None;
         let mut item_pivot: ItemPivot = ItemPivot::Own;
         let mut is_every_other_item_mirrored: bool = false;
+        let mut field_of_view_deg: f32 = crate::draw::SWING_FOV_DEG;
         for p in &n.props {
             match p.key.as_str() {
                 "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
@@ -5057,6 +5072,10 @@ impl Compiler<'_> {
                 "every_other_item" => match p.value.as_ident() {
                     Some("mirrored") => is_every_other_item_mirrored = true,
                     _ => self.error_in(p.origin, "G4009", p.line, "`every_other_item=` takes `mirrored`: the second item, the fourth and so on play each slot as its mirror image left to right"),
+                },
+                "field_of_view" => match p.value.as_num() {
+                    Some(degrees) if (PageTransition::FIELD_OF_VIEW_DEG).contains(&degrees) => field_of_view_deg = degrees,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`field_of_view=` is how wide the camera sees a box that turns, in degrees, 1 to 170 — 57 with no word; a smaller number is a flatter turn"),
                 },
                 "duration_each" | "easing" => {}
                 other if EASING_PARAM_KEYS.contains(&other) => {}
@@ -5089,7 +5108,7 @@ impl Compiler<'_> {
         if !missing.is_empty() {
             self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` lacks {} — write all four slots; one that moves nothing is `{} {{ }}`", missing.iter().map(|word| format!("`{word}`")).collect::<Vec<String>>().join(", "), missing[0]));
         }
-        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
+        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, item_pivot, is_every_other_item_mirrored, field_of_view_deg, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
         self.page.page_transitions.push(transition);
     }
 

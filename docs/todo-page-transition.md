@@ -77,13 +77,14 @@ sub-line.
 | PT32 | Bug: with pages 1, 2, 3 open, the turn from 2 to 3 (and back) shows page 1 under them | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
 | PT33 | Bug: `continuum` in the tour: the pressed button and the next page's title do not meet | <span style='color:lightgreen'>DONE</span> 2026-12-27: three causes, the worst that the flying item never reached the screen |
 | PT34 | A page opened in a box plays the whole transition: the page under it exits, the new one waits, a shared item flies | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
-| PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:lightgreen'>DONE</span> 2026-12-27; not built: the sliders speed, stagger, depth, and replay (PT41) |
+| PT35 | The tour's "Transitions" page becomes a lab like `turnstile-demo.html`: a side bar, a stage, real pages | <span style='color:lightgreen'>DONE</span> 2026-12-27; the sliders and replay came with PT41 |
 | PT36 | PT13's build check: a `page_shared_as=` label on one page of a program only does not build | <span style='color:lightgreen'>DONE</span> 2026-12-27 |
-| PT37 | One effect picked for many pages needs a list of nine lines a page: each page's module has its own `PageTransition` enum | <span style='color:red'>TODO</span> explained with examples 2026-12-27; the user's word |
+| PT37 | One effect picked for many pages needs a list of nine lines a page: each page's module has its own `PageTransition` enum | <span style='color:lightgreen'>DONE</span> 2026-12-27: one enum for a file of blocks (`ui::turnstile::PageTransition`) |
 | PT38 | A box of pages does not cut what its turning pages draw past its sides | <span style='color:lightgreen'>DONE</span> 2026-12-27: `clip_contents=true` on the `ChildPage` line |
 | PT39 | A page that opens another copy of itself cannot carry a shared label: PT36's check refuses it | <span style='color:deepskyblue'>DECIDED</span> 2026-12-27 (the user): left until a program needs it |
 | PT40 | The item that flies is a little darker halfway: one box fades in as the other fades out | <span style='color:orange'>LATER</span> |
-| PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
+| PT41 | The lab has no sliders for speed, stagger and depth, and no replay | <span style='color:lightgreen'>DONE</span> 2026-12-27: sliders for speed, stagger and field of view, and "Replay" |
+| PT42 | Four effects of the demo are not in `turnstile.gogo`: `burst`, `revolve`, `blinds`, `louvers` | <span style='color:red'>TODO</span> in design (2026-12-27): PROPOSED, the user's word |
 
 ## Built so far (2026-12-27)
 
@@ -101,7 +102,8 @@ numbers and draw lists, and one reads pixels.
 | PT4, PT5 | bare steps move the page, `each page_item` the marked boxes on screen; a mark inside a mark does not build | `each_page_item_moves_the_marked_boxes_in_view`, `the_rows_of_a_repeat_are_items` |
 | PT6 | `on:uncover=` is refused with a line that names `back_enter`; TurboDot plays the slots | `on_uncover_names_the_slot_that_took_its_place`, `a_page_comes_and_goes_as_its_file_says` |
 | PT8 | `rotate.x`, `rotate.y`, `pivot_page=`, one camera for a page's items, a cut that turns with its item, `order=`, `stagger_max_total=`; `swing` in an anim is refused with a line that names `rotate.y` | `items_turn_about_the_pages_point_under_the_pages_camera`, `what_cuts_a_pages_item_turns_with_it` (GPU), `a_box_turned_about_the_horizontal_line_shrinks_at_its_far_side` (GPU), `swing_names_rotate_y_as_what_to_write` |
-| PT9 | `enum PageTransition` in each page module that sees a block | the examples build with it |
+| PT9, PT37 | `enum PageTransition` once for a file of blocks, in a module named as the file (`ui::turnstile`); a page's own blocks in the page's module; `Runtime::set_page_transition(&page, variant)` | `a_file_of_blocks_gets_one_enum_for_the_pages_that_use_it`, `code_picks_the_block_a_page_plays`, `a_block_the_page_does_not_see_stops_a_debug_build` |
+| PT41 | `MotionSetting::AtSpeed`, `field_of_view=` on a block's line, `PageTransitionTuning` (`host.nav.set_page_transition_tuning`), and the lab's three sliders and "Replay" | `at_speed_plays_the_slots_slower_and_other_anims_as_written`, `field_of_view_sets_the_camera_of_a_blocks_turns`, `a_tools_tuning_goes_on_top_of_the_blocks_numbers`; in the tour `the_speed_slider_plays_every_effect_slower`, `the_stagger_slider_starts_every_item_at_once`, `the_field_of_view_slider_moves_the_camera`, `replay_opens_the_page_on_top_again` |
 | PT13 | the flight: `page_shared_as=`, `each page_shared_item { fly }`, which box (code-named, pressed, flown last, the only one), the held item drawn above both pages, Back; the animation box (a Label's text, an Image's picture); `continuum` in the tour. PENDING - a label on one page of a program only still builds | `page_shared_item::` in `crates/gogo-ui/tests/page_shared_item.rs` (`the_animation_box_is_determined_by_what_the_node_draws`), `the_pressed_item_flies_to_the_next_pages_title` (`examples/tour`) |
 | PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
 | PT7 | nine effects in `examples/tour/ui/turnstile.gogo` (`turnstile`, `feather`, `continuum`, `ripple`, `swivel`, `tiles`, `zipper`, `domino`, `flap`), and the tour's "Transitions" page that shows them | `a_picked_transition_turns_both_pages` (`examples/tour`) |
@@ -1075,7 +1077,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     `a_label_on_one_page_of_a_program_does_not_build`. The concern is
     PT39.
 
-- <span style='color:red'>TODO</span> **PT37: one effect for many pages.** Found while
+- <span style='color:lightgreen'>DONE</span> **PT37: one effect for many pages.** Found while
   building the lab (PT35). `host.ui.set_page_transition` takes the
   `PageTransition` enum of the page's own module, because each file
   numbers the blocks it uses by itself. A program that picks one block
@@ -1103,6 +1105,28 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
     that does not use the file stops a debug build with a line that
     names the page and the block. A block written in the page's own
     file keeps the page's own enum.
+  - 2026-12-27 (the user): "Do c."
+  - SHIPPED (2026-12-27): (c).
+    - The build writes `enum PageTransition` once for each file that
+      writes blocks and is no page, in a module named as the file:
+      `ui/turnstile.gogo` is `ui::turnstile`, `styles/sliding_page.gogo`
+      is `ui::styles_sliding_page`. A page's own blocks stay in the
+      page's module. A file whose module name is a page's does not
+      build.
+    - A variant carries the block's name (`PageTransitionName::name`),
+      and `Runtime::set_page_transition(&page, variant)` finds the
+      block on the page by it. A debug build stops at a block the
+      page's file does not see; a release build keeps the block the
+      page had. `"feather"` as text is taken too, for a tool that reads
+      names while it runs.
+    - The tour's lab: one `block_of(effect)` for its twelve pages, the
+      macro is deleted.
+    Checks: `a_file_of_blocks_gets_one_enum_for_the_pages_that_use_it`,
+    `code_picks_the_block_a_page_plays`,
+    `a_block_the_page_does_not_see_stops_a_debug_build`.
+    Cost: the compile of a page that sees a block of a file it uses
+    keeps that file's name, three allocations more
+    (`compile_controls_page` 3207 to 3210 in `perf/expected_counts.txt`).
 - <span style='color:lightgreen'>DONE</span> **PT38: a box of pages does not cut its turning
   pages.** Found in the lab's pictures. A box that turns in 3D is drawn
   past the sides of its page. The window cuts a page that covers it; a
@@ -1148,7 +1172,7 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   pixels: Clara's green `96 169 23` reads `78 135 24`
   (`the_flying_picture_is_on_screen`). A fix would keep one of the two
   solid for the whole flight.
-- <span style='color:red'>TODO</span> **PT41: the lab's sliders and replay.** The demo has
+- <span style='color:lightgreen'>DONE</span> **PT41: the lab's sliders and replay.** The demo has
   sliders for speed, stagger and depth, and a replay button. None is
   built: a block's `duration=`, `stagger_by=` and the camera's distance
   are read from the file, and no call plays a page's transition again
@@ -1184,6 +1208,74 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
       plays. Each page of the stage says how to open it again. No new
       call of the engine. A Back cannot be played again: its page is
       freed.
+  - 2026-12-27 (the user): "Go with your suggestions", and "I want the
+    stagger and depth sliders, some folks will not see the gogo file".
+  - SHIPPED (2026-12-27):
+    - **Speed**: `MotionSetting::AtSpeed(0.5)`. A page's slots and the
+      flight of a shared item run on a clock of their own, every other
+      anim on another, each times its setting's speed
+      (`Runtime::tick`). A speed of zero or less is `Off`. It plays
+      whatever the OS asks.
+    - **Depth**: `field_of_view=` on the block's line, degrees from 1
+      to 170, 57 without it (`PageTransition::field_of_view_deg`,
+      G4009 outside).
+    - **The sliders' road**: a slider cannot write a file's number, so
+      the engine takes two numbers on top of every block's:
+      `PageTransitionTuning { stagger_scale, field_of_view_deg }`,
+      `host.nav.set_page_transition_tuning(…)`,
+      `Program::set_page_transition_tuning`. The scale stretches
+      `stagger_by=` and `stagger_max_total=`; the view takes the place
+      of each block's `field_of_view=`. For the whole program, as the
+      motion settings are. Claude's choice of road, not asked: the
+      other one was a call that rewrites a block's numbers on each
+      page.
+    - **The lab**: a bar on top of the stage with "Speed" (0.1 to 2),
+      "Stagger" (0 to 3) and "Field of view" (20 to 120 degrees), and
+      "Replay", which is disabled on the start page. The depth slider
+      is in degrees, the file's word, not in page widths as the demo's.
+    Checks: `at_speed_plays_the_slots_slower_and_other_anims_as_written`,
+    `field_of_view_sets_the_camera_of_a_blocks_turns`,
+    `a_tools_tuning_goes_on_top_of_the_blocks_numbers`, and in the tour
+    `the_speed_slider_plays_every_effect_slower`,
+    `the_stagger_slider_starts_every_item_at_once`,
+    `the_field_of_view_slider_moves_the_camera`,
+    `replay_opens_the_page_on_top_again`; each red with its line
+    broken. Looked at as pictures (`target/pictures/lab_tuned_*.png`,
+    `lab_replay_*.png`), not in a window.
+- <span style='color:red'>TODO</span> **PT42: four effects of the demo are not built.**
+  The demo has thirteen effects, `turnstile.gogo` nine. PT7 planned
+  `blinds` and `louvers` after PT12 and left `burst` and `revolve` out.
+  USER SEES: no `burst`, `revolve`, `blinds` or `louvers` in the lab's
+  list.
+  - 2026-12-27 (the user): "Also did you implement all turnstile
+    options from the html? I don't see the burst".
+  - What each needs that the language lacks, PROPOSED (Claude), not
+    ruled on:
+    - PT42.1 `translate.z`: a box moves toward the person (a positive
+      number, in epx) or away, under the page's camera: nearer is
+      larger and further from the camera's middle. `burst` blows its
+      items 300 toward the person; `revolve` pulls both pages back
+      halfway. New in the draw list (`TurnPush` gets a depth) and in
+      the renderer.
+    - PT42.2 for `burst`, a direction away from the press: each item
+      moves along the line from where the person pressed to its own
+      middle, and tips away from the press. PROPOSED words, beside
+      `order=from_tap`: `translate.from_tap to=150` and
+      `rotate.from_tap to=20`. With no press: from the page's middle.
+    - PT42.3 for `revolve`, a hinge behind the page: the two pages are
+      faces of a cube, which turns about its middle, half a page's
+      width behind the screen. PROPOSED: a third number of
+      `pivot_page=`, `pivot_page=0.5x0.5x0.5`, in page widths behind
+      the page. Both pages move at once, which the slots do today
+      without `wait_for_completion=true`.
+    - PT42.4 a box that darkens as it turns away (the demo's `b`), in
+      `revolve` and in most of the nine built effects, which leave it
+      out today. PROPOSED: `brightness from=1, to=0.3` as a step. One
+      piece of work with PT40.
+    - `blinds` and `louvers` cut a page into strips: PT12, LATER by
+      the user's word ("plan the texture way").
+    Claude's pick of order: PT42.1 and PT42.2 first (`burst`), then
+    PT42.3 (`revolve`), PT42.4 with PT40, the strips last.
 
 ## From the demo
 

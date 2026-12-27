@@ -12,11 +12,14 @@ What changed in Storvald for the people who use it, newest first.
   `rotate.y` and `rotate.x` turn a box in 3D, in a slot and in any anim, and `pivot_page=0x0.5`
   hinges a page's items on its left edge, as a Windows Phone page turns. `pivot_item=0.5x1` hinges
   each item on its own bottom edge, and `every_other_item=mirrored` plays the mirror image, left to
-  right, for every second item. Nine such transitions are written out in
+  right, for every second item. `field_of_view=90` is how wide the camera sees the boxes that
+  turn: a wide one turns deep. Nine such transitions are written out in
   `examples/tour/ui/turnstile.gogo` to copy: `turnstile`, `feather`, `continuum`, `ripple`, `swivel`,
   `tiles`, `zipper`, `domino`, `flap`. The tour's "Transitions" page is a lab for them: a bar picks
   the effect, and the pages of a small phone (tiles, people, messages, photos, settings, a long
-  list) open by it in a box beside the bar. A page opened in a box (`open_pages_inside=true`)
+  list) open by it in a box beside the bar. Three sliders play every effect faster or slower,
+  with its items further apart, and under a wider or narrower camera, and "Replay" plays the last
+  open again. A page opened in a box (`open_pages_inside=true`)
   plays the whole transition, as one that covers the window does, and `clip_contents=true` on
   the `ChildPage` line cuts its pages at the box's sides while they turn. In Storvald's
   editor Ctrl+click on `slide` of `page_transition=slide` goes to the block, and the blocks' names
@@ -40,7 +43,14 @@ What changed in Storvald for the people who use it, newest first.
   the person asked Windows or Android for less motion). With page transitions off nothing moves:
   a slot plays its `opacity` lines alone, all items at once, and a transition that writes none
   has its page there at once. With the other anims off an anim shows its end at once. Both start
-  as `On`. The cookbook's "How do I let a person turn motion off?" has the lines.
+  as `On`. `MotionSetting::AtSpeed(0.5)` plays that kind of motion at half the speed its file
+  writes. The cookbook's "How do I let a person turn motion off?" has the lines.
+- **Code picks the block a page plays.**
+  `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)`: the build writes
+  `enum PageTransition` once for a file of blocks, in a module named as the file, so the same
+  variant names the block on every page that uses the file.
+  `host.nav.set_page_transition_tuning(…)` is for a tool's sliders: it stretches every block's
+  stagger and sets every block's `field_of_view=`.
 - **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
   animation in the SVG of the `Image` named `spark`: `@keyframes` that move
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.

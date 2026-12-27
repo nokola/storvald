@@ -546,3 +546,170 @@ fn a_bare_step_turns_the_whole_page() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(near(found[0].0, 15.0) && found[0].2 == (Epx(50.0), Epx(25.0)) && !found[0].4, "the box's own camera, and its clips stay straight: {found:?}");
 }
+
+/// A turn of 40 degrees under a camera `field_of_view` degrees wide, for
+/// the camera's distance in the draw list.
+fn page_turned_under(field_of_view: &str) -> Fx {
+    let mut fx = Fx::new(&format!(
+        "page_transition turnstile pivot_page=0x0.5{field_of_view} {{
+            forward_enter {{ rotate.y from=80, to=0, duration=0.2, easing=linear }}
+            forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }}
+        }}
+        View v page_transition=turnstile {{ Panel a width=100, height=50 }}"
+    ));
+    fx.frame();
+    fx
+}
+
+/// `field_of_view=` on a block's line is how wide the camera sees the
+/// boxes the block turns: 90 degrees puts it half the page's height
+/// away, and no word leaves the 57 degrees of Windows Phone. A number
+/// outside 1 to 170 is refused.
+///
+/// Red when the word does not reach the turn that is drawn.
+#[test]
+fn field_of_view_sets_the_camera_of_a_blocks_turns() {
+    for (written, degrees) in [("", 57.0), (", field_of_view=90", 90.0), (", field_of_view=20", 20.0)] {
+        let mut fx = page_turned_under(written);
+        fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+        fx.tick(0.1);
+        let found = turns(&fx.draws);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!((found[0].3 - gogo_ui::draw::focal_for(Epx(800.0), degrees)).abs() < Epx(1e-3), "`{written}`: {:?}", found[0].3);
+    }
+    assert!((gogo_ui::draw::focal_for(Epx(800.0), 90.0) - Epx(400.0)).abs() < Epx(1e-3));
+    for wrong in ["0.5", "171", "wide"] {
+        let said: String = messages(&format!("page_transition t field_of_view={wrong} {{ forward_enter {{ }}\n forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\nView v {{ }}"));
+        assert!(said.contains("G4009: `field_of_view=` is how wide the camera sees a box that turns, in degrees, 1 to 170"), "{wrong}: {said}");
+    }
+}
+
+/// What a tool turns on top of the blocks' numbers
+/// (`Runtime::set_page_transition_tuning`): its field of view takes the
+/// place of the block's, and its stagger scale stretches both the time
+/// between two items and the latest start of the last one.
+///
+/// Red when a number of the tuning does not reach the slot that plays.
+#[test]
+fn a_tools_tuning_goes_on_top_of_the_blocks_numbers() {
+    use gogo_ui::PageTransitionTuning;
+    let mut fx = page_turned_under(", field_of_view=90");
+    fx.rt.set_page_transition_tuning(PageTransitionTuning { field_of_view_deg: Some(30.0), ..PageTransitionTuning::default() });
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    assert!((turns(&fx.draws)[0].3 - gogo_ui::draw::focal_for(Epx(800.0), 30.0)).abs() < Epx(1e-3));
+
+    // Five items, 0.1 s apart as written, the last no later than 0.2 s:
+    // 0.05 s apart. Twice as far: 0.1 s apart, the last at 0.4 s.
+    let boxes: String = (0..5).map(|i| format!("Panel p{i} page_item=true, width=50, height=20, margin_top={}\n", i * 30)).collect();
+    let src: String = format!(
+        "page_transition items order=top_down, stagger_by=0.1, stagger_max_total=0.2 {{
+            forward_enter {{ each page_item {{ translate.x from=100, to=0, duration=0.2 }} }}
+            forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }}
+        }}
+        View v page_transition=items {{ Layers l width=fill, height=fill {{ {boxes} }} }}"
+    );
+    let mut fx = Fx::new(&src);
+    fx.frame();
+    fx.rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, ..PageTransitionTuning::default() });
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.2);
+    let (second, last): (f32, f32) = (fx.x(fx.node("p1")), fx.x(fx.node("p4")));
+    assert!(near(second, 50.0) && near(last, 100.0), "the second started at 0.1 s, the last has not: {second} {last}");
+    fx.tick(0.3);
+    let last: f32 = fx.x(fx.node("p4"));
+    assert!(near(last, 50.0), "the last started at 0.4 s: {last}");
+
+    // No stagger: every item starts with the slot.
+    let mut fx = Fx::new(&src);
+    fx.frame();
+    fx.rt.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 0.0, ..PageTransitionTuning::default() });
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    let (first, last): (f32, f32) = (fx.x(fx.node("p0")), fx.x(fx.node("p4")));
+    assert!(near(first, 50.0) && near(last, 50.0), "{first} {last}");
+}
+
+/// `MotionSetting::AtSpeed` plays a page's slots faster or slower than
+/// written, and leaves other anims as they are: at half the speed a slot
+/// is as far after 0.3 s as it is after 0.15 s as written. A speed of
+/// zero plays no page transition, as `Off`.
+///
+/// Red when the speed does not reach a slot's clock, or reaches the clock
+/// of an anim that is no page transition.
+#[test]
+fn at_speed_plays_the_slots_slower_and_other_anims_as_written() {
+    use gogo_ui::{MotionSetting, MotionSettings, OsMotion};
+    let src: String = format!("{SLIDE}anim nudge {{ p.translate.x from=0, to=100, duration=0.2, easing=linear }}\nView v page_transition=slide {{ Panel p width=10, height=10 }}");
+    let mut as_written = Fx::new(&src);
+    let mut at_half = Fx::new(&src);
+    at_half.rt.set_motion(&at_half.page, MotionSettings { page_transitions: MotionSetting::AtSpeed(0.5), other_anims: MotionSetting::On }, OsMotion::Full);
+    let (v, p) = (as_written.node("v"), as_written.node("p"));
+    let nudge = as_written.page.intern_lookup("nudge");
+    for fx in [&mut as_written, &mut at_half] {
+        fx.frame();
+        assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+        fx.rt.play_id(&fx.page, nudge, gogo_ui::Finish::Nothing);
+    }
+    as_written.tick(0.15);
+    at_half.tick(0.1);
+    assert!(near(at_half.x(p), 50.0), "the anim plays as written: {}", at_half.x(p));
+    at_half.tick(0.2);
+    assert!(near(as_written.x(v), at_half.x(v)) && as_written.x(v) > 0.0, "{} as written after 0.15 s, {} at half the speed after 0.3 s", as_written.x(v), at_half.x(v));
+    assert!(at_half.rt.is_page_slot_playing(&at_half.page, PageSlot::ForwardEnter));
+    at_half.tick(0.31);
+    assert!(!at_half.rt.is_page_slot_playing(&at_half.page, PageSlot::ForwardEnter) && at_half.x(v) == 0.0);
+
+    let mut stopped = Fx::new(&src);
+    stopped.rt.set_motion(&stopped.page, MotionSettings { page_transitions: MotionSetting::AtSpeed(0.0), other_anims: MotionSetting::On }, OsMotion::Full);
+    assert!(!stopped.rt.plays_page_transitions() && at_half.rt.plays_page_transitions());
+}
+
+/// Code picks the block a page plays by the block's name: the variant of
+/// the file's `enum PageTransition`, or the name as text.
+#[test]
+fn code_picks_the_block_a_page_plays() {
+    let mut fx = Fx::new(&format!("{SLIDE}{ITEMS}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    assert_eq!(fx.page.str(fx.rt.page_transition(&fx.page).expect("the root names one").name), "slide");
+    fx.rt.set_page_transition(&fx.page, "items");
+    assert_eq!(fx.page.str(fx.rt.page_transition(&fx.page).expect("code picked one").name), "items");
+}
+
+/// A debug build stops at a block the page's file does not see: the
+/// file lacks the `uses` line for the file that writes it.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "page `v` does not see `page_transition feather`: its file needs a `uses` line for the file that writes the block")]
+fn a_block_the_page_does_not_see_stops_a_debug_build() {
+    let mut fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    fx.rt.set_page_transition(&fx.page, "feather");
+}
+
+/// The build writes the blocks of a file many pages use once, as the
+/// file's own module with `enum PageTransition`: code names a block the
+/// same way on every page. A page's own blocks stay in the page's
+/// module.
+///
+/// Red when each page gets an enum of its own for the blocks it uses:
+/// code would need one name for the same block on each page.
+#[test]
+fn a_file_of_blocks_gets_one_enum_for_the_pages_that_use_it() {
+    let dir = std::env::temp_dir().join(format!("gogo_page_transition_build_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ui = dir.join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    let out = dir.join("pages.rs");
+    let block = |name: &str| format!("page_transition {name} {{\n    forward_enter {{ opacity from=0, to=1, duration=0.2 }}\n    forward_exit {{ }}\n    back_exit {{ }}\n    back_enter {{ }}\n}}\n");
+    std::fs::write(ui.join("effects.gogo"), format!("{}{}", block("slide"), block("turn_in"))).unwrap();
+    std::fs::write(ui.join("people.gogo"), format!("uses \"effects.gogo\"\n{}View people page_transition=slide {{\n    Panel photo width=40, height=40\n}}\n", block("own_way"))).unwrap();
+    std::fs::write(ui.join("person.gogo"), "uses \"effects.gogo\"\nView person page_transition=turn_in {\n    Panel photo width=200, height=200\n}\n").unwrap();
+    let built = gogo_ui::build_pages(&ui, &out, gogo_ui::BuildOptions::new(&dir));
+    let source: String = std::fs::read_to_string(&out).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    built.expect("the three files build");
+    let enums: Vec<&str> = source.split("pub enum PageTransition {").skip(1).map(|after| after.split('}').next().unwrap_or("").trim()).collect();
+    assert_eq!(enums.len(), 2, "one for the page's own block, one for the file's: {enums:?}");
+    assert!(enums.contains(&"OwnWay,") && enums.iter().any(|variants| variants.split_whitespace().collect::<Vec<&str>>() == ["Slide,", "TurnIn,"]), "{enums:?}");
+    let file_module: &str = source.split("pub mod effects {").nth(1).expect("the file's module");
+    assert!(file_module.contains("PageTransition::TurnIn => \"turn_in\""), "a variant gives the block's name as the file writes it");
+}

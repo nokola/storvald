@@ -394,7 +394,14 @@ pub const SWING_FOV_DEG: f32 = 57.0;
 /// The camera distance (epx) for a box `height` epx tall (`TurnPush`'s
 /// `focal`).
 pub fn swing_focal(height: Epx) -> Epx {
-    height.max(Epx(1.0)) / 2.0 / (SWING_FOV_DEG / 2.0).to_radians().tan()
+    focal_for(height, SWING_FOV_DEG)
+}
+
+/// The camera distance (epx) at which a box `height` epx tall fills a
+/// view `field_of_view_deg` degrees wide: a `page_transition`'s
+/// `field_of_view=`.
+pub fn focal_for(height: Epx, field_of_view_deg: f32) -> Epx {
+    height.max(Epx(1.0)) / 2.0 / (field_of_view_deg / 2.0).to_radians().tan()
 }
 
 /// The camera distance for a node that an anim turns by itself
@@ -443,7 +450,9 @@ fn turn_of(res: &Resolved, rects: &[RectEpx], id: NodeId, motion: &crate::anim::
                 ItemPivot::OfPage(x, y) => PointEpx { x: page_rect.x + page_rect.w * across(x), y: page_rect.y + page_rect.h * y },
                 ItemPivot::OfItem(x, y) => PointEpx { x: rect.x + rect.w * across(x), y: rect.y + rect.h * y },
             };
-            (hinge, page_rect.center(), swing_focal(page_rect.h))
+            // A look made before any slot played has no number yet.
+            let field_of_view_deg: f32 = if res.page_field_of_view_deg > 0.0 { res.page_field_of_view_deg } else { SWING_FOV_DEG };
+            (hinge, page_rect.center(), focal_for(page_rect.h, field_of_view_deg))
         }
         None => (own_hinge, center, own_turn_focal(rect)),
     };

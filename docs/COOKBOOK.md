@@ -1912,12 +1912,26 @@ View peoplePage page_transition=feather, background=#17181C {
   items turn as one page does.
 - A row half under a list's edge stays cut along that edge while it
   turns.
+- `field_of_view=90` on the block's line is how wide the camera sees
+  the boxes the block turns, in degrees from 1 to 170: a wide one turns
+  deep, a narrow one almost flat. 57 with no word, as on Windows Phone.
 - Code picks another block of the page:
-  `host.ui.set_page_transition(people_page::PageTransition::Tiles)` in
+  `host.ui.set_page_transition(ui::turnstile::PageTransition::Tiles)` in
   the page's `loaded` for how it comes in, and on the page that opens
-  another before `host.nav.go(…)` for how that page goes. The pages of
-  the tour's "Transitions" page do both
-  (`examples/tour/src/transitions.rs`).
+  another before `host.nav.go(…)` for how that page goes. The build
+  writes `enum PageTransition` once for a file of blocks, in a module
+  named as the file (`ui/turnstile.gogo` is `ui::turnstile`): the same
+  variant names the block on every page that uses the file. The blocks
+  a page's own file writes are in the page's module
+  (`people_page::PageTransition`). The pages of the tour's
+  "Transitions" page do both (`examples/tour/src/transitions.rs`).
+- A tool with sliders turns two numbers of every block at once, on top
+  of what the files write:
+  `host.nav.set_page_transition_tuning(PageTransitionTuning { stagger_scale: 2.0, field_of_view_deg: Some(90.0) })`.
+  `stagger_scale` stretches `stagger_by=` and `stagger_max_total=`, and
+  `field_of_view_deg` takes the place of each block's `field_of_view=`.
+  The tour's "Transitions" page has a slider for each. A program's own
+  look belongs in its file.
 - A page that opens in a box (`open_pages_inside=true`) comes and goes
   the same way: the page under it in the box plays its `forward_exit`,
   and the new one waits for it where that slot says
@@ -2015,7 +2029,8 @@ View peoplePage page_transition=people {
 Some people get sick from motion on a screen. The program has two
 settings, one for page transitions and one for every other anim. Your
 Settings page writes them. The tour's "Transitions" page has a switch
-that turns page transitions off and on:
+that turns page transitions off and on, at the speed its "Speed"
+slider says:
 
 ```rust
 // For the whole program: while off no page moves as it
@@ -2023,15 +2038,20 @@ that turns page transitions off and on:
 // writes `opacity`. Other anims are left as they are.
 Handler::Motion(is_played) => {
     let was: MotionSettings = host.nav.motion_settings();
-    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::On } else { MotionSetting::Off }, ..was });
+    let speed: f32 = host.app.lab.speed;
+    host.nav.set_motion_settings(MotionSettings { page_transitions: if is_played { MotionSetting::AtSpeed(speed) } else { MotionSetting::Off }, ..was });
 ```
 
-- Each setting is `On`, `Off` or `OsPreferred`. `OsPreferred` plays
-  unless the person asked their device for less motion (Windows'
-  "Animation effects", Android's "Remove animations"). Both start as
-  `On`: a program that wants to follow the device says so at start,
-  `program.set_motion_settings(…)`. macOS, Linux and iOS are not read
-  yet: there `OsPreferred` plays.
+- Each setting is `On`, `Off`, `OsPreferred` or `AtSpeed(…)`.
+  `OsPreferred` plays unless the person asked their device for less
+  motion (Windows' "Animation effects", Android's "Remove animations").
+  Both start as `On`: a program that wants to follow the device says so
+  at start, `program.set_motion_settings(…)`. macOS, Linux and iOS are
+  not read yet: there `OsPreferred` plays.
+- `AtSpeed(0.5)` plays at half the speed its file writes, so in twice
+  the time, and `AtSpeed(2.0)` in half the time: for a look at a motion
+  while you tune it, or a "faster animations" setting. It plays whatever
+  the device says, and a speed of 0 is `Off`.
 - **Page transitions off**: a slot plays its `opacity` lines and
   nothing else. Each line keeps its `duration=` and `easing=` and
   starts with the slot, for every item at once, whatever `offset=` and

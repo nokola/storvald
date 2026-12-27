@@ -74,14 +74,15 @@ impl PageUi {
 
     /// Picks the `page_transition` block the page comes and goes by from
     /// now on, in place of the one its file names:
-    /// `page_module::PageTransition::Feather`.
+    /// `ui::turnstile::PageTransition::Feather` for a block that
+    /// `turnstile.gogo` writes, on every page whose file uses that file.
     ///
     /// Needed by code that knows more than the file: a page that opens
     /// one way from a list and another way from a notification. Call it
     /// in `loaded` for how the page comes in, and before `nav.go` on the
     /// page that opens another for how that page goes.
     pub fn set_page_transition<T: gogo_ui::PageTransitionName>(&mut self, transition: T) {
-        self.runtime.set_page_transition(transition);
+        self.runtime.set_page_transition(&self.page, transition);
     }
 
     /// Names `node` as the page's shared item: of the boxes that carry

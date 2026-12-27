@@ -2668,6 +2668,9 @@ pub(crate) enum Request<A> {
     ThemeVariant(String),
     /// Which motion the program plays (`Nav::set_motion_settings`).
     MotionSettings(MotionSettings),
+    /// What a tool turns on top of the blocks' numbers
+    /// (`Nav::set_page_transition_tuning`).
+    PageTransitionTuning(crate::PageTransitionTuning),
 }
 
 /// Opens another page, asks for back.
@@ -2697,6 +2700,9 @@ pub struct Nav<A = ()> {
     pub(crate) theme_variant: String,
     /// Which motion the program plays (`Program::set_motion_settings`).
     pub(crate) motion_settings: MotionSettings,
+    /// What a tool turns on top of the `page_transition` blocks' numbers
+    /// (`Program::set_page_transition_tuning`).
+    pub(crate) page_transition_tuning: crate::PageTransitionTuning,
 }
 
 impl<A: 'static> Nav<A> {
@@ -2708,7 +2714,7 @@ impl<A: 'static> Nav<A> {
     }
 
     pub(crate) fn new() -> Nav<A> {
-        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default() }
+        Nav { requests: Vec::new(), is_page_cache_enabled: true, caller: None, next_off_screen_page: 0, did_page_call_another: false, is_keyboard_taken: false, has_signals_to_hear: false, theme_variant: String::new(), motion_settings: MotionSettings::default(), page_transition_tuning: crate::PageTransitionTuning::default() }
     }
 
     /// Opens `page` over page on screen. Back returns to page that asked.
@@ -3007,6 +3013,26 @@ impl<A: 'static> Nav<A> {
         self.motion_settings
     }
 
+    /// Turns two numbers of every `page_transition` block the program
+    /// plays, on top of what the blocks write, as
+    /// `Program::set_page_transition_tuning` does, once the running
+    /// function returns: how far apart the items start, and how wide the
+    /// camera sees a box that turns. The next slot played shows it.
+    ///
+    /// Needed by a lab's sliders: a person who does not read the file
+    /// tries a wider stagger or a flatter turn. A program's own look
+    /// belongs in its file (`stagger_by=`, `field_of_view=`).
+    pub fn set_page_transition_tuning(&mut self, tuning: crate::PageTransitionTuning) {
+        self.requests.push(Request::PageTransitionTuning(tuning));
+    }
+
+    /// The tuning carried out last (`set_page_transition_tuning`): one as
+    /// written and the blocks' own view until the program says
+    /// otherwise.
+    pub fn page_transition_tuning(&self) -> crate::PageTransitionTuning {
+        self.page_transition_tuning
+    }
+
     /// Theme variant every page shows, `""` for the files' defaults: the
     /// last one carried out, not one asked for in the running function.
     ///
@@ -3068,7 +3094,7 @@ mod tests {
         use crate::same_layout::assert_same_layout;
         assert_same_layout!(Host<A>, Host<'static, A>, { app, ui, nav, fonts, platform, sound, files, updates, assets, device, language, others });
         assert_same_layout!(OtherLivePages<A>, OtherLivePages<'static, A>, { objects, before, after, split_at, own, parent_of, is_asleep, is_passed, back_stack, signals_to_hear, backdrop, backdrop_hearer });
-        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings });
+        assert_same_layout!(Nav<A>, Nav<A>, { requests, is_page_cache_enabled, caller, next_off_screen_page, did_page_call_another, is_keyboard_taken, has_signals_to_hear, theme_variant, motion_settings, page_transition_tuning });
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
