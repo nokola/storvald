@@ -887,9 +887,9 @@ impl PageFit {
 
 /// Where a page is drawn this frame against where it is laid out:
 /// moved by the offset, in epx, and faded to `alpha`. A host's own
-/// slide sets it. A program sets it from the anim on page's root
-/// (`on:show`, `on:hide`, `on:uncover`), and for a child page in a
-/// node that an anim moves.
+/// slide sets it. A program sets it from what the page's
+/// `page_transition` does to the whole page, and for a child page in
+/// a node that an anim moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PagePose {
     pub offset_x: Epx,

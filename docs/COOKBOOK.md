@@ -1705,43 +1705,37 @@ Button backButton     text="Back",     on:activate=go(base)
 
 ## How do I slide a page in and out?
 
-A page says in its own file how it comes and goes, with three hooks on
-its root:
+A page says in its own file how it comes and goes, with a
+`page_transition` block and its name on the page's root. The block has
+four slots, one for each way a page moves:
 
-- `on:show` plays as the page opens.
-- `on:hide` plays as the page leaves.
-- `on:uncover` plays when the page that covered this one leaves.
+- `forward_enter`: the page opens.
+- `forward_exit`: another page opens over it.
+- `back_exit`: Back takes the page away.
+- `back_enter`: the page over it left, and it shows again.
 
-A root with none of them is in place at once and gone at once. TurboDot
-plays the hooks when a page opens and when Back takes it away; a host
-of your own plays them with `Runtime::play_hook` and
-`Runtime::play_uncovers`.
-
-Write the slide once, as a style that holds the three hooks, and put
-the style's name on the page's root:
+Each page plays the slots of its own block. When B opens over A, A
+plays its `forward_exit` and B its `forward_enter`. At Back, B plays
+its `back_exit` and A its `back_enter`.
 
 ```gogo
-style SlidingPage on:show=play(pageIn), on:hide=play(pageOut), on:uncover=play(pageBack)
+style SlidingPage page_transition=slide
 
-// In from the right, slowing down. Solid a little before it is in place.
-anim pageIn {
-    each .SlidingPage {
+page_transition slide {
+    // In from the right, slowing down. Solid a little before it is in place.
+    forward_enter {
         translate.x from=60, to=0, duration=0.3, easing=cubic_out
         and opacity from=0, to=1, duration=0.24
     }
-}
-
-// Out to the right, speeding up.
-anim pageOut {
-    each .SlidingPage {
+    // Stays as it is under a page that opens over it.
+    forward_exit { }
+    // Out to the right, speeding up.
+    back_exit {
         translate.x to=60, duration=0.2, easing=cubic_in
         and opacity to=0, duration=0.2
     }
-}
-
-// Back in from the left, half as far.
-anim pageBack {
-    each .SlidingPage {
+    // Back in from the left, half as far.
+    back_enter {
         translate.x from=-30, to=0, duration=0.2, easing=cubic_out
         and opacity from=0, to=1, duration=0.16
     }
@@ -1752,22 +1746,35 @@ View settingsPage .SlidingPage background=#17181C {
 }
 ```
 
-- In a program the style and the three anims sit in a file of their own
+- All four slots are written. One that does nothing is empty:
+  `forward_exit { }`.
+- A step in a slot names no node: `translate.x`, not
+  `settingsPage.translate.x`. It moves the whole page.
+- In a program the style and the block sit in a file of their own
   (`sliding_page.gogo`). A page that slides says
-  `uses "sliding_page.gogo"` and puts `.SlidingPage` on its root: two
-  lines, and every page slides the same way.
-- A page that says `uses "sliding_page.gogo"` and has `.SlidingPage`
-  on no node does not build: the three anims move the nodes named
-  `.SlidingPage`, and the build refuses an anim that would move
-  nothing (G0060). So a page cannot end up with half a slide.
+  `uses "sliding_page.gogo"` and puts `.SlidingPage` on its root.
+- A page with no `page_transition=` is in place at once and gone at
+  once, and the page under it does not move for it.
+- `wait_for_completion=true` on `forward_exit` or `back_exit` holds the
+  other page back until this one is gone:
+  `back_exit wait_for_completion=true { … }`. Without it both pages move
+  at the same time.
+- A page that takes another's place (`Nav::replace`) opens as any page
+  does. The page it replaces plays its `forward_exit` and stays under
+  the new page until that one is in place.
+- When the person goes on while a transition plays, the pages jump to
+  where that transition ends, and the next one starts.
+- A program's first page plays its `forward_enter` when the program
+  starts. To have it in place at once and still come back from the
+  left, give it a block of its own with three empty slots and a
+  `back_enter`.
+- TurboDot plays the slots. A host of your own plays one with
+  `Runtime::play_page_slot`.
 - `translate` and `opacity` move the picture only. The page is laid out
   once, however long the slide is. TurboDot goes one step further for
   a page's root: it moves and fades the page's finished picture, so no
   node is drawn again on any frame of the slide. A touch during the
   slide lands where the page is laid out.
-- A program's first page comes in over nothing. Give it `on:uncover`
-  alone, with an anim that names its root:
-  `homePage.translate.x from=-30, to=0, duration=0.2`.
 - What the host draws in the page with its own code (a GPU picture, a
   child page) moves and fades with the page.
 - On TurboDot the page under hears each step in its code: `covered` as
@@ -1785,6 +1792,53 @@ View settingsPage .SlidingPage background=#17181C {
   takes no touch there does not. A page that comes back, cached or
   uncovered, has no caret, so a phone's keyboard stays down until the
   user taps a field.
+
+---
+
+## How do I bring a page's boxes in one after another?
+
+Mark each box that moves by itself with `page_item=true`, and move them
+with `each page_item` in a slot of the page's `page_transition`:
+
+```gogo
+page_transition rows order=top_down, stagger_by=0.04, stagger_max_total=0.3 {
+    forward_enter {
+        each page_item {
+            translate.y from=24, to=0, duration=0.3, easing=cubic_out
+            and opacity from=0, to=1, duration=0.2
+        }
+    }
+    forward_exit { }
+    back_exit {
+        opacity to=0, duration=0.15
+    }
+    back_enter { }
+}
+
+View listPage page_transition=rows, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="Notes"
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+- Only the items on screen take part, so a long list costs what the
+  screen shows. A row of a `repeat` is an item when its box says
+  `page_item=true`.
+- A page with no `page_item` is one item: its `View`.
+- `order=` says which item starts first: `file` (as written),
+  `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap` (the
+  nearest to where the person pressed; `top_down` after a key),
+  `random`.
+- `stagger_by=` is how many seconds each item starts after the one
+  before it. `stagger_max_total=` caps the wait of the last one: 40
+  rows at 0.04 would take 1.6 seconds, and with
+  `stagger_max_total=0.3` the gap shrinks so that the last row starts
+  at 0.3.
+- A slot takes bare steps for the whole page and one `each page_item`,
+  in any order. A `page_item` inside another does not build.
 
 ---
 
@@ -3752,7 +3806,7 @@ What TurboDot does with that line:
   fades it: a root that slides in moves only itself.
 - The page is drawn straight on the backdrop. Pages under it on the back
   stack are not drawn from its first frame, and the page under it comes
-  back (its `on:uncover`) when it leaves. So a menu can open a page on
+  back (its `back_enter`) when it leaves. So a menu can open a page on
   the backdrop: the menu is hidden, the backdrop shows, and Back returns
   to the menu.
 - While no drawn page says `backdrop`, the backdrop page is not drawn.

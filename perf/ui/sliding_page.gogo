@@ -1,23 +1,22 @@
 // How a page of the measured program comes and goes: in from the right,
 // out to the right, back in from the left when a page over it leaves.
-style SlidingPage on:show=play(pageIn), on:hide=play(pageOut), on:uncover=play(pageBack)
+style SlidingPage page_transition=slide
 
-anim pageIn {
-    each .SlidingPage {
+page_transition slide {
+    // In from the right, slowing down. Solid a little before it is in place.
+    forward_enter {
         translate.x from=60, to=0, duration=0.3, easing=cubic_out
         and opacity from=0, to=1, duration=0.24
     }
-}
-
-anim pageOut {
-    each .SlidingPage {
+    // Stays as it is under a page that opens over it.
+    forward_exit { }
+    // Out to the right, speeding up.
+    back_exit {
         translate.x to=60, duration=0.2, easing=cubic_in
         and opacity to=0, duration=0.2
     }
-}
-
-anim pageBack {
-    each .SlidingPage {
+    // Back in from the left, half as far.
+    back_enter {
         translate.x from=-30, to=0, duration=0.2, easing=cubic_out
         and opacity from=0, to=1, duration=0.16
     }

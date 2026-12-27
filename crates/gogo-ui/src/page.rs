@@ -1315,6 +1315,16 @@ pub enum PropKey {
     Release,
     TouchTarget,
     TapPulse,
+    /// `page_transition=<name>` on a page's root: the `page_transition`
+    /// block the page plays as it comes onto the screen and leaves it.
+    /// Named apart from the `PageTransition` a page holds.
+    PageTransitionProp,
+    /// `page_item=true`: the box is one of the pieces of its page that a
+    /// `page_transition` moves one by one (`each page_item`).
+    PageItem,
+    /// `page_shared_as=<label>`: the box flies to the box of the next
+    /// page that goes by the same label (`each page_shared_item`).
+    PageSharedAs,
     /// `autorepeat_after_sec=` on a Button: seconds from the finger's
     /// landing to the first `autorepeat` event.
     AutorepeatAfterSec,
@@ -1599,6 +1609,9 @@ pub const WORDS: &[(&str, PropKey)] = &[
     ("release", PropKey::Release),
     ("touch_target", PropKey::TouchTarget),
     ("tap_pulse", PropKey::TapPulse),
+    ("page_transition", PropKey::PageTransitionProp),
+    ("page_item", PropKey::PageItem),
+    ("page_shared_as", PropKey::PageSharedAs),
     ("autorepeat_after_sec", PropKey::AutorepeatAfterSec),
     ("autorepeat_per_sec", PropKey::AutorepeatPerSec),
     ("autorepeat_speed_up_sec", PropKey::AutorepeatSpeedUpSec),
@@ -1709,7 +1722,7 @@ impl PropKey {
     /// Keys that are true or false: `overlay=maybe` is refused (G0078)
     /// where it would read as "not an overlay" with a clean build.
     pub fn is_bool(self) -> bool {
-        matches!(self, PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
+        matches!(self, PropKey::PageItem | PropKey::Overlay | PropKey::Interactive | PropKey::Wrap | PropKey::ClipContents | PropKey::Disabled | PropKey::SelectedProp | PropKey::FullRow | PropKey::ToggleMode | PropKey::CaptureMouse | PropKey::Bold | PropKey::Italic | PropKey::Underline | PropKey::LeafProp | PropKey::LineNumbers | PropKey::Editable | PropKey::ScrollPastEnd | PropKey::OpenPagesInside | PropKey::Multiline | PropKey::CommitOnEnter)
     }
 
     /// The words a word key takes, when the set is closed (`halign=`,
@@ -1957,6 +1970,9 @@ const BOX: &[PropKey] = &[
     PropKey::TouchMarginRight,
     PropKey::TouchMarginBottom,
     PropKey::Zoom,
+    PropKey::PageTransitionProp,
+    PropKey::PageItem,
+    PropKey::PageSharedAs,
 ];
 /// The plate behind a box's content. Any box has one (E8): a Label with
 /// `background=` gets a plate under its text, padding included, the same
@@ -2808,6 +2824,171 @@ pub struct AnimHead {
     pub speed: f32,
 }
 
+/// One of the four moments a `page_transition` has a slot for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageSlot {
+    /// Page comes onto screen because the person opened it.
+    ForwardEnter,
+    /// Page leaves screen because another page opened over it.
+    ForwardExit,
+    /// Page comes back onto screen because the page over it closed.
+    BackEnter,
+    /// Page leaves screen because the person pressed Back on it.
+    BackExit,
+}
+
+impl PageSlot {
+    /// All four, in the order `PageTransition::slots` holds them.
+    pub const ALL: [PageSlot; 4] = [PageSlot::ForwardEnter, PageSlot::ForwardExit, PageSlot::BackEnter, PageSlot::BackExit];
+
+    /// Slot's keyword in a `page_transition` block.
+    pub const fn word(self) -> &'static str {
+        match self {
+            PageSlot::ForwardEnter => "forward_enter",
+            PageSlot::ForwardExit => "forward_exit",
+            PageSlot::BackEnter => "back_enter",
+            PageSlot::BackExit => "back_exit",
+        }
+    }
+
+    /// Slot a keyword of a `page_transition` block names.
+    pub fn from_word(word: &str) -> Option<PageSlot> {
+        PageSlot::ALL.into_iter().find(|slot| slot.word() == word)
+    }
+
+    /// True for the two slots a page leaves screen with.
+    pub const fn is_exit(self) -> bool {
+        matches!(self, PageSlot::ForwardExit | PageSlot::BackExit)
+    }
+
+    /// Slot's place in `PageTransition::slots`.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Written with its type, as a built page's code needs it.
+impl std::fmt::Debug for PageSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let variant: &str = match self {
+            PageSlot::ForwardEnter => "ForwardEnter",
+            PageSlot::ForwardExit => "ForwardExit",
+            PageSlot::BackEnter => "BackEnter",
+            PageSlot::BackExit => "BackExit",
+        };
+        write!(f, "PageSlot::{variant}")
+    }
+}
+
+/// `order=` of a `page_transition`: which `page_item` starts first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ItemOrder {
+    /// As the file lists them.
+    File,
+    TopDown,
+    BottomUp,
+    LeftRight,
+    /// From top left to bottom right.
+    Diagonal,
+    /// Nearest to the place the person pressed first. `TopDown` for a
+    /// page opened with no press.
+    FromTap,
+    Random,
+}
+
+impl ItemOrder {
+    /// Each order with its word after `order=`.
+    pub const WORDS: [(&'static str, ItemOrder); 7] = [("file", ItemOrder::File), ("top_down", ItemOrder::TopDown), ("bottom_up", ItemOrder::BottomUp), ("left_right", ItemOrder::LeftRight), ("diagonal", ItemOrder::Diagonal), ("from_tap", ItemOrder::FromTap), ("random", ItemOrder::Random)];
+
+    /// Order a word after `order=` names.
+    pub fn from_word(word: &str) -> Option<ItemOrder> {
+        ItemOrder::WORDS.iter().find(|(known, _)| *known == word).map(|(_, order)| *order)
+    }
+}
+
+/// Written with its type, as a built page's code needs it.
+impl std::fmt::Debug for ItemOrder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let variant: &str = match self {
+            ItemOrder::File => "File",
+            ItemOrder::TopDown => "TopDown",
+            ItemOrder::BottomUp => "BottomUp",
+            ItemOrder::LeftRight => "LeftRight",
+            ItemOrder::Diagonal => "Diagonal",
+            ItemOrder::FromTap => "FromTap",
+            ItemOrder::Random => "Random",
+        };
+        write!(f, "ItemOrder::{variant}")
+    }
+}
+
+/// `each page_shared_item { fly … }` of a slot: when the flight starts
+/// in the slot, how long it takes, and its curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SharedFly {
+    /// Name the flight plays under (`Runtime::is_playing_id`): no anim
+    /// of the page has it.
+    pub anim: StrId,
+    pub start: f32,
+    pub duration: f32,
+    /// `NO_STR` = linear.
+    pub easing: StrId,
+}
+
+/// One slot of a `page_transition`, as compiled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageSlotPlan {
+    /// Anim of slot's bare steps, which move the whole page: tracks on
+    /// the page's root in `Page::anims`. `NO_STR`: slot has none.
+    pub page_anim: StrId,
+    /// Anim of slot's `each page_item` body. `NO_STR`: slot has none.
+    ///
+    /// Its tracks are in `Page::anims` on the page's root, which stands
+    /// in for an item: which boxes are items, and in what order, is
+    /// known when the slot plays (`Runtime::play_page_slot`).
+    pub item_anim: StrId,
+    /// Seconds between one item's start and the next one's.
+    pub stagger_by: f32,
+    /// `each page_shared_item { fly … }`, when slot has one.
+    pub fly: Option<SharedFly>,
+    /// `wait_for_completion=true` on an exit slot: the other page's
+    /// enter starts when this slot ends.
+    pub must_complete_first: bool,
+}
+
+impl PageSlotPlan {
+    /// Slot that moves nothing: `forward_exit { }`.
+    pub const EMPTY: PageSlotPlan = PageSlotPlan { page_anim: NO_STR, item_anim: NO_STR, stagger_by: 0.0, fly: None, must_complete_first: false };
+
+    /// True for a slot that moves nothing.
+    pub fn is_empty(&self) -> bool {
+        self.page_anim == NO_STR && self.item_anim == NO_STR && self.fly.is_none()
+    }
+}
+
+/// A `page_transition` block: how a page comes onto screen and leaves
+/// it, forward and back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageTransition {
+    pub name: StrId,
+    pub order: ItemOrder,
+    /// `stagger_max_total=`: the latest the last item may start, in
+    /// seconds after the first.
+    pub stagger_max_total: Option<f32>,
+    /// `pivot_page=`: point of the page's box, each side 0 to 1, that
+    /// every item turns about. `None`: each item turns about its own
+    /// `pivot=`.
+    pub pivot_page: Option<(f32, f32)>,
+    /// By `PageSlot::index`.
+    pub slots: [PageSlotPlan; 4],
+}
+
+impl PageTransition {
+    pub fn slot(&self, slot: PageSlot) -> &PageSlotPlan {
+        &self.slots[slot.index()]
+    }
+}
+
 /// One past the last id `Page::clone_subtree` copies for a node — the
 /// arena's placement mark, a number only this module can read. The
 /// arena is children-first (a parent's children together, then their
@@ -3203,6 +3384,8 @@ pub struct StaticPage {
     pub prop_transitions: &'static [PropTransition],
     pub anims: &'static [AnimTrack],
     pub anim_heads: &'static [AnimHead],
+    /// See `Page::page_transitions`.
+    pub page_transitions: &'static [PageTransition],
     pub choices: &'static [ChoiceGroup],
     pub repeats: &'static [RepeatInfo],
     pub row_types: &'static [RowTypeInfo],
@@ -3315,6 +3498,10 @@ pub struct Page {
     pub prop_transitions: Vec<PropTransition>,
     pub anims: Vec<AnimTrack>,
     pub anim_heads: Vec<AnimHead>,
+    /// Every `page_transition` block the page's file and the files it
+    /// `uses` hold. The root's `page_transition=` names the one the page
+    /// plays (`Runtime::page_transition`).
+    pub page_transitions: Vec<PageTransition>,
     pub choices: Vec<ChoiceGroup>,
     pub repeats: Vec<RepeatInfo>,
     /// The bodies of the rows of `repeats` (`RepeatInfo::types`).
@@ -3770,6 +3957,7 @@ impl Page {
             prop_transitions: s.prop_transitions.to_vec(),
             anims: s.anims.to_vec(),
             anim_heads: s.anim_heads.to_vec(),
+            page_transitions: s.page_transitions.to_vec(),
             choices: s.choices.to_vec(),
             repeats: s.repeats.to_vec(),
             row_types: s.row_types.to_vec(),

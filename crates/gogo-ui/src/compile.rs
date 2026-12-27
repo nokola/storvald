@@ -112,13 +112,12 @@ pub struct CompileOptions<'a> {
 /// `pointer` takes one finger at a time; `pointer_multi` takes every
 /// finger that lands on the node, each with a press of its own. A node
 /// writes one of the two (G0086).
-/// `show`, `hide` and `uncover` are hooks: each plays an anim and sends
-/// no event. `uncover` plays when host says page shows again from under
-/// what covered it (`Runtime::play_uncovers`). `key` is a key the root of
+/// `show` and `hide` are hooks: each plays an anim and sends no event.
+/// `key` is a key the root of
 /// a widget with a `keys` line claimed. `arrangement_settled` is a flip
 /// of an arrangement that has landed: on the root of a widget's body the
 /// widget's own, on the page's root the page's (G0087).
-const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "uncover", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect"];
+const EVENTS: &[&str] = &["activate", "press", "release", "change", "edit", "show", "hide", "pointer", "pointer_multi", "hover", "wheel", "zoom", "key", "arrangement_settled", "autorepeat", "run_activate", "task_toggle", "close", "open", "reorder", "double_click", "select", "reselect"];
 
 /// Is `word` an event of a node (`on:<word>=`)? Not a widget's signal:
 /// a signal never takes an event's name.
@@ -578,6 +577,25 @@ struct AnimSt<'d, 'x> {
     deferred: Vec<(&'d AstNode, Vec<&'d AstNode>, String, f32)>,
     /// Inside an `each` body: the wearer bare paths target.
     each_of: Option<NodeId>,
+    /// Inside a slot of a `page_transition`: what the slot's lines gave
+    /// so far. `None` in an `anim`.
+    slot: Option<SlotBuild>,
+}
+
+/// A slot of a `page_transition` while its body compiles.
+#[derive(Clone, Copy)]
+struct SlotBuild {
+    kind: PageSlot,
+    /// Inside the body of `each page_item`: an `each` there is refused.
+    is_in_each: bool,
+    /// Anim the body of `each page_item` compiles into.
+    item_anim: StrId,
+    /// True once the slot wrote its `each page_item`.
+    has_items: bool,
+    /// `stagger_by=` of the `each page_item`, else the block's header's.
+    stagger_by: f32,
+    /// The slot's `each page_shared_item { fly … }`.
+    fly: Option<SharedFly>,
 }
 
 
@@ -772,7 +790,7 @@ const RUST_OWN_TYPES: &[&str] = &["f64", "f32", "bool", "i8", "i16", "i32", "i64
 
 /// The events a widget's placement takes for itself: a hook on the
 /// instance's root, never one of the widget's signals.
-const PLACEMENT_HOOKS: &[&str] = &["show", "hide", "uncover"];
+const PLACEMENT_HOOKS: &[&str] = &["show", "hide"];
 
 /// The word on a placement line that names the arrangement of its
 /// widget's the instance starts in (`SmallColorPicker bar
@@ -1314,6 +1332,9 @@ pub struct Compiler<'a> {
     /// nodes): (the widget-instance scope they were declared in — `""` at
     /// the top of the file — and the declaration).
     anim_decls: Vec<(String, AstNode)>,
+    /// `page_transition` blocks, compiled after the anims: their bare
+    /// steps move the page's root.
+    page_transition_decls: Vec<AstNode>,
     /// Every Image line with a picture file, as it was compiled; after
     /// the anims, those no `anim … for=` names go to `unplayed_pictures`.
     image_lines: Vec<UnplayedPicture>,
@@ -1914,6 +1935,7 @@ pub(crate) fn compile_keeping_numbers<'a>(source: &str, loader: Loader<'a>, opti
         written_names: WrittenNames::default(),
         deferred_prop_transitions: Vec::new(),
         anim_decls: Vec::new(),
+        page_transition_decls: Vec::new(),
         image_lines: Vec::new(),
         unplayed_pictures: Vec::new(),
         part_words_written: Vec::new(),
@@ -2815,6 +2837,7 @@ impl<'a> Compiler<'a> {
                 match n.type_word.as_str() {
                     "arrangement" => self.arrangement(n),
                     "anim" => self.anim(n),
+                    "page_transition" => self.page_transition_decl(n),
                     _ => {}
                 }
             }
@@ -2871,7 +2894,7 @@ impl<'a> Compiler<'a> {
                     "style" => self.style(n),
                     "text_theme" => self.text_theme(n),
                     "widget" | "control" => self.widget(n),
-                    "arrangement" | "atlas" | "anim" => {}
+                    "arrangement" | "atlas" | "anim" | "page_transition" => {}
                     "transition" if is_property_transition(n) => self.deferred_prop_transitions.push(n.clone()),
                     "transition" => {
                         let t = self.transition(n, NO_NODE);
@@ -2910,7 +2933,7 @@ impl<'a> Compiler<'a> {
         // Pass 2: the root.
         for item in &doc.items {
             if let AstItem::Node(n) = item {
-                if matches!(n.type_word.as_str(), "uses" | "allow" | "theme" | "style" | "text_theme" | "widget" | "control" | "anim" | "arrangement" | "atlas" | "transition" | "when") {
+                if matches!(n.type_word.as_str(), "uses" | "allow" | "theme" | "style" | "text_theme" | "widget" | "control" | "anim" | "page_transition" | "arrangement" | "atlas" | "transition" | "when") {
                     continue;
                 }
                 if self.root_seen {
@@ -4971,6 +4994,273 @@ impl Compiler<'_> {
         self.intern(name)
     }
 
+    /// Keeps a `page_transition` block for `compile_page_transitions`.
+    fn page_transition_decl(&mut self, n: &AstNode) {
+        let Some(name) = n.name.as_deref() else {
+            self.error_in(n.origin, "G4009", n.line, "`page_transition` needs a name: `page_transition slide { … }`");
+            return;
+        };
+        if self.page_transition_decls.iter().any(|other| other.name.as_deref() == Some(name)) {
+            self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` is defined twice"));
+            return;
+        }
+        self.page_transition_decls.push(n.clone());
+    }
+
+    /// Compiles every `page_transition` block into `Page::page_transitions`,
+    /// then checks the three words a node takes for them
+    /// (`check_page_transition_words`).
+    fn compile_page_transitions(&mut self) {
+        let decls: Vec<AstNode> = std::mem::take(&mut self.page_transition_decls);
+        for decl in &decls {
+            let outer: u16 = self.enter_origin(decl.origin);
+            self.compile_page_transition(decl);
+            self.origin = outer;
+        }
+        self.check_page_transition_words();
+    }
+
+    /// Compiles one `page_transition` block: its header's words, then
+    /// its four slots.
+    ///
+    /// Refused: a slot written twice, a slot left out, and a line that
+    /// is no slot. All four are written so a reader sees what the page
+    /// does at each moment; one that moves nothing is `forward_exit { }`.
+    fn compile_page_transition(&mut self, n: &AstNode) {
+        const HEADER_WORDS: &str = "`order=`, `stagger_by=`, `stagger_max_total=`, `pivot_page=`, `duration_each=` and `easing=` (+ its parameters)";
+        let name: String = n.name.clone().unwrap_or_default();
+        let mut order: ItemOrder = ItemOrder::File;
+        let mut stagger_by: f32 = 0.0;
+        let mut stagger_max_total: Option<f32> = None;
+        let mut pivot_page: Option<(f32, f32)> = None;
+        for p in &n.props {
+            match p.key.as_str() {
+                "order" => match p.value.as_ident().and_then(ItemOrder::from_word) {
+                    Some(written) => order = written,
+                    None => self.error_in(p.origin, "G4009", p.line, format!("`order=` takes one of {}", ItemOrder::WORDS.map(|(word, _)| word).join(", "))),
+                },
+                "stagger_by" | "stagger_max_total" => match p.value.as_num() {
+                    Some(seconds) if seconds >= 0.0 && p.key == "stagger_by" => stagger_by = seconds,
+                    Some(seconds) if seconds >= 0.0 => stagger_max_total = Some(seconds),
+                    _ => self.error_in(p.origin, "G4009", p.line, format!("`{}=` takes seconds, 0 or more", p.key)),
+                },
+                "pivot_page" => match self.value(&p.value, p.line, Some(PropKey::Pivot)) {
+                    Value::VPair(x, y) if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) => pivot_page = Some((x, y)),
+                    _ => self.error_in(p.origin, "G4009", p.line, "`pivot_page=` is a point of the page's box, each side 0 to 1 — `pivot_page=0x0.5` is the middle of the page's left edge"),
+                },
+                "duration_each" | "easing" => {}
+                other if EASING_PARAM_KEYS.contains(&other) => {}
+                other => self.error_in(p.origin, "G4009", p.line, format!("a `page_transition` line takes {HEADER_WORDS} — not `{other}`")),
+            }
+        }
+        if n.props.iter().any(|p| p.key == "easing") {
+            let props: Vec<AstProp> = n.props.clone();
+            self.easing_spec(&props, n.line);
+        }
+        let mut slots: [Option<PageSlotPlan>; 4] = [None; 4];
+        for item in &n.children {
+            let AstItem::Node(slot_node) = item else {
+                if let AstItem::Assign { key, line, .. } = item {
+                    self.error("G4009", *line, format!("`{key} = …` in a `page_transition` — its lines are its four slots: {}", PageSlot::ALL.map(PageSlot::word).join(", ")));
+                }
+                continue;
+            };
+            let Some(slot) = PageSlot::from_word(&slot_node.type_word) else {
+                self.error_in(slot_node.origin, "G4009", slot_node.line, format!("`{}` is no slot of a `page_transition` — its slots are {}", slot_node.type_word, PageSlot::ALL.map(PageSlot::word).join(", ")));
+                continue;
+            };
+            if slots[slot.index()].is_some() {
+                self.error_in(slot_node.origin, "G4009", slot_node.line, format!("`{}` is written twice in page_transition `{name}`", slot.word()));
+                continue;
+            }
+            slots[slot.index()] = Some(self.compile_page_slot(&name, slot, n, slot_node, stagger_by));
+        }
+        let missing: Vec<&str> = PageSlot::ALL.into_iter().filter(|slot| slots[slot.index()].is_none()).map(PageSlot::word).collect();
+        if !missing.is_empty() {
+            self.error_in(n.origin, "G4009", n.line, format!("page_transition `{name}` lacks {} — write all four slots; one that moves nothing is `{} {{ }}`", missing.iter().map(|word| format!("`{word}`")).collect::<Vec<String>>().join(", "), missing[0]));
+        }
+        let transition = PageTransition { name: self.intern(&name), order, stagger_max_total, pivot_page, slots: slots.map(|slot| slot.unwrap_or(PageSlotPlan::EMPTY)) };
+        self.page.page_transitions.push(transition);
+    }
+
+    /// Compiles one slot of `block`, the `page_transition` named `name`.
+    ///
+    /// Its bare steps become an anim on the page's root. The body of its
+    /// `each page_item` becomes a second anim, on the root too: the root
+    /// stands in for an item there, because which boxes are items is
+    /// known when the slot plays.
+    fn compile_page_slot(&mut self, name: &str, slot: PageSlot, block: &AstNode, slot_node: &AstNode, stagger_by: f32) -> PageSlotPlan {
+        let mut must_complete_first: bool = false;
+        for p in &slot_node.props {
+            match p.key.as_str() {
+                "wait_for_completion" if !slot.is_exit() => self.error_in(p.origin, "G4009", p.line, format!("`wait_for_completion=` goes on an exit slot (`forward_exit`, `back_exit`): the other page's enter waits for it — `{}` is an enter", slot.word())),
+                "wait_for_completion" => match p.value {
+                    AstValue::Bool(is_waited_for) => must_complete_first = is_waited_for,
+                    _ => self.error_in(p.origin, "G4009", p.line, "`wait_for_completion=` is true or false"),
+                },
+                "duration_each" | "easing" => {}
+                other if EASING_PARAM_KEYS.contains(&other) => {}
+                other => self.error_in(p.origin, "G4009", p.line, format!("a slot's line takes `wait_for_completion=` (an exit slot), `duration_each=` and `easing=` (+ its parameters) — not `{other}`")),
+            }
+        }
+        if let Some(written) = &slot_node.name {
+            self.error_in(slot_node.origin, "G4009", slot_node.line, format!("`{} {written}`: a slot has no name — write `{} {{ … }}`", slot.word(), slot.word()));
+        }
+        if self.page.nodes.is_empty() {
+            return PageSlotPlan::EMPTY;
+        }
+        // A space is in no name a file can write: these two can be no
+        // `anim` of the page.
+        let page_anim: StrId = self.intern(&format!("page_transition {name} {}", slot.word()));
+        let item_anim: StrId = self.intern(&format!("page_transition {name} {} each page_item", slot.word()));
+        let decls: Vec<(String, AstNode)> = Vec::new();
+        let (mut compiled, mut stack): (Vec<bool>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut st = AnimSt { decls: &decls, compiled: &mut compiled, stack: &mut stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { kind: slot, is_in_each: false, item_anim, has_items: false, stagger_by, fly: None }) };
+        let scopes: Vec<&AstNode> = vec![block, slot_node];
+        self.anim_chain(page_anim, "", &slot_node.children, &scopes, 0.0, &mut st);
+        self.flush_deferred(page_anim, "", &mut st);
+        let built: SlotBuild = st.slot.expect("a slot's own state");
+        self.double_pin_check(page_anim, slot_node.line);
+        self.double_pin_check(item_anim, slot_node.line);
+        let has_page_steps: bool = self.page.anims.iter().any(|t| t.anim == page_anim);
+        let has_item_steps: bool = self.page.anims.iter().any(|t| t.anim == item_anim);
+        PageSlotPlan { page_anim: if has_page_steps { page_anim } else { NO_STR }, item_anim: if has_item_steps { item_anim } else { NO_STR }, stagger_by: built.stagger_by, fly: built.fly, must_complete_first }
+    }
+
+    /// Compiles an `each` line of a slot of a `page_transition`:
+    /// `each page_item { … }` or `each page_shared_item { fly … }`.
+    ///
+    /// Refused: an `each` that names a node or a style. The block
+    /// belongs to no page, so it can name neither.
+    ///
+    /// Returns when the line ends in the slot, and true when that end
+    /// is known only as the slot plays (items start one after another).
+    fn slot_each<'d>(&mut self, step: &'d AstNode, target: Option<&str>, scopes: &[&'d AstNode], cluster_start: f32, st: &mut AnimSt<'d, '_>) -> (f32, bool) {
+        let Some(mut slot) = st.slot else { return (cluster_start, false) };
+        let num = |key: &str| step.props.iter().find(|p| p.key == key).and_then(|p| p.value.as_num());
+        let start: f32 = (cluster_start + num("offset").unwrap_or(0.0)).max(0.0);
+        match (target, step.styles.is_empty()) {
+            (Some("page_item"), true) => {
+                self.anim_line_words(step, "an `each page_item`", &["stagger_by", "duration_each", "offset"], true, "`stagger_by=`, `duration_each=`, `easing=` (+ its parameters), `offset=`");
+                if slot.has_items {
+                    self.error_in(step.origin, "G4010", step.line, "a slot takes one `each page_item` — put the steps of both in one");
+                    return (start, false);
+                }
+                slot.has_items = true;
+                if let Some(written) = num("stagger_by") {
+                    slot.stagger_by = written.max(0.0);
+                }
+                let first_track: usize = self.page.anims.len();
+                let mut scopes: Vec<&AstNode> = scopes.to_vec();
+                scopes.push(step);
+                let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(NodeId::new(0)), slot: Some(SlotBuild { is_in_each: true, ..slot }) };
+                let end: f32 = self.anim_chain(slot.item_anim, "", &step.children, &scopes, start, &mut sub);
+                let end: f32 = end.max(self.flush_deferred(slot.item_anim, "", &mut sub));
+                // An item is a box of any kind: only what every box has
+                // can be moved for all of them.
+                let no_motion_word: Option<String> = self.page.anims[first_track..].iter().map(|t| self.page.str(t.channel)).find(|word| Channel::parse(word).is_none()).map(str::to_string);
+                if let Some(word) = no_motion_word {
+                    self.error_in(step.origin, "G4010", step.line, format!("`{word}` in `each page_item` — an item is a box of any kind, so its steps move what every box has: `translate.x`, `translate.y`, `scale`, `rotate`, `opacity`"));
+                    self.page.anims.truncate(first_track);
+                }
+                st.slot = Some(slot);
+                (end, slot.stagger_by > 0.0)
+            }
+            (Some("page_shared_item"), true) => {
+                self.anim_line_words(step, "an `each page_shared_item`", &["offset"], false, "`offset=` only; its one line is `fly duration=…, easing=…`");
+                if !matches!(slot.kind, PageSlot::ForwardEnter | PageSlot::BackEnter) {
+                    self.error_in(step.origin, "G4010", step.line, format!("`each page_shared_item` goes in an enter slot (`forward_enter`, `back_enter`): the page that comes onto the screen says whether its shared items fly — `{}` is an exit", slot.kind.word()));
+                    return (start, false);
+                }
+                if slot.fly.is_some() {
+                    self.error_in(step.origin, "G4010", step.line, "a slot takes one `each page_shared_item`");
+                    return (start, false);
+                }
+                let lines: Vec<&AstNode> = step.children.iter().filter_map(|item| if let AstItem::Node(line) = item { Some(line) } else { None }).collect();
+                let [fly] = lines.as_slice() else {
+                    self.error_in(step.origin, "G4010", step.line, "`each page_shared_item` holds one line: `fly duration=0.5, easing=expo_out`");
+                    return (start, false);
+                };
+                if fly.type_word != "fly" {
+                    self.error_in(fly.origin, "G4010", fly.line, format!("`{}` in `each page_shared_item` — its one line is `fly duration=0.5, easing=expo_out`: the box flies from the place of the box it is shared with", fly.type_word));
+                    return (start, false);
+                }
+                self.anim_line_words(fly, "a `fly` line", &["duration"], true, "`duration=` and `easing=` (+ its parameters)");
+                let mut scopes: Vec<&AstNode> = scopes.to_vec();
+                scopes.push(step);
+                let duration: f32 = fly.props.iter().find(|p| p.key == "duration").and_then(|p| p.value.as_num()).or_else(|| Self::anim_num(&scopes, "duration_each")).unwrap_or(0.0).max(0.0);
+                if duration <= 0.0 {
+                    self.error_in(fly.origin, "G4010", fly.line, "`fly` needs how long the flight takes: `fly duration=0.5`");
+                }
+                let easing_of: Option<&AstNode> = std::iter::once(*fly).chain(scopes.iter().rev().copied()).find(|scope| scope.props.iter().any(|p| p.key == "easing"));
+                let easing: StrId = match easing_of {
+                    Some(scope) => {
+                        let props: Vec<AstProp> = scope.props.clone();
+                        self.easing_spec(&props, scope.line).unwrap_or(NO_STR)
+                    }
+                    None => NO_STR,
+                };
+                let anim: StrId = self.intern(&format!("{} fly", self.page.str(slot.item_anim)));
+                slot.fly = Some(SharedFly { anim, start, duration, easing });
+                st.slot = Some(slot);
+                (start + duration, false)
+            }
+            _ => {
+                self.error_in(step.origin, "G4010", step.line, "an `each` of a slot names `page_item` or `page_shared_item` — a `page_transition` belongs to no page, so it names no node and no style; a bare step moves the whole page");
+                (start, false)
+            }
+        }
+    }
+
+    /// Checks `page_transition=`, `page_item=` and `page_shared_as=` on
+    /// every node, once the page's blocks are compiled.
+    ///
+    /// Refused: `page_transition=` off the page's root, or naming no
+    /// block; a `page_item` inside another, whose turn the renderer
+    /// would drop for the inner one's; a `page_shared_as=` that is no
+    /// one word.
+    fn check_page_transition_words(&mut self) {
+        for index in 0..self.page.nodes.len() {
+            let node: NodeId = NodeId::from_index(index);
+            let line: u32 = self.page.nodes[index].line;
+            if let Some(value) = self.page.prop(node, PropKey::PageTransitionProp) {
+                let known: Vec<String> = self.page.page_transitions.iter().map(|t| self.page.str(t.name).to_string()).collect();
+                match value {
+                    _ if index != 0 => self.error_at(index, "G4011", line, "`page_transition=` goes on the page's root: it says how the whole page comes onto the screen and leaves it"),
+                    Value::VIdent(name) if self.page.page_transitions.iter().any(|t| t.name == name) => {}
+                    Value::VIdent(name) => {
+                        let written: String = self.page.str(name).to_string();
+                        let have: String = if known.is_empty() { "this page sees none: write one, or `uses` the file that has it".to_string() } else { format!("this page sees {}", known.join(", ")) };
+                        self.error_at(index, "G4011", line, format!("`page_transition={written}` names no `page_transition` block — {have}"));
+                    }
+                    _ => self.error_at(index, "G4011", line, "`page_transition=` takes the name of a `page_transition` block: `page_transition=slide`"),
+                }
+            }
+            if let Some(value) = self.page.prop(node, PropKey::PageSharedAs) && !matches!(value, Value::VIdent(_)) {
+                self.error_at(index, "G4011", line, "`page_shared_as=` takes a label of one word, the same on both pages: `page_shared_as=person_photo`");
+            }
+            if self.page.prop(node, PropKey::PageItem) == Some(Value::VBool(true)) {
+                let mut above: NodeId = self.page.declared_parent(node);
+                while above != NO_NODE {
+                    if self.page.prop(above, PropKey::PageItem) == Some(Value::VBool(true)) {
+                        self.error_at(index, "G4011", line, "a `page_item` inside another `page_item` — a box turns once; mark the outer box or the inner ones, not both");
+                        break;
+                    }
+                    above = self.page.declared_parent(above);
+                }
+            }
+        }
+    }
+
+    /// Refuses `<node>.<word>` where a step names no node: in an `each`,
+    /// and in a slot of a `page_transition` (`slot`, when in one).
+    fn error_node_in_bare_step(&mut self, slot: Option<SlotBuild>, step: &AstNode, path: &str, rest: &str) {
+        match slot {
+            Some(slot) if !slot.is_in_each => self.error_in(step.origin, "G4010", step.line, format!("`{path}`: a step of a slot names no node — a `page_transition` belongs to no page; write the property bare (`{rest}`) to move the whole page, or in `each page_item {{ }}` to move its marked boxes")),
+            _ => self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)")),
+        }
+    }
+
     /// A header word (`duration_each`, `easing`) from the nearest scope.
     fn anim_num(scopes: &[&AstNode], key: &str) -> Option<f32> {
         scopes.iter().rev().find_map(|s| s.props.iter().find(|p| p.key == key).and_then(|p| p.value.as_num()))
@@ -5034,7 +5324,7 @@ impl Compiler<'_> {
         }
         stack.push(full);
         {
-            let mut st = AnimSt { decls, compiled: &mut *compiled, stack: &mut *stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: None };
+            let mut st = AnimSt { decls, compiled: &mut *compiled, stack: &mut *stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: None, slot: None };
             let scopes = vec![n];
             self.anim_chain(anim, scope, &n.children, &scopes, 0.0, &mut st);
             self.flush_deferred(anim, scope, &mut st);
@@ -5349,6 +5639,11 @@ impl Compiler<'_> {
                     }
                     cluster_start + d.max(0.0)
                 }
+                "each" if st.slot.is_some_and(|slot| !slot.is_in_each) => {
+                    let (end, has_play_time_length): (f32, bool) = self.slot_each(step, target.as_deref(), &scopes, cluster_start, st);
+                    cluster_unwaitable |= has_play_time_length;
+                    end
+                }
                 "each" => {
                     if st.each_of.is_some() {
                         self.error_in(step.origin, "G0062", step.line, "eaches don't nest — one fan-out names the wearers, its body stays bare");
@@ -5406,7 +5701,7 @@ impl Compiler<'_> {
                             // Each wearer's copy is its own little world:
                             // bare paths target the wearer, group names
                             // don't leak in or out.
-                            let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(*w) };
+                            let mut sub = AnimSt { decls: st.decls, compiled: &mut *st.compiled, stack: &mut *st.stack, names: HashSet::new(), ends: HashMap::new(), deferred: Vec::new(), each_of: Some(*w), slot: None };
                             let e = self.anim_chain(anim, scope, &step.children, &scopes, each_start + k as f32 * stagger, &mut sub);
                             let e2 = self.flush_deferred(anim, scope, &mut sub);
                             end = end.max(e).max(e2);
@@ -5418,7 +5713,10 @@ impl Compiler<'_> {
                     }
                 }
                 "play" => {
-                    if st.each_of.is_some() {
+                    if st.slot.is_some() {
+                        self.error_in(step.origin, "G4010", step.line, "`play` doesn't go in a slot of a `page_transition` — write the steps in the slot itself");
+                        cluster_start
+                    } else if st.each_of.is_some() {
                         self.error_in(step.origin, "G0062", step.line, "`play` doesn't go inside an each — its body is bare property lines for the wearers");
                         cluster_start
                     } else if let Some(pname) = &target {
@@ -5546,7 +5844,7 @@ impl Compiler<'_> {
                             }
                             Some((n, rest)) if Channel::parse(rest).is_some() => {
                                 if st.each_of.is_some() {
-                                    self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    self.error_node_in_bare_step(st.slot, step, path, rest);
                                     continue;
                                 }
                                 (n.to_string(), rest.to_string())
@@ -5557,7 +5855,7 @@ impl Compiler<'_> {
                             // `each`, like the motion words.
                             Some((n, rest)) if prop_lane(rest).is_some() => {
                                 if st.each_of.is_some() {
-                                    self.error_in(step.origin, "G0062", step.line, format!("`{path}`: the `each` already names the target — write the property bare (`{rest}`)"));
+                                    self.error_node_in_bare_step(st.slot, step, path, rest);
                                     continue;
                                 }
                                 (n.to_string(), rest.to_string())
@@ -10403,6 +10701,10 @@ impl Compiler<'_> {
     }
 
     fn handler_inner(&mut self, event: &str, p: &AstProp) -> Option<OnHandler> {
+        if event == "uncover" {
+            self.error_in(p.origin, "G0049", p.line, "`on:uncover` is gone — a page says how it comes back onto the screen in the `back_enter` slot of its `page_transition` block");
+            return None;
+        }
         if !EVENTS.contains(&event) {
             let hint = match event {
                 "pressed" | "activated" => "activate",
@@ -10424,15 +10726,12 @@ impl Compiler<'_> {
             return None;
         }
         let action: Action = self.action_of(event, p)?;
-        // `on:show`, `on:hide` and `on:uncover` play an anim and nothing
-        // else. A node shows or hides inside the runtime (a `when`,
-        // `Runtime::show`), and host says when a page is uncovered
-        // (`Runtime::play_uncovers`): no event leaves for a host and
-        // nothing flips an arrangement, so any other action would sit
-        // there and never run.
-        if matches!(event, "show" | "hide" | "uncover") && !matches!(action, Action::Play(_)) {
-            let why: &str = if event == "uncover" { "a page that is uncovered sends no event" } else { "a node that shows or hides sends no event" };
-            self.error_in(p.origin, "G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — {why}, so `{}` would never run", spell(&p.value)));
+        // `on:show` and `on:hide` play an anim and nothing else. A node
+        // shows or hides inside the runtime (a `when`, `Runtime::show`):
+        // no event leaves for a host and nothing flips an arrangement,
+        // so any other action would sit there and never run.
+        if matches!(event, "show" | "hide") && !matches!(action, Action::Play(_)) {
+            self.error_in(p.origin, "G0084", p.line, format!("`on:{event}` takes `play(<anim>)` only — a node that shows or hides sends no event, so `{}` would never run", spell(&p.value)));
             return None;
         }
         let event_id = self.intern(event);
@@ -11708,6 +12007,7 @@ impl Compiler<'_> {
             self.compile_anim_decl(i, &decls, &mut anim_compiled, &mut anim_stack);
         }
         self.bind_self_anims();
+        self.compile_page_transitions();
         // The Images no `anim … for=` names: the build warns of those
         // whose picture moves.
         let image_lines: Vec<UnplayedPicture> = std::mem::take(&mut self.image_lines);

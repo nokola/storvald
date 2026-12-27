@@ -9,12 +9,18 @@ use super::{Completion, CompletionSort, RES};
 use crate::anim::EASING_PARAM_KEYS;
 use crate::compile::RAW_POINTER_EVENTS;
 use crate::own_widgets::OWN_WIDGETS;
-use crate::page::{Color_Straight_Srgb_4xU8_RGBA, GRID_CELL, KIND_WORDS, Kind, PropKey, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TILES_CELL, TextPart, WORDS, kind_words, legal};
+use crate::page::{Color_Straight_Srgb_4xU8_RGBA, GRID_CELL, ItemOrder, KIND_WORDS, Kind, PropKey, SCREEN_CLASSES, SCREEN_ORIENTATIONS, TILES_CELL, TextPart, WORDS, kind_words, legal};
 use crate::popup::{PopupAlign, PopupSide};
 use crate::written::{Name, NameKind, WidgetWords, WrittenNames};
 
 /// What starts a line at the top of a file.
-const TOP: [&str; 14] = ["uses", "theme", "style", "widget", "page", "anim", "arrangement", "when", "transition", "text_theme", "atlas", "allow", "View", "Panel"];
+const TOP: [&str; 15] = ["uses", "theme", "style", "widget", "page", "anim", "page_transition", "arrangement", "when", "transition", "text_theme", "atlas", "allow", "View", "Panel"];
+
+/// The four slots of a `page_transition`, in the order a file writes them.
+const PAGE_SLOTS: [&str; 4] = ["forward_enter", "forward_exit", "back_exit", "back_enter"];
+
+/// What the line of a `page_transition` takes after its name.
+const OF_A_PAGE_TRANSITION: [&str; 5] = ["order", "stagger_by", "stagger_max_total", "duration_each", "easing"];
 
 /// What starts a line of a widget's block beside its box.
 const IN_WIDGET: [&str; 11] = ["code", "signal", "state", "state_builtin", "keys", "behavior", "arrangement", "anim", "style", "when", "transition"];
@@ -37,7 +43,8 @@ fn words_of(key: &str) -> Vec<String> {
     let owned = |words: &[&str]| -> Vec<String> { words.iter().map(|word| word.to_string()).collect() };
     match key {
         "easing" => return EASINGS.iter().flat_map(|easing| [easing.to_string(), format!("{easing}_in"), format!("{easing}_in_out")]).collect(),
-        "autoreverse" | "jump" => return owned(&["true", "false"]),
+        "autoreverse" | "jump" | "wait_for_completion" => return owned(&["true", "false"]),
+        "order" => return ItemOrder::WORDS.iter().map(|(word, _)| word.to_string()).collect(),
         _ => {}
     }
     let Some(key) = PropKey::from_word(key) else { return Vec::new() };
@@ -131,7 +138,7 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
     let is_rich: bool = matches!(kind, Kind::Label | Kind::Document);
     let is_passive: bool = matches!(kind, Kind::View | Kind::Panel | Kind::Layers | Kind::Surface | Kind::Image | Kind::Column | Kind::Row | Kind::Flow | Kind::Rectangle | Kind::Circle);
     let has_value: bool = matches!(kind, Kind::Slider | Kind::Check | Kind::Toggle | Kind::Button | Kind::Choice | Kind::DropDown | Kind::List | Kind::Tabs | Kind::Tree | Kind::Splitter);
-    let groups: [(bool, &[&'static str]); 15] = [
+    let groups: [(bool, &[&'static str]); 14] = [
         (is_pressed || kind.holds_rows(), &["activate", "double_click"]),
         (has_value || is_typed_in, &["change"]),
         (is_typed_in || kind == Kind::Slider, &["edit"]),
@@ -146,7 +153,6 @@ fn events_of(kind: Kind) -> Vec<&'static str> {
         (matches!(kind, Kind::Surface | Kind::Input), &["key"]),
         (is_passive, RAW_POINTER_EVENTS),
         (true, &["show", "hide"]),
-        (kind == Kind::View, &["uncover"]),
     ];
     groups.iter().filter(|(has_them, _)| *has_them).flat_map(|(_, events)| events.iter().copied()).collect()
 }
@@ -353,6 +359,9 @@ impl<'a> Rows<'a> {
                 self.push_lines(&["then", "and", "key"]);
                 self.push_boxes();
             }
+            "page_transition" => self.push_lines(&PAGE_SLOTS),
+            // A slot names no box: its steps move the page, or each item.
+            _ if PAGE_SLOTS.contains(&block) => self.push_lines(&["then", "and", "each"]),
             "page" => self.push_lines(&["signal", "backdrop", "View"]),
             "text_theme" => {
                 for part in TextPart::ALL.iter().filter(|part| **part != TextPart::Text) {
@@ -479,7 +488,10 @@ impl<'a> Rows<'a> {
             "widget" => self.push_properties(["for"]),
             "layout" => self.push_lines(&["Row", "Column", "Flow", "Tiles"]),
             "key" => self.push_steps(["t", "v", "easing", "jump"]),
-            _ if matches!(block, Some("anim" | "group" | "each" | "then" | "and")) => self.push_steps(OF_A_STEP),
+            "page_transition" => self.push_steps(OF_A_PAGE_TRANSITION),
+            // The page that comes in may wait for one that goes out.
+            "forward_exit" | "back_exit" if block == Some("page_transition") => self.push_steps(["wait_for_completion"]),
+            _ if matches!(block, Some("anim" | "group" | "each" | "then" | "and")) || block.is_some_and(|block| PAGE_SLOTS.contains(&block)) => self.push_steps(OF_A_STEP),
             _ if block == Some("text_theme") => self.push_properties(TextPart::from_word(head).iter().flat_map(|part| part.words()).map(|key| key.word())),
             _ => self.members_of_box(head),
         }
@@ -554,7 +566,7 @@ impl<'a> Rows<'a> {
     }
 
     fn actions(&mut self, event: &str) {
-        let only_plays: bool = matches!(event, "show" | "hide" | "uncover");
+        let only_plays: bool = matches!(event, "show" | "hide");
         for (call, kind, explained) in ACTIONS {
             if (call == "play" || !only_plays) && !self.names(kind).is_empty() {
                 self.push(Completion { word: call.to_string(), text: format!("{call}("), note: String::new(), explained: Cow::Borrowed(explained), sort: CompletionSort::Word, leads_on: true });

@@ -59,6 +59,31 @@ sub-line.
 | PT14 | The editor colors the new keywords | <span style='color:deepskyblue'>DECIDED</span> 2026-12-24 |
 | PT15 | Points nobody checked yet | <span style='color:red'>TODO</span> |
 | PT16 | The order the work goes in | <span style='color:red'>TODO</span> PROPOSED |
+| PT17 | A page that takes another's place stays under the new page until that one is in place | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call while building: the user has not ruled |
+| PT18 | The page under plays its `forward_exit` and `back_enter` when the page over it names a `page_transition`; under a page with none it does not move | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call |
+| PT19 | A page in a box: `forward_enter` at its first show; no `forward_exit` of the page under it, no waiting | <span style='color:lightgreen'>DONE</span> 2026-12-26, Claude's call |
+| PT20 | `Runtime::set_page_transition` picks the page's block from then on, not for one open | <span style='color:lightgreen'>DONE</span> 2026-12-26, differs from PT9's "for one open" |
+| PT21 | `order=from_tap` starts from the last press; a key or Back forgets the press | <span style='color:lightgreen'>DONE</span> 2026-12-26 |
+| PT22 | `Hook`, `Runtime::play_hook` and `is_hook_playing` stay in gogo though TurboDot no longer calls them | <span style='color:red'>TODO</span> keep or remove: the user's call |
+| PT23 | The card `docs/cards/event/uncover.md` is one line that points to `back_enter`: Claude may not run `git rm` | <span style='color:red'>TODO</span> the user deletes the file |
+| PT24 | Storvald's editor: go to a `page_transition` block from its name, rename it | <span style='color:red'>TODO</span> |
+
+## Built so far (2026-12-26)
+
+Not pushed and not pinned in FanRust yet. Checked by
+`python scripts/test-all.py` on a PC; no phone run yet.
+
+| id | Built | The check that goes red without it |
+|---|---|---|
+| PT1, PT2 | the block, its four slots, `page_transition=` on the root or in a style | `page_transition::` in `crates/gogo-ui/tests/page_transition.rs` |
+| PT3 | `wait_for_completion=true`, in gogo and in TurboDot's page stack | `a_page_waits_for_the_exit_of_the_other` (`examples/notes`) |
+| PT4, PT5 | bare steps move the page, `each page_item` the marked boxes on screen; a mark inside a mark does not build | `each_page_item_moves_the_marked_boxes_in_view`, `the_rows_of_a_repeat_are_items` |
+| PT6 | `on:uncover=` is refused with a line that names `back_enter`; TurboDot plays the slots | `on_uncover_names_the_slot_that_took_its_place`, `a_page_comes_and_goes_as_its_file_says` |
+| PT8 | PENDING - `rotate.x`, `rotate.y`, `pivot_page=` and the end of `swing`. Built: `order=`, `stagger_max_total=` | `order_from_tap_starts_nearest_to_the_press`, `stagger_max_total_holds_the_last_items_start` |
+| PT9 | `enum PageTransition` in each page module that sees a block | the examples build with it |
+| PT13 | PENDING - the flight. Built: the words are read (`page_shared_as=`, `each page_shared_item { fly }`) and do nothing | - |
+| PT14 | the VS Code grammar and Storvald's editor color the words | `a_page_transitions_words_are_keywords_and_a_nodes_are_properties` |
+| PT7, PT10, PT11 | PENDING - not started | - |
 
 ## What exists today
 
@@ -589,6 +614,60 @@ The numbers of `slide` are those of FanRust's `pageIn`, `pageOut` and
   6. PT11, PT13, PT12.
   - 2026-12-25: the user wants PT13 "with the rest", so it goes after
     step 4, before less motion.
+
+- <span style='color:lightgreen'>DONE</span> **PT17: a page that takes
+  another's place.** `Nav::replace` was not in the design. Before, the
+  replaced page played its root's `on:hide` over the new page
+  (`program.rs`, `replace`). Now it plays its `forward_exit` and is drawn
+  under the new page until that one is in place (`stay_under`,
+  `is_way_over`). USER SEES: with `slide`, whose `forward_exit` is empty,
+  the old page no longer slides out to the right: it stays still under the
+  page that slides in, then is gone. Where the new page is in place at
+  once, the old one is gone at once. Check:
+  `a_page_whose_file_names_no_anim_comes_and_goes_at_once`,
+  `a_page_opened_in_place_of_another_takes_its_place`. Claude's call
+  while building; the user has not ruled.
+- <span style='color:lightgreen'>DONE</span> **PT18: when the page under
+  takes part.** Before, the page under played its `on:uncover` only when
+  the page over it took time to leave. Now the page under plays its
+  `forward_exit` and `back_enter` when the page over it is fullscreen and
+  names a `page_transition`, whatever that block's slots hold. A page
+  over it with no `page_transition` comes and goes at once, and the page
+  under does not move (`Program::has_page_transition`). USER SEES: in
+  FanRust the list of effects stays still when the effect page, which has
+  no transition, closes. A home page with a `back_enter` comes in from the
+  left after a page whose block has an empty `back_exit`: before, it was
+  in place at once. Check:
+  `a_page_whose_file_names_no_anim_comes_and_goes_at_once`. Claude's call
+  while building; the user has not ruled.
+- <span style='color:lightgreen'>DONE</span> **PT19: a page in a box**
+  (`set_child_page`, `show_child_page`, `open_pages_inside=true`). It
+  plays its `forward_enter` the first time the box shows it, as its
+  root's `on:show` did. A page opened over another inside a box plays
+  `forward_enter` and `back_exit`; the page under it plays `back_enter`
+  and no `forward_exit`, and nothing waits (`open_inside.rs`). USER SEES:
+  a tab's page comes in once, the first time its tab is picked.
+- <span style='color:lightgreen'>DONE</span> **PT20:
+  `Runtime::set_page_transition`** sets the block the page uses from then
+  on. PT9 said "for one open": a caller sets it before each open that
+  differs. No call in TurboDot's `Nav` passes it yet.
+- <span style='color:lightgreen'>DONE</span> **PT21: `order=from_tap`.**
+  TurboDot keeps where the person pressed last (`Program::pressed_at`) and
+  hands it to the slot. A key press or Back forgets it: the order is then
+  `top_down`. USER SEES: after a tap on a tile, the items of both pages
+  start from that tile. Check:
+  `order_from_tap_starts_nearest_to_the_press`.
+- <span style='color:red'>TODO</span> **PT22: the hook calls.**
+  `gogo_ui::Hook`, `Runtime::play_hook` and `Runtime::is_hook_playing`
+  were there for TurboDot's page stack, which now plays slots. A host of
+  another kind may still use them. Keep or remove: the user's call.
+- <span style='color:red'>TODO</span> **PT23: the old card.**
+  `docs/cards/event/uncover.md` should be deleted. Claude's session may
+  not run `git rm`, so the file is one line that points to `back_enter`.
+- <span style='color:red'>TODO</span> **PT24: the name in Storvald's
+  editor.** `written.rs` knows an anim's name, a style's, an
+  arrangement's. A `page_transition`'s name is not there yet, so a click
+  on `page_transition=slide` does not go to the block.
 
 ## From the demo
 

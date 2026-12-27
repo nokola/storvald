@@ -497,6 +497,19 @@ mod tests {
         assert_eq!(words, expected.into_iter().map(|(text, word)| (text.to_string(), word)).collect::<Vec<_>>());
     }
 
+    /// The words of a `page_transition` are keywords where they start a
+    /// line or follow `each`, and a property where a node writes them.
+    ///
+    /// Red when `page_item=true` on a node is colored as a keyword.
+    #[test]
+    fn a_page_transitions_words_are_keywords_and_a_nodes_are_properties() {
+        use CodeWord::*;
+        let words = words_of(&["page_transition slide {", "    forward_enter { each page_item { opacity to=1 } }", "Label title page_item=true, page_transition=slide"]);
+        let kind_of = |word: &str, nth: usize| words.iter().filter(|(own, _)| own == word).nth(nth).map(|(_, kind)| *kind);
+        assert_eq!((kind_of("page_transition", 0), kind_of("forward_enter", 0), kind_of("each", 0), kind_of("page_item", 0)), (Some(Keyword), Some(Keyword), Some(Keyword), Some(Keyword)));
+        assert_eq!((kind_of("page_item", 1), kind_of("page_transition", 1)), (Some(Property), Some(Property)));
+    }
+
     /// The colors are Godot's script editor's: its dark theme's for light
     /// text, its light theme's for dark text.
     ///

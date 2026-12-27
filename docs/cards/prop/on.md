@@ -13,7 +13,7 @@ Panel panel background=panel, padding=10, on:show=play(appear) {
 
 **Without code**, in place of a name:
 
-- `play(appear)` plays an anim. It is all that `on:show=`, `on:hide=` and `on:uncover=` take.
+- `play(appear)` plays an anim. It is all that `on:show=` and `on:hide=` take.
 - `go(expanded)` changes the page to an arrangement, `toggle(expanded)` there and back.
 - `emit(saved)`, in a widget, raises one of its signals.
 

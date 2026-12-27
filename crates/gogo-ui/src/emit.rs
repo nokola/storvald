@@ -838,6 +838,34 @@ fn emit_anims(page: &Page, out: &mut String) -> Result<(), String> {
     Ok(())
 }
 
+/// The `page_transition` blocks the page sees as code: `enum
+/// PageTransition`, one variant per block, `#[repr(u32)]` = the name's
+/// string id, plus the `PageTransitionName` impl. So
+/// `Runtime::set_page_transition(PageTransition::Feather)` cannot
+/// misspell. `Err` when two names spell one variant.
+fn emit_page_transitions(page: &Page, out: &mut String) -> Result<(), String> {
+    if page.page_transitions.is_empty() {
+        return Ok(());
+    }
+    let mut variants: Vec<String> = Vec::with_capacity(page.page_transitions.len());
+    for transition in &page.page_transitions {
+        let name: &str = page.str(transition.name);
+        let variant: String = key_variant(name);
+        if let Some(other) = variants.iter().position(|known| *known == variant) {
+            return Err(format!("page_transitions `{}` and `{name}` both become `PageTransition::{variant}` — rename one\n", page.str(page.page_transitions[other].name)));
+        }
+        variants.push(variant);
+    }
+    out.push_str("    /// The `page_transition` blocks the page sees — `Runtime::set_page_transition` takes one.\n");
+    out.push_str("    #[allow(clippy::enum_variant_names, non_camel_case_types, dead_code)]\n    #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n    #[repr(u32)]\n    pub enum PageTransition {\n");
+    for (transition, variant) in page.page_transitions.iter().zip(&variants) {
+        out.push_str(&format!("        {variant} = {},\n", transition.name.index()));
+    }
+    out.push_str("    }\n\n");
+    out.push_str("    impl gogo_ui::PageTransitionName for PageTransition {\n        fn id(self) -> gogo_ui::StrId {\n            gogo_ui::StrId::new(self as u32)\n        }\n    }\n\n");
+    Ok(())
+}
+
 /// One entry of a `Names` struct: a plain named node, a `Surface` (typed
 /// by its `draw=`), or a widget instance (its own struct,
 /// `<Widget>Names`).
@@ -1945,6 +1973,7 @@ pub(crate) fn emit_rust_numbered(page: &Page, numbers: Option<&KeptPage>, module
     emit_theme(page, &mut out);
     emit_text_styles(page, &mut out);
     emit_anims(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
+    emit_page_transitions(page, &mut out).map_err(|e| format!("{module}: {e}"))?;
     let first_part: String = std::mem::take(&mut out);
     let data: String = match numbers {
         Some(numbers) => {
@@ -2158,6 +2187,7 @@ fn page_data(page: &Page, reshaped: Option<&Reshaped>) -> String {
     out.push_str(&format!("            prop_transitions: {},\n", slice_with_states(&page.prop_transitions)));
     out.push_str(&format!("            anims: {},\n", slice(&page.anims)));
     out.push_str(&format!("            anim_heads: {},\n", slice(&page.anim_heads)));
+    out.push_str(&format!("            page_transitions: {},\n", slice(&page.page_transitions)));
     out.push_str(&format!("            choices: {},\n", slice(&page.choices)));
     out.push_str(&format!("            repeats: {},\n", slice(&page.repeats)));
     out.push_str(&format!("            row_types: {},\n", slice(&page.row_types)));

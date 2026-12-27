@@ -959,7 +959,7 @@ pub trait Page<A = ()>: Sized + 'static {
     }
 
     /// Called once page is on screen, in place, with no page on its
-    /// way: when its root's `on:show` ended (at once for root with
+    /// way: when its `forward_enter` ended (at once for page with
     /// none), and when page above it is off screen.
     ///
     /// Needed for what must wait for page to be in place: a native
@@ -969,11 +969,11 @@ pub trait Page<A = ()>: Sized + 'static {
         let _ = host;
     }
 
-    /// Called once page is off screen: its root's `on:hide` ended, or
-    /// root has none. Cached page is cached after this call, any other
+    /// Called once page is off screen: its `back_exit` ended, or page
+    /// has none. Cached page is cached after this call, any other
     /// page is freed.
     ///
-    /// Page with no `on:hide` hears it before page under it hears
+    /// Page with no `back_exit` hears it before page under it hears
     /// `show`. Field that holds the caret lets go of it when page starts
     /// to leave: page hears its `change` before `left` when its text
     /// changed since field took the caret.
@@ -1369,7 +1369,7 @@ pub trait CachedPage<A = ()>: Sized + 'static {
     /// everywhere. `Nav::set_page_cache_enabled` switches every page.
     ///
     /// Engine asks once, right after `left`. Page opened again before
-    /// its `on:hide` ended never left: not asked.
+    /// its `back_exit` ended never left: not asked.
     fn stays_cached(&self, app: &A) -> bool {
         let _ = app;
         true
@@ -2709,9 +2709,10 @@ impl<A: 'static> Nav<A> {
 
     /// Opens `page` over page on screen. Back returns to page that asked.
     ///
-    /// `page` is in place at once, unless its file says how it comes:
-    /// its root's `on:show` plays as it opens, its `on:hide` as it
-    /// leaves, its `on:uncover` when a fullscreen page over it leaves.
+    /// `page` is in place at once, unless its file's `page_transition`
+    /// says how it comes: its `forward_enter` plays as it opens, its
+    /// `back_exit` as it leaves, its `forward_exit` when a fullscreen
+    /// page opens over it, its `back_enter` when that page leaves.
     ///
     /// Cached `CachedPage` shows again same view, and takes `page` over in
     /// its `reopened`.

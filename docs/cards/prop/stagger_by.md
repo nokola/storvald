@@ -1,4 +1,4 @@
-On an `each` of an `anim`: how many seconds later each box starts than the one before it.
+On an `each` of an `anim`, and on a `page_transition`: how many seconds later each box starts than the one before it.
 
 ```gogo
 style MenuItem min_height=32

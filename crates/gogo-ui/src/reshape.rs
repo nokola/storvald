@@ -714,6 +714,7 @@ pub(crate) fn renumbered(mut page: Page, numbers: &[NodeId], count: usize, gone:
         widget_arrangement_names: _,
         widget_anim_names: _,
         anim_heads: _,
+        page_transitions: _,
         choices: _,
         row_types: _,
         tabs_roots: _,

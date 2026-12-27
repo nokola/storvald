@@ -1,0 +1,381 @@
+//! A `page_transition` block: what its lines take, what its four slots
+//! hold, and what a host that plays a slot sees move.
+
+use gogo_ui::compile;
+use gogo_ui::layout::{FixedAdvance, RectEpx};
+use gogo_ui::page::{ItemOrder, NO_STR, NodeId, Page, PageSlot, StrId};
+use gogo_ui::runtime::Runtime;
+use gogo_ui::{Draw, Epx, PointEpx};
+
+const VIEW: RectEpx = RectEpx::new(0.0, 0.0, 400.0, 800.0);
+
+/// A page slides in from the right, and leaves to the right on Back.
+const SLIDE: &str = "page_transition slide {
+    forward_enter { translate.x from=60, to=0, duration=0.3, easing=cubic_out
+                    and opacity from=0, to=1, duration=0.24 }
+    forward_exit  { }
+    back_exit     { translate.x to=60, duration=0.2, easing=cubic_in
+                    and opacity to=0, duration=0.2 }
+    back_enter    { translate.x from=-30, to=0, duration=0.2, easing=cubic_out
+                    and opacity from=0, to=1, duration=0.16 }
+}
+";
+
+/// Each marked box moves 100 to the right and back, one after another.
+const ITEMS: &str = "page_transition items order=top_down, stagger_by=0.1 {
+    forward_enter { each page_item { translate.x from=100, to=0, duration=0.2 } }
+    forward_exit  { each page_item { translate.x to=100, duration=0.2 } }
+    back_exit     { }
+    back_enter    { }
+}
+";
+
+fn codes(src: &str) -> Vec<String> {
+    compile(src, &|_| None).diags.iter().map(|d| d.code.clone()).collect()
+}
+
+fn messages(src: &str) -> String {
+    compile(src, &|_| None).diags.iter().map(|d| format!("{}: {}\n", d.code, d.message)).collect()
+}
+
+/// A compiled page with its runtime, drawn in a 400x800 view.
+struct Fx {
+    page: Page,
+    rt: Runtime,
+    rects: Vec<RectEpx>,
+    draws: Vec<Draw>,
+}
+
+impl Fx {
+    fn new(src: &str) -> Fx {
+        let c = compile(src, &|_| None);
+        assert!(!gogo_ui::has_errors(&c.diags), "{:#?}", c.diags);
+        let page = c.page;
+        let rt = Runtime::new(&page);
+        Fx { page, rt, rects: Vec::new(), draws: Vec::new() }
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        self.page.find(name).unwrap_or_else(|| panic!("no node named {name}"))
+    }
+
+    /// One frame of the page, as a host draws it.
+    fn frame(&mut self) {
+        self.rt.frame_retained(&mut self.page, VIEW, &FixedAdvance, &mut self.rects, &mut self.draws, None);
+    }
+
+    /// Time passes, then a frame.
+    fn tick(&mut self, dt: f32) {
+        self.rt.tick(&mut self.page, dt);
+        self.frame();
+    }
+
+    fn x(&self, node: NodeId) -> f32 {
+        self.rt.motion[node].translate.x.0
+    }
+}
+
+fn near(got: f32, want: f32) -> bool {
+    (got - want).abs() < 0.001
+}
+
+/// The block is written with its four slots, and its root's
+/// `page_transition=` names it.
+#[test]
+fn a_block_with_four_slots_builds() {
+    let fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    let transition = fx.rt.page_transition(&fx.page).expect("root names it");
+    assert_eq!(fx.page.str(transition.name), "slide");
+    assert_eq!(transition.order, ItemOrder::File);
+    assert!(transition.slot(PageSlot::ForwardExit).is_empty(), "`forward_exit {{ }}` moves nothing");
+    assert!(!transition.slot(PageSlot::ForwardEnter).is_empty() && transition.slot(PageSlot::ForwardEnter).item_anim == NO_STR);
+    // A page that names none has none.
+    let fx = Fx::new(&format!("{SLIDE}View v {{ Panel p width=10, height=10 }}"));
+    assert!(fx.rt.page_transition(&fx.page).is_none());
+}
+
+/// All four slots are written, each once, and nothing else is a line
+/// of the block.
+///
+/// Needed so a reader sees what a page does at each of the four
+/// moments: a slot left out would read as "nobody thought of it".
+#[test]
+fn a_block_is_refused_without_its_four_slots() {
+    let page: &str = "View v page_transition=t { Panel p width=10, height=10 }";
+    let lacks: String = messages(&format!("page_transition t {{ forward_enter {{ }}\n forward_exit {{ }}\n back_exit {{ }} }}\n{page}"));
+    assert!(lacks.contains("G4009") && lacks.contains("lacks `back_enter`") && lacks.contains("`back_enter { }`"), "{lacks}");
+    let all: &str = "forward_enter { }\n forward_exit { }\n back_exit { }\n back_enter { }";
+    assert_eq!(codes(&format!("page_transition t {{ {all}\n forward_exit {{ }} }}\n{page}")), ["G4009"], "a slot twice");
+    assert_eq!(codes(&format!("page_transition t {{ {all}\n sideways_enter {{ }} }}\n{page}")), ["G4009"], "a line that is no slot");
+    assert_eq!(codes(&format!("page_transition {{ {all} }}\nView v {{ }}")), ["G4009"], "no name");
+    assert_eq!(codes(&format!("page_transition t {{ {all} }}\npage_transition t {{ {all} }}\n{page}")), ["G4009"], "one name twice");
+    assert_eq!(codes(&format!("page_transition t speed=2 {{ {all} }}\n{page}")), ["G4009"], "a word the block does not take");
+    assert_eq!(codes(&format!("page_transition t order=sideways {{ {all} }}\n{page}")), ["G4009"]);
+    assert!(codes(&format!("page_transition t order=from_tap, stagger_by=0.04, stagger_max_total=0.48, pivot_page=0x0.5, duration_each=0.2, easing=expo_out {{ {all} }}\n{page}")).is_empty());
+}
+
+/// `wait_for_completion=` goes on an exit slot: the other page's enter
+/// is what waits.
+#[test]
+fn wait_for_completion_goes_on_an_exit_slot() {
+    let page: &str = "View v page_transition=t { Panel p width=10, height=10 }";
+    let block = |enter: &str, exit: &str| format!("page_transition t {{ forward_enter {enter} {{ }}\n forward_exit {exit} {{ translate.x to=10, duration=0.1 }}\n back_exit {{ }}\n back_enter {{ }} }}\n{page}");
+    let fx = Fx::new(&block("", "wait_for_completion=true"));
+    assert!(fx.rt.must_page_slot_complete_first(&fx.page, PageSlot::ForwardExit) && !fx.rt.must_page_slot_complete_first(&fx.page, PageSlot::BackExit));
+    let on_enter: String = messages(&block("wait_for_completion=true", ""));
+    assert!(on_enter.contains("G4009") && on_enter.contains("goes on an exit slot"), "{on_enter}");
+    assert_eq!(codes(&block("", "wait_for_completion=maybe")), ["G4009"]);
+}
+
+/// A slot holds bare steps, which move the whole page, one
+/// `each page_item` and one `each page_shared_item`. It names no node
+/// and no style: the block belongs to no page.
+#[test]
+fn a_slot_names_no_node_and_no_style() {
+    let page: &str = "style Tile width=10\nView v page_transition=t { Panel p .Tile, height=10 }";
+    let block = |body: &str| format!("page_transition t {{ forward_enter {{ {body} }}\n forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }} }}\n{page}");
+    assert!(codes(&block("opacity from=0, to=1, duration=0.2\n and each page_item { translate.y from=20, to=0, duration=0.2 }")).is_empty());
+    let named: String = messages(&block("p.opacity from=0, to=1, duration=0.2"));
+    assert!(named.contains("G4010") && named.contains("names no node") && named.contains("(`opacity`)"), "{named}");
+    assert_eq!(codes(&block("each .Tile { opacity from=0, to=1, duration=0.2 }")), ["G4010"], "a style");
+    assert_eq!(codes(&block("each p { opacity from=0, to=1, duration=0.2 }")), ["G4010"], "a node");
+    assert_eq!(codes(&block("each page_item { opacity to=1, duration=0.2 }\n and each page_item { scale to=1, duration=0.2 }")), ["G4010"], "two of them");
+    let own_word: String = messages(&block("each page_item { background to=red, duration=0.2 }"));
+    assert!(own_word.contains("G4010") && own_word.contains("what every box has"), "{own_word}");
+    assert_eq!(codes(&block("each page_item { each page_item { opacity to=1, duration=0.2 } }")), ["G0062"], "an `each` in an `each`");
+}
+
+/// `each page_shared_item` holds one `fly` line, in an enter slot: the
+/// page that comes onto the screen says whether its shared items fly.
+#[test]
+fn a_fly_line_goes_in_an_enter_slot() {
+    let page: &str = "View v page_transition=t { Panel p width=10, height=10 }";
+    let block = |enter: &str, exit: &str| format!("page_transition t {{ forward_enter {{ {enter} }}\n forward_exit {{ {exit} }}\n back_exit {{ }}\n back_enter {{ }} }}\n{page}");
+    let fx = Fx::new(&block("each page_shared_item { fly duration=0.5, easing=expo_out }", ""));
+    let fly = fx.rt.page_transition(&fx.page).unwrap().slot(PageSlot::ForwardEnter).fly.expect("the slot's fly");
+    assert_eq!((fly.start, fly.duration, fx.page.str(fly.easing)), (0.0, 0.5, "expo_out"));
+    assert_eq!(codes(&block("", "each page_shared_item { fly duration=0.5 }")), ["G4010"], "in an exit slot");
+    assert_eq!(codes(&block("each page_shared_item { opacity to=1, duration=0.5 }", "")), ["G4010"], "a line that is no `fly`");
+    assert_eq!(codes(&block("each page_shared_item { fly easing=expo_out }", "")), ["G4010"], "no duration");
+}
+
+/// The three words a node takes: `page_transition=` on the root alone
+/// and naming a block, `page_shared_as=` one word, and no `page_item`
+/// inside another.
+#[test]
+fn the_words_of_a_node_are_checked() {
+    let off_root: String = messages(&format!("{SLIDE}View v {{ Panel p page_transition=slide, width=10, height=10 }}"));
+    assert!(off_root.contains("G4011") && off_root.contains("goes on the page's root"), "{off_root}");
+    let unknown: String = messages(&format!("{SLIDE}View v page_transition=slid {{ Panel p width=10, height=10 }}"));
+    assert!(unknown.contains("G4011") && unknown.contains("names no `page_transition` block") && unknown.contains("this page sees slide"), "{unknown}");
+    let nested: String = messages("View v { Panel outer page_item=true { Panel inner page_item=true, width=10, height=10 } }");
+    assert!(nested.contains("G4011") && nested.contains("inside another"), "{nested}");
+    assert!(codes("View v { Panel a page_item=true, width=10, height=10; Panel b page_item=true, page_shared_as=photo, width=10, height=10 }").is_empty());
+    assert_eq!(codes("View v { Panel a page_shared_as=\"a photo\", width=10, height=10 }"), ["G4011"]);
+    assert_eq!(codes("View v { Panel a page_item=maybe, width=10, height=10 }"), ["G0078"]);
+}
+
+/// A style may carry the root's word, as it carries any other.
+#[test]
+fn a_style_carries_the_roots_word() {
+    let fx = Fx::new(&format!("{SLIDE}style SlidingPage page_transition=slide\nView v .SlidingPage {{ Panel p width=10, height=10 }}"));
+    assert!(fx.rt.page_transition(&fx.page).is_some());
+}
+
+/// A host plays a slot: its bare steps move the page's root from the
+/// first value to the last, and the slot is over when its longest step
+/// is.
+#[test]
+fn a_slots_bare_steps_move_the_whole_page() {
+    let mut fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    let v = fx.node("v");
+    fx.frame();
+    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None), "an empty slot plays nothing");
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter) && !fx.rt.is_page_slot_playing(&fx.page, PageSlot::BackEnter), "the asked slot only");
+    assert_eq!((fx.x(v), fx.rt.motion[v].opacity), (60.0, 0.0), "starts at its first values");
+    fx.tick(0.15);
+    assert!(fx.x(v) > 0.0 && fx.x(v) < 60.0, "{}", fx.x(v));
+    fx.tick(0.2);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
+    assert_eq!((fx.x(v), fx.rt.motion[v].opacity), (0.0, 1.0), "in place");
+}
+
+/// `back_exit` puts back what it moved when it ends: host takes the
+/// page off screen in that frame, and a page kept for a later open
+/// comes back as its file says.
+#[test]
+fn back_exit_puts_back_what_it_moved() {
+    let mut fx = Fx::new(&format!("{SLIDE}View v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    let v = fx.node("v");
+    fx.frame();
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::BackExit, None));
+    fx.tick(0.1);
+    assert!(fx.x(v) > 0.0 && fx.rt.motion[v].opacity < 1.0, "on its way out");
+    fx.tick(0.15);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::BackExit));
+    assert_eq!((fx.x(v), fx.rt.motion[v].opacity), (0.0, 1.0), "as the file says");
+}
+
+/// A `forward_exit` leaves the page as its last step has it, under the
+/// page that opened. The next enter starts from a page at rest: with an
+/// empty enter slot the page shows as its file says.
+///
+/// Needed because a page whose exit moved it away would else come back
+/// still moved away.
+#[test]
+fn an_enter_starts_from_a_page_at_rest() {
+    let src: String = "page_transition away {
+        forward_enter { }
+        forward_exit  { translate.x to=-80, duration=0.1
+                        and scale to=0.5, duration=0.1 }
+        back_exit     { }
+        back_enter    { }
+    }
+    View v page_transition=away { Panel p width=10, height=10 }".to_string();
+    let mut fx = Fx::new(&src);
+    let v = fx.node("v");
+    fx.frame();
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardExit, None));
+    fx.tick(0.2);
+    fx.tick(1.0);
+    assert_eq!((fx.x(v), fx.rt.motion[v].scale), (-80.0, [0.5, 0.5]), "stays as its last step has it");
+    assert!(!fx.rt.play_page_slot(&fx.page, PageSlot::BackEnter, None), "an empty slot plays nothing");
+    fx.frame();
+    assert_eq!((fx.x(v), fx.rt.motion[v].scale), (0.0, [1.0, 1.0]), "at rest");
+}
+
+/// `each page_item` moves the marked boxes that show, in view, one
+/// after another in the block's `order=`. A box off the screen, a box
+/// that is gone and a box that is not marked take no part.
+#[test]
+fn each_page_item_moves_the_marked_boxes_in_view() {
+    let mut fx = Fx::new(&format!(
+        "{ITEMS}View v page_transition=items {{ Scroll s width=fill, height=fill {{ Column c width=fill {{
+            Panel high page_item=true, width=50, height=300
+            Panel plain width=50, height=100
+            Panel low page_item=true, width=50, height=300
+            Panel gone page_item=true, width=50, height=50, visibility=gone
+            Panel filler width=50, height=200
+            Panel off page_item=true, width=50, height=300
+        }} }} }}"
+    ));
+    let (low, high, off, gone, plain, v) = (fx.node("low"), fx.node("high"), fx.node("off"), fx.node("gone"), fx.node("plain"), fx.node("v"));
+    fx.frame();
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    assert_eq!((fx.x(high), fx.x(low)), (100.0, 100.0), "each starts at its first value, at once");
+    assert_eq!((fx.x(off), fx.x(gone), fx.x(plain), fx.x(v)), (0.0, 0.0, 0.0, 0.0), "the others stay");
+    fx.tick(0.1);
+    assert!(near(fx.x(high), 50.0) && near(fx.x(low), 100.0), "the upper one first: {} {}", fx.x(high), fx.x(low));
+    fx.tick(0.1);
+    assert!(near(fx.x(high), 0.0) && near(fx.x(low), 50.0), "{} {}", fx.x(high), fx.x(low));
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
+    fx.tick(0.15);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter) && near(fx.x(low), 0.0));
+}
+
+/// A page that marks no box is one item, its root: every page works
+/// with every `page_transition`.
+#[test]
+fn a_page_with_no_mark_is_one_item() {
+    let mut fx = Fx::new(&format!("{ITEMS}View v page_transition=items {{ Panel p width=50, height=50 }}"));
+    let (v, p) = (fx.node("v"), fx.node("p"));
+    fx.frame();
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    assert_eq!((fx.x(v), fx.x(p)), (100.0, 0.0));
+}
+
+/// `stagger_max_total=` is the latest the last item starts: with many
+/// items the time between two shrinks.
+#[test]
+fn stagger_max_total_holds_the_last_items_start() {
+    let boxes: String = (0..5).map(|i| format!("Panel p{i} page_item=true, width=50, height=20, margin_top={}\n", i * 30)).collect();
+    let mut fx = Fx::new(&format!(
+        "page_transition items order=top_down, stagger_by=0.1, stagger_max_total=0.2 {{
+            forward_enter {{ each page_item {{ translate.x from=100, to=0, duration=0.2 }} }}
+            forward_exit {{ }}\n back_exit {{ }}\n back_enter {{ }}
+        }}
+        View v page_transition=items {{ Layers l width=fill, height=fill {{ {boxes} }} }}"
+    ));
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    // Five items, four gaps of 0.05: the last starts at 0.2 and ends at 0.4.
+    fx.tick(0.3);
+    let last: f32 = fx.x(fx.node("p4"));
+    assert!(near(last, 50.0), "{last}");
+    fx.tick(0.11);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
+}
+
+/// `order=from_tap` starts with the item nearest to where the person
+/// pressed, and is `top_down` for a page opened with no press.
+#[test]
+fn order_from_tap_starts_nearest_to_the_press() {
+    let src: &str = "page_transition items order=from_tap, stagger_by=0.1 {
+            forward_enter { each page_item { translate.x from=100, to=0, duration=0.2 } }
+            forward_exit { }\n back_exit { }\n back_enter { }
+        }
+        View v page_transition=items { Layers l width=fill, height=fill {
+            Panel top page_item=true, width=50, height=50, margin_top=100
+            Panel bottom page_item=true, width=50, height=50, margin_top=600
+        } }";
+    let mut fx = Fx::new(src);
+    let (top, bottom) = (fx.node("top"), fx.node("bottom"));
+    fx.frame();
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, Some(PointEpx { x: Epx(25.0), y: Epx(700.0) }));
+    fx.tick(0.1);
+    assert!(near(fx.x(bottom), 50.0) && near(fx.x(top), 100.0), "{} {}", fx.x(bottom), fx.x(top));
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    assert!(near(fx.x(top), 50.0) && near(fx.x(bottom), 100.0), "{} {}", fx.x(top), fx.x(bottom));
+}
+
+/// The rows a `repeat` makes are items like any other box: the items
+/// are found when the slot plays, not when the page is built.
+#[test]
+fn the_rows_of_a_repeat_are_items() {
+    let mut fx = Fx::new(&format!("{ITEMS}View v page_transition=items {{ Column c width=fill {{ repeat rows {{ Panel row page_item=true, width=fill, height=40 }} }} }}"));
+    let rows = fx.node("rows");
+    fx.rt.set_count(&mut fx.page, rows, 3);
+    fx.frame();
+    let made: Vec<NodeId> = fx.rt.items(&fx.page, rows).to_vec();
+    assert_eq!(made.len(), 3);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    assert!(near(fx.x(made[0]), 50.0) && near(fx.x(made[1]), 100.0) && near(fx.x(made[2]), 100.0), "{} {} {}", fx.x(made[0]), fx.x(made[1]), fx.x(made[2]));
+}
+
+/// A page that has had no frame does not know where its boxes are: its
+/// `each page_item` starts in its first frame, before that frame is
+/// drawn, so no item shows at rest first.
+#[test]
+fn a_new_pages_items_start_in_its_first_frame() {
+    let mut fx = Fx::new(&format!("{ITEMS}View v page_transition=items {{ Layers l width=fill, height=fill {{ Panel p page_item=true, width=50, height=50 }} }}"));
+    let p = fx.node("p");
+    assert!(fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None));
+    assert!(fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter), "it waits for the first frame");
+    fx.frame();
+    assert_eq!(fx.x(p), 100.0, "at its first value in the first frame");
+    fx.tick(0.25);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter) && near(fx.x(p), 0.0));
+}
+
+/// Host ends the slots that play in one call, when the person goes on
+/// while a transition plays: the page is where the slot's last step
+/// has it, and an anim of the page's own stays where it was.
+#[test]
+fn a_host_ends_the_playing_slots_at_once() {
+    let mut fx = Fx::new(&format!("{SLIDE}anim other {{ p.translate.y to=40, duration=1 }}\nView v page_transition=slide {{ Panel p width=10, height=10 }}"));
+    let (v, p) = (fx.node("v"), fx.node("p"));
+    let other: StrId = fx.page.intern_lookup("other");
+    fx.frame();
+    fx.rt.play_id(&fx.page, other, gogo_ui::anim::Finish::Nothing);
+    fx.rt.play_page_slot(&fx.page, PageSlot::ForwardEnter, None);
+    fx.tick(0.1);
+    let y_before: f32 = fx.rt.motion[p].translate.y.0;
+    fx.rt.end_page_slots_now(&mut fx.page);
+    assert!(!fx.rt.is_page_slot_playing(&fx.page, PageSlot::ForwardEnter));
+    assert_eq!((fx.x(v), fx.rt.motion[v].opacity), (0.0, 1.0), "arrived");
+    assert_eq!(fx.rt.motion[p].translate.y.0, y_before, "no time passed for the page's own anim");
+    assert!(fx.rt.is_playing_id(other));
+}

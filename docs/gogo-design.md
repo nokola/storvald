@@ -488,9 +488,10 @@ itself, with no code in the host: `go(x)`, `toggle(x)` and `play(x)`; a
 tap on `Button on:activate=play(pulse)` plays the anim. `on:show` and
 `on:hide` are hooks with one job, `play(…)`: a node shows and hides
 inside the runtime, where no event leaves for a host, so any other
-action there is refused (G0084). `on:uncover` (decided 2026-11-23) is a
-third hook of that kind: a host plays it when a page shows again after
-the page that covered it left. An anim line on a size, a margin or a
+action there is refused (G0084). How a page comes and goes is not a
+hook: a `page_transition` block says it in four slots, and the page's
+root names the block (decided 2026-12-24; `on:uncover`, a third hook
+from 2026-11-23, is retired). An anim line on a size, a margin or a
 padding moves the box, as a `transition` on it does (one list of words,
 two doors); the box is laid out again on every frame of the play, and
 `scale` and `translate` are the words that need no layout. A
@@ -1590,11 +1591,11 @@ paste.
 
 <!-- kind-words:start -->
 
-Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`.
+Every box takes: `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A Grid cell adds `col_span`, `row_span`; a Tiles cell adds `span`, `full_row`.
-A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`.
+A `Run` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `opacity`, `visibility`, `overlay`, `interactive`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `disabled`, `touch_target`, `reveal_x`, `reveal_y`, `accessibility_name`, `keyboard_target`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A `Menu` takes these less `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `visibility`, `overlay`, `seat`.
-A `Splitter` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `overlay`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `touch_target`, `reveal_x`, `reveal_y`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`.
+A `Splitter` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `overlay`, `font`, `scale`, `scale.x`, `scale.y`, `translate.x`, `translate.y`, `rotate`, `pivot`, `seat`, `touch_target`, `reveal_x`, `reveal_y`, `mouse_buttons`, `touch_margin`, `touch_margin_left`, `touch_margin_top`, `touch_margin_right`, `touch_margin_bottom`, `zoom`, `page_transition`, `page_item`, `page_shared_as`.
 A `Pane` takes these less `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height`, `size`, `min_size`, `halign`, `valign`, `margin`, `margin_left`, `margin_top`, `margin_right`, `margin_bottom`, `aspect`, `visibility`, `overlay`, `seat`.
 A `ListItem` takes these less `valign`, `aspect`, `overlay`.
 A `Tab` takes these less `valign`, `aspect`, `overlay`.

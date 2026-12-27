@@ -14,7 +14,8 @@ use gogo_ui::page::StaticPage;
 use gogo_ui::reload::{BuildTables, Reloader, Sources};
 #[cfg(feature = "window")]
 use gogo_ui::Color_Straight_Srgb_4xU8_RGBA;
-use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, Hook, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
+use gogo_ui::page::PageSlot;
+use gogo_ui::{Buttons, CapturedMouse, Draw, Event, EventList, ImageKey, Key, Locale, MOUSE_ID, Mods, NO_NODE, NodeId, NodeName, Orientation, Phase, PointPx, RectEpx, ScreenClass, Touch};
 
 use crate::Waker;
 use crate::app::{App, AppHost, AppPlatform};
@@ -97,24 +98,17 @@ pub struct EditBarPage {
 /// What a page on its way does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Way {
-    /// Opened page comes in: its root's `on:show` plays.
+    /// Opened page comes in: its `forward_enter` plays.
     ComesIn,
-    /// Page under a leaving fullscreen page comes back: its root's
-    /// `on:uncover` plays.
+    /// Page under a leaving fullscreen page comes back: its `back_enter`
+    /// plays.
     ComesBack,
-    /// Page leaves: its root's `on:hide` plays, then page is off screen.
+    /// Page leaves: its `back_exit` plays, or its `forward_exit` when
+    /// another page takes its place. Then page is off screen.
     Leaves,
-}
-
-impl Way {
-    /// Hook of page's root that plays on this way.
-    fn hook(self) -> Hook {
-        match self {
-            Way::ComesIn => Hook::Show,
-            Way::ComesBack => Hook::Uncover,
-            Way::Leaves => Hook::Hide,
-        }
-    }
+    /// Page a fullscreen page opened over: its `forward_exit` plays, and
+    /// page stays under that one.
+    IsCovered,
 }
 
 /// Pixels per epx a page kept off screen is laid out at
@@ -145,8 +139,8 @@ const SETTLED_ARRANGEMENT_ROUNDS: u32 = 4;
 /// How an opened page comes on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Arrival {
-    /// Its root's `on:show` plays, and each visible node's at its first
-    /// open: `Nav::go`.
+    /// Its `forward_enter` plays, and each visible node's `on:show` at
+    /// its first open: `Nav::go`.
     Plays,
     /// In place at once, nothing plays: a page that comes back
     /// (`Program::restore_pages`). The user left the program with it on
@@ -222,12 +216,34 @@ enum FocusToDrop {
     Caret,
 }
 
-/// One page on its way in or out, for as long as its root's anim for
-/// that way plays.
+/// One page on its way in or out, for as long as the slot of its
+/// `page_transition` for that way plays.
 #[derive(Clone, Copy, Debug)]
 struct PageOnItsWay {
     page: PageId,
     way: Way,
+    slot: PageSlot,
+    /// Page that took this page's place (`replace`). This page is drawn
+    /// under that one, and is off screen once that one is in place.
+    ///
+    /// Needed for a page whose `forward_exit` is empty or shorter than
+    /// the other's `forward_enter`: else the page under both would
+    /// show through the one that comes in.
+    stays_under: Option<PageId>,
+}
+
+/// Page that comes onto screen once another page's exit is over: that
+/// page's slot says `wait_for_completion=true`.
+///
+/// Until then page is not drawn: it would show at rest over the page
+/// that exits.
+#[derive(Clone, Copy, Debug)]
+struct WaitingEnter {
+    page: PageId,
+    way: Way,
+    slot: PageSlot,
+    /// Page whose exit it waits for.
+    exiting: PageId,
 }
 
 /// A scroller that the mouse's middle button drags.
@@ -286,8 +302,16 @@ pub struct Program<A = ()> {
     /// show, by page's id in `stack`. False for page made ahead of its
     /// first open, until that open.
     has_played_entrances: Vec<bool>,
-    /// Pages whose root plays its way in or out.
+    /// Pages whose `page_transition` plays their way in or out.
     on_their_way: Vec<PageOnItsWay>,
+    /// Pages that come onto screen once another page's exit is over.
+    waiting_to_enter: Vec<WaitingEnter>,
+    /// Where the person pressed last, in the window: a finger or the
+    /// mouse. `None` once a key was pressed after it.
+    ///
+    /// Needed for `order=from_tap` of a `page_transition`: the items
+    /// of both pages start from where the press was.
+    pressed_at: Option<PointEpx>,
     nav: Own<Nav<A>>,
     reload: Own<Reloader>,
     /// What the program was started with. A change of the project's code writes
@@ -548,7 +572,7 @@ impl<A: App> Program<A> {
         let assets: UiAssets = UiAssets::new(TextEngine::new(built.fonts.iter().copied()), images);
         let platform: PagePlatform = PagePlatform::new(EdgesEpx::ZERO, Orientation::from_view(SizeEpx::new(1.0, 1.0)), ScreenClass::from_view(SizeEpx::new(1.0, 1.0)), None);
         let reload: Reloader = page_folder.as_ref().map_or_else(Reloader::off, |folder| Reloader::new(built.tables, Sources::dir(folder)));
-        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), nav: own(Nav::new()), reload: own(reload),
+        let mut program: Program<A> = Program { app, languages: own(Languages::default()), assets: own(assets), platform: own(platform), stack: own(PageStack::new()), objects: own(Vec::new()), back_stack: Vec::new(), cached: Vec::new(), is_kind_checked: Vec::new(), has_played_entrances: Vec::new(), on_their_way: Vec::new(), waiting_to_enter: Vec::new(), pressed_at: None, nav: own(Nav::new()), reload: own(reload),
             #[cfg(feature = "live")]
             built,
             tables: built.tables, page_folder, page_file_wake: None, has_symbol_font: false, is_screen_from_host: false, px_per_epx: PxPerEpx(1.0), mouse_buttons: Buttons::NONE, mouse_at: PointEpx::ZERO, captured: None, middle_drag: None, has_systems_title_bar: false, hover_events: Vec::new(), size: SizeEpx::ZERO,
@@ -594,7 +618,7 @@ impl<A: App> Program<A> {
             is_clock_from_host: false,
             is_screen_measured: false,
         };
-        program.open(first, Arrival::Plays);
+        program.open(first, Arrival::Plays, None, None);
         program.carry_out_requests();
         program
     }
@@ -1024,10 +1048,10 @@ impl<A: App> Program<A> {
         self.stack.order.iter().filter(|id| self.parent_of[id.index()].is_none() && !self.layers.contains(id) && self.backdrop != Some(**id)).count()
     }
 
-    /// True while a page is on its way in or out: its root plays its
-    /// `on:show`, `on:uncover` or `on:hide`.
+    /// True while a page is on its way in or out: a slot of its
+    /// `page_transition` plays, or waits for another page's exit.
     pub fn is_page_arriving_or_leaving(&self) -> bool {
-        !self.on_their_way.is_empty()
+        !self.on_their_way.is_empty() || !self.waiting_to_enter.is_empty()
     }
 
     /// True while a fullscreen page is in place: nothing under the
@@ -2077,6 +2101,9 @@ impl<A: App> Program<A> {
         // one a host that keeps the buttons itself hands on here: a
         // captured mouse reads them (`mouse_button` after a press that
         // began uncaptured, the `Cancel` when a Surface takes the mouse).
+        if touch.phase == Phase::Down {
+            self.pressed_at = Some(touch.at);
+        }
         if touch.id == MOUSE_ID {
             self.mouse_buttons = if touch.phase == Phase::Up { Buttons::NONE } else { touch.buttons };
             self.facts.is_mouse_held = !self.mouse_buttons.is_none();
@@ -2552,6 +2579,7 @@ impl<A: App> Program<A> {
             self.end_child_page(old);
         }
         self.child_order.push(id);
+        self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter);
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
         } else {
@@ -2633,6 +2661,7 @@ impl<A: App> Program<A> {
         let id: PageId = self.make(page, true, Some((parent, node)), None);
         *slot_of(&mut self.kept_key, id) = Some(key);
         self.child_order.push(id);
+        self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter);
         if self.stack.is_ordered(parent) {
             self.order_drawn_pages();
         } else {
@@ -3046,6 +3075,7 @@ impl<A: App> Program<A> {
 
     fn key_body(&mut self, key: Key, mods: Mods) {
         self.facts.last_input_secs = self.facts.now_secs;
+        self.pressed_at = None;
         let top: PageId = self.top();
         if !self.stack.get(top).kept.is_laid_out() {
             return;
@@ -4530,6 +4560,8 @@ impl<A: App> Program<A> {
 
     fn back_body(&mut self) -> bool {
         self.facts.last_input_secs = self.facts.now_secs;
+        // The back key, Esc or a swipe: no press to start from.
+        self.pressed_at = None;
         // A tab or a bar the mouse drags goes back to its place, and the
         // page stays.
         if self.stack.cancel_drag() || self.close_menu() {
@@ -4690,7 +4722,7 @@ impl<A: App> Program<A> {
     /// Returns true when it made the call.
     fn tell_arrival(&mut self) -> bool {
         let top: PageId = self.top();
-        if !self.on_their_way.is_empty() {
+        if self.is_page_arriving_or_leaving() {
             return false;
         }
         if let Some(opened) = self.take_page_to_arrive() {
@@ -4975,6 +5007,8 @@ impl<A: App> Program<A> {
         }
         self.kept_off_screen.retain(|kept| kept.page != id);
         self.on_their_way.retain(|moving| moving.page != id);
+        // What waits for its exit starts at the next `end_ways`.
+        self.waiting_to_enter.retain(|waiting| waiting.page != id);
         self.release_pictures_of(id);
         self.stack.remove(id);
         let object: Option<Box<dyn PageObject<A>>> = self.objects[id.index()].take();
@@ -5004,45 +5038,151 @@ impl<A: App> Program<A> {
 
     /// Page on screen leaves unasked, `fresh` opens in its place.
     fn replace(&mut self, fresh: Box<dyn PageObject<A>>) {
+        self.end_ways_now();
         let leaving: PageId = self.back_stack.pop().expect("a program has a first page");
         self.assets.note_mouse_capture_news();
-        self.start_leave(leaving);
-        self.open(fresh, Arrival::Plays);
+        let exiting: Option<PageId> = self.start_replaced_leave(leaving).then_some(leaving);
+        let id: PageId = self.open(fresh, Arrival::Plays, None, exiting);
+        self.stay_under(leaving, id);
+        self.end_ways();
+        self.order_drawn_pages();
     }
 
-    /// True while root of page `id` plays its anim for `way`.
-    fn is_way_playing(&self, id: PageId, way: Way) -> bool {
-        let page_ui: &PageUi = self.stack.get(id);
-        page_ui.runtime.is_hook_playing(&page_ui.page, ROOT, way.hook())
-    }
-
-    /// Notes page `id` as on `way`, when its root plays its anim for
-    /// it, in place of a way page was on. Page whose root plays none
-    /// stays as noted.
+    /// True for page whose file names a `page_transition`. A page with
+    /// none comes and goes at once, and the page under it does not move
+    /// for it: its `forward_exit` and `back_enter` do not play.
     ///
-    /// Returns true when page is on `way` now.
-    fn note_way(&mut self, id: PageId, way: Way) -> bool {
-        if !self.is_way_playing(id, way) {
-            return false;
-        }
-        self.on_their_way.retain(|moving| moving.page != id);
-        self.on_their_way.push(PageOnItsWay { page: id, way });
-        true
+    /// Needed so a page that is there at once shows over a page that
+    /// stands still: an effect page opened from a list came and went at
+    /// once, and the list must not slide in after it.
+    pub(super) fn has_page_transition(&self, id: PageId) -> bool {
+        let page_ui: &PageUi = self.stack.get(id);
+        page_ui.runtime.page_transition(&page_ui.page).is_some()
     }
 
-    /// Page `id` starts its way out: its field lets go of the caret
-    /// (`drop_focus_with_children`), its root plays its `on:hide`. Page
-    /// whose root has none is off screen at once (`end_leave`).
+    /// True while `slot` of the `page_transition` of page `id` plays.
+    fn is_way_playing(&self, id: PageId, slot: PageSlot) -> bool {
+        let page_ui: &PageUi = self.stack.get(id);
+        page_ui.runtime.is_page_slot_playing(&page_ui.page, slot)
+    }
+
+    /// Plays `slot` of the `page_transition` of page `id`, and notes
+    /// page as on `way` for as long as it plays, in place of a way page
+    /// was on.
+    ///
+    /// Returns false for page with no `page_transition` and for an
+    /// empty slot: nothing plays, and page is on no way.
+    fn start_way(&mut self, id: PageId, way: Way, slot: PageSlot) -> bool {
+        let page_ui: &mut PageUi = self.stack.get_mut(id);
+        let pressed_at: Option<PointEpx> = self.pressed_at.map(|at| page_ui.to_page(at));
+        let is_playing: bool = page_ui.runtime.play_page_slot(&page_ui.page, slot, pressed_at);
+        self.on_their_way.retain(|moving| moving.page != id);
+        if is_playing {
+            self.on_their_way.push(PageOnItsWay { page: id, way, slot, stays_under: None });
+        }
+        is_playing
+    }
+
+    /// Page `id` starts its way out as another page takes its place:
+    /// its field lets go of the caret, its `forward_exit` plays. Page
+    /// stays on its way until `stay_under` names the page that took
+    /// its place, even with nothing to play.
+    ///
+    /// Returns true when the slot plays.
+    fn start_replaced_leave(&mut self, id: PageId) -> bool {
+        self.drop_focus_with_children(id, FocusToDrop::Any);
+        let is_playing: bool = self.start_way(id, Way::Leaves, PageSlot::ForwardExit);
+        if !is_playing {
+            self.on_their_way.push(PageOnItsWay { page: id, way: Way::Leaves, slot: PageSlot::ForwardExit, stays_under: None });
+        }
+        is_playing
+    }
+
+    /// Page `leaving`, on its way out by `start_replaced_leave`, stays
+    /// drawn under page `fresh` until that one is in place. Nothing for
+    /// a cached page that `fresh` took over: it is the same page.
+    fn stay_under(&mut self, leaving: PageId, fresh: PageId) {
+        if let Some(moving) = self.on_their_way.iter_mut().find(|moving| moving.page == leaving && moving.way == Way::Leaves) {
+            moving.stays_under = Some(fresh);
+        }
+    }
+
+    /// True once the way of `moving` is over: its slot has played to
+    /// its end. A page that stays under another (`stay_under`) goes
+    /// once that one is in place, and at once when that one hides it.
+    fn is_way_over(&self, moving: &PageOnItsWay) -> bool {
+        let is_playing: bool = self.is_way_playing(moving.page, moving.slot);
+        match moving.stays_under {
+            None => !is_playing,
+            Some(over) => {
+                let is_over_arriving: bool = self.on_their_way.iter().any(|other| other.page == over && other.way == Way::ComesIn) || self.is_waiting_to_enter(over, None);
+                !is_over_arriving && (!is_playing || self.page_covers_screen(over) || !self.has_page_transition(over))
+            }
+        }
+    }
+
+    /// Page `id` comes onto screen by `slot`: at once, or once the exit
+    /// of page `exiting` is over, when that page's slot says
+    /// `wait_for_completion=true`. Until then page `id` is not drawn.
+    ///
+    /// Returns true when page is on its way, or waits to be.
+    fn start_enter(&mut self, id: PageId, way: Way, slot: PageSlot, exiting: Option<PageId>) -> bool {
+        let waits_for: Option<PageId> = exiting.filter(|_| self.has_page_transition(id)).filter(|exiting| {
+            self.on_their_way.iter().any(|moving| {
+                let page_ui: &PageUi = self.stack.get(moving.page);
+                moving.page == *exiting && moving.slot.is_exit() && page_ui.runtime.must_page_slot_complete_first(&page_ui.page, moving.slot)
+            })
+        });
+        self.waiting_to_enter.retain(|waiting| waiting.page != id);
+        match waits_for {
+            Some(exiting) => {
+                self.on_their_way.retain(|moving| moving.page != id);
+                self.waiting_to_enter.push(WaitingEnter { page: id, way, slot, exiting });
+                true
+            }
+            None => self.start_way(id, way, slot),
+        }
+    }
+
+    /// True for page that comes onto screen once another page's exit is
+    /// over. `way`: only when it waits to come that way.
+    fn is_waiting_to_enter(&self, id: PageId, way: Option<Way>) -> bool {
+        self.waiting_to_enter.iter().any(|waiting| waiting.page == id && way.is_none_or(|way| waiting.way == way))
+    }
+
+    /// Takes every page that is on its way to the end of that way, in
+    /// this call: what leaves is off screen, what comes in is in place,
+    /// and a page that waited for an exit is in place too.
+    ///
+    /// Needed when the person goes on while a transition plays: the
+    /// next one starts from pages that have arrived. Else a page caught
+    /// half way would jump to where its next slot starts.
+    fn end_ways_now(&mut self) {
+        // A page that waited starts as its exit ends, and is ended in
+        // the next round.
+        while !self.on_their_way.is_empty() || !self.waiting_to_enter.is_empty() {
+            for at in 0..self.on_their_way.len() {
+                let id: PageId = self.on_their_way[at].page;
+                let PageUi { page, runtime, .. } = self.stack.get_mut(id);
+                runtime.end_page_slots_now(page);
+            }
+            if !self.end_ways() {
+                break;
+            }
+        }
+    }
+
+    /// Page `id` starts its way out by `slot`: its field lets go of the
+    /// caret (`drop_focus_with_children`), the slot plays. Page with no
+    /// `page_transition`, or with that slot empty, is off screen at once
+    /// (`end_leave`).
     ///
     /// Returns true while page is on its way out.
-    fn start_leave(&mut self, id: PageId) -> bool {
+    fn start_leave(&mut self, id: PageId, slot: PageSlot) -> bool {
         self.drop_focus_with_children(id, FocusToDrop::Any);
-        let page_ui: &mut PageUi = self.stack.get_mut(id);
-        page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Hide);
-        if self.note_way(id, Way::Leaves) {
+        if self.start_way(id, Way::Leaves, slot) {
             return true;
         }
-        self.on_their_way.retain(|moving| moving.page != id);
         self.end_leave(id);
         false
     }
@@ -5104,31 +5244,43 @@ impl<A: App> Program<A> {
     /// a page in place of the one on screen, and the page under that one
     /// is still covered.
     fn open_over_top(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
-        if let Some(&under) = self.back_stack.last() {
+        self.end_ways_now();
+        let under: Option<PageId> = self.back_stack.last().copied();
+        if let Some(under) = under {
             self.close_menu();
             self.drop_focus_with_children(under, FocusToDrop::Caret);
             self.call_with_children(under, |page, host| page.covered(host));
         }
-        self.open(fresh, arrival);
+        self.open(fresh, arrival, under, under);
     }
 
     /// Opens `fresh` over page on screen (`live_page_for`).
-    fn open(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival) {
+    ///
+    /// `covered`: page it opens over, which plays its `forward_exit`
+    /// when `fresh` is fullscreen. `exiting`: page whose exit `fresh`
+    /// waits for, when that page's slot says so.
+    ///
+    /// Returns the page's id.
+    fn open(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival, covered: Option<PageId>, exiting: Option<PageId>) -> PageId {
         let id: PageId = self.live_page_for(fresh, arrival, None);
         self.back_stack.push(id);
         self.assets.note_mouse_capture_news();
         self.arrived = None;
         if arrival == Arrival::Plays {
-            self.note_way(id, Way::ComesIn);
+            if let Some(covered) = covered.filter(|_| self.is_fullscreen(id) && self.has_page_transition(id)) {
+                self.start_way(covered, Way::IsCovered, PageSlot::ForwardExit);
+            }
+            self.start_enter(id, Way::ComesIn, PageSlot::ForwardEnter, exiting);
         }
         self.order_drawn_pages();
         self.call_with_children(id, |page, host| page.show(host));
+        id
     }
 
     /// The live page that shows `fresh`. Cached page of that type, or one
     /// still on its way out, shows again and takes `fresh` over. Its
-    /// root's `on:show` plays, as a new page's does, unless `arrival` says
-    /// it is in place at once. `parent`: the box it opens in, and its page.
+    /// nodes' `on:show` play at its first open, as a new page's do, unless
+    /// `arrival` says it is in place at once. `parent`: the box it opens in, and its page.
     fn live_page_for(&mut self, fresh: Box<dyn PageObject<A>>, arrival: Arrival, parent: Option<(PageId, NodeId)>) -> PageId {
         let cached: Option<PageId> = if fresh.is_cached_page() {
             let page_type: TypeId = fresh.page_type();
@@ -5148,14 +5300,9 @@ impl<A: App> Program<A> {
                 let has_played_entrances: bool = std::mem::replace(&mut self.has_played_entrances[id.index()], true);
                 let page_ui: &mut PageUi = self.stack.get_mut(id);
                 // Page that was on its way out stops there, and comes
-                // in anew: gogo stops root's `on:hide` as it plays its
-                // `on:show`.
-                match arrival {
-                    Arrival::Plays if has_played_entrances => {
-                        page_ui.runtime.play_hook(&page_ui.page, ROOT, Hook::Show);
-                    }
-                    Arrival::Plays => page_ui.runtime.play_entrances(&page_ui.page),
-                    Arrival::InPlace => {}
+                // in anew: its enter slot starts from page at rest.
+                if arrival == Arrival::Plays && !has_played_entrances {
+                    page_ui.runtime.play_entrances(&page_ui.page);
                 }
                 id
             }
@@ -5270,18 +5417,19 @@ impl<A: App> Program<A> {
         if self.back_stack.len() < 2 {
             return false;
         }
+        self.end_ways_now();
         let leaving: PageId = self.back_stack.pop().expect("two pages");
         self.assets.note_mouse_capture_news();
         let revealed: PageId = self.top();
-        let is_fullscreen: bool = self.is_fullscreen(leaving);
-        let is_on_its_way_out: bool = self.start_leave(leaving);
-        // Page under a fullscreen page that takes time to leave comes
-        // back with it. Under an overlay it never left the screen, and
-        // under a page gone at once there is nothing to come back from.
-        if is_on_its_way_out && is_fullscreen {
-            let page_ui: &mut PageUi = self.stack.get_mut(revealed);
-            page_ui.runtime.play_uncovers(&page_ui.page);
-            self.note_way(revealed, Way::ComesBack);
+        // Read before the page leaves: one gone at once is freed.
+        let does_revealed_come_back: bool = self.is_fullscreen(leaving) && self.has_page_transition(leaving);
+        let exiting: Option<PageId> = self.start_leave(leaving, PageSlot::BackExit).then_some(leaving);
+        // Page under a fullscreen page comes back onto screen: with
+        // that page's exit, or after it when its slot says so. Under an
+        // overlay it never left the screen, and under a page with no
+        // `page_transition` it never moved.
+        if does_revealed_come_back {
+            self.start_enter(revealed, Way::ComesBack, PageSlot::BackEnter, exiting);
         }
         self.order_drawn_pages();
         self.call_with_children(revealed, |page, host| page.show(host));
@@ -5295,19 +5443,29 @@ impl<A: App> Program<A> {
         match ended.way {
             Way::Leaves => self.end_leave(ended.page),
             Way::ComesIn => self.rest_under(ended.page),
-            Way::ComesBack => {}
+            Way::ComesBack | Way::IsCovered => {}
         }
     }
 
-    /// Ends the way of each page whose root's anim is over (`end_way`).
+    /// Ends the way of each page whose slot is over (`end_way`), and
+    /// starts each page that waited for such an exit on its own way.
     ///
-    /// Returns true when a way ended.
+    /// Returns true when a way ended, or a page that waited started.
     fn end_ways(&mut self) -> bool {
         let mut has_ended: bool = false;
-        while let Some(at) = (0..self.on_their_way.len()).find(|i| !self.is_way_playing(self.on_their_way[*i].page, self.on_their_way[*i].way)) {
+        while let Some(at) = (0..self.on_their_way.len()).find(|i| self.is_way_over(&self.on_their_way[*i])) {
             let ended: PageOnItsWay = self.on_their_way.remove(at);
             has_ended = true;
             self.end_way(ended);
+        }
+        // The exit is over, or its page is gone. A page that stays
+        // under the one that waits is still on its way: its slot says.
+        while let Some(at) = self.waiting_to_enter.iter().position(|waiting| !self.on_their_way.iter().any(|moving| moving.page == waiting.exiting && self.is_way_playing(moving.page, moving.slot))) {
+            let WaitingEnter { page, way, slot, .. } = self.waiting_to_enter.remove(at);
+            has_ended = true;
+            if !self.start_way(page, way, slot) {
+                self.end_way(PageOnItsWay { page, way, slot, stays_under: None });
+            }
         }
         if has_ended {
             // A fullscreen page in place now covers what is under it.
@@ -5323,7 +5481,7 @@ impl<A: App> Program<A> {
     /// A page drawn on the backdrop counts too: it hides the pages under
     /// it, and `topmost_on_backdrop` says the backdrop page still shows.
     fn page_covers_screen(&self, id: PageId) -> bool {
-        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id)
+        self.is_fullscreen(id) && !self.on_their_way.iter().any(|moving| moving.page == id) && !self.is_waiting_to_enter(id, Some(Way::ComesIn))
     }
 
     /// True when page's file says `backdrop`.
@@ -5388,14 +5546,22 @@ impl<A: App> Program<A> {
         }
         for i in 0..self.back_stack.len() {
             let id: PageId = self.back_stack[i];
-            if i < lowest_drawn {
+            // A page that waits for another's exit shows once it starts.
+            // The page it took the place of, under it.
+            for at in 0..self.on_their_way.len() {
+                if self.on_their_way[at].stays_under == Some(id) {
+                    let replaced: PageId = self.on_their_way[at].page;
+                    self.order_top_with_children(replaced);
+                }
+            }
+            if i < lowest_drawn || self.is_waiting_to_enter(id, None) {
                 self.order_remove_with_children(id);
             } else {
                 self.order_top_with_children(id);
             }
         }
         for i in 0..self.on_their_way.len() {
-            if self.on_their_way[i].way == Way::Leaves {
+            if self.on_their_way[i].way == Way::Leaves && self.on_their_way[i].stays_under.is_none() {
                 let leaving: PageId = self.on_their_way[i].page;
                 self.order_top_with_children(leaving);
             }

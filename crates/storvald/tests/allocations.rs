@@ -104,6 +104,6 @@ fn still_pages_a_mouse_move_and_a_slide_allocate_nothing() {
     // made new at every open: the second time such a page is
     // resolved and the second time it is drawn, a list of each grows
     // from nothing. Before, the two anims that start here and the look
-    // worked out for `on:uncover` made dozens more.
+    // worked out for the page that comes back made dozens more.
     assert_eq!(allocations_of(|| leave_and_come_back(&mut program)), 2, "a page that leaves, and the page under it that comes back");
 }

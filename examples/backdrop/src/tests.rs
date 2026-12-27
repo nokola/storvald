@@ -135,7 +135,7 @@ fn the_list_comes_back_as_the_page_on_the_board_leaves() {
     frame(&mut program);
     assert!(program.is_drawn::<PenPage>() && program.is_page_arriving_or_leaving(), "the pen page is on its way out");
     let back: PagePose = program.ui().drawn_pose(TOOLS.tools_page).expect("the list comes back");
-    assert!(back.offset_x < Epx(0.0) && back.offset_x > Epx(-30.0), "from the left, its `on:uncover`: {back:?}");
+    assert!(back.offset_x < Epx(0.0) && back.offset_x > Epx(-30.0), "from the left, its `back_enter`: {back:?}");
     assert!(program.is_drawn::<BoardPage>(), "the leaving page keeps its board drawn: the list fades in over it");
     assert!(!program.covers_screen());
     let_the_slides_end(&mut program);

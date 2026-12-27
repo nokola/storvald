@@ -1,5 +1,5 @@
 //! What a file wires by itself and the anim rules around it: the anim a
-//! tap plays, the hooks `on:show`, `on:hide` and `on:uncover` take, the anim a
+//! tap plays, the hooks `on:show` and `on:hide` take, the anim a
 //! `transition … anim=` names, the order an `each` runs in, where a step
 //! starts, and the words an anim line takes.
 
@@ -117,42 +117,24 @@ fn press_and_release_play_their_anims() {
     assert!(fx.rt.is_playing_id(up), "the release plays its anim");
 }
 
-/// `on:show`, `on:hide` and `on:uncover` play an anim and do nothing
-/// else: every other action and a handler name are build errors,
-/// because nothing would ever carry them out.
+/// `on:show` and `on:hide` play an anim and do nothing else: every
+/// other action and a handler name are build errors, because nothing
+/// would ever carry them out.
 #[test]
-fn show_hide_and_uncover_hooks_take_play_only() {
-    for hook in ["on:show=go(edit)", "on:show=toggle(edit)", "on:show=emit(Shown)", "on:show=Shown", "on:hide=go(edit)", "on:hide=toggle(edit)", "on:hide=emit(Hidden)", "on:hide=Hidden", "on:uncover=go(edit)", "on:uncover=toggle(edit)", "on:uncover=emit(Back)", "on:uncover=Back"] {
+fn show_and_hide_hooks_take_play_only() {
+    for hook in ["on:show=go(edit)", "on:show=toggle(edit)", "on:show=emit(Shown)", "on:show=Shown", "on:hide=go(edit)", "on:hide=toggle(edit)", "on:hide=emit(Hidden)", "on:hide=Hidden"] {
         let src = format!("arrangement edit\nView v {{ Panel p {hook}, width=10, height=10 }}");
         assert!(codes(&src).contains(&"G0084".to_string()), "{hook}: {}", messages(&src));
     }
-    assert!(builds("anim a { p.opacity to=1, duration=1 }\nView v { Panel p on:show=play(a), on:hide=play(a), on:uncover=play(a), width=10, height=10 }"));
+    assert!(builds("anim a { p.opacity to=1, duration=1 }\nView v { Panel p on:show=play(a), on:hide=play(a), width=10, height=10 }"));
 }
 
-/// `on:uncover` plays when host says page is uncovered, and at no other
-/// time: not when page first shows, not when node shows. Node that is
-/// not drawn gets none.
-///
-/// Needed because nothing inside a page changes when another page
-/// stops covering it: only host knows.
+/// `on:uncover` is gone: the error names what took its place, the
+/// `back_enter` slot of a `page_transition`.
 #[test]
-fn on_uncover_plays_when_host_says_page_is_uncovered() {
-    let mut fx = Fx::new("anim back { p.translate.x from=-30, to=0, duration=0.2 }\nanim other { q.opacity from=0, to=1, duration=0.2 }\nView v on:uncover=play(back) { Panel p width=10, height=10; Panel q width=10, height=10, visibility=gone, on:uncover=play(other) }");
-    let (back, other) = (fx.anim("back"), fx.anim("other"));
-    let (v, p, q) = (fx.node("v"), fx.node("p"), fx.node("q"));
-    fx.rt.play_entrances(&fx.page);
-    assert!(!fx.rt.is_playing_id(back), "first show of page is not an uncover");
-    fx.rt.show(&mut fx.page, q, true);
-    fx.rt.show(&mut fx.page, q, false);
-    assert!(!fx.rt.is_playing_id(other), "a show and a hide of node are not an uncover");
-
-    fx.rt.play_uncovers(&fx.page);
-    assert!(fx.rt.is_playing_id(back) && fx.rt.is_hook_playing(&fx.page, v, Hook::Uncover), "host said so: root's hook plays");
-    assert!(!fx.rt.is_hook_playing(&fx.page, v, Hook::Show) && !fx.rt.is_hook_playing(&fx.page, p, Hook::Uncover), "asked hook of asked node only");
-    assert!(!fx.rt.is_playing_id(other), "node that is gone plays none");
-    assert_eq!(fx.rt.motion[p].translate.x, Epx(-30.0), "anim starts at its first value");
-    fx.tick(0.25);
-    assert!(!fx.rt.is_hook_playing(&fx.page, v, Hook::Uncover) && fx.rt.motion[p].translate.x == Epx(0.0), "over: node in place");
+fn on_uncover_names_the_slot_that_took_its_place() {
+    let said: String = messages("anim a { p.opacity to=1, duration=1 }\nView v on:uncover=play(a) { Panel p width=10, height=10 }");
+    assert!(said.contains("G0049") && said.contains("`back_enter` slot") && said.contains("`page_transition`"), "{said}");
 }
 
 /// Host plays one node's hook by itself: node stays shown and laid out

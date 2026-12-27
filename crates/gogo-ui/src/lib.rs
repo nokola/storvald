@@ -91,7 +91,7 @@ pub use kept_numbers::NumbersFile;
 pub use new_numbers::NewNumbers;
 pub use layout::{AxisStory, FixedAdvance, FoundPicture, LayoutBuffers, ParentRoom, SizeStory, SizeWhy, StackLine, TextMeasure, layout, layout_into, size_story};
 pub use locale::{KeyName, Keys, Locale};
-pub use runtime::{AnimName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, TextStyleName, ThemeName};
+pub use runtime::{AnimName, PageTransitionName, ArrangementName, WidgetAnimName, WidgetArrangementName, HandlerName, HasAnims, HasArrangements, Hook, TextStyleName, ThemeName};
 pub use page::{ArrangementId, BASE, BEHAVIOR_SLOTS, ChildPageBox, ChildPageName, WidgetArrangements, BUILTIN_BEHAVIORS, BehaviorSpec, ImageKey, ImageSlice, Images, Kind, KeyId, KEYS_ARROWS, KEYS_ENTER, KEYS_HOME_END, KEYS_SPACE, NO_IMAGE, NO_KEY, NO_NODE, NO_STR, NodeId, NodeName, Orientation, Page, Payload, PropKey, Color_Straight_Srgb_4xU8_RGBA, RichId, ScreenClass, Sentence, StaticPage, StyleFormat, StrId, TextPart, TextThemeDef, Value, Visibility};
 pub use sentence::{SentenceError, SentenceMarks, SentencePiece, check_translation, read_sentence};
 pub use anim::{Easing, Finish, Motion};

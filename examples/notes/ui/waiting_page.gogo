@@ -1,0 +1,24 @@
+// Page for the checks of pages that wait for each other: another page
+// comes onto the screen only once this one's exit is over.
+uses "look.gogo"
+
+page_transition waits {
+    forward_enter {
+        opacity from=0, to=1, duration=0.2
+    }
+    // Dims under a page that opens over it. That page waits for it.
+    forward_exit wait_for_completion=true {
+        opacity to=0.5, duration=0.2
+    }
+    // The page under it waits too.
+    back_exit wait_for_completion=true {
+        opacity to=0, duration=0.2
+    }
+    back_enter {
+        opacity from=0.5, to=1, duration=0.2
+    }
+}
+
+View waitingPage background=$back, page_transition=waits {
+    Label words text="Waits", halign=center, valign=center
+}

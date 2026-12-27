@@ -254,16 +254,13 @@ pub trait TextStyleName: Copy {
     fn id(self) -> StrId;
 }
 
-/// Hook of a node: the anim its `on:show`, `on:hide` or `on:uncover`
-/// plays.
+/// Hook of a node: the anim its `on:show` or `on:hide` plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hook {
     /// Node shows: `on:show`.
     Show,
     /// Node hides: `on:hide`.
     Hide,
-    /// Page shows again from under what covered it: `on:uncover`.
-    Uncover,
 }
 
 impl Hook {
@@ -272,8 +269,81 @@ impl Hook {
         match self {
             Hook::Show => "show",
             Hook::Hide => "hide",
-            Hook::Uncover => "uncover",
         }
+    }
+}
+
+/// What ends a slot of a `page_transition`: `PageSlot::BackExit` puts
+/// back what it moved, as host takes page off screen in that frame.
+/// Each other slot leaves page as its last step has it.
+fn page_slot_finish(slot: PageSlot) -> Finish {
+    if slot == PageSlot::BackExit { Finish::PutBack } else { Finish::Nothing }
+}
+
+/// Puts `items` in the order `order` says, by where each one's box is in
+/// `rects`. `pressed_at`: where the person pressed, for
+/// `ItemOrder::FromTap`. `seed` differs from play to play, for
+/// `ItemOrder::Random`.
+fn order_page_items(items: &mut [(NodeId, f32)], rects: &[RectEpx], order: ItemOrder, pressed_at: Option<PointEpx>, seed: u32) {
+    // Each item's place in the file, in its number until the caller
+    // writes the item's start there: two items at one place stay in the
+    // file's order, and the sort needs no list of its own.
+    for (place, item) in items.iter_mut().enumerate() {
+        item.1 = place as f32;
+    }
+    let top_left = |node: NodeId| -> (f32, f32) { (rects[node.index()].x.0, rects[node.index()].y.0) };
+    type Item = (NodeId, f32);
+    match (order, pressed_at) {
+        (ItemOrder::File, _) => {}
+        (ItemOrder::TopDown, _) | (ItemOrder::FromTap, None) => items.sort_unstable_by(|a: &Item, b: &Item| {
+            let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
+            ay.total_cmp(&by).then(ax.total_cmp(&bx)).then(a.1.total_cmp(&b.1))
+        }),
+        (ItemOrder::BottomUp, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
+            let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
+            by.total_cmp(&ay).then(ax.total_cmp(&bx)).then(a.1.total_cmp(&b.1))
+        }),
+        (ItemOrder::LeftRight, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
+            let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
+            ax.total_cmp(&bx).then(ay.total_cmp(&by)).then(a.1.total_cmp(&b.1))
+        }),
+        (ItemOrder::Diagonal, _) => items.sort_unstable_by(|a: &Item, b: &Item| {
+            let ((ax, ay), (bx, by)) = (top_left(a.0), top_left(b.0));
+            (ax + ay).total_cmp(&(bx + by)).then(a.1.total_cmp(&b.1))
+        }),
+        (ItemOrder::FromTap, Some(pressed_at)) => {
+            let far = |node: NodeId| -> f32 {
+                let at: PointEpx = rects[node.index()].center();
+                (at.x.0 - pressed_at.x.0).hypot(at.y.0 - pressed_at.y.0)
+            };
+            items.sort_unstable_by(|a: &Item, b: &Item| far(a.0).total_cmp(&far(b.0)).then(a.1.total_cmp(&b.1)));
+        }
+        (ItemOrder::Random, _) => {
+            // Xorshift: any order will do, as long as it is another one
+            // each play.
+            let mut state: u32 = seed.wrapping_mul(0x9E37_79B9) | 1;
+            for last in (1..items.len()).rev() {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                items.swap(last, state as usize % (last + 1));
+            }
+        }
+    }
+}
+
+/// A page build's typed handle of a `page_transition` block (`enum
+/// PageTransition` in the generated module, one variant per block the
+/// page's file sees): `Runtime::set_page_transition` takes one, so a
+/// misspelled name does not build.
+pub trait PageTransitionName: Copy {
+    /// The block's name, as a string of its page.
+    fn id(self) -> StrId;
+}
+
+impl PageTransitionName for StrId {
+    fn id(self) -> StrId {
+        self
     }
 }
 
@@ -1310,6 +1380,26 @@ pub struct Runtime {
     /// The `tap_pulse` swings in flight (`tap_pulse`), one per node — a
     /// second tap restarts the node's swing, Storyboard-style.
     pulses: Vec<Pulse>,
+    /// Name of the `page_transition` code picked for the page
+    /// (`set_page_transition`). `NO_STR`: the root's `page_transition=`
+    /// says which.
+    page_transition_picked: StrId,
+    /// Slot whose `each page_item` waits for the page's first layout,
+    /// with where the person pressed. Which boxes are items, and where
+    /// they are, is not known before.
+    pending_page_slot: Option<(PageSlot, Option<PointEpx>)>,
+    /// Anims the page's slots played since the page was last at rest
+    /// (`rest_page_slots`).
+    page_slot_anims: Vec<StrId>,
+    /// Channels those anims moved.
+    page_slot_lanes: Vec<(NodeId, Channel)>,
+    /// Prop lanes those anims moved.
+    page_slot_props: Vec<(NodeId, PropKey)>,
+    /// How many slots the page played: the seed of `order=random`.
+    page_slot_plays: u32,
+    /// The items of the last slot played, each with the seconds it
+    /// started after the first. Kept so a play makes no list anew.
+    page_items: Vec<(NodeId, f32)>,
     /// Paint-order bumps among siblings (the Canvas.ZIndex port): (node,
     /// raise) — higher paints later (on top), lower earlier (below);
     /// absent = 0, the file's order. Layout never moves.
@@ -1719,6 +1809,13 @@ impl Runtime {
             last_rects: Vec::new(),
             raised: Vec::new(),
             pulses: Vec::new(),
+            page_transition_picked: NO_STR,
+            pending_page_slot: None,
+            page_slot_anims: Vec::new(),
+            page_slot_lanes: Vec::new(),
+            page_slot_props: Vec::new(),
+            page_slot_plays: 0,
+            page_items: Vec::new(),
         };
         // A List with a template a layout shows the template of the
         // layout its block writes from the first look, on every road
@@ -1916,6 +2013,15 @@ impl Runtime {
             instant_props: _,
             instant_rows: _,
             players: _,
+            // Reset too: the new page's file says its transition, and its
+            // code picks another again if it wants one.
+            page_transition_picked: _,
+            pending_page_slot: _,
+            page_slot_anims: _,
+            page_slot_lanes: _,
+            page_slot_props: _,
+            page_slot_plays: _,
+            page_items: _,
             motion: _,
             held: _,
             prop_anim: _,
@@ -2542,18 +2648,7 @@ impl Runtime {
         // between to know where it starts.
         // The list is kept between plays: no copy of every node's pose
         // is made anew.
-        let mut live: Vec<Motion> = std::mem::take(&mut self.play_live);
-        live.clear();
-        live.extend_from_slice(&self.shown);
-        live.resize(page.nodes.len(), Motion::IDENTITY);
-        for p in self.players.iter().filter(|p| !p.stopped) {
-            for (node, channel) in &p.owns {
-                live[*node].set(*channel, self.motion[*node].get(*channel));
-            }
-        }
-        for (node, channel, v) in &self.held {
-            live[*node].set(*channel, *v);
-        }
+        let live: Vec<Motion> = self.live_motion(page);
         // GP40 prop lanes: what each lane SHOWS right now. One resolve
         // answers it all (`compose_anim` already lays held poses and
         // owned lanes over the ladder), and it runs only when this anim
@@ -2596,15 +2691,7 @@ impl Runtime {
         // true base, so `stop(restore)` lands where the FIRST play found
         // the channel. A held end pose on the channel is the new play's
         // base (a standing value the author chose) and is no longer held.
-        for at in 0..player.owns.len() {
-            let (node, channel): (NodeId, Channel) = player.owns[at];
-            for p in &mut self.players {
-                if let Some(base) = p.hand_over(node, channel) {
-                    player.inherit_base(node, channel, base);
-                }
-            }
-            self.held.retain(|h| !(h.0 == node && h.1 == channel));
-        }
+        self.take_channels_for(&mut player);
         for at in 0..player.owns_props.len() {
             let (node, key): (NodeId, PropKey) = player.owns_props[at];
             for p in &mut self.players {
@@ -2619,6 +2706,45 @@ impl Runtime {
         self.tweens.retain(|t| !player.owns_props.contains(&(t.node, t.key)));
         self.players.push(player);
         self.dirty = true;
+    }
+
+    /// What each channel of each node shows right now: a held end pose,
+    /// else the layer of the player that owns it, else what the last
+    /// resolve showed. A play starts from it.
+    ///
+    /// The list is `play_live`, kept between plays: hand it back there
+    /// after the play, so no copy of every node's pose is made anew.
+    #[inline]
+    fn live_motion(&mut self, page: &Page) -> Vec<Motion> {
+        let mut live: Vec<Motion> = std::mem::take(&mut self.play_live);
+        live.clear();
+        live.extend_from_slice(&self.shown);
+        live.resize(page.nodes.len(), Motion::IDENTITY);
+        for p in self.players.iter().filter(|p| !p.stopped) {
+            for (node, channel) in &p.owns {
+                live[*node].set(*channel, self.motion[*node].get(*channel));
+            }
+        }
+        for (node, channel, v) in &self.held {
+            live[*node].set(*channel, *v);
+        }
+        live
+    }
+
+    /// Gives `player`, which is about to play, each channel it owns:
+    /// an older player that moved it hands it over with the value the
+    /// channel had before any play, and a held end pose on it goes.
+    #[inline]
+    fn take_channels_for(&mut self, player: &mut Player) {
+        for at in 0..player.owns.len() {
+            let (node, channel): (NodeId, Channel) = player.owns[at];
+            for p in &mut self.players {
+                if let Some(base) = p.hand_over(node, channel) {
+                    player.inherit_base(node, channel, base);
+                }
+            }
+            self.held.retain(|h| !(h.0 == node && h.1 == channel));
+        }
     }
 
     /// Plays one widget instance's own copy of an anim its widget
@@ -2742,16 +2868,6 @@ impl Runtime {
         self.play_hook_on_drawn_nodes(page, Hook::Show);
     }
 
-    /// Plays `on:uncover` of every node page draws. Host calls it when
-    /// what covered page leaves and page shows again.
-    ///
-    /// Needed because nothing inside a page changes when another page
-    /// stops covering it: only host knows, so `on:uncover` never plays
-    /// by itself.
-    pub fn play_uncovers(&mut self, page: &Page) {
-        self.play_hook_on_drawn_nodes(page, Hook::Uncover);
-    }
-
     /// True while node's own `hook` anim plays.
     ///
     /// Needed by host that waits for a page's root: page is in place
@@ -2837,6 +2953,244 @@ impl Runtime {
         self.play_action(page, node, hook.event(), finish)
     }
 
+    /// The `page_transition` block page plays: the one code picked
+    /// (`set_page_transition`), else the one its root's
+    /// `page_transition=` names. `None`: page has none.
+    pub fn page_transition<'p>(&self, page: &'p Page) -> Option<&'p PageTransition> {
+        let name: StrId = if self.page_transition_picked != NO_STR {
+            self.page_transition_picked
+        } else {
+            match page.prop(NodeId::new(0), PropKey::PageTransitionProp) {
+                Some(Value::VIdent(name)) => name,
+                _ => return None,
+            }
+        };
+        page.page_transitions.iter().find(|transition| transition.name == name)
+    }
+
+    /// Picks the `page_transition` block page plays from now on, in
+    /// place of the one its root's `page_transition=` names.
+    ///
+    /// Needed by code that knows more than the file: a page that opens
+    /// one way from a list and another way from a notification.
+    pub fn set_page_transition<T: PageTransitionName>(&mut self, transition: T) {
+        self.page_transition_picked = transition.id();
+    }
+
+    /// True when `slot` of page's `page_transition` says the other page
+    /// waits for it (`wait_for_completion=true`).
+    pub fn must_page_slot_complete_first(&self, page: &Page, slot: PageSlot) -> bool {
+        self.page_transition(page).is_some_and(|transition| transition.slot(slot).must_complete_first)
+    }
+
+    /// Plays `slot` of page's `page_transition`. `pressed_at`: where the
+    /// person pressed to cause it, for `order=from_tap`.
+    ///
+    /// Needed by host that opens and closes pages: only host knows when
+    /// a page comes onto screen and leaves it, and which way.
+    ///
+    /// An enter slot first puts back what an earlier slot of page moved
+    /// (`rest_page_slots`): page whose exit turned its items away would
+    /// else come back with them still turned away. So page with an
+    /// empty enter slot shows at rest.
+    ///
+    /// `PageSlot::BackExit`: when it ends, what it moved goes back to
+    /// what the file says. Host takes page off screen in that frame.
+    /// `PageSlot::ForwardExit` leaves page as its last step has it:
+    /// page stays under the one that opened.
+    ///
+    /// `each page_item` of page that has had no frame starts in its
+    /// first frame, before that frame is drawn: where its items are is
+    /// not known before.
+    ///
+    /// Returns false when nothing plays: page has no `page_transition`,
+    /// or `slot` is empty.
+    pub fn play_page_slot(&mut self, page: &Page, slot: PageSlot, pressed_at: Option<PointEpx>) -> bool {
+        self.pending_page_slot = None;
+        if !slot.is_exit() {
+            self.rest_page_slots();
+        }
+        let Some(transition) = self.page_transition(page).copied() else { return false };
+        let plan: PageSlotPlan = *transition.slot(slot);
+        if plan.is_empty() {
+            return false;
+        }
+        self.page_slot_plays = self.page_slot_plays.wrapping_add(1);
+        if plan.page_anim != NO_STR {
+            self.play_id(page, plan.page_anim, page_slot_finish(slot));
+            self.note_page_slot_lanes(plan.page_anim);
+        }
+        if plan.item_anim != NO_STR || plan.fly.is_some() {
+            if self.last_rects.len() == page.nodes.len() {
+                let rects: Vec<RectEpx> = std::mem::take(&mut self.last_rects);
+                self.play_page_items(page, &transition, slot, pressed_at, &rects);
+                self.last_rects = rects;
+            } else {
+                self.pending_page_slot = Some((slot, pressed_at));
+            }
+        }
+        true
+    }
+
+    /// True while `slot` of page's `page_transition` plays, or waits for
+    /// page's first frame to start.
+    pub fn is_page_slot_playing(&self, page: &Page, slot: PageSlot) -> bool {
+        if self.pending_page_slot.is_some_and(|(pending, _)| pending == slot) {
+            return true;
+        }
+        self.page_transition(page).is_some_and(|transition| {
+            let plan: &PageSlotPlan = transition.slot(slot);
+            [plan.page_anim, plan.item_anim, plan.fly.map_or(NO_STR, |fly| fly.anim)].into_iter().any(|anim| anim != NO_STR && self.is_playing_id(anim))
+        })
+    }
+
+    /// Takes every slot of page's `page_transition` that plays to its
+    /// end, in this call: what it moved is where its last step has it,
+    /// and what follows its end has run.
+    ///
+    /// Needed by host when the person goes on while a transition plays:
+    /// the next one starts from a page that has arrived, not from one
+    /// caught half way.
+    pub fn end_page_slots_now(&mut self, page: &mut Page) {
+        self.pending_page_slot = None;
+        let mut is_any_ended: bool = false;
+        for player in self.players.iter_mut().filter(|player| !player.stopped && self.page_slot_anims.contains(&player.anim)) {
+            player.elapsed = player.length();
+            is_any_ended = true;
+        }
+        if is_any_ended {
+            // No time passes: each other player stays where it is.
+            self.tick(page, 0.0);
+        }
+    }
+
+    /// Puts back what the slots of page's `page_transition` moved, and
+    /// stops those that still play: page shows as its file says.
+    pub fn rest_page_slots(&mut self) {
+        if self.page_slot_anims.is_empty() {
+            return;
+        }
+        for player in self.players.iter_mut().filter(|player| self.page_slot_anims.contains(&player.anim)) {
+            player.stopped = true;
+        }
+        self.retire_stopped_players();
+        // A lane another anim took since is that anim's.
+        let mut lanes: Vec<(NodeId, Channel)> = std::mem::take(&mut self.page_slot_lanes);
+        for (node, channel) in lanes.drain(..) {
+            if node.index() >= self.motion.len() || self.players.iter().any(|player| player.owns.contains(&(node, channel))) {
+                continue;
+            }
+            self.held.retain(|held| !(held.0 == node && held.1 == channel));
+            self.motion[node].set(channel, Motion::IDENTITY.get(channel));
+        }
+        self.page_slot_lanes = lanes;
+        let mut props: Vec<(NodeId, PropKey)> = std::mem::take(&mut self.page_slot_props);
+        for (node, key) in props.drain(..) {
+            if self.players.iter().any(|player| player.owns_props.contains(&(node, key))) {
+                continue;
+            }
+            self.held_props.retain(|held| !(held.0 == node && held.1 == key));
+            self.prop_anim.retain(|entry| !(entry.0 == node && entry.1 == key));
+        }
+        self.page_slot_props = props;
+        self.page_slot_anims.clear();
+        self.dirty = true;
+    }
+
+    /// Notes the lanes the newest player of `anim`, an anim of a slot,
+    /// owns: `rest_page_slots` puts them back.
+    fn note_page_slot_lanes(&mut self, anim: StrId) {
+        if !self.page_slot_anims.contains(&anim) {
+            self.page_slot_anims.push(anim);
+        }
+        let Some(player) = self.players.iter().rev().find(|player| player.anim == anim) else { return };
+        for lane in &player.owns {
+            if !self.page_slot_lanes.contains(lane) {
+                self.page_slot_lanes.push(*lane);
+            }
+        }
+        for lane in &player.owns_props {
+            if !self.page_slot_props.contains(lane) {
+                self.page_slot_props.push(*lane);
+            }
+        }
+    }
+
+    /// Starts the `each page_item` of the slot that waited for page's
+    /// first layout, whose rects are `rects`.
+    fn play_pending_page_slot(&mut self, page: &Page, rects: &[RectEpx]) {
+        let Some((slot, pressed_at)) = self.pending_page_slot.take() else { return };
+        if let Some(transition) = self.page_transition(page).copied() {
+            self.play_page_items(page, &transition, slot, pressed_at, rects);
+        }
+    }
+
+    /// Plays the body of `slot`'s `each page_item` on page's items, each
+    /// later than the one before by the slot's `stagger_by=`, in the
+    /// order `transition` says.
+    ///
+    /// The items are the boxes marked `page_item=true` that show now, in
+    /// view. Page that marks none is one item, its root.
+    fn play_page_items(&mut self, page: &Page, transition: &PageTransition, slot: PageSlot, pressed_at: Option<PointEpx>, rects: &[RectEpx]) {
+        let plan: &PageSlotPlan = transition.slot(slot);
+        if plan.item_anim == NO_STR || rects.is_empty() {
+            return;
+        }
+        let root: NodeId = NodeId::new(0);
+        let mut items: Vec<(NodeId, f32)> = std::mem::take(&mut self.page_items);
+        items.clear();
+        self.find_page_items(page, rects, root, rects[0], &mut items);
+        if items.is_empty() {
+            items.push((root, 0.0));
+        }
+        order_page_items(&mut items, rects, transition.order, pressed_at, self.page_slot_plays);
+        // Each starts `stagger_by` after the one before, and the last no
+        // later than `stagger_max_total`.
+        let gaps: f32 = (items.len() - 1) as f32;
+        let gap: f32 = match transition.stagger_max_total {
+            Some(max_total) if gaps > 0.0 && plan.stagger_by * gaps > max_total => max_total / gaps,
+            _ => plan.stagger_by,
+        };
+        for (place, item) in items.iter_mut().enumerate() {
+            item.1 = place as f32 * gap;
+        }
+        let live: Vec<Motion> = self.live_motion(page);
+        let lists_of: Option<Player> = self.spare_players.pop();
+        let mut player = Player::for_items(page, plan.item_anim, &items, &mut self.motion, &live, &self.held, page_slot_finish(slot), rects, lists_of);
+        self.play_live = live;
+        self.take_channels_for(&mut player);
+        self.players.push(player);
+        self.page_items = items;
+        self.note_page_slot_lanes(plan.item_anim);
+        self.dirty = true;
+    }
+
+    /// Adds to `items` each box at and under `node` that is marked
+    /// `page_item=true`, shows, and has a part inside `view`, in the
+    /// order the file lists them.
+    ///
+    /// `view`: what of the page shows around `node`. A box that scrolls
+    /// its content narrows it for the boxes inside: a row scrolled out
+    /// of its list is not on screen, though it is inside the page.
+    fn find_page_items(&self, page: &Page, rects: &[RectEpx], node: NodeId, view: RectEpx, items: &mut Vec<(NodeId, f32)>) {
+        if self.resolved.gone(page, node) || self.resolved.hidden(page, node) {
+            return;
+        }
+        let Some(rect) = rects.get(node.index()) else { return };
+        if self.resolved.bool(page, node, PropKey::PageItem) == Some(true) {
+            let shown: RectEpx = rect.intersect(&view);
+            if shown.w > Epx::ZERO && shown.h > Epx::ZERO {
+                items.push((node, 0.0));
+            }
+            return;
+        }
+        let kind: Kind = page.nodes[node].kind;
+        let view: RectEpx = if kind.holds_rows() || matches!(kind, Kind::Scroll | Kind::Document) { view.intersect(rect) } else { view };
+        for child in self.resolved.children(page, node) {
+            self.find_page_items(page, rects, child, view, items);
+        }
+    }
+
     /// Stops node's own `hook` anim where it is and puts back what it
     /// moved. Does nothing when it is not playing.
     fn stop_hook(&mut self, page: &Page, node: NodeId, hook: Hook) {
@@ -2858,10 +3212,7 @@ impl Runtime {
     /// A page none of whose nodes has the hook costs one walk of its
     /// handlers. Else the look kept from the last frame says which nodes
     /// are drawn, when nothing changed since; only a page that changed,
-    /// or has had no frame, is resolved for it. Needed because a host
-    /// plays `on:uncover` each time a page comes back from under
-    /// another: resolving the whole page for it made dozens of lists
-    /// each time, to play the one anim of its root.
+    /// or has had no frame, is resolved for it.
     fn play_hook_on_drawn_nodes(&mut self, page: &Page, hook: Hook) {
         let event: StrId = page.intern_lookup(hook.event());
         let plays = |h: &crate::page::OnHandler| h.event == event && matches!(h.action, Action::Play(_));
@@ -9328,6 +9679,9 @@ impl Runtime {
         // its links would take presses where they were.
         if has_sentences || !self.link_labels.is_empty() || !page.documents.is_empty() || !self.resolved.tap_places.is_empty() {
             self.place_taps(page, text, rects);
+        }
+        if self.pending_page_slot.is_some() {
+            self.play_pending_page_slot(page, rects);
         }
         self.compose_motion();
         match split {

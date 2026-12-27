@@ -558,8 +558,8 @@ View page {
   widget's signals, not the nodes inside it.
 - **A placement wires signals only** (G5005). `EditBar tools
   on:activate=Save` is refused: the tap is an event of a node inside,
-  which the widget's own file turns into a signal. `on:show`, `on:hide`
-  and `on:uncover` on a placement are the instance root's hooks.
+  which the widget's own file turns into a signal. `on:show` and
+  `on:hide` on a placement are the instance root's hooks.
 - **A signal may run an action instead of a handler**: `EditBar tools
   on:saved=play(flash)`, or `go(wide)`, `toggle(wide)`, with no page code.
   The same words work whether the widget has code or not.
@@ -5250,15 +5250,17 @@ What `on:` takes:
   through the pair at once and `Runtime::set_visible` on the next frame;
   either way a hide waits for the node's `on:hide` anim, and a node with
   none hides at once.
-- **Uncover hook**: `on:uncover=play(comeBack)` plays when the host says
-  the page shows again after the page that covered it left
-  (`Runtime::play_uncovers`). It takes `play(…)` only, like the
-  visibility pair (G0084), and never plays by itself: nothing inside a
-  page changes when another page stops covering it. A host that opens
-  and closes pages (TurboDot does) plays a page root's hooks one by
-  one with `Runtime::play_hook`: `on:show` as the page opens,
-  `on:hide` as it leaves. The root stays shown and laid out, and when
-  that `on:hide` ends, what it moved goes back to what the file says.
+- **Page transition**: `page_transition <name> { forward_enter { … }
+  forward_exit { … } back_exit { … } back_enter { … } }` says how a
+  page comes onto the screen and leaves it, and the page's root names
+  it (`page_transition=<name>`). All four slots are written (G4009).
+  A step in a slot names no node and moves the whole page;
+  `each page_item { … }` moves each box marked `page_item=true`, those
+  on screen, in the block's `order=`, `stagger_by=` apart and never
+  later than `stagger_max_total=` (G4010, G4011).
+  `wait_for_completion=true` on an exit slot holds the other page back
+  until the slot ends. A host plays a slot with
+  `Runtime::play_page_slot`; TurboDot does at each open and Back.
   The cookbook has the page that slides: "How do I slide a page in
   and out?".
 
@@ -6501,8 +6503,8 @@ glide freezes mid-flight until the next input.
 | `rt.save_layout(&page)` / `restore_layout(&page, &saved)` / `reset_layout(&page)` | What the person changed of the page's layout, as one value (`SavedLayout`): the size of each pane they dragged with a `Splitter`, by the pane's name, and the places, sizes and picked panes of each `Dock` they changed, by the Dock's. `restore_layout` before the first frame opens the page as it was left, with one layout; what the value does not name goes back to the file's size, and so does all of it with `reset_layout`. A pane the file has no more, or whose number the file made a `fill`, is left out. With the feature `serde` (TurboDot turns it on) it is written as plain words: `{"files":{"width":312.0}}`. |
 | `rt.row_at_top(&page, list, rects)` / `set_row_at_top(&page, list, &at)` | Where a List or a Tree is scrolled to, as its first row in view (`RowAtTop`: the row's key, and how much of it is over the top edge). It shows the same rows after items above came, went or grew, and at a program's next start. On TurboDot: `host.ui.row_at_top(NAMES.files)`. |
 | `rt.play_entrances(&page)` | Plays each visible node's `on:show` once, when the page first shows. |
-| `rt.play_uncovers(&page)` | Plays each visible node's `on:uncover`: the host calls it when the page that covered this one leaves. |
-| `rt.play_hook(&page, node, hook)`, `rt.is_hook_playing` | One node's `on:show`, `on:hide` or `on:uncover` anim (`Hook::Show`, `Hide`, `Uncover`): played and asked about by a host that opens and closes pages. The node stays shown; a played `on:hide` puts back what it moved when it ends, and a played `on:show` stops an `on:hide` that still plays. |
+| `rt.play_page_slot(&page, slot, pressed_at)`, `rt.is_page_slot_playing`, `rt.end_page_slots_now(&mut page)`, `rt.rest_page_slots()` | One slot of the page's `page_transition` (`PageSlot::ForwardEnter`, `ForwardExit`, `BackExit`, `BackEnter`): played, asked about and taken to its end by a host that opens and closes pages. `pressed_at` is where the person pressed, for `order=from_tap`. `rt.must_page_slot_complete_first` says whether the other page waits for an exit slot. `rt.set_page_transition(page_module::PageTransition::Name)` picks another block of the page. |
+| `rt.play_hook(&page, node, hook)`, `rt.is_hook_playing` | One node's `on:show` or `on:hide` anim (`Hook::Show`, `Hide`): played and asked about by a host that opens and closes pages. The node stays shown; a played `on:hide` puts back what it moved when it ends, and a played `on:show` stops an `on:hide` that still plays. |
 | `gogo_ui::drawn_shift(&page, frame, node)` | How far anims moved a node together with the nodes it sits under, and how see-through they are together. For what a host draws in a node's rectangle: a picture, another page. |
 | `rt.is_root_posed_by_host = true`, `rt.root_pose()` | The host draws the root's `translate.x`, `translate.y` and `opacity` anim lanes itself: it reads them here and moves the page's finished picture. The page is then not laid out or drawn again while only they move (a page that slides in). While an anim has such a lane the look has it at rest, so the anim's value replaces what was written on the root, as on any node. A touch meanwhile lands where the page is laid out. |
 | `input.touch` / `key` / `wheel` / `hover` | Feed input; `touch`, `key` and `wheel` answer with the events they caused, `hover` only sets `hovered`. |

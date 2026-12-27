@@ -641,12 +641,10 @@ widget Dimmer $value=0.5, $min=0, $max=1 {
 View v { Dimmer d }
 ```
 
-## G0084 — `on:show`, `on:hide` and `on:uncover` take `play(…)` only
+## G0084 — `on:show` and `on:hide` take `play(…)` only
 
 `on:show` and `on:hide` are hooks, not events: when a node shows or
-hides, gogo plays the anim the hook names, and that is all it does.
-`on:uncover` is a hook too: it plays when the host says the page shows
-again after the page that covered it left. No
+hides, gogo plays the anim the hook names, and that is all it does. No
 event leaves for the host and no arrangement flips. So
 `on:show=go(edit)`, `on:show=toggle(edit)`, `on:show=emit(Shown)` and a
 handler name (`on:show=Shown`) would sit on the line and never run, and
@@ -2057,6 +2055,99 @@ lists the ids the file has. Fix the spelling, or give the element an
 
 A picture that is no SVG, such as a PNG, has no parts.
 
+## G4009 — a `page_transition` block: its name, its words and its four slots
+
+A `page_transition` says how a page comes onto the screen and leaves
+it. It has a name, and four slots, each written once:
+
+```gogo
+page_transition slide {
+    forward_enter { translate.x from=60, to=0, duration=0.3 }
+    forward_exit { }
+    back_exit { translate.x to=60, duration=0.2 }
+    back_enter { }
+}
+View page page_transition=slide {
+    Label title text="Settings"
+}
+```
+
+The message says which of these the block broke:
+
+- It has no name, or two blocks have the same name.
+- A slot is missing. A slot that does nothing is still written:
+  `forward_exit { }`.
+- A slot is written twice, or a line in the block is none of
+  `forward_enter`, `forward_exit`, `back_exit`, `back_enter`.
+- A word after the name is none of `order=`, `stagger_by=`,
+  `stagger_max_total=`, `pivot_page=`, `duration_each=`, `easing=`, or
+  its value is not one that word takes.
+- `wait_for_completion=` is on an enter slot. Only a page that leaves
+  can hold the other page back.
+
+Wrong:
+
+```gogo error=G4009
+page_transition slide {
+    forward_enter { opacity from=0, to=1, duration=0.2 }
+    back_exit { opacity to=0, duration=0.2 }
+}
+View page page_transition=slide {
+    Label title text="Settings"
+}
+```
+
+## G4010 — what a slot of a `page_transition` holds
+
+A slot holds steps with no node's name, which move the whole page, and
+one `each page_item { … }`, which moves each box marked
+`page_item=true` by itself. An enter slot also takes one
+`each page_shared_item { fly … }`.
+
+A `page_transition` belongs to no page: many pages name the same block.
+So a step cannot name a node, an `each` cannot name a style, and a slot
+cannot `play` an anim.
+
+Wrong:
+
+```gogo error=G4010
+page_transition slide {
+    forward_enter { page.opacity from=0, to=1, duration=0.2 }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+View page page_transition=slide {
+    Label title text="Settings"
+}
+```
+
+Right: `opacity from=0, to=1, duration=0.2`.
+
+## G4011 — `page_transition=`, `page_item=` and `page_shared_as=` on a node
+
+- `page_transition=slide` goes on the page's `View` and names a
+  `page_transition` block the page sees: one in its own file, or in a
+  file it `uses`.
+- `page_item=true` marks a box that a `page_transition` moves by
+  itself. A marked box inside another marked box does not build: a box
+  moves once.
+- `page_shared_as=photo` takes a label of one word.
+
+Wrong:
+
+```gogo error=G4011
+page_transition slide {
+    forward_enter { opacity from=0, to=1, duration=0.2 }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+View page {
+    Label title page_transition=slide, text="Settings"
+}
+```
+
 ## G5001 — widget naming / `for=` host contract
 
 A widget cannot wear a built-in kind's name (`widget Slider` — the
@@ -2153,9 +2244,8 @@ A signal takes the same words whether the widget has code or not: a
 handler's name, `emit(<signal>)` inside another widget, or an action
 (`on:changed=go(wide)`, `toggle(wide)`, `play(flash)`).
 
-`on:show`, `on:hide` and `on:uncover` on a placement are the instance
-root's own: they play an anim when the instance shows, hides or is
-uncovered.
+`on:show` and `on:hide` on a placement are the instance root's own:
+they play an anim when the instance shows or hides.
 
 Wrong:
 

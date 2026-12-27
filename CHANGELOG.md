@@ -4,6 +4,14 @@ What changed in Storvald for the people who use it, newest first.
 
 ## 0.7.4
 
+- **A page says how it comes and goes in a `page_transition` block.** The block has four slots:
+  `forward_enter`, `forward_exit`, `back_exit`, `back_enter`. The page's `View` names it:
+  `page_transition=slide`. `each page_item { }` in a slot moves each box marked `page_item=true`
+  by itself, one after another (`order=`, `stagger_by=`, `stagger_max_total=`).
+  `wait_for_completion=true` on an exit holds the other page back until the exit ends.
+  **Breaking:** `on:uncover` is gone, and a root's `on:show` and `on:hide` no longer play when
+  TurboDot opens and closes its page. Move them into the slots: the cookbook's "How do I slide
+  a page in and out?" has the new `sliding_page.gogo`.
 - **An SVG that moves plays in your app.** `anim think for=spark` plays the CSS
   animation in the SVG of the `Image` named `spark`: `@keyframes` that move
   `transform`, `opacity` and `stroke-dashoffset`. `repeat=forever` and `speed=` go on the anim's line.

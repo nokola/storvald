@@ -610,6 +610,58 @@ pub struct Player {
     pub is_picture_off_screen: bool,
 }
 
+/// Adds the tracks of `t`, a compiled motion step, on `node`, one for
+/// each of `channels`, each `starts_after` seconds later than `t` says.
+///
+/// `node` is `t.node` for an anim. For the body of an `each page_item`
+/// it is the item the page's root stands in for.
+///
+/// `layer`, `live`, `held`, `boxes`: as `Player::new`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn add_motion_tracks(tracks: &mut Vec<Track>, owns: &mut Vec<(NodeId, Channel)>, t: &AnimTrack, node: NodeId, starts_after: f32, channels: &[Channel], easing: Easing, layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], boxes: &[RectEpx]) {
+    for &channel in channels {
+        let axis: f32 = match channel {
+            Channel::TranslateX => boxes.get(node.index()).map(|r| r.w.0).unwrap_or(0.0),
+            Channel::TranslateY => boxes.get(node.index()).map(|r| r.h.0).unwrap_or(0.0),
+            _ => 100.0,
+        };
+        let raw_from: Option<f32> = t.from.and_then(Value::as_num);
+        let raw_to: f32 = t.to.as_num().unwrap_or(0.0);
+        let track_from = raw_from.map(|v| if t.from_percent { v / 100.0 * axis } else { v });
+        let track_to = if t.to_percent { raw_to / 100.0 * axis } else { raw_to };
+        // No box yet (a hidden node): the percents wait for the
+        // next layout instead of reading as 0.
+        let pending_percent: Option<(Option<f32>, Option<f32>)> = if (t.from_percent || t.to_percent) && axis <= 0.0 {
+            Some((if t.from_percent { raw_from } else { None }, if t.to_percent { Some(raw_to) } else { None }))
+        } else {
+            None
+        };
+        let shown = live.get(node.index()).map(|m| m.get(channel)).unwrap_or(Motion::IDENTITY.get(channel));
+        let base_held = held.iter().any(|h| h.0 == node && h.1 == channel);
+        let first_on_channel = !tracks.iter().any(|x| x.node == node && x.channel == channel);
+        let from = if t.current {
+            Some(shown)
+        } else if first_on_channel {
+            // The channel is this player's from now on: the layer
+            // starts at the pinned `from=`, else at what shows, so
+            // taking ownership never jumps the picture.
+            layer[node].set(channel, track_from.unwrap_or(shown));
+            track_from
+        } else {
+            // A later step on the channel: a written `from=` starts
+            // the step there; with none it goes on from where the
+            // channel is when the step starts (`apply_at`).
+            track_from
+        };
+        let lead_in_from = if first_on_channel { Some(if t.current { shown } else { track_from.unwrap_or(shown) }) } else { None };
+        tracks.push(Track { node, channel, from, to: track_to, start: t.start + starts_after, duration: t.duration, easing, autoreverse: t.autoreverse, base: shown, base_held, lead_in_from, pending_percent });
+        if !owns.contains(&(node, channel)) {
+            owns.push((node, channel));
+        }
+    }
+}
+
 /// The four lists a `Player` keeps: its tracks, its prop tracks, and
 /// what each kind owns.
 type PlayerLists = (Vec<Track>, Vec<PropTrack>, Vec<(NodeId, Channel)>, Vec<(NodeId, PropKey)>);
@@ -685,50 +737,42 @@ impl Player {
                 }
                 continue;
             };
-            for &channel in channels {
-                let axis: f32 = match channel {
-                    Channel::TranslateX => boxes.get(t.node.index()).map(|r| r.w.0).unwrap_or(0.0),
-                    Channel::TranslateY => boxes.get(t.node.index()).map(|r| r.h.0).unwrap_or(0.0),
-                    _ => 100.0,
-                };
-                let raw_from: Option<f32> = t.from.and_then(Value::as_num);
-                let raw_to: f32 = t.to.as_num().unwrap_or(0.0);
-                let track_from = raw_from.map(|v| if t.from_percent { v / 100.0 * axis } else { v });
-                let track_to = if t.to_percent { raw_to / 100.0 * axis } else { raw_to };
-                // No box yet (a hidden node): the percents wait for the
-                // next layout instead of reading as 0.
-                let pending_percent: Option<(Option<f32>, Option<f32>)> = if (t.from_percent || t.to_percent) && axis <= 0.0 {
-                    Some((if t.from_percent { raw_from } else { None }, if t.to_percent { Some(raw_to) } else { None }))
-                } else {
-                    None
-                };
-                let shown = live.get(t.node.index()).map(|m| m.get(channel)).unwrap_or(Motion::IDENTITY.get(channel));
-                let base_held = held.iter().any(|h| h.0 == t.node && h.1 == channel);
-                let first_on_channel = !tracks.iter().any(|x| x.node == t.node && x.channel == channel);
-                let from = if t.current {
-                    Some(shown)
-                } else if first_on_channel {
-                    // The channel is this player's from now on: the layer
-                    // starts at the pinned `from=`, else at what shows, so
-                    // taking ownership never jumps the picture.
-                    layer[t.node].set(channel, track_from.unwrap_or(shown));
-                    track_from
-                } else {
-                    // A later step on the channel: a written `from=` starts
-                    // the step there; with none it goes on from where the
-                    // channel is when the step starts (`apply_at`).
-                    track_from
-                };
-                let lead_in_from = if first_on_channel { Some(if t.current { shown } else { track_from.unwrap_or(shown) }) } else { None };
-                tracks.push(Track { node: t.node, channel, from, to: track_to, start: t.start, duration: t.duration, easing, autoreverse: t.autoreverse, base: shown, base_held, lead_in_from, pending_percent });
-                if !owns.contains(&(t.node, channel)) {
-                    owns.push((t.node, channel));
-                }
-            }
+            add_motion_tracks(&mut tracks, &mut owns, t, t.node, 0.0, channels, easing, layer, live, held, boxes);
         }
         let total = tracks.iter().map(Track::end).chain(ptracks.iter().map(PropTrack::end)).fold(0.0, f32::max);
         let picture: Option<PictureClock> = ptracks.iter().find(|t| t.key == PropKey::PictureTime).map(|t| PictureClock { node: t.node, source: NO_IMAGE, loops: None });
         Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: head.map(|h| h.repeat).unwrap_or(false), speed: head.map(|h| h.speed).unwrap_or(1.0).max(0.001), stopped: false, picture, is_picture_off_screen: false }
+    }
+
+    /// A player of `anim`, the body of an `each page_item` of a
+    /// `page_transition`, for `items`: each box with the seconds it
+    /// starts after the first.
+    ///
+    /// Needed apart from `new` because the anim's tracks are on the
+    /// page's root, which stands in for an item: which boxes are items
+    /// is known when the slot plays. The body moves motion channels
+    /// alone, so this player has no prop lane.
+    ///
+    /// `layer`, `live`, `held`, `finish`, `boxes`, `lists_of`: as `new`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_items(page: &Page, anim: StrId, items: &[(NodeId, f32)], layer: &mut [Motion], live: &[Motion], held: &[(NodeId, Channel, f32)], finish: Finish, boxes: &[RectEpx], lists_of: Option<Player>) -> Player {
+        let (mut tracks, mut ptracks, mut owns, mut owns_props): PlayerLists = match lists_of {
+            Some(ended) => (ended.tracks, ended.ptracks, ended.owns, ended.owns_props),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
+        tracks.clear();
+        ptracks.clear();
+        owns.clear();
+        owns_props.clear();
+        for &(node, starts_after) in items {
+            for t in page.anims.iter().filter(|t| t.anim == anim) {
+                let Some(channels) = Channel::parse(page.str(t.channel)) else { continue };
+                let easing: Easing = if t.easing == NO_STR { Easing::LINEAR } else { Easing::parse(page.str(t.easing)).unwrap_or(Easing::LINEAR) };
+                add_motion_tracks(&mut tracks, &mut owns, t, node, starts_after, channels, easing, layer, live, held, boxes);
+            }
+        }
+        let total: f32 = tracks.iter().map(Track::end).fold(0.0, f32::max);
+        Player { anim, tracks, ptracks, elapsed: 0.0, finish, owns, owns_props, total, repeat: false, speed: 1.0, stopped: false, picture: None, is_picture_off_screen: false }
     }
 
     /// Starts the clock of the picture this player plays at its

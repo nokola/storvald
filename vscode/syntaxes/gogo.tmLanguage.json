@@ -64,7 +64,7 @@
     },
     "control-keyword": {
       "comment": "Lowercase structure words that change what shows or moves.",
-      "match": "(?:^|(?<=[{;]))\\s*(when|transition|anim|repeat)\\b",
+      "match": "(?:^|(?<=[{;]))\\s*(when|transition|anim|repeat|page_transition|forward_enter|forward_exit|back_exit|back_enter)\\b",
       "captures": {
         "1": { "name": "keyword.control.gogo" }
       }
@@ -151,8 +151,8 @@
       }
     },
     "clause-keyword": {
-      "comment": "Words that delimit without a comma: `repeat x as $b by $b.id`, `slot p by $value in $min..$max`, anim lanes `and`/`then`/`play`/`each`/`group`/`delay`.",
-      "match": "\\b(as|by|in|and|then|play|each|group|delay)\\b(?!\\s*[=(:])",
+      "comment": "Words that delimit without a comma: `repeat x as $b by $b.id`, `slot p by $value in $min..$max`, anim lanes `and`/`then`/`play`/`each`/`group`/`delay`, and in a `page_transition` what an `each` names (`page_item`, `page_shared_item`) and `fly`. `page_item=true` on a node is a property: the `=` rules it out here.",
+      "match": "\\b(as|by|in|and|then|play|each|group|delay|page_item|page_shared_item|fly)\\b(?!\\s*[=(:])",
       "captures": {
         "1": { "name": "keyword.control.gogo" }
       }

@@ -95,8 +95,16 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `then`
 - `and`
 - `key`
+- `each`
+- `page_transition`
+- `forward_enter`
+- `forward_exit`
+- `back_exit`
+- `back_enter`
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
+
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -126,7 +134,7 @@ What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `
 - **Fields and long texts**: `placeholder_text=`, `max_length=`, `multiline=`, `commit_on_enter=`, `unused_keys_to=`, `editable=`, `line_numbers=`, `scroll_past_end=`, `selection_color=`, `highlight_color=`, `caret_line_color=`
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
-- **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`
+- **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -136,4 +144,4 @@ What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `
 - **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:reselect=`
 - **Links and tasks**: `on:run_activate=`, `on:task_toggle=`
 - **Keys and the mouse**: `on:key=`, `on:hover=`, `on:wheel=`, `on:zoom=`, `on:pointer=`, `on:pointer_multi=`
-- **The page comes and goes**: `on:show=`, `on:hide=`, `on:uncover=`
+- **A box shows and hides**: `on:show=`, `on:hide=`

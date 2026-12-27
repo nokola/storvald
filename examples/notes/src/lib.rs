@@ -94,7 +94,7 @@ mod tests {
     use crate::toast_page::{TOAST_SEC, ToastPage};
     use crate::paper_page::{LINE, LINE_EVERY_TEXELS, PAPER, PAPER_SIDE_TEXELS, PaperPage};
     use crate::settings_page::{MADE_PICTURE_COLOR, MADE_PICTURE_SIDE_PX, SettingsPage};
-    use crate::ui::{answer_part, asking_page, clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, sheet_layer, stacked_page, tags_page, toast_page};
+    use crate::ui::{answer_part, asking_page, clear_page, dropped_page, edit_page, footer_page, home_page, settings_page, sheet_layer, stacked_page, tags_page, toast_page, waiting_page};
 
     const HOME: home_page::Names = home_page::NAMES;
     const CLEAR: clear_page::Names = clear_page::NAMES;
@@ -920,9 +920,9 @@ mod tests {
         program.tap(CLEAR.clear_all, 2.0);
         assert!(program.page::<DroppedPage>().is_some(), "the new page is on screen");
         assert_eq!(program.depth(), 2, "in the clear page's place, not over it");
-        assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<ClearPage>(), "the clear page slides out");
-        let_the_slides_end(&mut program);
-        assert!(!program.is_drawn::<ClearPage>());
+        // The new page is in place at once, and the clear page's
+        // `forward_exit` is empty: nothing to stay on screen for.
+        assert!(!program.is_page_arriving_or_leaving() && !program.is_drawn::<ClearPage>(), "the clear page is off screen at once");
         assert_eq!(program.live_page_count(), live_at_home + 1, "the clear page is freed");
         assert_eq!(program.app().page_log.last(), Some(&"clear left"), "its `left` ran, with no back request asked of it");
 
@@ -1160,8 +1160,16 @@ mod tests {
                 }
             }
         }
-        /// `home_page.gogo` as a fullscreen page over the home page: its
-        /// root has no `on:show` and no `on:hide`.
+        /// `stacked_page.gogo` as a fullscreen page over the home page: its
+        /// file names no `page_transition`.
+        struct BarePage;
+        impl Page<AppState> for BarePage {
+            const PAGE: &'static BuiltPage = &stacked_page::PAGE;
+            type Handler = stacked_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<stacked_page::Handler>) {}
+        }
+        /// `home_page.gogo` as a fullscreen page over the home page: of
+        /// its `page_transition` only `back_enter` moves anything.
         struct PlainPage;
         impl Page<AppState> for PlainPage {
             const PAGE: &'static BuiltPage = &home_page::PAGE;
@@ -1182,27 +1190,40 @@ mod tests {
         assert_eq!(program.live_page_count(), live_at_home, "freed at once");
         assert!(program.app().page_log.contains(&"dropped left"), "its `left` ran");
 
-        // Fullscreen page gone at once: the home page under it has
-        // nothing to come back from, so its `on:uncover` does not play.
-        program.go(PlainPage);
+        // Fullscreen page with no `page_transition`: the home page under
+        // it does not move for it.
+        program.go(BarePage);
         frame(&mut program, 0.016);
         assert!(!program.is_page_arriving_or_leaving() && program.drawn_page_count() == 1, "in place at once, over the home page");
         assert!(program.back());
         frame(&mut program, 0.016);
         assert!(!program.is_page_arriving_or_leaving() && program.ui().drawn_pose(HOME.home_page).is_none(), "the home page is there at once, in place");
 
+        // Fullscreen page whose `page_transition` has an empty
+        // `back_exit`: it is gone at once, and the home page under it
+        // comes back as its own `back_enter` says.
+        program.go(PlainPage);
+        frame(&mut program, 0.016);
+        assert!(!program.is_page_arriving_or_leaving() && program.drawn_page_count() == 1, "in place at once, over the home page");
+        assert!(program.back());
+        frame(&mut program, 0.016);
+        assert!(program.is_page_arriving_or_leaving() && program.ui().drawn_pose(HOME.home_page).is_some_and(|back| back.offset_x < Epx(0.0)), "the home page comes back from the left");
+        let_the_slides_end(&mut program);
+
         program.go(SwapPage);
         frame(&mut program, 0.016);
         program.tap(DROPPED.got_it, 2.0);
         assert!(program.page::<ClearPage>().is_some(), "the clear page takes its place");
-        assert_eq!(program.live_page_count(), live_at_home + 1, "the page with no anim is freed at once");
         assert!(program.is_page_arriving_or_leaving(), "the clear page comes in as its file says");
+        assert_eq!(program.live_page_count(), live_at_home + 2, "the page it took the place of stays under it");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.live_page_count(), live_at_home + 1, "and is freed once the clear page is in place");
     }
 
-    /// Page comes and goes as its file says: root's `on:show` plays as
-    /// page opens, its `on:hide` as it leaves, and page under a leaving
-    /// fullscreen page plays its `on:uncover`. Page under stays drawn
-    /// for as long as the page over it is on its way.
+    /// Page comes and goes as its file says: its `forward_enter` plays
+    /// as page opens, its `back_exit` as it leaves, and page under a
+    /// leaving fullscreen page plays its `back_enter`. Page under stays
+    /// drawn for as long as the page over it is on its way.
     #[test]
     fn a_page_comes_and_goes_as_its_file_says() {
         let mut program: Program<AppState> = started(AppState::default());
@@ -1235,6 +1256,75 @@ mod tests {
         assert!((again.offset_x - coming.offset_x).abs() < Epx(0.01) && (again.alpha - coming.alpha).abs() < 0.01, "{again:?} against {coming:?}");
         let_the_slides_end(&mut program);
         assert_eq!(program.ui().drawn_pose(SETTINGS.settings_page), None);
+    }
+
+    /// A page whose exit says `wait_for_completion=true` holds the other
+    /// page back: that one is not drawn until the exit is over, then
+    /// comes in. A page that opens meanwhile takes both to their ends.
+    ///
+    /// Red when the other page shows at rest over the one that exits, or
+    /// a page left half way keeps what its exit did to it.
+    #[test]
+    fn a_page_waits_for_the_exit_of_the_other() {
+        /// `waiting_page.gogo`: both its exits say `wait_for_completion=true`.
+        struct WaitingPage;
+        impl Page<AppState> for WaitingPage {
+            const PAGE: &'static BuiltPage = &waiting_page::PAGE;
+            type Handler = waiting_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<waiting_page::Handler>) {}
+        }
+        /// `home_page.gogo` as a fullscreen page over the waiting page: in
+        /// place at once, gone at once.
+        struct OverPage;
+        impl Page<AppState> for OverPage {
+            const PAGE: &'static BuiltPage = &home_page::PAGE;
+            type Handler = home_page::Handler;
+            fn handle(&mut self, _host: &mut Host<AppState>, _event: PageEvent<home_page::Handler>) {}
+        }
+        const WAITING: waiting_page::Names = waiting_page::NAMES;
+        let mut program: Program<AppState> = started(AppState::default());
+        let live_at_home: usize = program.live_page_count();
+        program.go(WaitingPage);
+        let_the_slides_end(&mut program);
+
+        // Forward: the waiting page dims first.
+        program.go(OverPage);
+        frame(&mut program, 0.1);
+        assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<WaitingPage>() && !program.is_drawn::<OverPage>(), "the page that opens is not drawn while the other exits");
+        frame(&mut program, 0.15);
+        frame(&mut program, 0.016);
+        assert!(program.is_drawn::<OverPage>() && !program.is_drawn::<WaitingPage>() && !program.is_page_arriving_or_leaving(), "then it is in place, and covers the page under it");
+
+        // Back: the waiting page comes back from where its exit left it.
+        assert!(program.back());
+        frame(&mut program, 0.1);
+        let back: turbodot::pages::PagePose = program.ui().drawn_pose(WAITING.waiting_page).expect("the waiting page comes back");
+        assert!(back.alpha > 0.5 && back.alpha < 1.0, "from half clear: {back:?}");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().drawn_pose(WAITING.waiting_page), None, "solid again: what its exit did is put back");
+
+        // Back again: the home page waits for the exit.
+        assert!(program.back());
+        frame(&mut program, 0.1);
+        assert!(program.is_drawn::<WaitingPage>() && !program.is_drawn::<HomePage>(), "the home page is not drawn while the waiting page exits");
+        frame(&mut program, 0.15);
+        frame(&mut program, 0.016);
+        assert!(program.is_drawn::<HomePage>() && program.is_page_arriving_or_leaving() && program.ui().drawn_pose(HOME.home_page).is_some(), "then it comes back as its file says");
+        let_the_slides_end(&mut program);
+        assert_eq!(program.live_page_count(), live_at_home, "the waiting page is freed");
+
+        // A page opened while one waits: both ways end at once.
+        program.go(WaitingPage);
+        let_the_slides_end(&mut program);
+        assert!(program.back());
+        frame(&mut program, 0.05);
+        assert!(!program.is_drawn::<HomePage>(), "the home page waits");
+        program.go(OverPage);
+        assert!(!program.is_page_arriving_or_leaving() && program.is_drawn::<OverPage>(), "the page that opens is in place at once");
+        assert_eq!(program.live_page_count(), live_at_home + 1, "the page that exited is freed, with no frame in between");
+        assert!(program.back());
+        let_the_slides_end(&mut program);
+        assert_eq!(program.ui().drawn_pose(HOME.home_page), None, "and the home page is in place, solid");
     }
 
     /// What a page writes when it is told it arrived is laid out in that
@@ -1893,7 +1983,7 @@ mod tests {
         let mut program: Program<AppState> = Program::new(&crate::ui::BUILT, AppState::default(), HolderPage).expect("the pages can be shown");
         frame(&mut program, 0.0);
         frame(&mut program, 0.016);
-        let coming: turbodot::pages::PagePose = program.child_page_ui(HOME.footer).expect("the child page").pose.expect("its root's `on:show` plays");
+        let coming: turbodot::pages::PagePose = program.child_page_ui(HOME.footer).expect("the child page").pose.expect("its `forward_enter` plays");
         assert!(coming.offset_x > Epx(40.0) && coming.alpha < 0.2, "from the right, still clear: {coming:?}");
         for _ in 0..25 {
             frame(&mut program, 0.016);
@@ -2874,10 +2964,10 @@ mod tests {
         assert!(!program.with_page::<EditPage>(|_, _| panic!("no edit page is alive")), "no such page: the host hears it");
     }
 
-    /// Page closed and opened again within its slide out is alive
-    /// twice. A tell reaches the one on screen, not the one leaving.
+    /// Page closed and opened again within its slide out: the one that
+    /// leaves is off screen at once, and a tell reaches the new one.
     #[test]
-    fn a_tell_reaches_the_page_on_screen_and_not_one_of_its_type_that_is_leaving() {
+    fn a_tell_reaches_the_page_opened_while_one_of_its_type_was_leaving() {
         let mut program: Program<AppState> = started(AppState { notes: vec!["Note 1".to_string()], ..AppState::default() });
         let live_at_home: usize = program.live_page_count();
         program.tap(HOME.clear_notes, 1.0);
@@ -2885,11 +2975,11 @@ mod tests {
         assert!(program.back(), "the clear page uses the back request");
         assert!(program.is_page_arriving_or_leaving() && program.is_drawn::<ClearPage>(), "the clear page slides out");
         program.go(ClearPage);
-        assert_eq!(program.live_page_count(), live_at_home + 2, "two clear pages are alive: one leaving, one new");
+        assert_eq!(program.live_page_count(), live_at_home + 1, "the one that was leaving is freed as the new one opens");
         assert!(program.with_page::<ClearPage>(|_, host| host.ui.set_text(CLEAR.clear_all, "told")));
         assert_eq!(program.ui().text_of(CLEAR.clear_all), Some("told"), "the page on screen was told");
         let_the_slides_end(&mut program);
-        assert_eq!(program.live_page_count(), live_at_home + 1, "the one that left is freed");
+        assert_eq!(program.live_page_count(), live_at_home + 1);
         assert_eq!(program.ui().text_of(CLEAR.clear_all), Some("told"), "and the page on screen keeps what it was told");
     }
 

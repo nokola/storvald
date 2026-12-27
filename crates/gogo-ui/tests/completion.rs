@@ -347,7 +347,7 @@ fn unexplained(list: &Completions) -> Vec<&str> {
 /// Red when a word of some block has no sentence.
 #[test]
 fn every_word_offered_is_explained() {
-    let lines = ["|", "style Wide |", "theme {\n|\n}", "theme { Label |\n}", "anim a {\n|\n}", "anim a {\nx.opacity |\n}", "anim a {\nx.opacity {\nkey |\n}\n}", "atlas a source=\"a.png\" {\n|\n}", "page {\n|\n}", "text_theme a {\n|\n}", "text_theme a {\nh1 |\n}", "transition |", "transition any -> held |", "when |", "widget W {\n|\n}", "View v { Label a on:activate=|\n}", "View v { Label a halign=|\n}", "transition any -> held easing=|", "View v { Panel a { when |\n}\n}"];
+    let lines = ["|", "style Wide |", "theme {\n|\n}", "theme { Label |\n}", "anim a {\n|\n}", "page_transition a |", "page_transition a {\n|\n}", "page_transition a {\nforward_exit |\n}", "page_transition a {\nforward_enter {\n|\n}\n}", "page_transition a {\nforward_enter {\nopacity |\n}\n}", "anim a {\nx.opacity |\n}", "anim a {\nx.opacity {\nkey |\n}\n}", "atlas a source=\"a.png\" {\n|\n}", "page {\n|\n}", "text_theme a {\n|\n}", "text_theme a {\nh1 |\n}", "transition |", "transition any -> held |", "when |", "widget W {\n|\n}", "View v { Label a on:activate=|\n}", "View v { Label a halign=|\n}", "transition any -> held easing=|", "View v { Panel a { when |\n}\n}"];
     for line in lines {
         let (list, _) = offered_in(&format!("arrangement open\nanim fade {{ v.opacity from=0, to=1, duration=1 }}\n{line}\n"));
         let list: Completions = list.unwrap_or_else(|| panic!("nothing is offered for `{line}`"));

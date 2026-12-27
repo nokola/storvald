@@ -1134,7 +1134,6 @@ Priority when several hold (higher wins per property): arrangements <
 | `change` | the COMMITTED value is now different — once per genuine transition a tap, a drag or a key makes; a write from code reports nothing | the new value |
 | `edit` | a live, uncommitted value moved — per drag tick, per keystroke that changes the text | the live value |
 | `show` / `hide` | visibility choreography — takes `play(anim)` | — |
-| `uncover` | the host says the page shows again after the page that covered it left — takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (needs `interactive=true`). One finger at a time. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: phase, place inside the box, place in the window, move since the last sample, finger, tool, buttons, pressure, a pen's lean, time, keys held |
 | `pointer_multi` | the same, for every finger that touches the box, each with a press of its own (a pinch). Two fingers down on the box or on nodes inside it are both the box's: a Button or Slider inside lets go of its finger. A node writes `pointer` or `pointer_multi`, never both | the same sample; its finger's id says which finger, `started_on_descendant` whether it started on a node inside |
 | `hover` | a pointer over such a box with nothing pressed, and once more when it is gone (needs `interactive=true`) | the same sample, and whether the pointer is over the box or left it |
@@ -1156,8 +1155,8 @@ Priority when several hold (higher wins per property): arrangements <
 
 Values on an `on:` key: a handler name (`on:activate=SaveBrush`), or a
 call — `play(anim)`, `go(pose)`, `toggle(pose)`, and inside a widget
-`emit(<signal>)`; `on:show`, `on:hide` and `on:uncover` take
-`play(anim)` only (G0084). On a page, a named node needs no `on:` line
+`emit(<signal>)`; `on:show` and `on:hide` take `play(anim)` only
+(G0084). On a page, a named node needs no `on:` line
 to be heard: the handler an event names is then the node's own name
 (`saveButton`, `brushSize`). A Button's name hears its press, a
 Check's or a Toggle's its change with its new side (`Toggle mute`
@@ -1382,8 +1381,16 @@ A `.gogo` file says what is on a page. Each line is a box; the boxes in it stand
 - `then`
 - `and`
 - `key`
+- `each`
+- `page_transition`
+- `forward_enter`
+- `forward_exit`
+- `back_exit`
+- `back_enter`
 
 What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `offset=`, `after=`, `autoreverse=`, `anim=`, `t=`, `v=`, `jump=`, `exponent=`, `amplitude=`, `bounces=`, `bounciness=`, `oscillations=`, `springiness=`.
+
+What a `page_transition` says: `order=`, `stagger_by=`, `stagger_max_total=`, `duration_each=`, `wait_for_completion=`.
 
 ## Make a box of your own
 
@@ -1413,7 +1420,7 @@ What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `
 - **Fields and long texts**: `placeholder_text=`, `max_length=`, `multiline=`, `commit_on_enter=`, `unused_keys_to=`, `editable=`, `line_numbers=`, `scroll_past_end=`, `selection_color=`, `highlight_color=`, `caret_line_color=`
 - **Parts of a text**, in a `text_theme`: `bullet=`, `header_background=`, `indent=`, and of `h1`, `code_block`, `link`, `quote`, `quote_bar`, `rule`, `list`, `picture`, `table`, `task`
 - **Lists, grids, tabs**: `cols=`, `cells=`, `areas=`, `row_height=`, `col_span=`, `row_span=`, `span=`, `full_row=`, `layout=`, `bars=`, `scrollbar_side=`, `level=`, `leaf=`, `type=`, `overflow=`
-- **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`
+- **Pages and pictures of your own**: `page=`, `open_pages_inside=`, `draw=`, `depth=`, `capture_mouse=`, `page_transition=`, `page_item=`, `page_shared_as=`
 - **Of a style**: `for=`, `extends=`
 
 ## Events
@@ -1423,7 +1430,7 @@ What a step of an anim says: `from=`, `to=`, `duration=`, `easing=`, `delay=`, `
 - **Lists and tabs**: `on:open=`, `on:close=`, `on:reorder=`, `on:reselect=`
 - **Links and tasks**: `on:run_activate=`, `on:task_toggle=`
 - **Keys and the mouse**: `on:key=`, `on:hover=`, `on:wheel=`, `on:zoom=`, `on:pointer=`, `on:pointer_multi=`
-- **The page comes and goes**: `on:show=`, `on:hide=`, `on:uncover=`
+- **A box shows and hides**: `on:show=`, `on:hide=`
 
 <!-- chapter _naming -->
 # Names of boxes
@@ -1702,17 +1709,7 @@ Document todo width=fill, height=fill, on:task_toggle=Ticked
 The handler carries the task: its place, whether it is done, and `write_into`, which writes that into the Markdown.
 
 <!-- event uncover -->
-When the page shows again, after another page over it has left. It takes `play(anim)` alone, on the page's `View`.
-
-```gogo
-anim comeBack {
-    page.opacity from=0.4, to=1, duration=0.2
-}
-
-View page on:uncover=play(comeBack) {
-    Label words text="Back again", halign=center, valign=center
-}
-```
+`on:uncover` is gone. A page says how it comes back onto the screen in the `back_enter` slot of its `page_transition`.
 
 <!-- event wheel -->
 When the mouse wheel turns over a box. The box needs `interactive=true`, and takes the turn before a Scroll around it does.
@@ -2361,6 +2358,36 @@ page {
 
 - `signal` names what the page tells the page that shows it. The `ChildPage` line that shows it hears it: `on:picked=…`. The page's code raises it: `host.emit(Signal::Picked)`.
 - `backdrop` draws the page over the program's backdrop page, which stays still while this one slides. `backdrop in=stage` shows it in the box `stage` alone.
+
+<!-- line page_transition, state page_transition, line forward_enter, line forward_exit, line back_exit, line back_enter, property page_transition -->
+How a page comes onto the screen and leaves it. The block has a name and four slots, and the page's `View` names the block.
+
+```gogo
+page_transition slide {
+    forward_enter {
+        translate.x from=60, to=0, duration=0.3, easing=cubic_out
+        and opacity from=0, to=1, duration=0.24
+    }
+    forward_exit { }
+    back_exit {
+        translate.x to=60, duration=0.2, easing=cubic_in
+        and opacity to=0, duration=0.2
+    }
+    back_enter {
+        translate.x from=-30, to=0, duration=0.2, easing=cubic_out
+    }
+}
+
+View page page_transition=slide {
+    Label words text="Settings", halign=center, valign=center
+}
+```
+
+- `forward_enter` plays when the page opens, `forward_exit` when another page opens over it, `back_exit` when Back takes it away, `back_enter` when the page over it has left.
+- Write all four. A slot that does nothing is `forward_exit { }`.
+- A step names no node and moves the whole page. `each page_item { }` moves each box marked `page_item=true`.
+- `wait_for_completion=true` on an exit slot: the other page comes in once this one is gone.
+- Put the block and a style that names it in one file, and every page that `uses` the file moves the same way.
 
 <!-- line play, state play -->
 At an event: plays an `anim`, with no code. `on:show=play(x)` plays it as the box shows, also when the page starts, and `on:hide=play(x)` before the box is gone. As a step of an anim, `play badgeIntro` plays another one in it.
@@ -4187,7 +4214,7 @@ Panel panel background=panel, padding=10, on:show=play(appear) {
 
 **Without code**, in place of a name:
 
-- `play(appear)` plays an anim. It is all that `on:show=`, `on:hide=` and `on:uncover=` take.
+- `play(appear)` plays an anim. It is all that `on:show=` and `on:hide=` take.
 - `go(expanded)` changes the page to an arrangement, `toggle(expanded)` there and back.
 - `emit(saved)`, in a widget, raises one of its signals.
 
@@ -4217,6 +4244,29 @@ ChildPage content width=fill, height=fill, open_pages_inside=true
 ```
 
 Without it, the new page covers the whole window.
+
+<!-- property order, step order -->
+On a `page_transition`: which item starts first. `file` is the order they are written in.
+
+```gogo
+page_transition rows order=bottom_up, stagger_by=0.05 {
+    forward_enter {
+        each page_item { opacity from=0, to=1, duration=0.2 }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=rows {
+    Column spacing=8 {
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+The words: `file`, `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap`, `random`. `from_tap` starts with the item nearest to where the person pressed, and is `top_down` after a key.
 
 <!-- property orientation, step orientation -->
 Which way a `Flow` goes. `horizontal`, the default: side by side, then on in the next row. `vertical`: down, then on in the next column.
@@ -4286,6 +4336,44 @@ ChildPage preview page="preview_page.gogo", width=fill, height=fill,
 ```
 
 With the file named, the build checks the page that the code puts there, and the line can hear the page's signals (`on:picked=`). Without it, any page may go there.
+
+<!-- property page_item, step page_item -->
+`true`: a `page_transition` moves the box by itself, as one item. `each page_item` in a slot says how.
+
+```gogo
+page_transition rows order=top_down, stagger_by=0.05 {
+    forward_enter {
+        each page_item {
+            translate.y from=24, to=0, duration=0.3, easing=cubic_out
+            and opacity from=0, to=1, duration=0.2
+        }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=rows {
+    Column spacing=8 {
+        Label title page_item=true, text="Notes"
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+Only the items on screen move. A page with no `page_item` is one item: its `View`. An item inside another does not build.
+
+<!-- property page_shared_as, step page_shared_as -->
+A label for a box that the next page shows too, such as a person's photo in a list and on the person's page. Both pages write the same label.
+
+```gogo
+View page {
+    Panel photo 48x48, background=#5B8CFF, page_shared_as=person_photo
+}
+```
+
+Not built yet: the label is taken and does nothing. The box will fly from its place on one page to its place on the other.
 
 <!-- property pivot, step pivot -->
 The point of a box that stays in place while `scale=` and `rotate=` change it: `0x0` is its top left corner, `1x1` its bottom right, `0.5x0.5` its middle, which it is when not written.
@@ -4586,7 +4674,7 @@ Rectangle chip color=teal, size=80x28, on:show=play(zip)
 ```
 
 <!-- property stagger_by, step stagger_by -->
-On an `each` of an `anim`: how many seconds later each box starts than the one before it.
+On an `each` of an `anim`, and on a `page_transition`: how many seconds later each box starts than the one before it.
 
 ```gogo
 style MenuItem min_height=32
@@ -4606,6 +4694,29 @@ Column menu spacing=6, on:show=play(cascade) {
 ```
 
 Give the steps a `from=`: the boxes that wait then show it, and not how they look at rest.
+
+<!-- property stagger_max_total, step stagger_max_total -->
+On a `page_transition`: the longest the last item waits, in seconds. With many items the gap between two shrinks, so a long list is not slower than a short one.
+
+```gogo
+page_transition rows stagger_by=0.05, stagger_max_total=0.3 {
+    forward_enter {
+        each page_item { opacity from=0, to=1, duration=0.2 }
+    }
+    forward_exit { }
+    back_exit { }
+    back_enter { }
+}
+
+View page page_transition=rows {
+    Column spacing=8 {
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+Three items wait 0, 0.05 and 0.1 seconds. Twenty would wait up to 0.95: with `stagger_max_total=0.3` the last one waits 0.3.
 
 <!-- property step, step step -->
 The numbers a `Slider` stops at, counted from `min=`. With `min=0, max=100, step=5` those are 0, 5, 10 and so on. An arrow key goes one step. Without it: 1. With `step=0` it takes every number.
@@ -4886,6 +4997,26 @@ Layers strip width=hug, height=hug, halign=left, valign=top {
 - **`space_only`**: it does not, and its room stays empty. Nothing moves when it comes and goes.
 
 A box that does not show takes no press and no key. As it comes, `on:show=` plays, also at the first time. `Runtime::set_visible` turns it from `visible` to `gone` and back.
+
+<!-- property wait_for_completion, step wait_for_completion -->
+On `forward_exit` and `back_exit` of a `page_transition`. `true`: the other page comes in once this one is gone. Without it both move at the same time.
+
+```gogo
+page_transition fade {
+    forward_enter { opacity from=0, to=1, duration=0.2 }
+    forward_exit wait_for_completion=true {
+        opacity to=0, duration=0.2
+    }
+    back_exit wait_for_completion=true {
+        opacity to=0, duration=0.2
+    }
+    back_enter { opacity from=0, to=1, duration=0.2 }
+}
+
+View page page_transition=fade {
+    Label words text="Settings", halign=center, valign=center
+}
+```
 
 <!-- property width, step width -->
 How wide a box is.
@@ -6524,43 +6655,37 @@ Button backButton     text="Back",     on:activate=go(base)
 ```
 
 <!-- question How do I slide a page in and out? -->
-A page says in its own file how it comes and goes, with three hooks on
-its root:
+A page says in its own file how it comes and goes, with a
+`page_transition` block and its name on the page's root. The block has
+four slots, one for each way a page moves:
 
-- `on:show` plays as the page opens.
-- `on:hide` plays as the page leaves.
-- `on:uncover` plays when the page that covered this one leaves.
+- `forward_enter`: the page opens.
+- `forward_exit`: another page opens over it.
+- `back_exit`: Back takes the page away.
+- `back_enter`: the page over it left, and it shows again.
 
-A root with none of them is in place at once and gone at once. TurboDot
-plays the hooks when a page opens and when Back takes it away; a host
-of your own plays them with `Runtime::play_hook` and
-`Runtime::play_uncovers`.
-
-Write the slide once, as a style that holds the three hooks, and put
-the style's name on the page's root:
+Each page plays the slots of its own block. When B opens over A, A
+plays its `forward_exit` and B its `forward_enter`. At Back, B plays
+its `back_exit` and A its `back_enter`.
 
 ```gogo
-style SlidingPage on:show=play(pageIn), on:hide=play(pageOut), on:uncover=play(pageBack)
+style SlidingPage page_transition=slide
 
-// In from the right, slowing down. Solid a little before it is in place.
-anim pageIn {
-    each .SlidingPage {
+page_transition slide {
+    // In from the right, slowing down. Solid a little before it is in place.
+    forward_enter {
         translate.x from=60, to=0, duration=0.3, easing=cubic_out
         and opacity from=0, to=1, duration=0.24
     }
-}
-
-// Out to the right, speeding up.
-anim pageOut {
-    each .SlidingPage {
+    // Stays as it is under a page that opens over it.
+    forward_exit { }
+    // Out to the right, speeding up.
+    back_exit {
         translate.x to=60, duration=0.2, easing=cubic_in
         and opacity to=0, duration=0.2
     }
-}
-
-// Back in from the left, half as far.
-anim pageBack {
-    each .SlidingPage {
+    // Back in from the left, half as far.
+    back_enter {
         translate.x from=-30, to=0, duration=0.2, easing=cubic_out
         and opacity from=0, to=1, duration=0.16
     }
@@ -6571,22 +6696,35 @@ View settingsPage .SlidingPage background=#17181C {
 }
 ```
 
-- In a program the style and the three anims sit in a file of their own
+- All four slots are written. One that does nothing is empty:
+  `forward_exit { }`.
+- A step in a slot names no node: `translate.x`, not
+  `settingsPage.translate.x`. It moves the whole page.
+- In a program the style and the block sit in a file of their own
   (`sliding_page.gogo`). A page that slides says
-  `uses "sliding_page.gogo"` and puts `.SlidingPage` on its root: two
-  lines, and every page slides the same way.
-- A page that says `uses "sliding_page.gogo"` and has `.SlidingPage`
-  on no node does not build: the three anims move the nodes named
-  `.SlidingPage`, and the build refuses an anim that would move
-  nothing (G0060). So a page cannot end up with half a slide.
+  `uses "sliding_page.gogo"` and puts `.SlidingPage` on its root.
+- A page with no `page_transition=` is in place at once and gone at
+  once, and the page under it does not move for it.
+- `wait_for_completion=true` on `forward_exit` or `back_exit` holds the
+  other page back until this one is gone:
+  `back_exit wait_for_completion=true { … }`. Without it both pages move
+  at the same time.
+- A page that takes another's place (`Nav::replace`) opens as any page
+  does. The page it replaces plays its `forward_exit` and stays under
+  the new page until that one is in place.
+- When the person goes on while a transition plays, the pages jump to
+  where that transition ends, and the next one starts.
+- A program's first page plays its `forward_enter` when the program
+  starts. To have it in place at once and still come back from the
+  left, give it a block of its own with three empty slots and a
+  `back_enter`.
+- TurboDot plays the slots. A host of your own plays one with
+  `Runtime::play_page_slot`.
 - `translate` and `opacity` move the picture only. The page is laid out
   once, however long the slide is. TurboDot goes one step further for
   a page's root: it moves and fades the page's finished picture, so no
   node is drawn again on any frame of the slide. A touch during the
   slide lands where the page is laid out.
-- A program's first page comes in over nothing. Give it `on:uncover`
-  alone, with an anim that names its root:
-  `homePage.translate.x from=-30, to=0, duration=0.2`.
 - What the host draws in the page with its own code (a GPU picture, a
   child page) moves and fades with the page.
 - On TurboDot the page under hears each step in its code: `covered` as
@@ -6604,6 +6742,50 @@ View settingsPage .SlidingPage background=#17181C {
   takes no touch there does not. A page that comes back, cached or
   uncovered, has no caret, so a phone's keyboard stays down until the
   user taps a field.
+
+<!-- question How do I bring a page's boxes in one after another? -->
+Mark each box that moves by itself with `page_item=true`, and move them
+with `each page_item` in a slot of the page's `page_transition`:
+
+```gogo
+page_transition rows order=top_down, stagger_by=0.04, stagger_max_total=0.3 {
+    forward_enter {
+        each page_item {
+            translate.y from=24, to=0, duration=0.3, easing=cubic_out
+            and opacity from=0, to=1, duration=0.2
+        }
+    }
+    forward_exit { }
+    back_exit {
+        opacity to=0, duration=0.15
+    }
+    back_enter { }
+}
+
+View listPage page_transition=rows, background=#17181C {
+    Column spacing=8 {
+        Label title page_item=true, text="Notes"
+        Label first page_item=true, text="Milk"
+        Label second page_item=true, text="Bread"
+    }
+}
+```
+
+- Only the items on screen take part, so a long list costs what the
+  screen shows. A row of a `repeat` is an item when its box says
+  `page_item=true`.
+- A page with no `page_item` is one item: its `View`.
+- `order=` says which item starts first: `file` (as written),
+  `top_down`, `bottom_up`, `left_right`, `diagonal`, `from_tap` (the
+  nearest to where the person pressed; `top_down` after a key),
+  `random`.
+- `stagger_by=` is how many seconds each item starts after the one
+  before it. `stagger_max_total=` caps the wait of the last one: 40
+  rows at 0.04 would take 1.6 seconds, and with
+  `stagger_max_total=0.3` the gap shrinks so that the last row starts
+  at 0.3.
+- A slot takes bare steps for the whole page and one `each page_item`,
+  in any order. A `page_item` inside another does not build.
 
 <!-- question How do I stop an animation and put things back? -->
 `Runtime::stop` ends the anim without playing it out and, called with
@@ -8441,7 +8623,7 @@ What TurboDot does with that line:
   fades it: a root that slides in moves only itself.
 - The page is drawn straight on the backdrop. Pages under it on the back
   stack are not drawn from its first frame, and the page under it comes
-  back (its `on:uncover`) when it leaves. So a menu can open a page on
+  back (its `back_enter`) when it leaves. So a menu can open a page on
   the backdrop: the menu is hidden, the backdrop shows, and Back returns
   to the menu.
 - While no drawn page says `backdrop`, the backdrop page is not drawn.

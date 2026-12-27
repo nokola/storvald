@@ -2,25 +2,25 @@
 # `cargo test -p storvald-perf` fails when one differs.
 # A change that moves a count on purpose writes this file again:
 #     cargo run -p storvald-perf -- write-expected
-compile_controls_page allocations 3322
+compile_controls_page allocations 3207
 compile_controls_page nodes_placed 0
 compile_controls_page nodes_measured 0
-start_program allocations 250
+start_program allocations 249
 start_program nodes_placed 6
 start_program nodes_measured 8
-open_controls_page allocations 69
+open_controls_page allocations 48
 open_controls_page nodes_placed 0
 open_controls_page nodes_measured 0
 first_frame_of_controls_page allocations 386
 first_frame_of_controls_page nodes_placed 115
 first_frame_of_controls_page nodes_measured 192
-open_list_page allocations 2563
+open_list_page allocations 2545
 open_list_page nodes_placed 0
 open_list_page nodes_measured 0
 first_frame_of_list_page allocations 1009
 first_frame_of_list_page nodes_placed 413
 first_frame_of_list_page nodes_measured 710
-open_list_page_again allocations 2557
+open_list_page_again allocations 2539
 open_list_page_again nodes_placed 0
 open_list_page_again nodes_measured 0
 first_frame_of_list_page_again allocations 599

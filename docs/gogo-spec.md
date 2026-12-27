@@ -544,14 +544,13 @@ These are ordinary nodes to the parser; the resolver gives them meaning:
 - **`uses "path.gogo"`** — import (relative to the current file).
 - **`on:<event>=HandlerName`** — wiring property. The events are a closed
   set of bare stems (D181): `activate`, `double_click`, `press`, `release`, `autorepeat`, `change`,
-  `edit`, `show`, `hide`, `uncover`, `pointer`, `hover`, `wheel`, `zoom`,
+  `edit`, `show`, `hide`, `pointer`, `hover`, `wheel`, `zoom`,
   `run_activate`, `task_toggle`, `select` (see Input vocabulary); any
   other word after `on:` is refused (G0049). Also takes `play(animName)`,
   `go(name)`, `toggle(name)`, and inside a widget `emit(<signal>)` (on
   a page `emit` is refused, G5014: write the handler's name);
-  `on:show`/`on:hide` are the visibility pair and `on:uncover` is the hook
-  a host plays, and the three take `play(animName)` only (G0084; see
-  Animations). On the line that places a widget, `on:<signal>=` wires one
+  `on:show`/`on:hide` are the visibility pair, and take
+  `play(animName)` only (G0084; see Animations). On the line that places a widget, `on:<signal>=` wires one
   of the widget's signals instead (G5005).
 - **Look properties**: `opacity` (the whole node's alpha),
   `font_size` (epx), `font_color`, `bold` and `italic` (the box's own
@@ -1426,7 +1425,6 @@ pair already conformed):
 | `press` / `release` | the finger landed on a press surface, and that gesture ended — `release` fires exactly once however it ends (lift inside or out, cancel, a Scroll steal, a second finger giving it to a box with `on:pointer_multi=` around it, disable/hide under the finger). A Slider brackets its drag with the same pair: `press` on down, `release` on up or cancel, one each. `release` is a press's last event, after its `change` and `activate`. `activate` stays a press surface's completed tap; a Slider never fires it | — |
 | `autorepeat` | a Button held down that repeats while held (`autorepeat_after_sec=`, `autorepeat_per_sec=`; for a pace that speeds up, `autorepeat_speed_up_sec=`): one event for each repeat that fell due since the frame before. Each wait counts from the time the repeat before it was due, so a frame that comes late sends every repeat it missed, and the count a second is the written one at any frame rate. None comes after the press's `release`. Only a Button raises it (G0072); the words are read when the finger lands, so a `when` cannot change them (G2024) | — |
 | `show` / `hide` | visibility choreography (unchanged) | — |
-| `uncover` | the host says the page shows again after the page that covered it left (`Runtime::play_uncovers`); takes `play(anim)` | — |
 | `pointer` | a press on a box the program's code handles itself, every sample from landing to lift (the node needs `interactive=true`, G0073). The pointer stays with the box until it lifts, wherever it moves. One finger at a time: a second finger on the box does nothing. The mouse's primary button alone, unless the box says `mouse_buttons=any` | the sample: its phase, the place inside the box (epx), the place in the window (epx, `window`; device pixels, `window_px`), the move since the last sample, the finger's id, the tool (finger, mouse, pen, eraser), the buttons down, the pressure, a pen's lean, the time, the keys held |
 | `pointer_multi` | the same, for every finger that touches the box: each finger has a press of its own, from its touch to its lift. Once two fingers are down on the box or on nodes inside it, both are the box's: a Button or Slider inside lets go of its finger, as when a Scroll takes a drag (an `on:pointer=` box gets `Cancel`, a Button no `activate`), and the box gets that finger from then on. A node beside the box keeps its finger. For a box whose code tells one finger from two (a drag from a pinch). A node writes `pointer` or `pointer_multi`, never both (G0086) | the same sample; its finger's id says which finger it is, and `started_on_descendant` is true for a finger that started on a node inside the box |
 | `hover` | a pointer over such a box with nothing pressed (a mouse with no button down, a pen above the screen), and once more when it is gone from the box. Needs `interactive=true` (G0073) | the same sample, and whether the pointer is over the box or left it (`Over`, `Left`) |
@@ -1741,19 +1739,59 @@ anim entrance duration_each=0.2 {              // each: wearers + stagger
   through it on the next frame: any change of a node's visibility plays
   the pair (a code write, a `when`, a pose), and a hide waits for its
   `on:hide` anim. A node with no `on:hide` anim hides at once.
-- `on:uncover=play(comeBack)` is the third hook, and it is the host's:
-  it plays when the host says the page shows again after the page that
-  covered it left (`Runtime::play_uncovers`: every drawn node's
-  `on:uncover` at once). Nothing inside a page changes when another
-  page stops covering it, so this hook never plays by itself. A host
-  that opens and closes pages also plays one node's hook by itself
-  (`Runtime::play_hook`): the root's `on:show` each time its page opens
-  and its `on:hide` when its page leaves. The node stays shown and laid
-  out. When an `on:hide` played this way ends, what it moved goes back
-  to what the file says, and the host takes the page off the screen in
-  that same frame. Playing a node's `on:show` this way stops its
-  `on:hide` if that still plays, and puts back what it moved: a page
-  opened again while it leaves comes in anew.
+- A host that opens and closes pages may play one node's hook by
+  itself (`Runtime::play_hook`). The node stays shown and laid out.
+  When an `on:hide` played this way ends, what it moved goes back to
+  what the file says. Playing a node's `on:show` this way stops its
+  `on:hide` if that still plays, and puts back what it moved.
+- **`page_transition <name> { … }`** says how a page comes onto the
+  screen and leaves it (decided 2026-12-24). The page's root names the
+  block: `page_transition=<name>`, on the root only (G4011); a style
+  may carry the word. The block has four slots, each written once
+  (G4009), an empty one as `forward_exit { }`:
+
+  ```gogo
+  page_transition slide order=top_down, stagger_by=0.04 {
+      forward_enter { translate.x from=60, to=0, duration=0.3 }
+      forward_exit { }
+      back_exit wait_for_completion=true { opacity to=0, duration=0.2 }
+      back_enter { each page_item { opacity from=0, to=1, duration=0.2 } }
+  }
+  View page page_transition=slide {
+      Label title page_item=true, text="Settings"
+  }
+  ```
+
+  - Each page plays the slots of its own block. B opens over A: A
+    plays `forward_exit`, B `forward_enter`. Back from B: B plays
+    `back_exit`, A `back_enter`. The host says when
+    (`Runtime::play_page_slot`); TurboDot does, and leaves A as it is
+    when B names no `page_transition`.
+  - A slot holds steps that name no node, which move the whole page,
+    and one `each page_item { … }`, which moves each box marked
+    `page_item=true` (G4010). The steps of `each page_item` are
+    `translate.x`, `translate.y`, `scale`, `rotate` and `opacity`.
+    A slot names no node and no style, and plays no anim: the block
+    belongs to no page.
+  - The items are found when the slot plays: the marked boxes that are
+    on screen, rows of a `repeat` among them. A page with no mark is
+    one item, its root. A `page_item` inside another is refused
+    (G4011).
+  - Header words: `order=` (`file`, `top_down`, `bottom_up`,
+    `left_right`, `diagonal`, `from_tap`, `random`), `stagger_by=`,
+    `stagger_max_total=` (the longest the last item waits),
+    `duration_each=`, `easing=`.
+  - `wait_for_completion=true` on an exit slot: the other page is not
+    drawn until that slot ends, then its enter starts.
+  - An enter slot starts from the page at rest. A `back_exit` puts
+    back what it moved when it ends; the other slots hold their end
+    until the page's next slot plays.
+  - `Runtime::end_page_slots_now` takes the playing slots to their
+    end: a host calls it when the person goes on while a transition
+    plays.
+  - The build gives each page module that sees a block
+    `enum PageTransition`, and `Runtime::set_page_transition` picks
+    another block of the page from code.
   `Runtime::is_hook_playing` says whether a node's hook anim still
   plays. A host may draw the root's `translate.x`, `translate.y` and
   `opacity` anim lanes itself (`Runtime::is_root_posed_by_host`,

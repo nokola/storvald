@@ -102,16 +102,14 @@ impl<A: App> Program<A> {
         let under: Option<PageId> = slot_of(&mut self.opened_over, leaving).take();
         let key: Option<ItemKey> = slot_of(&mut self.kept_key, leaving).take();
         *slot_of(&mut self.is_passed, leaving) = true;
-        let is_on_its_way_out: bool = self.start_leave(leaving);
+        self.start_replaced_leave(leaving);
         let id: PageId = self.live_page_for(fresh, Arrival::Plays, Some((parent, node)));
         *slot_of(&mut self.opened_over, id) = under;
         *slot_of(&mut self.kept_key, id) = key;
+        // Over the one that leaves, as in the window.
         self.comes_into_box(id, parent);
-        if is_on_its_way_out {
-            // Over the one that comes in, as in the window.
-            self.put_last(leaving);
-            self.order_with_parent(leaving, parent);
-        }
+        self.stay_under(leaving, id);
+        self.end_ways();
     }
 
     /// Page `id`, just opened in a box of page `parent`, shows: drawn over
@@ -119,7 +117,7 @@ impl<A: App> Program<A> {
     fn comes_into_box(&mut self, id: PageId, parent: PageId) {
         self.put_last(id);
         self.assets.note_mouse_capture_news();
-        if !self.note_way(id, Way::ComesIn) {
+        if !self.start_way(id, Way::ComesIn, PageSlot::ForwardEnter) {
             self.rest_under(id);
         }
         self.order_with_parent(id, parent);
@@ -138,10 +136,11 @@ impl<A: App> Program<A> {
         self.wake_from(under);
         self.assets.note_mouse_capture_news();
         let is_fullscreen: bool = self.is_fullscreen(id);
-        if self.start_leave(id) && is_fullscreen {
-            let page_ui: &mut PageUi = self.stack.get_mut(under);
-            page_ui.runtime.play_uncovers(&page_ui.page);
-            self.note_way(under, Way::ComesBack);
+        // Read before the page leaves: one gone at once is freed.
+        let does_under_come_back: bool = is_fullscreen && self.has_page_transition(id);
+        self.start_leave(id, PageSlot::BackExit);
+        if does_under_come_back {
+            self.start_way(under, Way::ComesBack, PageSlot::BackEnter);
         }
         self.order_with_parent(under, parent);
         self.to_arrive.push(under);

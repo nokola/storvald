@@ -9,8 +9,8 @@ use std::cell::Cell;
 
 use gogo_ui::anim::Finish;
 use gogo_ui::layout::{FixedAdvance, RectEpx};
-use gogo_ui::page::{NodeId, Page, StrId};
-use gogo_ui::runtime::{Hook, Runtime};
+use gogo_ui::page::{NodeId, Page, PageSlot, StrId};
+use gogo_ui::runtime::Runtime;
 use gogo_ui::{Draw, KeptFrame, compile, has_errors};
 
 thread_local! {
@@ -59,26 +59,34 @@ fn allocations(work: impl FnOnce()) -> usize {
     COUNT.with(|c| c.replace(None)).expect("the count was started above")
 }
 
-/// A page whose root slides in and out by its hooks, as a page of a
-/// program does, and whose panel has an anim of its own.
+/// A page that slides in and out by its `page_transition`, as a page
+/// of a program does, with two boxes the transition moves one by one,
+/// and whose panel has an anim of its own.
 const PAGE: &str = r#"
-anim slideIn {
-    v.translate.x from=60, to=0, duration=0.3, easing=cubic_out
-    and v.opacity from=0, to=1, duration=0.24
-}
-anim slideOut {
-    v.translate.x to=60, duration=0.2, easing=cubic_in
-    and v.opacity to=0, duration=0.2
-}
-anim comeBack {
-    v.translate.x from=-30, to=0, duration=0.2, easing=cubic_out
-    and v.opacity from=0, to=1, duration=0.16
+page_transition slide stagger_by=0.05 {
+    forward_enter {
+        translate.x from=60, to=0, duration=0.3, easing=cubic_out
+        and opacity from=0, to=1, duration=0.24
+    }
+    forward_exit {
+        each page_item { opacity to=0.5, duration=0.1 }
+    }
+    back_exit {
+        translate.x to=60, duration=0.2, easing=cubic_in
+        and opacity to=0, duration=0.2
+    }
+    back_enter {
+        translate.x from=-30, to=0, duration=0.2, easing=cubic_out
+        and opacity from=0, to=1, duration=0.16
+        and each page_item { translate.y from=8, to=0, duration=0.1 }
+    }
 }
 anim grow {
     p.scale from=0.9, to=1, duration=0.1
 }
-View v on:show=play(slideIn), on:hide=play(slideOut), on:uncover=play(comeBack) {
-    Panel p width=10, height=10, background=#E51400
+View v page_transition=slide {
+    Panel p page_item=true, width=10, height=10, background=#E51400
+    Panel q page_item=true, width=10, height=10, background=#E51400
 }
 "#;
 
@@ -120,25 +128,29 @@ impl Shown {
         assert!(!self.rt.is_moving(), "every anim of the page ended");
     }
 
-    /// What a program does with a page over its life, twice over: page
-    /// comes in, a node of it plays an anim, page is uncovered, page
-    /// leaves.
-    fn comes_and_goes(&mut self, root: NodeId, grow: StrId) {
+    /// What a program does with a page over its life: page comes in,
+    /// a node of it plays an anim, a page opens over it, page comes
+    /// back, page leaves, and the person goes on while it leaves.
+    fn comes_and_goes(&mut self, grow: StrId) {
         let root_pose_read: gogo_ui::DrawnShift = self.rt.root_pose();
         let _ = root_pose_read;
-        assert!(self.rt.play_hook(&self.page, root, Hook::Show));
-        assert!(self.rt.is_hook_playing(&self.page, root, Hook::Show));
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::ForwardEnter, None));
+        assert!(self.rt.is_page_slot_playing(&self.page, PageSlot::ForwardEnter));
         self.frames_until_still();
         self.rt.play_id(&self.page, grow, Finish::Nothing);
         self.frames_until_still();
-        self.rt.play_uncovers(&self.page);
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::ForwardExit, None));
         self.frames_until_still();
-        assert!(self.rt.play_hook(&self.page, root, Hook::Hide));
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::BackEnter, None));
         self.frames_until_still();
-        // Opened again while it leaves: the show stops the hide.
-        assert!(self.rt.play_hook(&self.page, root, Hook::Hide));
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::BackExit, None));
+        self.frames_until_still();
+        // The person goes on while it leaves: it is gone at once, and
+        // comes in anew.
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::BackExit, None));
         self.frame();
-        assert!(self.rt.play_hook(&self.page, root, Hook::Show));
+        self.rt.end_page_slots_now(&mut self.page);
+        assert!(self.rt.play_page_slot(&self.page, PageSlot::ForwardEnter, None));
         self.frames_until_still();
     }
 }
@@ -175,8 +187,9 @@ fn a_picture_that_plays_allocates_nothing() {
 }
 
 /// An anim allocates nothing once its page has played it before: not
-/// when it starts, not on a frame of it, not when it ends. So for a hook
-/// a host plays, for a play by name, and for a show that stops a hide.
+/// when it starts, not on a frame of it, not when it ends. So for a slot
+/// of a `page_transition` a host plays, with the boxes it moves one by
+/// one, for a play by name, and for a slot a host ends at once.
 ///
 /// Needed because a page of a program slides in and out all day, and an
 /// allocation at every start is a pause a slow phone shows in the first
@@ -187,12 +200,11 @@ fn an_anim_that_played_before_allocates_nothing() {
     a_picture_that_plays_allocates_nothing();
     for is_root_posed_by_host in [true, false] {
         let mut shown: Shown = Shown::new(is_root_posed_by_host);
-        let root: NodeId = shown.page.find("v").expect("the root");
         let grow: StrId = shown.page.intern_lookup("grow");
         shown.frame();
-        shown.comes_and_goes(root, grow);
-        shown.comes_and_goes(root, grow);
-        let count: usize = allocations(|| shown.comes_and_goes(root, grow));
+        shown.comes_and_goes(grow);
+        shown.comes_and_goes(grow);
+        let count: usize = allocations(|| shown.comes_and_goes(grow));
         assert_eq!(count, 0, "allocations of a page that comes and goes a third time (host draws the root's slide: {is_root_posed_by_host})");
     }
 }
